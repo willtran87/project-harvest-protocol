@@ -1,0 +1,1506 @@
+// Food-animal chassis parts. Each part is an animal wearing its food (cozy layer);
+// in the war layer the same silhouette resolves to armour plate, seams and sensor glow.
+// Forward is +Z, the mech's left is +X.
+// Colour keys: S skin, SD skin markings, SL belly, plus food keys that map to plate in horror.
+import * as THREE from 'three';
+import { Builder } from '../gfx/build.js';
+import { Theme } from '../core/theme.js';
+
+const H = Math.PI / 2, TAU = Math.PI * 2;
+const hz = () => Theme.idx === 1;
+const nb = (pal) => new Builder(pal);
+const node = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
+const put = (parent, built, x = 0, y = 0, z = 0) => { built.position.set(x, y, z); parent.add(built); return built; };
+const _c = new THREE.Color(), _d = new THREE.Color();
+const mixHex = (a, b, t) => _c.set(a).lerp(_d.set(b), t).getHex();
+const mul = (a, k) => { _c.set(a); return _c.setRGB(Math.min(1, _c.r * k), Math.min(1, _c.g * k), Math.min(1, _c.b * k)).getHex(); };
+const pr = (i) => { const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+
+// Derive the themed palette from the three paint colours.
+export function foodPal(paint, horror = hz()) {
+  const A = paint.A ?? 0x8fb86a, B = paint.B ?? 0xd8553a;
+  if (horror) {
+    const P = mixHex(A, 0x3a3d40, 0.4), PD = mul(P, 0.66), PL = mul(P, 1.25);
+    return {
+      S: P, SD: PD, SL: 0x5a616c, P, PD, PL,
+      toast: PL, crust: P, butter: 0xe9b22a, lettuce: 0x1c1e24, tomato: B, cheese: 0xe9b22a, meat: PD, seed: 0x9aa3b2,
+      rice: PL, nori: PD, salmon: B, taco: P, berry: P, berryD: PD, leaf: 0x9aa3b2,
+      noodle: 0x6a707a, broth: 0xff7a2a, pot: PD, cake: P, syrup: 0x1c1e24, icing: B, bun: PL, wood: PD, woodD: mul(PD, 0.8),
+      avo: PL, avoD: PD, eye: 0x101114, eyeW: 0xffffff, nail: 0x9aa3b2, cheek: B, pick: 0x6a707a, olive: 0xd8442f, cherry: 0xd8442f, cream: PL,
+    };
+  }
+  return {
+    S: A, SD: mul(A, 0.68), SL: mixHex(A, 0xfff2d0, 0.72), P: A, PD: mul(A, 0.7), PL: mul(A, 1.2),
+    toast: 0xf8e2b0, crust: 0xc98a3c, butter: 0xffe37a, lettuce: 0x7fc24a, tomato: 0xd8442f, cheese: 0xf5b82e, meat: 0x8a4a2c, seed: 0xfff6e0,
+    rice: 0xf8f2e4, nori: 0x24322c, salmon: 0xf68a68, taco: 0xeab040, berry: 0x8a48b0, berryD: 0x5e2c80, leaf: 0x6fb05a,
+    noodle: 0xf6dc96, broth: 0xf2902a, pot: 0x4a4f5c, cake: 0xe6ac62, syrup: 0x8a4a1c, icing: 0xf48ab0, bun: 0xfbf4e6, wood: 0xc89a5a, woodD: 0x9a6c38,
+    avo: 0xcfe07e, avoD: 0x40602c, eye: 0x2a2024, eyeW: 0xffffff, nail: 0xfff4dc, cheek: 0xf79a8a, pick: 0xc89a5a, olive: 0x8aa83a, cherry: 0xd8442f, cream: 0xfffaf0,
+  };
+}
+
+// ---------------------------------------------------------------------
+// detail helpers
+// ---------------------------------------------------------------------
+const lit = (b, key, k, ...a) => (hz() ? b.gbox('G', k, ...a) : b.box(key, ...a));
+// Eyes are not baked into the head: each call registers a socket, and the frame builds
+// animated eyes there (blink, glance, wince, squint). See takeEyes / buildEye.
+let EYES = [];
+export function takeEyes() { const e = EYES; EYES = []; return e; }
+function eye(b, x, y, z, s = 1) { EYES.push({ x, y, z, s }); }
+export function buildEye(pal, mat, s) {
+  const p = nb(pal); p.ao = 0;
+  if (hz()) p.gbox('G', 2.8, 0.17 * s, 0.085 * s, 0.06, 0, 0, 0);
+  else { p.rbox('eye', 0.14 * s, 0.18 * s, 0.06, 0, 0, 0, 0.03); p.box('eyeW', 0.05 * s, 0.06 * s, 0.04, -0.028 * s, 0.048 * s, 0.022); }
+  const w = nb(pal); w.ao = 0;
+  if (hz()) w.box('K', 0.24 * s, 0.05 * s, 0.07, 0, 0.09 * s, 0); else w.box('SD', 0.19 * s, 0.04 * s, 0.05, 0, 0.13 * s, 0);
+  return { pupil: p.build(mat), brow: w.build(mat) };
+}
+// Limb profile for lathed thighs, shins and arms: [radius, distance along the limb].
+const LIMB = (r0, r1, L) => [[r0 * 0.7, 0], [r0, L * 0.2], [r0 * 0.95, L * 0.55], [r1, L * 0.9], [r1 * 0.72, L], [0, L * 1.01]];
+// Lettuce ruffle (cozy) / dark gasket (horror) around a rectangular layer.
+function frill(b, key, w, d, y, n = 18, sz = 0.26) {
+  const per = 2 * (w + d);
+  for (let i = 0; i < n; i++) {
+    let t = (i / n) * per, x, z;
+    if (t < w) { x = -w / 2 + t; z = d / 2; } else if (t < w + d) { x = w / 2; z = d / 2 - (t - w); }
+    else if (t < 2 * w + d) { x = w / 2 - (t - w - d); z = -d / 2; } else { x = -w / 2; z = -d / 2 + (t - 2 * w - d); }
+    b.box(key, sz, 0.1 + pr(i) * 0.08, sz, x, y + (pr(i + 9) - 0.5) * 0.06, z, 0, pr(i + 3) * 1.5, (pr(i + 5) - 0.5) * 0.5);
+  }
+}
+// Drips hanging over an edge (cheese, syrup, icing).
+function drips(b, key, w, d, y, n = 6, seed = 0) {
+  for (let i = 0; i < n; i++) {
+    const side = i % 4, t = pr(i + seed) - 0.5, h = 0.1 + pr(i + seed + 7) * 0.22;
+    const x = side === 0 ? t * w : side === 1 ? w / 2 : side === 2 ? t * w : -w / 2;
+    const z = side === 0 ? d / 2 : side === 1 ? t * d : side === 2 ? -d / 2 : t * d;
+    b.box(key, side % 2 ? 0.05 : 0.14, h, side % 2 ? 0.14 : 0.05, x, y - h / 2, z);
+  }
+}
+function seeds(b, w, d, y, n = 12, seed = 0) {
+  for (let i = 0; i < n; i++) b.box('seed', 0.07, 0.03, 0.04, (pr(i + seed) - 0.5) * w, y, (pr(i + seed + 31) - 0.5) * d, 0, pr(i) * 3, 0);
+}
+function bolts(b, pts, key = 'L', s = 0.07) { for (const [x, y, z] of pts) b.box(key, s, s, s, x, y, z); }
+function piston(b, x, y, z, len, rx = 0, rz = 0) {
+  b.cyl('L', 0.035, 0.035, len, 6, x, y, z, rx, 0, rz);
+  b.cyl('K', 0.06, 0.06, len * 0.45, 6, x, y - Math.cos(rx) * len * 0.22, z - Math.sin(rx) * len * 0.22, rx, 0, rz);
+}
+// Scale / stripe pattern on a limb face.
+function scales(b, x, y, z, rows, cols, dx = 0.14, dy = 0.13, key = 'SD') {
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) b.box(key, 0.09, 0.07, 0.04, x + (c - (cols - 1) / 2) * dx + (r % 2 ? dx / 2 : 0) * (cols > 1 ? 1 : 0), y - r * dy, z);
+}
+// Top surface: toast sear marks + seeds (cozy) or segmented armour scutes (horror).
+function shellTop(b, w, d, y, nx = 3, nz = 3) {
+  if (hz()) {
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const cw = w / nx, cd = d / nz;
+      b.tbox((i + j) % 2 ? 'P' : 'PL', cw - 0.07, 0.09, cd - 0.07, 0.8, 0.8, -w / 2 + (i + 0.5) * cw, y + 0.045, -d / 2 + (j + 0.5) * cd);
+    }
+    bolts(b, [[w / 2 - 0.1, y + 0.03, d / 2 - 0.1], [-w / 2 + 0.1, y + 0.03, d / 2 - 0.1], [w / 2 - 0.1, y + 0.03, -d / 2 + 0.1], [-w / 2 + 0.1, y + 0.03, -d / 2 + 0.1]]);
+  } else {
+    b.box('toast', w, 0.05, d, 0, y + 0.025, 0);
+    for (let i = 0; i < 4; i++) b.box('crust', 0.06, 0.02, d * 0.8, -w * 0.36 + i * w * 0.24, y + 0.055, 0, 0, 0.5, 0);
+    seeds(b, w * 0.9, d * 0.9, y + 0.065, 10, w * 10);
+  }
+}
+function vents(b, x, y, z, n = 3, side = 1, len = 0.3) { if (hz()) for (let i = 0; i < n; i++) b.gbox('G', 1.5, 0.04, 0.1, len, x, y - i * 0.16, z); else for (let i = 0; i < n; i++) b.box('SD', 0.04, 0.06, len, x, y - i * 0.16, z); }
+
+// =====================================================================
+// LEGS
+// =====================================================================
+function walkerLeg(group, pal, mat, def, parts) {
+  const upper = node(group), lower = node(group), foot = node(group);
+  upper.add(parts.upper(nb(pal)).build(mat));
+  lower.add(parts.lower(nb(pal)).build(mat));
+  foot.add(parts.foot(nb(pal)).build(mat));
+  return { ...def, upper, lower, foot };
+}
+const nails = (u, z = 0.5, y = -0.1, w = 0.34) => { for (const x of [-1, 0, 1]) { u.box('nail', 0.1, 0.13, 0.16, (x * w) / 2.4, y, z); u.box('SD', 0.12, 0.05, 0.1, (x * w) / 2.4, y + 0.1, z - 0.06); } return u; };
+
+// Tortoise: stubby scaled legs, toenails, a little tail.
+function legs_biped(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.72;
+  const b = nb(pal);
+  b.rbox('SL', 1.14, 0.42, 0.9, 0, hipY - 0.12, 0, 0.1);
+  b.box('S', 1.18, 0.12, 0.5, 0, hipY - 0.02, -0.1);
+  for (let i = -2; i <= 2; i++) b.box('SD', 0.14, 0.05, 0.04, i * 0.2, hipY - 0.2, 0.46);
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.1, 0);
+  b.torus('L', 0.4, 0.04, 0, hipY + 0.16, 0);
+  b.axle('K', 0.16, 1.46, 8, 0, hipY - 0.14, 0);
+  b.sym((s) => { b.axle('L', 0.22, 0.1, 8, s * 0.76, hipY - 0.14, 0); bolts(b, [[s * 0.4, hipY + 0.06, 0.4], [s * 0.4, hipY + 0.06, -0.4]]); });
+  tail(b, 'S', 'SD', 0, hipY - 0.14, -0.42, 0.9, 0.2, 0.16, 4);
+  if (hz()) b.gbox('G', 2, 0.4, 0.07, 0.04, 0, hipY - 0.06, 0.46);
+  const body = put(group, b.build(mat));
+  const L1 = 0.84, L2 = 0.84;
+  const legs = [1, -1].map((s) => walkerLeg(group, pal, mat,
+    { hip: [s * 0.54, hipY - 0.14, 0], home: [s * 0.6, 0.2, 0.04], L1, L2, bend: [0, 0, 1] }, {
+      upper: (u) => { u.box('K', 0.2, L1, 0.24, 0, -L1 / 2, 0).lathe('S', LIMB(0.34, 0.27, 0.8), 10, 0, 0.02, 0.02, Math.PI, 0, 0, 0.9, 1.06); scales(u, 0, -0.2, 0.33, 3, 2); piston(u, 0, -0.42, -0.32, 0.5); u.box('SD', 0.56, 0.06, 0.64, 0, -0.68, 0.02).axle('K', 0.17, 0.58, 8, 0, -L1, 0).axle('L', 0.1, 0.62, 6, 0, -L1, 0); return u; },
+      lower: (u) => { u.box('K', 0.18, L2, 0.2, 0, -L2 / 2, 0).lathe('S', LIMB(0.3, 0.3, 0.8), 10, 0, -0.04, 0, Math.PI, 0, 0, 0.94, 1.04); scales(u, 0, -0.3, 0.3, 3, 2); u.rbox('SD', 0.5, 0.2, 0.2, 0, -0.18, 0.3, 0.05).box('SD', 0.56, 0.1, 0.62, 0, -0.76, 0); piston(u, 0, -0.34, -0.3, 0.44); return u; },
+      foot: (u) => nails(u.rbox('S', 0.62, 0.28, 0.88, 0, -0.05, 0.1, 0.08).box('SL', 0.5, 0.06, 0.7, 0, -0.17, 0.1)
+        .cyl('K', 0.12, 0.12, 0.46, 8, 0, 0.06, 0, 0, 0, H).box('SD', 0.3, 0.1, 0.2, 0, 0.1, -0.24), 0.56, -0.1, 0.5),
+    }));
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.62, stepHeight: 0.34, stepTime: 0.2, gait: [[0], [1]] } };
+}
+
+// Tiger: striped digitigrade hind legs, paws, a long tail.
+function legs_rj(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.66;
+  const b = nb(pal);
+  b.rbox('S', 0.94, 0.4, 1.0, 0, hipY - 0.1, -0.04, 0.1);
+  b.box('SL', 0.6, 0.12, 0.7, 0, hipY - 0.32, 0);
+  for (const z of [-0.3, 0, 0.3]) b.box('SD', 0.96, 0.06, 0.1, 0, hipY + 0.08, z - 0.04);
+  b.cyl('K', 0.34, 0.4, 0.2, 10, 0, hipY + 0.1, 0);
+  b.torus('L', 0.38, 0.04, 0, hipY + 0.16, 0);
+  b.axle('K', 0.15, 1.4, 8, 0, hipY - 0.12, 0);
+  const tail = [[0.13, 0.7, hipY - 0.02, -0.84, -1.25], [0.11, 0.6, hipY + 0.34, -1.28, -0.5], [0.09, 0.5, hipY + 0.8, -1.34, 0.2]];
+  tail.forEach(([r, len, y, z, rx], i) => { b.flex(0.14 + i * 0.26); b.cyl('S', r * 0.8, r, len, 6, 0, y, z, rx); b.cyl('SD', r * 1.06, r * 1.06, 0.1, 6, 0, y + Math.cos(rx) * 0.12, z + Math.sin(rx) * 0.12, rx); b.cyl('SD', r, r, 0.1, 6, 0, y - Math.cos(rx) * 0.14, z - Math.sin(rx) * 0.14, rx); if (i === 2) b.ball('SD', 0.12, 0, 0, y + 0.28, z + 0.06); });
+  b.flex(0);
+  const body = put(group, b.build(mat));
+  const L1 = 0.86, L2 = 1.08;
+  const legs = [1, -1].map((s) => walkerLeg(group, pal, mat,
+    { hip: [s * 0.52, hipY - 0.12, 0], home: [s * 0.62, 0.2, 0.16], L1, L2, bend: [0, 0, -1] }, {
+      upper: (u) => { u.box('K', 0.2, L1, 0.22, 0, -L1 / 2, 0).lathe('S', LIMB(0.36, 0.2, 0.84), 10, 0, 0.04, 0, Math.PI, 0, 0, 0.7, 1.05); for (const y of [-0.14, -0.34, -0.54]) u.box('SD', 0.48, 0.07, 0.5 - Math.abs(y + 0.34) * 0.6, 0, y, 0.06); u.box('SL', 0.3, 0.4, 0.06, 0, -0.36, -0.36).axle('K', 0.16, 0.5, 8, 0, -L1, 0).axle('L', 0.09, 0.54, 6, 0, -L1, 0); return u; },
+      lower: (u) => { u.lathe('S', LIMB(0.15, 0.11, L2), 8, 0, 0, 0, Math.PI); for (const y of [-0.24, -0.46, -0.68, -0.9]) u.box('SD', 0.24, 0.07, 0.28, 0, y, 0); piston(u, 0, -0.5, -0.2, 0.6); return u; },
+      foot: (u) => nails(u.rbox('S', 0.52, 0.24, 0.92, 0, -0.07, 0.14, 0.08).box('SL', 0.44, 0.1, 0.5, 0, -0.14, 0.26)
+        .box('SD', 0.54, 0.06, 0.12, 0, 0.04, 0.0).cyl('K', 0.11, 0.11, 0.4, 8, 0, 0.04, 0, 0, 0, H), 0.62, -0.1, 0.42),
+    }));
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.8, stepHeight: 0.5, stepTime: 0.16, gait: [[0], [1]] } };
+}
+
+// Lobster: four pointed shell legs and a fan tail.
+function legs_quad(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.28;
+  const b = nb(pal);
+  b.cyl('S', 0.84, 0.94, 0.36, 8, 0, hipY - 0.14, 0);
+  b.cyl('SD', 0.96, 0.96, 0.06, 8, 0, hipY - 0.3, 0);
+  b.cyl('SL', 0.66, 0.84, 0.16, 8, 0, hipY + 0.08, 0);
+  b.cyl('K', 0.36, 0.4, 0.16, 10, 0, hipY + 0.2, 0);
+  b.torus('L', 0.4, 0.04, 0, hipY + 0.24, 0);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + 0.39; bolts(b, [[Math.cos(a) * 0.76, hipY + 0.14, Math.sin(a) * 0.76]]); }
+  for (let i = 0; i < 4; i++) b.cbox(i % 2 ? 'SD' : 'S', 0.94 - i * 0.13, 0.16, 0.36, 0, hipY - 0.12 - i * 0.07, -0.92 - i * 0.26, 0.04, -0.25);
+  b.flex(0.3);
+  for (const a of [-0.7, -0.35, 0, 0.35, 0.7]) b.box(a ? 'SD' : 'S', 0.3, 0.06, 0.6, Math.sin(a) * 0.5, hipY - 0.42, -1.98 - Math.cos(a) * 0.24, -0.3, -a, 0);
+  b.flex(0);
+  if (hz()) b.gbox('G', 1.8, 0.3, 0.06, 0.04, 0, hipY - 0.1, 0.97);
+  const body = put(group, b.build(mat));
+  const L1 = 1.15, L2 = 1.5;
+  const legs = [];
+  for (const sz of [1, -1]) for (const sx of [1, -1]) {
+    legs.push(walkerLeg(group, pal, mat,
+      { hip: [sx * 0.62, hipY - 0.1, sz * 0.5], home: [sx * 1.5, 0.16, sz * 1.25], L1, L2, bend: [0, 1, 0] }, {
+        upper: (u) => { u.box('K', 0.2, L1, 0.2, 0, -L1 / 2, 0).rbox('S', 0.4, L1 * 0.76, 0.46, 0, -L1 * 0.5, 0.06, 0.08); for (const k of [0.26, 0.5, 0.74]) u.box('SD', 0.42, 0.07, 0.48, 0, -L1 * k, 0.06); for (const k of [0.38, 0.62]) u.cone('SD', 0.06, 0.16, 4, 0, -L1 * k, 0.34, H); piston(u, 0, -L1 * 0.5, -0.2, 0.6); u.axle('K', 0.17, 0.48, 8, 0, 0, 0).axle('K', 0.16, 0.46, 8, 0, -L1, 0).axle('L', 0.09, 0.5, 6, 0, -L1, 0); return u; },
+        lower: (u) => u.tbox('S', 0.12, L2, 0.18, 2.4, 2.0, 0, -L2 / 2, 0).tbox('SD', 0.16, L2 * 0.3, 0.22, 1.6, 1.4, 0, -L2 * 0.82, 0)
+          .box('SD', 0.3, 0.06, 0.38, 0, -L2 * 0.16, 0).box('SD', 0.24, 0.06, 0.3, 0, -L2 * 0.42, 0),
+        foot: (u) => u.cone('nail', 0.14, 0.34, 6, 0, -0.02, 0, Math.PI).cyl('K', 0.12, 0.12, 0.1, 6, 0, 0.14, 0),
+      }));
+  }
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.7, stepHeight: 0.42, stepTime: 0.15, gait: [[0, 3], [1, 2]] } };
+}
+
+// Newt: six splayed legs with webbed feet and a long tail.
+function legs_hex(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.2;
+  const b = nb(pal);
+  b.rbox('S', 1.1, 0.4, 2.4, 0, hipY - 0.16, -0.1, 0.14);
+  b.rbox('SL', 0.86, 0.14, 2.1, 0, hipY - 0.38, -0.1, 0.05);
+  for (let i = 0; i < 6; i++) b.ball(hz() ? 'PD' : 'broth', 0.09, 0, (pr(i) - 0.5) * 0.7, hipY + 0.05, -1.0 + i * 0.36, 1, 0.4, 1);
+  b.cyl('K', 0.36, 0.4, 0.2, 10, 0, hipY + 0.12, 0);
+  b.torus('L', 0.4, 0.04, 0, hipY + 0.18, 0);
+  for (let i = 0; i < 5; i++) { const r = 0.26 - i * 0.045; b.flex(0.1 + i * 0.14); b.cyl(i % 2 ? 'SD' : 'S', r * 0.8, r, 0.5, 6, Math.sin(i * 0.9) * 0.16, hipY - 0.2 + i * 0.03, -1.5 - i * 0.42, H + 0.08); }
+  b.flex(0);
+  if (hz()) b.sym((s) => b.gbox('G', 1.6, 0.04, 0.08, 1.4, s * 0.56, hipY - 0.12, -0.1));
+  const body = put(group, b.build(mat));
+  const L1 = 0.95, L2 = 1.25;
+  const legs = [];
+  for (const sz of [1, 0, -1]) for (const sx of [1, -1]) {
+    legs.push(walkerLeg(group, pal, mat,
+      { hip: [sx * 0.58, hipY - 0.14, sz * 0.86 - 0.1], home: [sx * 1.42, 0.14, sz * 1.25 - 0.1], L1, L2, bend: [0, 1, 0] }, {
+        upper: (u) => { u.rbox('S', 0.32, L1, 0.36, 0, -L1 / 2, 0, 0.07).box('SD', 0.34, 0.07, 0.38, 0, -L1 * 0.3, 0).box('SD', 0.34, 0.07, 0.38, 0, -L1 * 0.62, 0).axle('K', 0.15, 0.42, 8, 0, 0, 0).axle('K', 0.14, 0.4, 8, 0, -L1, 0); return u; },
+        lower: (u) => u.tbox('S', 0.16, L2, 0.2, 1.7, 1.5, 0, -L2 / 2, 0).box('SD', 0.26, 0.06, 0.3, 0, -L2 * 0.2, 0).box('SL', 0.1, L2 * 0.5, 0.06, 0, -L2 * 0.5, -0.14),
+        foot: (u) => { u.cyl('S', 0.14, 0.2, 0.16, 6, 0, -0.04, 0); for (const a of [-0.7, 0, 0.7]) u.box('SL', 0.12, 0.06, 0.36, Math.sin(a) * 0.2 * sx, -0.1, Math.cos(a) * 0.2 * (sz || 1), 0, a * sx * (sz || 1), 0); return u; },
+      }));
+  }
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.6, stepHeight: 0.36, stepTime: 0.14, gait: [[0, 3, 4], [1, 2, 5]] } };
+}
+
+// Baguette loaves on cheese wheels (cozy) / tracked hull (war layer).
+function legs_tread(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.16;
+  const b = nb(pal);
+  b.rbox('SL', 1.3, 0.42, 2.1, 0, 0.62, 0, 0.1);
+  b.rbox('S', 1.2, 0.28, 1.7, 0, 0.94, -0.05, 0.08);
+  for (const z of [-0.5, 0.1, 0.6]) b.box('SD', 1.22, 0.05, 0.08, 0, 1.06, z);
+  b.cyl('K', 0.42, 0.48, 0.2, 10, 0, hipY - 0.02, 0);
+  b.torus('L', 0.46, 0.04, 0, hipY + 0.04, 0);
+  b.cone('S', 0.2, 0.6, 6, 0, 0.7, -1.3, -1.8);
+  b.tbox('S', 1.0, 0.3, 0.3, 0.9, 0.4, 0, 0.6, 1.14);
+  b.gbox('G', 1.6, 0.16, 0.08, 0.04, 0.34, 0.66, 1.3);
+  b.gbox('G', 1.6, 0.16, 0.08, 0.04, -0.34, 0.66, 1.3);
+  b.box('L', 0.8, 0.2, 0.2, 0, 0.7, -1.1); b.cyl('K', 0.07, 0.07, 0.5, 6, 0.3, 0.9, -1.16, 0.4); b.cyl('K', 0.07, 0.07, 0.5, 6, -0.3, 0.9, -1.16, 0.4);
+  b.sym((s) => {
+    if (hz()) {
+      b.box('K', 0.56, 0.5, 2.5, s * 0.98, 0.36, 0);
+      b.tbox('K', 0.56, 0.2, 2.5, 1, 0.86, s * 0.98, 0.7, 0);
+      b.rbox('P', 0.62, 0.14, 2.0, s * 0.98, 0.86, 0, 0.04);
+      b.box('B', 0.64, 0.16, 0.4, s * 0.98, 0.86, 0.86);
+      for (let i = -3; i <= 3; i++) bolts(b, [[s * 1.3, 0.84, i * 0.3]]);
+      b.box('W', 0.04, 0.12, 0.5, s * 1.3, 0.62, -0.7);
+    } else {
+      b.rbox('crust', 0.62, 0.44, 2.5, s * 0.98, 0.5, 0, 0.12);
+      b.rbox('toast', 0.5, 0.26, 2.3, s * 0.98, 0.8, 0, 0.1);
+      for (let i = -2; i <= 2; i++) b.box('crust', 0.46, 0.05, 0.1, s * 0.98, 0.94, i * 0.44, 0, 0.5, 0);
+      b.at(s * 0.98, 0, 0); seeds(b, 0.4, 2.0, 0.95, 8, s * 5 + 3); b.at();
+    }
+    for (let i = -2; i <= 2; i++) { b.axle('cheese', 0.24, 0.66, 10, s * 0.98, 0.26, i * 0.52); b.axle(hz() ? 'K' : 'crust', 0.08, 0.7, 6, s * 0.98, 0.26, i * 0.52); if (!hz()) b.box('crust', 0.68, 0.07, 0.07, s * 0.98, 0.34, i * 0.52 + 0.08); }
+    b.axle(hz() ? 'M' : 'cheese', 0.3, 0.68, 10, s * 0.98, 0.34, 1.2);
+    b.axle(hz() ? 'M' : 'cheese', 0.3, 0.68, 10, s * 0.98, 0.34, -1.2);
+    b.axle('K', 0.1, 0.72, 6, s * 0.98, 0.34, 1.2); b.axle('K', 0.1, 0.72, 6, s * 0.98, 0.34, -1.2);
+  });
+  const body = put(group, b.build(mat));
+  const cleats = [];
+  const spacing = 0.26, n = 9;
+  for (const s of [1, -1]) {
+    const cb = nb(pal);
+    cb.ao = 0;
+    for (let i = 0; i < n; i++) {
+      if (hz()) cb.box('M', 0.7, 0.06, 0.1, 0, 0, (i - (n - 1) / 2) * spacing);
+      cb.box(hz() ? 'M' : 'crust', 0.7, 0.06, 0.1, 0, -0.9, (i - (n - 1) / 2) * spacing);
+    }
+    const c = put(group, cb.build(mat), s * 0.98, 0.94, 0);
+    cleats.push({ node: c, side: s, phase: 0 });
+  }
+  return { group, hipY, kind: 'tread', body, tread: { cleats, spacing } };
+}
+
+// Four frosted donuts (cozy) / armoured wheels (war layer).
+function legs_wheel(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.2;
+  const b = nb(pal);
+  b.rbox('SL', 1.2, 0.36, 2.2, 0, 0.74, 0, 0.1);
+  b.rbox('S', 1.3, 0.24, 1.5, 0, 0.98, -0.1, 0.08);
+  b.tbox('S', 1.1, 0.3, 0.5, 0.8, 0.3, 0, 0.78, 1.2);
+  b.cyl('K', 0.4, 0.46, 0.2, 10, 0, hipY, 0);
+  b.torus('L', 0.44, 0.04, 0, hipY + 0.06, 0);
+  b.gbox('G', 1.7, 0.2, 0.08, 0.04, 0.36, 0.8, 1.44); b.gbox('G', 1.7, 0.2, 0.08, 0.04, -0.36, 0.8, 1.44);
+  b.gbox('R', 1.6, 0.16, 0.08, 0.04, 0.4, 0.82, -1.12); b.gbox('R', 1.6, 0.16, 0.08, 0.04, -0.4, 0.82, -1.12);
+  b.cone('S', 0.16, 0.6, 6, 0, 0.9, -1.3, -1.7);
+  for (const z of [0.82, -0.82]) { b.axle('K', 0.1, 2.3, 8, 0, 0.6, z); b.sym((s) => { piston(b, s * 0.7, 0.78, z, 0.44, 0, s * 0.5); b.rbox('S', 0.3, 0.1, 0.9, s * 1.12, 1.24, z, 0.04); }); }
+  for (const z of [-0.4, 0.2]) b.box('SD', 1.32, 0.05, 0.08, 0, 1.1, z);
+  const body = put(group, b.build(mat));
+  const wheels = [];
+  for (const z of [0.82, -0.82]) for (const s of [1, -1]) {
+    const wb = nb(pal);
+    wb.ao = 0.12;
+    if (hz()) {
+      wb.torus('K', 0.42, 0.2, 0, 0, 0, 0, H, 0, 14); wb.axle('L', 0.3, 0.3, 10); wb.axle('PD', 0.14, 0.4, 8);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; wb.box('K', 0.42, 0.1, 0.16, 0, Math.cos(a) * 0.6, Math.sin(a) * 0.6, a, 0, 0); bolts(wb, [[s * 0.16, Math.cos(a) * 0.2, Math.sin(a) * 0.2]]); }
+    } else {
+      wb.torus('cake', 0.42, 0.2, 0, 0, 0, 0, H, 0, 14);
+      wb.torus('icing', 0.42, 0.16, s * 0.07, 0, 0, 0, H, 0, 14);
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + pr(i); wb.box(['seed', 'butter', 'leaf', 'tomato'][i % 4], 0.05, 0.12, 0.05, s * 0.22, Math.cos(a) * 0.42, Math.sin(a) * 0.42, a + pr(i) * 2, 0, 0); }
+      wb.axle('woodD', 0.1, 0.3, 6);
+    }
+    wheels.push(put(group, wb.build(mat), s * 1.12, 0.62, z));
+  }
+  return { group, hipY, kind: 'wheel', body, wheel: { nodes: wheels, r: 0.62 } };
+}
+
+// A floating stack of pancakes (cozy) / ground-effect skirt (war layer).
+function legs_hover(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.24;
+  const float = node(group);
+  const b = nb(pal);
+  for (let i = 0; i < 3; i++) {
+    b.cyl('cake', 1.22 - i * 0.1, 1.28 - i * 0.1, 0.2, 14, (i % 2 ? 0.05 : -0.04), 0.4 + i * 0.22, (i % 2 ? -0.04 : 0.04));
+    b.cyl('syrup', 1.16 - i * 0.1, 1.16 - i * 0.1, 0.04, 14, 0, 0.52 + i * 0.22, 0);
+    if (hz()) for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + i; bolts(b, [[Math.cos(a) * (1.26 - i * 0.1), 0.4 + i * 0.22, Math.sin(a) * (1.26 - i * 0.1)]]); }
+  }
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + 0.3, h = 0.24 + pr(i) * 0.36, r = 1.06 + pr(i + 4) * 0.1; b.box('syrup', 0.16, h, 0.1, Math.cos(a) * r, 0.96 - h / 2, Math.sin(a) * r, 0, -a + H, 0); }
+  b.cyl('syrup', 0.7, 0.9, 0.05, 12, 0, 0.98, 0);
+  lit(b, 'butter', 2.2, 0.4, 0.12, 0.4, 0.5, 1.04, 0.55, 0, 0.5, 0);
+  if (!hz()) { b.ball('berry', 0.14, 0, -0.5, 1.08, 0.5); b.ball('berry', 0.12, 0, -0.66, 1.06, 0.3); b.ball('cherry', 0.13, 0, 0.3, 1.08, -0.7); }
+  b.cyl('K', 0.36, 0.42, 0.24, 10, 0, hipY - 0.08, 0);
+  b.torus('L', 0.4, 0.04, 0, hipY, 0);
+  b.tbox('S', 0.1, 0.5, 0.7, 1, 0.4, 0, 1.2, -0.9); b.box('SD', 0.12, 0.08, 0.5, 0, 1.1, -0.9);
+  b.sym((s) => { b.cyl('K', 0.4, 0.4, 0.28, 10, s * 1.3, 0.56, -0.5); b.torus('L', 0.4, 0.04, s * 1.3, 0.7, -0.5); b.rbox('S', 0.5, 0.12, 0.4, s * 0.96, 0.7, -0.46, 0.04); });
+  b.gcyl('G', 1.5, 1.1, 1.14, 0.06, 14, 0, 0.27, 0);
+  put(float, b.build(mat));
+  const fans = [1, -1].map((s) => {
+    const fb = nb(pal);
+    fb.ao = 0;
+    fb.box('L', 0.56, 0.04, 0.12).box('L', 0.12, 0.04, 0.56).cyl('K', 0.08, 0.08, 0.08, 6);
+    return put(float, fb.build(mat), s * 1.3, 0.72, -0.5);
+  });
+  return { group, hipY, kind: 'hover', body: float, hover: { float, fans } };
+}
+
+// =====================================================================
+// CORES: the food shell. The head mounts at the front, like an animal's.
+// =====================================================================
+const waist = (b, r = 0.4) => b.cyl('K', r, r + 0.06, 0.22, 10, 0, 0.1, 0).torus('L', r + 0.04, 0.035, 0, 0.2, 0);
+function belly(b, w, d, y = 0.42) {
+  b.lathe('SL', [[0.3, -0.25], [0.46, -0.16], [0.5, 0], [0.48, 0.14], [0.36, 0.25], [0, 0.26]], 12, 0, y, 0, 0, 0, 0, w, d);
+  for (let i = 0; i < 3; i++) b.box('S', w * 0.7, 0.03, 0.05, 0, y - 0.12 + i * 0.12, d / 2 + 0.01);
+  b.sym((s) => {
+    const x = s * (w / 2 + 0.01);
+    b.box('S', 0.06, 0.4, d * 0.7, x, y, 0);
+    if (hz()) {
+      // stencilled unit bars, hazard chevrons, a service port and a trailing cable
+      for (let i = 0; i < 3; i++) b.box('W', 0.03, 0.05, 0.1 + i * 0.05, x + s * 0.03, y + 0.1 - i * 0.07, d * 0.18);
+      b.box('K', 0.04, 0.14, 0.14, x + s * 0.03, y - 0.02, -d * 0.2); b.gbox('R', 1.8, 0.03, 0.05, 0.05, x + s * 0.05, y - 0.02, -d * 0.2);
+      b.cyl('K', 0.03, 0.03, 0.4, 5, x + s * 0.05, y - 0.26, -d * 0.1, 0.5);
+      bolts(b, [[x + s * 0.03, y + 0.16, d * 0.32], [x + s * 0.03, y - 0.16, d * 0.32], [x + s * 0.03, y + 0.16, -d * 0.32]]);
+    } else {
+      // a paw-print patch and stitching
+      b.box('cheek', 0.03, 0.14, 0.16, x + s * 0.03, y - 0.02, d * 0.14);
+      for (let i = 0; i < 3; i++) b.box('cheek', 0.03, 0.06, 0.06, x + s * 0.03, y + 0.12, d * 0.14 + (i - 1) * 0.08);
+      for (let i = 0; i < 5; i++) b.box('SL', 0.03, 0.03, 0.06, x + s * 0.03, y - 0.18, -d * 0.3 + i * 0.1);
+    }
+  });
+  // hip lamps and a belt
+  b.box('K', w + 0.04, 0.06, d + 0.04, 0, y - 0.2, 0);
+  b.box(hz() ? 'W' : 'butter', 0.16, 0.1, 0.05, 0, y - 0.2, d / 2 + 0.03);
+}
+
+// Toast Tortoise: a sandwich for a shell.
+function core_std(pal, mat) {
+  const b = nb(pal);
+  waist(b); belly(b, 1.3, 1.1);
+  b.rbox('crust', 1.86, 0.3, 1.6, 0, 0.82, 0, 0.09);
+  b.box('toast', 1.7, 0.04, 1.44, 0, 0.66, 0);
+  b.box('lettuce', 1.9, 0.08, 1.64, 0, 1.01, 0); frill(b, 'lettuce', 1.96, 1.7, 1.0, 22);
+  b.box('tomato', 1.74, 0.1, 1.48, 0, 1.1, 0);
+  for (const [x, z] of [[0.96, 0.3], [-0.96, -0.4], [0.2, 0.82], [-0.5, -0.82]]) b.cyl('tomato', 0.3, 0.3, 0.08, 10, x, 1.1, z);
+  b.box('cheese', 1.7, 0.05, 1.7, 0, 1.18, 0, 0, 0.3, 0); drips(b, 'cheese', 1.86, 1.6, 1.18, 7, 2);
+  if (!hz()) for (let i = 0; i < 3; i++) b.box('meat', 1.9, 0.05, 0.3, 0, 1.22, -0.5 + i * 0.5, 0, 0, (i - 1) * 0.04);
+  b.rbox('crust', 1.86, 0.38, 1.6, 0, 1.43, 0, 0.12);
+  shellTop(b, 1.56, 1.3, 1.62);
+  lit(b, 'butter', 2.2, 0.5, 0.12, 0.5, 0.1, 1.74, -0.1, 0, 0.4, 0);
+  if (!hz()) { b.box('butter', 0.3, 0.03, 0.7, 0.3, 1.69, 0.1, 0, 0.4, 0); b.box('butter', 0.1, 0.2, 0.05, 0.6, 1.56, 0.81); }
+  b.box('K', 0.6, 0.16, 0.04, 0, 0.84, 0.81); b.gbox('G', 2.0, 0.5, 0.1, 0.05, 0, 0.84, 0.82);
+  b.sym((s) => { vents(b, s * 0.94, 0.9, 0, 2, s, 0.5); bolts(b, [[s * 0.8, 0.84, 0.81], [s * 0.8, 1.44, 0.81], [s * 0.8, 0.84, -0.81], [s * 0.8, 1.44, -0.81]], hz() ? 'L' : 'crust'); b.axle('L', 0.26, 0.08, 8, s * 1.0, 1.0, 0); });
+  b.box('K', 0.9, 0.3, 0.1, 0, 1.0, -0.82); for (let i = -1; i <= 1; i++) b.box('L', 0.2, 0.2, 0.06, i * 0.28, 1.0, -0.88);
+  b.axle('K', 0.2, 2.16, 8, 0, 1.0, 0);
+  return { group: b.build(mat), shoulderX: 1.18, shoulderY: 1.0, head: [0, 0.98, 0.84], back: [0, 0.82, -0.84] };
+}
+
+// Sushi Seal: a maki roll under a slab of salmon.
+function core_light(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.34); belly(b, 0.9, 0.84, 0.4);
+  b.tube('rice', 0.6, 1.62, 14, 0, 0.98, 0);
+  b.tube('nori', 0.66, 1.2, 14, 0, 0.98, 0);
+  for (const z of [-0.5, 0.5]) b.tube(hz() ? 'L' : 'nori', 0.675, 0.05, 14, 0, 0.98, z);
+  b.tube('salmon', 0.22, 1.66, 8, 0.12, 1.06, 0); b.tube('lettuce', 0.14, 1.66, 8, -0.2, 0.9, 0); b.tube('cheese', 0.1, 1.66, 6, 0.1, 0.76, 0);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; b.box('seed', 0.06, 0.06, 0.04, Math.cos(a) * 0.46, 0.98 + Math.sin(a) * 0.46, 0.82); }
+  b.rbox('salmon', 0.9, 0.22, 1.5, 0, 1.7, 0, 0.09);
+  for (let i = -3; i <= 3; i++) b.box(hz() ? 'PD' : 'rice', 0.92, 0.03, 0.05, 0, 1.79, i * 0.2, 0, 0.5, 0);
+  if (!hz()) { b.ball('lettuce', 0.16, 0, 0.34, 1.86, 0.4, 1, 0.5, 1.2); for (let i = 0; i < 5; i++) b.ball('tomato', 0.06, 0, -0.2 + pr(i) * 0.3, 1.84, -0.4 + pr(i + 3) * 0.3); }
+  b.sym((s) => { if (hz()) b.gbox('G', 1.6, 0.05, 0.14, 0.9, s * 0.66, 1.0, 0); b.axle('L', 0.22, 0.08, 8, s * 0.86, 0.98, 0); b.tbox('S', 0.06, 0.5, 0.5, 1, 0.3, s * 0.3, 1.6, -0.86, -0.5); });
+  b.axle('K', 0.16, 1.8, 8, 0, 0.98, 0);
+  return { group: b.build(mat), shoulderX: 0.98, shoulderY: 0.98, head: [0, 0.96, 0.84], back: [0, 0.7, -0.86] };
+}
+
+// Banquet Shell: a triple-decker held together with an olive pick.
+function core_heavy(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.5); belly(b, 1.6, 1.3, 0.44);
+  let y = 0.72;
+  for (let i = 0; i < 3; i++) {
+    const w = 2.14 - i * 0.14, d = 1.7 - i * 0.12;
+    b.rbox('crust', w, 0.26, d, 0, y + 0.13, 0, 0.08); b.box('toast', w - 0.2, 0.03, d - 0.2, 0, y + 0.27, 0);
+    b.sym((s) => bolts(b, [[s * (w / 2 - 0.12), y + 0.13, d / 2 + 0.01], [s * (w / 2 - 0.12), y + 0.13, -d / 2 - 0.01]], hz() ? 'L' : 'toast'));
+    y += 0.26;
+    if (i < 2) {
+      b.box('lettuce', w + 0.04, 0.07, d + 0.04, 0, y + 0.04, 0); frill(b, 'lettuce', w + 0.1, d + 0.1, y + 0.03, 22);
+      b.box(i ? 'cheese' : 'tomato', w - 0.1, 0.1, d - 0.1, 0, y + 0.13, 0, 0, i ? 0.25 : 0, 0);
+      if (i) drips(b, 'cheese', w, d, y + 0.12, 8, 5); else for (let k = 0; k < 3; k++) b.box('meat', w + 0.06, 0.05, 0.3, 0, y + 0.19, -0.5 + k * 0.5);
+      y += 0.2;
+    }
+  }
+  shellTop(b, 1.66, 1.3, y, 3, 2);
+  b.cyl('pick', 0.04, 0.04, 0.9, 5, 0, y + 0.4, 0);
+  if (hz()) { b.gball('G', 2.6, 0.12, 0, 0, y + 0.9, 0); b.cyl('L', 0.14, 0.2, 0.2, 8, 0, y + 0.14, 0); }
+  else { b.ball('olive', 0.2, 0, 0, y + 0.22, 0); b.box('tomato', 0.06, 0.06, 0.06, 0, y + 0.22, 0.18); b.box('tomato', 0.34, 0.22, 0.03, 0.18, y + 0.72, 0); b.box('cream', 0.34, 0.04, 0.035, 0.18, y + 0.72, 0); }
+  b.box('K', 1.2, 0.2, 0.04, 0, 0.86, 1.07); b.gbox('G', 2.0, 0.3, 0.1, 0.05, 0.36, 0.86, 1.08); b.gbox('G', 2.0, 0.3, 0.1, 0.05, -0.36, 0.86, 1.08);
+  if (hz()) for (let i = -2; i <= 2; i++) b.box('W', 0.14, 0.1, 0.04, i * 0.22, 1.3, 0.99, 0, 0, 0.5);
+  b.sym((s) => { vents(b, s * 1.08, 1.0, -0.2, 2, s, 0.6); b.axle('L', 0.3, 0.08, 8, s * 1.3, 1.2, 0); b.cyl('K', 0.1, 0.1, 0.5, 6, s * 0.7, y + 0.2, -0.6); b.cyl('L', 0.12, 0.12, 0.06, 6, s * 0.7, y + 0.46, -0.6); });
+  b.axle('K', 0.24, 2.9, 8, 0, 1.2, 0);
+  return { group: b.build(mat), shoulderX: 1.5, shoulderY: 1.2, head: [0, 1.04, 0.96], back: [0, 0.98, -0.92] };
+}
+
+// Cauldron Newt: a hotpot of noodles and broth.
+function core_reactor(pal, mat) {
+  const b = nb(pal);
+  waist(b); belly(b, 1.2, 1.0, 0.38);
+  b.cyl('pot', 1.0, 0.8, 0.95, 14, 0, 1.06, 0);
+  b.cyl(hz() ? 'L' : 'pot', 1.02, 1.0, 0.08, 14, 0, 1.3, 0); b.cyl(hz() ? 'L' : 'pot', 0.86, 0.84, 0.08, 14, 0, 0.74, 0);
+  b.torus(hz() ? 'L' : 'pot', 1.0, 0.09, 0, 1.54, 0);
+  b.gcyl(hz() ? 'G' : 'broth', hz() ? 2.6 : 1.5, 0.92, 0.92, 0.06, 14, 0, 1.54, 0);
+  b.sym((s) => { b.box(hz() ? 'L' : 'pot', 0.3, 0.14, 0.5, s * 1.1, 1.36, -0.3); b.box(hz() ? 'L' : 'pot', 0.1, 0.3, 0.14, s * 1.2, 1.24, -0.5); b.box(hz() ? 'L' : 'pot', 0.1, 0.3, 0.14, s * 1.2, 1.24, -0.1); });
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; bolts(b, [[Math.cos(a) * 1.0, 1.3, Math.sin(a) * 1.0]]); }
+  if (hz()) {
+    for (let i = 0; i < 4; i++) { const a = i * H + 0.78; b.cyl('L', 0.1, 0.1, 0.7, 6, Math.cos(a) * 0.5, 1.8, Math.sin(a) * 0.5); b.gcyl('G', 2.4, 0.11, 0.11, 0.1, 6, Math.cos(a) * 0.5, 2.1, Math.sin(a) * 0.5); b.torus('K', 0.12, 0.03, Math.cos(a) * 0.5, 1.7, Math.sin(a) * 0.5); }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.gbox('G', 1.6, 0.12, 0.3, 0.05, Math.cos(a) * 0.94, 1.0, Math.sin(a) * 0.94, 0, -a + H, 0); }
+    b.gball('G', 2.8, 0.26, 1, 0, 1.7, 0);
+  } else {
+    for (const [x, z, r, ry] of [[0.3, 0.2, 0.34, 0.4], [-0.4, -0.1, 0.4, 1.3], [0.0, -0.5, 0.3, 2.2], [-0.2, 0.5, 0.26, 0.9], [0.5, -0.3, 0.24, 2.9]]) b.torus('noodle', r, 0.07, x, 1.58, z, 0, ry, 0, 10);
+    b.torus('noodle', 0.3, 0.06, 0.96, 1.4, 0.3, 0, 0.3, 0, 10);
+    b.ball('leaf', 0.2, 0, 0.5, 1.66, -0.4, 1.4, 0.5, 1); b.ball('leaf', 0.16, 0, -0.6, 1.64, 0.3, 1, 0.5, 1.4);
+    b.box('tomato', 0.4, 0.1, 0.12, 0.5, 1.62, 0.5, 0, 0.7, 0); b.box('leaf', 0.08, 0.06, 0.08, 0.68, 1.64, 0.64);
+    b.cyl('bun', 0.2, 0.2, 0.08, 8, -0.2, 1.6, -0.4); b.cyl('butter', 0.09, 0.09, 0.09, 6, -0.2, 1.61, -0.4);
+    b.ball('bun', 0.14, 0, 0.1, 1.62, 0.1); b.ball('bun', 0.12, 0, -0.5, 1.62, -0.2);
+    b.cyl('pick', 0.04, 0.04, 1.3, 5, -0.5, 1.9, -0.5, 0.3, 0, 0.5); b.cyl('pick', 0.04, 0.04, 1.3, 5, -0.36, 1.9, -0.56, 0.3, 0, 0.4);
+  }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.96, 0.92);
+  b.axle('K', 0.2, 2.1, 8, 0, 1.1, 0);
+  return { group: b.build(mat), shoulderX: 1.16, shoulderY: 1.1, head: [0, 0.92, 0.9], back: [0, 0.8, -0.96] };
+}
+
+// Taco Tiger: a striped body in an overstuffed shell (cozy) / spiked wedge hull (war layer).
+function core_taco(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.44); belly(b, 1.2, 1.3, 0.4);
+  b.rbox('S', 1.16, 0.7, 2.1, 0, 0.92, 0, 0.14);
+  for (const z of [-0.94, -0.74, 0.76]) b.box('SD', 1.18, 0.5, 0.08, 0, 1.0, z);
+  b.rbox('taco', 1.5, 0.14, 2.0, 0, 0.6, 0, 0.05);
+  b.sym((s) => {
+    b.rbox('taco', 0.12, 1.2, 2.0, s * 0.86, 1.12, 0, 0.05, 0, 0, s * -0.26);
+    b.rbox('taco', 0.12, 0.3, 1.6, s * 1.04, 1.76, 0, 0.05, 0, 0, s * -0.26);
+    if (hz()) { for (let i = -2; i <= 2; i++) bolts(b, [[s * 0.98, 1.2, i * 0.4]]); b.gbox('G', 1.6, 0.04, 0.14, 1.2, s * 0.92, 0.9, 0); }
+    else for (let i = 0; i < 6; i++) b.box('crust', 0.03, 0.06, 0.06, s * (0.96 + pr(i) * 0.06), 0.9 + pr(i + 2) * 0.7, -0.8 + i * 0.32);
+  });
+  b.box('meat', 1.3, 0.2, 1.8, 0, 1.36, 0);
+  b.box('lettuce', 1.4, 0.14, 1.84, 0, 1.52, 0); frill(b, 'lettuce', 1.5, 1.9, 1.56, 20, 0.24);
+  for (let i = 0; i < 7; i++) { const x = (pr(i) - 0.5) * 1.1, z = -0.8 + i * 0.27; if (hz()) b.gbox('R', 2.0, 0.16, 0.12, 0.16, x, 1.68, z); else { b.box(i % 2 ? 'tomato' : 'cheese', 0.18, 0.14, 0.18, x, 1.68, z, 0, pr(i) * 2, 0); b.box('cheese', 0.06, 0.05, 0.5, -x * 0.8, 1.64, z, 0, pr(i + 4) * 3, 0); } }
+  if (!hz()) { b.cyl('leaf', 0.24, 0.24, 0.06, 8, 0.3, 1.72, 0.6, 0.3); b.cyl('seed', 0.16, 0.16, 0.07, 8, 0.3, 1.73, 0.6, 0.3); b.ball('cream', 0.26, 1, -0.3, 1.72, -0.2, 1, 0.6, 1); }
+  else for (const x of [-0.4, 0, 0.4]) b.cone('nail', 0.12, 0.7, 5, x, 0.7, 1.3, H);
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.74, 1.07);
+  b.axle('K', 0.22, 2.4, 8, 0, 1.05, 0);
+  return { group: b.build(mat), shoulderX: 1.26, shoulderY: 1.05, head: [0, 0.96, 1.04], back: [0, 0.8, -1.06] };
+}
+
+// Berry Bat: a cluster of berries (cozy) / sensor pods (war layer). Very light.
+function core_berry(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.34); belly(b, 0.86, 0.8, 0.4);
+  const pts = [[0, 1.06, 0, 0.62], [0.5, 0.96, 0.2, 0.42], [-0.5, 0.96, 0.2, 0.42], [0.4, 0.96, -0.4, 0.44], [-0.4, 0.96, -0.4, 0.44], [0.26, 1.5, 0.1, 0.4], [-0.26, 1.5, 0.1, 0.4], [0, 1.46, -0.36, 0.42], [0, 1.2, 0.5, 0.36], [0, 1.84, -0.06, 0.3]];
+  pts.forEach(([x, y, z, r], i) => {
+    b.ball(i % 3 === 1 ? 'berryD' : 'berry', r, 1, x, y, z);
+    if (hz()) b.gball('G', 2.4, r * 0.22, 0, x * 1.5, y + r * 0.3, z + r * 0.86);
+    else b.box('cream', r * 0.22, r * 0.16, 0.04, x - r * 0.3, y + r * 0.4, z + r * 0.8);
+  });
+  if (hz()) { b.cyl('L', 0.03, 0.03, 0.7, 5, 0, 2.3, -0.06); b.gball('R', 2.4, 0.07, 0, 0, 2.66, -0.06); b.torus('L', 0.66, 0.04, 0, 1.06, 0); }
+  else { b.cyl('woodD', 0.05, 0.05, 0.3, 5, 0, 2.2, -0.06, 0.2); for (const a of [0.4, 2.5, 4.6]) b.ball('leaf', 0.3, 0, Math.cos(a) * 0.3, 2.1, -0.06 + Math.sin(a) * 0.3, 1.3, 0.25, 0.8); }
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.74, 0.68);
+  b.sym((s) => b.axle('L', 0.2, 0.08, 8, s * 0.84, 1.0, 0));
+  b.axle('K', 0.15, 1.8, 8, 0, 1.0, 0);
+  return { group: b.build(mat), shoulderX: 0.98, shoulderY: 1.0, head: [0, 0.96, 0.78], back: [0, 0.7, -0.76] };
+}
+
+// Bao Badger: a steamed bun in a bamboo basket (cozy) / pressure boiler (war layer). Runs cool.
+function core_bao(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.44); belly(b, 1.3, 1.1, 0.4);
+  b.cyl('wood', 1.06, 1.06, 0.62, 14, 0, 0.96, 0);
+  for (const y of [0.7, 0.96, 1.24]) b.cyl('woodD', 1.09, 1.09, 0.07, 14, 0, y, 0);
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; b.box('woodD', 0.04, 0.5, 0.04, Math.cos(a) * 1.07, 0.96, Math.sin(a) * 1.07); }
+  b.ball('bun', 0.92, 2, 0, 1.52, 0, 1, 0.72, 1);
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; b.box(hz() ? 'PD' : 'toast', 0.05, 0.05, 0.5, Math.sin(a) * 0.34, 2.06, Math.cos(a) * 0.34, 0.5, a, 0); }
+  b.ball(hz() ? 'L' : 'bun', 0.16, 0, 0, 2.18, 0);
+  if (hz()) {
+    for (const [x, z] of [[0.5, -0.4], [-0.5, -0.4], [0, -0.7]]) { b.cyl('L', 0.1, 0.12, 0.8, 6, x, 2.1, z); b.gcyl('G', 2.2, 0.1, 0.1, 0.06, 6, x, 2.5, z); b.torus('K', 0.13, 0.03, x, 2.2, z); }
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.gbox('G', 1.5, 0.14, 0.2, 0.05, Math.cos(a) * 1.07, 1.1, Math.sin(a) * 1.07, 0, -a + H, 0); }
+    b.cyl('L', 0.2, 0.2, 0.06, 10, 0.6, 1.5, 0.74, H); b.box('R', 0.04, 0.14, 0.03, 0.6, 1.54, 0.78);
+  } else {
+    b.sym((s) => { b.box('cheek', 0.16, 0.1, 0.04, s * 0.4, 1.46, 0.8); });
+    b.ball('leaf', 0.2, 0, 0.5, 1.3, 0.86, 1.4, 0.4, 0.8); b.ball('cheese', 0.12, 0, -0.56, 1.3, 0.84);
+  }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.84, 1.07);
+  b.sym((s) => b.axle('L', 0.28, 0.08, 8, s * 1.1, 1.1, 0));
+  b.axle('K', 0.22, 2.3, 8, 0, 1.1, 0);
+  return { group: b.build(mat), shoulderX: 1.24, shoulderY: 1.1, head: [0, 0.9, 1.0], back: [0, 0.82, -1.04] };
+}
+
+// =====================================================================
+// HEADS: an animal's head on a short neck, pushed forward out of the shell.
+// =====================================================================
+function neck(b, r = 0.22, len = 0.5) {
+  b.cyl('S', r * 0.9, r * 1.1, len, 8, 0, 0.1, 0.12, 1.0);
+  for (const k of [0.06, 0.2]) b.cyl('SD', r * 1.08, r * 1.08, 0.06, 8, 0, 0.06 + k * 0.5, 0.04 + k * 0.8, 1.0);
+  if (hz()) {
+    piston(b, r + 0.04, 0.14, 0.14, len * 0.8, 1.0); piston(b, -r - 0.04, 0.14, 0.14, len * 0.8, 1.0);
+    // collar clamp with a status light, and a feed hose under the jaw
+    b.cyl('PD', r * 1.3, r * 1.3, 0.09, 8, 0, 0.02, 0.0, 1.0); b.gbox('R', 2.2, 0.06, 0.06, 0.05, 0, -0.12, 0.2);
+    b.cyl('K', 0.035, 0.035, len, 5, r * 0.5, -0.06, 0.1, 1.0);
+  } else {
+    // a little collar and bell
+    b.cyl('tomato', r * 1.22, r * 1.22, 0.08, 10, 0, 0.02, 0.0, 1.0);
+    b.ball('butter', 0.09, 0, 0, -0.16, 0.22); b.box('eye', 0.03, 0.05, 0.03, 0, -0.2, 0.3);
+  }
+}
+// Tortoise
+function head_std(pal, mat) {
+  const b = nb(pal);
+  neck(b);
+  b.ball('S', 0.44, 2, 0, 0.3, 0.5, 1, 0.84, 1.14);
+  b.box('SL', 0.5, 0.14, 0.5, 0, 0.1, 0.56);
+  for (const [x, y, z] of [[0, 0.62, 0.36], [0.18, 0.6, 0.2], [-0.18, 0.6, 0.2], [0, 0.6, 0.06]]) b.box('SD', 0.14, 0.05, 0.12, x, y, z);
+  eye(b, 0.27, 0.42, 0.78); eye(b, -0.27, 0.42, 0.78);
+  b.box('SD', 0.34, 0.035, 0.05, 0, 0.2, 0.95); b.box('SD', 0.04, 0.06, 0.05, 0.19, 0.22, 0.93); b.box('SD', 0.04, 0.06, 0.05, -0.19, 0.22, 0.93);
+  b.box('SD', 0.05, 0.05, 0.04, 0.07, 0.34, 0.98); b.box('SD', 0.05, 0.05, 0.04, -0.07, 0.34, 0.98);
+  if (hz()) { b.cyl('L', 0.02, 0.02, 0.5, 5, -0.24, 0.84, 0.3); b.cbox('PD', 0.56, 0.08, 0.5, 0, 0.64, 0.46, 0.03); b.sym((s) => { b.box('PD', 0.06, 0.2, 0.3, s * 0.42, 0.3, 0.44); bolts(b, [[s * 0.44, 0.36, 0.5]]); }); }
+  else b.sym((s) => b.box('cheek', 0.1, 0.07, 0.04, s * 0.32, 0.26, 0.86));
+  return { group: b.build(mat) };
+}
+// Bat: big ears that listen for everything.
+function head_radar(pal, mat) {
+  const group = new THREE.Group();
+  const b = nb(pal);
+  neck(b, 0.18, 0.36);
+  b.ball('berry', 0.42, 2, 0, 0.34, 0.42, 1, 0.94, 1);
+  b.ball('S', 0.26, 1, 0, 0.26, 0.66, 1.1, 0.8, 0.8);
+  eye(b, 0.2, 0.44, 0.8, 0.9); eye(b, -0.2, 0.44, 0.8, 0.9);
+  b.box('eye', 0.08, 0.06, 0.05, 0, 0.3, 0.9); b.box('SD', 0.2, 0.03, 0.04, 0, 0.2, 0.86);
+  b.sym((s) => {
+    b.cone('berry', 0.24, 0.8, 4, s * 0.34, 0.92, 0.3, 0, 0, s * -0.3);
+    b.cone(hz() ? 'PD' : 'cheek', 0.14, 0.6, 4, s * 0.34, 0.88, 0.37, 0, 0, s * -0.3);
+    b.box('nail', 0.06, 0.1, 0.04, s * 0.08, 0.15, 0.84);
+    b.box('berryD', 0.1, 0.08, 0.1, s * 0.3, 0.6, 0.2);
+    if (hz()) b.gbox('G', 1.6, 0.04, 0.3, 0.04, s * 0.46, 1.0, 0.36, 0, 0, s * -0.3);
+  });
+  for (let i = 0; i < 5; i++) b.box('seed', 0.04, 0.04, 0.04, (pr(i) - 0.5) * 0.5, 0.6 + pr(i + 2) * 0.1, 0.3 + pr(i + 5) * 0.2);
+  group.add(b.build(mat));
+  const d = nb(pal);
+  if (hz()) { d.cyl('B', 0.34, 0.1, 0.1, 10, 0, 0, 0.08, 1.15); d.cyl('L', 0.03, 0.03, 0.24, 5, 0, 0.08, 0.18, 1.15); d.box('K', 0.1, 0.1, 0.16, 0, -0.04, -0.04); }
+  else { d.cyl('woodD', 0.03, 0.03, 0.24, 5, 0, 0.0, 0); d.ball('leaf', 0.2, 0, 0.2, 0.12, 0, 1.4, 0.3, 0.8); d.ball('leaf', 0.2, 0, -0.2, 0.12, 0, 1.4, 0.3, 0.8); }
+  const spin = put(group, d.build(mat), 0, 0.82, 0.36);
+  return { group, spin };
+}
+// Tiger: broad striped skull, fangs.
+function head_heavy(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.26, 0.4);
+  b.rbox('S', 0.86, 0.6, 0.74, 0, 0.34, 0.42, 0.14);
+  b.rbox('SL', 0.5, 0.3, 0.36, 0, 0.2, 0.86, 0.07);
+  b.box('eye', 0.14, 0.08, 0.06, 0, 0.34, 1.04); b.box('SD', 0.03, 0.12, 0.04, 0, 0.24, 1.05); b.box('SD', 0.3, 0.03, 0.04, 0, 0.16, 1.04);
+  eye(b, 0.24, 0.46, 0.8, 1.1); eye(b, -0.24, 0.46, 0.8, 1.1);
+  for (const x of [-0.2, 0, 0.2]) b.box('SD', 0.08, 0.07, 0.4, x, 0.65, 0.4);
+  b.box('SD', 0.2, 0.07, 0.07, 0, 0.6, 0.76);
+  b.sym((s) => {
+    b.flex(0.22); b.ball('S', 0.17, 0, s * 0.34, 0.7, 0.24, 1, 1, 0.6); b.ball(hz() ? 'PD' : 'cheek', 0.09, 0, s * 0.34, 0.7, 0.3, 1, 1, 0.6); b.flex(0);
+    b.box('SD', 0.06, 0.08, 0.3, s * 0.44, 0.4, 0.4); b.box('SD', 0.06, 0.08, 0.26, s * 0.44, 0.22, 0.44); b.box('SD', 0.06, 0.07, 0.2, s * 0.44, 0.55, 0.36);
+    b.cone('nail', 0.06, hz() ? 0.36 : 0.2, 4, s * 0.16, hz() ? -0.06 : 0.02, 0.96, Math.PI);
+    b.flex(0.14); for (const y of [0.24, 0.18]) b.box('L', 0.3, 0.015, 0.015, s * 0.38, y, 0.94, 0, s * -0.3, 0); b.flex(0);
+    for (let i = 0; i < 3; i++) b.box('SD', 0.03, 0.03, 0.03, s * (0.1 + i * 0.05), 0.24, 1.05);
+    if (hz()) { b.cbox('PD', 0.3, 0.1, 0.5, s * 0.3, 0.68, 0.5, 0.03); bolts(b, [[s * 0.44, 0.14, 0.6]]); }
+  });
+  return { group: b.build(mat) };
+}
+// Seal: sleek, whiskered, with a tasting monocle.
+function head_sniper(pal, mat) {
+  const b = nb(pal);
+  neck(b);
+  b.ball('S', 0.4, 2, 0, 0.32, 0.4, 1, 0.9, 1.1);
+  b.ball('SL', 0.24, 1, 0, 0.22, 0.74, 1.2, 0.8, 0.9);
+  b.box('eye', 0.12, 0.08, 0.06, 0, 0.3, 0.96); b.box('SD', 0.03, 0.08, 0.04, 0, 0.22, 0.97);
+  b.cbox('nori', 0.84, 0.16, 0.5, 0, 0.6, 0.32, 0.05); b.rbox('salmon', 0.5, 0.14, 0.6, 0, 0.74, 0.32, 0.05);
+  for (let i = -2; i <= 2; i++) b.box(hz() ? 'PD' : 'rice', 0.52, 0.02, 0.04, 0, 0.815, 0.32 + i * 0.1, 0, 0.5, 0);
+  eye(b, -0.22, 0.42, 0.72);
+  b.tube('M', 0.15, 0.2, 10, 0.22, 0.42, 0.74); b.tube('L', 0.17, 0.04, 10, 0.22, 0.42, 0.84); b.gtube('G', 2.8, 0.1, 0.05, 10, 0.22, 0.42, 0.85);
+  b.box('L', 0.02, 0.3, 0.02, 0.36, 0.26, 0.74); b.tube('L', 0.05, 0.4, 6, 0.36, 0.56, 0.5); b.gtube('R', 2.0, 0.03, 0.03, 6, 0.36, 0.56, 0.71);
+  b.sym((s) => { for (const [y, r] of [[0.26, 0.1], [0.2, 0], [0.14, -0.1]]) b.box('L', 0.34, 0.02, 0.02, s * 0.34, y, 0.86, 0, s * -0.4, r * s); for (let i = 0; i < 3; i++) b.box('SD', 0.03, 0.03, 0.03, s * (0.1 + i * 0.05), 0.2 + (i % 2) * 0.04, 0.93); });
+  return { group: b.build(mat) };
+}
+// Newt: wide flat skull with frilled gills.
+function head_newt(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  b.rbox('S', 0.9, 0.34, 0.9, 0, 0.26, 0.5, 0.12);
+  b.rbox('SL', 0.8, 0.12, 0.8, 0, 0.1, 0.52, 0.04);
+  b.box('SD', 0.7, 0.03, 0.05, 0, 0.2, 0.96);
+  b.sym((s) => {
+    b.ball('S', 0.2, 1, s * 0.34, 0.48, 0.66); eye(b, s * 0.34, 0.5, 0.84, 1.1);
+    for (let i = 0; i < 3; i++) { b.cyl('noodle', 0.04, 0.06, 0.5, 5, s * (0.5 + i * 0.04), 0.34 + i * 0.12, 0.14 - i * 0.08, 0.4, 0, s * (-0.9 - i * 0.2)); b.ball(hz() ? 'G' : 'broth', 0.07, 0, s * (0.74 + i * 0.03), 0.5 + i * 0.16, 0.06 - i * 0.1); }
+    b.box('SD', 0.04, 0.04, 0.04, s * 0.1, 0.34, 0.96);
+    for (let i = 0; i < 3; i++) b.ball(hz() ? 'PD' : 'broth', 0.06, 0, s * (0.14 + i * 0.1), 0.44, 0.3 + pr(i) * 0.3, 1, 0.4, 1);
+  });
+  if (hz()) { b.gbox('G', 1.8, 0.5, 0.04, 0.04, 0, 0.3, 0.96); b.cyl('L', 0.02, 0.02, 0.4, 5, 0, 0.6, 0.2); }
+  return { group: b.build(mat) };
+}
+// Giraffe: a long neck for a long view.
+function head_giraffe(pal, mat) {
+  const b = nb(pal);
+  for (let i = 0; i < 4; i++) { b.cbox(i % 2 ? 'SD' : 'S', 0.34 - i * 0.02, 0.36, 0.34 - i * 0.02, 0, 0.14 + i * 0.36, 0.1 + i * 0.1, 0.06, 0.26); b.box('SD', 0.14, 0.14, 0.04, (i % 2 ? 0.08 : -0.08), 0.14 + i * 0.36, 0.3 + i * 0.1); }
+  if (hz()) { piston(b, 0.2, 0.7, 0.2, 1.2, 0.26); piston(b, -0.2, 0.7, 0.2, 1.2, 0.26); }
+  b.rbox('S', 0.5, 0.44, 0.8, 0, 1.6, 0.72, 0.12);
+  b.rbox('SL', 0.4, 0.26, 0.36, 0, 1.5, 1.14, 0.08);
+  b.box('SD', 0.05, 0.05, 0.04, 0.09, 1.54, 1.33); b.box('SD', 0.05, 0.05, 0.04, -0.09, 1.54, 1.33); b.box('SD', 0.3, 0.03, 0.04, 0, 1.42, 1.32);
+  b.sym((s) => {
+    b.ball('S', 0.1, 0, s * 0.27, 1.66, 0.94, 0.6, 1, 1); if (hz()) b.gbox('G', 2.8, 0.05, 0.1, 0.14, s * 0.29, 1.66, 0.94); else { b.box('eye', 0.05, 0.14, 0.12, s * 0.3, 1.66, 0.94); b.box('eyeW', 0.055, 0.05, 0.04, s * 0.3, 1.7, 0.98); }
+    b.flex(0.3); b.cyl('SD', 0.05, 0.06, 0.34, 6, s * 0.14, 1.98, 0.5); b.ball(hz() ? 'G' : 'SD', 0.09, 0, s * 0.14, 2.18, 0.5); b.flex(0);
+    b.box('S', 0.24, 0.06, 0.16, s * 0.34, 1.8, 0.44, 0, 0, s * 0.4);
+    b.box('SD', 0.04, 0.16, 0.2, s * 0.26, 1.56, 0.6);
+  });
+  if (!hz()) { b.ball('cream', 0.2, 1, 0, 1.92, 0.76, 1, 0.7, 1); b.ball('cherry', 0.09, 0, 0, 2.08, 0.76); }
+  else { b.tube('M', 0.14, 0.3, 8, 0, 1.86, 0.9); b.gtube('G', 2.6, 0.09, 0.05, 8, 0, 1.86, 1.06); }
+  return { group: b.build(mat) };
+}
+// Lobster: armoured carapace, eye stalks, long antennae.
+function head_lobster(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.28, 0.36);
+  b.rbox('S', 0.9, 0.5, 0.7, 0, 0.3, 0.4, 0.12);
+  b.tbox('S', 0.7, 0.4, 0.5, 0.5, 0.6, 0, 0.3, 0.96, H);
+  for (const z of [0.2, 0.44, 0.66]) b.box('SD', 0.92, 0.05, 0.05, 0, 0.56, z);
+  b.cone('SD', 0.08, 0.4, 4, 0, 0.42, 1.3, H);
+  b.sym((s) => {
+    b.cyl('SD', 0.035, 0.04, 0.3, 5, s * 0.26, 0.68, 0.74, 0.3); if (hz()) b.gball('G', 2.8, 0.09, 0, s * 0.26, 0.86, 0.8); else { b.ball('eye', 0.1, 0, s * 0.26, 0.86, 0.8); b.box('eyeW', 0.04, 0.04, 0.03, s * 0.24, 0.9, 0.88); }
+    b.cyl('SD', 0.02, 0.03, 1.2, 4, s * 0.5, 0.86, 0.9, 0.7, 0, s * -0.5);
+    b.cyl('SD', 0.02, 0.025, 0.5, 4, s * 0.16, 0.5, 1.2, 1.1, 0, s * -0.2);
+    for (let i = 0; i < 3; i++) b.box('SL', 0.1, 0.06, 0.2, s * (0.14 + i * 0.12), 0.08, 0.8 + i * 0.04);
+    b.rbox('SD', 0.14, 0.4, 0.5, s * 0.5, 0.3, 0.4, 0.04);
+  });
+  if (!hz()) { b.ball('butter', 0.3, 1, 0, 0.6, 0.3, 1.2, 0.4, 1); drips(b, 'butter', 0.7, 0.5, 0.58, 5, 9); }
+  else b.gbox('G', 1.8, 0.5, 0.05, 0.04, 0, 0.2, 1.0);
+  return { group: b.build(mat) };
+}
+
+// =====================================================================
+// ARMS (per side): an animal forelimb under a food pauldron.
+// =====================================================================
+// The limb is not baked into the pauldron: it is built as two pieces (upper arm, forearm) that the
+// frame hangs on a shoulder and an elbow joint. Returns the forearm builder so arm sets can add to it;
+// forearm coordinates are written in shoulder space and shifted to the elbow automatically.
+let LIMB_OUT = null;
+export function takeLimb() { const l = LIMB_OUT; LIMB_OUT = null; return l; }
+function forelimb(b, s, x, yE, zH, w) {
+  const u = nb(b.pal), f = nb(b.pal);
+  u.lathe('S', LIMB(w * 0.5, w * 0.42, Math.abs(yE)), 10, s * x, 0.04, 0, Math.PI);
+  u.ball('K', w * 0.36, 0, s * x, 0.0, 0);
+  u.box('SD', w * 0.7, 0.07, w * 0.9, s * x, yE * 0.45, 0);
+  if (hz()) u.cyl('K', 0.025, 0.025, Math.abs(yE) * 0.7, 5, s * (x - w * 0.36), yE / 2, 0.14, 0.2);
+  f.at(-s * x, -yE, 0);
+  f.axle('K', w * 0.52, w + 0.06, 8, s * x, yE, 0).axle('L', w * 0.3, w + 0.12, 6, s * x, yE, 0)
+    .lathe('S', LIMB(w * 0.48, w * 0.56, zH - 0.08), 10, s * x, yE, -0.04, H)
+    .box('SD', w + 0.02, 0.07, 0.16, s * x, yE + w * 0.34, zH * 0.3).box('SD', w + 0.02, 0.07, 0.12, s * x, yE + w * 0.34, zH * 0.55)
+    .box('SL', w * 0.6, 0.05, zH * 0.6, s * x, yE - w * 0.48, zH * 0.45)
+    .cbox('K', w * 0.84, w * 0.76, 0.16, s * x, yE, zH - 0.06, 0.03);
+  bolts(f, [[s * (x + w / 2 + 0.01), yE, zH * 0.3], [s * (x + w / 2 + 0.01), yE, zH * 0.6]]);
+  // wrist band, knuckle guard and an elbow pad
+  f.box(hz() ? 'W' : 'tomato', w + 0.04, w * 0.98, 0.06, s * x, yE, zH - 0.2);
+  f.rbox('SD', w * 0.7, 0.1, 0.22, s * x, yE + w * 0.5, zH - 0.12, 0.03);
+  f.rbox('SD', w * 0.9, 0.2, 0.2, s * x, yE + 0.02, -w * 0.5, 0.05);
+  if (hz()) f.gbox('G', 1.6, 0.03, 0.05, zH * 0.4, s * (x + w / 2 + 0.02), yE + 0.06, zH * 0.45);
+  else for (let i = 0; i < 3; i++) f.box('SL', 0.03, 0.05, 0.05, s * (x + w / 2 + 0.02), yE - 0.06 + i * 0.07, zH * 0.45);
+  LIMB_OUT = { u, f, x: s * x, yE, zH };
+  return f;
+}
+
+// Toast slice pauldron.
+function arms_std(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox('crust', 0.6, 0.56, 0.8, s * 0.14, 0.12, 0, 0.1);
+  b.box('toast', 0.05, 0.4, 0.62, s * 0.46, 0.12, 0);
+  b.box('toast', 0.44, 0.05, 0.62, s * 0.14, 0.41, 0);
+  lit(b, 'butter', 2.0, 0.24, 0.08, 0.24, s * 0.14, 0.47, 0, 0, 0.4, 0);
+  b.at(s * 0.14, 0, 0); seeds(b, 0.4, 0.56, 0.44, 5, s * 3 + 9); b.at();
+  if (hz()) { b.box('PD', 0.62, 0.05, 0.05, s * 0.14, 0.12, 0.41); bolts(b, [[s * 0.47, 0.3, 0.3], [s * 0.47, 0.3, -0.3], [s * 0.47, -0.06, 0.3], [s * 0.47, -0.06, -0.3]]); }
+  else b.box('lettuce', 0.62, 0.07, 0.84, s * 0.14, -0.18, 0);
+  forelimb(b, s, 0.12, -0.62, 0.8, 0.36);
+  return { group: b.build(mat), hand: [s * 0.12, -0.62, 0.8] };
+}
+// Bat wing.
+function arms_light(pal, mat, s) {
+  const b = nb(pal);
+  b.ball('berry', 0.3, 1, s * 0.1, 0.04, 0, 1, 0.9, 1.1);
+  b.cyl('berry', 0.04, 0.05, 1.3, 5, s * 0.34, 0.5, -0.5, -0.9, 0, s * -0.3);
+  b.cyl('berry', 0.03, 0.04, 1.0, 5, s * 0.36, 0.1, -0.6, -1.3, 0, s * -0.2);
+  b.cyl('berry', 0.03, 0.04, 0.9, 5, s * 0.34, -0.2, -0.5, -1.8, 0, s * -0.1);
+  b.tbox('berryD', 0.05, 0.9, 1.0, 1, 0.2, s * 0.3, 0.1, -0.6, 0.5, 0, s * -0.16);
+  b.tbox('berryD', 0.05, 0.6, 0.8, 1, 0.2, s * 0.4, -0.1, -0.9, 0.9, 0, s * -0.2);
+  b.cone('nail', 0.04, 0.16, 4, s * 0.5, 0.94, -1.0);
+  if (hz()) { b.gbox('G', 1.8, 0.06, 0.06, 0.5, s * 0.36, 0.34, -0.4, 0.6); b.gbox('G', 1.8, 0.06, 0.06, 0.4, s * 0.4, 0.0, -0.7, 1.1); }
+  forelimb(b, s, 0.1, -0.56, 0.74, 0.26);
+  return { group: b.build(mat), hand: [s * 0.1, -0.56, 0.74] };
+}
+// Taco shell pauldron, overstuffed.
+function arms_heavy(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox('taco', 0.1, 0.9, 1.1, s * -0.02, 0.2, 0, 0.04, 0, 0, s * 0.42);
+  b.rbox('taco', 0.1, 0.9, 1.1, s * 0.56, 0.2, 0, 0.04, 0, 0, s * -0.42);
+  b.box('taco', 0.44, 0.1, 1.1, s * 0.27, -0.2, 0);
+  b.box('meat', 0.4, 0.2, 1.0, s * 0.27, 0.2, 0);
+  b.box('lettuce', 0.46, 0.2, 1.1, s * 0.27, 0.42, 0);
+  for (let i = 0; i < 6; i++) b.box('lettuce', 0.22, 0.12, 0.22, s * (0.27 + (pr(i) - 0.5) * 0.4), 0.54, -0.5 + i * 0.2, 0, pr(i) * 2, 0.3);
+  for (let i = -1; i <= 1; i++) { if (hz()) b.gbox('R', 2.2, 0.16, 0.12, 0.16, s * 0.27, 0.64, i * 0.34); else { b.ball(i ? 'tomato' : 'cheese', 0.15, 0, s * 0.27, 0.66, i * 0.34); b.box('cheese', 0.05, 0.05, 0.4, s * 0.2, 0.62, i * 0.3 + 0.1, 0, i + 0.5, 0); } }
+  if (hz()) for (let i = -2; i <= 2; i++) bolts(b, [[s * 0.7, 0.2, i * 0.22]]);
+  b.box('SD', 0.5, 0.1, 0.5, s * 0.18, -0.46, 0.44);
+  forelimb(b, s, 0.18, -0.7, 0.92, 0.48);
+  return { group: b.build(mat), hand: [s * 0.18, -0.7, 0.92] };
+}
+// Nigiri pauldron on a steady flipper.
+function arms_gyro(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox('rice', 0.56, 0.4, 0.84, s * 0.14, 0.02, 0, 0.1);
+  b.rbox('salmon', 0.6, 0.2, 0.96, s * 0.14, 0.3, 0, 0.08);
+  for (let i = -3; i <= 3; i++) b.box(hz() ? 'PD' : 'rice', 0.62, 0.02, 0.04, s * 0.14, 0.405, i * 0.12, 0, 0.5, 0);
+  b.box('nori', 0.62, 0.6, 0.2, s * 0.14, 0.1, 0);
+  for (let i = 0; i < 6; i++) b.box('seed', 0.05, 0.05, 0.04, s * (0.14 + (pr(i) - 0.5) * 0.4), -0.06 + pr(i + 3) * 0.14, 0.43);
+  b.torus('L', 0.26, 0.04, s * 0.45, 0.04, 0, 0, H, 0); b.torus('K', 0.18, 0.03, s * 0.46, 0.04, 0, 0, H, 0);
+  b.gball('G', 2.2, 0.09, 0, s * 0.46, 0.04, 0);
+  const f = forelimb(b, s, 0.12, -0.6, 0.82, 0.32);
+  f.rbox('S', 0.06, 0.3, 0.6, s * 0.32, -0.6, 0.3, 0.02);
+  return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.82] };
+}
+// Lobster claws: crushing pincers carried above the weapon.
+function arms_claw(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox('S', 0.66, 0.5, 0.8, s * 0.2, 0.12, 0, 0.14);
+  for (const z of [-0.2, 0.1]) b.box('SD', 0.68, 0.06, 0.06, s * 0.2, 0.36, z);
+  b.cone('SD', 0.08, 0.24, 4, s * 0.5, 0.44, 0);
+  b.rbox('S', 0.3, 0.3, 0.5, s * 0.34, 0.16, 0.56, 0.06);
+  b.tbox('S', 0.4, 0.4, 0.9, 0.5, 0.4, s * 0.4, 0.34, 1.2, H);
+  b.tbox('SD', 0.3, 0.22, 0.7, 0.5, 0.3, s * 0.38, 0.02, 1.2, H);
+  for (let i = 0; i < 4; i++) b.cone('nail', 0.04, 0.1, 4, s * 0.4, 0.16, 0.96 + i * 0.16, Math.PI);
+  if (hz()) b.gbox('G', 2.0, 0.06, 0.06, 0.5, s * 0.4, 0.14, 1.1); else b.ball('butter', 0.1, 0, s * 0.4, 0.5, 0.2);
+  forelimb(b, s, 0.16, -0.68, 0.88, 0.42);
+  return { group: b.build(mat), hand: [s * 0.16, -0.68, 0.88] };
+}
+// Noodle arms: springy coils, fast and loose.
+function arms_noodle(pal, mat, s) {
+  const b = nb(pal);
+  b.cyl('pot', 0.34, 0.26, 0.3, 10, s * 0.12, 0.1, 0);
+  b.torus(hz() ? 'L' : 'pot', 0.34, 0.04, s * 0.12, 0.25, 0);
+  b.gcyl(hz() ? 'G' : 'broth', hz() ? 2.2 : 1.3, 0.3, 0.3, 0.04, 10, s * 0.12, 0.25, 0);
+  if (!hz()) { b.torus('noodle', 0.14, 0.05, s * 0.16, 0.3, 0.04, 0, 0.6, 0, 8); b.ball('leaf', 0.1, 0, s * 0.02, 0.3, -0.1, 1.3, 0.5, 1); b.cyl('pick', 0.02, 0.02, 0.6, 4, s * 0.26, 0.5, -0.1, 0.2, 0, s * -0.4); }
+  for (let i = 0; i < 5; i++) b.torus('noodle', 0.13, 0.055, s * 0.1, -0.08 - i * 0.1, 0);
+  b.cyl('K', 0.07, 0.07, 0.56, 6, s * 0.1, -0.3, 0);
+  b.ball('K', 0.15, 0, s * 0.1, -0.56, 0);
+  for (let i = 0; i < 5; i++) b.torus('noodle', 0.12, 0.05, s * 0.1, -0.56, 0.12 + i * 0.1, 0, 0, 0, 8);
+  b.tube('K', 0.06, 0.6, 6, s * 0.1, -0.56, 0.36);
+  b.rbox('S', 0.26, 0.24, 0.16, s * 0.1, -0.56, 0.68, 0.04);
+  return { group: b.build(mat), hand: [s * 0.1, -0.56, 0.74] };
+}
+
+// =====================================================================
+// Second wave: more species.
+// =====================================================================
+// Meatball Roller: one big ball in a fork (cozy: meatball in sauce and spaghetti / war: gyro sphere).
+function legs_ball(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.74;
+  const b = nb(pal);
+  b.rbox('S', 1.2, 0.36, 1.0, 0, hipY - 0.14, 0, 0.1); b.rbox('SL', 0.9, 0.12, 0.8, 0, hipY - 0.36, 0, 0.04);
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.1, 0); b.torus('L', 0.4, 0.04, 0, hipY + 0.16, 0);
+  b.sym((s) => { b.rbox('S', 0.2, 1.0, 0.4, s * 0.98, 1.14, 0, 0.05); b.box('SD', 0.22, 0.08, 0.42, s * 0.98, 1.3, 0); b.box('SD', 0.22, 0.08, 0.42, s * 0.98, 1.0, 0); b.axle('K', 0.22, 0.3, 8, s * 0.98, 0.8, 0); b.axle('L', 0.12, 0.34, 6, s * 0.98, 0.8, 0); piston(b, s * 0.98, 1.2, -0.3, 0.7, 0.3); });
+  b.cone('S', 0.16, 0.6, 6, 0, hipY - 0.14, -0.7, -1.8);
+  b.gbox('G', 1.8, 0.4, 0.07, 0.04, 0, hipY - 0.1, 0.51);
+  const body = put(group, b.build(mat));
+  const wb = nb(pal);
+  wb.ao = 0.18;
+  if (hz()) {
+    wb.ball('P', 0.8, 2); wb.torus('PD', 0.8, 0.07, 0, 0, 0, 0, H, 0, 16); wb.torus('PD', 0.8, 0.06, 0, 0, 0, 0, 0, 0, 16);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; wb.gbox('G', 1.6, 0.06, 0.2, 0.06, 0.2, Math.cos(a) * 0.79, Math.sin(a) * 0.79, a, 0, 0); wb.rbox('PL', 0.5, 0.1, 0.3, 0, Math.cos(a + 0.4) * 0.8, Math.sin(a + 0.4) * 0.8, 0.03, a + 0.4); }
+  } else {
+    wb.ball('meat', 0.8, 2);
+    for (let i = 0; i < 10; i++) wb.ball(i % 3 ? 'tomato' : 'crust', 0.2 + pr(i) * 0.14, 0, (pr(i) - 0.5) * 1.3, (pr(i + 3) - 0.5) * 1.3, (pr(i + 6) - 0.5) * 1.3, 1, 0.5, 1);
+    wb.torus('noodle', 0.82, 0.06, 0.3, 0, 0, 0, H, 0.3, 14); wb.torus('noodle', 0.82, 0.06, -0.26, 0, 0, 0, H, -0.2, 14); wb.torus('noodle', 0.82, 0.05, 0, 0, 0, 0.5, 0, 0, 14);
+    for (let i = 0; i < 6; i++) wb.box('leaf', 0.08, 0.05, 0.08, (pr(i + 20) - 0.5) * 1.1, (pr(i + 23) - 0.5) * 1.2, (pr(i + 26) - 0.5) * 1.2);
+  }
+  const ball = put(group, wb.build(mat), 0, 0.8, 0);
+  return { group, hipY, kind: 'wheel', body, wheel: { nodes: [ball], r: 0.8 } };
+}
+// Stilt Walk: three long spotted legs with hooves.
+function legs_tripod(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 2.2;
+  const b = nb(pal);
+  b.cyl('S', 0.6, 0.7, 0.36, 9, 0, hipY - 0.14, 0); b.cyl('SL', 0.5, 0.6, 0.1, 9, 0, hipY - 0.36, 0);
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.1, 0); b.torus('L', 0.4, 0.04, 0, hipY + 0.16, 0);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box('SD', 0.2, 0.16, 0.04, Math.sin(a) * 0.66, hipY - 0.14, Math.cos(a) * 0.66, 0, a, 0); }
+  b.cyl('S', 0.05, 0.07, 0.7, 5, 0, hipY - 0.3, -0.8, -1.2); b.ball('SD', 0.12, 0, 0, hipY - 0.56, -1.1);
+  if (hz()) b.gbox('G', 1.8, 0.3, 0.06, 0.04, 0, hipY - 0.12, 0.7);
+  const body = put(group, b.build(mat));
+  const L1 = 1.3, L2 = 1.55;
+  const legs = [0, 2.2, -2.2].map((a) => walkerLeg(group, pal, mat,
+    { hip: [Math.sin(a) * 0.5, hipY - 0.16, Math.cos(a) * 0.5], home: [Math.sin(a) * 1.25, 0.2, Math.cos(a) * 1.25], L1, L2, bend: [0, 1, 0] }, {
+      upper: (u) => { u.rbox('S', 0.3, L1, 0.34, 0, -L1 / 2, 0, 0.07); for (let i = 0; i < 4; i++) u.box('SD', 0.14, 0.16, 0.04, (i % 2 ? 0.06 : -0.06), -0.2 - i * 0.28, 0.18); piston(u, 0, -L1 * 0.5, -0.2, 0.7); u.axle('K', 0.16, 0.4, 8, 0, 0, 0).axle('K', 0.15, 0.38, 8, 0, -L1, 0).axle('L', 0.08, 0.42, 6, 0, -L1, 0); return u; },
+      lower: (u) => { u.rbox('S', 0.2, L2, 0.22, 0, -L2 / 2, 0, 0.05); for (let i = 0; i < 5; i++) u.box('SD', 0.1, 0.14, 0.04, (i % 2 ? 0.04 : -0.04), -0.2 - i * 0.26, 0.12); u.rbox('SD', 0.26, 0.2, 0.28, 0, -L2 + 0.12, 0, 0.04); return u; },
+      foot: (u) => u.cyl('K', 0.2, 0.26, 0.24, 6, 0, -0.06, 0).cyl('nail', 0.27, 0.27, 0.06, 6, 0, -0.16, 0).box('K', 0.04, 0.2, 0.3, 0, -0.06, 0.16),
+    }));
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.8, stepHeight: 0.6, stepTime: 0.2, gait: [[0], [1, 2]] } };
+}
+
+// Bagel Beaver: a seeded bagel with cream cheese and lox.
+function core_bagel(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.44); belly(b, 1.2, 1.1, 0.4);
+  b.torus('cake', 0.72, 0.36, 0, 0.9, 0, H, 0, 0, 16);
+  b.torus('cream', 0.76, 0.2, 0, 1.14, 0, H, 0, 0, 16); drips(b, 'cream', 1.9, 1.9, 1.1, 6, 3);
+  b.torus('cake', 0.72, 0.36, 0, 1.4, 0, H, 0, 0, 16);
+  b.rbox('salmon', 0.9, 0.08, 0.7, 0.5, 1.2, 0.4, 0.03, 0, 0.4, 0.1); b.ball('leaf', 0.2, 0, -0.7, 1.22, 0.5, 1.4, 0.3, 1);
+  for (let i = 0; i < 22; i++) { const a = pr(i) * TAU, r = 0.5 + pr(i + 40) * 0.44; b.box(i % 3 ? 'seed' : 'nori', 0.07, 0.04, 0.04, Math.cos(a) * r, 1.7 + (0.72 - Math.abs(r - 0.72)) * 0.1, Math.sin(a) * r, 0, a, 0); }
+  if (hz()) { b.gball('G', 2.6, 0.3, 1, 0, 1.5, 0); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; bolts(b, [[Math.cos(a) * 1.06, 1.4, Math.sin(a) * 1.06], [Math.cos(a) * 1.06, 0.9, Math.sin(a) * 1.06]]); } }
+  else { b.cyl('cream', 0.36, 0.36, 0.5, 10, 0, 1.3, 0); b.ball('tomato', 0.1, 0, 0.1, 1.58, 0.1); b.ball('leaf', 0.1, 0, -0.1, 1.58, -0.06); }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.74, 1.06);
+  b.sym((s) => b.axle('L', 0.26, 0.08, 8, s * 1.12, 1.05, 0));
+  b.axle('K', 0.2, 2.3, 8, 0, 1.05, 0);
+  return { group: b.build(mat), shoulderX: 1.22, shoulderY: 1.05, head: [0, 0.92, 1.02], back: [0, 0.8, -1.08] };
+}
+// Burrito Boar: tightly wrapped, half in foil.
+function core_burrito(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.42); belly(b, 1.1, 1.2, 0.38);
+  b.tube('bun', 0.68, 1.9, 14, 0, 1.12, 0);
+  b.tube(hz() ? 'PD' : 'L', 0.71, 1.0, 14, 0, 1.12, -0.5);
+  for (let i = 0; i < 7; i++) b.box(hz() ? 'P' : 'cream', 0.3, 0.04, 0.2, (pr(i) - 0.5) * 0.9, 1.12 + Math.sqrt(Math.max(0, 0.5 - (pr(i) - 0.5) ** 2 * 0.81)) * 1.0, -0.2 - pr(i + 5) * 0.7, pr(i) - 0.5, pr(i + 2) * 3, 0);
+  for (const z of [0.2, 0.5, 0.8]) b.box('crust', 0.9, 0.04, 0.07, 0, 1.8, z, 0, 0.5, 0);
+  b.tube(hz() ? 'K' : 'bun', 0.6, 0.08, 14, 0, 1.12, 0.96);
+  if (hz()) { b.gtube('G', 2.2, 0.4, 0.06, 12, 0, 1.12, 0.98); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box('L', 0.1, 0.1, 0.1, Math.cos(a) * 0.5, 1.12 + Math.sin(a) * 0.5, 0.98); } b.sym((s) => b.gbox('G', 1.5, 0.04, 0.12, 0.8, s * 0.7, 1.12, 0.3)); }
+  else { for (let i = 0; i < 9; i++) { const a = pr(i) * TAU, r = pr(i + 9) * 0.44; b.ball(['rice', 'meat', 'lettuce', 'tomato', 'cheese'][i % 5], 0.16, 0, Math.cos(a) * r, 1.12 + Math.sin(a) * r, 1.0, 1, 1, 0.6); } }
+  b.sym((s) => b.axle('L', 0.24, 0.08, 8, s * 0.9, 1.05, 0));
+  b.axle('K', 0.18, 1.9, 8, 0, 1.05, 0);
+  return { group: b.build(mat), shoulderX: 1.02, shoulderY: 1.05, head: [0, 0.5, 0.86], back: [0, 0.76, -1.0] };
+}
+// Avocado Axolotl: a halved avocado with the pit still in.
+function core_avocado(pal, mat) {
+  const b = nb(pal);
+  waist(b); belly(b, 1.1, 1.0, 0.38);
+  b.ball('avoD', 1.0, 2, 0, 0.98, 0, 1, 0.52, 1.2);
+  b.cyl('avoD', 0.92, 0.98, 0.12, 14, 0, 1.3, 0); b.cyl('avo', 0.84, 0.84, 0.08, 14, 0, 1.38, 0);
+  for (let i = 0; i < 5; i++) b.cyl(hz() ? 'PD' : 'avo', 0.84 - i * 0.14, 0.84 - i * 0.14, 0.02, 14, 0, 1.425 + i * 0.002, 0);
+  if (hz()) { b.gball('G', 2.8, 0.42, 2, 0, 1.46, 0, 1, 0.8, 1); b.torus('L', 0.5, 0.05, 0, 1.44, 0); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box('L', 0.3, 0.06, 0.08, Math.cos(a) * 0.68, 1.44, Math.sin(a) * 0.68, 0, -a, 0); } }
+  else { b.ball('meat', 0.42, 2, 0, 1.46, 0, 1, 0.8, 1); b.box('cream', 0.14, 0.06, 0.1, -0.14, 1.76, 0.12); b.ball('tomato', 0.07, 0, 0.6, 1.44, 0.3); b.ball('tomato', 0.06, 0, -0.5, 1.44, -0.44); b.box('seed', 0.05, 0.03, 0.05, 0.3, 1.43, -0.6); }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.8, 1.14);
+  b.sym((s) => b.axle('L', 0.24, 0.08, 8, s * 1.0, 0.98, 0));
+  b.axle('K', 0.2, 2.1, 8, 0, 0.98, 0);
+  return { group: b.build(mat), shoulderX: 1.1, shoulderY: 0.98, head: [0, 0.82, 1.06], back: [0, 0.76, -1.1] };
+}
+// Boba Basilisk: a sealed cup of milk tea and pearls.
+function core_boba(pal, mat) {
+  const b = nb(pal);
+  waist(b); belly(b, 1.0, 0.9, 0.38);
+  b.cyl('toast', 0.82, 0.62, 1.3, 14, 0, 1.24, 0);
+  b.cyl('crust', 0.7, 0.62, 0.4, 14, 0, 0.8, 0);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + pr(i); b.ball(hz() ? 'PD' : 'nori', 0.12, 0, Math.cos(a) * 0.66, 0.7 + pr(i + 8) * 0.3, Math.sin(a) * 0.66); }
+  b.cyl(hz() ? 'L' : 'cream', 0.86, 0.86, 0.08, 14, 0, 1.9, 0); b.ball(hz() ? 'PD' : 'cream', 0.8, 1, 0, 1.9, 0, 1, 0.3, 1);
+  b.cyl(hz() ? 'L' : 'tomato', 0.09, 0.09, 1.3, 8, 0.24, 2.3, -0.1, 0.2, 0, -0.2);
+  if (hz()) { b.gcyl('G', 2.4, 0.78, 0.74, 0.14, 14, 0, 1.4, 0); b.gcyl('G', 2.4, 0.1, 0.1, 0.06, 8, 0.36, 2.92, -0.22, 0.2, 0, -0.2); for (let i = 0; i < 4; i++) { const a = i * H + 0.78; b.box('PD', 0.14, 1.2, 0.14, Math.cos(a) * 0.76, 1.24, Math.sin(a) * 0.76); } }
+  else { b.box('cream', 0.5, 0.4, 0.04, 0, 1.4, 0.74); b.box('eye', 0.06, 0.08, 0.05, 0.1, 1.44, 0.76); b.box('eye', 0.06, 0.08, 0.05, -0.1, 1.44, 0.76); b.box('cheek', 0.14, 0.03, 0.05, 0, 1.32, 0.76); }
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.66, 0.84);
+  b.sym((s) => b.axle('L', 0.24, 0.08, 8, s * 0.94, 1.1, 0));
+  b.axle('K', 0.2, 2.0, 8, 0, 1.1, 0);
+  return { group: b.build(mat), shoulderX: 1.06, shoulderY: 1.1, head: [0, 0.74, 0.84], back: [0, 0.8, -0.86] };
+}
+
+// Axolotl: wide smile, feathery gills.
+function head_axolotl(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  b.ball('S', 0.44, 2, 0, 0.3, 0.46, 1.25, 0.8, 1);
+  b.box('SL', 0.7, 0.1, 0.4, 0, 0.1, 0.5);
+  eye(b, 0.38, 0.4, 0.74, 0.8); eye(b, -0.38, 0.4, 0.74, 0.8);
+  b.box('SD', 0.5, 0.03, 0.05, 0, 0.2, 0.88); b.box('SD', 0.05, 0.06, 0.05, 0.27, 0.23, 0.86); b.box('SD', 0.05, 0.06, 0.05, -0.27, 0.23, 0.86);
+  b.sym((s) => {
+    for (let i = 0; i < 3; i++) { const rz = s * (-0.5 - i * 0.5); b.cone('salmon', 0.09, 0.6, 5, s * (0.6 + i * 0.03), 0.42 + i * 0.16, 0.26 - i * 0.04, 0, 0, rz); for (let k = 0; k < 3; k++) b.box(hz() ? 'G' : 'cheek', 0.05, 0.05, 0.14, s * (0.66 + k * 0.1 + i * 0.03), 0.46 + i * 0.2 + k * (0.1 - i * 0.04), 0.26); }
+    if (!hz()) b.box('cheek', 0.12, 0.06, 0.04, s * 0.44, 0.24, 0.8);
+  });
+  if (!hz()) { b.cyl('avoD', 0.26, 0.26, 0.06, 10, 0, 0.66, 0.36); b.cyl('avo', 0.22, 0.22, 0.07, 10, 0, 0.67, 0.36); b.ball('meat', 0.09, 0, 0, 0.72, 0.36); }
+  else { b.cbox('PD', 0.6, 0.08, 0.5, 0, 0.64, 0.4, 0.03); b.cyl('L', 0.02, 0.02, 0.4, 5, 0.2, 0.86, 0.3); }
+  return { group: b.build(mat) };
+}
+// Boar: long snout, tusks, bristles.
+function head_boar(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.28, 0.4);
+  b.rbox('S', 0.84, 0.64, 0.7, 0, 0.36, 0.4, 0.14);
+  b.rbox('S', 0.5, 0.4, 0.56, 0, 0.24, 0.94, 0.1);
+  b.rbox('SL', 0.44, 0.34, 0.1, 0, 0.24, 1.24, 0.06); b.box('SD', 0.07, 0.1, 0.04, 0.1, 0.26, 1.3); b.box('SD', 0.07, 0.1, 0.04, -0.1, 0.26, 1.3);
+  eye(b, 0.26, 0.5, 0.76, 0.9); eye(b, -0.26, 0.5, 0.76, 0.9);
+  for (let i = 0; i < 5; i++) b.box('SD', 0.1, 0.16 - Math.abs(i - 2) * 0.03, 0.12, 0, 0.74, 0.14 + i * 0.14);
+  b.box(hz() ? 'PD' : 'bun', 0.88, 0.18, 0.3, 0, 0.56, 0.3); if (!hz()) b.box('crust', 0.9, 0.03, 0.05, 0, 0.6, 0.4);
+  b.sym((s) => {
+    b.cone('nail', 0.07, 0.4, 5, s * 0.26, 0.26, 1.1, 0.5, 0, s * -0.5); b.cone('nail', 0.05, 0.2, 5, s * 0.18, 0.1, 1.2, Math.PI - 0.3);
+    b.cone('S', 0.14, 0.3, 4, s * 0.36, 0.76, 0.2, 0, 0, s * -0.4); b.cone(hz() ? 'PD' : 'cheek', 0.08, 0.2, 4, s * 0.36, 0.74, 0.25, 0, 0, s * -0.4);
+    b.box('SD', 0.06, 0.3, 0.3, s * 0.43, 0.3, 0.44);
+    if (hz()) bolts(b, [[s * 0.43, 0.56, 0.6], [s * 0.26, 0.4, 1.2]]);
+  });
+  return { group: b.build(mat) };
+}
+// Cheetah: small, sleek, tear-striped, with a churro crest.
+function head_cheetah(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.18, 0.4);
+  b.rbox('S', 0.6, 0.5, 0.64, 0, 0.34, 0.42, 0.14);
+  b.rbox('SL', 0.36, 0.24, 0.3, 0, 0.22, 0.82, 0.07);
+  b.box('eye', 0.12, 0.07, 0.05, 0, 0.3, 0.98); b.box('SD', 0.22, 0.03, 0.04, 0, 0.16, 0.96);
+  eye(b, 0.18, 0.44, 0.75, 0.9); eye(b, -0.18, 0.44, 0.75, 0.9);
+  b.sym((s) => {
+    b.box('SD', 0.04, 0.26, 0.04, s * 0.2, 0.26, 0.76, 0, 0, s * -0.2);
+    b.ball('S', 0.13, 0, s * 0.24, 0.64, 0.24, 1, 1, 0.6); b.ball(hz() ? 'PD' : 'SD', 0.07, 0, s * 0.24, 0.64, 0.29, 1, 1, 0.6);
+    for (let i = 0; i < 4; i++) b.box('SD', 0.06, 0.06, 0.04, s * 0.31, 0.24 + (i % 2) * 0.2, 0.2 + i * 0.12);
+    for (const y of [0.24, 0.19]) b.box('L', 0.26, 0.012, 0.012, s * 0.3, y, 0.86, 0, s * -0.3, 0);
+  });
+  b.tube('cake', 0.1, 0.7, 6, 0, 0.66, 0.36);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box(hz() ? 'PD' : 'syrup', 0.03, 0.03, 0.7, Math.cos(a) * 0.1, 0.66 + Math.sin(a) * 0.1, 0.36); }
+  for (let i = 0; i < 6; i++) b.box('seed', 0.03, 0.03, 0.03, (pr(i) - 0.5) * 0.14, 0.77, 0.1 + i * 0.1);
+  if (hz()) b.gtube('G', 2.4, 0.06, 0.04, 6, 0, 0.66, 0.72);
+  return { group: b.build(mat) };
+}
+// Beaver: buck teeth and a bagel for a hat.
+function head_beaver(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.24, 0.4);
+  b.rbox('S', 0.74, 0.6, 0.68, 0, 0.36, 0.42, 0.16);
+  b.rbox('SL', 0.5, 0.3, 0.3, 0, 0.24, 0.84, 0.1);
+  b.box('eye', 0.16, 0.1, 0.06, 0, 0.36, 1.0);
+  b.box('nail', 0.1, 0.18, 0.05, 0.06, 0.1, 0.98); b.box('nail', 0.1, 0.18, 0.05, -0.06, 0.1, 0.98); b.box('SD', 0.02, 0.18, 0.055, 0, 0.1, 0.98);
+  eye(b, 0.22, 0.5, 0.77); eye(b, -0.22, 0.5, 0.77);
+  b.sym((s) => { b.ball('S', 0.12, 0, s * 0.34, 0.68, 0.3, 1, 1, 0.6); b.ball(hz() ? 'PD' : 'SD', 0.06, 0, s * 0.34, 0.68, 0.35, 1, 1, 0.6); for (const y of [0.3, 0.24]) b.box('L', 0.26, 0.012, 0.012, s * 0.36, y, 0.9, 0, s * -0.3, 0); if (!hz()) b.box('cheek', 0.1, 0.06, 0.04, s * 0.3, 0.3, 0.78); });
+  b.torus('cake', 0.26, 0.13, 0, 0.74, 0.4, H, 0, 0, 12); b.torus('cream', 0.27, 0.07, 0, 0.82, 0.4, H, 0, 0, 12);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.box('seed', 0.05, 0.03, 0.03, Math.cos(a) * 0.26, 0.89, 0.4 + Math.sin(a) * 0.26, 0, a, 0); }
+  if (hz()) b.gcyl('G', 2.2, 0.1, 0.1, 0.06, 8, 0, 0.8, 0.4);
+  return { group: b.build(mat) };
+}
+
+// Churro bundle on a spotted sprinter's arm.
+function arms_churro(pal, mat, s) {
+  const b = nb(pal);
+  for (const [x, y] of [[0.02, 0.06], [0.26, 0.06], [0.14, 0.26]]) {
+    b.tube('cake', 0.13, 0.9, 6, s * x, y, 0);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box(hz() ? 'PD' : 'syrup', 0.03, 0.03, 0.9, s * x + Math.cos(a) * 0.13, y + Math.sin(a) * 0.13, 0); }
+    if (hz()) b.gtube('G', 2.0, 0.07, 0.03, 6, s * x, y, 0.46); else b.tube('syrup', 0.08, 0.04, 6, s * x, y, 0.46);
+  }
+  b.box(hz() ? 'L' : 'cream', 0.5, 0.5, 0.12, s * 0.14, 0.14, -0.1);
+  for (let i = 0; i < 8; i++) b.box('seed', 0.04, 0.04, 0.04, s * (pr(i) * 0.3), 0.36 + pr(i + 3) * 0.06, (pr(i + 6) - 0.5) * 0.8);
+  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28);
+  for (let i = 0; i < 4; i++) f.box('SD', 0.06, 0.06, 0.06, s * 0.25, -0.5 - (i % 2) * 0.14, 0.16 + i * 0.14);
+  return { group: b.build(mat), hand: [s * 0.1, -0.58, 0.78] };
+}
+// Pie shields: a lattice pie strapped to each forearm.
+function arms_shield(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox('S', 0.6, 0.5, 0.74, s * 0.16, 0.1, 0, 0.14); b.box('SD', 0.62, 0.07, 0.3, s * 0.16, 0.34, 0);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38);
+  const x = s * 0.5;
+  f.axle(hz() ? 'PD' : 'L', 0.78, 0.08, 14, x, -0.36, 0.44);
+  f.axle(hz() ? 'P' : 'crust', 0.72, 0.1, 14, x + s * 0.06, -0.36, 0.44);
+  if (hz()) {
+    f.gbox('G', 2.0, 0.04, 0.14, 0.7, x + s * 0.12, -0.2, 0.44); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; bolts(f, [[x + s * 0.12, -0.36 + Math.cos(a) * 0.62, 0.44 + Math.sin(a) * 0.62]]); }
+    for (let i = -2; i <= 2; i++) f.box('W', 0.03, 0.12, 0.14, x + s * 0.12, -0.7, 0.44 + i * 0.2, 0.5);
+  } else {
+    f.axle('tomato', 0.6, 0.11, 14, x + s * 0.07, -0.36, 0.44);
+    for (let i = -2; i <= 2; i++) { f.box('toast', 0.05, 0.1, 1.1 - Math.abs(i) * 0.2, x + s * 0.13, -0.36 + i * 0.24, 0.44); f.box('toast', 0.05, 1.1 - Math.abs(i) * 0.2, 0.1, x + s * 0.14, -0.36, 0.44 + i * 0.24); }
+    f.torus('toast', 0.7, 0.07, x + s * 0.1, -0.36, 0.44, 0, H, 0, 14);
+  }
+  f.box('K', 0.3, 0.12, 0.12, s * 0.34, -0.5, 0.3); f.box('K', 0.3, 0.12, 0.12, s * 0.34, -0.5, 0.6);
+  return { group: b.build(mat), hand: [s * 0.14, -0.64, 0.84] };
+}
+
+// =====================================================================
+// Third wave.
+// =====================================================================
+// Capybara Trot: a sturdy four-legged mammal gait.
+function legs_trot(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.5;
+  const b = nb(pal);
+  b.rbox('S', 1.2, 0.62, 2.3, 0, hipY - 0.26, 0, 0.18); b.rbox('SL', 0.96, 0.16, 2.0, 0, hipY - 0.58, 0, 0.06);
+  b.cyl('K', 0.38, 0.44, 0.2, 10, 0, hipY + 0.1, 0); b.torus('L', 0.42, 0.04, 0, hipY + 0.16, 0);
+  for (const z of [-0.7, 0.7]) { b.box('SD', 1.22, 0.07, 0.1, 0, hipY + 0.04, z); b.sym((s) => bolts(b, [[s * 0.61, hipY - 0.2, z]])); }
+  if (hz()) b.sym((s) => b.gbox('G', 1.6, 0.04, 0.12, 1.2, s * 0.61, hipY - 0.3, 0));
+  else { b.rbox('tomato', 1.24, 0.1, 0.5, 0, hipY + 0.07, -0.74, 0.03); b.rbox('cream', 1.24, 0.1, 0.4, 0, hipY + 0.07, -1.0, 0.03); b.ball('leaf', 0.18, 0, 0.4, hipY + 0.14, -0.86, 1.4, 0.3, 1); }
+  tail(b, 'S', 'SD', 0, hipY - 0.2, -1.1, 0.5, 0.16, 0.2, 3);
+  const body = put(group, b.build(mat));
+  const L1 = 0.68, L2 = 0.68;
+  const legs = [];
+  for (const sz of [1, -1]) for (const sx of [1, -1]) {
+    legs.push(walkerLeg(group, pal, mat,
+      { hip: [sx * 0.5, hipY - 0.44, sz * 0.82], home: [sx * 0.6, 0.2, sz * 0.9], L1, L2, bend: [0, 0, sz] }, {
+        upper: (u) => { u.lathe('S', LIMB(0.27, 0.21, L1), 10, 0, 0.02, 0, Math.PI).box('SD', 0.44, 0.07, 0.48, 0, -L1 * 0.7, 0).axle('K', 0.15, 0.48, 8, 0, -L1, 0); piston(u, 0, -L1 * 0.5, -0.24 * sz, 0.4); return u; },
+        lower: (u) => u.lathe('S', LIMB(0.2, 0.19, L2), 10, 0, 0, 0, Math.PI).box('SD', 0.36, 0.1, 0.4, 0, -L2 + 0.1, 0),
+        foot: (u) => nails(u.rbox('S', 0.44, 0.22, 0.56, 0, -0.07, 0.06, 0.07).cyl('K', 0.1, 0.1, 0.36, 8, 0, 0.04, 0, 0, 0, H), 0.38, -0.1, 0.36),
+      }));
+  }
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.56, stepHeight: 0.3, stepTime: 0.17, gait: [[0, 3], [1, 2]] } };
+}
+// Basilisk Slither: a coiled base and a tail that snakes behind.
+function legs_slither(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.34;
+  const base = node(group);
+  const b = nb(pal);
+  b.torus('S', 0.72, 0.32, 0, 0.36, 0, H, 0, 0, 14); b.torus('SD', 0.72, 0.12, 0, 0.62, 0, H, 0, 0, 14);
+  b.torus('S', 0.52, 0.28, 0, 0.82, 0.04, H, 0, 0, 12);
+  b.cyl('S', 0.4, 0.5, 0.4, 10, 0, 1.06, 0); b.cyl('SL', 0.3, 0.44, 0.5, 8, 0, 0.9, 0.36, 0.3);
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY - 0.06, 0); b.torus('L', 0.4, 0.04, 0, hipY, 0);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; if (hz()) b.gbox('G', 1.5, 0.08, 0.08, 0.08, Math.cos(a) * 1.02, 0.36, Math.sin(a) * 1.02); else b.ball('nori', 0.09, 0, Math.cos(a) * 1.0, 0.4, Math.sin(a) * 1.0); }
+  put(base, b.build(mat));
+  const segs = [];
+  for (let i = 0; i < 6; i++) {
+    const r = 0.36 - i * 0.05;
+    const sb = nb(pal);
+    sb.ball('S', r, 1, 0, 0, 0, 1, 0.8, 1.5); sb.cyl('SD', r * 0.9, r * 0.9, 0.08, 8, 0, 0, 0, H);
+    sb.box('SL', r * 0.9, 0.06, r * 2, 0, -r * 0.7, 0);
+    if (!hz()) sb.ball('nori', 0.07, 0, r * 0.5, r * 0.5, 0.1); else sb.gbox('G', 1.6, 0.06, 0.06, r * 1.4, 0, r * 0.7, 0);
+    if (i === 5) sb.cone('SD', r * 0.6, 0.5, 6, 0, 0, -0.5, -H);
+    const n = put(group, sb.build(mat), 0, 0.3 + r * 0.3, -0.8 - i * 0.52);
+    segs.push(n);
+  }
+  return { group, hipY, kind: 'slither', body: base, slither: { segs, phase: 0 } };
+}
+
+// Caprese Capybara: tomato, mozzarella and basil, stacked.
+function core_caprese(pal, mat) {
+  const b = nb(pal);
+  waist(b); belly(b, 1.2, 1.1, 0.4);
+  for (let i = 0; i < 5; i++) {
+    const y = 0.76 + i * 0.24, ox = (i % 2 ? 0.07 : -0.06), oz = (i % 3 - 1) * 0.05;
+    b.cyl(i % 2 ? 'cream' : 'tomato', 0.96 - i * 0.03, 0.98 - i * 0.03, 0.2, 14, ox, y, oz);
+    if (hz()) b.gcyl('G', 1.5, 0.99 - i * 0.03, 0.99 - i * 0.03, 0.03, 14, ox, y + 0.11, oz);
+    else if (i < 4) for (let k = 0; k < 3; k++) { const a = i * 1.3 + k * 2.1; b.ball('leaf', 0.24, 0, Math.cos(a) * 0.92, y + 0.12, Math.sin(a) * 0.92, 1.3, 0.2, 0.8); }
+  }
+  if (hz()) { b.cyl('PD', 0.5, 0.7, 0.2, 10, 0, 2.0, 0); b.gball('G', 2.6, 0.2, 0, 0, 2.14, 0); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; bolts(b, [[Math.cos(a) * 0.8, 1.86, Math.sin(a) * 0.8]]); } }
+  else { for (let i = 0; i < 5; i++) b.box('syrup', 1.5, 0.02, 0.05, 0, 1.845, -0.5 + i * 0.25, 0, 0.7, 0); b.ball('leaf', 0.3, 0, 0.1, 1.9, 0, 1.4, 0.25, 1); for (let i = 0; i < 6; i++) b.box('seed', 0.04, 0.03, 0.04, (pr(i) - 0.5) * 1.2, 1.86, (pr(i + 5) - 0.5) * 1.2); }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.82, 0.99);
+  b.sym((s) => b.axle('L', 0.26, 0.08, 8, s * 1.0, 1.05, 0));
+  b.axle('K', 0.2, 2.1, 8, 0, 1.05, 0);
+  return { group: b.build(mat), shoulderX: 1.12, shoulderY: 1.05, head: [0, 0.86, 0.98], back: [0, 0.8, -1.0] };
+}
+// Churro Cheetah: a paper cone of churros with a pot of chocolate.
+function core_churros(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.36); belly(b, 0.9, 0.84, 0.4);
+  b.tbox(hz() ? 'PD' : 'cream', 1.0, 0.9, 0.9, 1.3, 1.3, 0, 1.0, 0);
+  if (!hz()) for (let i = 0; i < 5; i++) b.box('tomato', 0.1, 0.92, 0.03, -0.4 + i * 0.2, 1.0, 0.52, -0.16);
+  const pts = [[0, 0], [0.34, 0.14], [-0.34, 0.14], [0.2, -0.3], [-0.2, -0.3], [0, 0.36]];
+  pts.forEach(([x, z], i) => {
+    const h = 1.2 + pr(i) * 0.4;
+    b.cyl('cake', 0.15, 0.15, h, 6, x, 1.3 + h / 2, z, (pr(i + 3) - 0.5) * 0.2, 0, (pr(i + 5) - 0.5) * 0.2);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU; b.box(hz() ? 'PD' : 'syrup', 0.03, h, 0.03, x + Math.cos(a) * 0.15, 1.3 + h / 2, z + Math.sin(a) * 0.15); }
+    if (hz()) b.gcyl('G', 2.4, 0.1, 0.1, 0.05, 6, x, 1.32 + h, z); else for (let k = 0; k < 3; k++) b.box('seed', 0.04, 0.04, 0.04, x + (pr(i + k) - 0.5) * 0.2, 1.5 + k * 0.3, z + 0.15);
+  });
+  b.cyl(hz() ? 'L' : 'cream', 0.26, 0.2, 0.3, 10, 0.66, 0.9, -0.3); b.gcyl(hz() ? 'G' : 'meat', hz() ? 2.2 : 0.9, 0.22, 0.22, 0.04, 10, 0.66, 1.05, -0.3);
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.72, 0.5);
+  b.sym((s) => b.axle('L', 0.22, 0.08, 8, s * 0.86, 1.0, 0));
+  b.axle('K', 0.16, 1.8, 8, 0, 1.0, 0);
+  return { group: b.build(mat), shoulderX: 1.0, shoulderY: 1.0, head: [0, 0.74, 0.74], back: [0, 0.74, -0.74] };
+}
+// Benedict Lobster: muffin, ham, a poached egg, and too much hollandaise.
+function core_benedict(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.46); belly(b, 1.4, 1.2, 0.42);
+  b.cyl('toast', 1.04, 1.0, 0.36, 14, 0, 0.86, 0); b.cyl('crust', 1.06, 1.06, 0.1, 14, 0, 0.86, 0);
+  for (let i = 0; i < 12; i++) b.box('crust', 0.07, 0.07, 0.05, Math.cos(i * 0.52) * 1.03, 0.76 + pr(i) * 0.2, Math.sin(i * 0.52) * 1.03);
+  b.cyl('salmon', 1.1, 1.1, 0.1, 12, 0.04, 1.1, 0); frill(b, hz() ? 'PD' : 'salmon', 2.0, 2.0, 1.08, 10, 0.3);
+  b.ball(hz() ? 'PL' : 'cream', 0.94, 2, 0, 1.24, 0, 1, 0.56, 1);
+  if (hz()) { b.gball('G', 2.6, 0.5, 2, 0, 1.56, 0.1, 1, 0.6, 1); b.torus('L', 0.56, 0.05, 0, 1.6, 0.1); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; bolts(b, [[Math.cos(a) * 0.9, 1.3, Math.sin(a) * 0.9]]); } }
+  else { b.ball('butter', 0.5, 2, 0, 1.56, 0.1, 1, 0.6, 1); b.cyl('butter', 0.86, 0.9, 0.06, 12, 0, 1.36, 0); drips(b, 'butter', 1.7, 1.7, 1.38, 9, 4); for (let i = 0; i < 6; i++) b.box('leaf', 0.05, 0.04, 0.12, (pr(i) - 0.5) * 0.8, 1.84, (pr(i + 4) - 0.5) * 0.6, 0, pr(i) * 3, 0); b.box('eye', 0.04, 0.03, 0.04, 0.2, 1.84, 0.3); b.box('eye', 0.04, 0.03, 0.04, -0.1, 1.84, -0.2); }
+  b.gbox('G', 1.8, 0.4, 0.08, 0.05, 0, 0.8, 1.06);
+  b.sym((s) => b.axle('L', 0.28, 0.08, 8, s * 1.1, 1.05, 0));
+  b.axle('K', 0.22, 2.3, 8, 0, 1.05, 0);
+  return { group: b.build(mat), shoulderX: 1.22, shoulderY: 1.05, head: [0, 0.84, 1.04], back: [0, 0.8, -1.08] };
+}
+// Sundae Giraffe: a tall parfait glass, layered to the brim.
+function core_parfait(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.36); belly(b, 0.9, 0.84, 0.4);
+  b.cyl('L', 0.5, 0.6, 0.12, 12, 0, 0.72, 0);
+  const layers = ['berry', 'cream', 'toast', 'cherry', 'cream'];
+  layers.forEach((c, i) => {
+    const r0 = 0.5 + i * 0.07, r1 = 0.57 + i * 0.07;
+    b.cyl(c, r1, r0, 0.26, 14, 0, 0.9 + i * 0.26, 0);
+    if (hz()) b.gcyl('G', 1.5, r1 + 0.01, r1 + 0.01, 0.03, 14, 0, 1.03 + i * 0.26, 0);
+  });
+  b.torus('L', 0.86, 0.05, 0, 2.06, 0);
+  if (hz()) { b.cyl('PD', 0.7, 0.86, 0.2, 12, 0, 2.16, 0); b.cyl('L', 0.06, 0.06, 0.8, 6, 0.3, 2.5, -0.2); b.gball('G', 2.6, 0.1, 0, 0.3, 2.94, -0.2); for (let i = 0; i < 4; i++) { const a = i * H + 0.78; b.box('PD', 0.1, 1.4, 0.1, Math.cos(a) * 0.74, 1.4, Math.sin(a) * 0.74, 0, 0, 0); } }
+  else { b.ball('cream', 0.7, 2, 0, 2.2, 0, 1, 0.6, 1); b.ball('cream', 0.44, 1, 0.06, 2.56, 0, 1, 0.7, 1); b.ball('cherry', 0.16, 0, 0.06, 2.9, 0); b.cyl('woodD', 0.015, 0.015, 0.2, 4, 0.1, 3.06, 0, 0, 0, -0.4); b.box('cake', 0.3, 0.7, 0.05, -0.4, 2.6, -0.2, 0, 0.4, 0.3); for (let i = 0; i < 8; i++) b.box(['icing', 'butter', 'leaf', 'tomato'][i % 4], 0.04, 0.04, 0.1, (pr(i) - 0.5) * 0.9, 2.5 + pr(i + 6) * 0.2, (pr(i + 3) - 0.5) * 0.9, pr(i), pr(i + 1) * 3, 0); b.box('syrup', 0.1, 0.4, 0.04, 0.3, 2.2, 0.62); }
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.72, 0.5);
+  b.sym((s) => b.axle('L', 0.22, 0.08, 8, s * 0.86, 1.1, 0));
+  b.axle('K', 0.16, 1.8, 8, 0, 1.1, 0);
+  return { group: b.build(mat), shoulderX: 1.0, shoulderY: 1.1, head: [0, 0.74, 0.72], back: [0, 0.8, -0.78] };
+}
+
+// Capybara: unbothered, with something balanced on its head.
+function head_capybara(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.26, 0.4);
+  b.rbox('S', 0.72, 0.58, 1.0, 0, 0.36, 0.54, 0.18);
+  b.rbox('SD', 0.5, 0.26, 0.1, 0, 0.36, 1.06, 0.06); b.box('eye', 0.06, 0.06, 0.04, 0.1, 0.38, 1.11); b.box('eye', 0.06, 0.06, 0.04, -0.1, 0.38, 1.11); b.box('SD', 0.3, 0.03, 0.04, 0, 0.2, 1.05);
+  b.sym((s) => { eye(b, s * 0.24, 0.52, 0.86, 0.8); b.box('S', 0.18, 0.08, 0.05, s * 0.24, 0.58, 0.87); b.ball('S', 0.1, 0, s * 0.3, 0.7, 0.22, 1, 1, 0.6); b.ball(hz() ? 'PD' : 'SD', 0.05, 0, s * 0.3, 0.7, 0.26, 1, 1, 0.6); for (const y of [0.3, 0.24]) b.box('L', 0.24, 0.012, 0.012, s * 0.4, y, 0.98, 0, s * -0.3, 0); });
+  if (hz()) { b.cbox('PD', 0.6, 0.08, 0.7, 0, 0.68, 0.5, 0.03); b.gbox('G', 2.0, 0.3, 0.05, 0.05, 0, 0.74, 0.7); }
+  else { b.cyl('tomato', 0.2, 0.2, 0.08, 10, 0, 0.7, 0.5); b.cyl('cream', 0.18, 0.18, 0.08, 10, 0.02, 0.78, 0.5); b.ball('leaf', 0.14, 0, 0, 0.84, 0.5, 1.4, 0.3, 1); b.ball('tomato', 0.1, 0, 0.02, 0.9, 0.5); }
+  return { group: b.build(mat) };
+}
+// Salamander: flat spotted head, crouton crown.
+function head_salamander(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  b.tbox('S', 0.86, 0.3, 0.9, 0.4, 1, 0, 0.26, 0.5, H); b.rbox('S', 0.86, 0.3, 0.5, 0, 0.26, 0.3, 0.1);
+  b.rbox('SL', 0.7, 0.1, 0.9, 0, 0.1, 0.5, 0.03);
+  b.sym((s) => { b.ball('S', 0.17, 1, s * 0.3, 0.44, 0.5); eye(b, s * 0.3, 0.46, 0.65, 0.9); for (let i = 0; i < 3; i++) b.ball(hz() ? 'G' : 'butter', 0.06, 0, s * (0.16 + i * 0.1), 0.42, 0.14 + pr(i) * 0.5, 1, 0.4, 1); b.box('SD', 0.04, 0.04, 0.04, s * 0.08, 0.3, 0.94); });
+  b.box('SD', 0.5, 0.03, 0.04, 0, 0.18, 0.92);
+  frill(b, 'lettuce', 0.9, 0.3, 0.3, 8, 0.2);
+  if (hz()) { b.cbox('PD', 0.5, 0.08, 0.5, 0, 0.44, 0.3, 0.03); b.cyl('L', 0.02, 0.02, 0.5, 5, -0.2, 0.7, 0.2); }
+  else for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; b.rbox('toast', 0.16, 0.16, 0.16, Math.cos(a) * 0.22, 0.52, 0.24 + Math.sin(a) * 0.18, 0.03, pr(i), pr(i + 1), 0); b.box('crust', 0.17, 0.03, 0.17, Math.cos(a) * 0.22, 0.61, 0.24 + Math.sin(a) * 0.18, pr(i), pr(i + 1), 0); }
+  return { group: b.build(mat) };
+}
+// Basilisk: hooded, fanged, crowned in pearls.
+function head_basilisk(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.5);
+  b.rbox('S', 0.56, 0.4, 0.6, 0, 0.36, 0.36, 0.12); b.tbox('S', 0.56, 0.4, 0.5, 0.5, 0.6, 0, 0.36, 0.9, H);
+  b.rbox('SL', 0.44, 0.1, 0.8, 0, 0.14, 0.6, 0.03);
+  b.sym((s) => {
+    b.tbox('S', 0.5, 0.9, 0.08, 0.5, 1, s * 0.5, 0.36, 0.1, 0, s * 0.4, s * -0.5); b.tbox('SL', 0.4, 0.7, 0.05, 0.5, 1, s * 0.5, 0.36, 0.15, 0, s * 0.4, s * -0.5);
+    eye(b, s * 0.2, 0.46, 0.67, 0.9);
+    b.cone('nail', 0.04, 0.24, 4, s * 0.12, 0.02, 1.0, Math.PI);
+    b.box(hz() ? 'G' : 'tomato', 0.03, 0.03, 0.3, s * 0.05, 0.16, 1.26, 0, s * 0.3, 0);
+  });
+  for (let i = 0; i < 5; i++) b.ball(hz() ? 'G' : 'nori', 0.08 - i * 0.008, 0, 0, 0.62, 0.7 - i * 0.16);
+  b.box('SD', 0.3, 0.03, 0.04, 0, 0.2, 1.12);
+  return { group: b.build(mat) };
+}
+// Badger: white stripe, bun on top.
+function head_badger(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.24, 0.4);
+  b.rbox('S', 0.7, 0.54, 0.7, 0, 0.36, 0.42, 0.16); b.tbox('S', 0.5, 0.34, 0.5, 0.5, 0.6, 0, 0.3, 0.92, H);
+  b.box('SL', 0.2, 0.56, 0.72, 0, 0.37, 0.42); b.box('SL', 0.16, 0.3, 0.4, 0, 0.36, 0.94);
+  b.box('eye', 0.12, 0.08, 0.05, 0, 0.3, 1.16);
+  b.sym((s) => { eye(b, s * 0.22, 0.46, 0.78); b.box('SD', 0.2, 0.3, 0.05, s * 0.22, 0.44, 0.77); b.ball('S', 0.1, 0, s * 0.3, 0.66, 0.22, 1, 1, 0.6); b.ball('SL', 0.05, 0, s * 0.3, 0.66, 0.27, 1, 1, 0.6); b.cone('nail', 0.03, 0.1, 4, s * 0.1, 0.14, 1.06, Math.PI); });
+  b.ball(hz() ? 'PL' : 'bun', 0.34, 1, 0, 0.72, 0.36, 1, 0.6, 1);
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; b.box(hz() ? 'PD' : 'toast', 0.03, 0.03, 0.2, Math.sin(a) * 0.14, 0.9, 0.36 + Math.cos(a) * 0.14, 0.5, a, 0); }
+  if (hz()) b.gball('G', 2.4, 0.07, 0, 0, 0.94, 0.36);
+  return { group: b.build(mat) };
+}
+
+// Bao mitts: a steamed bun for a fist.
+function arms_bao(pal, mat, s) {
+  const b = nb(pal);
+  b.cyl('wood', 0.42, 0.42, 0.3, 12, s * 0.16, 0.14, 0); b.cyl('woodD', 0.44, 0.44, 0.06, 12, s * 0.16, 0.14, 0); b.cyl('woodD', 0.44, 0.44, 0.06, 12, s * 0.16, 0.28, 0);
+  b.ball(hz() ? 'PL' : 'bun', 0.3, 1, s * 0.16, 0.36, 0, 1, 0.6, 1);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.36);
+  f.ball(hz() ? 'P' : 'bun', 0.4, 2, s * 0.14, -0.62, 0.46, 1, 0.9, 1.1);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; f.box(hz() ? 'PD' : 'toast', 0.03, 0.03, 0.24, s * 0.14 + Math.sin(a) * 0.14, -0.3, 0.46 + Math.cos(a) * 0.14, 0.5, a, 0); }
+  if (hz()) { for (const z of [0.3, 0.6]) f.gbox('G', 1.6, 0.06, 0.06, 0.06, s * 0.52, -0.6, z); f.box('W', 0.5, 0.06, 0.1, s * 0.14, -0.24, 0.46); }
+  return { group: b.build(mat), hand: [s * 0.14, -0.64, 0.84] };
+}
+// Salad tongs: precise, with a bowl on the shoulder.
+function arms_tongs(pal, mat, s) {
+  const b = nb(pal);
+  b.cyl(hz() ? 'PD' : 'wood', 0.42, 0.26, 0.3, 12, s * 0.14, 0.12, 0); b.torus(hz() ? 'L' : 'woodD', 0.42, 0.04, s * 0.14, 0.27, 0);
+  if (hz()) b.gcyl('G', 2.0, 0.34, 0.34, 0.04, 10, s * 0.14, 0.27, 0);
+  else { b.ball('lettuce', 0.34, 1, s * 0.14, 0.3, 0, 1, 0.5, 1); frill(b, 'lettuce', 0.5, 0.5, 0.36, 8, 0.2); b.ball('tomato', 0.1, 0, s * 0.24, 0.44, 0.1); b.ball('tomato', 0.09, 0, s * 0.02, 0.44, -0.1); b.rbox('toast', 0.12, 0.12, 0.12, s * 0.1, 0.46, 0.16, 0.02, 0.4, 0.4, 0); }
+  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28);
+  for (const y of [-0.34, -0.82]) { f.cbox('L', 0.08, 0.04, 1.2, s * 0.32, y, 0.9, 0.015, y > -0.5 ? 0.06 : -0.06); f.cbox('L', 0.14, 0.05, 0.2, s * 0.32, y + (y > -0.5 ? -0.06 : 0.06), 1.5, 0.015); }
+  f.cyl('K', 0.05, 0.05, 0.56, 6, s * 0.32, -0.58, 0.3);
+  return { group: b.build(mat), hand: [s * 0.1, -0.58, 0.78] };
+}
+
+// =====================================================================
+// Organic forms: lathed skulls, snouts, ears and tails (used by the reworked heads below).
+// =====================================================================
+const EGG = [[0, 0], [0.2, 0.02], [0.36, 0.12], [0.45, 0.3], [0.44, 0.5], [0.34, 0.68], [0.18, 0.78], [0, 0.82]];
+// A rounded skull whose long axis points forward (+Z). w/h/len are full sizes.
+function skull(b, key, w, h, len, x, y, z) { b.lathe(key, EGG.map(([r, t]) => [r / 0.45 * 0.5, (t / 0.82 - 0.5) * len]), 12, x, y, z, H, 0, 0, w, h); }
+// A tapering muzzle from radius r0 down to r1.
+function snout(b, key, r0, r1, len, x, y, z, flat = 0.8) { b.lathe(key, [[r0, 0], [r0 * 0.98, len * 0.3], [(r0 + r1) / 2, len * 0.7], [r1, len * 0.92], [r1 * 0.6, len], [0, len * 1.02]], 10, x, y, z, H, 0, 0, 1, flat); }
+// A leaf-shaped ear that flops a little.
+function ear(b, key, inner, x, y, z, size, tilt, s) {
+  const P = [[0, 0], [0.5, 0.12], [0.62, 0.4], [0.5, 0.7], [0.22, 0.94], [0, 1]];
+  b.flex(0.32, true);
+  b.lathe(key, P.map(([r, t]) => [r * size * 0.5, t * size]), 8, x, y, z, 0.15, 0, tilt, 1, 0.36);
+  b.lathe(inner, P.map(([r, t]) => [r * size * 0.3, t * size * 0.8]), 8, x, y + size * 0.06, z + size * 0.07, 0.15, 0, tilt, 1, 0.3);
+  b.flex(0);
+}
+// A tail of tapering segments along an upward curl; whips about on the spring.
+function tail(b, key, key2, x, y, z, len, r, curl = 0.5, n = 5) {
+  let px = x, py = y, pz = z, a = -0.25; // angle above straight-back
+  const seg = len / n;
+  for (let i = 0; i < n; i++) {
+    const r0 = r * (1 - i / (n + 0.6)), r1 = r * (1 - (i + 1) / (n + 0.6));
+    b.flex(0.12 + i * 0.2);
+    b.lathe(i % 2 ? key2 : key, [[r0, 0], [(r0 + r1) / 2 * 1.06, seg * 0.5], [r1, seg], [0, seg * 1.04]], 8, px, py, pz, a - H, 0, 0);
+    // advance along the segment's own axis (a lathe built up +Y, pitched by -a - H about X)
+    const th = a - H;
+    py += Math.cos(th) * seg; pz += Math.sin(th) * seg;
+    a += curl;
+  }
+  b.flex(0);
+}
+
+// Tortoise: domed skull, soft beak, heavy lids.
+function head_std_o(pal, mat) {
+  const b = nb(pal);
+  neck(b);
+  skull(b, 'S', 0.92, 0.78, 1.0, 0, 0.32, 0.5);
+  snout(b, 'S', 0.3, 0.2, 0.3, 0, 0.24, 0.84, 0.7);
+  b.lathe('SL', [[0, 0], [0.3, 0.02], [0.34, 0.1], [0.2, 0.16], [0, 0.17]], 10, 0, 0.06, 0.56, 0, 0, 0, 1, 1.3);
+  for (const [x, y, z] of [[0, 0.7, 0.42], [0.2, 0.66, 0.26], [-0.2, 0.66, 0.26], [0, 0.66, 0.1], [0.28, 0.58, 0.5], [-0.28, 0.58, 0.5]]) b.rbox('SD', 0.16, 0.06, 0.14, x, y, z, 0.03);
+  eye(b, 0.3, 0.44, 0.8, 1.1); eye(b, -0.3, 0.44, 0.8, 1.1);
+  b.box('SD', 0.3, 0.035, 0.05, 0, 0.17, 1.12); b.box('SD', 0.04, 0.05, 0.05, 0.07, 0.3, 1.14); b.box('SD', 0.04, 0.05, 0.05, -0.07, 0.3, 1.14);
+  if (hz()) { b.cyl('L', 0.02, 0.02, 0.5, 5, -0.24, 0.9, 0.3); b.rbox('PD', 0.56, 0.1, 0.5, 0, 0.7, 0.46, 0.04); b.sym((s) => { b.rbox('PD', 0.08, 0.24, 0.34, s * 0.44, 0.3, 0.44, 0.03); bolts(b, [[s * 0.47, 0.38, 0.5]]); }); }
+  else b.sym((s) => b.box('cheek', 0.1, 0.07, 0.04, s * 0.36, 0.26, 0.9));
+  return { group: b.build(mat) };
+}
+// Tiger: broad cheeks, leaf ears, fanged muzzle.
+function head_heavy_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.26, 0.4);
+  skull(b, 'S', 1.06, 0.84, 0.96, 0, 0.36, 0.44);
+  b.sym((s) => b.lathe('SL', [[0, 0], [0.2, 0.03], [0.26, 0.14], [0.16, 0.26], [0, 0.28]], 8, s * 0.36, 0.2, 0.5, H, 0, 0, 1, 0.8));
+  snout(b, 'SL', 0.3, 0.2, 0.34, 0, 0.22, 0.78, 0.74);
+  b.rbox('eye', 0.16, 0.1, 0.08, 0, 0.3, 1.12, 0.04); b.box('SD', 0.03, 0.12, 0.04, 0, 0.2, 1.11); b.box('SD', 0.3, 0.03, 0.04, 0, 0.12, 1.08);
+  eye(b, 0.26, 0.5, 0.84, 1.15); eye(b, -0.26, 0.5, 0.84, 1.15);
+  for (const x of [-0.22, 0, 0.22]) b.rbox('SD', 0.09, 0.07, 0.44, x, 0.76 - Math.abs(x) * 0.2, 0.36, 0.03);
+  b.rbox('SD', 0.2, 0.07, 0.1, 0, 0.7, 0.74, 0.03);
+  b.sym((s) => {
+    ear(b, 'S', hz() ? 'PD' : 'cheek', s * 0.36, 0.66, 0.2, 0.5, s * -0.35, s);
+    for (const y of [0.52, 0.36, 0.2]) b.rbox('SD', 0.07, 0.09, 0.3 - (0.52 - y) * 0.2, s * 0.5, y, 0.36, 0.03);
+    b.cone('nail', 0.06, hz() ? 0.36 : 0.2, 4, s * 0.16, hz() ? -0.08 : 0.0, 1.0, Math.PI);
+    b.flex(0.14); for (const y of [0.26, 0.2, 0.14]) b.box('L', 0.34, 0.015, 0.015, s * 0.42, y, 0.98, 0, s * -0.3, (y - 0.2) * s); b.flex(0);
+    for (let i = 0; i < 3; i++) b.box('SD', 0.03, 0.03, 0.03, s * (0.1 + i * 0.05), 0.2 + (i % 2) * 0.04, 1.1);
+    if (hz()) { b.rbox('PD', 0.3, 0.1, 0.5, s * 0.3, 0.76, 0.5, 0.04); bolts(b, [[s * 0.5, 0.12, 0.6]]); }
+  });
+  return { group: b.build(mat) };
+}
+// Boar: long tapering snout, flat disc nose, tusks, bristles.
+function head_boar_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.28, 0.4);
+  skull(b, 'S', 0.98, 0.86, 0.9, 0, 0.38, 0.42);
+  snout(b, 'S', 0.34, 0.22, 0.7, 0, 0.28, 0.7, 0.86);
+  b.cyl('SL', 0.22, 0.22, 0.08, 10, 0, 0.28, 1.42, H); b.box('SD', 0.07, 0.1, 0.04, 0.09, 0.3, 1.47); b.box('SD', 0.07, 0.1, 0.04, -0.09, 0.3, 1.47);
+  eye(b, 0.28, 0.54, 0.78, 0.9); eye(b, -0.28, 0.54, 0.78, 0.9);
+  b.flex(0.2, true); for (let i = 0; i < 6; i++) b.cone('SD', 0.07, 0.3 - Math.abs(i - 2.5) * 0.04, 4, 0, 0.9, 0.06 + i * 0.13, -0.3); b.flex(0);
+  b.rbox(hz() ? 'PD' : 'bun', 1.0, 0.2, 0.34, 0, 0.62, 0.26, 0.06); if (!hz()) b.box('crust', 1.02, 0.03, 0.05, 0, 0.66, 0.36);
+  b.sym((s) => {
+    b.cone('nail', 0.08, 0.46, 5, s * 0.28, 0.3, 1.16, 0.6, 0, s * -0.5); b.cone('nail', 0.05, 0.2, 5, s * 0.2, 0.12, 1.26, Math.PI - 0.3);
+    ear(b, 'S', hz() ? 'PD' : 'cheek', s * 0.4, 0.72, 0.16, 0.42, s * -0.6, s);
+    b.rbox('SD', 0.06, 0.3, 0.3, s * 0.48, 0.34, 0.44, 0.03);
+    if (hz()) bolts(b, [[s * 0.48, 0.58, 0.6], [s * 0.3, 0.42, 1.2]]);
+  });
+  return { group: b.build(mat) };
+}
+// Capybara: long loaf of a head, blunt nose, sleepy eyes.
+function head_capybara_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.26, 0.4);
+  skull(b, 'S', 0.82, 0.74, 1.3, 0, 0.38, 0.6);
+  b.lathe('SD', [[0, 0], [0.26, 0.02], [0.3, 0.1], [0.24, 0.18], [0, 0.2]], 10, 0, 0.36, 1.1, H, 0, 0, 1, 0.8);
+  b.box('eye', 0.06, 0.06, 0.04, 0.1, 0.4, 1.3); b.box('eye', 0.06, 0.06, 0.04, -0.1, 0.4, 1.3); b.box('SD', 0.3, 0.03, 0.04, 0, 0.2, 1.2);
+  b.sym((s) => { eye(b, s * 0.26, 0.56, 0.92, 0.8); b.rbox('S', 0.2, 0.09, 0.06, s * 0.26, 0.63, 0.93, 0.03); ear(b, 'S', hz() ? 'PD' : 'SD', s * 0.32, 0.66, 0.2, 0.26, s * -0.4, s); b.flex(0.14); for (const y of [0.3, 0.24]) b.box('L', 0.24, 0.012, 0.012, s * 0.4, y, 1.1, 0, s * -0.3, 0); b.flex(0); });
+  if (hz()) { b.rbox('PD', 0.6, 0.08, 0.7, 0, 0.74, 0.5, 0.03); b.gbox('G', 2.0, 0.3, 0.05, 0.05, 0, 0.8, 0.7); }
+  else { b.cyl('tomato', 0.2, 0.2, 0.08, 10, 0, 0.78, 0.5); b.cyl('cream', 0.18, 0.18, 0.08, 10, 0.02, 0.86, 0.5); b.ball('leaf', 0.14, 0, 0, 0.92, 0.5, 1.4, 0.3, 1); b.ball('tomato', 0.1, 0, 0.02, 0.98, 0.5); }
+  return { group: b.build(mat) };
+}
+// Badger: wedge muzzle, white blaze, small round ears, bun on top.
+function head_badger_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.24, 0.4);
+  skull(b, 'S', 0.86, 0.72, 0.9, 0, 0.36, 0.42);
+  snout(b, 'S', 0.3, 0.14, 0.6, 0, 0.3, 0.66, 0.8);
+  b.rbox('SL', 0.2, 0.5, 0.9, 0, 0.44, 0.46, 0.06); snout(b, 'SL', 0.14, 0.09, 0.62, 0, 0.36, 0.66, 0.9);
+  b.rbox('eye', 0.13, 0.09, 0.07, 0, 0.3, 1.28, 0.03);
+  b.sym((s) => { eye(b, s * 0.24, 0.5, 0.8); b.rbox('SD', 0.2, 0.3, 0.06, s * 0.24, 0.48, 0.79, 0.04); ear(b, 'S', 'SL', s * 0.32, 0.6, 0.18, 0.28, s * -0.4, s); b.cone('nail', 0.03, 0.1, 4, s * 0.08, 0.16, 1.16, Math.PI); });
+  b.flex(0.12); b.ball(hz() ? 'PL' : 'bun', 0.34, 2, 0, 0.78, 0.36, 1, 0.62, 1);
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; b.box(hz() ? 'PD' : 'toast', 0.03, 0.03, 0.2, Math.sin(a) * 0.14, 0.97, 0.36 + Math.cos(a) * 0.14, 0.5, a, 0); }
+  b.flex(0);
+  if (hz()) b.gball('G', 2.4, 0.07, 0, 0, 1.02, 0.36);
+  return { group: b.build(mat) };
+}
+// Cheetah: small sleek skull, tear lines, churro crest.
+function head_cheetah_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.18, 0.4);
+  skull(b, 'S', 0.7, 0.62, 0.8, 0, 0.36, 0.42);
+  snout(b, 'SL', 0.22, 0.14, 0.3, 0, 0.26, 0.7, 0.8);
+  b.rbox('eye', 0.12, 0.08, 0.06, 0, 0.3, 1.0, 0.03); b.box('SD', 0.22, 0.03, 0.04, 0, 0.16, 0.98);
+  eye(b, 0.2, 0.46, 0.76, 0.9); eye(b, -0.2, 0.46, 0.76, 0.9);
+  b.sym((s) => {
+    b.box('SD', 0.04, 0.28, 0.04, s * 0.2, 0.26, 0.8, 0, 0, s * -0.2);
+    ear(b, 'S', hz() ? 'PD' : 'SD', s * 0.26, 0.58, 0.2, 0.3, s * -0.3, s);
+    for (let i = 0; i < 5; i++) b.rbox('SD', 0.07, 0.07, 0.05, s * (0.3 + (i % 2) * 0.04), 0.22 + (i % 3) * 0.14, 0.14 + i * 0.1, 0.02);
+    b.flex(0.14); for (const y of [0.24, 0.19]) b.box('L', 0.26, 0.012, 0.012, s * 0.3, y, 0.9, 0, s * -0.3, 0); b.flex(0);
+  });
+  b.tube('cake', 0.1, 0.7, 6, 0, 0.72, 0.36);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box(hz() ? 'PD' : 'syrup', 0.03, 0.03, 0.7, Math.cos(a) * 0.1, 0.72 + Math.sin(a) * 0.1, 0.36); }
+  for (let i = 0; i < 6; i++) b.box('seed', 0.03, 0.03, 0.03, (pr(i) - 0.5) * 0.14, 0.83, 0.1 + i * 0.1);
+  if (hz()) b.gtube('G', 2.4, 0.06, 0.04, 6, 0, 0.72, 0.72);
+  return { group: b.build(mat) };
+}
+// Beaver: chubby cheeks, buck teeth, bagel hat.
+function head_beaver_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.24, 0.4);
+  skull(b, 'S', 0.9, 0.78, 0.9, 0, 0.38, 0.42);
+  b.sym((s) => b.lathe('SL', [[0, 0], [0.2, 0.03], [0.26, 0.14], [0.16, 0.26], [0, 0.28]], 8, s * 0.22, 0.24, 0.62, H, 0, 0, 1, 0.9));
+  b.rbox('eye', 0.17, 0.11, 0.08, 0, 0.4, 1.0, 0.04);
+  b.rbox('nail', 0.11, 0.2, 0.06, 0.065, 0.08, 0.96, 0.02); b.rbox('nail', 0.11, 0.2, 0.06, -0.065, 0.08, 0.96, 0.02);
+  eye(b, 0.24, 0.54, 0.78); eye(b, -0.24, 0.54, 0.78);
+  b.sym((s) => { ear(b, 'S', hz() ? 'PD' : 'SD', s * 0.36, 0.62, 0.22, 0.26, s * -0.5, s); b.flex(0.14); for (const y of [0.3, 0.24]) b.box('L', 0.26, 0.012, 0.012, s * 0.4, y, 0.9, 0, s * -0.3, 0); b.flex(0); if (!hz()) b.box('cheek', 0.1, 0.06, 0.04, s * 0.36, 0.3, 0.82); });
+  b.torus('cake', 0.26, 0.13, 0, 0.8, 0.4, H, 0, 0, 12); b.torus('cream', 0.27, 0.07, 0, 0.88, 0.4, H, 0, 0, 12);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.box('seed', 0.05, 0.03, 0.03, Math.cos(a) * 0.26, 0.95, 0.4 + Math.sin(a) * 0.26, 0, a, 0); }
+  if (hz()) b.gcyl('G', 2.2, 0.1, 0.1, 0.06, 8, 0, 0.86, 0.4);
+  return { group: b.build(mat) };
+}
+
+export const ANIMAL = {
+  legs_trot, legs_slither, core_caprese, core_churros, core_benedict, core_parfait,
+  head_capybara, head_salamander, head_basilisk, head_badger, arms_bao, arms_tongs,
+  legs_ball, legs_tripod, core_bagel, core_burrito, core_avocado, core_boba,
+  head_axolotl, head_boar, head_cheetah, head_beaver, arms_churro, arms_shield,
+  legs_biped, legs_rj, legs_quad, legs_hex, legs_tread, legs_wheel, legs_hover,
+  core_std, core_light, core_heavy, core_reactor, core_taco, core_berry, core_bao,
+  head_std, head_radar, head_heavy, head_sniper, head_newt, head_giraffe, head_lobster,
+  arms_std, arms_light, arms_heavy, arms_gyro, arms_claw, arms_noodle,
+};
+// ---------------------------------------------------------------------
+// The remaining heads, rebuilt from lathed forms.
+// ---------------------------------------------------------------------
+// Bat: round berry head, enormous ears.
+function head_radar_o(pal, mat) {
+  const group = new THREE.Group();
+  const b = nb(pal);
+  neck(b, 0.18, 0.36);
+  skull(b, 'berry', 0.86, 0.8, 0.84, 0, 0.36, 0.42);
+  snout(b, 'S', 0.2, 0.13, 0.22, 0, 0.26, 0.74, 0.8);
+  b.rbox('eye', 0.09, 0.07, 0.06, 0, 0.3, 0.97, 0.02); b.box('SD', 0.2, 0.03, 0.04, 0, 0.18, 0.92);
+  eye(b, 0.22, 0.46, 0.76, 0.95); eye(b, -0.22, 0.46, 0.76, 0.95);
+  b.sym((s) => { ear(b, 'berry', hz() ? 'PD' : 'cheek', s * 0.3, 0.6, 0.24, 0.9, s * -0.28, s); b.box('nail', 0.05, 0.1, 0.04, s * 0.07, 0.13, 0.92); b.rbox('berryD', 0.12, 0.1, 0.12, s * 0.34, 0.62, 0.3, 0.03); });
+  for (let i = 0; i < 5; i++) b.box('seed', 0.04, 0.04, 0.04, (pr(i) - 0.5) * 0.5, 0.7 + pr(i + 2) * 0.06, 0.3 + pr(i + 5) * 0.2);
+  group.add(b.build(mat));
+  const d = nb(pal);
+  if (hz()) { d.cyl('B', 0.34, 0.1, 0.1, 10, 0, 0, 0.08, 1.15); d.cyl('L', 0.03, 0.03, 0.24, 5, 0, 0.08, 0.18, 1.15); d.box('K', 0.1, 0.1, 0.16, 0, -0.04, -0.04); }
+  else { d.cyl('woodD', 0.03, 0.03, 0.24, 5, 0, 0.0, 0); d.ball('leaf', 0.2, 0, 0.2, 0.12, 0, 1.4, 0.3, 0.8); d.ball('leaf', 0.2, 0, -0.2, 0.12, 0, 1.4, 0.3, 0.8); }
+  const spin = put(group, d.build(mat), 0, 0.86, 0.36);
+  return { group, spin };
+}
+// Seal: sleek skull, long whiskered muzzle, monocle.
+function head_sniper_o(pal, mat) {
+  const b = nb(pal);
+  neck(b);
+  skull(b, 'S', 0.84, 0.76, 0.9, 0, 0.34, 0.4);
+  snout(b, 'SL', 0.28, 0.17, 0.36, 0, 0.24, 0.68, 0.78);
+  b.rbox('eye', 0.13, 0.09, 0.07, 0, 0.3, 1.04, 0.03); b.box('SD', 0.03, 0.08, 0.04, 0, 0.2, 1.03);
+  b.rbox('nori', 0.9, 0.16, 0.5, 0, 0.66, 0.32, 0.06); b.rbox('salmon', 0.5, 0.14, 0.6, 0, 0.8, 0.32, 0.06);
+  for (let i = -2; i <= 2; i++) b.box(hz() ? 'PD' : 'rice', 0.52, 0.02, 0.04, 0, 0.875, 0.32 + i * 0.1, 0, 0.5, 0);
+  eye(b, -0.24, 0.44, 0.74);
+  b.tube('M', 0.15, 0.2, 10, 0.24, 0.44, 0.76); b.tube('L', 0.17, 0.04, 10, 0.24, 0.44, 0.86); b.gtube('G', 2.8, 0.1, 0.05, 10, 0.24, 0.44, 0.87);
+  b.box('L', 0.02, 0.3, 0.02, 0.38, 0.28, 0.76); b.tube('L', 0.05, 0.4, 6, 0.38, 0.58, 0.5); b.gtube('R', 2.0, 0.03, 0.03, 6, 0.38, 0.58, 0.71);
+  b.sym((s) => { b.flex(0.16); for (const [y, r] of [[0.26, 0.1], [0.2, 0], [0.14, -0.1]]) b.box('L', 0.36, 0.02, 0.02, s * 0.36, y, 0.94, 0, s * -0.4, r * s); b.flex(0); for (let i = 0; i < 3; i++) b.box('SD', 0.03, 0.03, 0.03, s * (0.1 + i * 0.05), 0.2 + (i % 2) * 0.04, 1.0); });
+  return { group: b.build(mat) };
+}
+// Newt: wide flat skull, eyes on bumps, frilled gills.
+function head_newt_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  skull(b, 'S', 1.06, 0.5, 1.0, 0, 0.28, 0.5);
+  b.lathe('SL', [[0, 0], [0.4, 0.02], [0.46, 0.08], [0.3, 0.14], [0, 0.15]], 10, 0, 0.06, 0.52, 0, 0, 0, 1, 1.05);
+  b.box('SD', 0.7, 0.03, 0.05, 0, 0.2, 0.98);
+  b.sym((s) => {
+    b.ball('S', 0.21, 1, s * 0.34, 0.5, 0.66); eye(b, s * 0.34, 0.52, 0.85, 1.15);
+    for (let i = 0; i < 3; i++) { b.cyl('noodle', 0.04, 0.06, 0.5, 5, s * (0.54 + i * 0.04), 0.34 + i * 0.12, 0.14 - i * 0.08, 0.4, 0, s * (-0.9 - i * 0.2)); b.flex(0.3); b.ball(hz() ? 'G' : 'broth', 0.07, 0, s * (0.78 + i * 0.03), 0.5 + i * 0.16, 0.06 - i * 0.1); b.flex(0); }
+    b.box('SD', 0.04, 0.04, 0.04, s * 0.1, 0.34, 0.99);
+    for (let i = 0; i < 3; i++) b.ball(hz() ? 'PD' : 'broth', 0.06, 0, s * (0.14 + i * 0.1), 0.5, 0.3 + pr(i) * 0.3, 1, 0.4, 1);
+  });
+  if (hz()) { b.gbox('G', 1.8, 0.5, 0.04, 0.04, 0, 0.3, 1.0); b.cyl('L', 0.02, 0.02, 0.4, 5, 0, 0.66, 0.2); }
+  return { group: b.build(mat) };
+}
+// Lobster: tapering carapace, eyes on stalks, long antennae.
+function head_lobster_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.28, 0.36);
+  b.lathe('S', [[0.26, 0], [0.4, 0.12], [0.42, 0.4], [0.3, 0.7], [0.15, 0.98], [0.06, 1.4], [0, 1.52]], 12, 0, 0.32, 0.04, H, 0, 0, 1, 0.72);
+  for (const z of [0.24, 0.48, 0.72]) b.torus('SD', 0.41 - z * 0.14, 0.035, 0, 0.32, z, 0, 0, 0, 12);
+  b.cone('SD', 0.05, 0.3, 4, 0, 0.36, 1.6, H);
+  b.sym((s) => {
+    b.cyl('SD', 0.035, 0.04, 0.34, 5, s * 0.26, 0.72, 0.74, 0.3); b.flex(0.3); b.ball('S', 0.11, 1, s * 0.26, 0.9, 0.8); b.flex(0); eye(b, s * 0.26, 0.9, 0.9, 0.8);
+    b.cyl('SD', 0.02, 0.03, 1.3, 4, s * 0.5, 0.9, 0.94, 0.7, 0, s * -0.5);
+    b.cyl('SD', 0.02, 0.025, 0.5, 4, s * 0.16, 0.5, 1.24, 1.1, 0, s * -0.2);
+    for (let i = 0; i < 3; i++) b.rbox('SL', 0.1, 0.07, 0.2, s * (0.14 + i * 0.12), 0.06, 0.8 + i * 0.04, 0.03);
+    b.rbox('SD', 0.14, 0.4, 0.5, s * 0.5, 0.3, 0.4, 0.05);
+  });
+  if (!hz()) { b.flex(0.1); b.ball('butter', 0.3, 1, 0, 0.62, 0.3, 1.2, 0.4, 1); drips(b, 'butter', 0.7, 0.5, 0.6, 5, 9); b.flex(0); }
+  else b.gbox('G', 1.8, 0.5, 0.05, 0.04, 0, 0.2, 1.0);
+  return { group: b.build(mat) };
+}
+// Giraffe: a long swaying neck and a gentle face.
+function head_giraffe_o(pal, mat) {
+  const b = nb(pal);
+  for (let i = 0; i < 4; i++) {
+    b.flex(0.03 + i * 0.05);
+    b.lathe(i % 2 ? 'SD' : 'S', [[0.2 - i * 0.012, 0], [0.22 - i * 0.012, 0.18], [0.19 - i * 0.012, 0.38], [0, 0.39]], 9, 0, -0.04 + i * 0.36, 0.06 + i * 0.1, 0.26);
+    b.rbox('SD', 0.14, 0.14, 0.05, (i % 2 ? 0.08 : -0.08), 0.16 + i * 0.36, 0.3 + i * 0.1, 0.03);
+  }
+  if (hz()) { piston(b, 0.2, 0.7, 0.2, 1.2, 0.26); piston(b, -0.2, 0.7, 0.2, 1.2, 0.26); }
+  b.flex(0.24);
+  skull(b, 'S', 0.56, 0.5, 0.9, 0, 1.6, 0.74);
+  snout(b, 'SL', 0.2, 0.15, 0.34, 0, 1.52, 1.1, 0.8);
+  b.box('SD', 0.05, 0.05, 0.04, 0.08, 1.56, 1.46); b.box('SD', 0.05, 0.05, 0.04, -0.08, 1.56, 1.46); b.box('SD', 0.26, 0.03, 0.04, 0, 1.42, 1.42);
+  eye(b, 0.18, 1.7, 1.06, 0.9); eye(b, -0.18, 1.7, 1.06, 0.9);
+  b.sym((s) => { b.cyl('SD', 0.05, 0.06, 0.34, 6, s * 0.14, 1.98, 0.5); b.ball(hz() ? 'G' : 'SD', 0.09, 0, s * 0.14, 2.18, 0.5); b.rbox('SD', 0.05, 0.16, 0.2, s * 0.27, 1.56, 0.6, 0.02); });
+  if (!hz()) { b.ball('cream', 0.2, 1, 0, 1.92, 0.76, 1, 0.7, 1); b.ball('cherry', 0.09, 0, 0, 2.08, 0.76); }
+  else { b.tube('M', 0.14, 0.3, 8, 0, 1.9, 0.9); b.gtube('G', 2.6, 0.09, 0.05, 8, 0, 1.9, 1.06); }
+  b.flex(0);
+  b.sym((s) => ear(b, 'S', hz() ? 'PD' : 'cheek', s * 0.3, 1.72, 0.46, 0.34, s * -1.1, s));
+  return { group: b.build(mat) };
+}
+// Axolotl: wide smiling skull, feathery gills.
+function head_axolotl_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  skull(b, 'S', 1.14, 0.72, 0.9, 0, 0.3, 0.46);
+  b.lathe('SL', [[0, 0], [0.34, 0.02], [0.4, 0.08], [0.26, 0.14], [0, 0.15]], 10, 0, 0.04, 0.5, 0, 0, 0, 1.1, 0.9);
+  eye(b, 0.4, 0.4, 0.74, 0.8); eye(b, -0.4, 0.4, 0.74, 0.8);
+  b.box('SD', 0.5, 0.03, 0.05, 0, 0.18, 0.9); b.box('SD', 0.05, 0.06, 0.05, 0.27, 0.21, 0.88); b.box('SD', 0.05, 0.06, 0.05, -0.27, 0.21, 0.88);
+  b.sym((s) => {
+    for (let i = 0; i < 3; i++) { const rz = s * (-0.5 - i * 0.5); b.cone('salmon', 0.09, 0.6, 5, s * (0.6 + i * 0.03), 0.42 + i * 0.16, 0.26 - i * 0.04, 0, 0, rz); b.flex(0.3); for (let k = 0; k < 3; k++) b.box(hz() ? 'G' : 'cheek', 0.05, 0.05, 0.14, s * (0.66 + k * 0.1 + i * 0.03), 0.46 + i * 0.2 + k * (0.1 - i * 0.04), 0.26); b.flex(0); }
+    if (!hz()) b.box('cheek', 0.12, 0.06, 0.04, s * 0.46, 0.24, 0.8);
+  });
+  if (!hz()) { b.cyl('avoD', 0.26, 0.26, 0.06, 10, 0, 0.68, 0.36); b.cyl('avo', 0.22, 0.22, 0.07, 10, 0, 0.69, 0.36); b.ball('meat', 0.09, 0, 0, 0.74, 0.36); }
+  else { b.rbox('PD', 0.6, 0.08, 0.5, 0, 0.66, 0.4, 0.03); b.cyl('L', 0.02, 0.02, 0.4, 5, 0.2, 0.88, 0.3); }
+  return { group: b.build(mat) };
+}
+// Salamander: flat wedge of a head, spotted, crowned in croutons.
+function head_salamander_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  skull(b, 'S', 0.94, 0.44, 1.14, 0, 0.28, 0.52);
+  b.lathe('SL', [[0, 0], [0.34, 0.02], [0.4, 0.07], [0.26, 0.12], [0, 0.13]], 10, 0, 0.07, 0.56, 0, 0, 0, 1, 1.3);
+  b.sym((s) => { b.ball('S', 0.17, 1, s * 0.3, 0.44, 0.5); eye(b, s * 0.3, 0.46, 0.66, 0.9); for (let i = 0; i < 3; i++) b.ball(hz() ? 'G' : 'butter', 0.06, 0, s * (0.16 + i * 0.1), 0.48, 0.14 + pr(i) * 0.5, 1, 0.4, 1); b.box('SD', 0.04, 0.04, 0.04, s * 0.08, 0.3, 1.07); });
+  b.box('SD', 0.5, 0.03, 0.04, 0, 0.18, 1.04);
+  frill(b, 'lettuce', 0.9, 0.3, 0.3, 8, 0.2);
+  if (hz()) { b.rbox('PD', 0.5, 0.08, 0.5, 0, 0.5, 0.3, 0.03); b.cyl('L', 0.02, 0.02, 0.5, 5, -0.2, 0.74, 0.2); }
+  else { b.flex(0.1); for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; b.rbox('toast', 0.16, 0.16, 0.16, Math.cos(a) * 0.22, 0.58, 0.24 + Math.sin(a) * 0.18, 0.03, pr(i), pr(i + 1), 0); } b.flex(0); }
+  return { group: b.build(mat) };
+}
+// Basilisk: narrow head, a wide hood behind it, fangs and a flicking tongue.
+function head_basilisk_o(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.5);
+  b.sym((s) => {
+    b.flex(0.14);
+    b.lathe('S', [[0, 0], [0.4, 0.12], [0.56, 0.5], [0.46, 0.9], [0.2, 1.14], [0, 1.18]], 9, s * 0.3, -0.2, 0.1, 0.3, 0, s * -0.42, 1, 0.14);
+    b.lathe(hz() ? 'PL' : 'SL', [[0, 0], [0.26, 0.12], [0.38, 0.5], [0.3, 0.86], [0, 1.0]], 9, s * 0.3, -0.12, 0.17, 0.3, 0, s * -0.42, 1, 0.1);
+    for (let i = 0; i < 3; i++) { if (hz()) b.gbox('G', 2.0, 0.2 - i * 0.04, 0.04, 0.04, s * (0.36 + i * 0.07), 0.2 + i * 0.2, 0.26 + i * 0.05, 0, 0, s * -0.5); else b.box('SD', 0.2 - i * 0.04, 0.04, 0.04, s * (0.36 + i * 0.07), 0.2 + i * 0.2, 0.26 + i * 0.05, 0, 0, s * -0.5); }
+    b.flex(0);
+  });
+  skull(b, 'S', 0.62, 0.5, 0.84, 0, 0.36, 0.42);
+  snout(b, 'S', 0.24, 0.1, 0.5, 0, 0.32, 0.7, 0.76);
+  b.lathe('SL', [[0, 0], [0.2, 0.02], [0.24, 0.07], [0.12, 0.11], [0, 0.12]], 8, 0, 0.14, 0.7, 0, 0, 0, 1, 2.0);
+  b.sym((s) => { eye(b, s * 0.2, 0.48, 0.72, 0.9); b.cone('nail', 0.04, 0.24, 4, s * 0.1, 0.04, 1.06, Math.PI); b.flex(0.3); b.box(hz() ? 'G' : 'tomato', 0.03, 0.03, 0.3, s * 0.05, 0.2, 1.32, 0, s * 0.3, 0); b.flex(0); });
+  for (let i = 0; i < 5; i++) b.ball(hz() ? 'G' : 'nori', 0.08 - i * 0.008, 0, 0, 0.64, 0.7 - i * 0.16);
+  b.box('SD', 0.26, 0.03, 0.04, 0, 0.2, 1.16);
+  return { group: b.build(mat) };
+}
+
+Object.assign(ANIMAL, { head_radar: head_radar_o, head_sniper: head_sniper_o, head_newt: head_newt_o, head_lobster: head_lobster_o, head_giraffe: head_giraffe_o, head_axolotl: head_axolotl_o, head_salamander: head_salamander_o, head_basilisk: head_basilisk_o, head_std: head_std_o, head_heavy: head_heavy_o, head_boar: head_boar_o, head_capybara: head_capybara_o, head_badger: head_badger_o, head_cheetah: head_cheetah_o, head_beaver: head_beaver_o });
