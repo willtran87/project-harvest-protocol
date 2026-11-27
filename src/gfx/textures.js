@@ -137,3 +137,51 @@ export function groundTexture(style, cols, seed = 1) {
 }
 
 export { css as cssColor, mix as mixHex };
+
+// ---------------------------------------------------------------------------------------------
+// Floor art. Tileable two-tone patterns laid over a district's ground, and one-off painted decals.
+// Everything is drawn in a few flat tones on a transparent ground so the base floor shows through.
+function inkCanvas(S) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const g = cv.getContext('2d'); g.clearRect(0, 0, S, S);
+  return [cv, g];
+}
+function inkTexture(cv, repeat) {
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+export const FLOOR_KINDS = ['herring', 'hex', 'checker', 'plank', 'mosaic', 'brick', 'grate', 'hazard', 'scallop', 'star'];
+export function floorPattern(kind, cols, seed = 1) {
+  const S = 64, [cv, g] = inkCanvas(S), rng = makeRng(seed * 4093 + 3), [a, b] = cols;
+  const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const A = css(a), B = css(b);
+  if (kind === 'herring') { for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 16) { const o = (y / 8) % 2 ? 8 : 0; R((x + o) % S, y, 7, 3, A); R((x + o + 8) % S, y + 4, 3, 7, B); } }
+  else if (kind === 'hex') { for (let y = 0; y < S; y += 16) for (let x = 0; x < S; x += 16) { const o = (y / 16) % 2 ? 8 : 0, px = (x + o) % S; R(px + 3, y + 1, 10, 1, A); R(px + 1, y + 2, 1, 6, A); R(px + 14, y + 2, 1, 6, A); R(px + 3, y + 9, 10, 1, A); if (rng() < 0.3) R(px + 5, y + 4, 6, 3, B); } }
+  else if (kind === 'checker') { for (let y = 0; y < S; y += 16) for (let x = 0; x < S; x += 16) { if (((x + y) / 16) % 2) R(x + 1, y + 1, 14, 14, A); else { R(x + 6, y + 6, 4, 4, B); } } }
+  else if (kind === 'plank') { for (let y = 0; y < S; y += 8) { R(0, y, S, 1, A); const o = rng.int(0, 20); for (let x = o; x < S + o; x += 24) R(x % S, y, 1, 8, A); if (rng() < 0.6) R(rng.int(0, S - 8), y + 3, rng.int(4, 9), 1, B); } }
+  else if (kind === 'mosaic') { for (let y = 0; y < S; y += 4) for (let x = 0; x < S; x += 4) { const d = Math.hypot(((x + 2) % 32) - 16, ((y + 2) % 32) - 16); if (Math.abs(d - 11) < 2) R(x, y, 3, 3, A); else if (d < 4) R(x, y, 3, 3, B); else if (rng() < 0.08) R(x, y, 3, 3, rng() < 0.5 ? A : B); } }
+  else if (kind === 'brick') { for (let y = 0; y < S; y += 8) { R(0, y, S, 1, A); const o = (y / 8) % 2 ? 8 : 0; for (let x = o; x < S + o; x += 16) R(x % S, y, 1, 8, A); if (rng() < 0.5) R(rng.int(0, 3) * 16 + o + 2, y + 2, 12, 4, B); } }
+  else if (kind === 'grate') { for (let y = 0; y < S; y += 16) for (let x = 0; x < S; x += 16) { R(x, y, 16, 1, A); R(x, y, 1, 16, A); for (let i = 3; i < 15; i += 3) R(x + 3, y + i, 10, 1, B); } }
+  else if (kind === 'hazard') { for (let i = -S; i < S * 2; i += 16) for (let t = 0; t < S; t++) { const x = i + t; if (x >= 0 && x < S && (t % 32 < 3 || (t > 13 && t < 19 && i % 32 === 0))) R(x, t, 5, 1, t % 32 < 3 ? A : B); } R(0, 0, S, 1, A); R(0, 32, S, 1, A); }
+  else if (kind === 'scallop') { for (let y = 0; y < S; y += 8) for (let x = 0; x < S; x += 16) { const o = (y / 8) % 2 ? 8 : 0, px = (x + o) % S; R(px + 2, y + 6, 12, 1, A); R(px, y + 3, 2, 3, A); R(px + 14, y + 3, 2, 3, A); R(px + 4, y + 1, 8, 1, A); if (rng() < 0.2) R(px + 6, y + 3, 4, 2, B); } }
+  else { for (let y = 0; y < S; y += 32) for (let x = 0; x < S; x += 32) { const o = (y / 32) % 2 ? 16 : 0, cx = (x + o) % S + 16, cy = y + 16; for (let i = -7; i <= 7; i++) { R(cx + i, cy, 1, 1, A); R(cx, cy + i, 1, 1, A); if (Math.abs(i) < 5) { R(cx + i, cy + i, 1, 1, B); R(cx + i, cy - i, 1, 1, B); } } R(cx - 12, cy - 12, 2, 2, B); } }
+  return inkTexture(cv, true);
+}
+export const DECAL_KINDS = ['manhole', 'drain', 'chalk', 'cross', 'arrow', 'compass', 'stain', 'number'];
+export function decalTexture(kind, cols, seed = 1) {
+  const S = 32, [cv, g] = inkCanvas(S), rng = makeRng(seed * 2221 + 9), [a, b] = cols;
+  const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const A = css(a), B = css(b);
+  const disc = (cx, cy, r0, r1, c) => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d >= r0 && d < r1) R(x, y, 1, 1, c); } };
+  if (kind === 'manhole') { disc(16, 16, 0, 13, A); disc(16, 16, 11, 13, B); disc(16, 16, 5, 6.5, B); for (let i = 0; i < 6; i++) { const t = (i / 6) * 6.283; R(Math.round(16 + Math.cos(t) * 9), Math.round(16 + Math.sin(t) * 9), 2, 2, B); } R(13, 15, 6, 2, B); }
+  else if (kind === 'drain') { R(4, 8, 24, 16, A); for (let x = 7; x < 26; x += 4) R(x, 10, 2, 12, B); R(4, 8, 24, 1, B); R(4, 23, 24, 1, B); }
+  else if (kind === 'chalk') { R(3, 4, 26, 1, A); R(3, 27, 26, 1, A); R(3, 4, 1, 24, A); R(28, 4, 1, 24, A); for (let y = 8; y < 26; y += 4) { const w = rng.int(8, 18); R(6, y, w, 1, A); R(24, y, 2, 1, B); } R(12, 6, 8, 1, B); }
+  else if (kind === 'cross') { for (let x = 2; x < 30; x += 6) R(x, 4, 3, 24, A); }
+  else if (kind === 'arrow') { R(14, 10, 4, 18, A); for (let i = 0; i < 8; i++) R(16 - i, 3 + i, i * 2, 1, A); R(14, 28, 4, 1, B); }
+  else if (kind === 'compass') { disc(16, 16, 12, 13.5, A); for (let i = -10; i <= 10; i++) { R(16 + i, 16, 1, 1, A); R(16, 16 + i, 1, 1, A); } for (let i = 0; i < 6; i++) { R(16 - i >> 1, 5 + i, Math.max(1, i), 1, B); } disc(16, 16, 0, 2.5, B); }
+  else if (kind === 'stain') { for (let i = 0; i < 9; i++) disc(16 + rng.range(-6, 6), 16 + rng.range(-6, 6), 0, rng.range(2, 6), i % 3 ? A : B); }
+  else { const n = rng.int(1, 9), seg = [[1, 1, 1, 0, 1, 1, 1], [0, 0, 1, 0, 0, 1, 0], [1, 0, 1, 1, 1, 0, 1], [1, 0, 1, 1, 0, 1, 1], [0, 1, 1, 1, 0, 1, 0], [1, 1, 0, 1, 0, 1, 1], [1, 1, 0, 1, 1, 1, 1], [1, 0, 1, 0, 0, 1, 0], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 1, 1]][n]; if (seg[0]) R(11, 5, 10, 2, A); if (seg[1]) R(10, 6, 2, 10, A); if (seg[2]) R(20, 6, 2, 10, A); if (seg[3]) R(11, 15, 10, 2, A); if (seg[4]) R(10, 16, 2, 10, A); if (seg[5]) R(20, 16, 2, 10, A); if (seg[6]) R(11, 25, 10, 2, A); disc(16, 16, 14, 15.5, B); }
+  return inkTexture(cv, false);
+}

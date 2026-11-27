@@ -30,6 +30,7 @@ export function foodPal(paint, horror = hz()) {
     };
   }
   return {
+    K: 0x7a5a44, L: 0xf6ead4, M: 0xc9a274, // joints and fittings read as wood and cream, not metal
     S: A, SD: mul(A, 0.68), SL: mixHex(A, 0xfff2d0, 0.72), P: A, PD: mul(A, 0.7), PL: mul(A, 1.2),
     toast: 0xf8e2b0, crust: 0xc98a3c, butter: 0xffe37a, lettuce: 0x7fc24a, tomato: 0xd8442f, cheese: 0xf5b82e, meat: 0x8a4a2c, seed: 0xfff6e0,
     rice: 0xf8f2e4, nori: 0x24322c, salmon: 0xf68a68, taco: 0xeab040, berry: 0x8a48b0, berryD: 0x5e2c80, leaf: 0x6fb05a,
@@ -44,16 +45,23 @@ export function foodPal(paint, horror = hz()) {
 const lit = (b, key, k, ...a) => (hz() ? b.gbox('G', k, ...a) : b.box(key, ...a));
 // Eyes are not baked into the head: each call registers a socket, and the frame builds
 // animated eyes there (blink, glance, wince, squint). See takeEyes / buildEye.
-let EYES = [];
+let EYES = [], MOUTHS = [];
+export function takeMouths() { const m = MOUTHS; MOUTHS = []; return m; }
+function mouth(b, x, y, z, w = 0.2) { if (hz()) { b.box('SD', w, 0.03, 0.04, x, y, z); return; } MOUTHS.push({ x, y, z, w }); }
 export function takeEyes() { const e = EYES; EYES = []; return e; }
 function eye(b, x, y, z, s = 1) { EYES.push({ x, y, z, s }); }
+let SLEEPY = false;
+export const setSleepy = (v) => { SLEEPY = !!v; };
 export function buildEye(pal, mat, s) {
   const p = nb(pal); p.ao = 0;
   if (hz()) p.gbox('G', 2.8, 0.17 * s, 0.085 * s, 0.06, 0, 0, 0);
-  else { p.rbox('eye', 0.14 * s, 0.18 * s, 0.06, 0, 0, 0, 0.03); p.box('eyeW', 0.05 * s, 0.06 * s, 0.04, -0.028 * s, 0.048 * s, 0.022); }
+  else { p.rbox('eye', 0.165 * s, 0.21 * s, 0.06, 0, 0, 0, 0.04); p.box('eyeW', 0.06 * s, 0.07 * s, 0.04, -0.034 * s, 0.056 * s, 0.022); p.box('eyeW', 0.03 * s, 0.03 * s, 0.04, 0.04 * s, -0.05 * s, 0.022); p.box('SD', 0.175 * s, 0.03 * s, 0.05, 0, 0.105 * s, 0.012); if (SLEEPY) { p.rbox('S', 0.19 * s, 0.13 * s, 0.07, 0, 0.06 * s, 0.02, 0.03); p.box('SD', 0.19 * s, 0.022 * s, 0.075, 0, -0.008 * s, 0.022); } }
   const w = nb(pal); w.ao = 0;
-  if (hz()) w.box('K', 0.24 * s, 0.05 * s, 0.07, 0, 0.09 * s, 0); else w.box('SD', 0.19 * s, 0.04 * s, 0.05, 0, 0.13 * s, 0);
-  return { pupil: p.build(mat), brow: w.build(mat) };
+  if (hz()) w.box('K', 0.24 * s, 0.05 * s, 0.07, 0, 0.09 * s, 0); else if (!SLEEPY) w.box('SD', 0.19 * s, 0.04 * s, 0.05, 0, 0.155 * s, 0);
+  const r = nb(pal); r.ao = 0;
+  if (hz()) { r.box('K', 0.24 * s, 0.03 * s, 0.05, 0, -0.07 * s, -0.01); r.sym((k) => r.box('K', 0.03 * s, 0.16 * s, 0.05, k * 0.12 * s, 0, -0.01)); }
+  else { r.ball('cheek', 0.06 * s, 0, 0, -0.17 * s, -0.012, 1.3, 0.8, 0.4); r.torus('SD', 0.115 * s, 0.014 * s, 0, 0, -0.012, 0, 0, 0, 10); r.sym((k) => r.box('SD', 0.05 * s, 0.014 * s, 0.03, k * 0.14 * s, 0.05 * s, 0, 0, 0, k * 0.5)); }
+  return { pupil: p.build(mat), brow: w.build(mat), rim: r.build(mat) };
 }
 // Limb profile for lathed thighs, shins and arms: [radius, distance along the limb].
 const LIMB = (r0, r1, L) => [[r0 * 0.7, 0], [r0, L * 0.2], [r0 * 0.95, L * 0.55], [r1, L * 0.9], [r1 * 0.72, L], [0, L * 1.01]];
@@ -79,8 +87,9 @@ function drips(b, key, w, d, y, n = 6, seed = 0) {
 function seeds(b, w, d, y, n = 12, seed = 0) {
   for (let i = 0; i < n; i++) b.box('seed', 0.07, 0.03, 0.04, (pr(i + seed) - 0.5) * w, y, (pr(i + seed + 31) - 0.5) * d, 0, pr(i) * 3, 0);
 }
-function bolts(b, pts, key = 'L', s = 0.07) { for (const [x, y, z] of pts) b.box(key, s, s, s, x, y, z); }
+function bolts(b, pts, key = 'L', s = 0.07) { if (!hz()) { for (const [x, y, z] of pts) b.ball('SL', s * 0.5, 0, x, y, z, 1, 1, 0.6); return; } for (const [x, y, z] of pts) b.box(key, s, s, s, x, y, z); }
 function piston(b, x, y, z, len, rx = 0, rz = 0) {
+  if (!hz()) return; // no hydraulics in the market
   b.cyl('L', 0.035, 0.035, len, 6, x, y, z, rx, 0, rz);
   b.cyl('K', 0.06, 0.06, len * 0.45, 6, x, y - Math.cos(rx) * len * 0.22, z - Math.sin(rx) * len * 0.22, rx, 0, rz);
 }
@@ -109,12 +118,12 @@ function vents(b, x, y, z, n = 3, side = 1, len = 0.3) { if (hz()) for (let i = 
 // =====================================================================
 function walkerLeg(group, pal, mat, def, parts) {
   const upper = node(group), lower = node(group), foot = node(group);
-  upper.add(parts.upper(nb(pal)).build(mat));
-  lower.add(parts.lower(nb(pal)).build(mat));
+  { const u = parts.upper(nb(pal)); const R = def.r ?? def.L1 * 0.2 + 0.04; if (hz()) { u.torus('L', R, 0.03, 0, -def.L1, 0, 0, H, 0, 10); u.sym((s) => u.box('L', 0.06, 0.06, 0.06, s * (R + 0.03), -def.L1 * 0.3, 0)); } else u.ball('S', R * 0.95, 0, 0, -def.L1, 0); upper.add(u.build(mat)); }
+  { const u = parts.lower(nb(pal)); const R = def.r ? def.r * 0.95 : def.L2 * 0.16 + 0.05; u.torus('SD', R, 0.035, 0, -def.L2 * 0.9, 0); if (hz()) u.sym((s) => { u.box('L', 0.05, 0.05, 0.05, s * (R + 0.01), -def.L2 * 0.45, 0); u.box('L', 0.05, 0.05, 0.05, s * (R + 0.01), -def.L2 * 0.62, 0); }); lower.add(u.build(mat)); }
   foot.add(parts.foot(nb(pal)).build(mat));
   return { ...def, upper, lower, foot };
 }
-const nails = (u, z = 0.5, y = -0.1, w = 0.34) => { for (const x of [-1, 0, 1]) { u.box('nail', 0.1, 0.13, 0.16, (x * w) / 2.4, y, z); u.box('SD', 0.12, 0.05, 0.1, (x * w) / 2.4, y + 0.1, z - 0.06); } return u; };
+const nails = (u, z = 0.5, y = -0.1, w = 0.34) => { if (!hz()) { for (const x of [-1, 0, 1]) u.ball('SL', 0.11, 0, (x * w) / 2.4, y, z, 1, 0.8, 1.2); u.ball('cheek', 0.13, 0, 0, y - 0.03, z - 0.24, 1.4, 0.4, 1); return u; } for (const x of [-1, 0, 1]) { u.box('nail', 0.1, 0.13, 0.16, (x * w) / 2.4, y, z); u.box('SD', 0.12, 0.05, 0.1, (x * w) / 2.4, y + 0.1, z - 0.06); } u.box('SD', w * 1.1, 0.05, z * 0.9, 0, y - 0.08, z * 0.3); u.cone('nail', 0.05, 0.16, 4, 0, y, -z * 0.6, -H); return u; };
 
 // Tortoise: stubby scaled legs, toenails, a little tail.
 function legs_biped(pal, mat) {
@@ -343,9 +352,13 @@ function legs_hover(pal, mat) {
 // =====================================================================
 // CORES: the food shell. The head mounts at the front, like an animal's.
 // =====================================================================
-const waist = (b, r = 0.4) => b.cyl('K', r, r + 0.06, 0.22, 10, 0, 0.1, 0).torus('L', r + 0.04, 0.035, 0, 0.2, 0);
+const waist = (b, r = 0.4) => { if (!hz()) { b.lathe('SL', [[r * 0.8, 0], [r + 0.1, 0.1], [r * 0.9, 0.22]], 10, 0, 0, 0); b.torus('tomato', r + 0.06, 0.04, 0, 0.14, 0); b.ball('tomato', 0.07, 0, 0, 0.14, r + 0.1); return b; } b.cyl('K', r, r + 0.06, 0.22, 10, 0, 0.1, 0).torus('L', r + 0.04, 0.035, 0, 0.2, 0); for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; b.box(i % 5 === 0 ? 'L' : 'K', 0.07, 0.08, 0.07, Math.cos(a) * (r + 0.07), 0.07, Math.sin(a) * (r + 0.07), 0, -a, 0); } return b; };
 function belly(b, w, d, y = 0.42) {
+  if (!hz()) { w *= 1.12; d *= 1.12; }
   b.lathe('SL', [[0.3, -0.25], [0.46, -0.16], [0.5, 0], [0.48, 0.14], [0.36, 0.25], [0, 0.26]], 12, 0, y, 0, 0, 0, 0, w, d);
+  for (const yy of [-0.11, 0.07]) b.lathe('SD', [[0.47, 0], [0.5, 0.015], [0.47, 0.03]], 12, 0, y + yy, 0, 0, 0, 0, w * 1.02, d * 1.02);
+  if (hz()) { b.box('L', 0.08, 0.08, 0.05, 0, y - 0.02, d * 0.5); b.sym((s) => b.box('SD', 0.05, 0.3, 0.05, s * w * 0.3, y, d * 0.43)); }
+  else { b.rbox(0xfffbe8, w * 0.46, 0.34, 0.05, 0, y - 0.03, d * 0.5 + 0.005, 0.03); b.box('tomato', w * 0.2, 0.1, 0.03, 0, y - 0.08, d * 0.5 + 0.04); b.box(0xfffbe8, w * 0.5, 0.04, 0.04, 0, y + 0.14, d * 0.5); } // a little apron with a pocket
   for (let i = 0; i < 3; i++) b.box('S', w * 0.7, 0.03, 0.05, 0, y - 0.12 + i * 0.12, d / 2 + 0.01);
   b.sym((s) => {
     const x = s * (w / 2 + 0.01);
@@ -534,6 +547,7 @@ function core_bao(pal, mat) {
 function neck(b, r = 0.22, len = 0.5) {
   b.cyl('S', r * 0.9, r * 1.1, len, 8, 0, 0.1, 0.12, 1.0);
   for (const k of [0.06, 0.2]) b.cyl('SD', r * 1.08, r * 1.08, 0.06, 8, 0, 0.06 + k * 0.5, 0.04 + k * 0.8, 1.0);
+  for (let i = 0; i < 3; i++) b.rbox(hz() ? 'PD' : 'SD', r * 0.7, 0.06, 0.1, 0, 0.2 + i * 0.06 + r, -0.02 + i * 0.11, 0.02, 1.0, 0, 0);
   if (hz()) {
     piston(b, r + 0.04, 0.14, 0.14, len * 0.8, 1.0); piston(b, -r - 0.04, 0.14, 0.14, len * 0.8, 1.0);
     // collar clamp with a status light, and a feed hose under the jaw
@@ -543,6 +557,7 @@ function neck(b, r = 0.22, len = 0.5) {
     // a little collar and bell
     b.cyl('tomato', r * 1.22, r * 1.22, 0.08, 10, 0, 0.02, 0.0, 1.0);
     b.ball('butter', 0.09, 0, 0, -0.16, 0.22); b.box('eye', 0.03, 0.05, 0.03, 0, -0.2, 0.3);
+    b.flex(0.4, true); b.box('tomato', 0.12, 0.36, 0.04, r * 0.9, -0.2, 0.06, 0, 0, 0.2); b.box('tomato', 0.1, 0.28, 0.04, r * 0.5, -0.26, 0.1, 0, 0, -0.1); b.flex(0);
   }
 }
 // Tortoise
@@ -684,14 +699,17 @@ function forelimb(b, s, x, yE, zH, w) {
   const u = nb(b.pal), f = nb(b.pal);
   u.lathe('S', LIMB(w * 0.5, w * 0.42, Math.abs(yE)), 10, s * x, 0.04, 0, Math.PI);
   u.ball('K', w * 0.36, 0, s * x, 0.0, 0);
+  u.cyl(hz() ? 'PD' : 'SD', w * 0.56, w * 0.5, 0.1, 8, s * x, -0.08, 0);
+  u.cyl('K', 0.022, 0.022, Math.abs(yE) * 0.8, 4, s * (x + w * 0.4), yE * 0.5, -w * 0.2, 0.12); u.box('L', 0.05, 0.05, 0.05, s * (x + w * 0.42), yE * 0.14, -w * 0.14);
   u.box('SD', w * 0.7, 0.07, w * 0.9, s * x, yE * 0.45, 0);
   if (hz()) u.cyl('K', 0.025, 0.025, Math.abs(yE) * 0.7, 5, s * (x - w * 0.36), yE / 2, 0.14, 0.2);
   f.at(-s * x, -yE, 0);
   f.axle('K', w * 0.52, w + 0.06, 8, s * x, yE, 0).axle('L', w * 0.3, w + 0.12, 6, s * x, yE, 0)
     .lathe('S', LIMB(w * 0.48, w * 0.56, zH - 0.08), 10, s * x, yE, -0.04, H)
     .box('SD', w + 0.02, 0.07, 0.16, s * x, yE + w * 0.34, zH * 0.3).box('SD', w + 0.02, 0.07, 0.12, s * x, yE + w * 0.34, zH * 0.55)
-    .box('SL', w * 0.6, 0.05, zH * 0.6, s * x, yE - w * 0.48, zH * 0.45)
-    .cbox('K', w * 0.84, w * 0.76, 0.16, s * x, yE, zH - 0.06, 0.03);
+    .box('SL', w * 0.6, 0.05, zH * 0.6, s * x, yE - w * 0.48, zH * 0.45);
+  if (hz()) f.cbox('K', w * 0.84, w * 0.76, 0.16, s * x, yE, zH - 0.06, 0.03);
+  else { f.ball('S', w * 0.6, 1, s * x, yE, zH - 0.08, 1, 0.92, 1.05); for (const i of [-1, 0, 1]) f.ball('SL', w * 0.17, 0, s * x + i * w * 0.27, yE - w * 0.32, zH + 0.12); f.ball('cheek', w * 0.2, 0, s * x, yE - w * 0.46, zH - 0.06, 1.3, 0.4, 1.2); }
   bolts(f, [[s * (x + w / 2 + 0.01), yE, zH * 0.3], [s * (x + w / 2 + 0.01), yE, zH * 0.6]]);
   // wrist band, knuckle guard and an elbow pad
   f.box(hz() ? 'W' : 'tomato', w + 0.04, w * 0.98, 0.06, s * x, yE, zH - 0.2);
@@ -699,6 +717,9 @@ function forelimb(b, s, x, yE, zH, w) {
   f.rbox('SD', w * 0.9, 0.2, 0.2, s * x, yE + 0.02, -w * 0.5, 0.05);
   if (hz()) f.gbox('G', 1.6, 0.03, 0.05, zH * 0.4, s * (x + w / 2 + 0.02), yE + 0.06, zH * 0.45);
   else for (let i = 0; i < 3; i++) f.box('SL', 0.03, 0.05, 0.05, s * (x + w / 2 + 0.02), yE - 0.06 + i * 0.07, zH * 0.45);
+  if (hz()) for (const i of [-1, 0, 1]) { f.cone('nail', w * 0.085, w * 0.34, 4, s * x + i * w * 0.27, yE - w * 0.3, zH + 0.06, H + 0.7); f.rbox('SD', w * 0.2, w * 0.14, w * 0.2, s * x + i * w * 0.27, yE - w * 0.36, zH - 0.04, 0.02); }
+  if (hz()) f.cone('nail', w * 0.08, w * 0.28, 4, s * (x - w * 0.4), yE + w * 0.26, zH + 0.04, H - 0.5);
+  u.torus('SD', w * 0.44, 0.03, s * x, yE * 0.2, 0); u.torus('SD', w * 0.4, 0.03, s * x, yE * 0.7, 0);
   LIMB_OUT = { u, f, x: s * x, yE, zH };
   return f;
 }
@@ -1246,7 +1267,7 @@ function head_std_o(pal, mat) {
   b.lathe('SL', [[0, 0], [0.3, 0.02], [0.34, 0.1], [0.2, 0.16], [0, 0.17]], 10, 0, 0.06, 0.56, 0, 0, 0, 1, 1.3);
   for (const [x, y, z] of [[0, 0.7, 0.42], [0.2, 0.66, 0.26], [-0.2, 0.66, 0.26], [0, 0.66, 0.1], [0.28, 0.58, 0.5], [-0.28, 0.58, 0.5]]) b.rbox('SD', 0.16, 0.06, 0.14, x, y, z, 0.03);
   eye(b, 0.3, 0.44, 0.8, 1.1); eye(b, -0.3, 0.44, 0.8, 1.1);
-  b.box('SD', 0.3, 0.035, 0.05, 0, 0.17, 1.12); b.box('SD', 0.04, 0.05, 0.05, 0.07, 0.3, 1.14); b.box('SD', 0.04, 0.05, 0.05, -0.07, 0.3, 1.14);
+  mouth(b, 0, 0.17, 1.12, 0.3); b.box('SD', 0.04, 0.05, 0.05, 0.07, 0.3, 1.14); b.box('SD', 0.04, 0.05, 0.05, -0.07, 0.3, 1.14);
   if (hz()) { b.cyl('L', 0.02, 0.02, 0.5, 5, -0.24, 0.9, 0.3); b.rbox('PD', 0.56, 0.1, 0.5, 0, 0.7, 0.46, 0.04); b.sym((s) => { b.rbox('PD', 0.08, 0.24, 0.34, s * 0.44, 0.3, 0.44, 0.03); bolts(b, [[s * 0.47, 0.38, 0.5]]); }); }
   else b.sym((s) => b.box('cheek', 0.1, 0.07, 0.04, s * 0.36, 0.26, 0.9));
   return { group: b.build(mat) };
@@ -1258,7 +1279,7 @@ function head_heavy_o(pal, mat) {
   skull(b, 'S', 1.06, 0.84, 0.96, 0, 0.36, 0.44);
   b.sym((s) => b.lathe('SL', [[0, 0], [0.2, 0.03], [0.26, 0.14], [0.16, 0.26], [0, 0.28]], 8, s * 0.36, 0.2, 0.5, H, 0, 0, 1, 0.8));
   snout(b, 'SL', 0.3, 0.2, 0.34, 0, 0.22, 0.78, 0.74);
-  b.rbox('eye', 0.16, 0.1, 0.08, 0, 0.3, 1.12, 0.04); b.box('SD', 0.03, 0.12, 0.04, 0, 0.2, 1.11); b.box('SD', 0.3, 0.03, 0.04, 0, 0.12, 1.08);
+  b.rbox('eye', 0.16, 0.1, 0.08, 0, 0.3, 1.12, 0.04); b.box('SD', 0.03, 0.12, 0.04, 0, 0.2, 1.11); mouth(b, 0, 0.12, 1.08, 0.3);
   eye(b, 0.26, 0.5, 0.84, 1.15); eye(b, -0.26, 0.5, 0.84, 1.15);
   for (const x of [-0.22, 0, 0.22]) b.rbox('SD', 0.09, 0.07, 0.44, x, 0.76 - Math.abs(x) * 0.2, 0.36, 0.03);
   b.rbox('SD', 0.2, 0.07, 0.1, 0, 0.7, 0.74, 0.03);
@@ -1275,6 +1296,7 @@ function head_heavy_o(pal, mat) {
 // Boar: long tapering snout, flat disc nose, tusks, bristles.
 function head_boar_o(pal, mat) {
   const b = nb(pal);
+  mouth(b, 0, 0.1, 1.22, 0.3);
   neck(b, 0.28, 0.4);
   skull(b, 'S', 0.98, 0.86, 0.9, 0, 0.38, 0.42);
   snout(b, 'S', 0.34, 0.22, 0.7, 0, 0.28, 0.7, 0.86);
@@ -1296,7 +1318,7 @@ function head_capybara_o(pal, mat) {
   neck(b, 0.26, 0.4);
   skull(b, 'S', 0.82, 0.74, 1.3, 0, 0.38, 0.6);
   b.lathe('SD', [[0, 0], [0.26, 0.02], [0.3, 0.1], [0.24, 0.18], [0, 0.2]], 10, 0, 0.36, 1.1, H, 0, 0, 1, 0.8);
-  b.box('eye', 0.06, 0.06, 0.04, 0.1, 0.4, 1.3); b.box('eye', 0.06, 0.06, 0.04, -0.1, 0.4, 1.3); b.box('SD', 0.3, 0.03, 0.04, 0, 0.2, 1.2);
+  b.box('eye', 0.06, 0.06, 0.04, 0.1, 0.4, 1.3); b.box('eye', 0.06, 0.06, 0.04, -0.1, 0.4, 1.3); mouth(b, 0, 0.2, 1.2, 0.3);
   b.sym((s) => { eye(b, s * 0.26, 0.56, 0.92, 0.8); b.rbox('S', 0.2, 0.09, 0.06, s * 0.26, 0.63, 0.93, 0.03); ear(b, 'S', hz() ? 'PD' : 'SD', s * 0.32, 0.66, 0.2, 0.26, s * -0.4, s); b.flex(0.14); for (const y of [0.3, 0.24]) b.box('L', 0.24, 0.012, 0.012, s * 0.4, y, 1.1, 0, s * -0.3, 0); b.flex(0); });
   if (hz()) { b.rbox('PD', 0.6, 0.08, 0.7, 0, 0.74, 0.5, 0.03); b.gbox('G', 2.0, 0.3, 0.05, 0.05, 0, 0.8, 0.7); }
   else { b.cyl('tomato', 0.2, 0.2, 0.08, 10, 0, 0.78, 0.5); b.cyl('cream', 0.18, 0.18, 0.08, 10, 0.02, 0.86, 0.5); b.ball('leaf', 0.14, 0, 0, 0.92, 0.5, 1.4, 0.3, 1); b.ball('tomato', 0.1, 0, 0.02, 0.98, 0.5); }
@@ -1305,6 +1327,7 @@ function head_capybara_o(pal, mat) {
 // Badger: wedge muzzle, white blaze, small round ears, bun on top.
 function head_badger_o(pal, mat) {
   const b = nb(pal);
+  mouth(b, 0, 0.19, 1.12, 0.18);
   neck(b, 0.24, 0.4);
   skull(b, 'S', 0.86, 0.72, 0.9, 0, 0.36, 0.42);
   snout(b, 'S', 0.3, 0.14, 0.6, 0, 0.3, 0.66, 0.8);
@@ -1323,7 +1346,7 @@ function head_cheetah_o(pal, mat) {
   neck(b, 0.18, 0.4);
   skull(b, 'S', 0.7, 0.62, 0.8, 0, 0.36, 0.42);
   snout(b, 'SL', 0.22, 0.14, 0.3, 0, 0.26, 0.7, 0.8);
-  b.rbox('eye', 0.12, 0.08, 0.06, 0, 0.3, 1.0, 0.03); b.box('SD', 0.22, 0.03, 0.04, 0, 0.16, 0.98);
+  b.rbox('eye', 0.12, 0.08, 0.06, 0, 0.3, 1.0, 0.03); mouth(b, 0, 0.16, 0.98, 0.22);
   eye(b, 0.2, 0.46, 0.76, 0.9); eye(b, -0.2, 0.46, 0.76, 0.9);
   b.sym((s) => {
     b.box('SD', 0.04, 0.28, 0.04, s * 0.2, 0.26, 0.8, 0, 0, s * -0.2);
@@ -1340,6 +1363,7 @@ function head_cheetah_o(pal, mat) {
 // Beaver: chubby cheeks, buck teeth, bagel hat.
 function head_beaver_o(pal, mat) {
   const b = nb(pal);
+  mouth(b, 0, 0.21, 1.0, 0.26);
   neck(b, 0.24, 0.4);
   skull(b, 'S', 0.9, 0.78, 0.9, 0, 0.38, 0.42);
   b.sym((s) => b.lathe('SL', [[0, 0], [0.2, 0.03], [0.26, 0.14], [0.16, 0.26], [0, 0.28]], 8, s * 0.22, 0.24, 0.62, H, 0, 0, 1, 0.9));
@@ -1373,7 +1397,7 @@ function head_radar_o(pal, mat) {
   neck(b, 0.18, 0.36);
   skull(b, 'berry', 0.86, 0.8, 0.84, 0, 0.36, 0.42);
   snout(b, 'S', 0.2, 0.13, 0.22, 0, 0.26, 0.74, 0.8);
-  b.rbox('eye', 0.09, 0.07, 0.06, 0, 0.3, 0.97, 0.02); b.box('SD', 0.2, 0.03, 0.04, 0, 0.18, 0.92);
+  b.rbox('eye', 0.09, 0.07, 0.06, 0, 0.3, 0.97, 0.02); mouth(b, 0, 0.18, 0.92, 0.2);
   eye(b, 0.22, 0.46, 0.76, 0.95); eye(b, -0.22, 0.46, 0.76, 0.95);
   b.sym((s) => { ear(b, 'berry', hz() ? 'PD' : 'cheek', s * 0.3, 0.6, 0.24, 0.9, s * -0.28, s); b.box('nail', 0.05, 0.1, 0.04, s * 0.07, 0.13, 0.92); b.rbox('berryD', 0.12, 0.1, 0.12, s * 0.34, 0.62, 0.3, 0.03); });
   for (let i = 0; i < 5; i++) b.box('seed', 0.04, 0.04, 0.04, (pr(i) - 0.5) * 0.5, 0.7 + pr(i + 2) * 0.06, 0.3 + pr(i + 5) * 0.2);
@@ -1387,6 +1411,7 @@ function head_radar_o(pal, mat) {
 // Seal: sleek skull, long whiskered muzzle, monocle.
 function head_sniper_o(pal, mat) {
   const b = nb(pal);
+  mouth(b, 0, 0.13, 0.98, 0.22);
   neck(b);
   skull(b, 'S', 0.84, 0.76, 0.9, 0, 0.34, 0.4);
   snout(b, 'SL', 0.28, 0.17, 0.36, 0, 0.24, 0.68, 0.78);
@@ -1405,7 +1430,7 @@ function head_newt_o(pal, mat) {
   neck(b, 0.2, 0.36);
   skull(b, 'S', 1.06, 0.5, 1.0, 0, 0.28, 0.5);
   b.lathe('SL', [[0, 0], [0.4, 0.02], [0.46, 0.08], [0.3, 0.14], [0, 0.15]], 10, 0, 0.06, 0.52, 0, 0, 0, 1, 1.05);
-  b.box('SD', 0.7, 0.03, 0.05, 0, 0.2, 0.98);
+  mouth(b, 0, 0.2, 0.98, 0.7);
   b.sym((s) => {
     b.ball('S', 0.21, 1, s * 0.34, 0.5, 0.66); eye(b, s * 0.34, 0.52, 0.85, 1.15);
     for (let i = 0; i < 3; i++) { b.cyl('noodle', 0.04, 0.06, 0.5, 5, s * (0.54 + i * 0.04), 0.34 + i * 0.12, 0.14 - i * 0.08, 0.4, 0, s * (-0.9 - i * 0.2)); b.flex(0.3); b.ball(hz() ? 'G' : 'broth', 0.07, 0, s * (0.78 + i * 0.03), 0.5 + i * 0.16, 0.06 - i * 0.1); b.flex(0); }
@@ -1445,7 +1470,7 @@ function head_giraffe_o(pal, mat) {
   b.flex(0.24);
   skull(b, 'S', 0.56, 0.5, 0.9, 0, 1.6, 0.74);
   snout(b, 'SL', 0.2, 0.15, 0.34, 0, 1.52, 1.1, 0.8);
-  b.box('SD', 0.05, 0.05, 0.04, 0.08, 1.56, 1.46); b.box('SD', 0.05, 0.05, 0.04, -0.08, 1.56, 1.46); b.box('SD', 0.26, 0.03, 0.04, 0, 1.42, 1.42);
+  b.box('SD', 0.05, 0.05, 0.04, 0.08, 1.56, 1.46); b.box('SD', 0.05, 0.05, 0.04, -0.08, 1.56, 1.46); mouth(b, 0, 1.42, 1.42, 0.26);
   eye(b, 0.18, 1.7, 1.06, 0.9); eye(b, -0.18, 1.7, 1.06, 0.9);
   b.sym((s) => { b.cyl('SD', 0.05, 0.06, 0.34, 6, s * 0.14, 1.98, 0.5); b.ball(hz() ? 'G' : 'SD', 0.09, 0, s * 0.14, 2.18, 0.5); b.rbox('SD', 0.05, 0.16, 0.2, s * 0.27, 1.56, 0.6, 0.02); });
   if (!hz()) { b.ball('cream', 0.2, 1, 0, 1.92, 0.76, 1, 0.7, 1); b.ball('cherry', 0.09, 0, 0, 2.08, 0.76); }
@@ -1461,7 +1486,7 @@ function head_axolotl_o(pal, mat) {
   skull(b, 'S', 1.14, 0.72, 0.9, 0, 0.3, 0.46);
   b.lathe('SL', [[0, 0], [0.34, 0.02], [0.4, 0.08], [0.26, 0.14], [0, 0.15]], 10, 0, 0.04, 0.5, 0, 0, 0, 1.1, 0.9);
   eye(b, 0.4, 0.4, 0.74, 0.8); eye(b, -0.4, 0.4, 0.74, 0.8);
-  b.box('SD', 0.5, 0.03, 0.05, 0, 0.18, 0.9); b.box('SD', 0.05, 0.06, 0.05, 0.27, 0.21, 0.88); b.box('SD', 0.05, 0.06, 0.05, -0.27, 0.21, 0.88);
+  mouth(b, 0, 0.18, 0.9, 0.5); b.box('SD', 0.05, 0.06, 0.05, 0.27, 0.21, 0.88); b.box('SD', 0.05, 0.06, 0.05, -0.27, 0.21, 0.88);
   b.sym((s) => {
     for (let i = 0; i < 3; i++) { const rz = s * (-0.5 - i * 0.5); b.cone('salmon', 0.09, 0.6, 5, s * (0.6 + i * 0.03), 0.42 + i * 0.16, 0.26 - i * 0.04, 0, 0, rz); b.flex(0.3); for (let k = 0; k < 3; k++) b.box(hz() ? 'G' : 'cheek', 0.05, 0.05, 0.14, s * (0.66 + k * 0.1 + i * 0.03), 0.46 + i * 0.2 + k * (0.1 - i * 0.04), 0.26); b.flex(0); }
     if (!hz()) b.box('cheek', 0.12, 0.06, 0.04, s * 0.46, 0.24, 0.8);
@@ -1477,7 +1502,7 @@ function head_salamander_o(pal, mat) {
   skull(b, 'S', 0.94, 0.44, 1.14, 0, 0.28, 0.52);
   b.lathe('SL', [[0, 0], [0.34, 0.02], [0.4, 0.07], [0.26, 0.12], [0, 0.13]], 10, 0, 0.07, 0.56, 0, 0, 0, 1, 1.3);
   b.sym((s) => { b.ball('S', 0.17, 1, s * 0.3, 0.44, 0.5); eye(b, s * 0.3, 0.46, 0.66, 0.9); for (let i = 0; i < 3; i++) b.ball(hz() ? 'G' : 'butter', 0.06, 0, s * (0.16 + i * 0.1), 0.48, 0.14 + pr(i) * 0.5, 1, 0.4, 1); b.box('SD', 0.04, 0.04, 0.04, s * 0.08, 0.3, 1.07); });
-  b.box('SD', 0.5, 0.03, 0.04, 0, 0.18, 1.04);
+  mouth(b, 0, 0.18, 1.04, 0.5);
   frill(b, 'lettuce', 0.9, 0.3, 0.3, 8, 0.2);
   if (hz()) { b.rbox('PD', 0.5, 0.08, 0.5, 0, 0.5, 0.3, 0.03); b.cyl('L', 0.02, 0.02, 0.5, 5, -0.2, 0.74, 0.2); }
   else { b.flex(0.1); for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; b.rbox('toast', 0.16, 0.16, 0.16, Math.cos(a) * 0.22, 0.58, 0.24 + Math.sin(a) * 0.18, 0.03, pr(i), pr(i + 1), 0); } b.flex(0); }
@@ -1499,8 +1524,266 @@ function head_basilisk_o(pal, mat) {
   b.lathe('SL', [[0, 0], [0.2, 0.02], [0.24, 0.07], [0.12, 0.11], [0, 0.12]], 8, 0, 0.14, 0.7, 0, 0, 0, 1, 2.0);
   b.sym((s) => { eye(b, s * 0.2, 0.48, 0.72, 0.9); b.cone('nail', 0.04, 0.24, 4, s * 0.1, 0.04, 1.06, Math.PI); b.flex(0.3); b.box(hz() ? 'G' : 'tomato', 0.03, 0.03, 0.3, s * 0.05, 0.2, 1.32, 0, s * 0.3, 0); b.flex(0); });
   for (let i = 0; i < 5; i++) b.ball(hz() ? 'G' : 'nori', 0.08 - i * 0.008, 0, 0, 0.64, 0.7 - i * 0.16);
-  b.box('SD', 0.26, 0.03, 0.04, 0, 0.2, 1.16);
+  mouth(b, 0, 0.2, 1.16, 0.26);
   return { group: b.build(mat) };
 }
 
 Object.assign(ANIMAL, { head_radar: head_radar_o, head_sniper: head_sniper_o, head_newt: head_newt_o, head_lobster: head_lobster_o, head_giraffe: head_giraffe_o, head_axolotl: head_axolotl_o, head_salamander: head_salamander_o, head_basilisk: head_basilisk_o, head_std: head_std_o, head_heavy: head_heavy_o, head_boar: head_boar_o, head_capybara: head_capybara_o, head_badger: head_badger_o, head_cheetah: head_cheetah_o, head_beaver: head_beaver_o });
+
+// =====================================================================
+// Fourth wave.
+// =====================================================================
+// Owl: round face discs, huge eyes, ear tufts, a short stack on top.
+function head_owl(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.36);
+  skull(b, 'S', 0.98, 0.92, 0.8, 0, 0.42, 0.4);
+  b.sym((s) => {
+    b.lathe('SL', [[0, 0], [0.22, 0.02], [0.27, 0.06], [0, 0.08]], 12, s * 0.22, 0.48, 0.7, H);
+    eye(b, s * 0.22, 0.48, 0.82, 1.35);
+    b.flex(0.3, true); b.cone('SD', 0.09, 0.36, 4, s * 0.34, 0.94, 0.3, 0, 0, s * -0.4); b.flex(0);
+    for (let i = 0; i < 3; i++) b.rbox('SD', 0.1, 0.05, 0.12, s * (0.34 + i * 0.05), 0.26 - i * 0.08, 0.44 - i * 0.06, 0.02);
+  });
+  b.cone('nail', 0.07, 0.2, 4, 0, 0.34, 0.84, H + 0.6);
+  for (let i = 0; i < 3; i++) b.cyl(hz() ? (i % 2 ? 'PD' : 'P') : (i % 2 ? 'toast' : 'cake'), 0.34 - i * 0.02, 0.36 - i * 0.02, 0.09, 12, 0, 0.9 + i * 0.1, 0.34);
+  lit(b, 'butter', 2.0, 0.16, 0.06, 0.16, 0, 1.2, 0.34, 0, 0.5, 0);
+  if (!hz()) { b.at(0, 0, 0.34); drips(b, 'syrup', 0.62, 0.62, 1.1, 5, 3); b.at(); } else b.cyl('L', 0.02, 0.02, 0.4, 5, 0.2, 1.3, 0.2);
+  return { group: b.build(mat) };
+}
+// Ram: heavy brow, curled pretzel horns.
+function head_ram(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.28, 0.4);
+  skull(b, 'S', 0.92, 0.84, 0.94, 0, 0.38, 0.44);
+  snout(b, 'SL', 0.3, 0.2, 0.42, 0, 0.26, 0.74, 0.82);
+  b.rbox('SD', 0.18, 0.1, 0.08, 0, 0.3, 1.16, 0.03); mouth(b, 0, 0.16, 1.12, 0.26);
+  b.rbox('SD', 0.8, 0.14, 0.3, 0, 0.66, 0.62, 0.05);
+  eye(b, 0.26, 0.5, 0.82, 0.95); eye(b, -0.26, 0.5, 0.82, 0.95);
+  b.sym((s) => {
+    const c = hz() ? 'PL' : 'crust';
+    b.torus(c, 0.3, 0.11, s * 0.54, 0.44, 0.2, 0, H, 0, 12); b.torus(hz() ? 'PD' : 'toast', 0.14, 0.08, s * 0.6, 0.38, 0.26, 0, H, 0, 10);
+    b.cone(c, 0.09, 0.3, 5, s * 0.62, 0.24, 0.5, H * 0.7, 0, s * -0.3);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box(hz() ? 'G' : 'cream', 0.05, 0.05, 0.05, s * 0.66, 0.44 + Math.sin(a) * 0.3, 0.2 + Math.cos(a) * 0.3); }
+    ear(b, 'S', hz() ? 'PD' : 'cheek', s * 0.4, 0.3, 0.1, 0.26, s * -1.3, s);
+  });
+  return { group: b.build(mat) };
+}
+// Armadillo: a domed pot-pie hull.
+function core_pie(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.42); belly(b, 1.1, 1.0, 0.42);
+  b.cyl(hz() ? 'PD' : 'L', 0.9, 0.74, 0.36, 14, 0, 0.84, 0);
+  b.lathe(hz() ? 'P' : 'crust', [[0.94, 0], [0.9, 0.2], [0.66, 0.46], [0.28, 0.6], [0, 0.63]], 14, 0, 1.0, 0);
+  b.torus(hz() ? 'L' : 'toast', 0.93, 0.07, 0, 1.02, 0);
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; b.ball(hz() ? 'PD' : 'toast', 0.09, 0, Math.cos(a) * 0.93, 1.04, Math.sin(a) * 0.93); }
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + 0.3; if (hz()) b.gbox('G', 2.0, 0.06, 0.04, 0.3, Math.cos(a) * 0.4, 1.51, Math.sin(a) * 0.4, 0, -a + H, 0); else b.box('SD', 0.06, 0.04, 0.3, Math.cos(a) * 0.4, 1.5, Math.sin(a) * 0.4, 0, -a + H, 0); }
+  for (const r of [0.5, 0.74]) b.torus(hz() ? 'PD' : 'toast', r, 0.025, 0, 1.0 + (0.94 - r) * 0.8, 0);
+  if (hz()) { b.cyl('L', 0.05, 0.05, 0.5, 6, -0.3, 1.8, -0.3); b.gball('G', 2.6, 0.08, 0, -0.3, 2.08, -0.3); } else { b.flex(0.3, true); b.ball('cream', 0.1, 0, 0, 1.72, 0); b.ball('cream', 0.07, 0, 0.04, 1.86, 0); b.flex(0); }
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.76, 0.66);
+  b.sym((s) => { b.axle('L', 0.22, 0.08, 8, s * 0.98, 1.1, 0); vents(b, s * 0.9, 0.98, -0.3, 2, s); });
+  b.axle('K', 0.16, 2.0, 8, 0, 1.1, 0);
+  return { group: b.build(mat), shoulderX: 1.12, shoulderY: 1.1, head: [0, 0.8, 0.8], back: [0, 0.86, -0.78] };
+}
+// Crab: a lacquered bento box, every compartment full.
+function core_bento(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.4); belly(b, 1.0, 0.9, 0.42);
+  b.rbox(hz() ? 'A' : 'K', 1.7, 0.56, 1.3, 0, 1.02, 0, 0.1); b.rbox(hz() ? 'B' : 'tomato', 1.76, 0.1, 1.36, 0, 0.8, 0, 0.04);
+  b.box(hz() ? 'L' : 'woodD', 0.05, 0.1, 1.2, 0, 1.31, 0); b.box(hz() ? 'L' : 'woodD', 1.6, 0.1, 0.05, 0, 1.31, 0.1);
+  const fill = hz() ? ['G', 'PD', 'R', 'PL'] : ['rice', 'salmon', 'lettuce', 'cheese'];
+  [[-0.42, -0.26], [0.42, -0.26], [-0.42, 0.36], [0.42, 0.36]].forEach(([x, z], i) => {
+    if (hz() && i % 2 === 0) b.gbox(fill[i], 1.8, 0.66, 0.06, z < 0 ? 0.6 : 0.4, x, 1.3, z);
+    else b.rbox(fill[i], 0.68, 0.1, z < 0 ? 0.62 : 0.42, x, 1.3, z, 0.03);
+    if (!hz()) for (let k = 0; k < 3; k++) b.ball(i === 0 ? 'nori' : i === 1 ? 'rice' : i === 2 ? 'tomato' : 'meat', 0.08, 0, x + (k - 1) * 0.18, 1.38, z + (pr(i * 3 + k) - 0.5) * 0.2);
+  });
+  b.sym((s) => { b.cyl(hz() ? 'L' : 'wood', 0.025, 0.025, 1.3, 5, s * 0.06 + 0.6, 1.42, 0, H, 0, 0.2 * s); b.rbox('SD', 0.14, 0.4, 0.5, s * 0.9, 1.0, -0.2, 0.04); bolts(b, [[s * 0.87, 1.2, 0.5], [s * 0.87, 0.86, 0.5]]); b.axle('L', 0.22, 0.08, 8, s * 0.94, 1.08, 0); });
+  b.gbox('G', 1.8, 0.4, 0.07, 0.05, 0, 0.98, 0.66);
+  b.axle('K', 0.16, 1.9, 8, 0, 1.08, 0);
+  return { group: b.build(mat), shoulderX: 1.08, shoulderY: 1.08, head: [0, 0.82, 0.8], back: [0, 0.84, -0.6] };
+}
+// Pretzel knots wound round the shoulder.
+function arms_pretzel(pal, mat, s) {
+  const b = nb(pal);
+  const c = hz() ? 'PL' : 'crust';
+  b.torus(c, 0.3, 0.12, s * 0.02, 0.16, 0, 0, H, 0.3, 12); b.torus(c, 0.3, 0.12, s * 0.3, 0.16, 0, 0, H, -0.3, 12);
+  b.torus(hz() ? 'PD' : 'toast', 0.34, 0.1, s * 0.16, 0.2, 0, H, 0, 0, 12);
+  b.ball(c, 0.16, 0, s * 0.16, 0.44, 0);
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; b.box(hz() ? 'G' : 'cream', 0.05, 0.05, 0.05, s * 0.16 + Math.cos(a) * 0.36, 0.3 + (i % 2) * 0.06, Math.sin(a) * 0.36); }
+  if (hz()) b.gbox('G', 2.0, 0.06, 0.06, 0.5, s * 0.5, 0.16, 0);
+  forelimb(b, s, 0.12, -0.6, 0.8, 0.32);
+  return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.8] };
+}
+Object.assign(ANIMAL, { head_owl, head_ram, core_pie, core_bento, arms_pretzel });
+
+// =====================================================================
+// Fifth wave.
+// =====================================================================
+// Ostrich: long reverse-jointed legs, drumstick thighs, a feather skirt.
+function legs_ostrich(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 2.16;
+  const b = nb(pal);
+  b.lathe('SL', [[0, -0.3], [0.5, -0.2], [0.62, 0], [0.5, 0.2], [0, 0.26]], 12, 0, hipY - 0.1, 0, 0, 0, 0, 1, 0.9);
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.1, 0); b.torus('L', 0.4, 0.04, 0, hipY + 0.16, 0);
+  b.axle('K', 0.15, 1.3, 8, 0, hipY - 0.14, 0);
+  b.flex(0.3, true);
+  for (let i = 0; i < 9; i++) { const a = Math.PI * 0.6 + (i / 8) * Math.PI * 0.8; b.cone(hz() ? 'PD' : (i % 2 ? 'cream' : 'SL'), 0.12, 0.6, 4, Math.cos(a) * 0.5, hipY - 0.3, Math.sin(a) * -0.5 - 0.1, Math.PI - 0.5, -a + H, 0); }
+  b.flex(0);
+  b.sym((s) => { b.axle('L', 0.2, 0.1, 8, s * 0.66, hipY - 0.14, 0); bolts(b, [[s * 0.36, hipY + 0.06, 0.36]]); });
+  if (hz()) b.gbox('G', 2, 0.4, 0.07, 0.04, 0, hipY - 0.06, 0.52);
+  const body = put(group, b.build(mat));
+  const L1 = 1.0, L2 = 1.08;
+  const legs = [1, -1].map((s) => walkerLeg(group, pal, mat,
+    { hip: [s * 0.48, hipY - 0.14, 0], home: [s * 0.52, 0.2, 0.1], L1, L2, bend: [0, 0, -1], r: 0.13 }, {
+      upper: (u) => { u.lathe(hz() ? 'P' : 'crust', [[0.16, 0], [0.34, L1 * 0.2], [0.3, L1 * 0.55], [0.14, L1 * 0.9], [0, L1]], 10, 0, 0.04, 0, Math.PI, 0, 0, 0.9, 1.1); u.box('K', 0.12, L1, 0.12, 0, -L1 / 2, 0); if (!hz()) u.cyl('cream', 0.09, 0.12, 0.12, 8, 0, -L1 + 0.1, 0); u.axle('K', 0.13, 0.4, 8, 0, -L1, 0); return u; },
+      lower: (u) => { u.lathe('S', [[0.1, 0], [0.12, L2 * 0.3], [0.09, L2 * 0.8], [0.12, L2], [0, L2 * 1.01]], 8, 0, 0, 0, Math.PI); scales(u, 0, -0.3, 0.11, 4, 1); piston(u, 0, -0.4, 0.14, 0.5); return u; },
+      foot: (u) => { u.rbox('S', 0.3, 0.16, 0.4, 0, -0.08, 0.06, 0.05); for (const x of [-1, 0, 1]) { u.rbox('S', 0.1, 0.1, 0.5, x * 0.16, -0.12, 0.4, 0.03, 0, x * 0.3, 0); u.cone('nail', 0.05, 0.2, 4, x * 0.24, -0.12, 0.68, H, 0, x * -0.3); } u.cone('nail', 0.05, 0.2, 4, 0, -0.06, -0.2, -H); return u; },
+    }));
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.8, stepHeight: 0.5, stepTime: 0.17, gait: [[0], [1]] } };
+}
+// Frog: a wide flat head with eyes on raised domes.
+function head_frog(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.2, 0.34);
+  skull(b, 'S', 1.16, 0.56, 0.96, 0, 0.3, 0.46);
+  b.lathe('SL', [[0, 0], [0.42, 0.02], [0.5, 0.09], [0.3, 0.15], [0, 0.16]], 10, 0, 0.04, 0.5, 0, 0, 0, 1.1, 0.95);
+  mouth(b, 0, 0.2, 0.94, 0.9); b.sym((s) => { b.box('SD', 0.05, 0.08, 0.05, s * 0.46, 0.23, 0.9); b.box('SD', 0.04, 0.04, 0.04, s * 0.08, 0.36, 0.96); });
+  b.sym((s) => { b.ball('S', 0.25, 1, s * 0.34, 0.6, 0.5); eye(b, s * 0.34, 0.62, 0.73, 1.3); if (!hz()) b.box('cheek', 0.12, 0.06, 0.04, s * 0.5, 0.26, 0.8); for (let i = 0; i < 3; i++) b.ball(hz() ? 'G' : 'SL', 0.06, 0, s * (0.2 + i * 0.12), 0.5, 0.1 + pr(i) * 0.2, 1, 0.4, 1); });
+  if (hz()) { b.rbox('PD', 0.5, 0.07, 0.4, 0, 0.56, 0.2, 0.03); b.cyl('L', 0.02, 0.02, 0.5, 5, 0, 0.84, 0.1); }
+  else { b.cyl('wood', 0.2, 0.16, 0.14, 10, 0, 0.6, 0.16); b.gcyl('G', 1.2, 0.17, 0.17, 0.03, 10, 0, 0.67, 0.16); b.cyl('lettuce', 0.17, 0.17, 0.02, 10, 0, 0.68, 0.16); b.flex(0.3, true); b.cone('cream', 0.05, 0.2, 4, 0.04, 0.8, 0.16); b.flex(0); }
+  return { group: b.build(mat) };
+}
+// Rhino: heavy prow, one big horn, a glazed ring round it.
+function head_rhino(pal, mat) {
+  const b = nb(pal);
+  mouth(b, 0, 0.12, 1.37, 0.3);
+  neck(b, 0.3, 0.4);
+  skull(b, 'S', 0.96, 0.9, 1.0, 0, 0.4, 0.42);
+  snout(b, 'S', 0.4, 0.3, 0.7, 0, 0.3, 0.7, 0.9);
+  b.rbox('SL', 0.5, 0.12, 0.3, 0, 0.1, 1.2, 0.04); b.sym((s) => b.box('SD', 0.06, 0.08, 0.05, s * 0.12, 0.3, 1.41));
+  b.cone('nail', 0.17, 0.66, 6, 0, 0.74, 1.14, 0.5); b.cone('nail', 0.1, 0.3, 6, 0, 0.74, 0.76, 0.3);
+  if (hz()) { b.torus('PD', 0.2, 0.06, 0, 0.6, 1.08, H - 0.5, 0, 0, 10); b.gbox('G', 2.0, 0.5, 0.05, 0.05, 0, 0.22, 1.3); } else { b.torus('cake', 0.22, 0.09, 0, 0.6, 1.08, H - 0.5, 0, 0, 12); b.torus('icing', 0.22, 0.06, 0, 0.64, 1.06, H - 0.5, 0, 0, 12); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box('seed', 0.05, 0.03, 0.03, Math.cos(a) * 0.22, 0.7 + Math.sin(a) * 0.1, 1.04 + Math.sin(a) * 0.18, 0, a, 0); } }
+  eye(b, 0.3, 0.52, 0.74, 0.8); eye(b, -0.3, 0.52, 0.74, 0.8);
+  for (let i = 0; i < 3; i++) b.rbox('SD', 0.9 - i * 0.12, 0.08, 0.2, 0, 0.82 - i * 0.02, 0.5 - i * 0.24, 0.03);
+  b.sym((s) => { ear(b, 'S', hz() ? 'PD' : 'cheek', s * 0.38, 0.72, 0.1, 0.3, s * -0.5, s); b.rbox('SD', 0.1, 0.4, 0.5, s * 0.48, 0.36, 0.4, 0.04); if (hz()) bolts(b, [[s * 0.5, 0.5, 0.56], [s * 0.5, 0.2, 0.56]]); });
+  return { group: b.build(mat) };
+}
+// Hedgehog: a waffle slab up front, quills behind.
+function core_waffle(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.4); belly(b, 1.0, 0.9, 0.42);
+  b.rbox(hz() ? 'P' : 'cake', 1.6, 1.1, 1.0, 0, 1.2, 0.04, 0.16);
+  for (let i = -2; i <= 2; i++) { b.box(hz() ? 'PD' : 'toast', 0.06, 0.9, 0.06, i * 0.3, 1.2, 0.55); b.box(hz() ? 'PD' : 'toast', 1.4, 0.06, 0.06, 0, 1.2 + i * 0.2, 0.55); }
+  if (hz()) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i + j) % 2 === 0) b.gbox('G', 1.8, 0.2, 0.12, 0.03, i * 0.3 + 0.15, 1.2 + j * 0.2 + 0.1, 0.55); }
+  else { b.rbox('butter', 0.34, 0.1, 0.3, 0.2, 1.8, 0.2, 0.03, 0, 0.3, 0); b.at(0, 0, 0.04); drips(b, 'syrup', 1.5, 0.9, 1.72, 7, 5); b.at(); b.rbox('syrup', 1.3, 0.05, 0.8, 0, 1.76, 0.04, 0.02); }
+  b.flex(0.22, true);
+  for (let r = 0; r < 4; r++) for (let i = 0; i < 5; i++) { const x = (i - 2) * 0.32 + (r % 2) * 0.14; b.cone(hz() ? 'L' : (r % 2 ? 'SD' : 'S'), 0.1, 0.5 + pr(r * 5 + i) * 0.2, 4, x, 1.0 + r * 0.24, -0.5 - r * 0.02, -1.1 - r * 0.1, 0, x * -0.2); }
+  b.flex(0);
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.72, 0.56);
+  b.sym((s) => { b.axle('L', 0.22, 0.08, 8, s * 0.9, 1.16, 0); vents(b, s * 0.82, 1.5, 0, 3, s); });
+  b.axle('K', 0.16, 1.8, 8, 0, 1.16, 0);
+  return { group: b.build(mat), shoulderX: 1.04, shoulderY: 1.16, head: [0, 0.86, 0.74], back: [0, 0.86, -0.62] };
+}
+// Quilted oven mitts over padded clamps.
+function arms_mitt(pal, mat, s) {
+  const b = nb(pal);
+  b.rbox(hz() ? 'A' : 'tomato', 0.6, 0.5, 0.8, s * 0.16, 0.12, 0, 0.16);
+  for (let i = -1; i <= 1; i++) { b.box(hz() ? 'L' : 'cream', 0.62, 0.03, 0.03, s * 0.16, 0.12 + i * 0.14, 0.41); b.box(hz() ? 'L' : 'cream', 0.03, 0.44, 0.03, s * (0.16 + i * 0.18), 0.12, 0.41); b.box(hz() ? 'L' : 'cream', 0.03, 0.03, 0.74, s * (0.16 + i * 0.18), 0.38, 0); }
+  b.torus(hz() ? 'PD' : 'cream', 0.12, 0.03, s * 0.44, 0.3, -0.2, 0, H, 0, 8);
+  if (hz()) b.gbox('G', 2.0, 0.05, 0.05, 0.5, s * 0.47, 0.12, 0);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38);
+  f.rbox(hz() ? 'B' : 'tomato', 0.5, 0.46, 0.5, s * 0.14, -0.64, 0.5, 0.16);
+  for (let i = -1; i <= 1; i++) f.box(hz() ? 'L' : 'cream', 0.52, 0.03, 0.03, s * 0.14, -0.64 + i * 0.14, 0.76);
+  f.rbox(hz() ? 'B' : 'tomato', 0.16, 0.22, 0.3, s * 0.42, -0.6, 0.56, 0.06); f.cyl(hz() ? 'L' : 'cream', 0.27, 0.27, 0.08, 10, s * 0.14, -0.64, 0.24, H);
+  return { group: b.build(mat), hand: [s * 0.14, -0.64, 0.84] };
+}
+Object.assign(ANIMAL, { legs_ostrich, head_frog, head_rhino, core_waffle, arms_mitt });
+
+// =====================================================================
+// Sixth wave.
+// =====================================================================
+// Crab: a wide shell on four splayed legs that step in diagonal pairs.
+function legs_crab(pal, mat) {
+  const group = new THREE.Group();
+  const hipY = 1.5;
+  const b = nb(pal);
+  b.lathe('S', [[0, -0.3], [0.7, -0.22], [0.92, 0], [0.72, 0.2], [0, 0.26]], 14, 0, hipY - 0.1, 0, 0, 0, 0, 1.15, 0.82);
+  b.lathe('SL', [[0, -0.34], [0.6, -0.26], [0.7, -0.1], [0, -0.1]], 12, 0, hipY - 0.1, 0, 0, 0, 0, 1.1, 0.8);
+  for (let i = 0; i < 7; i++) { const a = (i / 6 - 0.5) * 2.4; b.cone('SD', 0.07, 0.2, 4, Math.sin(a) * 1.02, hipY - 0.06, Math.cos(a) * 0.72, H, 0, -a); }
+  b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.14, 0); b.torus('L', 0.4, 0.04, 0, hipY + 0.2, 0);
+  if (hz()) { b.gbox('G', 2, 0.5, 0.06, 0.04, 0, hipY - 0.04, 0.76); b.sym((s) => bolts(b, [[s * 0.6, hipY + 0.1, 0.3], [s * 0.6, hipY + 0.1, -0.3]])); }
+  else { b.sym((s) => b.ball('butter', 0.1, 0, s * 0.5, hipY + 0.16, 0.3, 1, 0.5, 1)); b.box('lettuce', 0.5, 0.04, 0.3, 0, hipY + 0.14, -0.5, 0, 0.3, 0); }
+  const body = put(group, b.build(mat));
+  const L1 = 0.9, L2 = 1.0;
+  const legs = [];
+  for (const sz of [1, -1]) for (const sx of [1, -1]) legs.push(walkerLeg(group, pal, mat,
+    { hip: [sx * 0.72, hipY - 0.1, sz * 0.42], home: [sx * 1.5, 0.16, sz * 0.8], L1, L2, bend: [0, 1, 0], r: 0.15 }, {
+      upper: (u) => { u.lathe('S', LIMB(0.2, 0.14, L1), 8, 0, 0.02, 0, Math.PI); u.rbox('SD', 0.3, 0.2, 0.3, 0, -0.16, 0, 0.06); u.axle('K', 0.13, 0.36, 8, 0, -L1, 0); if (hz()) u.gbox('G', 1.8, 0.04, 0.3, 0.04, 0, -L1 * 0.5, 0.16); return u; },
+      lower: (u) => { u.lathe('S', [[0.15, 0], [0.17, L2 * 0.2], [0.11, L2 * 0.7], [0.05, L2], [0, L2 * 1.01]], 8, 0, 0, 0, Math.PI); for (let i = 0; i < 3; i++) u.cone('SD', 0.05, 0.14, 4, 0, -L2 * (0.2 + i * 0.2), 0.14, H); return u; },
+      foot: (u) => { u.cone('nail', 0.1, 0.34, 5, 0, 0.02, 0, Math.PI); u.cyl('K', 0.09, 0.09, 0.08, 6, 0, 0.16, 0); return u; },
+    }));
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.5, stepHeight: 0.32, stepTime: 0.15, gait: [[0, 3], [1, 2]] } };
+}
+// Rooster: tall comb, wattle, sharp beak, a tub of popcorn for a hat.
+function head_rooster(pal, mat) {
+  const b = nb(pal);
+  neck(b, 0.18, 0.44);
+  skull(b, 'S', 0.74, 0.8, 0.76, 0, 0.44, 0.4);
+  b.cone(hz() ? 'L' : 'butter', 0.13, 0.36, 4, 0, 0.4, 0.86, H); b.cone(hz() ? 'PD' : 'cheese', 0.1, 0.22, 4, 0, 0.32, 0.8, H + 0.3);
+  eye(b, 0.22, 0.52, 0.72, 0.95); eye(b, -0.22, 0.52, 0.72, 0.95);
+  b.flex(0.3, true);
+  for (let i = 0; i < 4; i++) b.ball(hz() ? 'G' : 'tomato', 0.15 - i * 0.015, 0, 0, 0.94 - i * 0.03, 0.56 - i * 0.2, 0.5, 1.2, 1);
+  b.sym((s) => b.ball(hz() ? 'R' : 'tomato', 0.09, 0, s * 0.07, 0.14, 0.72, 0.8, 1.5, 0.8));
+  for (let i = 0; i < 5; i++) b.cone('SD', 0.07, 0.3, 4, (i - 2) * 0.12, 0.4 + Math.abs(i - 2) * 0.04, 0.0, -1.2, 0, (i - 2) * -0.2);
+  b.flex(0);
+  if (!hz()) { b.cyl('tomato', 0.2, 0.15, 0.2, 8, 0, 0.9, 0.2); for (let i = 0; i < 5; i++) b.ball(0xfffbe8, 0.08, 0, (pr(i) - 0.5) * 0.24, 1.02 + pr(i + 2) * 0.06, 0.2 + (pr(i + 4) - 0.5) * 0.24); }
+  else b.rbox('PD', 0.3, 0.08, 0.4, 0, 0.86, 0.2, 0.03);
+  return { group: b.build(mat) };
+}
+// Shark: long pointed snout, dorsal fin, a great many teeth.
+function head_shark(pal, mat) {
+  const b = nb(pal);
+  mouth(b, 0, 0.27, 1.12, 0.26);
+  neck(b, 0.26, 0.4);
+  skull(b, 'S', 0.84, 0.74, 1.0, 0, 0.38, 0.42);
+  b.lathe('S', [[0.34, 0], [0.3, 0.3], [0.2, 0.6], [0.08, 0.86], [0, 0.92]], 10, 0, 0.36, 0.7, H, 0, 0, 1, 0.66);
+  b.lathe('SL', [[0.3, 0], [0.26, 0.3], [0.14, 0.56], [0, 0.6]], 10, 0, 0.2, 0.62, H, 0, 0, 1, 0.4);
+  for (let i = 0; i < 7; i++) b.sym((s) => b.cone('nail', 0.035, 0.1, 4, s * (0.26 - i * 0.03), 0.22, 0.68 + i * 0.08, Math.PI));
+  b.sym((s) => { eye(b, s * 0.34, 0.46, 0.72, 0.75); for (let i = 0; i < 3; i++) b.box('SD', 0.04, 0.2, 0.03, s * 0.42, 0.34, 0.3 - i * 0.09, 0, 0, 0.2); });
+  b.flex(0.14); b.lathe('S', [[0, 0], [0.26, 0.04], [0.2, 0.3], [0.06, 0.56], [0, 0.6]], 6, 0, 0.72, 0.2, -0.3, 0, 0, 0.16, 1); b.flex(0);
+  if (hz()) { b.gbox('G', 2.0, 0.04, 0.04, 0.6, 0.3, 0.44, 1.0); b.gbox('G', 2.0, 0.04, 0.04, 0.6, -0.3, 0.44, 1.0); bolts(b, [[0.36, 0.6, 0.5], [-0.36, 0.6, 0.5]]); }
+  else for (let i = 0; i < 3; i++) { b.rbox('salmon', 0.2, 0.06, 0.26, (i - 1) * 0.2, 0.76, 0.56, 0.02, 0, 0, (i - 1) * -0.3); b.box('rice', 0.2, 0.012, 0.03, (i - 1) * 0.2, 0.795, 0.56, 0, 0.5, (i - 1) * -0.3); }
+  return { group: b.build(mat) };
+}
+// Panda: a pleated dumpling in a steamer basket.
+function core_dumpling(pal, mat) {
+  const b = nb(pal);
+  waist(b, 0.42); belly(b, 1.06, 0.96, 0.42);
+  b.cyl(hz() ? 'PD' : 'wood', 0.92, 0.92, 0.34, 14, 0, 0.86, 0);
+  for (const y of [0.74, 0.98]) b.torus(hz() ? 'L' : 'woodD', 0.93, 0.04, 0, y, 0);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; b.box(hz() ? 'L' : 'woodD', 0.04, 0.3, 0.04, Math.cos(a) * 0.93, 0.86, Math.sin(a) * 0.93); }
+  b.lathe(hz() ? 'P' : 'bun', [[0.84, 0], [0.86, 0.2], [0.7, 0.5], [0.4, 0.72], [0.14, 0.84], [0, 0.86]], 14, 0, 1.02, 0);
+  b.flex(0.12);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; b.rbox(hz() ? 'PD' : 'bun', 0.1, 0.14, 0.4, Math.cos(a) * 0.3, 1.8, Math.sin(a) * 0.3, 0.03, 0.5, -a + H, 0); }
+  b.ball(hz() ? 'PL' : 'bun', 0.14, 0, 0, 1.92, 0);
+  b.flex(0);
+  if (hz()) { b.sym((s) => { b.cyl('L', 0.07, 0.07, 0.5, 6, s * 0.5, 1.7, -0.5, -0.3); b.gcyl('G', 2.0, 0.05, 0.05, 0.04, 6, s * 0.5, 1.96, -0.58, -0.3); }); b.gbox('R', 2.0, 0.12, 0.12, 0.04, 0.3, 1.3, 0.74); }
+  else b.sym((s) => { b.ball('nori', 0.2, 0, s * 0.36, 1.5, 0.62, 1, 1.2, 0.4); b.box('eyeW', 0.06, 0.06, 0.03, s * 0.36, 1.52, 0.7); });
+  b.gbox('G', 1.8, 0.3, 0.07, 0.05, 0, 0.72, 0.62);
+  b.sym((s) => { b.axle('L', 0.22, 0.08, 8, s * 0.98, 1.14, 0); vents(b, s * 0.94, 0.94, -0.36, 2, s); });
+  b.axle('K', 0.16, 2.0, 8, 0, 1.14, 0);
+  return { group: b.build(mat), shoulderX: 1.12, shoulderY: 1.14, head: [0, 0.84, 0.82], back: [0, 0.86, -0.8] };
+}
+// Cannoli cuffs: a crisp tube stuffed with cream.
+function arms_cannoli(pal, mat, s) {
+  const b = nb(pal);
+  b.tube(hz() ? 'P' : 'cake', 0.34, 0.9, 12, s * 0.16, 0.14, 0);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.box(hz() ? 'PD' : 'toast', 0.05, 0.05, 0.92, s * 0.16 + Math.cos(a) * 0.34, 0.14 + Math.sin(a) * 0.34, 0); }
+  for (const z of [0.46, -0.46]) { if (hz()) b.gtube('G', 2.2, 0.26, 0.05, 10, s * 0.16, 0.14, z); else { b.ball('cream', 0.3, 1, s * 0.16, 0.14, z, 1, 1, 0.5); for (let i = 0; i < 4; i++) b.box(i % 2 ? 'syrup' : 'cherry', 0.06, 0.06, 0.05, s * 0.16 + Math.cos(i * 1.6) * 0.16, 0.14 + Math.sin(i * 1.6) * 0.16, z + Math.sign(z) * 0.14); } }
+  if (hz()) bolts(b, [[s * 0.5, 0.14, 0.3], [s * 0.5, 0.14, -0.3], [s * 0.16, 0.5, 0.3], [s * 0.16, 0.5, -0.3]]);
+  forelimb(b, s, 0.12, -0.6, 0.8, 0.3);
+  return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.8] };
+}
+Object.assign(ANIMAL, { legs_crab, head_rooster, head_shark, core_dumpling, arms_cannoli });
+
+export { mouth, nb, hz, skull, snout, ear, eye, neck, waist, belly, forelimb, walkerLeg, tail, drips, seeds, bolts, LIMB, nails, put, pr };

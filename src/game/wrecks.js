@@ -17,6 +17,7 @@ export class Wrecks {
       life: o.life ?? rand(4.5, 7), floor: o.floor ?? rand(0.15, 0.4), rest: false, smoke: o.smoke ?? true,
       s0: obj.scale.x, done: o.done || null, t: 0,
     };
+    obj.userData.dyn = true; // never mistaken for part of the level
     obj.traverse((m) => { if (m.isMesh) m.castShadow = true; });
     this.list.push(c);
     return c;

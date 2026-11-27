@@ -4,10 +4,18 @@
 import * as THREE from 'three';
 import { BUILDERS } from './builders.js';
 import { PARTS, DEFAULT_LOADOUT, computeStats } from './parts.js';
-import { toonMat, BASE_PAL, Builder } from '../gfx/build.js';
-import { foodPal, takeEyes, takeLimb, buildEye } from './animal.js';
+import { toonMat, BASE_PAL, Builder, setSkinPat, setSoft } from '../gfx/build.js';
+import { wearOn } from './wear.js';
+import { foodPal, takeEyes, takeLimb, buildEye, takeMouths, setSleepy } from './animal.js';
+import { tierCrest, tierTrim, warKit, localBox, faceInset, tierGrow, wearMarks, setTrim } from './species-build.js';
+import { profile, seatDrop, stance, sockets, hipJoints, seatCollar, shoulderJoint, mountPoint, backAt, rearOf, surfaceDress, packPlate, topAt, at as sliceAt } from './sockets.js';
+import { tierOf } from './species-data.js';
 import { Theme } from '../core/theme.js';
 import { TUNE } from '../core/tune.js';
+import { MechAnim } from './anim.js';
+import { Cloud, sampleCloud, layerFrame } from './detail.js';
+import { goldFrame, backMotion, backDrive } from './gold.js';
+import { bakeMech, skinMech, skinTick, unskinMech, BAKE } from './bake.js';
 import { clamp, damp, smooth, angDiff } from '../core/util.js';
 
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
@@ -16,7 +24,10 @@ const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4();
 const _w = new THREE.Vector3(), _h = new THREE.Vector3(), _t = new THREE.Vector3();
 const _a = new THREE.Vector3(), _c = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+// worn flair (hats, scarves) has no pole to carry: give the shop a model of it on a little stand for its picture
+for (const id in PARTS) { const p = PARTS[id]; if (p && p.wear && !BUILDERS[id]) BUILDERS[id] = (pal, mat) => { const b = new Builder(pal), war = !!Theme.idx; if (!war) { b.cyl('wood', 0.05, 0.07, 0.5, 6, 0, 0.25, 0); b.ball('cream', 0.3, 1, 0, 0.72, 0); } else b.ball('M', 0.3, 1, 0, 0.72, 0); wearOn(b, p.wear, { ty: 0.98, cz: 0, r: 0.3, ny: 0.5, nr: 0.24, col: 'B', war }); return { group: b.build(mat) }; }; }
 const BLOB_GEO = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
+const PLATE_GEO = new THREE.CylinderGeometry(0.3, 0.22, 0.07, 10);
 const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
 
 function orient(obj, dir, hinge) {
@@ -53,9 +64,14 @@ export class Walker {
       ...l, i,
       hipV: new THREE.Vector3(...l.hip), homeV: new THREE.Vector3(...l.home), bendV: new THREE.Vector3(...l.bend),
       planted: new THREE.Vector3(), from: new THREE.Vector3(), cur: new THREE.Vector3(...l.home),
-      t: 1, stepping: false, group: def.gait.findIndex((g) => g.includes(i)), sqz: 0, curl: 0,
+      t: 1, stepping: false, group: def.gait.findIndex((g) => g.includes(i)), sqz: 0, curl: 0, yaw: 0, pyaw: 0, yawFrom: 0,
     }));
+    for (const leg of this.legs) { leg.foot.rotation.order = 'YXZ'; leg.fy0 = leg.foot.rotation.y; }
     this.bob = 0;
+    this.sway = 0; this.stride = 0;      // hips shift over the standing foot; the pelvis turns with the stride
+    this.pushX = 0; this.pushZ = 0;      // a shove on the hips (stagger); the feet stay where they are
+    this.idleSway = 0;                   // slow weight shift while standing
+    { let w = 0; for (const l of this.legs) w += Math.abs(l.homeV.x); this.swayAmp = Math.min(0.1, (w / this.legs.length) * 0.16) / Math.max(1, this.legs.length / 2); }
     this.extraDrop = 0; // crouch added by the frame (landing, bracing, powering down)
   }
 
@@ -65,8 +81,9 @@ export class Walker {
       leg.planted.copy(leg.homeV);
       root.localToWorld(leg.planted);
       leg.cur.copy(leg.homeV);
-      leg.stepping = false;
+      leg.stepping = false; leg.pyaw = root.rotation.y; leg.yaw = 0;
     }
+    this.sway = 0; this.stride = 0;
   }
 
   update(dt, root, inv, vlx, vlz, speed, skate, onStep) {
@@ -76,7 +93,8 @@ export class Walker {
     const drop = Math.min(0.22, speed * 0.02) + this.extraDrop;
     const steppingGroup = [false, false];
     for (const leg of this.legs) if (leg.stepping) steppingGroup[leg.group] = true;
-    let lift = 0;
+    let lift = 0, sway = 0, land = 0, stride = 0;
+    const ry = root.rotation.y, mdx = speed > 0.2 ? dx : 0, mdz = speed > 0.2 ? dz : 1;
     for (const leg of this.legs) {
       const dy = leg.hipV.y - drop - leg.homeV.y;
       const reach = Math.sqrt(Math.max(0.02, (leg.L1 + leg.L2) ** 2 * 0.96 - dy * dy));
@@ -85,10 +103,13 @@ export class Walker {
       const stepT = clamp(((lead + thresh) / Math.max(speed, 0.1)) * 0.42, 0.06, def.stepTime);
       let curl = 0;
       if (skate) {
-        leg.cur.lerp(leg.homeV, 1 - Math.exp(-18 * dt));
+        // dashing: a skater's lunge, one set of feet leading and the other trailing just off the ground
+        const g = leg.group ? -1 : 1, st = def.stepLen * 0.36;
+        _t.set(leg.homeV.x * 0.94 + mdx * g * st, leg.homeV.y + (g < 0 ? 0.09 : 0.015), leg.homeV.z + mdz * g * st);
+        leg.cur.lerp(_t, 1 - Math.exp(-18 * dt));
         leg.planted.copy(leg.cur); root.localToWorld(leg.planted);
-        leg.stepping = false;
-        curl = 0.35;
+        leg.stepping = false; leg.pyaw = ry; leg.yaw = damp(leg.yaw, 0, 18, dt);
+        curl = g < 0 ? 0.5 : 0.12;
       } else if (leg.stepping) {
         leg.t += dt / stepT;
         const k = smooth(Math.min(1, leg.t));
@@ -99,12 +120,16 @@ export class Walker {
         const up = Math.sin(Math.PI * k) * def.stepHeight;
         leg.cur.y = leg.homeV.y + up;
         lift += up;
-        curl = Math.sin(Math.PI * k) * 0.6; // toes curl under while the foot is in the air
+        { // the ankle: push off the toes, swing through level, reach with the heel; never further than the lift gives room for
+          const tl = leg.toeL || 0.3, a = k < 0.4 ? Math.sin((k / 0.4) * Math.PI) * 0.75 : k > 0.55 ? -Math.sin(((k - 0.55) / 0.45) * Math.PI) * 0.4 : 0;
+          curl = a > 0 ? Math.min(a, Math.asin(Math.min(1, up / tl)) + 0.1) : Math.max(a, -Math.asin(Math.min(1, up / (tl * 0.6))) - 0.06); }
+        leg.yaw = leg.yawFrom * (1 - k);     // the foot swings back in line with the body as it travels
+        sway -= Math.sign(leg.homeV.x) * Math.sin(Math.PI * k);
         if (leg.t >= 1) {
           leg.planted.copy(_t);
-          leg.stepping = false;
+          leg.stepping = false; leg.pyaw = ry; leg.yaw = 0;
           leg.sqz = 1; // toes spread as the foot takes weight
-          if (onStep) onStep(_t, leg.i);
+          if (onStep) onStep(_t, leg.i, Math.sign(leg.homeV.x), this.legs.length);
         }
       } else {
         leg.cur.copy(leg.planted).applyMatrix4(inv);
@@ -113,10 +138,15 @@ export class Walker {
         const err = Math.hypot(ex, ez);
         const need = speed > 0.3 ? thresh : 0.14;
         const otherBusy = steppingGroup[1 - leg.group];
-        if ((err > need && !otherBusy) || err > thresh * 2.4) {
-          leg.stepping = true; leg.t = 0; leg.from.copy(leg.planted);
+        // a planted foot stays exactly where it landed, facing the way it landed, until it is lifted:
+        // if the hips have left it behind or the body has turned too far over it, it steps now instead of being dragged
+        leg.yaw = angDiff(ry, leg.pyaw);
+        const over = Math.hypot(leg.cur.x - leg.hipV.x, leg.cur.z - leg.hipV.z) > reach * 0.96 - speed * dt * 2;
+        if ((err > need && !otherBusy) || err > thresh * 2.4 || over || Math.abs(leg.yaw) > 0.62 || (Math.abs(leg.yaw) > 0.3 && !otherBusy)) {
+          leg.stepping = true; leg.t = 0; leg.from.copy(leg.planted); leg.yawFrom = leg.yaw;
           steppingGroup[leg.group] = true;
         }
+        stride += Math.sign(leg.homeV.x) * (leg.cur.z - leg.homeV.z);
       }
       // keep the foot inside reach so it never floats
       const hx = leg.cur.x - leg.hipV.x, hz = leg.cur.z - leg.hipV.z;
@@ -125,15 +155,19 @@ export class Walker {
       this._solve(leg, drop);
       leg.curl = damp(leg.curl, curl, 22, dt);
       leg.sqz = Math.max(0, leg.sqz - dt * 5.5);
-      leg.foot.rotation.x = leg.curl;
-      leg.foot.scale.set(1 + leg.sqz * 0.2, 1 - leg.sqz * 0.18, 1 + leg.sqz * 0.2);
+      leg.foot.rotation.x = leg.curl; leg.foot.rotation.y = leg.fy0 + leg.yaw;
+      land += leg.sqz;
+      { const fk = leg.fk || 1; leg.foot.scale.set(fk * (1 + leg.sqz * 0.2), fk * (1 - leg.sqz * 0.18), fk * (1 + leg.sqz * 0.2)); }
     }
-    this.bob = -drop + (lift / this.legs.length) * 0.12;
+    const n = this.legs.length;
+    this.sway = damp(this.sway, clamp(sway, -1, 1) * this.swayAmp * (skate ? 0 : 1) + this.idleSway, 9, dt);
+    this.stride = damp(this.stride, skate ? 0 : clamp(stride / (n * def.stepLen), -1, 1), 10, dt);
+    this.bob = -drop + (lift / n) * 0.12 - (land / n) * 0.03; // rises over the swinging foot, sinks as a foot takes the weight
     return this.bob;
   }
 
   _solve(leg, drop) {
-    _h.copy(leg.hipV); _h.y -= drop;
+    _h.copy(leg.hipV); _h.y -= drop; _h.x += this.sway + this.pushX; _h.z += this.pushZ;
     _u.subVectors(leg.cur, _h);
     const len = _u.length();
     const dist = clamp(len, Math.abs(leg.L1 - leg.L2) + 0.02, leg.L1 + leg.L2 - 0.01);
@@ -155,14 +189,26 @@ export class Walker {
   }
 }
 
+// A body's surface as points, in the torso frame. The same body under the same seat is measured once.
+const BODY_CLOUDS = new Map();
+function bodyCloudOf(core, fk, seat, objs, torso) {
+  const key = core + '|' + Theme.idx + '|' + fk.toFixed(3) + '|' + seat.toFixed(3);
+  let c = BODY_CLOUDS.get(key); if (c) return c;
+  c = sampleCloud(objs, torso, 0.07); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
+}
+
 export class Mech {
   constructor(loadout, paint = {}, opts = {}) {
     this.loadout = { ...DEFAULT_LOADOUT, ...loadout };
+    if (this.loadout.back !== undefined) { if (!loadout.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; }
     this.paint = { ...paint, ...(opts.pal || {}) };
     this.pal = { ...BASE_PAL, ...foodPal(this.paint), ...this.paint };
     this.mat = toonMat();
     this.root = new THREE.Group();
     this.scale = opts.scale || 1;
+    this.sleeper = !!opts.sleeper && !Theme.idx; // a held food animal, dreaming at the Long Table
+    this.capless = !!opts.capless;               // ranked sleepers wear their own hat, so no nightcap
+    this.useTiers = !opts.pal && !opts.scale; // only the player's own frame shows its upgrades
     this.root.scale.setScalar(this.scale);
     this.onStep = null;
     this.flash = 0;
@@ -180,7 +226,7 @@ export class Mech {
   }
 
   setPaint(paint) { Object.assign(this.paint, paint); this.build(); }
-  setLoadout(lo) { this.loadout = { ...DEFAULT_LOADOUT, ...lo }; this.build(); }
+  setLoadout(lo) { this.loadout = { ...DEFAULT_LOADOUT, ...lo }; if (this.loadout.back !== undefined) { if (!lo.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; } this.build(); }
 
   build() {
     const root = this.root;
@@ -191,15 +237,73 @@ export class Mech {
     }
     const pal = (this.pal = { ...BASE_PAL, ...foodPal(this.paint), ...this.paint });
     const lo = this.loadout, mat = this.mat;
+    this._baked = false; this._bakeN = 0; if (this._skin) unskinMech(this); this._skinOff = false; this._skinWait = 2;
+    this._dang = []; this.anim = null; // loose parts collected while assembling, animated by MechAnim
     if (mat.userData.dmgColor) { mat.userData.dmgColor.value.set(Theme.idx ? 0x100e12 : 0x6a3a22); mat.userData.rim.value = Theme.idx ? 0.7 : 0.42; mat.userData.rimColor.value.set(Theme.idx ? 0x7fd8ff : 0xfff0d0); }
     this.stats = computeStats(lo);
+    setSkinPat((PARTS[lo.pattern] || {}).pat ?? -1);
+    setSoft(Theme.idx ? 1 : 1.7); // market frames are rounder at every edge
+    try { this._assemble(root, pal, lo, mat); } finally { setSkinPat(-1); setSoft(1); }
+  }
+
+  // Market hostiles are guests who never left the table: a nightcap, an apron and slippers.
+  _dressSleeper(pal, mat, torso, Hd, BP, C, seat, L) {
+    let h = 0; for (const ch of this.loadout.core + this.loadout.head) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const col = [0x9ad0ff, 0xffb0c8, 0xc8b0ff, 0xa8e0b0, 0xffd89a][h % 5], white = 0xfff6e8;
+    try {
+      const hb = new Builder(pal), box = new THREE.Box3().setFromObject(Hd.group); Hd.group.updateMatrixWorld(true);
+      const inv = Hd.group.matrixWorld.clone().invert(); box.applyMatrix4(inv);
+      const ty = box.max.y - 0.1, cz = (box.min.z + box.max.z) / 2 - 0.05, r = Math.min(0.46, Math.max(0.26, (box.max.x - box.min.x) * 0.3));
+      if (this.capless) throw 0; // straight to the apron
+      hb.torus(white, r, 0.07, 0, ty, cz, Math.PI / 2, 0, 0, 10); hb.cone(col, r * 0.98, 0.5, 8, 0, ty + 0.22, cz, -0.3); hb.cone(col, r * 0.5, 0.42, 6, 0, ty + 0.46, cz - 0.2, -1.3); hb.ball(white, 0.11, 0, 0, ty + 0.44, cz - 0.46);
+      for (let i = 0; i < 3; i++) hb.torus(white, r * (0.86 - i * 0.2), 0.022, 0, ty + 0.1 + i * 0.12, cz - i * 0.04, Math.PI / 2 - 0.3, 0, 0, 8);
+      if (h % 3 === 0) wearOn(hb, 'scarf', { ty, cz, r, ny: box.min.y + 0.07, nr: Math.min(0.5, Math.max(0.26, (box.max.x - box.min.x) * 0.36)), col, alt: white }); // some went to bed in their scarf
+      Hd.group.add(hb.build(mat)); // unnamed, so it is merged into the head it sits on
+    } catch (e) { /* decoration only */ }
+    try {
+      const ab = new Builder(pal), y = Math.max(0.2, C.shoulderY * 0.45), sl = sliceAt(BP, y + seat), w = Math.min(1.5, Math.max(0.6, sl.hx * 1.3)), z = sl.z1 + 0.04;
+      ab.rbox(white, w, 0.7, 0.07, 0, y - 0.1, z, 0.05); ab.rbox(col, w * 0.5, 0.26, 0.09, 0, y - 0.2, z + 0.02, 0.04); ab.box(col, w + 0.1, 0.07, 0.09, 0, y + 0.26, z);
+      for (let i = -2; i <= 2; i++) ab.ball(white, 0.06, 0, i * w * 0.22, y - 0.47, z + 0.01, 1, 0.8, 0.6);
+      torso.add(ab.build(mat));
+    } catch (e) { /* decoration only */ }
+    try { if (L.walker) for (const leg of L.walker.legs) { const sb = new Builder(pal); sb.ball(col, 0.2, 1, 0, 0.1, 0.1, 1.1, 0.6, 1.5); sb.ball(white, 0.09, 0, 0, 0.2, 0.3); leg.foot.add(sb.build(mat)); } } catch (e) { /* decoration only */ }
+  }
+
+  _assemble(root, pal, lo, mat) {
+    // the body is built and measured first: the legs stand to suit it and everything else hangs from its real surface (sockets.js)
+    const C = (this.core = BUILDERS[lo.core](pal, mat));
+    C.head = [...C.head]; C.back = [...C.back];
+    // in the market the food is the silhouette: the body is scaled up and everything hangs off the bigger shape
+    const fk = (this.coreBase = (Theme.idx ? 1 : 1.28) * (1 + (this.useTiers ? tierOf(lo.core) : 0) * 0.04)); // an evolved body is bigger, and everything is fitted to the size it really is
+    if (fk !== 1) { C.shoulderX *= fk; C.shoulderY *= fk; C.head = C.head.map((v) => v * fk); C.back = C.back.map((v) => v * fk); C.group.scale.setScalar(fk); }
+    const BP = (this.bodyProfile = profile(lo.core, C.group));
     const L = (this.legs = BUILDERS[lo.legs](pal, mat));
+    if (!Theme.idx) { // market frames are food first: a big body on short, stubby legs
+      const k = 0.78; L.hipY *= k;
+      if (L.walker) {
+        for (const d of L.walker.legs) { d.hip = d.hip.map((v) => v * k); d.home = d.home.map((v) => v * k); d.L1 *= k; d.L2 *= k; d.fk = k; for (const n of [d.upper, d.lower, d.foot]) n.scale.setScalar(k); }
+        L.walker.stepLen *= k; L.walker.stepHeight *= k; if (L.body) L.body.scale.setScalar(k);
+      } else L.group.scale.setScalar(k);
+    }
+    // adaptive stance: the hips sit under this body's own edges (wider under a wide body), and each gets a real joint
+    const stn = (this.stance = stance(BP, L));
+    if (L.walker) {
+      if (stn.sx !== 1 || stn.sz !== 1) { for (const d of L.walker.legs) { d.hip = [d.hip[0] * stn.sx, d.hip[1], d.hip[2] * stn.sz]; d.home = [d.home[0] * stn.sx, d.home[1], d.home[2] * stn.sz]; } if (L.body) { L.body.scale.x *= stn.sx; L.body.scale.z *= stn.sz; } }
+      hipJoints(L, pal, mat);
+    }
     root.add(L.group);
+    // market riders: carts, wheels and saucers are ridden, with feet over the front and a tail out the back
+    if (!Theme.idx && L.kind !== 'walker' && L.kind !== 'slither') {
+      const fb = new Builder(pal), fy = L.hipY / 0.78 - 0.3, HH = Math.PI / 2;
+      fb.sym((s) => { fb.lathe('S', [[0.16, 0], [0.2, 0.2], [0.14, 0.5], [0, 0.52]], 8, s * 0.34, fy, 0.3, HH * 1.15); fb.ball('S', 0.2, 1, s * 0.34, fy - 0.2, 0.86, 1, 0.8, 1.4); for (const i of [-1, 0, 1]) fb.ball('SL', 0.07, 0, s * 0.34 + i * 0.1, fy - 0.2, 1.1); });
+      fb.flex(0.3, true); fb.cone('S', 0.14, 0.5, 5, 0, fy + 0.1, -0.7, -HH - 0.4); fb.flex(0);
+      L.group.add(fb.build(mat));
+    }
     this.walker = L.walker ? new Walker(L.walker) : null;
     // a working strut across each knee
     this.legStruts = [];
     if (this.walker) for (const leg of this.walker.legs) {
-      if (!leg.upper.parent) continue;
+      if (!leg.upper.parent || !Theme.idx) continue; // struts are war-layer hardware
       const st = makeStrut(pal, mat, 0.04 + leg.L1 * 0.035);
       leg.upper.parent.add(st.g);
       this.legStruts.push({ st, leg, zo: leg.L1 * 0.24 + 0.08 });
@@ -207,20 +311,55 @@ export class Mech {
     const torso = (this.torso = new THREE.Object3D());
     torso.position.y = L.hipY;
     root.add(torso);
-    const C = (this.core = BUILDERS[lo.core](pal, mat));
+    // seat the body: it sinks until its wide part, not a thin waist, rests on the hips; every socket moves with it
+    const seat = (this.seat = seatDrop(BP, L));
+    C.group.position.y = -seat; C.shoulderY -= seat; C.head[1] -= seat; C.back[1] -= seat;
+    const SK = (this.sockets = sockets(BP, C, seat));
+    torso.add(seatCollar(BP, L, seat, pal, mat));
+    const cb = localBox(C.group); // the body's real extents: faces, toppings, wear and trim are fitted to it
     torso.add(C.group);
-    takeEyes();
+    if (!Theme.idx) { // a furry torso the food sits on, so there is an animal in there
+      const tb = new Builder(pal), tr = Math.min(0.62, C.shoulderX * 0.5), top = C.shoulderY + 0.2;
+      tb.lathe('S', [[tr * 0.7, 0], [tr, top * 0.3], [tr * 0.96, top * 0.75], [tr * 0.6, top], [0, top * 1.04]], 12, 0, 0.12, -0.04);
+      tb.flex(0.3, true); for (let i = 0; i < 3; i++) tb.cone('SL', 0.08, 0.2, 4, (i - 1) * 0.12, top * 0.9, tr * 0.8, 1.2, 0, (i - 1) * -0.3); tb.flex(0);
+      const fur = tb.build(mat); fur.name = 'fur'; torso.add(fur);
+    }
+    takeEyes(); takeMouths();
     const Hd = (this.head = BUILDERS[lo.head](pal, mat));
+    const hbox = localBox(Hd.group), eyeSock = takeEyes(), mSock = takeMouths();
+    // every market head can chew, cheer and yelp: heads that registered no mouth get one under the eyes
+    if (!Theme.idx && !mSock.length && eyeSock.length) { const e = eyeSock.reduce((a, q) => (q.x > a.x ? q : a)); mSock.push({ x: 0, y: e.y - 0.2 * (e.s || 1) - 0.03, z: e.z + 0.03, w: 0.2 }); }
+    // a mouth that opens to cheer, yelp and puff (market only; heads register where it goes)
+    this.mouths = mSock.map((mo) => { const mb = new Builder(pal); mb.ao = 0; mb.box('eye', mo.w, 0.035, 0.05, 0, 0, 0); mb.box('cheek', mo.w * 0.5, 0.02, 0.052, 0, -0.008, 0); const mm = mb.build(mat); mm.position.set(mo.x, mo.y, mo.z); Hd.group.add(mm); return mm; });
     Hd.group.position.set(...C.head);
-    Hd.group.scale.setScalar(1.24); // bigger heads read better at gameplay size
+    const face = Theme.idx ? null : faceInset(lo.core, C, cb, 0.98); // a small face set into the food, placed per body so it is never buried
+    if (face) { const fs = sliceAt(BP, face[1] + seat); Hd.group.position.set(face[0], Math.min(face[1], cb.max.y - 0.1), fs.n === 0 ? face[2] : Math.min(face[2], fs.z1 + 0.36)); }
+    const hs = (this.headK = (face ? face[3] : 1.24) * (Theme.idx ? 1 : 1.08)); // bigger heads read better; bigger still in the market
+    Hd.group.scale.setScalar(hs);
     Hd.group.rotation.order = 'YXZ';
+    // the body's real surface as points (torso frame): heads, crests, evolution pieces and wear are seated on it, not on estimates
+    const bodyCloud = () => this._bc || (this._bc = bodyCloudOf(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso));
+    try { // a neck that stops short of the body is pulled in until it meets it
+      torso.add(Hd.group); const hc = sampleCloud([Hd.group], torso, 0.11), bc = bodyCloud(), HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
+      for (let i = 0; i < HP.length; i += st) { const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.5); if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]]; }
+      if (best && best[3] > 0.025) { const k = (best[3] + 0.03) / best[3]; Hd.group.position.x += best[0] * k; Hd.group.position.y += best[1] * k; Hd.group.position.z += best[2] * k; }
+    } catch (e) { /* placement stays as estimated */ }
+    const th = this.useTiers ? tierOf(lo.head) : 0, tc = this.useTiers ? tierOf(lo.core) : 0;
+    if (th) { Hd.group.scale.setScalar(hs * (1 + th * 0.035)); const czc = (hbox.min.z + hbox.max.z) / 2, hcl = sampleCloud([Hd.group], Hd.group, 0.05), cy = hcl.topW(0, czc + 0.02, 0.15, Math.max(0.7, hbox.max.y - 0.08)), cyl = hcl.top(0, czc + 0.02, 0.05) ?? cy; // the crest stands on the skull's real top between the ears, its pin run down to the surface under it
+      const cr = tierCrest(pal, mat, th, cy - 0.02, czc - 0.24, Math.min(0.7, Math.max(0.3, (hbox.max.x - hbox.min.x) / 2 * 0.86)), Math.min(0.9, 0.34 + (cy - cyl))); cr.name = 'tierCrest'; Hd.group.add(cr); this._dang.push({ node: cr, k: 80, d: 6, gain: 0.3, amp: 0.1, idle: 0.008 }); }
+    if (Hd.dangly) this._dang.push(...Hd.dangly);
+    if (C.dangly) this._dang.push(...C.dangly);
+    if (tc) { const bc = bodyCloud(), ex = C.shoulderX - 0.2, fb = C.shoulderY + 0.3, cx3 = C.shoulderX - 0.3;
+      let barX = ex; const barTop = (x) => { let y; for (const z of [-0.18, 0, 0.18]) { const q = bc.top(x, z, 0.07); if (q !== undefined && (y === undefined || q > y)) y = q; } return y; }; while (barX > 0.16 && (barTop(barX) === undefined || barTop(-barX) === undefined)) barX -= 0.08; // the shoulder bars sit where there is body under them
+      const tt = tierTrim(pal, mat, tc, C, { barX, shL: barTop(barX), shR: barTop(-barX), shTop: Math.max(bc.topW(ex, 0, 0.27, fb), bc.topW(-ex, 0, 0.27, fb)), frontZ: bc.front(0, C.shoulderY + 0.1, 0.17) ?? sliceAt(BP, C.shoulderY + 0.1 + seat).z1, backZ: Math.min(bc.front(cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, bc.front(-cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, backAt(BP, C.shoulderY + 0.1 + seat, cx3)) }); tt.name = 'tierTrim'; torso.add(tt); const gw = tierGrow(lo.core, tc, C, cb, pal, mat, topAt(C.group, 0, ((cb.min.z + cb.max.z) / 2) / fk, 0.34 / fk, cb.max.y / fk) * fk - seat, bc); gw.name = 'tierGrow'; torso.add(gw); this._dang.push({ node: gw, k: 70, d: 5, gain: 0.25, amp: 0.06, idle: 0.006 }); }
+    this.coreK = fk; this.cozy = !Theme.idx;
     // animated eyes at the sockets the head registered
-    this.eyes = takeEyes().map((e) => {
+    this.eyes = eyeSock.map((e) => {
       const n = new THREE.Object3D();
       n.position.set(e.x, e.y, e.z);
       Hd.group.add(n);
-      const built = buildEye(pal, mat, e.s);
-      n.add(built.pupil); n.add(built.brow);
+      setSleepy(this.sleeper); const built = buildEye(pal, mat, e.s); setSleepy(false);
+      n.add(built.pupil); n.add(built.brow); if (built.rim) n.add(built.rim);
       return { n, pupil: built.pupil, brow: built.brow, side: e.x >= 0 ? 1 : -1 };
     });
     this.blinkT = 1 + Math.random() * 3; this.blink = 0; this.eyeOpen = 1; this.lookX = 0;
@@ -228,42 +367,118 @@ export class Mech {
     this.arms = [1, -1].map((side) => {
       const pivot = new THREE.Object3D();
       pivot.position.set(side * C.shoulderX, C.shoulderY, 0);
+      if (!Theme.idx) pivot.scale.setScalar(0.84); // stubby arms
       torso.add(pivot);
+      torso.add(shoulderJoint(side, C, SK, pal, mat));
       takeLimb();
       const A = BUILDERS[lo.arms](pal, mat, side);
+      const abox = localBox(A.group);
       pivot.add(A.group);
+      // shoulder mount on top of the pauldron
+      const shId = side > 0 ? lo.sl : lo.sr;
+      if (shId && shId !== 'sh_none' && BUILDERS[shId]) { const SH = BUILDERS[shId](pal, mat, side).group; { const mp = mountPoint(A.group); let my = mp[1]; try { const over = sampleCloud([A.group], A.group, 0.07).top(mp[0], mp[2], 0.22); if (over !== undefined && over - 0.14 > my) my = over - 0.14; } catch (e) { /* keep the estimate */ } SH.position.set(mp[0], my, mp[2]); } SH.name = 'shoulderMount'; A.group.add(SH); this._dang.push({ node: SH, k: 75, d: 6, gain: 0.7, amp: 0.26, idle: 0.01 }); } // sits on top of whatever pauldron is fitted
       const limb = takeLimb();
       const hand = new THREE.Object3D();
       let upper = null, elbow = null, strut = null;
       if (limb) {
         // shoulder -> upper arm -> elbow -> forearm -> hand
         upper = new THREE.Object3D(); pivot.add(upper);
+        if (!Theme.idx) { const sb = new Builder(pal); sb.ball('S', 0.3, 1, limb.x, 0.02, 0, 1, 0.9, 1); upper.add(sb.build(mat)); }
         upper.add(limb.u.build(mat));
         elbow = new THREE.Object3D(); elbow.position.set(limb.x, limb.yE, 0); upper.add(elbow);
         elbow.add(limb.f.build(mat));
         hand.position.set(0, 0, limb.zH);
         elbow.add(hand);
-        strut = makeStrut(pal, mat, 0.045); pivot.add(strut.g);
+        if (Theme.idx) { strut = makeStrut(pal, mat, 0.045); pivot.add(strut.g); }
       } else {
         hand.position.set(...A.hand);
         pivot.add(hand);
       }
       const wid = side > 0 ? lo.wl : lo.wr;
       const W = BUILDERS[wid](pal, mat);
+      const wk = Theme.idx ? 1.3 : 1.36; // weapons are a frame's main feature: make them read (the market arm is itself scaled down)
+      W.group.scale.setScalar(wk);
       hand.add(W.group);
-      return { side, pivot, pauld: A.group, upper, elbow, limb, strut, hand, weapon: W, def: PARTS[wid], muzzle: new THREE.Vector3(...W.muzzle),
+      if (!Theme.idx) { const hb = new Builder(pal); hb.ball('S', 0.13, 0, 0, 0.19, 0.14, 1.2, 0.7, 1.4); hb.ball('S', 0.1, 0, 0.17, 0.02, 0.16, 0.7, 1, 1.2); hb.ball('S', 0.1, 0, -0.17, 0.02, 0.16, 0.7, 1, 1.2); const hm = hb.build(mat); hm.scale.setScalar(wk * 1.22); hand.add(hm); } // fingers wrapped round the handle
+      return { side, pivot, pauld: A.group, upper, elbow, limb, strut, hand, weapon: W, def: PARTS[wid], muzzle: new THREE.Vector3(...W.muzzle).multiplyScalar(wk),
         kick: 0, swing: 0, spinV: 0, baseX: side * C.shoulderX, ready: 0, pitch: 0, conv: 0, jolt: 0 };
     });
-    const B = (this.back = BUILDERS[lo.back](pal, mat));
-    B.group.position.set(...C.back);
-    this.backBase = C.back; this.backKind = (PARTS[lo.back] || {}).bk || 'none';
-    torso.add(B.group);
+    // two back hardpoints. A lone unit sits in the middle at full size; a pair sits side by side, a little smaller and angled out.
+    const bids = [lo.bl || 'b_none', lo.br || 'b_none'], pair = bids[0] !== 'b_none' && bids[1] !== 'b_none';
+    this.backs = bids.map((id, i) => {
+      const U = (BUILDERS[id] || BUILDERS.b_none)(pal, mat), side = i ? -1 : 1;
+      const off = pair ? side * Math.min(0.66, C.shoulderX * 0.56) : 0, sc = pair ? 0.7 : 1, yaw = pair ? side * 0.2 : 0;
+      // the pack sits on the body's real back surface at its own offset from the centre line, its front face let into a mounting plate
+      const fitted = id !== 'b_none' && U.group.children.length > 0, ubox = fitted ? localBox(U.group) : null;
+      const px = C.back[0] + off;
+      // measured on the real geometry (hull and the furry barrel under it): the rear-most point under the pack's footprint is where its front face rests,
+      // and the surface at the mount centre is where the plate lies; struts bridge whatever is between
+      let surf = C.back[2], bz = C.back[2], front = 0;
+      if (fitted) {
+        const fur = torso.children.find((o) => o.name === 'fur'), bodyObjs = [C.group, fur];
+        const cx = px + ((ubox.min.x + ubox.max.x) / 2) * sc, hw = Math.max(0.16, ((ubox.max.x - ubox.min.x) / 2) * sc * 0.85), y0 = C.back[1] + ubox.min.y * sc * 0.85, y1 = C.back[1] + ubox.max.y * sc * 0.85;
+        let rear = Infinity; for (const k of [1, 2, 4, 9]) { rear = rearOf(torso, bodyObjs, cx - hw * k, cx + hw * k, y0 - (k - 1) * 0.3, y1 + (k - 1) * 0.3); if (rear < Infinity) break; }
+        if (rear === Infinity) rear = backAt(BP, C.back[1] + seat, px);
+        let sc0 = rearOf(torso, bodyObjs, px - 0.14, px + 0.14, C.back[1] - 0.14, C.back[1] + 0.14); if (sc0 === Infinity) sc0 = rear;
+        front = ubox.max.z * sc; bz = rear - front + 0.1; surf = Math.max(sc0, rear) ;
+      }
+      U.group.position.set(px, C.back[1], bz); U.group.scale.setScalar(sc); U.group.rotation.y = yaw;
+      torso.add(U.group);
+      if (fitted) torso.add(packPlate(px, C.back[1], surf + 0.02, sc, pal, mat, Math.max(0, surf - (bz + front))));
+      if (fitted) { // a carrying arm from the plate into the middle of the pack, so the two are always visibly joined
+        const zc = bz + ((ubox.min.z + ubox.max.z) / 2) * sc, z1 = surf + 0.1, len = z1 - zc; if (len > 0.12) { const ab = new Builder(pal); ab.cyl(Theme.idx ? 'K' : 'wood', 0.085 * sc, 0.085 * sc, len, 6, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, (z1 + zc) / 2, Math.PI / 2); ab.torus(Theme.idx ? 'L' : 'SL', 0.11 * sc, 0.03, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, z1 - 0.12, 0, 0, 0, 8); const am = ab.build(mat); am.name = 'packPlate'; torso.add(am); }
+      }
+      return { unit: U, group: U.group, base: [px, C.back[1], bz], sc, yaw, kind: (PARTS[id] || {}).bk || 'none', k: 0, pop: 0, movers: backMotion(U, id, (PARTS[id] || {}).bk || 'none', pal, mat) };
+    });
+    this.back = this.backs[0].kind !== 'none' || this.backs[1].kind === 'none' ? this.backs[0].unit : this.backs[1].unit;
+    this.backBase = C.back; this.backKind = this.backs[0].kind;
+    // light arms kick, heavy arms soak it up; light heads snap round, heavy heads follow; big bodies breathe slowly
+    { const pa = PARTS[lo.arms] || {}, ph = PARTS[lo.head] || {}, pc = PARTS[lo.core] || {}; this.feel = { recoil: clamp(115 / (pa.weight || 100), 0.72, 1.4), head: clamp(600 / ((ph.weight || 60) + 10), 5.5, 15), breath: clamp(300 / (pc.weight || 170), 1.1, 2.4) }; }
+    // flair: carried on a pole behind one shoulder
+    if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !(PARTS[lo.flair] || {}).wear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
+    // war layer: hardware that says what this hull is for
+    if (Theme.idx) { const wkit = warKit(lo.core, C, pal, mat); wkit.name = 'warKit'; torso.add(wkit); }
+    try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { /* dressing is decoration only */ }
+    if (this.sleeper) this._dressSleeper(pal, mat, torso, Hd, BP, C, seat, L);
+    // worn flair: a hat on the skull and a scarf at the neck, drawn as one piece that becomes part of the head
+    { const wr = (PARTS[lo.flair] || {}).wear; if (wr) { try {
+      const wb = new Builder(pal), czc = (hbox.min.z + hbox.max.z) / 2, hw = hbox.max.x - hbox.min.x;
+      const ty = topAt(Hd.group, 0, czc, 0.2, Math.max(0.5, hbox.max.y - 0.08)) - 0.03, r = clamp(hw * 0.3, 0.24, 0.44);
+      wearOn(wb, wr, { ty, cz: czc - 0.02, r, ny: hbox.min.y + 0.07, nr: clamp(hw * 0.36, 0.26, 0.5), col: 'B', war: !!Theme.idx });
+      Hd.group.add(wb.build(mat));
+    } catch (e) { /* decoration only */ } } }
+    // market paws: soft round toes on every foot
+    if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(pal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { /* decoration only */ } }
+    // wear that shows with damage
+    this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: bodyCloud() }); for (const g of this.wear) torso.add(g);
+    // a completed set shows on the frame: parts of one species, or parts sharing a trait
+    { let n = 0, key = null; const sp = (PARTS[lo.core] || {}).species;
+      if (sp) { for (const k of ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br']) if ((PARTS[lo[k]] || {}).species === sp) n++; key = sp; }
+      // five matching parts: a full frame of one species (which is what the starter is) is not enough on its own
+      if (n < 5) { try { const st = computeStats({ ...DEFAULT_LOADOUT, ...lo }).sets; if (st && st[0] && st[0].n >= 5) { n = Math.min(7, st[0].n); key = st[0].t; } else n = 0; } catch (e) { n = 0; } }
+      this.setN = n; if (n >= 5) { const strim = setTrim(n, key, C, cb, pal, mat); strim.name = 'setTrim'; torso.add(strim); } }
     this.height = L.hipY + C.head[1] + 0.6;
     // soft contact shadow so the frame sits on the ground
     const blob = (this.blob = new THREE.Mesh(BLOB_GEO, BLOB_MAT));
     blob.layers.set(1); blob.position.y = 0.045; blob.scale.setScalar(L.kind === 'walker' ? 1.5 : 1.8);
     root.add(blob);
+    // a small shadow under every foot as well: it stays on the ground and shrinks as the foot lifts.
+    // Placed in onBeforeRender from the foot's own position, so the walk code needs to know nothing about it.
+    this.footBlobs = [];
+    if (this.walker) for (const leg of this.walker.legs) {
+      const fm = new THREE.Mesh(BLOB_GEO, BLOB_MAT), fv = new THREE.Vector3(), size = (0.36 + (leg.L2 || 0.6) * 0.22);
+      fm.layers.set(1); fm.matrixAutoUpdate = false; fm.frustumCulled = false; fm.name = 'footBlob';
+      fm.onBeforeRender = () => {
+        leg.foot.getWorldPosition(fv); const e = root.matrixWorld.elements, gy = e[13], up = Math.max(0, fv.y - gy - (leg.homeV ? leg.homeV.y : 0.2) * this.scale - 0.02);
+        const s = size * this.scale * Math.max(0.35, 1 - up * 1.3);
+        fm.matrixWorld.makeScale(s, 1, s).setPosition(fv.x, gy + 0.05, fv.z);
+      };
+      root.add(fm); this.footBlobs.push(fm);
+    }
     if (this.walker) this.walker.reset(root);
+    try { layerFrame(this, pal, mat); goldFrame(this, pal, mat, bodyCloud); } catch (e) { console.warn('[detail]', e); }
+    this._bc = null;
+    this.anim = new MechAnim(this);
   }
 
   place(x, z, heading = 0, y = 0) {
@@ -276,6 +491,10 @@ export class Mech {
 
   // s: { x, z, y, heading, aim, vx, vz, skate, aimDist?, alert?, look?, heat?, overheat?, venting? }
   update(dt, s) {
+    // once the rig has run a few frames, merge everything it does not move into a handful of meshes
+    if (!this._baked && (this._bakeN = (this._bakeN || 0) + 1) > 3) { this._baked = true; try { bakeMech(this); this.root.traverse((o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); } catch (e) { console.warn('[bake]', e); } }
+    // frames other than the player's own are drawn as one skinned mesh per material (see bake.js)
+    if (this._skin) skinTick(this); else if (this._baked && BAKE.skin && !this.useTiers && !this._skinOff && --this._skinWait < 0) { try { skinMech(this); } catch (e) { console.warn('[skin]', e); this._skinOff = true; } if (!this._skin) this._skinWait = 600; }
     this.time += dt;
     const T = TUNE;
     const root = this.root;
@@ -313,14 +532,28 @@ export class Mech {
     this._ly = y;
     this.dipV += (-this.dip * 120 - this.dipV * 12) * h; this.dip += this.dipV * h;
     this.headV += (-this.headP * 150 - this.headV * 14) * h; this.headP += this.headV * h;
-    const crouch = clamp(Math.max(0, this.dip) * 0.9 + off * 0.28 + low * Math.abs(Math.sin(this.gait * 0.5)) * 0.08 * Math.min(1, speed), 0, 0.5);
+    const crouch = clamp(Math.max(0, this.dip) * 0.9 + off * 0.28 + low * Math.abs(Math.sin(this.gait * 0.5)) * 0.08 * Math.min(1, speed), 0, 0.5) + (this.sitK || 0) * 0.5;
 
     const L = this.legs;
     let bob = 0;
     const hr = this._prevHeading === undefined ? 0 : angDiff(this._prevHeading, hd) / Math.max(dt, 1e-4);
+    // start and stop: sit into the first step, settle on the last
+    { const mv = this._mv ? speed > 0.5 : speed > 1.4;
+      if (mv !== !!this._mv && !s.skate && this.power > 0.8) { if (mv) { this.dipV += 1.3 * T.crouch; this.pitchKick = Math.min(0.12, this.pitchKick + 0.045); } else { this.dipV += 1.7 * T.crouch; this.flP += 0.07; this.headV += 1.4; } }
+      this._mv = mv; }
+    // a hit shoves the hips; they spring back over the feet
+    this.stVX = (this.stVX || 0) + (-(this.stX || 0) * 70 - (this.stVX || 0) * 10) * h; this.stVZ = (this.stVZ || 0) + (-(this.stZ || 0) * 70 - (this.stVZ || 0) * 10) * h;
+    this.stX = clamp((this.stX || 0) + this.stVX * h, -0.24, 0.24); this.stZ = clamp((this.stZ || 0) + this.stVZ * h, -0.24, 0.24);
     if (this.walker) {
-      this.walker.extraDrop = crouch;
-      bob = this.walker.update(dt, root, _inv, vlx, vlz, speed, !!s.skate || y > 0.05, this.onStep);
+      // elastic bands behind the knees of the player's market frame (the war layer has its hydraulic struts)
+      if (this.cozy && this.useTiers && !this.legStruts._t) { this.legStruts._t = 1; if (!this.legStruts.length) for (const leg of this.walker.legs) { if (!leg.upper.parent) continue; const st = makeStrut(this.pal, this.mat, 0.02 + leg.L1 * 0.016); leg.upper.parent.add(st.g); this.legStruts.push({ st, leg, zo: -(leg.L1 * 0.2 + 0.06) }); } }
+      const W = this.walker;
+      W.extraDrop = crouch + (s.skate ? 0.07 : 0);
+      W.pushX = this.stX; W.pushZ = this.stZ;
+      W.idleSway = Math.sin(this.time * 0.55) * 0.03 * idle * this.power * T.fidget;
+      bob = W.update(dt, root, _inv, vlx, vlz, speed, !!s.skate || y > 0.05, this.onStep);
+      if (L._bx === undefined) { L._bx = L.body.position.x; L._bz = L.body.position.z; L._bry = L.body.rotation.y; }
+      L.body.position.x = L._bx + W.sway + W.pushX; L.body.position.z = L._bz + W.pushZ; L.body.rotation.y = L._bry + W.stride * 0.07;
       L.body.position.y = bob;
       for (const ls of this.legStruts) {
         const leg = ls.leg;
@@ -335,21 +568,34 @@ export class Mech {
         c.node.position.z = (((c.phase % sp) + sp) % sp) - sp / 2;
       }
       bob = Math.sin(this.time * 31) * 0.008 * Math.min(1, speed) - crouch * 0.5;
+      // the hull rocks back as the tracks bite, noses down under braking, and rears a little in a dash
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.09, 0.09) - (s.skate ? 0.07 : 0), 7, dt); this._pvlz = vlz;
+      L.group.rotation.x = this.vehP + Math.sin(this.time * 19) * 0.004 * Math.min(1, speed);
     } else if (L.kind === 'slither') {
       const sl = L.slither;
       sl.phase += (speed * 1.2 + 0.5) * dt;
-      const amp = 0.1 + Math.min(0.32, speed * 0.04);
-      sl.segs.forEach((seg, i) => { seg.position.x = Math.sin(sl.phase * 2.2 - i * 0.9) * amp * (0.4 + i * 0.3); seg.rotation.y = Math.cos(sl.phase * 2.2 - i * 0.9) * 0.4; });
+      if (s.skate) sl.phase += speed * 0.8 * dt;                                     // a dash is a fast, tight ripple
+      const amp = (0.1 + Math.min(0.32, speed * 0.04)) * (s.skate ? 0.4 : 1);
+      const bend = clamp(hr * 0.05, -0.3, 0.3);                                        // the tail curls round behind a turn
+      sl.segs.forEach((seg, i) => { seg.position.x = Math.sin(sl.phase * 2.2 - i * 0.9) * amp * (0.4 + i * 0.3) + bend * i * 0.12; seg.rotation.y = Math.cos(sl.phase * 2.2 - i * 0.9) * 0.4 * (s.skate ? 0.5 : 1) + bend * i * 0.5; });
       bob = Math.sin(this.time * 2) * 0.02 - crouch * 0.6;
       L.body.position.y = bob;
     } else if (L.kind === 'wheel') {
-      for (const w of L.wheel.nodes) w.rotation.x += (vlz / L.wheel.r) * dt;
+      const one = L.wheel.nodes.length === 1; // a single ball rolls whichever way the frame goes
+      for (const w of L.wheel.nodes) { w.rotation.x += (vlz / L.wheel.r) * dt; if (one) w.rotation.z -= (vlx / L.wheel.r) * dt; }
       bob = (Math.sin(this.time * 27) * 0.01 + Math.sin(this.time * 9.3) * 0.012) * Math.min(1, speed) - crouch * 0.6; // suspension travel
+      // squat under power, dive under braking, lean into the turn, nose down in a dash
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.005, -0.1, 0.1) + (s.skate ? 0.08 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.007, -0.14, 0.14), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR;
       L.body.position.y = bob;
     } else if (L.kind === 'hover') {
       bob = Math.sin(this.time * 2.6) * 0.07 + 0.05 - crouch * 0.8;
-      L.hover.float.position.y = bob;
-      for (const f of L.hover.fans) f.rotation.y += dt * 30;
+      L.hover.float.position.y = bob - (s.skate ? 0.12 : 0);
+      for (const f of L.hover.fans) f.rotation.y += dt * (30 + speed * 5);
+      // the skirt flutters harder the faster it goes, and the saucer banks through a turn
+      { const fl = 1 + Math.sin(this.time * 17) * (0.012 + Math.min(0.03, speed * 0.003)); if (L._fs === undefined) L._fs = L.hover.float.scale.y; L.hover.float.scale.y = L._fs * fl; }
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.008, -0.16, 0.16), 5, dt);
     }
     this._prevHeading = hd;
 
@@ -373,16 +619,23 @@ export class Mech {
     this.pitchKick = damp(this.pitchKick, 0, 12, dt);
     this.emoT -= dt; this.emo = damp(this.emo, this.emoT > 0 ? 1 : 0, 10, dt);
     const emo = this.emo;
-    const br = Math.sin(this.time * 1.7) * T.breathe;
+    const br = Math.sin(this.time * (this.feel ? this.feel.breath : 1.7)) * T.breathe;
     const torso = this.torso;
     torso.position.y = L.hipY + bob + Math.sin(this.time * 23) * 0.004 * this.power + br * 0.022 * idle * this.power;
+    if (this._tx0 === undefined || this._txT !== torso) { this._txT = torso; this._tx0 = torso.position.x; this._tz0 = torso.position.z; }
+    torso.position.x = this._tx0 + (this.walker ? this.walker.sway * 0.35 : 0) + this.stX * 0.25; torso.position.z = this._tz0 + this.stZ * 0.6; // the body rides over the standing foot
     torso.rotation.set(0, 0, 0);
     torso.rotation.order = 'YXZ';
     torso.rotation.y = s.aim - hd + this.yawKick * T.recoil;
     torso.rotation.x = this.lean - this.pitchKick * T.recoil + this.flP * T.flinch + off * 0.5 - emo * 0.16 + low * 0.06;
     torso.rotation.z = this.roll + this.flR * T.flinch + low * 0.07;
-    this.core.group.scale.set(1 + br * 0.012, 1 + br * 0.008, 1 + br * 0.014);
-    if (L.kind === 'hover') { L.hover.float.rotation.x = this.lean * 0.6; L.hover.float.rotation.z = this.roll * 0.6; }
+    if (this.arc) { this.arc.rotation.x = -torso.rotation.x; this.arc.rotation.z = -torso.rotation.z; this.arc.position.y = -(L.hipY + bob) + 0.07; }
+    { const ck = this.coreK || 1; this.core.group.scale.set(ck * (1 + br * 0.012), ck * (1 + br * 0.008), ck * (1 + br * 0.014)); }
+    // market frames bounce along and waggle their heads
+    const hop = this.cozy ? Math.abs(Math.sin(this.gait)) * 0.09 * Math.min(1, speed * 0.2) + emo * 0.12 : 0;
+    if (this.cozy && Math.random() < dt * 0.5 * idle) { this.svx += (Math.random() - 0.5) * 5; this.svz += (Math.random() - 0.5) * 5; }
+    torso.position.y += hop; this.wag = this.cozy ? Math.sin(this.gait) * 0.07 * Math.min(1, speed * 0.2) + Math.sin(this.time * 1.3) * 0.03 * idle : 0;
+    if (L.kind === 'hover') { L.hover.float.rotation.x = this.lean * 0.6 + (s.skate ? 0.16 : 0); L.hover.float.rotation.z = this.roll * 0.6 + (this.vehR || 0); }
 
     // ---- arms ----
     this.fireT += dt;
@@ -396,6 +649,14 @@ export class Mech {
       a.swing = Math.max(0, a.swing - dt * 3.4);
       a.ready = damp(a.ready, alert ? 1 : 0, alert ? 14 : 3, dt);
       const melee = a.swing > 0 ? Math.sin((1 - a.swing) * Math.PI) : 0;
+      const wind = a.swing > 0.78 ? (a.swing - 0.78) / 0.22 : 0;                       // the arm goes up and back before it comes round
+      a.vent = damp(a.vent || 0, s.venting ? 1 : 0, 8, dt);                               // venting: arms out and down, shaking off the heat
+      a.coolT = Math.max(0, (a.coolT || 0) - dt); if (!a.coolT && this.fireT > 0.55 && this.fireT < 0.7 && (a.hot || 0) > 0.5) a.coolT = 0.7;
+      const cool = a.coolT > 0 ? Math.sin((1 - a.coolT / 0.7) * Math.PI) : 0;            // after a long burst the muzzle tips up to clear
+      const shake = a.vent * Math.sin(this.time * 38 + a.side) * 0.03;
+      if (a._py === undefined) a._py = a.pivot.position.y;
+      a.pivot.position.y = a._py + a.kick * 0.035 * R - a.vent * 0.03;                    // the shoulder takes the kick too
+      a.pivot.rotation.z = a.side * a.vent * 0.14;
       const l = a.limb;
       // each arm aims for itself: pitch for range, and toe-in so both guns meet at the target
       let pt = 0, cv = 0;
@@ -411,23 +672,29 @@ export class Mech {
       a.pivot.position.x = a.baseX + a.side * a.kick * 0.04 * R;
       if (l) {
         const walk = Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * 0.42 * (1 - a.ready * 0.75) * T.armSwing;
-        const ux = walk + a.kick * 0.3 * R + this.over * 0.12 - melee * 0.5 - emo * 0.5 + off * 0.1 + sag * 0.12 + Math.max(0, this.dip) * 0.5;
-        const ex = -ux + (1 - a.ready) * 0.26 + a.pitch - a.kick * 0.34 * R + this.over * 0.75 + off * 0.85 + sag * 0.4 - emo * 0.35;
+        const ux = walk + a.kick * 0.3 * R + this.over * 0.12 - melee * 0.5 - wind * 0.45 - emo * 0.5 + off * 0.1 + sag * 0.12 + Math.max(0, this.dip) * 0.5 + a.vent * 0.16 + shake;
+        const ex = -ux + (1 - a.ready) * 0.26 + a.pitch - a.kick * 0.34 * R + this.over * 0.75 + off * 0.85 + sag * 0.4 - emo * 0.35 + a.vent * 0.5 - cool * 0.32 * (1 - a.ready * 0.5);
         a.upper.rotation.x = ux; a.elbow.rotation.x = ex;
         a.pivot.rotation.x = 0; a.pivot.position.z = -a.kick * 0.1 * R;
         // bicep strut from the shoulder to the forearm
         _a.set(l.x * 0.5, 0.08, -0.2);
         rotX(_c, 0, 0.05, l.zH * 0.42, ex); _c.x += l.x; _c.y += l.yE;
         rotX(_c, _c.x, _c.y, _c.z, ux);
-        setStrut(a.strut, _a, _c);
+        if (a.strut) setStrut(a.strut, _a, _c);
       } else {
-        a.pivot.rotation.x = -a.kick * 0.26 * R + (1 - a.ready) * 0.25 + a.pitch + this.over * 0.5 + off * 0.6 + sag * 0.3;
+        a.pivot.rotation.x = -a.kick * 0.26 * R + (1 - a.ready) * 0.25 + a.pitch + this.over * 0.5 + off * 0.6 + sag * 0.3 + a.vent * 0.4 + shake - cool * 0.25 - wind * 0.4;
         a.pivot.position.z = -a.kick * 0.24 * R;
       }
       // the pauldron is a loose plate: it lifts as heat builds, rattles while venting, and jolts when struck
       a.pauld.rotation.z = a.side * (this.heatK * 0.2 + a.jolt * 0.3 + (s.venting ? Math.sin(this.time * 41) * 0.05 : 0));
       a.pauld.position.y = clamp(this.swy * 0.3, -0.06, 0.06);
       a.weapon.group.position.z = -a.kick * 0.14 * R; // the weapon slides in the hand
+      { // the wrist: steadies the weapon against the arm's swing, flicks with recoil, snaps through a swing, hangs limp when shut down
+        const sw = l ? Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * (1 - a.ready * 0.75) * T.armSwing : 0, wk = l ? 1 : 0.5;
+        const wt = clamp((-a.kick * 0.1 * R - (1 - a.ready) * 0.16 - sw * 0.3 + this.over * 0.28 + off * 0.4 + a.vent * 0.22 - wind * 0.45 + melee * 0.4 + cool * 0.2) * wk, -0.6, 0.6);
+        a.wr = damp(a.wr || 0, wt, 20, dt); a.wz = damp(a.wz || 0, clamp(a.side * ((1 - a.ready) * 0.1 + a.vent * 0.28 + sag * 0.3) + shake * 2, -0.5, 0.5) * wk, 12, dt);
+        a.hand.rotation.x = a.wr; a.hand.rotation.z = a.wz;
+      }
       if (a.weapon.spin) { a.weapon.spin.rotation.z += (a.spinV + (a.weapon.idleSpin || 0) * (1 + a.swing * 2)) * dt; a.spinV = damp(a.spinV, 0, 2.5, dt); }
     }
 
@@ -436,21 +703,27 @@ export class Mech {
     this._pAim = s.aim;
     {
       this.headKickY = damp(this.headKickY, 0, 7, dt);
-      let yt = clamp(turn * 0.07 * T.headLead, -0.55, 0.55) + Math.sin(this.time * 0.5) * 0.05 * idle * T.fidget;
+      this.lkT = (this.lkT || 0) - dt;
+      if (this.lkT <= 0) { this.lkT = 1.6 + Math.random() * 3.6; this.lkY = alert || speed > 1 ? 0 : (Math.random() - 0.5) * 0.95; }
+      let yt = clamp(turn * 0.07 * T.headLead, -0.55, 0.55) + Math.sin(this.time * 0.5) * 0.05 * idle * T.fidget + (alert ? 0 : (this.lkY || 0) * idle * T.fidget);
       if (s.look !== undefined) yt += clamp(angDiff(s.aim, s.look), -0.8, 0.8) * 0.6;
-      this.headYaw = damp(this.headYaw, (yt + this.headKickY) * this.power, 10, dt);
-      this.head.group.rotation.set(this.headP + off * 0.45 - emo * 0.42 + br * 0.012 + low * 0.08, this.headYaw, -this.roll * 0.5 + this.flR * 0.4);
+      this.headYaw = damp(this.headYaw, (yt + this.headKickY) * this.power, this.feel ? this.feel.head : 10, dt);
+      this.head.group.rotation.set(this.headP + off * 0.45 - emo * 0.42 + br * 0.012 + low * 0.08, this.headYaw, -this.roll * 0.5 + this.flR * 0.4 + (this.wag || 0));
+      if (this.cozy) torso.rotation.z += (this.wag || 0) * 0.7;
     }
 
-    // ---- back unit ----
-    {
-      this.backK = damp(this.backK, 0, 6, dt); this.backPop = damp(this.backPop, 0, 7, dt);
-      const g = this.back.group, bb = this.backBase;
+    // ---- back units ----
+    for (const u of this.backs) {
+      u.k = damp(u.k, 0, 6, dt); u.pop = damp(u.pop, 0, 7, dt);
+      u.elevT = (u.elevT || 0) - dt; u.elev = damp(u.elev || 0, u.elevT > 0 ? 1 : 0, u.elevT > 0 ? 16 : 5, dt); // racks and tubes rise before they fire, then settle
+      if (u.scan === undefined) u.scan = /radar|dish|sentr|drone|repair|income|decoy|wing|swarm|jam|scan/i.test((u.kind || '') + (u.id || '')) ? 1 : 0;
+      const sc = u.scan ? Math.sin(this.time * 0.9 + u.base[0] * 3) * 0.32 * (1 - u.elev) * this.power : 0;                  // dishes and docks keep turning
       let gx = 0, gz = 0;
-      if (this.backKind === 'boost') { const k = s.skate ? 1 : 0.3; gx = clamp(-vlz * 0.03, -0.4, 0.4) * k; gz = clamp(vlx * 0.04, -0.4, 0.4) * k; }
-      g.rotation.x = -this.backK * 0.3 + gx + off * 0.2; g.rotation.z = gz;
-      g.position.set(bb[0], bb[1] + clamp(this.swy * 0.25, -0.05, 0.05), bb[2] - this.backK * 0.1);
-      g.scale.setScalar(1 + this.backPop * 0.14);
+      if (u.kind === 'boost') { const k = s.skate ? 1 : 0.3; gx = clamp(-vlz * 0.03, -0.4, 0.4) * k; gz = clamp(vlx * 0.04, -0.4, 0.4) * k; }
+      u.group.rotation.set(-u.k * 0.3 - u.elev * 0.26 + gx + off * 0.2, u.yaw + sc, gz);
+      u.group.position.set(u.base[0], u.base[1] + clamp(this.swy * 0.25, -0.05, 0.05) + u.elev * 0.06, u.base[2] - u.k * 0.1);
+      u.group.scale.setScalar(u.sc * (1 + u.pop * 0.14));
+      if (u.movers.length) { const bs = this._bst || (this._bst = {}); bs.time = this.time; bs.dt = dt; bs.skate = !!s.skate; bs.speed = speed; bs.heat = this.heatK; bs.venting = !!s.venting; bs.power = this.power; backDrive(u, bs); } // doors, pistons, fins, louvres, dishes and bellows
     }
 
     // ---- faces: blink, glance toward where the torso is turning, wince when hit, squint while firing ----
@@ -471,31 +744,66 @@ export class Mech {
         e.brow.rotation.z = e.side * browTilt; e.brow.position.y = -(1 - Math.min(1, this.eyeOpen)) * 0.05 - firing * 0.02 + emo * 0.03;
       }
     }
+    if (this.mouths && this.mouths.length) { const mo = Math.max(emo, Math.min(1, this.sq * 6), this.arms[0].kick > 0.3 || this.arms[1].kick > 0.3 ? 0.3 : 0); this.mouthK = damp(this.mouthK || 0, mo, 18, dt); for (const mm of this.mouths) mm.scale.y = 1 + this.mouthK * 4.5; }
     if (this.head.spin) this.head.spin.rotation.y += dt * 2.2 * this.power;
     if (this.flash > 0) {
       this.flash = Math.max(0, this.flash - dt * 7);
       if (this.mat.emissive) this.mat.emissive.setScalar(this.flash * 0.5);
     }
+    if (this.anim) this.anim.update(dt, s, speed, hr, emo);
     root.updateMatrixWorld(true);
   }
 
   kick(side, amt = 1) {
     const a = this.arms[side > 0 ? 0 : 1];
+    amt *= (this.feel ? this.feel.recoil : 1);
     a.kick = Math.min(1.6, a.kick + amt);
     a.jolt = Math.min(1, a.jolt + amt * 0.25);
     this.fireT = 0;
+    if (this.anim) this.anim.shot(a, amt);
     this.yawKick = clamp(this.yawKick + side * amt * 0.045, -0.2, 0.2); // the firing shoulder is shoved back
     this.pitchKick = Math.min(0.12, this.pitchKick + amt * 0.025);
     if (amt >= 0.9) this.dipV += amt * 0.55 * TUNE.crouch; // heavy shots make the frame brace
     this.svx -= Math.sin(this.aim) * amt * 0.9; this.svz -= Math.cos(this.aim) * amt * 0.9;
   }
   // 0 = pristine, then scorched/cracked below 60% and holed below 30%.
-  setDamage(frac) { this.hurt = 1 - frac; const u = this.mat.userData.damage; if (u) u.value = frac < 0.3 ? 1 : frac < 0.6 ? 0.5 : 0; }
+  setDamage(frac) { this.hurt = 1 - frac; if (this.wear) { this.wear[0].visible = frac < 0.66; this.wear[1].visible = frac < 0.33; } const u = this.mat.userData.damage; if (u) u.value = frac < 0.3 ? (Theme.idx ? 1 : 0.5) : frac < 0.6 ? 0.5 : 0; } // no holes in the market: frames just look frazzled
+  // Market guests: a stack of plates over the head that grows as they fill up.
+  addFullness() {
+    const g = (this.fullG = new THREE.Group()); this.fullDots = [];
+    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(PLATE_GEO, new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffe6c0 : 0xfffbe8, toneMapped: false })); m.layers.set(1); m.position.y = i * 0.11; m.visible = false; g.add(m); this.fullDots.push(m); }
+    g.position.y = this.height + 0.7; this.root.add(g);
+  }
+  setFullness(f) { if (!this.fullDots) return; const n = Math.ceil(f * 5 - 0.001); for (let i = 0; i < 5; i++) this.fullDots[i].visible = i < n; this.fullG.rotation.y += 0.02; }
+  // A faint arc on the ground behind a hostile frame: shots into it deal bonus damage.
+  addRearArc() {
+    const g = new THREE.RingGeometry(1.5, 1.85, 14, 1, Math.PI / 2 - 0.98, 1.96).rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: Theme.idx ? 0xff4a3a : 0xffffff, transparent: true, opacity: Theme.idx ? 0.34 : 0.3, depthWrite: false }));
+    m.layers.set(1); m.position.y = -this.legs.hipY + 0.07;
+    this.torso.add(m); this.arc = m;
+  }
   swing(side) { this.arms[side > 0 ? 0 : 1].swing = 1; this.fireT = 0; }
   spin(side, v) { this.arms[side > 0 ? 0 : 1].spinV = v; }
-  backFire(amt = 1) { this.backK = Math.min(1.4, this.backK + amt); this.dipV += 0.4 * amt; } // racks tilt and recoil
-  backAct() { this.backPop = 1; }                                                              // a unit opens up as it triggers
+  backFire(amt = 1, side = 0) { const u = this.backs[side] || this.backs[0]; u.k = Math.min(1.4, u.k + amt); u.elevT = Math.max(u.elevT || 0, 0.45); this.dipV += 0.4 * amt; } // racks tilt and recoil
+  backAct(side = 0) { const u = this.backs[side] || this.backs[0]; u.pop = 1; u.elevT = 0.75; }                                                              // a unit opens up as it triggers
   emote(kind = 'roar', t = 0.7) { this.emoT = t; this.sq = Math.min(0.2, this.sq + 0.05); }
+  // signature moves and held poses (see anim.js): a win dance, an idle flourish, a named pose, a grin
+  victory(dur) { if (this.anim) this.anim.victory(dur); this.emote('roar', 0.5); }
+  idleFlourish(dur) { if (this.anim) this.anim.idleFlourish(dur); }
+  pose(name, hold) { if (this.anim) this.anim.pose(name, hold); }
+  joy(t) { if (this.anim) this.anim.joyful(t); }
+  play(move, dur) { if (this.anim) this.anim.play(move, dur); }
+  // Market: a sleeper whose frame has stopped wakes up. A long yawn and a stretch, then it sits down where it stood.
+  // Drive it with wakeTick(dt) until that returns true, then dispose.
+  wakeSit(dur = 1.9) { this._wake = { t: 0, dur }; this.sitK = 0; this.hurt = 0; if (this.anim) { this.anim.play('wakesit', dur * 1.25); this.anim.yawn = 1; this.anim.sleepy = 0.6; this.anim.grimT = 0; } }
+  wakeTick(dt, s) {
+    const w = this._wake; if (!w) return true;
+    w.t += dt; const p = w.t / w.dur;
+    this.sitK = smooth(clamp((p - 0.34) / 0.3, 0, 1));
+    this.update(dt, s);
+    if (p > 0.86) { const k = Math.max(0.02, 1 - (p - 0.86) / 0.14); this.root.scale.multiplyScalar(k); } // off home: gone in a blink
+    return p >= 1;
+  }
   boot() { this.power = 0; this.powerTo = 1; }   // unfold, open eyes, raise weapons
   slump(to = 0.3) { this.powerTo = to; }         // stand down
 
@@ -503,11 +811,12 @@ export class Mech {
     const a = this.arms[side > 0 ? 0 : 1];
     return a.hand.localToWorld(out.copy(a.muzzle));
   }
-  backPort(i, out) {
-    const p = this.back.ports;
+  backPort(i, out, side = -1) {
+    const u = side >= 0 && this.backs[side] && this.backs[side].unit.ports ? this.backs[side].unit : this.backs[0].unit.ports ? this.backs[0].unit : this.backs[1].unit;
+    const p = u.ports;
     if (!p) { out.set(0, 1.2, -0.4); return this.torso.localToWorld(out); }
     out.set(...p[i % p.length]);
-    return this.back.group.localToWorld(out);
+    return u.group.localToWorld(out);
   }
   center(out) { return out.set(this.root.position.x, this.root.position.y + this.legs.hipY * this.scale + 0.6 * this.scale, this.root.position.z); }
 
@@ -519,6 +828,11 @@ export class Mech {
     this.flP = clamp(this.flP + (dx * sa + dz * ca) * 0.2 * k, -0.4, 0.4);
     this.flR = clamp(this.flR - side * 0.2 * k, -0.4, 0.4);
     this.sq = Math.min(0.2, this.sq + 0.07 * k);
+    { // stagger: the hips are knocked the way the hit was travelling (in the legs' frame), and the feet catch up
+      const sh = Math.sin(this.heading), ch = Math.cos(this.heading), w = clamp(1.25 - ((this.stats && this.stats.weight) || 600) / 1600, 0.35, 1.1);
+      this.stVX = (this.stVX || 0) + (dx * ch - dz * sh) * 2.6 * k * w; this.stVZ = (this.stVZ || 0) + (dx * sh + dz * ch) * 2.6 * k * w;
+    }
+    if (this.anim) this.anim.hurt(k);
     this.headKickY = clamp(this.headKickY - side * 0.7 * k, -0.7, 0.7); // the head snaps toward where it came from
     this.headV -= 2.2 * k;
     for (const a of this.arms) a.jolt = Math.min(1, a.jolt + k * (a.side * side < 0 ? 1 : 0.4));
@@ -527,24 +841,34 @@ export class Mech {
 
   // Break into real pieces (head, shell, arms, legs) and hand them to the wreckage system.
   shatter(game, dx = 0, dz = 0) {
-    const pieces = [this.head.group, this.core.group, this.arms[0].pivot, this.arms[1].pivot, this.back.group, this.legs.group].filter((p) => p && p.parent);
+    if (this._skin) unskinMech(this); this._skinOff = true; // the pieces leave as real meshes
+    // staged: the arms, head and packs go slack and drop away first, the body pitches over and bursts, the legs fold last
+    const stages = [[this.arms[0].pivot, this.arms[1].pivot, ...this.backs.map((u) => u.group)], [this.head.group, this.core.group], [this.legs.group]].map((st) => st.filter((p) => p && p.parent));
     const mat = this.mat;
     if (mat.userData.damage) mat.userData.damage.value = 1;
     this.root.updateMatrixWorld(true);
-    const cx = this.root.position.x, cz = this.root.position.z;
-    let left = pieces.length;
+    const cx = this.root.position.x, cz = this.root.position.z, rootRef = this.root, blob = this.blob;
+    let left = stages.reduce((n, st) => n + st.length, 0);
+    const later = game.fx && game.fx.later && !this._now ? (t, fn) => game.fx.later(t, fn) : (t, fn) => fn();
+    const finish = () => { if (rootRef.parent) rootRef.parent.remove(rootRef); rootRef.traverse((o) => { if (o.geometry && o !== blob) o.geometry.dispose(); }); };
+    // the body sags over the hit while the limbs fall away
+    { const sh = Math.sin(this.aim), ch = Math.cos(this.aim); this.torso.rotation.x += 0.22 + (dx * sh + dz * ch) * 0.2; this.torso.rotation.z += (dx * ch - dz * sh) * -0.25; this.torso.position.y -= 0.14; if (blob) blob.visible = false; }
+    if (!left) { finish(); return; }
+    stages.forEach((pieces, si) => later(si * 0.13, () => {
+    const slack = si === 0, lastStage = si === stages.length - 1;
     for (const p of pieces) {
+      if (!p.parent) { left--; continue; }
       game.scene.attach(p);
       const ox = p.position.x - cx, oz = p.position.z - cz, l = Math.hypot(ox, oz) || 1;
       const legs = p === this.legs.group;
       game.wrecks.add(p, {
-        vx: (ox / l) * (2 + Math.random() * 4) + dx * 5 + (Math.random() - 0.5) * 3, vz: (oz / l) * (2 + Math.random() * 4) + dz * 5 + (Math.random() - 0.5) * 3,
-        vy: legs ? 2 + Math.random() * 2 : 6 + Math.random() * 6, floor: legs ? 0.02 : 0.2 + Math.random() * 0.3,
+        vx: ((ox / l) * (2 + Math.random() * 4) + dx * 5 + (Math.random() - 0.5) * 3) * (slack ? 0.55 : 1), vz: ((oz / l) * (2 + Math.random() * 4) + dz * 5 + (Math.random() - 0.5) * 3) * (slack ? 0.55 : 1),
+        vy: legs ? 2 + Math.random() * 2 : slack ? 2.5 + Math.random() * 2.5 : 6 + Math.random() * 6, floor: legs ? 0.02 : 0.2 + Math.random() * 0.3,
         done: () => { if (--left <= 0) mat.dispose(); },
       });
     }
-    if (this.root.parent) this.root.parent.remove(this.root);
-    this.root.traverse((o) => { if (o.geometry && o !== this.blob) o.geometry.dispose(); });
+    if (lastStage) finish();
+    }));
   }
 
   dispose() {

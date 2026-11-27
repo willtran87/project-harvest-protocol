@@ -12,10 +12,26 @@ import { clamp, lerp, rand, damp } from '../core/util.js';
 import { Mech } from '../mech/mech.js';
 import { TUNE } from '../core/tune.js';
 import { Wrecks } from './wrecks.js';
-import { setTheme } from '../core/theme.js';
+import { Zones } from './zones.js';
+import { sigTick } from './moves.js';
+import { Structures } from './structures.js';
+import { Level, Runner } from './level.js';
+import { Content } from './content.js';
+import { Cozy } from './cozy.js';
+import { Cine } from './cine.js';
+import { setTheme, LOOKS } from '../core/theme.js';
+// Tabs keeps the market cheerful. The later the mission, the harder Tabs has to try.
+const TABS = [
+  ['Lovely turnout. Every one of them is a sleeper.', 'Break the frame, not the guest!', 'It is nice in here. Remember it is not real.'],
+  ['Another one awake! I am counting.', 'Keep the plates moving. They wake faster.', 'They are not angry at you. They are defending lunch.'],
+  ['If a voice offers you a seat, it is not me.', 'The rain is pretend. The frames are not.', 'Still here. Still telling you the truth.'],
+  ['You are seeing the edges. Good. Keep looking.', 'Do not read the place cards.', 'The ones you sent home are awake. I checked.'],
+  ['It is asking nicely now. It is frightened.', 'You are doing well. I mean that plainly.', 'Stay with me. Do not sit down.'],
+];
+import { Builder } from '../gfx/build.js';
 
-const YAY = ['Pop!', 'Yum!', 'Splat!', 'Tidy!', 'Crunch!', 'Delish!', 'Order up!', 'Nom!', 'Ta-da!'];
-const GRIM = ['SIGNAL LOST', 'PILOT DOWN', 'LINE SEVERED', 'FRAME KILLED', 'BIOMASS RECOVERED', 'NO VITALS'];
+const YAY = ['Pop!', 'Awake!', 'Splat!', 'Up you get!', 'Crunch!', 'Sent home!', 'Order up!', 'Rise!', 'Ta-da!'];
+const GRIM = ['SIGNAL CUT', 'PILOT WAKING', 'SEAT EMPTIED', 'FRAME DOWN', 'PILOT RECOVERED', 'VITALS GOOD'];
 
 export class Battle {
   constructor(app, mission) {
@@ -33,41 +49,61 @@ export class Battle {
     }
     if (cfg.type === 'overmind') keep.push({ x: 0, z: 0, r: 17 });
     if (cfg.type === 'giraffe') keep.push({ x: 0, z: 0, r: 13 });
-    const offCenter = cfg.type === 'defend' || cfg.type === 'giraffe' || cfg.type === 'overmind';
-    this.spawnAt = cfg.type === 'giraffe' ? [0, 14] : cfg.type === 'overmind' ? [0, 22] : cfg.type === 'defend' ? [0, 7.5] : [0, 12.5];
-    this.worldOpts = { keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 3 : 7, barrels: cfg.type === 'overmind' ? 4 : 10 };
-    this.world = buildWorld(scene, mission.arena, mission.seed, this.worldOpts || { keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 3 : 7, barrels: cfg.type === 'overmind' ? 4 : 10 });
+    const half0 = 120; // matches the arena half-size in arenas.js
+    if (cfg.type === 'escort') keep.push({ x: 0, z: half0 - 14, r: 6 });
+    const offCenter = cfg.type === 'defend' || cfg.type === 'giraffe' || cfg.type === 'overmind' || cfg.type === 'escort';
+    this.spawnAt = cfg.type === 'escort' ? [0, half0 - 21] : cfg.type === 'giraffe' ? [0, 14] : cfg.type === 'overmind' ? [0, 22] : cfg.type === 'defend' ? [0, 7.5] : [0, 12.5];
+    this.worldOpts = { noTram: cfg.type === 'escort', keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 };
+    Object.assign(this.worldOpts, { layout: mission.layout, shape: mission.shape, pal: mission.pal, bg: mission.bg, sets: mission.sets });
+    if (!horror) this.worldOpts.tod = ['morning', 'noon', 'evening', 'lantern', 'dusk'][this.tier];
+    this.world = buildWorld(scene, mission.arena, mission.seed, this.worldOpts || { keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 });
     this.px.applyLook(this.world.look);
     this.px.viewHeight = 20;
-    const fx = (this.fx = new Fx(scene, { horror }));
+    const fx = (this.fx = new Fx(scene, { horror, px: this.px }));
     fx.smokeColor = this.world.theme.smoke; fx.dustColor = this.world.theme.dust;
     if (!horror) fx.fireColors = [0xfff6c8, 0xffd27a, 0xff9a5a];
     this.ambT = rand(6, 12);
     this.wrecks = new Wrecks(scene, fx, horror);
+    this.zones = new Zones(this, horror);
+    this.runners = [];
     this.proj = new Projectiles(this);
     this.pickups = new Pickups(this, horror);
     this.enemies = []; this.structures = []; this.pending = []; this.bosses = [];
     this.enemyTargets = []; this.allyTargets = []; this.blockers = [];
-    this.stats = { kills: 0, dmgTaken: 0, scrap: 0 };
+    this.stats = { kills: 0, dmgTaken: 0, scrap: 0, mess: 0, tidy: 100 };
     this.player = new Player(this, app.save);
     this.flow = this.world.makeFlow(); this.flowT = 0; this.goalFlow = null;
+    this.world.onDistrict = (d) => { if (this.time > 1.5 && this.floatText && this.player) this.floatText(this.player.x, 4.4, this.player.z, Theme.idx ? d.nameWar : d.name, Theme.idx ? 'grim' : 'cozy'); };
     this.state = 'intro'; this.introT = 0; this.time = 0; this.endT = 0; this.hitstopT = 0; this.numT = 0;
     this.cam = new THREE.Vector3();
     this.failText = null;
     this.boss = null; this.convoy = null;
+    this.level = new Level(this);
+    this.structs = new Structures(this); // buildings, decks and bridges, zip lines
+    this.env = { speed: 1, grip: 1, gripNow: 1, dark: 1, sight: 0, fog: 0, tideGrip: 1 }; // what the level is doing to everyone: footing, light, how far you can see
+    this.replayShift = (app.save.plays && app.save.plays[mission.id]) || 0; // repeat plays start the objective in a different district
     this._setupObjective(cfg);
+    this.content = new Content(this); this.content.setup();
+    try { this.cozy = new Cozy(this); } catch (e) { console.warn('[cozy]', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
+    if (this.world.plan) { // with everything standing, the routes are walked again and whatever breakable crept onto them goes
+      { const P0 = this.world.plan; P0.routes = []; P0.pinch = []; P0.planRoutes(this.world.obstacles, this.world.districts, this.world.stages, (o) => !(/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) || !!o.wall || !!o.xmesh); }
+      let n = 0; this.world.plan.enforce(this.world.obstacles, (o) => { o.alive = false; if (o.mesh) this.scene.remove(o.mesh); n++; }, (o) => (/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) && !o.wall && !o.xmesh); if (n) this.world.rebuildNav();
+      // bunting and cables are not strung through buildings, over the tram line at head height, or from something that has gone
+      const PL = this.world.plan, D = this.level && this.level.destruct;
+      for (const c of (D && D.cables) || []) { if (!c.live) continue; let bad = !c.a.alive || !c.b.alive; for (let k = 1; k < 48 && !bad; k++) { const x = c.a.x + (c.b.x - c.a.x) * k / 48, z = c.a.z + (c.b.z - c.a.z) * k / 48, m = PL.at(x, z); if (m & (32 | 2)) bad = true; } if (bad) { c.live = false; this.scene.remove(c.mesh); c.mesh.traverse((q) => q.geometry && q.geometry.dispose()); } } }
     this.player.y = 36;
     this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: 36, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
     this.cam.set(this.player.x, 0, this.player.z);
     this.refreshTargets();
-    this.audio.play('drop');
+    this.cine = new Cine(this); // fly-in, boss cards, finishing beats, the closer
+    if (this.cine.flying) this.state = 'flyin'; else this.audio.play('drop');
   }
 
   // ------------------------------------------------------------------
   // objectives
   // ------------------------------------------------------------------
   _setupObjective(cfg) {
-    const g = this, pl = this.player;
+    const g = this, pl = this.player, horror = this.horror;
     const O = (this.obj = { type: cfg.type, done: false, timer: null, progress: null, text: tx(this.mission.goal), sub: '' });
     const director = cfg.director ? { ...cfg.director, t: 3, T: cfg.time || 150 } : null;
     const runDirector = (dt, p) => {
@@ -144,10 +180,125 @@ export class Battle {
         if (O.timer <= 0) { O.done = true; return; }
         runDirector(dt, O.progress);
       };
+    } else if (cfg.type === 'deliver') {
+      // fetch each parcel from the far corners and carry it to the middle, one at a time
+      const L = this.level, W = this.world, c = W.center || [0, 0];
+      O.items = []; O.got = 0; O.carry = null;
+      for (let i = 0; i < cfg.count; i++) { const a = (i / cfg.count) * Math.PI * 2 + 0.8, ds = W.districts && W.districts.length >= 2 ? W.districts.filter((q) => Math.hypot(q.x - c[0], q.z - c[1]) > 12) : [], dd = ds.length >= 2 ? ds[(i + this.replayShift) % ds.length] : null, lap = dd ? (i / ds.length) | 0 : 0, p = dd ? W.freePoint(dd.x, dd.z, lap * 5, 5 + lap * 5) : W.freePoint(Math.cos(a) * 36, Math.sin(a) * 36, 0, 5); if (W.plan) { const q = W.plan.place('OBJ', p.x, p.z, 2.4, { tag: 'parcel', anyStage: true, maxD: 40 }); p.x = q.x; p.z = q.z; } if (dd) (O.where = O.where || []).push(dd); const m = L.parcel(i); m.position.set(p.x, 0, p.z); this.scene.add(m); O.items.push({ x: p.x, z: p.z, m, state: 0, bc: L.beacon(p.x, p.z, horror ? 0x49ff8a : 0xffd84a, 1.8) }); }
+      O.drop = L.beacon(c[0], c[1], horror ? 0x2ee6ff : 0xff8ab0, 11.5); O.drop.grp.visible = false;
+      O.update = (dt) => {
+        if (O.carry) {
+          const it = O.carry; it.m.position.set(pl.x, 3.5 + Math.sin(g.time * 5) * 0.12, pl.z); it.m.rotation.y += dt * 2;
+          if (Math.hypot(pl.x - c[0], pl.z - c[1]) < 11.5) {
+            O.carry = null; it.state = 2; this.scene.remove(it.m); O.got++; O.drop.grp.visible = false;
+            g.fx.ring(pl.x, pl.z, 0.5, 5, 0.4, horror ? 0x2ee6ff : 0xffd84a, 2); if (!horror && g.fx._confetti) g.fx._confetti(pl.x, 2.5, pl.z, 20, 8); g.audio.play('buy'); g.dropScrap(pl.x, pl.z, 20);
+            pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.08);
+            if (O.got < cfg.count) g.banner([`Delivered! ${cfg.count - O.got} to go`, `CARGO SECURED // ${cfg.count - O.got} REMAINING`], 'good', 1.8);
+          }
+        } else for (const it of O.items) if (it.state === 0 && Math.hypot(pl.x - it.x, pl.z - it.z) < 2.4 && pl.alive) {
+          it.state = 1; O.carry = it; L.dropBeacon(it.bc); O.drop.grp.visible = true; g.audio.play('coin'); g.floatText(pl.x, 3.6, pl.z, horror ? 'CARGO ABOARD' : 'Got it!', horror ? 'grim' : 'cozy');
+          g.spawnGroup(cfg.ambush || [['grunt', 2]], { delay: 1.0 }); break;
+        }
+        { const nx = !O.carry && O.where ? O.where[O.items.findIndex((q) => q.state === 0)] : null; O.text = tx(O.carry ? ['Carry it to the big pot', 'Haul the cargo to the uplink'] : nx ? [`Fetch the parcel from ${nx.name}`, `RECOVER CARGO // ${nx.nameWar || nx.name}`] : this.mission.goal); }
+        O.sub = `${O.got}/${cfg.count}`; O.progress = O.got / cfg.count;
+        if (O.got >= cfg.count) { O.done = true; return; }
+        runDirector(dt, O.progress);
+      };
+    } else if (cfg.type === 'hold') {
+      // stand your ground at one point after another; hostiles inside the ring stop the clock
+      const L = this.level, W = this.world;
+      O.pts = []; O.i = 0; O.p = 0; O.bc = null;
+      { const hi = (W.holdSpots && W.holdSpots.length ? W.holdSpots : W.decks && W.decks.length ? W.decks : []).filter((q) => q && q.x !== undefined), ds = W.districts && W.districts.length >= 2 ? W.districts : [];
+        for (let i = 0; i < cfg.points; i++) { const a = (i / cfg.points) * Math.PI * 2 + 2.2, hs = hi.length ? hi[(i + this.replayShift) % hi.length] : null, dd = !hs && ds.length ? ds[(i + 1 + this.replayShift) % ds.length] : null; const p = hs ? { x: hs.x, z: hs.z } : dd ? W.freePoint(dd.x, dd.z, 0, 4) : W.freePoint(Math.cos(a) * 25, Math.sin(a) * 25, 0, 4); if (!hs && W.plan) { const q = W.plan.place('OBJ', p.x, p.z, 4.5, { tag: 'hold point', anyStage: true, maxD: 40 }); p.x = q.x; p.z = q.z; } p.name = hs ? hs.name || (dd && dd.name) : dd && dd.name; p.nameWar = hs ? hs.nameWar || hs.name : dd && (dd.nameWar || dd.name); O.pts.push(p); } }
+      O.progress = 0;
+      O.update = (dt) => {
+        const pt = O.pts[O.i], R = 6.5;
+        if (!O.bc) { O.bc = L.beacon(pt.x, pt.z, horror ? 0x49ff8a : 0xffd84a, R); g.banner(pt.name ? [`Mind the stall at ${pt.name}! (${O.i + 1} of ${cfg.points})`, `HOLD ${pt.nameWar || pt.name} // ${O.i + 1}/${cfg.points}`] : [`Mind stall ${O.i + 1} of ${cfg.points}!`, `HOLD POINT ${O.i + 1}/${cfg.points}`], 'info', 1.8); }
+        const inside = pl.alive && Math.hypot(pl.x - pt.x, pl.z - pt.z) < R;
+        let foes = 0; for (const e of g.enemies) if (e.alive && Math.hypot(e.x - pt.x, e.z - pt.z) < R) foes++;
+        if (inside && !foes) O.p += dt; else if (!inside) O.p = Math.max(0, O.p - dt * 0.35);
+        O.bc.fill.material.opacity = 0.1 + 0.3 * (O.p / cfg.need); O.bc.ring.material.color.set(foes ? 0xff4030 : horror ? 0x49ff8a : 0xffd84a);
+        O.text = tx(inside ? (foes ? ['Shoo them off the stall!', 'POINT CONTESTED'] : ['Minding the stall...', 'HOLDING']) : ['Get back to the stall', 'RETURN TO POINT']);
+        O.sub = `${O.i + 1}/${cfg.points}`; O.progress = (O.i + O.p / cfg.need) / cfg.points;
+        if (O.p >= cfg.need) {
+          L.dropBeacon(O.bc); O.bc = null; O.p = 0; O.i++;
+          g.fx.ring(pt.x, pt.z, 0.5, R, 0.5, 0xffffff, 2.4); g.audio.play('buy'); g.dropScrap(pt.x, pt.z, 24); g.zones.orb(pt.x, pt.z);
+          if (O.i >= cfg.points) { O.done = true; return; }
+        }
+        runDirector(dt, O.progress);
+      };
+    } else if (cfg.type === 'chase') {
+      // one runaway at a time on the ring road
+      O.n = 0; O.wait = 1.2;
+      O.update = (dt) => {
+        const cur = g.runners.find((r) => r.alive);
+        O.sub = `${Math.min(O.n, cfg.count) - (cur ? 1 : 0)}/${cfg.count}`; O.progress = (O.n - (cur ? 1 : 0) + (cur ? 1 - cur.hp / cur.maxHp : 0)) / cfg.count;
+        if (!cur) {
+          if (O.n >= cfg.count) { O.done = true; return; }
+          O.wait -= dt; if (O.wait > 0) return;
+          O.wait = 2.2;
+          const r = new Runner(g, O.n, cfg.hp * (1 + g.tier * 0.05) * (1 + O.n * 0.25), cfg.speed + O.n * 0.6); g.runners.push(r); g.boss = r; O.n++;
+          g.audio.play('alarm', { vol: 0.5 }); g.banner([tx(r.name) + ' is making a run for it!', 'PURSUE // ' + tx(r.name)], 'warn', 2.2);
+          return;
+        }
+        runDirector(dt, O.progress);
+      };
+    } else if (cfg.type === 'escort') {
+      // walk the float up the avenue: it only rolls while you are beside it and nothing hostile is on top of it
+      const W = this.world, z0 = W.half - 14, z1 = -(W.half - 14);
+      const custom = W.escortPath && W.escortPath.length > 1 ? W.escortPath : W.stages && W.stages.length > 1 ? W.stages : null;
+      const route = custom ? custom.map((q) => ({ x: q.x, z: q.z })) : [{ x: 0, z: z0 }, { x: 0, z: z1 }];
+      const segs = []; let total = 0; for (let i = 0; i + 1 < route.length; i++) { const a = route[i], b = route[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; segs.push({ a, b, l, s: total, dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }); total += l; }
+      const along = (d) => { let s = segs[0]; for (const q of segs) if (d >= q.s) s = q; const k = Math.min(1, (d - s.s) / s.l); return { x: s.a.x + (s.b.x - s.a.x) * k, z: s.a.z + (s.b.z - s.a.z) * k, dx: s.dx, dz: s.dz }; };
+      if (custom) this.spawnAt = [route[0].x - segs[0].dx * 7, route[0].z - segs[0].dz * 7];
+      const cv = (this.convoy = new Structure(this, 'convoy', route[0].x, route[0].z, { hp: cfg.hp }));
+      cv.name = ['Parade Float', 'Nursery Convoy']; cv.root.rotation.y = Math.PI / 2;
+      cv.ob.hx = 1.5; cv.ob.hz = 2.3;
+      this.structures.push(cv); this.zones.tramT = 1e9;
+      this.goalFlow = W.makeFlow(); W.computeFlow(this.goalFlow, route[0].x - segs[0].dx * 3.6, route[0].z - segs[0].dz * 3.6);
+      { const e = route[route.length - 1]; O.end = this.level.beacon(e.x, e.z, horror ? 0x2ee6ff : 0xff8ab0, 4); } O.navT = 0; O.progress = 0; O.d = 0;
+      O.update = (dt) => {
+        if (!cv.alive) return;
+        const near = pl.alive && Math.hypot(pl.x - cv.x, pl.z - cv.z) < 13;
+        let foe = false; for (const e of g.enemies) if (e.alive && Math.hypot(e.x - cv.x, e.z - cv.z) < 5.5) { foe = true; break; }
+        const go = near && !foe;
+        if (go) {
+          O.d = Math.min(total, O.d + cfg.speed * dt); const q = along(O.d); cv.x = q.x; cv.z = q.z; cv.root.position.x = q.x; cv.root.position.z = q.z; cv.ob.x = q.x; cv.ob.z = q.z; cv.root.position.y = Math.abs(Math.sin(g.time * 7)) * 0.04;
+          cv.root.rotation.y = Math.atan2(q.dx, q.dz) - Math.PI / 2; { const side = Math.abs(q.dx) > Math.abs(q.dz); cv.ob.hx = side ? 2.3 : 1.5; cv.ob.hz = side ? 1.5 : 2.3; } O.dir = q;
+          for (const o of W.obstacles) if (o.alive && o !== cv.ob && o.hp !== undefined && Math.abs(o.x - cv.x) < o.hx + 2.2 && Math.abs(o.z - cv.z) < o.hz + 2.4) { if (o.explosive || o.trigger) { if (o.hp < 1e8) W.removeObstacle(o); } else g.damageObstacle(o, 999); }
+          if (Math.random() < dt * 10) g.fx.dust(cv.x - q.dx * 2.4 + rand(-1.2, 1.2), cv.z - q.dz * 2.4, 1, 0.3, 1.5);
+        }
+        O.navT -= dt; if (O.navT <= 0) { O.navT = 0.8; const q = O.dir || segs[0]; W.rebuildNav(); W.computeFlow(this.goalFlow, cv.x - q.dz * 2.6, cv.z + q.dx * 2.6); }
+        O.text = tx(go ? this.mission.goal : foe ? ['Clear the float!', 'CONVOY BLOCKED'] : ['Stay beside the float', 'CONVOY HALTED // CLOSE UP']);
+        O.progress = O.d / total; O.sub = Math.round(O.progress * 100) + '%';
+        if (O.d >= total - 0.01) { O.done = true; this.level.dropBeacon(O.end); return; }
+        runDirector(dt, O.progress);
+      };
+    } else if (cfg.type === 'rush') {
+      // timed rushes with a breather between, then mop up
+      O.k = -1; O.ph = 'rest'; O.t = 2.5; O.timer = 0;
+      O.update = (dt) => {
+        O.t -= dt; O.timer = Math.max(0, O.t);
+        const alive = g.pending.length + g.enemies.filter((e) => e.alive).length;
+        if (O.ph === 'rest' && O.t <= 0) {
+          O.k++;
+          if (O.k >= cfg.rushes.length) { O.ph = 'mop'; O.timer = null; return; }
+          const R = cfg.rushes[O.k]; O.ph = 'rush'; O.t = R.time;
+          { const ds = (g.world.districts || []).filter((q) => Math.hypot(q.x - pl.x, q.z - pl.z) > 16), dd = ds.length ? ds[(O.k + g.replayShift) % ds.length] : null;
+            if (dd) { g.spawnGroup(R.burst, { delay: 1.8, near: { x: dd.x, z: dd.z, radius: Math.min(5, dd.r * 0.35) } }); g.fx.telegraph(dd.x, dd.z, Math.min(8, dd.r * 0.6), 1.8, horror ? 0xff4030 : 0xff8ab8); O.from = dd; } else { g.spawnGroup(R.burst, { delay: 1.2 }); O.from = null; }
+            g.audio.play('alarm', { vol: 0.6 });
+            g.banner(dd ? [`Rush ${O.k + 1} of ${cfg.rushes.length}: they are pouring out of ${dd.name}!`, `ASSAULT ${O.k + 1}/${cfg.rushes.length} // FROM ${dd.nameWar || dd.name}`] : [`Rush ${O.k + 1} of ${cfg.rushes.length}: here they come!`, `ASSAULT WAVE ${O.k + 1}/${cfg.rushes.length}`], 'warn', 2.2); }
+        } else if (O.ph === 'rush') {
+          if (director) runDirector(dt, (O.k + 1 - O.t / cfg.rushes[O.k].time) / cfg.rushes.length);
+          if (O.t <= 0) { O.ph = 'rest'; O.t = cfg.rest || 8; if (O.k < cfg.rushes.length - 1) { g.banner(['Catch your breath!', 'LULL // REARM'], 'good', 1.8); const p = g.world.freePoint(pl.x, pl.z, 4, 8); g.zones.orb(p.x, p.z); } else O.t = 0.1; }
+        } else if (O.ph === 'mop') { if (!alive) { O.done = true; return; } }
+        O.text = tx(O.ph === 'rush' ? ['Hold out through the rush', 'SURVIVE THE ASSAULT'] : O.ph === 'mop' ? ['Clear the stragglers', 'ELIMINATE REMAINING FRAMES'] : ['Get ready...', 'STAND BY']);
+        O.sub = `${Math.min(O.k + 1, cfg.rushes.length)}/${cfg.rushes.length}`; O.progress = clamp((O.k + (O.ph === 'rush' ? 1 - O.t / cfg.rushes[O.k].time : O.ph === 'mop' ? 1 : 0)) / cfg.rushes.length, 0, 1);
+      };
     } else if (cfg.type === 'giraffe') {
       pl.x = 0; pl.z = 14;
       O.update = () => {
-        if (!g.boss && g.time > 0.4) { g.boss = new Giraffe(g, 0, -12); g.enemies.push(g.boss); g.bosses.push(g.boss); g.audio.play('alarm'); g.banner(['The pride of the peak!', 'WARNING // PROJECTOR WALKER'], 'warn', 2.6); }
+        if (!g.boss && g.time > 0.4) { g.boss = new Giraffe(g, 0, -12); g.enemies.push(g.boss); g.bosses.push(g.boss); g.audio.play('alarm'); g.banner(['The pride of the peak!', 'WARNING // DREAM BROADCASTER'], 'warn', 2.6); }
       };
     } else if (cfg.type === 'overmind') {
       pl.x = 0; pl.z = 22;
@@ -168,19 +319,23 @@ export class Battle {
     et.length = 0; at.length = 0; bl.length = 0;
     for (const e of this.enemies) if (e.alive) { et.push(e); if (e.static || e.isBoss) bl.push(e); }
     for (const s of this.structures) if (s.alive) { (s.team === 1 ? et : at).push(s); }
+    for (const r of this.runners) if (r.alive) et.push(r);
     if (this.decoy && this.decoy.alive) at.push(this.decoy);
+    if (this.allies) this.allies.targets(at);
+    if (this.content) this.content.targets(at, et);
     at.push(this.player);
   }
 
   banner(text, kind = 'info', dur = 2) { this.app.ui.banner(tx(text), kind, dur); }
   floatText(x, y, z, text, cls) { this.app.ui.floatText(x, y, z, text, cls); }
-  hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t * TUNE.hitstop); }
+  hitstop(t) { t = this.fx.stopBudget ? this.fx.stopBudget(t * TUNE.hitstop) : t * TUNE.hitstop; this.hitstopT = Math.max(this.hitstopT, t); }
   onPlayerHurt(d) { if (this.horror) this.px.fx.glitch = Math.max(this.px.fx.glitch, clamp(0.15 + d / 160, 0.15, 0.6)); }
 
   damage(target, amt, info = {}) {
     if (!target || !target.alive) return 0;
     if (target.team === 1 && target.markT > 0) amt *= 1.3;
     const dealt = target.takeDamage(amt, info);
+    if (this.fx.feedback) { if (dealt <= 0) { if (amt > 0 && target.team === 1 && !target.untargetable && !target.shielded && info.kind !== 'burn' && info.kind !== 'thorn') this.fx.feedback('block', target, info, this); } else if (target.team === 1) { if (!target.alive) this.fx.feedback('kill', target, info, this); } else if (!target.isPlayer) this.fx.feedback('ally', target, info, this); }
     if (dealt > 0 && target.team === 1 && this.player.ext.burn && info.kind && info.kind !== 'burn' && info.kind !== 'bit' && info.kind !== 'sonar') {
       target.burnT = 3; target.burnDps = Math.min(70, (target.burnDps || 0) * 0.6 + dealt * 0.25);
     }
@@ -191,21 +346,59 @@ export class Battle {
         this.audio.play(info.crit ? 'crit' : 'hit');
         if (dealt >= 70) this.hitstop(dealt >= 160 ? 0.055 : 0.028);
         if (info.kind === 'bullet' || info.kind === 'rail') this.fx.sparks(info.x, info.y ?? 1.5, info.z, 2, 0xfff0c0, 6);
-      } else if (target.isPlayer) this.floatText(target.x, 3.6, target.z, '-' + Math.max(1, Math.round(dealt)), 'hurt');
+      } else if (target.isPlayer) this.floatText(target.x, 3.6, target.z, this.horror ? '-' + Math.max(1, Math.round(dealt)) : dealt > 30 ? 'Splat!' : 'Oof!', 'hurt');
       else this.audio.play('ehit');
     }
     return dealt;
   }
 
+  // Area damage to the level itself (stomps, charges, big shots, events).
+  // Height of the surface an effect at (x, z) acts on. `top` = it arrives from above (a lobbed shell lands on a bridge, not under it).
+  // Otherwise it belongs to whoever is nearest: a blast beside someone under a bridge is under the bridge, one beside someone on it is on it.
+  levelAt(x, z, top, src) {
+    const S = this.structs; if (!S || !S.decks || !S.decks.length) return 0;
+    if (src && src.gy !== undefined) return S.heightAt(x, z, src.gy);
+    if (top) return S.heightAt(x, z, 99);
+    let ref = 99, bd = 49;
+    const chk = (e) => { if (!e || !e.alive || (e.def && e.def.fly)) return; const q = (e.x - x) * (e.x - x) + (e.z - z) * (e.z - z); if (q < bd) { bd = q; ref = e.gy || 0; } };
+    chk(this.player); for (const e of this.enemies) chk(e);
+    return S.heightAt(x, z, ref);
+  }
+  // True when two heights are on different levels (bridge deck against the ground; a low terrace counts as the same level).
+  apart(a, b) { return Math.abs((a || 0) - (b || 0)) > 2.2; }
+  // Where the current goal is, for the compass and the minimap (null lets the generic guess run).
+  goalPoint() {
+    const O = this.obj; if (!O || O.done) return null;
+    if (O.type === 'deliver' && O.items) {
+      if (O.carry && O.drop) { const d = O.drop.grp ? O.drop.grp.position : O.drop.position || O.drop; if (d && typeof d.x === 'number') return { x: d.x, z: d.z }; }
+      const pl = this.player; let best = null, bd = 1e9;
+      for (const it of O.items) { if (it.state) continue; const q = (it.x - pl.x) ** 2 + (it.z - pl.z) ** 2; if (q < bd) { bd = q; best = it; } }
+      if (best) return { x: best.x, z: best.z };
+    }
+    return null;
+  }
+  wreckArea(x, z, r, dmg, src) { if (this.levelAt(x, z, false, src) > 2.2) return 0; return this.level && this.level.destruct ? this.level.destruct.wreckArea(x, z, r, dmg, src) : 0; } // a blast up on a deck does not flatten the street below
   damageObstacle(o, d) {
     if (!o.alive || o.hp === undefined) return;
+    if (o.trigger) { this.level.trigger(o); return; }
+    if (o.sturdy && d >= 900) return; // a wall shrugs off being run into
+    if (this.level.destruct && this.level.destruct.hit(o, d)) return; // damage stages; big things topple or collapse
     o.hp -= d;
+    // a stall that takes a knock hands out samples once
+    if (o.kind === 'dstall' && !o.served && o.hp > 0 && o.hp < 75) { o.served = true; this.dropScrap(o.x, o.z, 6); if (this.horror) this.fx.sparks(o.x, 1.4, o.z, 8, 0xffb060, 7); else { if (this.fx._confetti) this.fx._confetti(o.x, 1.6, o.z, 12, 6); this.floatText(o.x, 3, o.z, 'Free samples!', 'cozy'); } }
     if (o.hp > 0) return;
     // non-explosive props are knocked flying and left lying about
     if (!o.explosive && o.mesh) { const m = o.mesh; o.mesh = null; this.wrecks.add(m, { vy: rand(4, 7), floor: 0.12, life: rand(3.5, 5.5), smoke: !!o.sparks }); }
+    if (o.leaves) {
+      const cloud = o.leaves === 'cloud';
+      this.zones.add({ x: o.x, z: o.z, r: cloud ? 3.6 : 2.8, t: cloud ? 2.5 : 5, type: o.leaves === 'burn' ? 'burn' : 'slow', dmg: 26, team: 2 });
+      if (cloud) for (let i = 0; i < 26; i++) this.fx.lit.spawn(o.x + rand(-1.5, 1.5), rand(0.3, 2.4), o.z + rand(-1.5, 1.5), rand(-2, 2), rand(0.5, 2.5), rand(-2, 2), rand(1.2, 2.4), 0.5, 1.4, 0xffffff, 0xf4ece0, -0.2, 1.2);
+    }
     this.world.removeObstacle(o);
-    if (this.goalFlow && this.convoy) this.world.computeFlow(this.goalFlow, 0, 3.6);
+    if (!o.explosive) this.level.onBreak(o); else { this.level.broken++; this.level._addMess(2); }
+    if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this.world.computeFlow(this.goalFlow, 0, 3.6);
     const fx = this.fx;
+    if (o.explosive && !this.horror) { this.floatText(o.x, 2.8, o.z, o.jam ? 'Splat!' : 'Pop!', 'cozy'); if (o.jam) this.zones.add({ x: o.x, z: o.z, r: 2.4, t: 5, type: 'slow', team: 2 }); if (this.fx._confetti) this.fx._confetti(o.x, 2, o.z, 26, 10); if (this.fx._hearts) this.fx._hearts(o.x, 2, o.z, 3); }
     if (o.explosive) this.explode(o.x, o.z, o.blast || 4.4, o.dmg || 100, -1, { big: true, debris: o.colors });
     else {
       fx.debris(o.x, Math.min(1.4, o.h * 0.5), o.z, Math.round(6 + o.hx * 5), o.colors, 7);
@@ -219,16 +412,20 @@ export class Battle {
   }
 
   explode(x, z, r, dmg, team, opts = {}) {
+    const gy = opts.gy !== undefined ? opts.gy : this.levelAt(x, z, opts.top), high = gy > 2.2;
     if (!opts.noFx) {
       const c = opts.color;
-      this.fx.explosion(x, opts.y ?? 0.7, z, r * 0.85, c && team === 0 ? { colors: [0xffffff, c, c] } : {});
+      if (this.px.addLight) { this.px.addLight(x, gy + 1.6, z, c ?? (this.horror ? 0xff7a2a : 0xffd9a0), 1 + r * 0.3, 6 + r * 2.2, 0.4); this.px.shock(x, gy + 0.5, z, Math.min(1, r / 5), r * 2.4); }
+      this.fx.explosion(x, opts.y ?? 0.7 + gy, z, r * 0.85, c && team === 0 ? { colors: [0xffffff, c, c] } : {});
       if (!opts.silent) this.audio.play('explode', { size: r / 2.6 });
       if (this.horror && r >= 3.2) this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.22);
       if (r >= 2.2) this.lightPulse = Math.min(1, (this.lightPulse || 0) + r * 0.1);
+      if (r >= 3 && this.level && !high) this.level.crater(x, z, r);
     }
     const hit = (list) => {
       for (const t of list) {
         if (!t.alive || t.untargetable) continue;
+        if (!(t.def && t.def.fly) && this.apart(t.gy, gy)) continue; // a deck is cover from a blast on the other level
         const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz) - t.radius;
         if (d > r) continue;
         const k = 1 - 0.55 * clamp(d / r, 0, 1);
@@ -238,8 +435,8 @@ export class Battle {
     };
     if (team === 0 || team === -1) hit(this.enemyTargets);
     if (team === 1 || team === -1) hit(this.allyTargets);
-    for (const o of this.world.obstacles) {
-      if (o.alive && o.hp !== undefined && Math.hypot(o.x - x, o.z - z) < r + 0.5) { o.hp -= dmg; if (o.hp <= 0) this._chain.push(o); }
+    if (!high) for (const o of this.world.obstacles) {
+      if (o.alive && o.hp !== undefined && Math.hypot(o.x - x, o.z - z) < r + 0.5) { o.hp -= dmg; if (o.hp <= 0) this._chain.push(o); else if (this.level && this.level.destruct) this.level.destruct.sync(o, x, z); }
     }
   }
 
@@ -300,7 +497,21 @@ export class Battle {
 
   onEnemyDeath(e) {
     const p = this.player;
+    if (e && this.cine && !e.def?.holo) this.cine.onKill(e);
     if (e && !e.def?.holo && this.state === 'play') {
+      if (!e.def?.holo && Math.random() < (e.def?.elite ? 0.5 : 0.07) * (this.player.stats.luck || 1)) this.zones.orb(e.x, e.z);
+      if (!this.horror && this.player.alive && Math.random() < 0.5) this.player.mech.emote('cheer', 0.35);
+      if (this.world.live) this.world.live.cheer = 1;
+      if (this.player && this.player.mech && this.player.mech.joy) this.player.mech.joy(1.1);
+      { const pl = this.player, sg = pl.sg || {};
+        if (sg.bagel_build && pl.alive) { pl.barrier = Math.min(100, Math.max(pl.barrier || 0, 0) + 5 * sg.bagel_build); pl.jellyT = Math.max(pl.jellyT || 0, 8); pl.sigFire('bagel_build', pl.x, pl.z, 0xe6ac62); }
+        if (sg.treat_income) { this.pickups.drop(e.x, e.z, 2 * sg.treat_income); pl.sigFire('treat_income', e.x, e.z, 0xffd040); }
+        if (sg.status_spread && Math.random() < 0.3 * sg.status_spread) { this.zones.add({ x: e.x, z: e.z, r: 2.2, t: 3, type: 'burn', dmg: 20 }); pl.sigFire('status_spread', e.x, e.z, 0xff7a2a); } }
+      if (!this.horror && this.audio.ctx && this.audio.vol > 0 && Math.random() < 0.6) { this.audio.noise(0.5, 0.06, { type: 'bandpass', f0: 900, f1: 1800, q: 0.6 }); for (let i = 0; i < 3; i++) this.audio.tone('triangle', 600 + i * 120, 800 + i * 120, 0.08, 0.035, { t: i * 0.07 }); } // the crowd cheers
+      // some hostiles leave a hazard where they fall
+      if (e.sporeAt !== undefined && this.time - e.sporeAt < 5) this.zones.add({ x: e.x, z: e.z, r: 2.6, t: 4, type: 'burn', dmg: 26 });
+      if (e.type === 'flamer' || e.type === 'bomber') this.zones.add({ x: e.x, z: e.z, r: 2.6, t: 4, type: 'burn', dmg: 30, team: 1 });
+      else if (e.type === 'roller') this.zones.add({ x: e.x, z: e.z, r: 3, t: 5, type: 'slow', team: 1 });
       if (this.horror) { if (Math.random() < 0.34) this.floatText(e.x, 3.8, e.z, GRIM[(Math.random() * GRIM.length) | 0], 'grim'); this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.1); }
       else if (Math.random() < 0.6) this.floatText(e.x, 3.8, e.z, YAY[(Math.random() * YAY.length) | 0], 'cozy');
     }
@@ -324,23 +535,31 @@ export class Battle {
     d.alive = false; this.fx.sparks(d.x, 1.6, d.z, 16, 0x2ee6ff, 9); this.fx.ring(d.x, d.z, 0.4, 2.6, 0.25, 0x2ee6ff, 2);
     d.mech.dispose(); this.decoy = null;
   }
+  onRunnerDeath(r) {
+    if (this.boss === r) this.boss = null;
+    this.stats.kills++;
+    const left = this.mission.obj.count - this.obj.n;
+    this.banner(left > 0 ? [`Caught it! ${left} more on the loose`, `COURIER DOWN // ${left} REMAINING`] : ['Caught the last one!', 'ALL COURIERS DOWN'], 'good', 2);
+  }
+  onRunnerCall(r) { const c = this.mission.obj.calls || [['drone', 2]]; this.spawnGroup(c, { near: r, delay: 0.8 }); this.floatText(r.x, 4, r.z, this.horror ? 'CALLING ESCORT' : 'Help! Help!', this.horror ? 'grim' : 'cozy'); }
   onStructureDeath(s) {
     if (s.kind === 'relay') {
       const left = this.structures.filter((q) => q.alive && q.kind === 'relay').length;
       if (left > 0) this.banner([`Stockpot tipped! ${left} to go`, `RELAY DOWN // ${left} REMAINING`], 'good', 2);
     }
-    if (s === this.convoy) { this.failText = ['The buffet is ruined.', 'NURSERY CONVOY LOST']; this._lose(); }
+    if (s === this.convoy) { this.failText = this.obj.type === 'escort' ? ['The float is ruined.', 'NURSERY CONVOY LOST'] : ['The buffet is ruined.', 'NURSERY CONVOY LOST']; this._lose(); }
   }
   onConvoyHit(s) {
     this.convoyWarn = (this.convoyWarn || 0);
-    if (this.convoyWarn <= 0) { this.convoyWarn = 4; this.banner(['The buffet is under attack!', 'CONVOY TAKING FIRE'], 'warn', 1.6); this.audio.play('alarm', { vol: 0.5 }); }
+    if (this.convoyWarn <= 0) { this.convoyWarn = 4; this.banner(['The buffet is getting mobbed!', 'CONVOY TAKING FIRE'], 'warn', 1.6); this.audio.play('alarm', { vol: 0.5 }); }
   }
   onBossDeath(boss) {
     this.state = 'bossdying'; this.endT = 2.6;
+    if (this.cine) this.cine.onBossDeath(boss);
     this.dyingBoss = boss; this.flipAt = { x: boss.x, z: boss.z };
     this.proj.clearTeam(1);
     this.audio.play('glitch');
-    for (const e of this.enemies) if (e.alive && e !== boss) e.die(true);
+    for (const e of this.enemies) if (e.alive && e !== boss) { if (e.die) e.die(true); else e.alive = false; }
     for (const s of this.structures) if (s.alive && s.team === 1) s.die();
     this.pending.length = 0;
   }
@@ -353,11 +572,13 @@ export class Battle {
   }
   _win() {
     if (this.state === 'won' || this.state === 'lost') return;
-    this.state = 'won'; this.endT = 3.0;
-    if (this.player.alive) this.player.mech.slump(0.45);
-    if (this.mission.breaksReality && !this.horror) { this._flipStart(); this.endT = 8.2; }
+    if (this.content) this.content.onWin();
+    this.state = 'won'; this.endT = 3.7;
+    if (this.player.alive && !this.player.mech.victory) this.player.mech.slump(0.45);
+    if (this.cine) this.cine.onWin();
+    if (this.mission.breaksReality && !this.horror) { this._flipStart(); this.endT = 10.2; }
     this.proj.clearTeam(1);
-    for (const e of this.enemies) if (e.alive) e.die(true);
+    for (const e of this.enemies) if (e.alive) { if (e.die) e.die(true); else e.alive = false; }
     this.pending.length = 0;
     this.audio.play('win');
     this.banner(['Order up!', 'OBJECTIVE COMPLETE'], 'good', 2.6);
@@ -378,28 +599,42 @@ export class Battle {
       const pl = this.player;
       pm = new Mech(this.app.save.loadout, this.app.save.paint);
       sb.add(pm.root); pm.place(pl.x, pl.z, pl.heading);
+      if (this.cozy && !this.cozy.war) this.cozy.mirror(sb); // every comfort has something colder standing in the same place
+      // every dish on the floor was something else
+      for (const d of this.zones.dishes) { const wb2 = new Builder(); for (let i = 0; i < 7; i++) wb2.box(i % 2 ? 0x2a2c32 : 0x3c4148, rand(0.4, 0.9), rand(0.2, 0.5), rand(0.4, 0.9), rand(-0.7, 0.7), rand(0.15, 0.5), rand(-0.7, 0.7), rand(0, 1), rand(0, 3), rand(0, 1)); wb2.gbox(0xff5a1a, 2, 0.2, 0.1, 0.2, 0, 0.2, 0); const wm = wb2.build(); wm.position.set(d.x, 0, d.z); sb.add(wm); }
     } finally { Theme.name = keepName; Theme.idx = keepIdx; }
     const at = this.flipAt || { x: this.player.x, z: this.player.z };
-    this.flip = { scene: sb, world: wb, fx: fb, mech: pm, t: 0, T: 5.2, x: at.x, z: at.z, beat: 0 };
-    this.alt = { scene: sb, look: wb.look, cx: 0.5, cy: 0.5, r: 0.0001, aspect: 1.78 };
+    this.flip = { scene: sb, world: wb, fx: fb, mech: pm, t: 0, T: 5.4, x: at.x, z: at.z, beat: 0, pops: 0, look0: this.world.look };
+    this.alt = { scene: sb, look: wb.look, cx: 0.5, cy: 0.5, r: 0.0001, aspect: 1.78, tiles: 15, stray: 0, drain: 0, calm: 0 };
     this.player.control = false; this.player.vx = 0; this.player.vz = 0;
     this.audio.play('glitch'); this.audio.setMusic('none');
-    this.banner(['...what is happening to the snow?', 'ILLUSION FAILURE'], 'warn', 3);
+    this.banner(['The lights are coming up...', 'DREAM FAILURE'], 'warn', 3);
   }
   _flipUpdate(dt) {
     const f = this.flip, px = this.px, pl = this.player;
     f.t += dt;
-    const k = clamp((f.t - 0.5) / f.T, 0, 1);
+    const calm = !!(px.reduce && px.reduce.flash);
+    const A = 1.5, B = 1.3; // seconds of colour drain, then of stray tiles, before the floor starts to turn
+    const k = clamp((f.t - A - B) / f.T, 0, 1);
+    this.alt.calm = calm ? 1 : 0;
+    this.alt.drain = clamp(f.t / A, 0, 1) * 0.8;
+    this.alt.stray = calm ? 0 : clamp((f.t - A) / B, 0, 1) * (1 - k * 0.5);
+    if (f.t < A + B && f.look0) { const d = this.alt.drain; px.applyLook({ ...f.look0, sat: (f.look0.sat ?? 1) * (1 - d * 0.6), contrast: (f.look0.contrast ?? 1) * (1 + d * 0.12) }); }
+    else if (f.look0 && !f.restored) { f.restored = true; px.applyLook(f.look0); }
+    if (k > 0 && k < 1) { // props go one by one as the edge reaches them
+      const wr = this.alt.r * px.viewHeight * (px.zoom || 1) * 0.9; let n = 0;
+      for (const o of this.world.obstacles) { if (o._fl || !o.mesh) continue; const dx = o.x - f.x, dz = o.z - f.z; if (dx * dx + dz * dz > wr * wr) continue; o._fl = true; if (n++ < 3) { this.fx.sparks(o.x, 1.4, o.z, 5, 0x9affd8, 6); f.fx.sparks(o.x, 1.4, o.z, 4, 0xff5a3a, 5); f.fx.ring(o.x, o.z, 0.2, 1.6, 0.25, 0xff5a3a, 1.4, 0.1); if ((f.pops++ % 4) === 0) this.audio.play('click', { vol: 0.2, pitch: 0.6 + Math.random() * 0.5 }); } }
+    }
     this._fv = this._fv || new THREE.Vector3(); this._fs = this._fs || { x: 0, y: 0 };
     px.worldToScreen(this._fv.set(f.x, 1, f.z), this._fs);
     this.alt.cx = this._fs.x / window.innerWidth; this.alt.cy = 1 - this._fs.y / window.innerHeight;
     this.alt.aspect = window.innerWidth / window.innerHeight;
-    this.alt.r = k * k * (3 - 2 * k) * 2.6 + 0.0001;
+    this.alt.r = k * k * (3 - 2 * k) * 2.9 + 0.0001;
     f.world.update(dt, this.cam, f.fx); f.fx.update(dt);
     f.mech.update(dt, { x: pl.x, z: pl.z, y: pl.y, heading: pl.heading, aim: pl.aim, vx: 0, vz: 0 });
     f.beat -= dt;
     if (f.beat <= 0 && k < 1) { f.beat = 0.5 + Math.random() * 0.5; this.audio.play('glitch', { vol: 0.5 }); px.fx.glitch = Math.max(px.fx.glitch, 0.35); this.fx.shake(0.25); if (Math.random() < 0.5) this.audio.play('rumble'); }
-    if (k >= 1 && !f.done) { f.done = true; px.fx.flash = 0.5; this.audio.play('alarm'); }
+    if (k >= 1 && !f.done) { f.done = true; px.fx.flash = calm ? 0.12 : 0.5; this.audio.play('alarm'); }
   }
 
   // ------------------------------------------------------------------
@@ -409,7 +644,9 @@ export class Battle {
     this._chain = this._chain || [];
     if (this.hitstopT > 0) { this.hitstopT -= rawDt; dt *= 0.06; }
     if (this.state === 'bossdying') dt *= 0.45;
-    if (this.state === 'won' && this.endT > 2.2) dt *= 0.4;
+    dt = this.cine.scale(rawDt, dt, input);
+    if (this.state === 'flyin' && !this.cine.flying) { this.state = 'intro'; this.introT = 0; this.audio.play('drop'); }
+    if (this.state === 'won' && this.endT > 2.9 && !this.flip) dt *= 0.4;
     this.slowT = Math.max(0, (this.slowT || 0) - rawDt);
     const wdt = this.slowT > 0 ? dt * 0.4 : dt;
 
@@ -431,8 +668,9 @@ export class Battle {
       }
     }
     if (this.state === 'play') this.time += wdt;
+    if (this.px.setTimeOfDay) { const m = this.mission, a = m.tod0 ?? ((this.tier || 0) % 4) * 0.12, b = m.tod1 ?? 1; this.px.setTimeOfDay(a + (b - a) * Math.min(1, this.time / (m.todLen || 210)), this.horror); }
 
-    this.world.update(wdt, this.cam, fx);
+    this.world.update(wdt, this.cam, fx, this.level.hot, this);
     this.flowT -= dt;
     if (this.flowT <= 0) { this.flowT = 0.35; this.world.computeFlow(this.flow, pl.x, pl.z); }
     this.refreshTargets();
@@ -450,6 +688,10 @@ export class Battle {
     }
     for (const e of this.enemies) e.update(wdt);
     for (const s of this.structures) s.update(wdt);
+    for (const r of this.runners) r.update(wdt);
+    this.level.update(wdt, rawDt);
+    if (this.content) this.content.update(wdt, rawDt, input);
+    if (this.cozy) this.cozy.update(wdt);
     if (this.decoy) { this.decoy.t -= wdt; if (this.decoy.t <= 0) this._endDecoy(); }
     for (const t of this.enemyTargets) {
       if (t.markT > 0) { t.markT -= wdt; if (Math.random() < wdt * 6) fx.glow.spawn(t.x + rand(-0.5, 0.5), (t.isBoss ? 5 : 3.2), t.z + rand(-0.5, 0.5), 0, -1, 0, 0.3, 0.14, 0.03, 0xffffff, 0xc89aff, 0, 0, 0, 2); }
@@ -466,6 +708,9 @@ export class Battle {
     while (this._chain.length) { const o = this._chain.pop(); if (o.alive) { o.hp = 0; this.damageObstacle(o, 1); } }
     this.pickups.update(dt);
     this.wrecks.update(dt);
+    this.zones.update(dt);
+    this.structs.update(dt); // ground heights, roofs, zip lines, tram ride, camera
+    sigTick(this, dt); // ground telegraphs and the strikes they announce (moves.js)
     fx.update(dt);
     if (this.flip) this._flipUpdate(rawDt);
 
@@ -474,7 +719,7 @@ export class Battle {
     if (this.numT <= 0) {
       this.numT = 0.13;
       for (const t of this.enemyTargets) {
-        if (t._acc > 0) { this.floatText(t.x + rand(-0.4, 0.4), (t.isBoss ? 5 : 3) + rand(0.5), t.z, String(Math.max(1, Math.round(t._acc))), (t._crit ? 'crit' : 'dmg') + (t._wk ? ' k-' + t._wk : '')); t._acc = 0; t._crit = false; }
+        if (t._acc > 0) { this.floatText(t.x + rand(-0.4, 0.4), (t.isBoss ? 5 : 3) + rand(0.5), t.z, this.horror ? String(Math.max(1, Math.round(t._acc))) : (t._crit ? 'Yum! ' : '') + '+' + Math.max(1, Math.round(t._acc / 10)), (t._crit ? 'crit' : 'dmg') + (t._wk ? ' k-' + t._wk : '')); t._acc = 0; t._crit = false; }
       }
     }
     this.convoyWarn = (this.convoyWarn || 0) - dt;
@@ -501,7 +746,8 @@ export class Battle {
     }
 
     // camera
-    let tx_ = pl.x, tz_ = pl.z;
+    let tx_ = pl.x + pl.vx * 0.2, tz_ = pl.z + pl.vz * 0.2; // lead the camera into the run
+    if (!this.flip) this.px.viewHeight = damp(this.px.viewHeight, (20 + Math.min(3.5, Math.hypot(pl.vx, pl.vz) * 0.13)) * this.cine.vhMul, this.cine.vhMul < 1 ? 7 : 2.5, rawDt);
     if (pl.alive && pl.control) {
       let ax = (pl.aimPoint.x - pl.x) * 0.24, az = (pl.aimPoint.z - pl.z) * 0.24;
       const al = Math.hypot(ax, az);
@@ -511,19 +757,36 @@ export class Battle {
     if (this.dyingBoss) { tx_ = lerp(tx_, this.dyingBoss.x, 0.6); tz_ = lerp(tz_, this.dyingBoss.z, 0.6); }
     if (this.flip) { tx_ = lerp(pl.x, this.flip.x, 0.5); tz_ = lerp(pl.z, this.flip.z, 0.5); }
     this.cam.x = damp(this.cam.x, tx_, 5.5, rawDt); this.cam.z = damp(this.cam.z, tz_, 5.5, rawDt);
+    this.cine.camera(rawDt); this.cine.watch(rawDt);
     const sk = this.app.save.settings.shake ?? 1;
     px.target.set(this.cam.x, 1.2, this.cam.z).addScaledVector(px.right, fx.shakeX * sk).addScaledVector(px.up, fx.shakeY * sk);
     const low = pl.hp / pl.maxHp < 0.25 && pl.alive ? 0.12 + Math.sin(this.time * 6) * 0.06 : 0;
     px.fx.hurt = Math.max(low, pl.hurtFlash * 0.45);
     px.fx.flash = Math.max(0, px.fx.flash - rawDt * 2.2);
+    if (!this.horror && this.state === 'play' && !this.flip) { this.tabsT = (this.tabsT ?? rand(12, 20)) - rawDt; if (this.tabsT <= 0) { this.tabsT = rand(24, 38); const L = TABS[Math.min(4, this.tier)]; this.banner('Tabs: ' + L[(Math.random() * L.length) | 0], 'good', 2.4); } }
+    // the other layer leaks through: war under the market before the break, market over the war near the end
+    if (this.state === 'play' && !this.flip) {
+      const pre = !this.horror && this.tier >= 2 && this.tier <= 4, post = this.horror && this.tier >= 7;
+      if (pre || post) {
+        this.leakT = (this.leakT ?? rand(8, 14)) - rawDt;
+        if (this.leakT <= 0) {
+          this.leakT = pre ? rand(17, 26) - this.tier * 3 : rand(18, 30);
+          this.leak = pre ? 0.06 + this.tier * 0.025 : 0.18;
+          px.applyLook(LOOKS[pre ? 'horror' : 'cozy']); px.fx.glitch = Math.max(px.fx.glitch, pre ? 0.5 : 0.3);
+          this.audio.play(pre ? 'rumble' : 'chime', { vol: 0.35 });
+        }
+      }
+      if (this.leak > 0) { this.leak -= rawDt; if (this.leak <= 0) px.applyLook(this.world.look); }
+    }
     // the arena's own light: flares with big blasts, and drops when a boss is on the field
     {
       this.lightPulse = Math.max(0, (this.lightPulse || 0) - rawDt * 3.2);
       const bossUp = this.boss && this.boss.alive && this.state === 'play';
-      this.dimK = damp(this.dimK ?? 1, bossUp ? 0.72 : 1, 1.4, rawDt);
+      this.dimK = damp(this.dimK ?? 1, this.cine.dim ?? (bossUp ? 0.72 : 1), this.cine.dim ? 5 : 1.4, rawDt);
       const L = this.world.lights;
-      L.sun.intensity = L.sun.userData.base * this.dimK * (1 + this.lightPulse * 0.5);
-      L.hemi.intensity = L.hemi.userData.base * (0.25 + 0.75 * this.dimK) * (1 + this.lightPulse * 0.9);
+      const dk = this.env.dark ?? 1; // a blackout takes most of the light with it
+      L.sun.intensity = L.sun.userData.base * this.dimK * dk * (1 + this.lightPulse * 0.5);
+      L.hemi.intensity = L.hemi.userData.base * (0.25 + 0.75 * this.dimK) * (0.3 + 0.7 * dk) * (1 + this.lightPulse * 0.9);
     }
     px.fx.glitch = Math.max(0, px.fx.glitch - rawDt * 1.8);
     if (this.horror && pl.alive && pl.hp / pl.maxHp < 0.25 && Math.random() < rawDt * 2.5) px.fx.glitch = Math.max(px.fx.glitch, 0.3);
@@ -543,6 +806,12 @@ export class Battle {
     for (const e of this.enemies) if (e.dispose) e.dispose();
     for (const s of this.structures) s.dispose();
     this.wrecks.dispose();
+    for (const r of this.runners) r.dispose();
+    if (this.content) this.content.dispose();
+    if (this.cozy) this.cozy.dispose();
+    if (this.cine) this.cine.dispose();
+    this.level.dispose();
+    this.zones.dispose();
     if (this.flip) { this.flip.mech.dispose(); this.flip.world.dispose(); this.flip.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.flip = null; this.alt = null; }
     this.world.dispose();
     this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });

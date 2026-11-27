@@ -1,7 +1,8 @@
+import { SPECIES_BUILDERS } from './species-build.js';
 // Weapon, back-unit and drone models. Chassis parts (legs, cores, heads, arms) live in animal.js.
 // Forward is +Z, up is +Y. Food colour keys (wood, crust, pot, ...) resolve to plate in the war layer.
 import * as THREE from 'three';
-import { Builder } from '../gfx/build.js';
+import { Builder, setSymOne } from '../gfx/build.js';
 import { ANIMAL } from './animal.js';
 import { Theme } from '../core/theme.js';
 
@@ -12,7 +13,7 @@ const put = (parent, built, x = 0, y = 0, z = 0) => { built.position.set(x, y, z
 const bolts = (b, pts, key = 'L', s = 0.05) => { for (const [x, y, z] of pts) b.box(key, s, s, s, x, y, z); };
 const rings = (b, key, r, z0, n, dz, tube = 0.025) => { for (let i = 0; i < n; i++) b.torus(key, r, tube, 0, 0, z0 + i * dz, 0, 0, 0, 8); };
 // Wrist mount shared by every weapon.
-const mount = (b, w = 0.26, h = 0.3, len = 0.7) => b.cbox('M', w, h, len, 0, 0, len / 2 - 0.05, 0.05).box('K', w + 0.04, h * 0.5, 0.12, 0, 0, 0.02).sym((s) => bolts(b, [[s * (w / 2 + 0.01), h * 0.2, 0.2], [s * (w / 2 + 0.01), h * 0.2, len - 0.2]]));
+const mount = (b, w = 0.26, h = 0.3, len = 0.7) => b.cbox('M', w, h, len, 0, 0, len / 2 - 0.05, 0.05).box('K', w + 0.04, h * 0.5, 0.12, 0, 0, 0.02).cbox('K', w * 0.42, 0.05, len * 0.7, 0, h / 2 + 0.02, len * 0.46, 0.01).box('L', 0.05, 0.1, 0.05, 0, h / 2 + 0.08, len - 0.14).box('L', 0.12, 0.07, 0.04, 0, h / 2 + 0.07, 0.12).gbox('G', 2.2, 0.04, 0.04, 0.03, 0, h / 2 + 0.08, 0.15).cyl('K', 0.025, 0.025, len * 0.5, 5, -w / 2 - 0.03, -h * 0.3, len * 0.3, H).sym((s) => bolts(b, [[s * (w / 2 + 0.01), h * 0.2, 0.2], [s * (w / 2 + 0.01), h * 0.2, len - 0.2]]));
 
 // =====================================================================
 // WEAPONS -> { group, muzzle:[x,y,z], spin? }
@@ -512,17 +513,37 @@ export function buildRoller(pal, mat) {
     b.ball('A', 0.62, 1); b.torus('B', 0.64, 0.08, 0, 0, 0, 0, H, 0, 12); b.torus('M', 0.64, 0.05, 0, 0, 0, 0, 0, 0, 12);
     for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.cone('M', 0.1, 0.34, 4, 0, Math.cos(a) * 0.74, Math.sin(a) * 0.74, a, 0, 0); b.cone('M', 0.08, 0.26, 4, (i % 2 ? 0.4 : -0.4), Math.cos(a + 0.4) * 0.6, Math.sin(a + 0.4) * 0.6, a + 0.4, 0, (i % 2 ? -0.6 : 0.6)); }
     b.gball('G', 2.8, 0.2, 0, 0.5, 0, 0); b.gball('G', 2.8, 0.2, 0, -0.5, 0, 0); b.gbox('G', 1.6, 0.06, 0.06, 1.3, 0, 0, 0);
+    // layered casing: plate seams, bolted hub caps, hazard studs, and a hot tip on every main horn
+    b.sym((s) => { b.torus('K', 0.6, 0.025, s * 0.2, 0, 0, 0, H, 0, 12); b.cyl('M', 0.28, 0.32, 0.1, 8, s * 0.56, 0, 0, 0, 0, H); b.torus('L', 0.3, 0.02, s * 0.6, 0, 0, 0, H, 0, 8); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.ball('L', 0.035, 0, s * 0.62, Math.cos(a) * 0.22, Math.sin(a) * 0.22); } });
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.gball('R', 2.2, 0.04, 0, 0, Math.cos(a) * 0.92, Math.sin(a) * 0.92); b.ball('B', 0.05, 0, i % 2 ? 0.12 : -0.12, Math.cos(a + 0.39) * 0.63, Math.sin(a + 0.39) * 0.63); }
   } else {
     b.ball('meat', 0.62, 1);
     for (let i = 0; i < 8; i++) b.ball(i % 2 ? 'tomato' : 'crust', 0.2, 0, (pr2(i) - 0.5), (pr2(i + 3) - 0.5), (pr2(i + 6) - 0.5), 1, 0.5, 1);
     b.torus('noodle', 0.64, 0.06, 0.2, 0, 0, 0, H, 0.3, 12); b.torus('noodle', 0.64, 0.06, -0.2, 0, 0, 0.3, H, 0, 12);
     b.sym((s) => { b.ball('eyeW', 0.14, 0, s * 0.52, 0.16, 0.1); b.ball('eye', 0.08, 0, s * 0.62, 0.16, 0.12); b.box('eye', 0.2, 0.05, 0.05, s * 0.56, 0.32, 0.12, 0, 0, s * 0.5); });
     b.ball('leaf', 0.12, 0, 0, 0.62, 0, 1.6, 0.4, 1);
+    // seasoning, a third noodle, rosy cheeks, and a cocktail stick with a paper flag through the middle
+    for (let i = 0; i < 16; i++) { const u = pr2(i + 20) * 1.5 - 0.75, a = pr2(i + 40) * TAU, q = Math.sqrt(1 - u * u) * 0.62; b.ball(i % 3 ? 'cream' : 'leaf', 0.035, 0, u * 0.62, Math.cos(a) * q, Math.sin(a) * q, 1.3, 1.3, 1.3); }
+    b.torus('noodle', 0.65, 0.045, 0, 0, 0, 0.6, 0.3, 0, 12);
+    b.sym((s) => { b.ball('cheek', 0.09, 0, s * 0.56, 0.02, 0.26, 0.5, 0.7, 1); });
+    b.ball('eye', 0.09, 0, 0.6, -0.06, 0.12, 0.4, 0.5, 1); b.ball('eye', 0.09, 0, -0.6, -0.06, 0.12, 0.4, 0.5, 1);
   }
   const ball = b.build(mat);
   ball.position.y = 0.72;
   group.add(ball);
-  return { group, ball };
+  // the part that does not roll: a gyro ring with running lights (war) / the plate and noodle nest it rides on (market)
+  const r = nb(pal);
+  if (hz()) {
+    r.torus('K', 0.88, 0.035, 0, 0.72, 0, H, 0, 0, 14); r.torus('M', 0.88, 0.02, 0, 0.78, 0, H, 0, 0, 14);
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU; r.cbox('M', 0.16, 0.14, 0.12, Math.cos(a) * 0.88, 0.72, Math.sin(a) * 0.88, 0.02, 0, -a, 0); r.gball(i ? 'R' : 'G', 2.4, 0.045, 0, Math.cos(a) * 0.97, 0.72, Math.sin(a) * 0.97); r.cyl('K', 0.02, 0.02, 0.5, 4, Math.cos(a) * 0.82, 0.48, Math.sin(a) * 0.82, 0, 0, 0); r.ball('K', 0.07, 0, Math.cos(a) * 0.82, 0.2, Math.sin(a) * 0.82, 1, 0.5, 1); }
+  } else {
+    r.cyl('cream', 0.86, 0.7, 0.06, 14, 0, 0.05, 0); r.torus('B', 0.84, 0.03, 0, 0.09, 0, H, 0, 0, 14); r.cyl('tomato', 0.6, 0.6, 0.03, 12, 0, 0.09, 0);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; r.torus('noodle', 0.2, 0.035, Math.cos(a) * 0.46, 0.13, Math.sin(a) * 0.46, H + 0.3, a, 0, 8); }
+    r.ball('leaf', 0.07, 0, 0.5, 0.14, 0.3, 1.6, 0.3, 1); r.ball('leaf', 0.06, 0, -0.44, 0.14, -0.4, 1, 0.3, 1.6);
+  }
+  const ring = r.build(mat);
+  group.add(ring);
+  return { group, ball, ring };
 }
 // Hostile turret: a salt shaker (cozy) / sentry gun (war layer).
 export function buildTurret(pal, mat) {
@@ -531,29 +552,56 @@ export function buildTurret(pal, mat) {
   b.cyl('M', 0.9, 1.1, 0.5, 10, 0, 0.25, 0); b.cyl('K', 0.5, 0.6, 0.7, 10, 0, 0.85, 0); b.torus('L', 0.9, 0.05, 0, 0.5, 0);
   for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.78; b.cbox('M', 0.3, 0.2, 0.9, Math.cos(a) * 0.9, 0.1, Math.sin(a) * 0.9, 0.04, 0, -a + H, 0); bolts(b, [[Math.cos(a) * 1.2, 0.22, Math.sin(a) * 1.2]], 'L', 0.08); }
   if (!hz()) for (let i = 0; i < 8; i++) b.box(i % 2 ? 'B' : 'cream', 0.24, 0.24, 0.04, Math.cos((i / 8) * TAU) * 1.0, 0.3, Math.sin((i / 8) * TAU) * 1.0, 0, -(i / 8) * TAU + H, 0);
+  if (hz()) { // emplacement: sandbags, an ammunition crate with its belt, hazard marks on the traverse ring, a cable run
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + 0.2; if (i === 2) continue; b.ball(i % 2 ? 'M' : 'L', 0.3, 1, Math.cos(a) * 1.42, 0.16, Math.sin(a) * 1.42, 1.2, 0.55, 0.85); b.box('K', 0.02, 0.1, 0.3, Math.cos(a) * 1.42, 0.2, Math.sin(a) * 1.42, 0, -a, 0); }
+    b.cbox('A', 0.5, 0.4, 0.36, -1.3, 0.2, -0.5, 0.03, 0, 0.5, 0); b.box('B', 0.52, 0.06, 0.38, -1.3, 0.3, -0.5, 0, 0.5, 0); b.box('K', 0.2, 0.04, 0.38, -1.3, 0.41, -0.5, 0, 0.5, 0);
+    for (let i = 0; i < 5; i++) b.box(i % 2 ? 'L' : 'B', 0.1, 0.05, 0.12, -1.1 + i * 0.14, 0.44 + i * 0.13, -0.44 + i * 0.06, 0, 0.5, 0.7);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; b.box(i % 2 ? 'B' : 'K', 0.2, 0.08, 0.03, Math.cos(a) * 0.93, 0.44, Math.sin(a) * 0.93, 0, -a + H, 0); }
+    b.torus('K', 0.26, 0.035, 0.9, 0.06, 0.7, H, 0, 0, 8); b.gball('R', 2.2, 0.05, 0, 0.62, 1.0, 0.0);
+  } else { // set out on the table: a lace edge, spilled salt, a lemon wedge and a folded napkin
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; b.ball('cream', 0.12, 0, Math.cos(a) * 1.16, 0.03, Math.sin(a) * 1.16, 1, 0.25, 1); }
+    for (let i = 0; i < 14; i++) b.ball('cream', 0.03, 0, 1.0 + pr2(i) * 0.5, 0.03, 0.5 + pr2(i + 9) * 0.5);
+    b.ball(0xffe066, 0.2, 0, -1.25, 0.1, 0.5, 1.5, 0.6, 0.8); b.ball(0xfff6c0, 0.14, 0, -1.25, 0.15, 0.5, 1.5, 0.45, 0.8);
+    b.tbox('B', 0.5, 0.26, 0.36, 0.1, 1, -0.4, 0.13, -1.3, 0, 0.4, 0); b.torus('L', 0.62, 0.03, 0, 1.18, 0);
+  }
   group.add(b.build(mat));
   const h = nb(pal);
   if (hz()) {
     h.cbox('A', 1.1, 0.6, 1.2, 0, 0.3, 0, 0.12); h.cbox('B', 0.5, 0.14, 0.9, 0, 0.66, -0.05, 0.04);
     h.sym((s) => { h.tube('K', 0.09, 1.0, 6, s * 0.3, 0.3, 0.9); h.tube('L', 0.11, 0.1, 6, s * 0.3, 0.3, 1.36); h.cbox('M', 0.2, 0.4, 0.6, s * 0.62, 0.3, -0.1, 0.04); bolts(h, [[s * 0.56, 0.5, 0.5], [s * 0.56, 0.1, 0.5]]); });
-    h.gbox('G', 2.6, 0.3, 0.12, 0.06, 0, 0.36, 0.61); h.cyl('L', 0.02, 0.02, 0.6, 4, -0.4, 0.9, -0.4);
+    h.gbox('G', 2.6, 0.3, 0.12, 0.06, 0, 0.36, 0.61);
+    // sight hood, barrel shrouds with cooling slots, muzzle brakes, a drum magazine, rivets and a hatch
+    h.cbox('K', 0.44, 0.06, 0.2, 0, 0.47, 0.6, 0.02); h.sym((s) => { h.box('K', 0.04, 0.2, 0.16, s * 0.2, 0.36, 0.62); h.tube('M', 0.12, 0.4, 6, s * 0.3, 0.3, 0.82); for (let i = 0; i < 3; i++) h.box('K', 0.26, 0.03, 0.05, s * 0.3, 0.3, 0.7 + i * 0.1); h.tube('K', 0.13, 0.06, 6, s * 0.3, 0.3, 1.42); for (let i = 0; i < 3; i++) h.box('K', 0.03, 0.22, 0.1, s * 0.73, 0.3, -0.3 + i * 0.16); for (let i = 0; i < 4; i++) h.ball('L', 0.03, 0, s * 0.46, 0.61, -0.44 + i * 0.3); });
+    h.cyl('K', 0.3, 0.3, 0.7, 10, 0, 0.3, -0.72, 0, 0, H); h.torus('L', 0.3, 0.025, 0.2, 0.3, -0.72, 0, H, 0, 10); h.torus('L', 0.3, 0.025, -0.2, 0.3, -0.72, 0, H, 0, 10);
+    h.cyl('M', 0.2, 0.2, 0.05, 8, 0.24, 0.75, -0.2); h.box('L', 0.1, 0.03, 0.03, 0.24, 0.79, -0.2); h.gbox('R', 2.0, 0.08, 0.03, 0.03, -0.2, 0.74, 0.3);
   } else {
     h.cyl('cream', 0.5, 0.6, 1.0, 12, 0, 0.5, 0); h.cyl('L', 0.52, 0.52, 0.24, 12, 0, 1.1, 0); h.ball('L', 0.5, 1, 0, 1.2, 0, 1, 0.5, 1);
     for (let i = 0; i < 5; i++) h.box('K', 0.06, 0.03, 0.06, Math.cos(i * 1.26) * 0.24, 1.44, Math.sin(i * 1.26) * 0.24);
     h.sym((s) => { h.tube('K', 0.08, 0.7, 6, s * 0.24, 0.5, 0.8); h.box('eye', 0.1, 0.14, 0.04, s * 0.18, 0.8, 0.56); });
-    h.box('cheek', 0.2, 0.04, 0.04, 0, 0.66, 0.59); h.box('A', 0.8, 0.14, 0.05, 0, 0.3, 0.6);
+    h.box('cheek', 0.2, 0.04, 0.04, 0, 0.66, 0.59); h.sym((s) => h.box('cheek', 0.1, 0.07, 0.04, s * 0.32, 0.72, 0.5)); h.box('tomato', 0.3, 0.1, 0.05, 0, 0.42, 0.6); h.box('tomato', 0.08, 0.14, 0.06, 0, 0.42, 0.62); h.box('A', 0.8, 0.14, 0.05, 0, 0.3, 0.6);
+    // a label band top and bottom, a ribbed cap, a side handle, a bow tie, and a shine down the glass
+    h.torus('B', 0.6, 0.035, 0, 0.14, 0); h.torus('B', 0.53, 0.03, 0, 0.9, 0); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; h.box('K', 0.03, 0.2, 0.03, Math.cos(a) * 0.53, 1.1, Math.sin(a) * 0.53, 0, -a, 0); }
+    h.torus('L', 0.2, 0.04, -0.62, 0.55, 0, 0, 0, 0, 8); h.box(0xffffff, 0.05, 0.5, 0.02, 0.3, 0.6, 0.46, 0, 0.5, 0);
+    h.sym((s) => { h.cone('B', 0.1, 0.18, 4, s * 0.12, 0.16, 0.62, 0, 0, s * H); h.tube('L', 0.1, 0.06, 6, s * 0.24, 0.5, 1.14); }); h.ball('cream', 0.05, 0, 0, 0.16, 0.64);
   }
   const head = h.build(mat);
   head.position.y = 1.2;
   group.add(head);
-  return { group, head };
+  // something that keeps turning on top: a search radar (war) / the grinder crank (market)
+  const d = nb(pal);
+  if (hz()) { d.cyl('K', 0.03, 0.04, 0.5, 5, 0, 0.25, 0); d.cyl('L', 0.3, 0.3, 0.03, 10, 0, 0.56, 0.06, 1.1); d.torus('K', 0.3, 0.02, 0, 0.56, 0.06, 1.1 + H, 0, 0, 10); d.cyl('K', 0.015, 0.015, 0.2, 3, 0, 0.6, 0.14, 1.1); d.gball('G', 2.4, 0.04, 0, 0, 0.64, 0.22); d.box('M', 0.5, 0.04, 0.06, 0, 0.36, 0); }
+  else { d.cyl('L', 0.1, 0.12, 0.1, 8, 0, 0.05, 0); d.box('K', 0.4, 0.04, 0.06, 0.16, 0.12, 0); d.cyl('wood', 0.05, 0.05, 0.16, 6, 0.34, 0.22, 0); d.ball('B', 0.07, 0, 0.34, 0.33, 0); }
+  const dish = d.build(mat);
+  dish.position.set(hz() ? -0.36 : 0, hz() ? 0.66 : 1.44, hz() ? -0.36 : 0);
+  head.add(dish);
+  return { group, head, dish };
 }
 
 // Small autonomous drone (wingman + enemy drones share the silhouette).
 export function buildDrone(pal, mat) {
   const group = new THREE.Group();
   const b = nb(pal);
-  if (!hz()) { b.ball('B', 0.2, 0, 0.2, 0.08, -0.3); b.ball('B', 0.2, 0, -0.2, 0.08, -0.3); b.sym((s) => { b.box('eyeW', 0.14, 0.14, 0.04, s * 0.16, 0.1, 0.3); b.box('eye', 0.07, 0.08, 0.05, s * 0.16, 0.09, 0.31); b.tbox('cream', 0.5, 0.03, 0.3, 0.6, 0.6, s * 0.5, 0.2, -0.05, 0, 0, s * 0.3); }); }
+  if (!hz()) { b.ball('B', 0.2, 0, 0.2, 0.08, -0.3); b.ball('B', 0.2, 0, -0.2, 0.08, -0.3); b.sym((s) => { b.box('eyeW', 0.14, 0.14, 0.04, s * 0.16, 0.1, 0.3); b.box('eye', 0.07, 0.08, 0.05, s * 0.16, 0.09, 0.31); b.box('cheek', 0.1, 0.05, 0.03, s * 0.3, 0.0, 0.3); b.tbox('cream', 0.5, 0.03, 0.3, 0.6, 0.6, s * 0.5, 0.2, -0.05, 0, 0, s * 0.3); }); }
   else { b.cbox('M', 0.5, 0.14, 0.5, 0, 0.14, -0.1, 0.04); b.sym((s) => { b.cone('M', 0.05, 0.3, 4, s * 0.2, -0.24, 0.2, Math.PI); b.gbox('R', 2.0, 0.05, 0.05, 0.05, s * 0.44, 0.2, -0.2); }); }
   b.ball('A', 0.36, 1, 0, 0, 0, 1, 0.7, 1.15);
   b.cbox('M', 0.9, 0.08, 0.2, 0, 0.08, -0.05, 0.02);
@@ -562,6 +610,16 @@ export function buildDrone(pal, mat) {
   b.tube('K', 0.05, 0.4, 6, 0, -0.2, 0.3);
   b.sym((s) => { b.cyl('K', 0.06, 0.06, 0.14, 6, s * 0.45, 0.14, -0.05); b.box('B', 0.04, 0.2, 0.3, s * 0.3, -0.06, -0.1); });
   b.tbox('B', 0.08, 0.3, 0.3, 1, 0.4, 0, 0.3, -0.3);
+  if (hz()) { // hull seams, landing skids, a sensor pair, rotor hubs, an ammunition box, a muzzle shroud, exhaust slits and a whip aerial
+    b.sym((s) => { b.cbox('K', 0.03, 0.2, 0.5, s * 0.34, 0.02, 0, 0.01); b.tube('M', 0.03, 0.7, 4, s * 0.26, -0.32, 0); b.cyl('K', 0.015, 0.015, 0.14, 3, s * 0.26, -0.25, 0.2); b.cyl('K', 0.015, 0.015, 0.14, 3, s * 0.26, -0.25, -0.2); b.gball('G', 2.2, 0.04, 0, s * 0.15, 0.1, 0.36); b.cyl('K', 0.1, 0.1, 0.04, 8, s * 0.45, 0.2, -0.05); b.ball('L', 0.03, 0, s * 0.3, 0.14, 0.2); b.ball('L', 0.03, 0, s * 0.3, 0.14, -0.3); });
+    b.cbox('K', 0.16, 0.12, 0.2, 0, -0.27, 0.08, 0.02); b.box('B', 0.17, 0.03, 0.21, 0, -0.27, 0.08); b.tube('L', 0.065, 0.08, 6, 0, -0.2, 0.52);
+    for (let i = 0; i < 3; i++) b.gbox('R', 1.8, 0.2, 0.015, 0.02, 0, 0.08 - i * 0.05, -0.42);
+    b.flex(0.5, true); b.cyl('L', 0.012, 0.012, 0.5, 3, -0.12, 0.4, -0.3); b.gball('R', 2.4, 0.035, 0, -0.12, 0.66, -0.3); b.flex(0);
+  } else { // a striped abdomen, feelers that bob, six little legs, veins in the wings, a leaf cap and a smile
+    for (let i = 0; i < 3; i++) b.torus(i % 2 ? 'B' : 'K', 0.3 - i * 0.06, 0.03, 0, 0, -0.14 - i * 0.1, 0, 0, 0, 10);
+    b.sym((s) => { b.flex(0.5, true); b.cyl('K', 0.012, 0.012, 0.3, 3, s * 0.1, 0.36, 0.22, 0.3, 0, s * -0.3); b.ball('B', 0.045, 0, s * 0.15, 0.5, 0.27); b.flex(0); for (let i = 0; i < 3; i++) b.cyl('K', 0.015, 0.015, 0.2, 3, s * 0.2, -0.26, 0.14 - i * 0.14, 0, 0, s * 0.4); b.box('B', 0.3, 0.012, 0.02, s * 0.5, 0.222, -0.02, 0, 0, s * 0.3); b.box('B', 0.02, 0.012, 0.22, s * 0.56, 0.24, -0.05, 0, 0, s * 0.3); });
+    b.ball('leaf', 0.08, 0, 0, 0.27, -0.02, 1.4, 0.4, 1); b.box('eye', 0.1, 0.02, 0.03, 0, -0.08, 0.345); b.ball(0xffffff, 0.035, 0, 0.05, 0.03, 0.47);
+  }
   group.add(b.build(mat));
   const rotors = [1, -1].map((s) => {
     const r = nb(pal);
@@ -572,10 +630,478 @@ export function buildDrone(pal, mat) {
   return { group, rotors, muzzle: [0, -0.2, 0.52] };
 }
 
+// Gravy boat / cryo sprayer
+function w_gravy(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.34, 0.34, 0.5);
+  if (hz()) {
+    b.cyl('A', 0.26, 0.26, 0.7, 10, 0, 0.02, 0.56, H); b.torus('L', 0.27, 0.04, 0, 0.02, 0.3, 0, 0, 0, 10); b.torus('L', 0.27, 0.04, 0, 0.02, 0.82, 0, 0, 0, 10);
+    b.gcyl('G', 2.2, 0.2, 0.2, 0.3, 8, 0, 0.02, 0.56, H); b.tube('K', 0.12, 0.5, 8, 0, 0, 1.16); b.cone('L', 0.2, 0.2, 8, 0, 0, 1.44, -H);
+    b.sym((s) => b.cyl('K', 0.03, 0.03, 0.6, 5, s * 0.22, 0.22, 0.6, H));
+  } else {
+    b.lathe('cream', [[0, 0], [0.26, 0.04], [0.34, 0.22], [0.3, 0.4], [0.32, 0.44], [0, 0.44]], 12, 0, -0.2, 0.56, 0, 0, 0, 1, 1.5);
+    b.cyl(0x8a5a2a, 0.27, 0.27, 0.03, 12, 0, 0.21, 0.56); b.lathe('cream', [[0.12, 0], [0.09, 0.3], [0.06, 0.42], [0, 0.43]], 8, 0, 0.1, 0.9, H * 0.8);
+    b.torus('cream', 0.16, 0.04, 0, 0.04, 0.06, 0, H, 0, 8); b.torus('L', 0.3, 0.025, 0, 0.22, 0.56, H, 0, 0, 12);
+    for (let i = 0; i < 3; i++) b.ball(0x8a5a2a, 0.05, 0, (i - 1) * 0.1, 0.24, 0.5 + i * 0.06);
+  }
+  return { group: b.build(mat), muzzle: [0, 0.1, 1.4] };
+}
+// Croissant / arc glaive (a crescent that spins in the hand)
+function w_boomer(pal, mat) {
+  const group = new THREE.Group();
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.4);
+  b.tube('K', 0.08, 0.5, 6, 0, 0, 0.5); b.cbox('A', 0.3, 0.14, 0.2, 0, 0, 0.72, 0.03);
+  group.add(b.build(mat));
+  const c = nb(pal);
+  for (let i = 0; i < 7; i++) {
+    const a = -1.2 + i * 0.4, r = 0.46, k = 1 - Math.abs(i - 3) / 4.2;
+    if (hz()) { c.cbox(i % 2 ? 'L' : 'A', 0.08, 0.2 * k + 0.06, 0.26, Math.sin(a) * r, Math.cos(a) * r - 0.3, 0, 0.02, 0, 0, -a); c.gbox('G', 2.2, 0.03, 0.04, 0.2, Math.sin(a) * (r + 0.1), Math.cos(a) * (r + 0.1) - 0.3, 0); }
+    else c.ball(i % 2 ? 'toast' : 'crust', 0.2 * k + 0.07, 0, Math.sin(a) * r, Math.cos(a) * r - 0.3, 0, 1.1, 1, 0.8);
+  }
+  if (!hz()) for (let i = 0; i < 5; i++) c.box('butter', 0.05, 0.03, 0.05, Math.sin(-0.8 + i * 0.4) * 0.46, Math.cos(-0.8 + i * 0.4) * 0.5 - 0.26, 0.14);
+  const spin = put(group, c.build(mat), 0, 0, 1.0);
+  return { group, muzzle: [0, 0, 1.2], spin, idleSpin: hz() ? 9 : 5 };
+}
+// Kebab skewer / harpoon driver
+function w_skewer(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.32, 0.32, 0.5);
+  b.cbox('A', 0.36, 0.3, 0.8, 0, 0, 0.5, 0.05); b.cbox('B', 0.4, 0.1, 0.5, 0, 0.2, 0.44, 0.03);
+  b.sym((s) => { b.cbox('M', 0.08, 0.2, 0.9, s * 0.22, 0, 0.7, 0.02); b.cyl('L', 0.03, 0.03, 0.8, 5, s * 0.22, 0.14, 0.9, H * 0.92); bolts(b, [[s * 0.24, 0, 0.3], [s * 0.24, 0, 1.0]]); });
+  b.tube('L', 0.035, 1.5, 6, 0, 0, 1.4); b.cone('L', 0.07, 0.24, 4, 0, 0, 2.24, H);
+  if (hz()) { b.gbox('G', 2.2, 0.05, 0.05, 0.5, 0, 0.26, 0.5); b.cone('M', 0.12, 0.2, 4, 0, 0, 2.02, -H); }
+  else { const food = ['meat', 'tomato', 'lettuce', 'meat', 'cheese']; food.forEach((f, i) => b.rbox(f, 0.2 - (i % 2) * 0.03, 0.2 - (i % 2) * 0.03, 0.15, 0, 0, 1.2 + i * 0.17, 0.04, 0, 0, i * 0.5)); }
+  return { group: b.build(mat), muzzle: [0, 0, 2.3] };
+}
+// Soda fizz / shock carbine
+function w_fizz(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.44);
+  if (hz()) {
+    b.cbox('A', 0.3, 0.32, 0.9, 0, 0, 0.6, 0.05); b.sym((s) => { b.tube('L', 0.035, 0.8, 5, s * 0.1, 0.02, 1.3); for (let i = 0; i < 4; i++) b.torus('K', 0.07, 0.02, s * 0.1, 0.02, 1.0 + i * 0.18, 0, 0, 0, 6); });
+    b.gbox('G', 2.6, 0.06, 0.12, 0.6, 0, 0.02, 1.3); b.cbox('B', 0.34, 0.08, 0.4, 0, 0.2, 0.5, 0.02);
+  } else {
+    b.lathe(0x6a2a1a, [[0.2, 0], [0.22, 0.1], [0.22, 0.6], [0.12, 0.8], [0.08, 0.96], [0.1, 1.0], [0, 1.0]], 12, 0, 0, 0.3, H);
+    b.cyl('cream', 0.225, 0.225, 0.3, 12, 0, 0, 0.7, H); b.cyl('L', 0.1, 0.1, 0.07, 8, 0, 0, 1.32, H);
+    b.cyl(0xff5a7a, 0.03, 0.03, 0.6, 5, 0.1, 0.2, 1.0, H * 0.7); for (let i = 0; i < 4; i++) b.ball('L', 0.04, 0, (pr2(i) - 0.5) * 0.3, 0.2 + pr2(i + 2) * 0.1, 0.5 + i * 0.16);
+  }
+  return { group: b.build(mat), muzzle: [0, 0, 1.5] };
+}
+// Fondue pot / napalm lobber
+function w_fondue(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.36, 0.36, 0.5);
+  b.lathe(hz() ? 'A' : 'pot', [[0, 0], [0.3, 0.03], [0.4, 0.2], [0.4, 0.5], [0.34, 0.56], [0, 0.56]], 12, 0, -0.24, 0.6);
+  b.torus(hz() ? 'L' : 'pot', 0.4, 0.04, 0, 0.3, 0.6, H, 0, 0, 12);
+  b.gcyl(hz() ? 'R' : 'cheese', hz() ? 2.4 : 1.2, 0.34, 0.34, 0.03, 12, 0, 0.3, 0.6);
+  b.tube(hz() ? 'M' : 'K', 0.2, 0.7, 10, 0, 0.04, 1.2); b.tube('L', 0.23, 0.08, 10, 0, 0.04, 1.54);
+  b.sym((s) => { b.cyl('K', 0.03, 0.03, 0.5, 5, s * 0.44, 0.06, 0.6); bolts(b, [[s * 0.42, 0.26, 0.6]]); });
+  if (hz()) { b.gbox('G', 2.0, 0.05, 0.3, 0.05, 0, 0, 1.0); b.cyl('L', 0.04, 0.04, 0.5, 5, 0.3, 0.4, 0.3, 0.5); }
+  else { b.cyl('woodD', 0.02, 0.02, 0.7, 4, 0.14, 0.56, 0.5, 0.5, 0, 0.3); b.rbox('toast', 0.12, 0.12, 0.12, 0.24, 0.84, 0.66, 0.02); for (let i = 0; i < 3; i++) b.ball('cheese', 0.06, 0, Math.cos(i * 2.1) * 0.36, 0.14 - i * 0.07, 0.6 + Math.sin(i * 2.1) * 0.36); }
+  b.gbox(hz() ? 'R' : 'G', 2.2, 0.3, 0.05, 0.3, 0, -0.3, 0.6);
+  return { group: b.build(mat), muzzle: [0, 0.04, 1.6] };
+}
+// Lunch box / sentry pod
+function b_sentry(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.9, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  b.rbox(hz() ? 'A' : 'B', 1.0, 0.8, 0.6, 0, 1.0, -0.36, 0.1); b.rbox(hz() ? 'B' : 'cream', 1.04, 0.14, 0.64, 0, 1.2, -0.36, 0.04);
+  b.torus('L', 0.2, 0.04, 0, 1.5, -0.36, 0, 0, 0, 8); b.sym((s) => { b.box('L', 0.1, 0.16, 0.06, s * 0.3, 1.2, -0.18); bolts(b, [[s * 0.44, 0.7, -0.19], [s * 0.44, 1.34, -0.19]]); });
+  if (hz()) { b.gbox('G', 2.2, 0.5, 0.06, 0.04, 0, 0.86, -0.18); b.sym((s) => b.tube('K', 0.06, 0.4, 6, s * 0.2, 1.0, -0.76)); }
+  else { b.box('tomato', 0.3, 0.3, 0.04, 0, 0.84, -0.18); b.box('cream', 0.2, 0.08, 0.05, 0, 0.84, -0.17); b.box('cream', 0.08, 0.2, 0.05, 0, 0.84, -0.17); }
+  return { group: b.build(mat), ports: [[0, 1.6, -0.5]] };
+}
+// Tea cosy / stasis field
+function b_field(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  if (hz()) {
+    b.cyl('A', 0.46, 0.5, 0.5, 10, 0, 0.9, -0.36); b.gcyl('G', 2.4, 0.4, 0.4, 0.12, 10, 0, 1.24, -0.36); b.cyl('L', 0.48, 0.48, 0.08, 10, 0, 1.36, -0.36);
+    for (let i = 0; i < 4; i++) { const a = i * H + 0.78; b.cbox('B', 0.1, 0.8, 0.1, Math.cos(a) * 0.5, 1.0, -0.36 + Math.sin(a) * 0.5, 0.02); } b.gball('G', 2.8, 0.14, 0, 0, 1.62, -0.36);
+  } else {
+    b.lathe('B', [[0, 0], [0.5, 0.04], [0.56, 0.3], [0.44, 0.62], [0.2, 0.8], [0, 0.84]], 12, 0, 0.6, -0.36);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.box('cream', 0.05, 0.6, 0.05, Math.cos(a) * 0.5, 0.92, -0.36 + Math.sin(a) * 0.5, 0, 0, Math.cos(a) * 0.3); }
+    b.ball('cherry', 0.12, 0, 0, 1.5, -0.36); b.lathe('cream', [[0.08, 0], [0.06, 0.3], [0.04, 0.38], [0, 0.39]], 6, 0.5, 1.0, -0.36, 0, 0, -1.0); b.torus('cream', 0.16, 0.04, -0.6, 1.0, -0.36, 0, 0, 0, 8);
+  }
+  return { group: b.build(mat) };
+}
+// Birthday candles / fire ring
+function b_ring(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.9, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  b.cyl(hz() ? 'A' : 'cake', 0.6, 0.6, 0.4, 14, 0, 0.84, -0.4); b.cyl(hz() ? 'L' : 'cream', 0.62, 0.62, 0.1, 14, 0, 1.08, -0.4);
+  if (!hz()) for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + 0.2; b.box('cream', 0.1, 0.14 + (i % 3) * 0.07, 0.06, Math.cos(a) * 0.61, 1.0 - (i % 3) * 0.035, -0.4 + Math.sin(a) * 0.61, 0, -a + H, 0); }
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU, x = Math.cos(a) * 0.4, z = -0.4 + Math.sin(a) * 0.4;
+    b.cyl(hz() ? 'K' : (i % 2 ? 'B' : 'cream'), 0.05, 0.05, 0.44, 6, x, 1.34, z);
+    b.flex(0.4, true); b.gbox(hz() ? 'R' : 'G', 2.6, 0.07, 0.14, 0.07, x, 1.64, z); b.flex(0);
+  }
+  return { group: b.build(mat) };
+}
+
+// Gumball machine / ricochet gun
+function w_gumball(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.32, 0.32, 0.46);
+  if (hz()) { b.cbox('A', 0.4, 0.4, 0.7, 0, 0.04, 0.6, 0.06); b.cyl('M', 0.26, 0.26, 0.3, 8, 0, 0.36, 0.5); b.gcyl('G', 2.0, 0.2, 0.2, 0.32, 8, 0, 0.36, 0.5); b.tube('K', 0.13, 0.7, 8, 0, 0.02, 1.2); b.tube('L', 0.16, 0.1, 8, 0, 0.02, 1.5); }
+  else {
+    b.cyl('tomato', 0.3, 0.34, 0.3, 12, 0, -0.06, 0.6); b.ball(0xdff4ff, 0.34, 2, 0, 0.36, 0.6); b.cyl('tomato', 0.16, 0.2, 0.1, 10, 0, 0.7, 0.6);
+    const cols = [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff];
+    for (let i = 0; i < 9; i++) b.ball(cols[i % 5], 0.09, 0, (pr2(i) - 0.5) * 0.4, 0.24 + pr2(i + 4) * 0.28, 0.6 + (pr2(i + 8) - 0.5) * 0.4);
+    b.tube('L', 0.11, 0.5, 8, 0, -0.04, 1.1); b.box('L', 0.14, 0.14, 0.05, 0, -0.06, 0.92); b.torus('K', 0.08, 0.02, 0.3, -0.06, 0.6, 0, H, 0, 6);
+  }
+  return { group: b.build(mat), muzzle: [0, 0, 1.5] };
+}
+// Whirlpool whisk / singularity caster (the rings counter-rotate)
+function w_vortex(pal, mat) {
+  const group = new THREE.Group();
+  const b = nb(pal);
+  mount(b, 0.34, 0.34, 0.5);
+  b.cbox('A', 0.38, 0.38, 0.5, 0, 0, 0.46, 0.06); b.tube('K', 0.1, 0.6, 8, 0, 0, 0.9);
+  b.sym((s) => { b.cbox('M', 0.08, 0.16, 0.7, s * 0.26, 0, 0.7, 0.02); bolts(b, [[s * 0.28, 0.06, 0.4]]); });
+  group.add(b.build(mat));
+  const r = nb(pal);
+  r.gball(hz() ? 'G' : 0xc48aff, 2.6, 0.16, 1, 0, 0, 0);
+  for (let i = 0; i < 3; i++) r.torus(i % 2 ? 'L' : (hz() ? 'A' : 'B'), 0.2 + i * 0.08, 0.03, 0, 0, 0, i * 0.9, i * 0.7, 0, 10);
+  if (!hz()) for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; r.cyl('L', 0.012, 0.012, 0.5, 4, Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0.05, H); }
+  const spin = put(group, r.build(mat), 0, 0, 1.3);
+  return { group, muzzle: [0, 0, 1.6], spin, idleSpin: 7 };
+}
+// Popping candy / cluster shell
+function w_popcandy(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.36, 0.36, 0.5);
+  b.cbox(hz() ? 'A' : 'B', 0.46, 0.46, 0.7, 0, 0.02, 0.56, 0.08);
+  for (let i = 0; i < 4; i++) { const x = (i % 2 ? 1 : -1) * 0.11, y = (i < 2 ? 1 : -1) * 0.11 + 0.02; b.tube(hz() ? 'M' : 'K', 0.095, 0.7, 8, x, y, 1.1); b.tube('L', 0.11, 0.06, 8, x, y, 1.44); if (hz()) b.gtube('R', 2.2, 0.06, 0.03, 6, x, y, 1.46); }
+  if (!hz()) { const cols = [0xff5a7a, 0x6fd0ff, 0xffd84a, 0x8dff6a]; for (let i = 0; i < 10; i++) b.box(cols[i % 4], 0.07, 0.07, 0.07, (pr2(i) - 0.5) * 0.44, 0.27, 0.3 + pr2(i + 3) * 0.5, pr2(i), pr2(i + 1), 0); b.box('cream', 0.48, 0.1, 0.3, 0, 0.04, 0.5); }
+  else { b.cbox('B', 0.5, 0.1, 0.3, 0, 0.27, 0.5, 0.02); bolts(b, [[0.24, 0.2, 0.86], [-0.24, 0.2, 0.86], [0.24, -0.16, 0.86], [-0.24, -0.16, 0.86]]); }
+  return { group: b.build(mat), muzzle: [0, 0.02, 1.5] };
+}
+// Bendy straw / siphon beam
+function w_straw(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.44);
+  if (hz()) {
+    b.cyl('A', 0.2, 0.24, 0.6, 10, 0, 0, 0.5, H); b.gcyl('R', 2.0, 0.16, 0.16, 0.36, 8, 0, 0.26, 0.4); b.cyl('L', 0.18, 0.18, 0.06, 8, 0, 0.46, 0.4);
+    b.tube('K', 0.06, 0.9, 6, 0, 0, 1.2); for (let i = 0; i < 3; i++) b.torus('L', 0.11, 0.025, 0, 0, 0.96 + i * 0.22, 0, 0, 0, 8); b.gtube('R', 2.6, 0.05, 0.05, 6, 0, 0, 1.68);
+    b.cyl('K', 0.03, 0.03, 0.5, 5, 0.14, 0.2, 0.7, H * 0.7);
+  } else {
+    b.lathe(0xdff4ff, [[0.16, 0], [0.2, 0.1], [0.24, 0.6], [0.26, 0.64], [0, 0.64]], 12, 0, -0.2, 0.5); b.cyl(0xff8ab0, 0.21, 0.19, 0.4, 12, 0, 0.12, 0.5);
+    b.ball('cherry', 0.08, 0, 0.1, 0.46, 0.44); b.box('lettuce', 0.12, 0.03, 0.08, -0.08, 0.46, 0.56);
+    for (let i = 0; i < 5; i++) b.tube(i % 2 ? 'tomato' : 'cream', 0.045, 0.2, 6, 0, 0.3, 0.7 + i * 0.2); b.cyl('cream', 0.045, 0.045, 0.3, 6, 0, 0.42, 0.56, 0.5);
+  }
+  return { group: b.build(mat), muzzle: [0, hz() ? 0 : 0.3, 1.74] };
+}
+// Trapdoor / blink drive
+function b_blink(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  b.torus(hz() ? 'A' : 'wood', 0.5, 0.09, 0, 1.0, -0.36, 0, 0, 0, 14); b.gcyl('G', hz() ? 2.6 : 1.6, 0.42, 0.42, 0.04, 14, 0, 1.0, -0.36, H);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; b.cbox(hz() ? 'B' : 'woodD', 0.12, 0.12, 0.16, Math.cos(a) * 0.5, 1.0 + Math.sin(a) * 0.5, -0.36, 0.02); }
+  b.sym((s) => { b.cyl('K', 0.04, 0.04, 0.7, 5, s * 0.36, 0.66, -0.3, 0, 0, s * 0.3); if (hz()) b.gbox('G', 2.2, 0.05, 0.3, 0.05, s * 0.62, 1.0, -0.36); else b.box('L', 0.1, 0.14, 0.06, s * 0.3, 1.36, -0.28); });
+  return { group: b.build(mat) };
+}
+// Picnic blanket / repair beacon
+function b_picnic(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  if (hz()) { b.cyl('A', 0.3, 0.4, 0.9, 8, 0, 1.0, -0.4); for (let i = 0; i < 3; i++) b.gcyl('G', 2.2, 0.34 - i * 0.03, 0.34 - i * 0.03, 0.05, 8, 0, 0.8 + i * 0.26, -0.4); b.cyl('L', 0.03, 0.03, 0.6, 5, 0, 1.7, -0.4); b.gball('G', 2.8, 0.1, 0, 0, 2.02, -0.4); b.sym((s) => b.cbox('B', 0.08, 0.6, 0.3, s * 0.4, 0.9, -0.4, 0.02)); }
+  else {
+    b.cyl('tomato', 0.3, 0.3, 0.9, 12, 0, 1.0, -0.4, 0, 0, H); for (let i = -2; i <= 2; i++) b.cyl('cream', 0.305, 0.305, 0.07, 12, i * 0.18, 1.0, -0.4, 0, 0, H);
+    b.sym((s) => b.torus('wood', 0.12, 0.03, s * 0.2, 1.3, -0.4, 0, H, 0, 8)); b.rbox('wood', 0.5, 0.3, 0.4, 0, 1.5, -0.4, 0.06); b.torus('woodD', 0.18, 0.03, 0, 1.7, -0.4, 0, 0, 0, 8);
+    b.box('lettuce', 0.3, 0.05, 0.3, 0.06, 1.67, -0.4, 0, 0.4, 0);
+  }
+  return { group: b.build(mat) };
+}
+// Sprinkler / orbital strike designator
+function b_barrage(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.9, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  b.cyl('K', 0.06, 0.08, 0.9, 6, 0, 1.0, -0.4); b.cyl(hz() ? 'A' : 'L', 0.2, 0.26, 0.2, 10, 0, 0.6, -0.4);
+  b.lathe(hz() ? 'A' : 'cream', [[0.04, 0], [0.3, 0.1], [0.5, 0.26], [0.52, 0.3], [0, 0.3]], 12, 0, 1.4, -0.4, -0.5);
+  b.cyl('L', 0.02, 0.02, 0.4, 4, 0, 1.76, -0.6, -0.5); b.gball(hz() ? 'R' : 'G', 2.8, 0.08, 0, 0, 1.92, -0.7);
+  b.sym((s) => { b.cyl('K', 0.03, 0.03, 0.6, 5, s * 0.3, 0.8, -0.4, 0, 0, s * 0.5); if (hz()) b.gbox('R', 2.0, 0.05, 0.05, 0.3, s * 0.2, 1.2, -0.3); else b.ball(0x6fd0ff, 0.06, 0, s * 0.4, 1.74, -0.5); });
+  return { group: b.build(mat), ports: [[0, 1.9, -0.7]] };
+}
+
+// Wok burner / thermal repeater
+function w_wok(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.32, 0.32, 0.46);
+  b.cbox('A', 0.34, 0.3, 0.7, 0, 0, 0.56, 0.05);
+  for (let i = 0; i < 4; i++) { if (hz()) b.gbox('R', 2.2, 0.36, 0.04, 0.06, 0, -0.1 + i * 0.07, 0.4 + i * 0.12); else b.box('K', 0.36, 0.03, 0.08, 0, 0.16, 0.34 + i * 0.13); }
+  b.tube('K', 0.09, 0.8, 8, 0, 0, 1.2); for (let i = 0; i < 4; i++) b.torus('L', 0.11, 0.02, 0, 0, 0.96 + i * 0.16, 0, 0, 0, 8);
+  if (hz()) b.gtube('R', 2.4, 0.07, 0.04, 8, 0, 0, 1.6);
+  else { b.lathe('pot', [[0, 0], [0.2, 0.03], [0.34, 0.12], [0.4, 0.22], [0.38, 0.22], [0, 0.06]], 12, 0, 0.2, 0.5); b.cyl('wood', 0.03, 0.03, 0.4, 5, 0.5, 0.36, 0.5, 0, 0, H); b.gcyl('G', 1.4, 0.2, 0.2, 0.02, 10, 0, 0.3, 0.5); for (let i = 0; i < 4; i++) b.box(i % 2 ? 'lettuce' : 'tomato', 0.07, 0.05, 0.07, (pr2(i) - 0.5) * 0.3, 0.33, 0.5 + (pr2(i + 3) - 0.5) * 0.3); }
+  return { group: b.build(mat), muzzle: [0, 0, 1.66] };
+}
+// Fortune cookies / seeker darts
+function w_fortune(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.44);
+  b.cbox(hz() ? 'A' : 'tomato', 0.4, 0.34, 0.6, 0, 0.02, 0.56, 0.06);
+  for (const [x, y] of [[-0.1, 0.1], [0.1, 0.1], [-0.1, -0.08], [0.1, -0.08]]) { b.tube('K', 0.07, 0.3, 6, x, y, 0.98); if (hz()) b.gtube('G', 2.2, 0.045, 0.03, 6, x, y, 1.14); }
+  if (hz()) { b.cbox('B', 0.44, 0.08, 0.3, 0, 0.22, 0.5, 0.02); b.cyl('L', 0.02, 0.02, 0.4, 4, 0.16, 0.4, 0.4); b.gball('G', 2.4, 0.05, 0, 0.16, 0.62, 0.4); }
+  else { for (let i = 0; i < 3; i++) { b.torus('cake', 0.1, 0.06, (i - 1) * 0.13, 0.26, 0.5 + (i % 2) * 0.12, 0.4, i, 0, 6); b.box('cream', 0.03, 0.01, 0.18, (i - 1) * 0.13 + 0.06, 0.3, 0.6 + (i % 2) * 0.12, 0, 0.5, 0); } b.box('butter', 0.42, 0.05, 0.05, 0, 0.02, 0.87); }
+  return { group: b.build(mat), muzzle: [0, 0.02, 1.2] };
+}
+// Meatball sub / arc mortar (barrel tilted up)
+function w_meatball(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.36, 0.36, 0.5);
+  b.cbox('M', 0.44, 0.24, 0.6, 0, -0.06, 0.5, 0.05);
+  b.sym((s) => { b.cbox('A', 0.08, 0.4, 0.5, s * 0.24, 0.1, 0.56, 0.02); bolts(b, [[s * 0.28, 0.2, 0.5]]); });
+  b.cyl(hz() ? 'A' : 'bun', 0.22, 0.26, 0.9, 10, 0, 0.34, 0.78, 0.9); b.cyl('L', 0.25, 0.25, 0.08, 10, 0, 0.6, 1.1, 0.9);
+  if (hz()) { b.gcyl('R', 2.2, 0.16, 0.16, 0.03, 8, 0, 0.64, 1.15, 0.9); b.cyl('K', 0.03, 0.03, 0.5, 5, 0.3, 0.2, 0.9, 0.9); }
+  else { for (let i = 0; i < 3; i++) b.ball('meat', 0.15, 0, 0, 0.3 + i * 0.13, 0.62 + i * 0.17); b.box('cheese', 0.3, 0.03, 0.5, 0, 0.5, 0.76, 0.66, 0, 0); b.box('lettuce', 0.34, 0.03, 0.3, 0, 0.24, 0.5, 0.66, 0, 0); }
+  return { group: b.build(mat), muzzle: [0, 0.66, 1.2] };
+}
+// Snow cone / cryo beam
+function w_snow(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.44);
+  if (hz()) {
+    b.cbox('A', 0.32, 0.32, 0.7, 0, 0, 0.56, 0.06); b.sym((s) => { b.cyl('L', 0.1, 0.1, 0.5, 8, s * 0.24, 0, 0.5, H); b.gcyl('G', 1.8, 0.07, 0.07, 0.52, 6, s * 0.24, 0, 0.5, H); });
+    b.tube('K', 0.07, 0.7, 6, 0, 0, 1.2); b.cone('L', 0.16, 0.24, 6, 0, 0, 1.6, -H); b.gball('G', 2.8, 0.07, 0, 0, 0, 1.66);
+  } else {
+    b.lathe('cream', [[0.02, 0], [0.24, 0.5], [0.26, 0.54], [0, 0.54]], 10, 0, 0, 0.36, H);
+    b.ball(0xdff4ff, 0.26, 1, 0, 0, 0.98); b.ball(0xff8ab0, 0.18, 0, 0.08, 0.1, 1.06, 1, 0.7, 1); b.ball(0x6fd0ff, 0.16, 0, -0.1, 0.06, 1.08, 1, 0.7, 1);
+    for (let i = 0; i < 4; i++) b.box(i % 2 ? 'tomato' : 'butter', 0.5, 0.02, 0.04, 0, 0, 0.5 + i * 0.1, 0, 0, i * 0.8); b.cyl('tomato', 0.02, 0.02, 0.4, 4, 0.1, 0.3, 1.0, 0.3);
+  }
+  return { group: b.build(mat), muzzle: [0, 0, hz() ? 1.7 : 1.26] };
+}
+// Cardboard cutout / holo decoy
+function b_cutout(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  if (hz()) { b.cyl('A', 0.3, 0.36, 0.3, 8, 0, 0.7, -0.4); b.gcyl('G', 2.4, 0.22, 0.22, 0.04, 8, 0, 0.87, -0.4); for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU; b.cbox('B', 0.08, 0.5, 0.08, Math.cos(a) * 0.3, 1.1, -0.4 + Math.sin(a) * 0.3, 0.02, 0, 0, Math.cos(a) * -0.3); } b.gbox('G', 1.6, 0.5, 0.8, 0.02, 0, 1.5, -0.4); }
+  else { b.box('wood', 0.7, 1.0, 0.05, 0, 1.2, -0.36); b.ball('wood', 0.26, 0, 0, 1.86, -0.36, 1, 1, 0.2); b.box('woodD', 0.06, 1.2, 0.06, 0, 1.0, -0.42, 0.3); b.box('eye', 0.06, 0.08, 0.03, 0.1, 1.9, -0.32); b.box('eye', 0.06, 0.08, 0.03, -0.1, 1.9, -0.32); b.box('tomato', 0.2, 0.04, 0.03, 0, 1.78, -0.32); b.box('cream', 0.4, 0.3, 0.03, 0, 1.3, -0.32); }
+  return { group: b.build(mat) };
+}
+// Jelly mould / aegis charge
+function b_jelly(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  b.cyl(hz() ? 'A' : 'L', 0.56, 0.6, 0.12, 12, 0, 0.66, -0.4);
+  if (hz()) { b.lathe('PD', [[0.5, 0], [0.46, 0.3], [0.3, 0.54], [0, 0.6]], 10, 0, 0.72, -0.4); for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; b.gbox('G', 2.2, 0.06, 0.4, 0.06, Math.cos(a) * 0.46, 0.94, -0.4 + Math.sin(a) * 0.46); } b.gball('G', 2.6, 0.12, 0, 0, 1.36, -0.4); }
+  else { b.flex(0.3); b.lathe(0xff6a8a, [[0.5, 0], [0.48, 0.2], [0.4, 0.4], [0.24, 0.56], [0, 0.6]], 12, 0, 0.72, -0.4); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.ball(0xff8aa8, 0.1, 0, Math.cos(a) * 0.44, 0.9, -0.4 + Math.sin(a) * 0.44, 1, 2.4, 1); } b.ball('cream', 0.14, 0, 0, 1.36, -0.4); b.ball('cherry', 0.07, 0, 0, 1.5, -0.4); b.flex(0); }
+  return { group: b.build(mat) };
+}
+// Egg timer / chrono brake
+function b_timer(pal, mat) {
+  const b = nb(pal);
+  b.cbox('M', 0.8, 0.3, 0.3, 0, 0.4, -0.2, 0.05);
+  if (hz()) { b.torus('A', 0.44, 0.08, 0, 1.1, -0.36, 0, 0, 0, 12); b.gcyl('G', 2.2, 0.36, 0.36, 0.04, 12, 0, 1.1, -0.36, H); b.box('K', 0.04, 0.3, 0.05, 0, 1.24, -0.33); b.box('K', 0.2, 0.04, 0.05, 0.1, 1.1, -0.33); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; b.box('L', 0.04, 0.08, 0.04, Math.cos(a) * 0.44, 1.1 + Math.sin(a) * 0.44, -0.3); } }
+  else { b.lathe('cream', [[0, 0], [0.3, 0.08], [0.4, 0.34], [0.34, 0.62], [0.16, 0.8], [0, 0.84]], 12, 0, 0.66, -0.4); b.cyl('L', 0.41, 0.41, 0.05, 12, 0, 1.0, -0.4); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.box('K', 0.03, 0.08, 0.03, Math.cos(a) * 0.4, 0.92, -0.4 + Math.sin(a) * 0.4); } b.box('tomato', 0.06, 0.06, 0.06, 0, 0.9, 0.0); b.cyl('L', 0.06, 0.06, 0.08, 6, 0, 1.52, -0.4); }
+  return { group: b.build(mat) };
+}
+
 export const BUILDERS = {
   ...ANIMAL,
   w_auto, w_needle, w_burst, w_flak, w_flame, w_grenade, w_cannon, w_blade, w_lance, w_chain, w_laser, w_tesla, w_micro, w_plasma, w_rail,
   w_grater, w_pop, w_rocket, w_chili, w_egg, w_whisk, w_honey, w_pea, w_hive,
   b_none, b_missile, b_swarm, b_mortar, b_repair, b_boost, b_shield, b_drone, b_pulse, b_armor, b_arty, b_medic, b_cool,
   b_ventburst, b_over, b_mines,
+  w_gravy, w_boomer, w_skewer, w_fizz, w_fondue, b_sentry, b_field, b_ring,
+  w_gumball, w_vortex, w_popcandy, w_straw, b_blink, b_picnic, b_barrage,
+  w_wok, w_fortune, w_meatball, w_snow, b_cutout, b_jelly, b_timer,
 };
+
+Object.assign(BUILDERS, SPECIES_BUILDERS);
+
+// Back units that were modelled as a mirrored pair are built as one unit: fit two if you want two.
+for (const id of ['b_missile', 'b_swarm', 'b_repair', 'b_boost', 'b_over', 'b_ventburst', 'b_medic']) {
+  const f = BUILDERS[id];
+  if (f) BUILDERS[id] = (pal, mat) => { setSymOne(true); try { return f(pal, mat); } finally { setSymOne(false); } };
+}
+
+// Fittings per weapon: stock, feed, sight, muzzle device and one extra, chosen for what each weapon is and where its body leaves room.
+// Bulky bodies (pots, hives, launch boxes) take a tall rear sight post and no side canister, so nothing is buried.
+const FIT = {
+  w_auto: 'wood mag iron brake sling', w_needle: 'skel clip scope ring bipod', w_burst: 'wood mag dot brake tag', w_flak: 'pad drum ring crown heat', w_flame: 'tank hose none flash guard',
+  w_grenade: 'wood drum ladder ring sling', w_cannon: 'pad belt iron brake heat', w_blade: 'pommel none none none charm', w_lance: 'pommel none none none guard', w_chain: 'skel belt none none heat',
+  w_laser: 'coil cells scope ring tag', w_tesla: 'coil cells none crown guard', w_micro: 'pad none post none tag', w_plasma: 'tank cells dot none guard', w_rail: 'skel cells scope crown bipod',
+  w_grater: 'wood none none none guard', w_pop: 'wood jar ring flash charm', w_rocket: 'pad none ladder flash sling', w_chili: 'tank hose iron flash charm', w_egg: 'wood jar ladder ring charm',
+  w_whisk: 'pommel none none none charm', w_honey: 'tank hose none ring charm', w_pea: 'skel jar scope ring bipod', w_hive: 'pad none post none tag', w_gravy: 'tank hose none none guard',
+  w_boomer: 'wood none ring none sling', w_skewer: 'skel clip iron none bayonet', w_fizz: 'tank jar dot ring charm', w_fondue: 'pad hose post none guard', w_gumball: 'pad none post none charm',
+  w_vortex: 'coil cells ring none guard', w_popcandy: 'wood drum dot flash tag', w_straw: 'skel jar scope none bipod', w_wok: 'pad hose post none guard', w_fortune: 'wood clip iron ring charm',
+  w_meatball: 'pad drum post none sling', w_snow: 'tank none post ring charm', w_curry: 'tank hose dot flash guard', w_cracker: 'wood drum ladder crown tag', w_cleaver: 'pommel none none none charm',
+  w_kernel: 'skel belt iron brake heat', w_syrup: 'tank jar none ring charm', w_kimchi: 'wood jar ring flash sling', w_sour: 'coil cells dot ring tag', w_iceberg: 'skel cells scope crown bipod',
+  w_poke: 'pommel none none none guard', w_omakase: 'skel clip scope ring bayonet',
+};
+function fitWeapon(id, W, b) {
+  const [st, fd, si, mk, ex] = (FIT[id] || 'wood jar iron ring tag').split(' ');
+  const war = hz(), mz = W.muzzle[2], my = W.muzzle[1] || 0;
+  const wood = war ? 'K' : 'wood', woodD = war ? 'M' : 'woodD', cream = war ? 'L' : 'cream', red = war ? 'B' : 'tomato', gold = war ? 'L' : 'butter';
+  if (!war) { // the market carries kitchen things: handles, hoppers, funnels, spouts and spoons, never stocks, magazines or sights
+    switch (st) {
+      case 'wood': b.cyl('wood', 0.075, 0.085, 0.5, 8, 0, 0, -0.34, H); b.ball('woodD', 0.1, 0, 0, 0, -0.6); b.torus('cream', 0.07, 0.018, 0, -0.1, -0.62, 0, H, 0, 8); break; // a rolling-pin handle with a hanging loop
+      case 'skel': b.cyl('wood', 0.06, 0.06, 0.3, 6, 0, 0, -0.24, H); for (let i = 0; i < 3; i++) b.torus('L', 0.13, 0.014, 0, 0, -0.5, H, i * 1.05, 0, 8); break; // a whisk
+      case 'pad': b.rbox('tomato', 0.26, 0.24, 0.22, 0, 0, -0.2, 0.09); b.rbox('cream', 0.28, 0.08, 0.24, 0, -0.1, -0.2, 0.03); break; // an oven mitt
+      case 'tank': b.cyl('cream', 0.14, 0.12, 0.4, 8, 0, 0, -0.34, H); b.cone('tomato', 0.1, 0.16, 8, 0, 0, -0.6, -H); b.torus('butter', 0.145, 0.02, 0, 0, -0.3, 0, 0, 0, 8); break; // a squeeze bottle
+      case 'coil': b.cyl('wood', 0.05, 0.05, 0.44, 6, 0, 0, -0.34, H); for (let i = 0; i < 4; i++) b.torus('butter', 0.1 - i * 0.012, 0.03, 0, 0, -0.46 - i * 0.05, 0, 0, 0, 8); break; // a honey dipper
+      case 'pommel': b.cyl('wood', 0.06, 0.06, 0.3, 6, 0, 0, -0.2, H); b.ball('butter', 0.1, 0, 0, 0, -0.38); for (let i = 0; i < 3; i++) b.torus('tomato', 0.065, 0.012, 0, 0, -0.12 - i * 0.07, 0, 0, 0, 6); break;
+    }
+    switch (fd) {
+      case 'mag': b.cyl('cream', 0.1, 0.12, 0.26, 8, 0, -0.3, 0.42); b.ball('L', 0.11, 0, 0, -0.44, 0.42, 1, 0.5, 1); for (let i = 0; i < 3; i++) b.box('K', 0.02, 0.02, 0.02, (i - 1) * 0.05, -0.5, 0.42); break; // a salt shaker
+      case 'drum': b.cyl('cream', 0.2, 0.2, 0.14, 10, 0, -0.34, 0.44, 0, 0, H); b.torus('tomato', 0.2, 0.02, 0, -0.34, 0.44, 0, H, 0, 10); b.ball('butter', 0.05, 0, 0.09, -0.34, 0.44); break; // a biscuit tin
+      case 'belt': b.cone('cream', 0.2, 0.26, 8, -0.24, 0.2, 0.3, Math.PI); b.torus('tomato', 0.2, 0.022, -0.24, 0.33, 0.3, H, 0, 0, 10); b.cyl('cream', 0.05, 0.05, 0.14, 6, -0.24, 0.02, 0.3); break; // a hopper funnel
+      case 'jar': b.cyl('cream', 0.11, 0.11, 0.24, 8, -0.27, -0.08, 0.3); b.cyl('tomato', 0.12, 0.12, 0.05, 8, -0.27, 0.06, 0.3); b.box('tomato', 0.02, 0.1, 0.1, -0.385, -0.08, 0.3); break;
+      case 'hose': b.cyl('cream', 0.035, 0.035, 0.5, 5, 0.14, -0.16, 0.1, H * 0.8); b.cone('cream', 0.09, 0.2, 6, 0.14, -0.08, 0.4, H); break; // a piping bag
+      case 'cells': for (let i = 0; i < 3; i++) { b.cyl([0xff8a5a, 0x8dd06a, 0xffd84a][i], 0.05, 0.05, 0.14, 6, 0.17, 0, 0.2 + i * 0.16); b.cyl('wood', 0.055, 0.055, 0.03, 6, 0.17, 0.08, 0.2 + i * 0.16); } break; // spice jars
+      case 'clip': for (let i = 0; i < 4; i++) b.box('wood', 0.03, 0.12, 0.04, 0.06, 0.25, 0.16 + i * 0.07); break; // clothes pegs
+    }
+    switch (si) {
+      case 'iron': b.cyl('cream', 0.02, 0.02, 0.36, 5, 0, 0.26, 0.3, H); b.ball('tomato', 0.04, 0, 0, 0.26, 0.1); break; // a thermometer
+      case 'scope': b.cyl('cream', 0.1, 0.1, 0.08, 10, 0, 0.3, 0.3, 0, 0, H); b.box('tomato', 0.1, 0.02, 0.02, 0.03, 0.32, 0.3, 0, 0, 0.6); b.ball('butter', 0.03, 0, 0, 0.42, 0.3); break; // a kitchen timer
+      case 'ring': b.torus('cream', 0.09, 0.02, 0, 0.33, 0.4, 0, 0, 0, 8); b.box('wood', 0.02, 0.1, 0.02, 0, 0.22, 0.4); break; // a biscuit cutter
+      case 'dot': b.ball('cream', 0.07, 0, 0, 0.27, 0.3, 1, 1.2, 1); b.ball('tomato', 0.03, 0, 0, 0.36, 0.3); break; // an egg timer
+      case 'ladder': b.box('L', 0.02, 0.3, 0.02, 0, 0.34, 0.4); for (let i = -1; i <= 1; i++) b.box('L', 0.02, 0.12, 0.02, i * 0.04, 0.52, 0.4); break; // a fork
+      case 'post': b.cyl('wood', 0.025, 0.025, 0.6, 5, 0.14, 0.3, -0.12); b.ball('wood', 0.09, 0, 0.14, 0.66, -0.12, 1, 1.3, 0.5); break; // a wooden spoon
+    }
+    if (mz < 2.6) switch (mk) {
+      case 'ring': b.torus('cream', 0.14, 0.03, 0, my, mz - 0.08, 0, 0, 0, 8); break;
+      case 'brake': for (let i = 0; i < 6; i++) b.box('cream', 0.04, 0.04, 0.18, Math.cos(i * 1.05) * 0.1, my + Math.sin(i * 1.05) * 0.1, mz - 0.08); break; // a star piping tip
+      case 'flash': b.cone('cream', 0.18, 0.22, 8, 0, my, mz - 0.08, -H); b.torus('tomato', 0.18, 0.02, 0, my, mz + 0.02, 0, 0, 0, 8); break; // a funnel
+      case 'crown': for (let i = 0; i < 4; i++) b.torus('L', 0.1, 0.012, 0, my, mz - 0.1, H, i * 0.78, 0, 8); break; // whisk wires
+    }
+    switch (ex) {
+      case 'bipod': b.torus('wood', 0.09, 0.02, 0, my - 0.2, Math.min(mz * 0.6, 1.2), 0, H, 0, 8); break; // a hanging ring
+      case 'bayonet': b.ball('leaf', 0.07, 0, 0, my + 0.14, Math.min(mz, 2.4) - 0.2, 1.6, 0.4, 1); b.ball('leaf', 0.05, 0, 0.06, my + 0.16, Math.min(mz, 2.4) - 0.26, 1.4, 0.4, 1); break; // a sprig of parsley
+      case 'sling': b.torus('cream', 0.34, 0.02, 0.15, -0.22, 0.1, 0, H, 0, 10); break;
+      case 'tag': b.box('cream', 0.14, 0.1, 0.02, 0.17, 0.02, 0.24); b.box('tomato', 0.06, 0.04, 0.025, 0.17, 0.02, 0.24); break;
+      case 'heat': if (mz > 1.2) for (let i = 0; i < 4; i++) b.torus('wood', 0.1, 0.02, 0, my, 0.8 + i * ((Math.min(mz, 2.4) - 1.0) / 4), 0, 0, 0, 8); break;
+      case 'charm': b.cyl('cream', 0.008, 0.008, 0.2, 3, 0.12, -0.24, -0.1); b.ball('tomato', 0.07, 0, 0.12, -0.36, -0.1); b.ball('leaf', 0.04, 0, 0.14, -0.3, -0.1, 1.6, 0.5, 1); break;
+      case 'guard': b.torus('cream', 0.2, 0.025, 0, -0.1, 0.14, 0, H, 0, 8); break;
+    }
+    return;
+  }
+  if (st !== 'pommel') { b.cbox(wood, 0.1, 0.26, 0.12, 0, -0.27, 0.12, 0.02, 0.25); b.torus('K', 0.08, 0.018, 0, -0.2, 0.26, 0, H, 0, 6); b.box('L', 0.03, 0.08, 0.03, 0, -0.2, 0.25); }
+  switch (st) {
+    case 'wood': b.cbox(woodD, 0.2, 0.2, 0.26, 0, 0, -0.2, 0.04); b.cbox(woodD, 0.16, 0.3, 0.3, 0, -0.08, -0.46, 0.05, 0.2); b.box('L', 0.18, 0.32, 0.04, 0, -0.1, -0.62, 0.2); bolts(b, [[0.11, 0.05, -0.2], [-0.11, 0.05, -0.2]]); break;
+    case 'skel': b.box('K', 0.05, 0.05, 0.5, 0, 0.08, -0.32); b.box('K', 0.05, 0.05, 0.5, 0, -0.12, -0.32); b.cbox('L', 0.1, 0.3, 0.06, 0, -0.02, -0.58, 0.02); b.cbox('M', 0.16, 0.16, 0.12, 0, -0.02, -0.14, 0.03); break;
+    case 'pad': b.cbox(woodD, 0.22, 0.22, 0.16, 0, 0, -0.16, 0.05); b.ball(red, 0.12, 0, 0, 0, -0.26, 1, 1, 0.5); break;
+    case 'tank': b.cyl(cream, 0.14, 0.14, 0.4, 8, 0, 0, -0.34, H); b.cyl(red, 0.15, 0.15, 0.06, 8, 0, 0, -0.2, H); b.gcyl('G', 1.6, 0.145, 0.145, 0.04, 8, 0, 0, -0.44, H); b.ball('K', 0.06, 0, 0, 0, -0.56); break;
+    case 'coil': b.cyl('K', 0.07, 0.07, 0.44, 6, 0, 0, -0.34, H); for (let i = 0; i < 4; i++) b.torus(gold, 0.11, 0.025, 0, 0, -0.2 - i * 0.09, 0, 0, 0, 8); b.gball('G', 2, 0.07, 0, 0, 0, -0.6); break;
+    case 'pommel': b.cyl(wood, 0.06, 0.06, 0.3, 6, 0, 0, -0.2, H); b.ball(gold, 0.1, 0, 0, 0, -0.38); b.cbox('L', 0.5, 0.08, 0.08, 0, 0, -0.02, 0.02); for (let i = 0; i < 3; i++) b.torus(red, 0.065, 0.012, 0, 0, -0.12 - i * 0.07, 0, 0, 0, 6); break;
+  }
+  switch (fd) {
+    case 'mag': b.cbox(red, 0.1, 0.34, 0.18, 0, -0.34, 0.42, 0.02, -0.15); b.box('L', 0.11, 0.04, 0.19, 0, -0.5, 0.4, -0.15); break;
+    case 'drum': b.cyl(war ? 'B' : cream, 0.2, 0.2, 0.14, 10, 0, -0.34, 0.44, 0, 0, H); b.cyl('K', 0.06, 0.06, 0.16, 6, 0, -0.34, 0.44, 0, 0, H); b.torus(red, 0.2, 0.02, 0, -0.34, 0.44, 0, H, 0, 10); break;
+    case 'belt': b.cbox('B', 0.16, 0.26, 0.3, -0.27, -0.08, 0.3, 0.03); b.gbox('G', 1.8, 0.03, 0.16, 0.05, -0.36, -0.08, 0.3); for (let i = 0; i < 4; i++) b.box(gold, 0.07, 0.05, 0.06, -0.24 + i * 0.03, 0.08 + i * 0.045, 0.3); break;
+    case 'jar': b.cyl(cream, 0.11, 0.11, 0.24, 8, -0.27, -0.08, 0.3); b.cyl(red, 0.12, 0.12, 0.05, 8, -0.27, 0.06, 0.3); b.box(red, 0.02, 0.1, 0.1, -0.385, -0.08, 0.3); break;
+    case 'hose': b.cyl('K', 0.03, 0.03, 0.5, 5, 0.14, -0.16, 0.1, H * 0.8); b.torus('K', 0.1, 0.03, 0.14, -0.2, -0.2, 0, H, 0, 6); b.box('L', 0.07, 0.07, 0.07, 0.14, -0.1, 0.34); break;
+    case 'cells': b.box('K', 0.03, 0.16, 0.5, 0.15, 0, 0.36); for (let i = 0; i < 3; i++) b.gbox('G', 1.8, 0.05, 0.12, 0.1, 0.17, 0, 0.2 + i * 0.16); break;
+    case 'clip': for (let i = 0; i < 4; i++) b.cyl(gold, 0.03, 0.03, 0.12, 5, 0.06, 0.25, 0.16 + i * 0.07); b.box('K', 0.03, 0.03, 0.3, 0.06, 0.2, 0.26); break;
+  }
+  switch (si) {
+    case 'iron': b.box('K', 0.04, 0.1, 0.04, 0, 0.24, 0.1); b.box('K', 0.04, 0.12, 0.04, 0, 0.25, 0.5); b.box('L', 0.1, 0.03, 0.03, 0, 0.3, 0.1); break;
+    case 'scope': b.tube('K', 0.055, 0.5, 6, 0, 0.3, 0.1); b.tube('K', 0.075, 0.08, 6, 0, 0.3, 0.06); b.tube('K', 0.075, 0.08, 6, 0, 0.3, 0.54); b.gtube('G', 2, 0.04, 0.02, 6, 0, 0.3, 0.61); b.box('K', 0.04, 0.08, 0.06, 0, 0.21, 0.22); b.box('K', 0.04, 0.08, 0.06, 0, 0.21, 0.44); break;
+    case 'ring': b.torus('K', 0.09, 0.018, 0, 0.33, 0.4, 0, 0, 0, 8); b.box('K', 0.02, 0.1, 0.02, 0, 0.22, 0.4); b.gbox('G', 2, 0.025, 0.025, 0.02, 0, 0.33, 0.4); break;
+    case 'dot': b.cbox('K', 0.08, 0.1, 0.14, 0, 0.25, 0.3, 0.02); b.gbox('G', 2.2, 0.05, 0.05, 0.02, 0, 0.26, 0.38); break;
+    case 'ladder': b.sym((s) => b.box('L', 0.03, 0.3, 0.03, s * 0.06, 0.34, 0.4)); for (let i = 0; i < 3; i++) b.box('L', 0.12, 0.02, 0.02, 0, 0.26 + i * 0.09, 0.4); break;
+    case 'post': b.cyl('K', 0.03, 0.03, 0.7, 5, 0.14, 0.3, -0.12); b.cbox('K', 0.12, 0.1, 0.16, 0.14, 0.68, -0.08, 0.02); b.gbox('G', 2.2, 0.08, 0.06, 0.02, 0.14, 0.68, 0.01); break;
+  }
+  if (mz < 2.6) switch (mk) {
+    case 'ring': b.torus('L', 0.13, 0.03, 0, my, mz - 0.06, 0, 0, 0, 8); if (!war) b.torus('cream', 0.15, 0.02, 0, my, mz - 0.14, 0, 0, 0, 8); break;
+    case 'brake': b.torus('L', 0.13, 0.03, 0, my, mz - 0.06, 0, 0, 0, 8); for (let i = 0; i < 3; i++) b.box('K', 0.3, 0.03, 0.03, 0, my, mz - 0.16 - i * 0.07, 0, 0, i * 1.05); break;
+    case 'flash': b.cone('L', 0.17, 0.2, 6, 0, my, mz - 0.08, -H); b.torus(red, 0.17, 0.02, 0, my, mz + 0.01, 0, 0, 0, 8); break;
+    case 'crown': for (let i = 0; i < 4; i++) b.box('L', 0.03, 0.03, 0.22, Math.cos(i * H + 0.78) * 0.11, my + Math.sin(i * H + 0.78) * 0.11, mz - 0.08); b.torus('K', 0.12, 0.02, 0, my, mz - 0.18, 0, 0, 0, 8); break;
+  }
+  switch (ex) {
+    case 'bipod': b.sym((s) => { b.cyl('K', 0.02, 0.02, 0.4, 4, s * 0.1, my - 0.3, Math.min(mz * 0.6, 1.2), 0, 0, s * 0.4); b.box('L', 0.06, 0.03, 0.06, s * 0.18, my - 0.5, Math.min(mz * 0.6, 1.2)); }); break;
+    case 'bayonet': b.cone('L', 0.04, 0.34, 4, 0, my - 0.12, Math.min(mz, 2.4) + 0.06, H); b.box('K', 0.06, 0.06, 0.1, 0, my - 0.12, Math.min(mz, 2.4) - 0.14); break;
+    case 'sling': b.torus(cream, 0.34, 0.02, 0.15, -0.22, 0.1, 0, H, 0, 10); break;
+    case 'tag': b.box(war ? 'W' : 'cream', 0.14, 0.1, 0.02, 0.17, 0.02, 0.24); if (!war) b.box('tomato', 0.06, 0.04, 0.025, 0.17, 0.02, 0.24); break;
+    case 'heat': if (mz > 1.2) for (let i = 0; i < 4; i++) b.torus('K', 0.1, 0.02, 0, my, 0.8 + i * ((Math.min(mz, 2.4) - 1.0) / 4), 0, 0, 0, 8); break;
+    case 'charm': if (war) { b.box('L', 0.07, 0.1, 0.015, 0.13, -0.32, -0.1); b.cyl('K', 0.008, 0.008, 0.16, 3, 0.13, -0.2, -0.1); } else { b.cyl('cream', 0.008, 0.008, 0.2, 3, 0.12, -0.24, -0.1); b.ball(red, 0.07, 0, 0.12, -0.36, -0.1); b.ball('leaf', 0.04, 0, 0.14, -0.3, -0.1, 1.6, 0.5, 1); } break;
+    case 'guard': b.torus('L', 0.2, 0.025, 0, -0.1, 0.14, 0, H, 0, 8); break;
+  }
+}
+for (const id of Object.keys(BUILDERS)) {
+  if (!id.startsWith('w_')) continue;
+  const f = BUILDERS[id];
+  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); W.group.add(b.build(mat)); return W; };
+}
+
+// Back units that shared a model with another get their own piece: the swarm rack its drone roost, the repair pot its ladle arm, the overcharger its gauge.
+const BACK_EXTRA = {
+  b_swarm: (b) => { b.sym((s) => b.cbox('B', 0.05, 0.5, 0.6, s * 0.36, 0.96, -0.36, 0.02, -0.45)); b.cyl('L', 0.02, 0.02, 0.5, 4, 0, 1.6, -0.6); b.gball(hz() ? 'R' : 'butter', 2.2, 0.06, 0, 0, 1.86, -0.6); for (let i = 0; i < 3; i++) { const x = (i - 1) * 0.2; b.ball(hz() ? 'K' : 'butter', 0.07, 0, x, 1.5, -0.5 - (i % 2) * 0.1, 1, 0.8, 1.3); b.sym((s) => b.box(hz() ? 'L' : 'cream', 0.1, 0.012, 0.06, x + s * 0.07, 1.55, -0.5 - (i % 2) * 0.1, 0, 0, s * 0.4)); } },
+  b_repair: (b) => { b.cyl('L', 0.025, 0.025, 0.7, 5, 0.26, 1.3, -0.2, 0.5, 0, -0.3); b.ball(hz() ? 'L' : 'pot', 0.1, 0, 0.34, 1.6, -0.02, 1, 0.5, 1.2); b.cbox(hz() ? 'W' : 'cream', 0.3, 0.3, 0.04, -0.3, 0.9, -0.28, 0.02, 0, -0.5, 0); b.gbox('R', 1.8, 0.2, 0.06, 0.05, -0.3, 0.9, -0.27, 0, -0.5, 0); b.gbox('R', 1.8, 0.06, 0.2, 0.05, -0.3, 0.9, -0.27, 0, -0.5, 0); },
+  b_over: (b) => { b.cyl(hz() ? 'L' : 'cream', 0.16, 0.16, 0.05, 10, 0.3, 1.1, -0.62, H); b.torus('K', 0.16, 0.02, 0.3, 1.1, -0.64, 0, 0, 0, 10); b.box('R', 0.02, 0.13, 0.02, 0.33, 1.14, -0.66, 0, 0, -0.7); b.sym((s) => { b.box(hz() ? 'G' : 'butter', 0.04, 0.3, 0.14, s * 0.3, 1.5, -0.4, 0, 0, s * 0.4); b.box(hz() ? 'G' : 'butter', 0.04, 0.24, 0.12, s * 0.38, 1.3, -0.4, 0, 0, s * -0.4); }); },
+  b_mortar: (b) => { for (let i = 0; i < 3; i++) b.cyl(hz() ? 'B' : 'tomato', 0.07, 0.05, 0.2, 6, -0.36 + i * 0.04, 0.6, -0.1 - i * 0.16); b.cbox('M', 0.2, 0.06, 0.5, -0.34, 0.48, -0.24, 0.02); },
+};
+for (const id of Object.keys(BACK_EXTRA)) { const f = BUILDERS[id]; if (f) BUILDERS[id] = (pal, mat) => { const U = f(pal, mat), b = nb(pal); BACK_EXTRA[id](b); U.group.add(b.build(mat)); return U; }; }
+
+// Leg fittings. The rigs are untouched: each chassis gets its own knee, shin and foot trim (walkers) or bodywork (vehicles),
+// so no two sets of legs read the same. c = [market colour, war key].
+const LEG_FIT = {
+  legs_biped: { knee: 'pad', shin: 'band', foot: 'sole', c: [0xc8a070, 'L'] }, legs_rj: { knee: 'spike', shin: 'fin', foot: 'spur', c: [0x8dff6a, 'G'] },
+  legs_quad: { knee: 'plate', shin: 'stripe', foot: 'toecap', c: [0xd8442f, 'B'] }, legs_hex: { knee: 'ring', shin: 'none', foot: 'claws', c: [0xffb060, 'R'] },
+  legs_tripod: { knee: 'bolt', shin: 'laces', foot: 'cuff', c: [0xfff1d0, 'W'] }, legs_trot: { knee: 'pad', shin: 'spats', foot: 'toecap', c: [0x9a6a34, 'K'] },
+  legs_ostrich: { knee: 'ring', shin: 'laces', foot: 'claws', c: [0xffd84a, 'L'] }, legs_crab: { knee: 'spike', shin: 'stripe', foot: 'cuff', c: [0xff8a5a, 'R'] },
+  legs_flipper: { knee: 'none', shin: 'band', foot: 'sole', c: [0x6fd0ff, 'G'] }, legs_waddle: { knee: 'bolt', shin: 'spats', foot: 'toecap', c: [0xffb060, 'L'] },
+  legs_paddle: { knee: 'plate', shin: 'band', foot: 'cuff', c: [0x7a4a22, 'K'] }, legs_hopper: { knee: 'pad', shin: 'fin', foot: 'spur', c: [0xff8ab0, 'B'] },
+  legs_pillar: { knee: 'plate', shin: 'laces', foot: 'sole', c: [0xfff1d0, 'W'] }, legs_tentacle: { knee: 'ring', shin: 'band', foot: 'none', c: [0xffd84a, 'G'] },
+  legs_slab: { knee: 'bolt', shin: 'stripe', foot: 'sole', c: [0xffffff, 'W'] },
+};
+const VEH_FIT = { legs_tread: ['bumper', 'rack'], legs_hover: ['lamp', 'pennant'], legs_wheel: ['bumper', 'pennant'], legs_ball: ['lamp', 'rack'], legs_slither: ['pennant', 'lamp'] };
+const nodeBox = (n) => { n.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(n); if (bx.isEmpty()) return null; return bx.applyMatrix4(n.matrixWorld.clone().invert()); };
+function legFit(id, L, pal, mat) {
+  const war = hz();
+  if (L.walker) {
+    const F = LEG_FIT[id] || { knee: 'ring', shin: 'band', foot: 'cuff', c: [0xfff1d0, 'L'] }, col = war ? F.c[1] : F.c[0];
+    let knee = F.knee, foot = F.foot;
+    if (!war) { if (knee === 'spike') knee = 'bobble'; if (foot === 'claws') foot = 'bow'; if (foot === 'spur') foot = 'heel'; } // nothing sharp in the market
+    for (const d of L.walker.legs) {
+      const L2 = d.L2, R = d.r ? d.r * 0.95 : L2 * 0.16 + 0.05, u = nb(pal);
+      switch (knee) {
+        case 'pad': u.ball(col, R * 1.15, 0, 0, 0, R * 0.7, 1, 1, 0.6); break;
+        case 'spike': u.cone(col, R * 0.6, R * 2.2, 4, 0, 0, R * 1.3, H); break;
+        case 'bobble': u.ball(col, R * 0.7, 0, 0, 0, R * 1.1); u.ball(0xffffff, R * 0.34, 0, 0, R * 0.3, R * 1.6); break;
+        case 'plate': u.cbox(col, R * 2.2, R * 2.0, 0.06, 0, -R * 0.2, R * 1.05, 0.02); break;
+        case 'ring': u.torus(col, R * 1.15, 0.035, 0, 0, 0, H); break;
+        case 'bolt': u.sym((s) => u.cyl(col, R * 0.5, R * 0.5, 0.08, 6, s * (R + 0.04), 0, 0, 0, 0, H)); break;
+      }
+      switch (F.shin) {
+        case 'band': u.torus(col, R * 1.08, 0.03, 0, -L2 * 0.5, 0, H); break;
+        case 'stripe': u.box(col, R * 0.5, L2 * 0.5, 0.03, 0, -L2 * 0.5, R * 1.0); break;
+        case 'laces': for (let i = 0; i < 3; i++) u.box(col, R * 1.3, 0.03, 0.03, 0, -L2 * (0.35 + i * 0.15), R * 1.0, 0, 0, i % 2 ? 0.4 : -0.4); break;
+        case 'fin': u.box(col, 0.04, L2 * 0.5, R * 1.2, 0, -L2 * 0.45, -R * 1.3); break;
+        case 'spats': u.cyl(col, R * 1.15, R * 1.5, L2 * 0.22, 8, 0, -L2 * 0.86, 0); break;
+      }
+      d.lower.add(u.build(mat));
+      const fb = foot === 'none' ? null : nodeBox(d.foot);
+      if (fb) {
+        const f = nb(pal), fx = fb.max.x - fb.min.x, fh = fb.max.y - fb.min.y, fz = fb.max.z - fb.min.z, cx = (fb.min.x + fb.max.x) / 2, cz = (fb.min.z + fb.max.z) / 2;
+        switch (foot) {
+          case 'sole': f.rbox(col, fx * 1.06, 0.06, fz * 1.06, cx, fb.min.y + 0.03, cz, 0.02); break;
+          case 'toecap': f.rbox(col, fx * 0.9, fh * 0.5, fz * 0.3, cx, fb.min.y + fh * 0.28, fb.max.z - fz * 0.12, 0.05); break;
+          case 'claws': for (const x of [-1, 0, 1]) f.cone('nail', 0.06, 0.22, 4, cx + x * fx * 0.3, fb.min.y + 0.07, fb.max.z + 0.06, H); break;
+          case 'bow': f.sym((s) => f.ball(col, 0.09, 0, cx + s * 0.1, fb.max.y + 0.02, fb.max.z - fz * 0.3, 1.2, 0.8, 0.6)); f.ball(0xffffff, 0.05, 0, cx, fb.max.y + 0.02, fb.max.z - fz * 0.3); break;
+          case 'cuff': f.torus(col, Math.min(fx, fz) * 0.4, 0.04, cx, fb.max.y - 0.04, cz, H); break;
+          case 'spur': f.cone(col, 0.07, 0.26, 4, cx, fb.min.y + fh * 0.4, fb.min.z - 0.06, -H); break;
+          case 'heel': f.ball(col, 0.1, 0, cx, fb.min.y + fh * 0.4, fb.min.z - 0.02, 1, 1, 0.7); break;
+        }
+        d.foot.add(f.build(mat));
+      }
+    }
+    return;
+  }
+  const body = L.body || L.group, bx = nodeBox(body); if (!bx) return;
+  const b = nb(pal), w = bx.max.x - bx.min.x, h = bx.max.y - bx.min.y, cx = (bx.min.x + bx.max.x) / 2, cy = (bx.min.y + bx.max.y) / 2;
+  const col = war ? 'B' : 0xd8442f, trim = war ? 'L' : 0xfff1d0, glow = war ? 'G' : 0xfff0a0, stick = war ? 'L' : 0xc8a070;
+  for (const k of VEH_FIT[id] || ['lamp']) switch (k) {
+    case 'bumper': b.cbox(trim, w * 0.8, 0.1, 0.1, cx, bx.min.y + h * 0.35, bx.max.z + 0.04, 0.03); b.sym((s) => b.gball(glow, 2, 0.06, 0, cx + s * w * 0.3, bx.min.y + h * 0.35, bx.max.z + 0.1)); break;
+    case 'rack': b.rbox(col, 0.3, 0.24, 0.26, cx - 0.18, bx.min.y + h * 0.7, bx.min.z - 0.1, 0.04); b.rbox(trim, 0.24, 0.2, 0.22, cx + 0.16, bx.min.y + h * 0.68, bx.min.z - 0.08, 0.04, 0, 0.3, 0); b.box('K', 0.62, 0.03, 0.03, cx, bx.min.y + h * 0.58, bx.min.z - 0.2); break;
+    case 'lamp': b.sym((s) => { b.cyl('K', 0.02, 0.02, 0.2, 4, cx + s * (w * 0.5 + 0.02), cy + 0.1, bx.max.z * 0.5); b.gball(glow, 2.2, 0.07, 0, cx + s * (w * 0.5 + 0.02), cy + 0.24, bx.max.z * 0.5); }); break;
+    case 'pennant': b.cyl(stick, 0.012, 0.012, 0.7, 3, cx - w * 0.35, bx.max.y + 0.35, bx.min.z + 0.12); b.flex(0.5, true); b.box(col, 0.02, 0.16, 0.26, cx - w * 0.35, bx.max.y + 0.6, bx.min.z - 0.02); b.flex(0); break;
+  }
+  body.add(b.build(mat));
+}
+for (const id of Object.keys(BUILDERS)) {
+  if (!id.startsWith('legs_')) continue;
+  const f = BUILDERS[id];
+  BUILDERS[id] = (pal, mat) => { const L = f(pal, mat); try { legFit(id, L, pal, mat); } catch (e) { console.warn('[legfit]', id, e.message); } return L; };
+}

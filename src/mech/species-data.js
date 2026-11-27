@@ -1,0 +1,297 @@
+// Species roster: compact specs that drive the generic head / body / limb / weapon / back builders,
+// plus trait tags, set bonuses, evolution tiers and one pilot per species.
+// REF (names, traits, rarity, forms) is generated from the reference roster.
+import { REF } from './species-ref.js';
+
+const W = 0xfffbe8;
+// h: sk [w,h,len] skull, sn [r0,r1,len,flat] snout, beak [r,len,colour], ears [kind,size,tilt], horns, x [feature flags], hat [kind,c1,c2,c3], skin (fixed colour)
+// c: shape, w,h,d, c [main, trim, top], top (topping kind).  a: T tank, D damage, S support, F fast.
+export const SPEC = {
+  sushi_seal: { s: 'seal', a: 'D', c: { shape: 'roll', w: 1.5, h: 0.9, d: 1.1, c: [0xfbf4e6, 0x1f2a24, 0xff8a6a], top: 'slab' } },
+  noodle_newt: { s: 'newt', a: 'S', c: { shape: 'bowl', w: 1.6, h: 0.9, d: 1.2, c: [0xd8442f, 0xf2902a, 0xf6dc96], top: 'noodle' } },
+  caesar_salamander: { s: 'salamander', a: 'S', c: { shape: 'bowl', w: 1.6, h: 0.8, d: 1.2, c: [0xc89a5a, 0x8fd05a, 0xe6ac62], top: 'leaf' } },
+  shakshuka_shark: { s: 'shark', a: 'D', c: { shape: 'pan', w: 1.7, h: 0.6, d: 1.3, c: [0x3a3a40, 0xd8442f, W], top: 'egg' } },
+  pepper_prawn: { s: 'prawn', a: 'F', h: { sk: [0.7, 0.6, 0.9], sn: [0.22, 0.1, 0.5, 0.8], x: ['stalk', 'ant'], hat: ['jar', 0x3a2a22, 0xc0c4cc] }, c: { shape: 'drum', w: 1.3, h: 1.0, d: 1.0, c: [0xff7a5a, 0xffb09a, 0x3a2a22], top: 'seeds' } },
+  hot_chip_hamster: { s: 'hamster', a: 'D', h: { sk: [0.9, 0.8, 0.74], sn: [0.2, 0.14, 0.2, 0.8], ears: ['round', 0.24, -0.5], x: ['cheek', 'whisk'], hat: ['slab', 0xd8442f, 0xffd84a] }, c: { shape: 'box', w: 1.4, h: 1.1, d: 0.9, c: [0xd8442f, 0xffd84a, 0xf2b632], top: 'chips' } },
+  green_juice_goose: { s: 'goose', a: 'D', h: { sk: [0.6, 0.56, 0.74], beak: [0.14, 0.4, 0xffa02a], x: ['neckLong'], hat: ['leaf', 0x8fd05a, 0x6fb04a] }, c: { shape: 'bottle', w: 1.2, h: 1.3, d: 1.0, c: [0x8fd05a, W, 0x6fb04a], top: 'straw' } },
+  cucumber_cobra: { s: 'cobra', a: 'S', h: { sk: [0.62, 0.5, 0.84], sn: [0.24, 0.1, 0.5, 0.76], x: ['hood', 'tongue'], hat: ['slices', 0x9fd870, 0x4f9a3a] }, c: { shape: 'roll', w: 1.5, h: 0.9, d: 1.0, c: [0x4f9a3a, 0x9fd870, 0xdff0c0], top: 'slices' } },
+  kelp_koala: { s: 'koala', a: 'T', h: { sk: [0.96, 0.86, 0.76], sn: [0.2, 0.17, 0.16, 0.9], ears: ['round', 0.36, -0.7], hat: ['wrap', 0x2f6a4a, 0x6fb08a] }, c: { shape: 'ball', w: 1.4, h: 1.2, d: 1.2, c: [0x2f6a4a, 0x6fb08a, 0xfbf4e6], top: 'leaf' } },
+  pico_de_gallo_gecko: { s: 'gecko', a: 'D', h: { sk: [0.84, 0.56, 0.9], sn: [0.26, 0.18, 0.3, 0.7], x: ['bulge'], hat: ['bowl', 0xc89a5a, 0xd8442f, 0x8fd05a] }, c: { shape: 'bowl', w: 1.5, h: 0.8, d: 1.2, c: [0x3a3a40, 0xd8442f, 0x8fd05a], top: 'chunks' } },
+  pancake_penguin: { s: 'penguin', a: 'S', h: { sk: [0.84, 0.86, 0.76], beak: [0.13, 0.3, 0xffa02a], x: ['bib'], hat: ['stack', 0xe6ac62, 0xd09050, 0xffd84a] }, c: { shape: 'stack', w: 1.5, h: 1.1, d: 1.2, c: [0xe6ac62, 0xd09050, 0xffd84a], top: 'drips' } },
+  pretzel_python: { s: 'python', a: 'S', h: { sk: [0.66, 0.5, 0.9], sn: [0.26, 0.14, 0.44, 0.72], x: ['tongue'], hat: ['ring', 0xb8742e, W] }, c: { shape: 'coil', w: 1.5, h: 1.0, d: 1.1, c: [0xb8742e, 0x8a5220, W], top: 'seeds' } },
+  curry_crab: { s: 'crab', a: 'T', h: { sk: [1.0, 0.5, 0.7], x: ['stalk', 'mand'], hat: ['bowl', 0xc0c4cc, 0xe8a020, 0xd8442f] }, c: { shape: 'bowl', w: 1.7, h: 0.9, d: 1.3, c: [0xb06a2a, 0xe8a020, 0xfbf4e6], top: 'chunks' } },
+  popcorn_porcupine: { s: 'porcupine', a: 'D', h: { sk: [0.8, 0.72, 0.8], sn: [0.24, 0.14, 0.36, 0.8], ears: ['round', 0.2, -0.5], x: ['quill'], hat: ['pop', W, 0xffe08a] }, c: { shape: 'drum', w: 1.4, h: 1.1, d: 1.1, c: [0xd8442f, W, 0xffe08a], top: 'pop' } },
+  yogurt_yeti: { s: 'yeti', a: 'T', h: { sk: [1.0, 0.9, 0.8], sn: [0.3, 0.24, 0.2, 0.8], horns: 'spike', x: ['ruff', 'fang'], hat: ['scoop', W, 0xff8ab0, 0xd8442f] }, c: { shape: 'bottle', w: 1.5, h: 1.2, d: 1.2, c: [0xdff4ff, W, 0xff5a7a], top: 'scoop' } },
+  donut_dodo: { s: 'dodo', a: 'F', h: { sk: [0.8, 0.8, 0.74], beak: [0.2, 0.46, 0xe8c060], x: ['hook'], hat: ['ring', 0xe6ac62, 0xf48ab0] }, c: { shape: 'ring', w: 1.6, h: 1.0, d: 1.2, c: [0xe6ac62, 0xf48ab0, W], top: 'seeds' } },
+  herb_hare: { s: 'hare', a: 'F', h: { sk: [0.74, 0.7, 0.8], sn: [0.2, 0.14, 0.26, 0.8], ears: ['long', 0.84, -0.14], x: ['whisk'], hat: ['leaf', 0x6fb04a, 0x8fd05a] }, c: { shape: 'slab', w: 1.5, h: 0.9, d: 1.1, c: [0xe6c070, 0xc89a4a, 0x6fb04a], top: 'leaf' } },
+  melon_mint_mantis: { s: 'mantis', a: 'D', h: { sk: [0.7, 0.6, 0.6], x: ['bulge', 'ant', 'mand'], hat: ['leaf', 0x7fe0a0, 0x4fb878] }, c: { shape: 'ball', w: 1.3, h: 1.2, d: 1.1, c: [0x8fd870, 0x4f9a3a, 0xff8a7a], top: 'slices' } },
+  crab_cake_caterpillar: { s: 'caterpillar', a: 'T', h: { sk: [0.84, 0.8, 0.7], x: ['ant', 'mand'], hat: ['slab', 0xd89a4a, W] }, c: { shape: 'stack', w: 1.4, h: 1.2, d: 1.2, c: [0xd89a4a, 0xb8742e, W], top: 'leaf' } },
+  kimchi_chameleon: { s: 'chameleon', a: 'S', h: { sk: [0.8, 0.76, 0.9], sn: [0.26, 0.16, 0.4, 0.8], x: ['bulge', 'tongue', 'crest'], hat: ['jar', 0xd8442f, W] }, c: { shape: 'drum', w: 1.3, h: 1.2, d: 1.1, c: [0xdff4ff, 0xd8442f, 0xf2902a], top: 'chunks' } },
+  waffle_walrus: { s: 'walrus', a: 'T', h: { sk: [1.0, 0.86, 0.86], sn: [0.4, 0.34, 0.3, 0.8], horns: 'tusk', x: ['whisk'], hat: ['slab', 0xe6ac62, 0xffd84a] }, c: { shape: 'box', w: 1.6, h: 1.1, d: 1.0, c: [0xe6ac62, 0xc88a42, 0x8a4a1c], top: 'drips' } },
+  dumpling_armadillo: { s: 'armadillo', a: 'S', h: { sk: [0.74, 0.64, 0.9], sn: [0.24, 0.12, 0.5, 0.8], ears: ['leaf', 0.3, -0.3], x: ['plates'], hat: ['stack', 0xfbf4e6, 0xe8dcc0, 0xc89a5a] }, c: { shape: 'dome', w: 1.6, h: 1.1, d: 1.3, c: [0xfbf4e6, 0xc89a5a, 0xe8dcc0], top: 'pleat' } },
+  lemon_meringue_lynx: { s: 'lynx', a: 'D', h: { sk: [0.86, 0.78, 0.78], sn: [0.24, 0.16, 0.24, 0.8], ears: ['tuft', 0.44, -0.3], x: ['ruff', 'whisk'], hat: ['scoop', W, 0xfff0a0, 0xffd84a] }, c: { shape: 'dome', w: 1.6, h: 0.9, d: 1.3, c: [0xffe04a, 0xe6ac62, W], top: 'peaks' } },
+  saltwater_taffy_otter: { s: 'otter', a: 'S', h: { sk: [0.8, 0.7, 0.8], sn: [0.26, 0.18, 0.24, 0.8], ears: ['round', 0.16, -0.6], x: ['whisk'], hat: ['wrap', 0xff8ab0, 0x9ae8ff] }, c: { shape: 'roll', w: 1.5, h: 0.9, d: 1.0, c: [0xff8ab0, 0x9ae8ff, W], top: 'twist' } },
+  coconut_shrimp_sheep: { s: 'sheep', a: 'D', h: { sk: [0.8, 0.74, 0.84], sn: [0.26, 0.18, 0.3, 0.8], ears: ['leaf', 0.3, -1.2], horns: 'curl', x: ['wool'], hat: ['pop', W, 0xf0e0c0] }, c: { shape: 'ball', w: 1.5, h: 1.2, d: 1.2, c: [W, 0x8a5a2a, 0xff9a7a], top: 'fur' } },
+  croissant_kraken: { s: 'kraken', a: 'S', h: { sk: [0.9, 1.1, 0.8], x: ['bulge', 'tent'], hat: ['roll', 0xe6ac62, 0xc88a42] }, c: { shape: 'coil', w: 1.6, h: 1.0, d: 1.2, c: [0xe6ac62, 0xc88a42, 0xffd84a], top: 'none' } },
+  fortune_cookie_fox: { s: 'fox', a: 'S', h: { sk: [0.74, 0.66, 0.8], sn: [0.22, 0.1, 0.44, 0.8], ears: ['tuft', 0.5, -0.24], x: ['whisk'], hat: ['slab', 0xe6c070, W] }, c: { shape: 'ball', w: 1.4, h: 1.1, d: 1.1, c: [0xe6c070, 0xc89a4a, W], top: 'slip' } },
+  mochi_mammoth: { s: 'mammoth', a: 'T', h: { sk: [1.06, 1.0, 0.86], ears: ['leaf', 0.56, -0.9], horns: 'tusk', x: ['trunk', 'ruff'], hat: ['scoop', 0xffc0dc, 0xc8f0c0, W] }, c: { shape: 'ball', w: 1.7, h: 1.3, d: 1.4, c: [0xffc0dc, W, 0xc8f0c0], top: 'dust' } },
+  gingerbread_golem: { s: 'golem', a: 'T', h: { sk: [0.9, 0.9, 0.6], skin: 0xb06a2a, x: ['icing', 'boxhead'], hat: ['slab', 0xb06a2a, W] }, c: { shape: 'slab', w: 1.6, h: 1.2, d: 0.9, c: [0xb06a2a, W, 0xff5a7a], top: 'buttons' } },
+  iceberg_oyster: { s: 'oyster', a: 'S', h: { sk: [1.0, 0.5, 0.9], skin: 0xbfe8f4, x: ['shell', 'pearl'], hat: ['none'] }, c: { shape: 'bowl', w: 1.6, h: 0.8, d: 1.3, c: [0xbfe8f4, 0xdff4ff, W], top: 'pearl' } },
+  granola_goat: { s: 'goat', a: 'F', h: { sk: [0.74, 0.74, 0.9], sn: [0.24, 0.16, 0.4, 0.8], ears: ['leaf', 0.3, -1.3], horns: 'spike', x: ['beard'], hat: ['slab', 0xc89a4a, 0x8a5a2a] }, c: { shape: 'box', w: 1.5, h: 1.0, d: 0.9, c: [0xc89a4a, 0x8a5a2a, 0xd8442f], top: 'seeds' } },
+  vinaigrette_viper: { s: 'viper', a: 'D', h: { sk: [0.6, 0.46, 0.9], sn: [0.24, 0.1, 0.5, 0.7], x: ['tongue', 'fang'], hat: ['leaf', 0x6fb04a, 0x8a2a3a] }, c: { shape: 'bottle', w: 1.2, h: 1.3, d: 1.0, c: [0xdff0c0, 0x8a2a3a, 0xc0c4cc], top: 'none' } },
+};
+
+// Signature limbs. k = builder kind.
+export const ARMS = [
+  { id: 'arms_pincer', sp: 'pepper_prawn', k: 'pincer', n: ['Prawn Pincers', 'NIPPER Arms'], d: ['Small, quick, and they do pinch.', 'Light pincers. Fast cycling, light plating.'], st: { armor: 130, weight: 70, power: 70, rof: 1.2, spread: 0.95, melee: 1.1 } },
+  { id: 'arms_wing', sp: 'green_juice_goose', k: 'wing', n: ['Goose Wings', 'PINION Arms'], d: ['Big flappy wings. Honk.', 'Winged mounts. Very steady at range.'], st: { armor: 140, weight: 75, power: 75, rof: 1.05, spread: 0.6, melee: 0.9 } },
+  { id: 'arms_flipper', sp: 'pancake_penguin', k: 'flipper', n: ['Penguin Flippers', 'PADDLE Arms'], d: ['Slap, slap, slap.', 'Broad paddles. Sturdy with a strong melee.'], st: { armor: 220, weight: 105, power: 60, rof: 0.98, spread: 0.85, melee: 1.35 } },
+  { id: 'arms_fist', sp: 'yogurt_yeti', k: 'fist', n: ['Yeti Mitts', 'AVALANCHE Arms'], d: ['Fists like snowballs. Big snowballs.', 'Huge fists. The heaviest melee; slow cycling.'], st: { armor: 280, weight: 140, power: 80, rof: 0.9, spread: 0.9, melee: 1.7 } },
+  { id: 'arms_scythe', sp: 'melon_mint_mantis', k: 'scythe', n: ['Mantis Scythes', 'REAPER Arms'], d: ['Folded neatly, until they are not.', 'Blade arms. Fast and precise, thin armour.'], st: { armor: 120, weight: 70, power: 90, rof: 1.22, spread: 0.7, melee: 1.5 } },
+  { id: 'arms_ribbon', sp: 'saltwater_taffy_otter', k: 'ribbon', n: ['Taffy Ribbons', 'TETHER Arms'], d: ['Stretchy, stripy, sticky.', 'Elastic mounts. Balanced and quick.'], st: { armor: 160, weight: 80, power: 70, rof: 1.14, spread: 0.85, melee: 1.1 } },
+  { id: 'arms_tentacle', sp: 'croissant_kraken', k: 'tentacle', n: ['Kraken Tentacles', 'ABYSS Arms'], d: ['Layer upon buttery layer of grab.', 'Tentacle mounts. Strong all round, heavy.'], st: { armor: 240, weight: 125, power: 95, rof: 1.12, spread: 0.8, melee: 1.3 } },
+  { id: 'arms_slab', sp: 'gingerbread_golem', k: 'slab', n: ['Gingerbread Arms', 'SLAB Arms'], d: ['Iced on. Surprisingly solid.', 'Flat slab arms. Maximum armour.'], st: { armor: 320, weight: 150, power: 55, rof: 0.92, spread: 1.0, melee: 1.3 } },
+];
+const DASH = { type: 'boost', speed: 27, time: 0.22, cost: 27, cd: 0.9 };
+export const LEGS = [
+  { id: 'legs_flipper', sp: 'sushi_seal', k: 'flipper', n: ['Flipper Scoot', 'SLIDE Chassis'], d: ['Belly down, flippers out, off we go.', 'Low sliding chassis. Stable and quick to turn.'], st: { armor: 280, weight: 0, power: 0, load: 540, speed: 8.4, accel: 50, turn: 9, dash: { ...DASH, speed: 30 } } },
+  { id: 'legs_waddle', sp: 'pancake_penguin', k: 'waddle', n: ['Penguin Waddle', 'TOBOGGAN Chassis'], d: ['Short legs. Great dignity.', 'Short stout legs. Carries a lot, moves steadily.'], st: { armor: 320, weight: 0, power: 0, load: 620, speed: 7.4, accel: 40, turn: 8, dash: DASH } },
+  { id: 'legs_paddle', sp: 'bagel_beaver', k: 'paddle', n: ['Beaver Paddle', 'DAM Chassis'], d: ['Sturdy feet and a tail that means business.', 'Braced biped with a counterweight tail.'], st: { armor: 300, weight: 0, power: 0, load: 580, speed: 8.2, accel: 44, turn: 7.5, dash: DASH } },
+  { id: 'legs_hopper', sp: 'herb_hare', k: 'hopper', n: ['Hare Hoppers', 'BOUND Chassis'], d: ['Long feet, longer jumps.', 'Spring legs. Very fast, light load.'], st: { armor: 190, weight: 0, power: 0, load: 430, speed: 10.4, accel: 58, turn: 9.5, dash: { type: 'jump', speed: 24, time: 0.5, cost: 30, cd: 1.1 } } },
+  { id: 'legs_pillar', sp: 'mochi_mammoth', k: 'pillar', n: ['Mammoth Pillars', 'COLOSSUS Chassis'], d: ['Four legs like tree trunks.', 'Four pillar legs. The heaviest load in the catalogue; slow.'], st: { armor: 440, weight: 0, power: 0, load: 760, speed: 6.6, accel: 32, turn: 6, dash: { type: 'ram', speed: 22, time: 0.4, cost: 32, cd: 1.4 } } },
+  { id: 'legs_tentacle', sp: 'croissant_kraken', k: 'tentacle', n: ['Kraken Crawl', 'ABYSS Chassis'], d: ['Four tentacles, all with opinions.', 'Four tentacle legs. Strong load and sharp turning.'], st: { armor: 340, weight: 0, power: 0, load: 640, speed: 7.8, accel: 56, turn: 11, dash: DASH } },
+  { id: 'legs_slab', sp: 'gingerbread_golem', k: 'slab', n: ['Gingerbread Legs', 'SLAB Chassis'], d: ['Stiff, sweet, and stubborn.', 'Flat slab legs. Heavy armour and load.'], st: { armor: 400, weight: 0, power: 0, load: 680, speed: 7.2, accel: 36, turn: 7, dash: DASH } },
+];
+
+// Signature weapons. g = model spec for the generic weapon builder: [body colour, trim, garnish, barrel kind].
+export const WEAPONS = [
+  { id: 'w_curry', sp: 'curry_crab', n: ['Curry Ladle', 'BREACH Gun'], d: ['A good hot ladleful softens anything up.', 'Rounds strip armour: the target takes 30% more damage for 4 s.'], price: 2200, g: [0xb06a2a, 0xe8a020, 0xd8442f, 'wide'],
+    st: { weight: 95, power: 80, wk: 'bullet', dmg: 22, rate: 3.2, heat: 4, spread: 0.05, speed: 40, range: 28, color: 0xe8a020, snd: 'auto', kick: 0.7, rider: { shred: 4 } } },
+  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit.', 'Each kill with this weapon grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
+    st: { weight: 100, power: 85, wk: 'bullet', dmg: 48, rate: 1.8, heat: 6, spread: 0.03, speed: 46, range: 28, color: 0xffd27a, snd: 'auto', kick: 1.0, rider: { steal: 45 } } },
+  { id: 'w_cleaver', sp: 'taco_tiger', n: ['Taco Cleaver', 'COLUMN Cleaver'], d: ['One swing, the whole queue.', 'Short-range slash that hits everything in a line.'], price: 2000, g: [0xc0c4cc, 0xe8b84a, 0x8fd05a, 'blade'],
+    st: { weight: 90, power: 70, wk: 'rail', dmg: 82, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 7.5, color: 0xffe08a, snd: 'blade', kick: 1.2 } },
+  { id: 'w_kernel', sp: 'popcorn_porcupine', n: ['Kernel Combo', 'CASCADE Repeater'], d: ['Every pop makes the next one louder.', 'Each consecutive hit on the same target adds 12% damage, up to +96%.'], price: 2400, g: [0xd8442f, 0xfffbe8, 0xffe08a, 'multi'],
+    st: { weight: 80, power: 85, wk: 'bullet', dmg: 11, rate: 8, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, rider: { combo: true } } },
+  { id: 'w_syrup', sp: 'waffle_walrus', n: ['Syrup Pourer', 'LANE Layer'], d: ['Leaves a sticky stripe wherever it goes.', 'Slow orb that lays a slowing strip along its whole path.'], price: 2100, g: [0x8a4a1c, 0xe6ac62, 0xffd84a, 'wide'],
+    st: { weight: 100, power: 90, wk: 'plasma', dmg: 36, aoe: 2, rate: 0.9, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { trail: 'slow', slow: 2 } } },
+  { id: 'w_kimchi', sp: 'kimchi_chameleon', n: ['Ferment Jar', 'CONTAGION Lobber'], d: ['It spreads. Oh, it spreads.', 'Shell leaves a burning patch; anything it kills bursts into another.'], price: 2600, g: [0xdff4ff, 0xd8442f, 0xf2902a, 'short'],
+    st: { weight: 115, power: 100, wk: 'shell', dmg: 50, aoe: 2.6, rate: 0.9, heat: 14, spread: 0.03, speed: 24, range: 26, color: 0xf2602a, snd: 'mortar', kick: 1.4, rider: { zone: { type: 'burn', r: 2.6, t: 4, dmg: 26 }, spread: true } } },
+  { id: 'w_sour', sp: 'yogurt_yeti', n: ['Sour Scoop', 'SUPPRESSOR Caster'], d: ['One taste and they lose all enthusiasm.', 'Splash that weakens hostiles: they deal 40% less damage for 5 s.'], price: 2300, g: [0xdff4ff, 0xfffbe8, 0xff5a7a, 'wide'],
+    st: { weight: 100, power: 100, wk: 'plasma', dmg: 34, aoe: 3, rate: 1.1, heat: 10, spread: 0.03, speed: 24, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.9, rider: { weak: 5 } } },
+  { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move.', 'Hits jam the target: it cannot fire for 1.5 s.'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
+    st: { weight: 85, power: 95, wk: 'bullet', dmg: 26, rate: 2.4, heat: 5, spread: 0.02, speed: 56, range: 32, color: 0xbfefff, snd: 'rail', kick: 0.8, rider: { lock: 1.5 } } },
+  { id: 'w_poke', sp: 'pepper_prawn', n: ['Pepper Poke', 'LUNGE Spike'], d: ['Dart in, poke, dart out.', 'Melee jab that lunges you forward with each strike.'], price: 1900, g: [0xff7a5a, 0x3a2a22, 0xc0c4cc, 'blade'],
+    st: { weight: 65, power: 55, wk: 'blade', dmg: 74, rate: 3, heat: 2.6, spread: 0, speed: 0, range: 3.6, color: 0xff9a7a, snd: 'blade', lunge: 15 } },
+  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided.', 'Precise round that deals 2.5 times damage to targets below 30% hull.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
+    st: { weight: 100, power: 100, wk: 'bullet', dmg: 64, rate: 1.3, heat: 9, spread: 0.005, speed: 70, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3 } } },
+];
+// Signature back units. g = [main colour, trim, shape].
+export const BACKS = [
+  { id: 'b_thorns', sp: 'avocado_axolotl', n: ['Avocado Pit', 'THORN Lattice'], d: ['Bite down and find out.', 'For 6 s, 60% of the damage you take is dealt to the nearest hostile.'], price: 1900, g: [0x6a4a2a, 0x8fd05a, 'ball'], st: { weight: 80, power: 80, bk: 'thorns', dur: 6, cd: 14 } },
+  { id: 'b_cleanse', sp: 'dumpling_armadillo', n: ['Steam Basket', 'PURGE Unit'], d: ['A good steam clears everything.', 'Clears slows and heat, mends 8% hull, and makes you immune to hazards for 6 s.'], price: 1700, g: [0xc89a5a, 0xfbf4e6, 'drum'], st: { weight: 75, power: 70, bk: 'cleanse', dur: 6, cd: 15 } },
+  { id: 'b_copy', sp: 'fortune_cookie_fox', n: ['Lucky Slip', 'ECHO Relay'], d: ['Your fortune: do that again.', 'Triggers your pilot special without spending its cooldown.'], price: 3000, g: [0xe6c070, 0xfffbe8, 'slab'], st: { weight: 60, power: 110, bk: 'copy', cd: 24 } },
+  { id: 'b_mochi', sp: 'mochi_mammoth', n: ['Mochi Stack', 'MOMENTUM Core'], d: ['The longer it sits, the better it gets.', 'Passive: damage grows 2% per second without being hit, up to +50%.'], price: 2600, g: [0xffc0dc, 0xc8f0c0, 'stack'], st: { weight: 100, power: 90, bk: 'scale' } },
+  { id: 'b_syrup', sp: 'pancake_penguin', n: ['Syrup Jug', 'OPENING Shield'], d: ['Start the day properly.', 'Start each mission with a 220-point barrier. Use: refresh 160 points for 8 s.'], price: 1800, g: [0x8a4a1c, 0xffd84a, 'bottle'], st: { weight: 85, power: 80, bk: 'opening', amount: 160, dur: 8, cd: 18 } },
+  { id: 'b_income', sp: 'bao_bun_badger', n: ['Tip Jar', 'SALVAGE Scoop'], d: ['Every little helps.', 'Passive: +30% scrap from everything you collect.'], price: 2200, g: [0xdff4ff, 0xffd84a, 'drum'], st: { weight: 60, power: 50, bk: 'income' } },
+  { id: 'b_taunt', sp: 'toast_tortoise', n: ['Toast Rack', 'BULWARK Stance'], d: ['Stand firm. Take it all on the crust.', 'For 5 s you take half damage and cannot be slowed.'], price: 1600, g: [0xc0c4cc, 0xe6ac62, 'slab'], st: { weight: 110, power: 60, bk: 'taunt', dur: 5, cd: 14 } },
+];
+
+// Which species an existing part belongs to (for trait tags and evolution names).
+const OWN = {
+  toast_tortoise: ['head_std', 'core_std', 'arms_std', 'legs_biped'], berry_bat: ['head_radar', 'core_berry', 'arms_light'],
+  taco_tiger: ['head_heavy', 'core_taco', 'arms_heavy', 'legs_rj'], sushi_seal: ['head_sniper', 'arms_gyro'],
+  noodle_newt: ['head_newt', 'arms_noodle', 'legs_hex'], benedict_lobster: ['head_lobster', 'core_benedict', 'arms_claw'],
+  bagel_beaver: ['head_beaver', 'core_bagel'], avocado_axolotl: ['head_axolotl', 'core_avocado'], breakfast_burrito_boar: ['head_boar', 'core_burrito'],
+  churro_cheetah: ['head_cheetah', 'core_churros', 'arms_churro'], caprese_capybara: ['head_capybara', 'core_caprese', 'legs_trot'],
+  bao_bun_badger: ['head_badger', 'core_bao', 'arms_bao'], caesar_salamander: ['head_salamander', 'arms_tongs'],
+  boba_basilisk: ['head_basilisk', 'core_boba', 'legs_slither'], shakshuka_shark: ['head_shark'], dumpling_armadillo: ['core_pie', 'core_dumpling'],
+  curry_crab: ['legs_crab', 'core_bento'], pretzel_python: ['arms_pretzel', 'head_ram'], pancake_penguin: ['head_owl'], donut_dodo: ['head_rhino', 'legs_wheel'],
+  popcorn_porcupine: ['head_rooster'], waffle_walrus: ['core_waffle'],
+};
+const WTRAIT = {
+  spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue'], sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow'],
+  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk'], bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade'],
+  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz'], street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy'],
+  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'], fresh: ['w_pea'],
+};
+
+export const TRAITS = {
+  breakfast: { n: ['Breakfast', 'DAWN'], t: ['+15% pep regen', '+30% pep regen'], f: (s, k) => { s.regen *= 1 + 0.15 * k; } },
+  bakery: { n: ['Bakery', 'PLATE'], t: ['+8% health', '+16% health'], f: (s, k) => { s.armor = Math.round(s.armor * (1 + 0.08 * k)); } },
+  ocean: { n: ['Ocean', 'TIDE'], t: ['+15% cooling', '+30% cooling'], f: (s, k) => { s.cooling *= 1 + 0.15 * k; } },
+  sweet: { n: ['Sweet', 'SURGE'], t: ['+15% pep', '+30% pep'], f: (s, k) => { s.energy = Math.round(s.energy * (1 + 0.15 * k)); } },
+  spicy: { n: ['Spicy', 'BURN'], t: ['+4% crit', '+8% crit'], f: (s, k) => { s.crit += 0.04 * k; } },
+  street_food: { n: ['Street', 'RUSH'], t: ['+5% speed', '+10% speed'], f: (s, k) => { s.speed *= 1 + 0.05 * k; } },
+  snack: { n: ['Snack', 'CYCLE'], t: ['+6% serving speed', '+12% fire rate'], f: (s, k) => { s.rof *= 1 + 0.06 * k; } },
+  fresh: { n: ['Fresh', 'VENT'], t: ['+10% heat capacity', '+20% heat capacity'], f: (s, k) => { s.heatCap = Math.round(s.heatCap * (1 + 0.1 * k)); } },
+};
+
+const TIER = { common: [1.0, 1300], uncommon: [1.06, 1800], rare: [1.12, 2400], epic: [1.2, 3000] };
+const HEAD = { T: { armor: 230, weight: 85, power: 26, radar: 32, crit: 0.07, spread: 1.02, lock: 0.9 }, D: { armor: 140, weight: 55, power: 36, radar: 46, crit: 0.14, spread: 0.92, lock: 1.1 }, S: { armor: 150, weight: 55, power: 38, radar: 62, crit: 0.09, spread: 0.94, lock: 1.25 }, F: { armor: 120, weight: 44, power: 34, radar: 52, crit: 0.11, spread: 0.9, lock: 1.2 } };
+const CORE = { T: { armor: 480, weight: 230, powerOut: 400, energy: 95, regen: 26, cooling: 16, heatCap: 120 }, D: { armor: 320, weight: 165, powerOut: 470, energy: 110, regen: 32, cooling: 21, heatCap: 115 }, S: { armor: 340, weight: 170, powerOut: 450, energy: 140, regen: 42, cooling: 19, heatCap: 105 }, F: { armor: 280, weight: 140, powerOut: 430, energy: 120, regen: 38, cooling: 24, heatCap: 105 } };
+const ROLE = { T: ['Solid and hard to shift.', 'Heavy plating, modest sensors.'], D: ['Sharp eyes and sharper manners.', 'High crit and output.'], S: ['Keeps the whole table going.', 'Strong sensors and energy systems.'], F: ['Quick, light, already gone.', 'Light and fast-cycling.'] };
+const up = (s) => s.toUpperCase();
+const scale = (o, k) => { const r = { ...o }; for (const f of ['armor', 'powerOut', 'energy', 'regen', 'cooling', 'radar']) if (r[f]) r[f] = Math.round(r[f] * k); return r; };
+
+// What each species' signature ability gives its head and its body. Wearing both gives both.
+const HEAD_SIG = {
+  taunt_guard: { armor: 1.08 }, execute: { critMul: 1.2 }, cleave: { melee: 1.2 }, back_row: { rangeMul: 1.1 }, heal: { regen: 1.2 }, pepper_dash: { dashCost: 0.82 },
+  kernel_combo: { rof: 1.06 }, syrup_start: { energyAdd: 15 }, armor_break: { critAdd: 0.04 }, slow: { lock: 1.2 }, sour_aura: { cooling: 1.1 }, bagel_build: { backCdMul: 0.9 },
+  treat_income: { scrapMul: 1.12 }, status_spread: { luck: 1.5 }, sticky_lane: { spread: 0.9 }, row_shield: { heatCapAdd: 15 }, cleanse: { ventMul: 1.5 }, shakshuka_burn: { rof: 1.04, critAdd: 0.02 },
+  pull_start: { pickup: 1.6 }, copy_luck: { luck: 1.4, scrapMul: 1.05 }, survive_scale: { armor: 1.05, regen: 1.1 }, ginger_decoy: { backCdMul: 0.92, armor: 1.03 }, pearl_stun: { lock: 1.15, critAdd: 0.02 },
+  iceberg_lock: { cooling: 1.08, heatCapAdd: 10 }, thorns: { melee: 1.12, armor: 1.04 }, formation_captain: { radar: 1.2, regen: 1.08 }, shield_breaker: { critMul: 1.15, melee: 1.08 },
+};
+const CORE_SIG = {
+  taunt_guard: { armor: 1.06 }, execute: { rof: 1.05 }, cleave: { melee: 1.1 }, back_row: { rangeMul: 1.06 }, heal: { regen: 1.15 }, pepper_dash: { speed: 1.05 },
+  kernel_combo: { heatCapAdd: 12 }, syrup_start: { energy: 1.1 }, armor_break: { rof: 1.04 }, slow: { cooling: 1.08 }, sour_aura: { heatCapAdd: 15 }, bagel_build: { armor: 1.05 },
+  treat_income: { scrapMul: 1.08 }, status_spread: { cooling: 1.06 }, sticky_lane: { armor: 1.04 }, row_shield: { armor: 1.07 }, cleanse: { regen: 1.1 }, shakshuka_burn: { heatCapAdd: 18 },
+  pull_start: { energyAdd: 14 }, copy_luck: { luck: 1.3 }, survive_scale: { armor: 1.08 }, ginger_decoy: { backCdMul: 0.92 }, pearl_stun: { energyAdd: 12 }, iceberg_lock: { cooling: 1.12 },
+  thorns: { armor: 1.05 }, formation_captain: { regen: 1.08, cooling: 1.04 }, shield_breaker: { critAdd: 0.03 },
+};
+// What each signature actually does in play. A head or a body carries it; wearing both makes it stronger.
+export const SIG_DESC = {
+  taunt_guard: 'Take less damage from the front.', execute: 'Hits on targets below 30% deal more.', cleave: 'Melee swings also strike what is behind the target.', back_row: 'Shots that land beyond 15 m deal more.',
+  heal: 'Slowly mend all the time.', pepper_dash: 'Starting a dash briefly speeds your fire.', kernel_combo: 'Every few shots, one pops for nearly double.', syrup_start: 'Begin each mission with a barrier.',
+  armor_break: 'Critical hits strip armour.', slow: 'Hits sometimes slow.', sour_aura: 'Hostiles close to you hit more weakly.', bagel_build: 'Each defeat adds a little barrier.',
+  treat_income: 'Each defeat drops extra coins.', status_spread: 'Defeated hostiles sometimes leave a burning patch.', sticky_lane: 'Dashing leaves a slowing trail.', row_shield: 'Gain a barrier every 20 seconds.',
+  cleanse: 'Venting clears slows and mends a little.', shakshuka_burn: 'Hits sometimes leave a burning patch.', pull_start: 'Your pilot special also drags hostiles in.', copy_luck: 'Back units sometimes come straight back off cooldown.',
+  survive_scale: 'Damage grows the longer the mission runs.', ginger_decoy: 'A decoy appears the first time you drop below 40%.', pearl_stun: 'Every few hits stuns the target.', iceberg_lock: 'An overheat is cancelled once every half minute.',
+  thorns: 'Hostiles near you take part of the damage you take.', formation_captain: 'Sentries and shoulder pods hit harder.', shield_breaker: 'Deal more to elites and bosses.',
+};
+const MODTXT = { armor: 'hull', regen: 'energy regen', cooling: 'cooling', rof: 'fire rate', melee: 'melee', speed: 'speed', radar: 'radar', lock: 'lock speed', rangeMul: 'range', scrapMul: 'scrap', luck: 'drop luck', pickup: 'pickup range', critMul: 'crit damage', energy: 'energy', ventMul: 'vent speed' };
+// A short readable line for a part's stat changes, e.g. "+8% hull, +4% crit".
+export function modText(m) {
+  if (!m) return '';
+  return Object.entries(m).map(([k, v]) => {
+    if (k === 'critAdd') return '+' + Math.round(v * 100) + '% crit'; if (k === 'energyAdd') return '+' + v + ' energy'; if (k === 'heatCapAdd') return '+' + v + ' heat capacity';
+    if (k === 'dashCost') return Math.round((v - 1) * 100) + '% dash cost'; if (k === 'backCdMul') return Math.round((v - 1) * 100) + '% back cooldown'; if (k === 'spread') return Math.round((v - 1) * 100) + '% spread';
+    return (v >= 1 ? '+' : '') + Math.round((v - 1) * 100) + '% ' + (MODTXT[k] || k);
+  }).join(', ');
+}
+// Each generated species leans its own way: two of its numbers shift by a few percent, chosen and sized by its name.
+function vary(st, sp, kind) {
+  let h = 0; for (const ch of sp + kind) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const keys = kind === 'head' ? ['armor', 'radar', 'weight', 'power'] : ['armor', 'powerOut', 'energy', 'regen', 'cooling', 'heatCap', 'weight'];
+  const r = { ...st }, a = keys[h % keys.length], b = keys[(h >>> 5) % keys.length];
+  r[a] = Math.round(r[a] * (0.9 + ((h >>> 9) % 21) / 100)); if (b !== a) r[b] = Math.round(r[b] * (0.92 + ((h >>> 14) % 17) / 100));
+  if (kind === 'head') { r.crit = +(r.crit + (((h >>> 19) % 7) - 3) / 100).toFixed(2); r.lock = +(r.lock * (0.94 + ((h >>> 23) % 13) / 100)).toFixed(2); }
+  return r;
+}
+
+// All generated catalogue entries, as plain part objects.
+export function speciesParts() {
+  const out = [];
+  const mk = (id, kind, n, d, price, st, sp) => out.push({ id, kind, name: n, desc: d, price, ...(kind === 'head' || kind === 'core' ? vary(st, sp, kind) : st), species: sp });
+  for (const [sp, S] of Object.entries(SPEC)) {
+    const R = REF[sp], [k, price] = TIER[R.rarity];
+    if (S.h) mk('head_' + S.s, 'head', [R.name, up(S.s) + ' Casque'], [ROLE[S.a][0], ROLE[S.a][1]], price, scale(HEAD[S.a], k), sp);
+    mk('core_' + S.s, 'core', [R.name, up(S.s) + ' Hull'], [R.role + '. ' + ROLE[S.a][0], ROLE[S.a][1]], price + 500, scale(CORE[S.a], k), sp);
+  }
+  for (const a of ARMS) mk(a.id, 'arms', a.n, a.d, TIER[REF[a.sp].rarity][1] - 200, a.st, a.sp);
+  for (const l of LEGS) mk(l.id, 'legs', l.n, l.d, TIER[REF[l.sp].rarity][1] + 300, l.st, l.sp);
+  for (const w of WEAPONS) mk(w.id, 'weapon', w.n, w.d, w.price, w.st, w.sp);
+  for (const b of BACKS) mk(b.id, 'back', b.n, b.d, b.price, b.st, b.sp);
+  return out;
+}
+
+// Tag every part with its species and traits (called once on the finished catalogue).
+export function tagParts(PARTS) {
+  for (const [sp, ids] of Object.entries(OWN)) for (const id of ids) if (PARTS[id] && !PARTS[id].species) PARTS[id].species = sp;
+  for (const p of Object.values(PARTS)) if (p.species && REF[p.species]) { p.traits = REF[p.species].traits; if (p.kind === 'head' || p.kind === 'core') { p.forms = REF[p.species].forms; if (!p.mod) { const sig = (p.kind === 'head' ? HEAD_SIG : CORE_SIG)[REF[p.species].ability]; if (sig) { p.mod = sig; p.sig = REF[p.species].abilityText; p.sigKey = REF[p.species].ability; } } } }
+  for (const [t, ids] of Object.entries(WTRAIT)) for (const id of ids) if (PARTS[id] && !PARTS[id].traits) PARTS[id].traits = [t];
+}
+
+// Evolution tiers (0-3) for heads and bodies, held per part id.
+let TIERS = {};
+export const setTiers = (t) => { TIERS = t || {}; };
+export const tierOf = (id) => Math.min(3, TIERS[id] || 0);
+export const tierCost = (p, tier) => Math.max(400, Math.round((p.price || 800) * 0.4 * (tier + 1) / 50) * 50);
+
+// Trait counts and set bonuses for a loadout's parts.
+export function traitCounts(parts) {
+  const n = {};
+  for (const p of parts) for (const t of p.traits || []) n[t] = (n[t] || 0) + 1;
+  return n;
+}
+export function applySets(stats) {
+  const P = stats.parts, list = [P.head, P.core, P.arms, P.legs, P.wl, P.wr, P.bl, P.br];
+  const counts = traitCounts(list);
+  stats.sets = [];
+  stats.sigs = {}; for (const p of [P.head, P.core]) if (p.sigKey) stats.sigs[p.sigKey] = (stats.sigs[p.sigKey] || 0) + 1;
+  for (const [t, n] of Object.entries(counts)) {
+    const k = n >= 6 ? 2 : n >= 4 ? 1 : 0;
+    stats.sets.push({ t, n, k });
+    if (k && TRAITS[t]) TRAITS[t].f(stats, k);
+  }
+  stats.sets.sort((a, b) => b.n - a.n);
+  // evolution tiers on the head and body
+  const th = tierOf(P.head.id), tc = tierOf(P.core.id);
+  if (th) { stats.crit += 0.012 * th; stats.radar = Math.round(stats.radar * (1 + 0.06 * th)); }
+  if (tc) { stats.energy = Math.round(stats.energy * (1 + 0.05 * tc)); stats.cooling *= 1 + 0.05 * tc; }
+  if (th + tc) stats.armor = Math.round(stats.armor * (1 + 0.05 * (th + tc)));
+  // a full species kit (matching head and body) is worth a little extra
+  stats.kit = P.head.species && P.head.species === P.core.species ? P.head.species : null;
+  if (stats.kit) { stats.armor = Math.round(stats.armor * 1.05); stats.regen *= 1.1; }
+  return stats;
+}
+
+// One pilot per species. k = special kind (implemented once per kind in the player).
+const PK = {
+  guard: [['Dig In', 'BRACE'], ['Nothing bothers you for 2.2 seconds.', 'Damage immunity for 2.2 s.'], 15],
+  heal: [['Second Helping', 'FIELD MEND'], ['Mend a quarter of your health over 5 seconds.', 'Regenerate 25% hull over 5 s.'], 24],
+  barrier: [['Wrap Up', 'AEGIS'], ['Gain a 220-point barrier for 8 seconds.', '220-point barrier for 8 s.'], 18],
+  slow: [['Sticky Spill', 'STASIS'], ['Spill a wide slowing puddle around you.', 'Wide slowing field around the frame.'], 16],
+  burn: [['Hot Plate', 'IGNITE'], ['Ring yourself with eight burning patches.', 'Ring of eight burning patches.'], 16],
+  pull: [['Reel In', 'GRAVITY WELL'], ['Drag everyone near the cursor into a pile.', 'Gravity well at the cursor.'], 18],
+  stun: [['Clatter', 'SHOCKWAVE'], ['Stun everyone nearby for 2 seconds.', 'Stun hostiles within 11 m for 2 s.'], 16],
+  haste: [['Sugar High', 'OVERCHARGE'], ['Serve 30% faster with full pep for 6 seconds.', '+30% fire rate and full energy for 6 s.'], 20],
+  cool: [['Chill Out', 'COLD FLUSH'], ['Dump all spice; no new spice for 5 seconds.', 'Purge heat; none generated for 5 s.'], 20],
+  crit: [['Sharp Tongue', 'WEAK POINT'], ['Every hit is critical for 4 seconds.', 'All hits critical for 4 s.'], 20],
+  thorns: [['Prickle', 'RETALIATE'], ['Send back 60% of the oomph you take for 6 seconds.', 'Reflect 60% of damage for 6 s.'], 16],
+  cleanse: [['Fresh Start', 'PURGE'], ['Clear slows and spice, mend a little, shrug off hazards for 6 seconds.', 'Clear debuffs and heat; hazard immunity 6 s.'], 16],
+  gold: [['Tips!', 'SALVAGE BURST'], ['Shake loose a shower of coins.', 'Drops a burst of scrap.'], 30],
+  mark: [['Season', 'DESIGNATE'], ['Mark everyone nearby: they take 30% more oomph for 6 seconds.', 'Mark hostiles within 14 m: +30% damage taken for 6 s.'], 18],
+  strike: [['Order Up', 'FIRE MISSION'], ['Call five strikes around the cursor.', 'Five delayed strikes at the cursor.'], 20],
+  sentry: [['Helper', 'DEPLOY SENTRY'], ['Drop a small turret that fights for 12 seconds.', 'Deploy a sentry for 12 s.'], 22],
+  decoy: [['Lookalike', 'DECOY'], ['Leave a copy of yourself for 6 seconds.', 'Decoy for 6 s.'], 18],
+  finish: [['Last Bite', 'EXECUTE'], ['Finish off everyone nearby who is below 25% health.', 'Destroys hostiles within 16 m below 25% hull.'], 22],
+  brake: [['Slow Sip', 'TIME BRAKE'], ['Slow time for 3 seconds.', 'Time runs at 40% for 3 s.'], 24],
+};
+const PM = { armor: ['+8% health.', '+8% hull.'], speed: ['+6% speed.', '+6% speed.'], cooling: ['+12% cooling.', '+12% cooling.'], regen: ['+15% pep regen.', '+15% energy regen.'], rof: ['+6% serving speed.', '+6% serving speed.'], critAdd: ['+4% critical chance.', '+4% critical chance.'], scrapMul: ['+15% coins.', '+15% scrap.'], rangeMul: ['+10% range.', '+10% range.'], energy: ['+15% pep.', '+15% energy.'] };
+const PV = { armor: 1.08, speed: 1.06, cooling: 1.12, regen: 1.15, rof: 1.06, critAdd: 0.04, scrapMul: 1.15, rangeMul: 1.1, energy: 1.15 };
+const PILOT_OF = {
+  pepper_prawn: ['crit', 'speed'], hot_chip_hamster: ['haste', 'rof'], pancake_penguin: ['barrier', 'energy'], pretzel_python: ['slow', 'cooling'], curry_crab: ['mark', 'armor'],
+  popcorn_porcupine: ['haste', 'critAdd'], yogurt_yeti: ['stun', 'armor'], bagel_beaver: ['sentry', 'armor'], bao_bun_badger: ['gold', 'scrapMul'], donut_dodo: ['brake', 'speed'],
+  kimchi_chameleon: ['burn', 'critAdd'], waffle_walrus: ['slow', 'armor'], dumpling_armadillo: ['cleanse', 'regen'], lemon_meringue_lynx: ['crit', 'critAdd'], shakshuka_shark: ['burn', 'rof'],
+  saltwater_taffy_otter: ['pull', 'regen'], croissant_kraken: ['pull', 'energy'], fortune_cookie_fox: ['decoy', 'scrapMul'], mochi_mammoth: ['guard', 'armor'], gingerbread_golem: ['sentry', 'armor'],
+  boba_basilisk: ['stun', 'rangeMul'], iceberg_oyster: ['brake', 'cooling'], granola_goat: ['gold', 'speed'], breakfast_burrito_boar: ['strike', 'rof'], caesar_salamander: ['heal', 'regen'],
+  cucumber_cobra: ['cool', 'cooling'], avocado_axolotl: ['thorns', 'armor'], herb_hare: ['haste', 'speed'], green_juice_goose: ['strike', 'rangeMul'], caprese_capybara: ['barrier', 'energy'],
+  vinaigrette_viper: ['mark', 'critAdd'], kelp_koala: ['slow', 'armor'], melon_mint_mantis: ['cleanse', 'rof'], coconut_shrimp_sheep: ['finish', 'critAdd'], crab_cake_caterpillar: ['thorns', 'scrapMul'],
+  pico_de_gallo_gecko: ['strike', 'rof'],
+};
+export function speciesPilots() {
+  let line = 30;
+  return Object.entries(PILOT_OF).map(([sp, [k, m]]) => {
+    const R = REF[sp], S = SPEC[sp];
+    return { id: 'p_' + (S ? S.s : sp.split('_').pop()), type: 'pilot', name: [R.name, 'LINE ' + (line++) + ' // ' + R.name], price: TIER[R.rarity][1], cd: PK[k][2], special: PK[k][0], desc: PK[k][1], passive: PM[m], sk: k, mod: { [m]: PV[m] }, species: sp };
+  });
+}
+
+// Extensions drawn from the reference pantry. mod = stat multipliers (or *Add for flat adds); drink = a one-shot per mission.
+const X = (id, name, price, desc, o) => ({ id, type: 'ext', name, price, desc, ...o });
+export const PANTRY = [
+  X('x_butter', ['Butter Pat', 'Hull Wax'], 600, ['+10% health.', '+10% hull.'], { mod: { armor: 1.1 } }),
+  X('x_cheese', ['Cheese Star', 'Heat Sink Fins'], 700, ['+25 spice capacity.', '+25 heat capacity.'], { mod: { heatCapAdd: 25 } }),
+  X('x_bacon', ['Bacon Strips', 'Servo Grease'], 800, ['+8% speed.', '+8% speed.'], { mod: { speed: 1.08 } }),
+  X('x_basil', ['Basil Leaf', 'Regen Coil'], 800, ['+25% pep regen.', '+25% energy regen.'], { mod: { regen: 1.25 } }),
+  X('x_garlic', ['Garlic Clove', 'Proximity Charge'], 900, ['+15% melee oomph.', '+15% melee oomph.'], { mod: { melee: 1.15 } }),
+  X('x_sesame', ['Sesame Seeds', 'Feed Tuner'], 1000, ['+8% serving speed.', '+8% serving speed.'], { mod: { rof: 1.08 } }),
+  X('x_lemon', ['Lemon Wedge', 'Rangefinder'], 900, ['+12% range.', '+12% range.'], { mod: { rangeMul: 1.12 } }),
+  X('x_truffle', ['Golden Truffle Crown', 'Prospector Array'], 1600, ['+25% coins.', '+25% scrap.'], { mod: { scrapMul: 1.25 } }),
+  X('x_caviar', ['Caviar Pearls', 'Targeting Pearls'], 1500, ['+6% critical chance and steadier aim.', '+6% crit, -10% spread.'], { mod: { critAdd: 0.06, spread: 0.9 } }),
+  X('x_brew', ['Bean Brew', 'Stim Injector'], 1100, ['Drink: start each order serving 30% faster for 20 seconds.', 'One-shot: +30% fire rate for the first 20 s of a mission.'], { drink: 'brew' }),
+  X('x_fizz', ['Berry Fizz', 'Emergency Nanites'], 1300, ['Drink: the first time you drop below 35% health, mend 30%.', 'One-shot: restores 30% hull when it first drops below 35%.'], { drink: 'fizz' }),
+  X('x_tea', ['Citrus Tea', 'Coolant Charge'], 1100, ['Drink: your first boil-over is cancelled and cooled instantly.', 'One-shot: cancels your first overheat.'], { drink: 'tea' }),
+  X('x_boba', ['Boba Night Tea', 'Reflex Buffer'], 1500, ['Drink: the first heavy hit you take slows time for 3 seconds.', 'One-shot: first heavy hit triggers 3 s of time dilation.'], { drink: 'boba' }),
+];

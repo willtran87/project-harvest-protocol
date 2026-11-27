@@ -306,6 +306,15 @@ export const BREAKABLES = {
   },
   // Big explosive: hot-sauce tank (cozy) / fuel bladder (horror)
   dtank(b, P, r, horror) {
+    if (!horror) { // a giant party popper on a trestle
+      for (const x of [-0.7, 0.7]) { b.box(P.wood, 0.14, 0.8, 0.14, x, 0.4, 0.5, 0.3); b.box(P.wood, 0.14, 0.8, 0.14, x, 0.4, -0.5, -0.3); b.box(P.woodD, 0.16, 0.1, 1.2, x, 0.5, 0); }
+      const cols = [0xff8ab0, 0xfffbe8, 0x6fd0ff, 0xfffbe8, 0xffd84a, 0xfffbe8];
+      for (let i = 0; i < 6; i++) b.cyl(cols[i], 0.5 + i * 0.07, 0.57 + i * 0.07, 0.42, 12, -1.05 + i * 0.42, 1.25, 0, 0, 0, H);
+      b.cyl(0xffd84a, 0.96, 0.96, 0.08, 12, 1.3, 1.25, 0, 0, 0, H); b.ball(0xd8442f, 0.2, 0, -1.34, 1.25, 0); b.cyl(0xfffbe8, 0.02, 0.02, 0.6, 3, -1.6, 1.05, 0, 0, 0, 0.6);
+      for (let i = 0; i < 5; i++) b.box([0xff5a7a, 0x6fd0ff, 0xffd84a, 0x8dff6a, 0xc48aff][i], 0.1, 0.03, 0.5, 1.5, 1.5 - i * 0.14, -0.5 + i * 0.26, 0.4, i, 0.3);
+      b.torus(0xd8442f, 0.3, 0.07, 0, 2.02, 0, 0, 0, 0, 8); b.torus(0xd8442f, 0.3, 0.07, 0, 2.02, 0, 0, H, 0, 8);
+      return { hx: 1.6, hz: 0.9, h: 2.2, hp: 45, scrap: 0, explosive: true, blast: 6.5, dmg: 160, colors: [0xff8ab0, 0x6fd0ff, 0xffd84a, 0xfffbe8] };
+    }
     b.cyl(P.metalD, 0.3, 0.3, 0.5, 6, 0.6, 0.25, 0.5); b.cyl(P.metalD, 0.3, 0.3, 0.5, 6, -0.6, 0.25, 0.5); b.cyl(P.metalD, 0.3, 0.3, 0.5, 6, 0.6, 0.25, -0.5); b.cyl(P.metalD, 0.3, 0.3, 0.5, 6, -0.6, 0.25, -0.5);
     b.cyl(horror ? 0x8a2f25 : 0xd8442f, 0.9, 0.9, 2.4, 12, 0, 1.2, 0, 0, 0, H); b.ball(horror ? 0x8a2f25 : 0xd8442f, 0.9, 1, 1.2, 1.2, 0, 0.5, 1, 1); b.ball(horror ? 0x8a2f25 : 0xd8442f, 0.9, 1, -1.2, 1.2, 0, 0.5, 1, 1);
     for (const x of [-0.7, 0.7]) b.cyl(horror ? 0x23252d : 0xfaf3e4, 0.92, 0.92, 0.14, 12, x, 1.2, 0, 0, 0, H);
@@ -313,3 +322,117 @@ export const BREAKABLES = {
     return { hx: 1.6, hz: 0.9, h: 2.2, hp: 45, scrap: 0, explosive: true, blast: 6.5, dmg: 160, colors: [0xd8442f, P.metalD] };
   },
 };
+
+// Small street furniture and bigger stalls, all breakable. `leaves` puts something on the ground when they go.
+Object.assign(BREAKABLES, {
+  dchair(b, P, r, horror) {
+    b.box(P.wood, 0.5, 0.06, 0.5, 0, 0.5, 0); for (const [x, z] of [[0.2, 0.2], [-0.2, 0.2], [0.2, -0.2], [-0.2, -0.2]]) b.box(P.woodD, 0.06, 0.5, 0.06, x, 0.25, z);
+    b.box(P.wood, 0.5, 0.5, 0.06, 0, 0.8, -0.22); if (!horror) b.box(P.cloth2, 0.4, 0.05, 0.4, 0, 0.55, 0);
+    return { hx: 0.3, hz: 0.3, h: 1.0, hp: 8, scrap: 1, colors: [P.wood, P.woodD] };
+  },
+  dlantern(b, P, r, horror) {
+    b.cyl(P.metalD, 0.06, 0.08, 1.9, 6, 0, 0.95, 0); b.cyl(P.metalD, 0.2, 0.24, 0.1, 8, 0, 0.05, 0);
+    b.box(P.metal, 0.3, 0.06, 0.3, 0, 2.3, 0); b.gbox(horror ? P.glow : 0xffd27a, horror ? 2.2 : 1.6, 0.24, 0.34, 0.24, 0, 2.08, 0); b.box(P.metal, 0.34, 0.05, 0.34, 0, 1.88, 0);
+    return { hx: 0.2, hz: 0.2, h: 2.3, hp: 10, scrap: 1, sparks: horror, colors: [P.metal, P.metalD] };
+  },
+  dbin(b, P, r, horror) {
+    b.cyl(P.metal, 0.36, 0.3, 0.8, 10, 0, 0.4, 0); b.cyl(P.metalD, 0.4, 0.4, 0.08, 10, 0, 0.84, 0); b.torus(P.metalD, 0.36, 0.03, 0, 0.5, 0);
+    if (!horror) b.ball(P.food2, 0.12, 0, 0.1, 0.92, 0);
+    return { hx: 0.36, hz: 0.36, h: 0.9, hp: 16, scrap: 2, colors: [P.metal, P.metalD] };
+  },
+  dplanter(b, P, r, horror) {
+    b.cbox(P.woodD, 0.9, 0.5, 0.5, 0, 0.25, 0, 0.04); b.box(P.wood, 0.94, 0.08, 0.54, 0, 0.5, 0);
+    for (let i = 0; i < 3; i++) { if (horror) b.cyl(P.metalD, 0.03, 0.03, 0.5, 4, -0.28 + i * 0.28, 0.76, 0, 0, 0, (i - 1) * 0.3); else { b.ball(P.plant, 0.2, 0, -0.28 + i * 0.28, 0.7, 0); b.ball([P.food1, P.cloth3, P.food3][i], 0.08, 0, -0.28 + i * 0.28, 0.9, 0.06); } }
+    return { hx: 0.48, hz: 0.28, h: 0.9, hp: 14, scrap: 1, colors: [P.wood, P.woodD, P.plant] };
+  },
+  dfryer(b, P, r, horror) {
+    if (!horror) { // the market fryer is a popcorn machine; it leaves butter, not fire
+      b.cbox(0xd8442f, 1.0, 0.7, 0.8, 0, 0.35, 0, 0.05); for (let i = -2; i <= 2; i++) b.box(0xfffbe8, 0.1, 0.7, 0.82, i * 0.2, 0.35, 0);
+      b.cbox(0xdff4ff, 0.9, 0.7, 0.7, 0, 1.06, 0, 0.06); b.box(0xd8442f, 1.04, 0.1, 0.84, 0, 1.45, 0); b.box(0xffd84a, 0.5, 0.16, 0.04, 0, 1.46, 0.43);
+      for (let i = 0; i < 9; i++) b.ball(i % 3 ? 0xfffbe8 : 0xffe08a, 0.13, 0, (i % 3 - 1) * 0.24, 0.86 + ((i / 3) | 0) * 0.14, (i % 2 ? 0.14 : -0.14));
+      for (const x of [-0.4, 0.4]) b.cyl(P.woodD, 0.16, 0.16, 0.08, 8, x, 0.1, 0.42, Math.PI / 2);
+      return { hx: 0.52, hz: 0.42, h: 1.5, hp: 30, scrap: 4, explosive: true, blast: 3.2, dmg: 60, leaves: 'slow', colors: [0xfffbe8, 0xffe08a, 0xd8442f] };
+    }
+    b.cbox(P.metal, 1.0, 0.9, 0.8, 0, 0.45, 0, 0.05); b.box(P.metalD, 1.04, 0.08, 0.84, 0, 0.9, 0); b.gbox(horror ? 0xff5a1a : 0xffc21a, horror ? 2.2 : 1.4, 0.8, 0.04, 0.6, 0, 0.96, 0);
+    for (const x of [-0.3, 0.3]) { b.cyl(P.metalD, 0.03, 0.03, 0.5, 4, x, 1.2, -0.2, 0.3); b.box(P.metalD, 0.3, 0.2, 0.3, x, 0.98, 0.1); }
+    b.gbox(P.accent, 1.6, 0.1, 0.1, 0.03, 0.3, 0.6, 0.41);
+    return { hx: 0.52, hz: 0.42, h: 1.0, hp: 30, scrap: 4, explosive: true, blast: 3.2, dmg: 60, leaves: 'burn', colors: [P.metal, P.metalD, 0xffc21a] };
+  },
+  dsoda(b, P, r, horror) {
+    b.cbox(P.wood, 1.0, 0.5, 0.8, 0, 0.25, 0, 0.04); b.box(P.woodD, 1.04, 0.06, 0.84, 0, 0.5, 0);
+    for (let i = 0; i < 6; i++) { const x = -0.3 + (i % 3) * 0.3, z = i < 3 ? -0.18 : 0.18; b.cyl(horror ? P.metalD : [0x6fd0ff, 0xff8ab0, 0x8dff6a][i % 3], 0.1, 0.1, 0.4, 6, x, 0.7, z); b.cyl(P.metal, 0.05, 0.05, 0.12, 6, x, 0.96, z); }
+    return { hx: 0.52, hz: 0.42, h: 1.0, hp: 18, scrap: 3, leaves: 'slow', colors: [P.wood, 0x6fd0ff, 0xff8ab0] };
+  },
+  dflour(b, P, r, horror) {
+    for (let i = 0; i < 3; i++) b.ball(horror ? P.metalD : 0xf4ece0, 0.46, 1, (i - 1) * 0.5, 0.3 + (i === 1 ? 0.5 : 0), (i === 1 ? 0 : 0.1), 1.2, 0.7, 0.9);
+    b.box(horror ? P.accent : P.cloth2, 0.3, 0.2, 0.03, 0, 0.84, 0.36);
+    return { hx: 0.8, hz: 0.5, h: 1.2, hp: 20, scrap: 2, leaves: 'cloud', colors: [0xf4ece0, 0xe0d4c0] };
+  },
+  dstall(b, P, r, horror) {
+    b.cbox(P.wood, 3.0, 0.9, 1.4, 0, 0.45, 0, 0.05); b.box(P.woodD, 3.06, 0.1, 1.46, 0, 0.94, 0);
+    for (const x of [-1.4, 1.4]) for (const z of [-0.6, 0.6]) b.box(P.woodD, 0.12, 2.5, 0.12, x, 1.25, z);
+    for (let i = 0; i < 6; i++) b.box(i % 2 ? P.cloth2 : P.cloth3, 0.54, 0.08, 1.9, -1.35 + i * 0.54, 2.56, 0.1, 0.16, 0, 0);
+    b.box(P.woodD, 3.2, 0.1, 0.1, 0, 2.4, 1.0);
+    for (let i = 0; i < 5; i++) { if (horror) b.box(P.metalD, 0.34, 0.3, 0.34, -1.1 + i * 0.55, 1.14, 0.2, 0, i, 0); else b.ball([P.food1, P.food2, P.food3][i % 3], 0.2, 0, -1.1 + i * 0.55, 1.16, 0.2); }
+    if (horror) b.gbox(P.glow, 1.6, 0.6, 0.2, 0.04, 0, 0.5, 0.72);
+    return { hx: 1.55, hz: 0.8, h: 2.6, hp: 120, scrap: 9, colors: [P.wood, P.woodD, P.cloth2, P.cloth3] };
+  },
+});
+
+Object.assign(BREAKABLES, {
+  // Balloon cart (market) / gas canister rack (war): pops, and sets off its neighbours.
+  dballoon(b, P, r, horror) {
+    b.cbox(P.wood, 0.9, 0.5, 0.6, 0, 0.45, 0, 0.04); for (const x of [-0.36, 0.36]) b.cyl(P.woodD, 0.2, 0.2, 0.08, 8, x, 0.2, 0.34, Math.PI / 2);
+    for (let i = 0; i < 5; i++) {
+      const x = -0.3 + i * 0.15, top = 1.7 + (i % 2) * 0.4 + (i === 2 ? 0.3 : 0);
+      if (horror) { b.cyl(P.metalD, 0.1, 0.1, 0.6, 6, x * 1.6, 1.0, 0); b.gbox(P.accent, 1.8, 0.06, 0.06, 0.03, x * 1.6, 1.1, 0.11); }
+      else { b.cyl(0xfffbe8, 0.01, 0.01, top - 0.7, 3, x, (top + 0.7) / 2, 0); b.ball([0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff][i], 0.24, 1, x * 1.8, top, (i % 2) * 0.16, 1, 1.2, 1); }
+    }
+    return { hx: 0.48, hz: 0.34, h: 1.1, hp: 8, scrap: 2, explosive: true, blast: 2.6, dmg: 22, colors: [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a] };
+  },
+});
+
+// ---------------------------------------------------------------------
+// Cover and height. A low wall stops shots and feet; a plinth stops feet but can be shot over; a bridge crosses overhead on two posts.
+// ---------------------------------------------------------------------
+Object.assign(BREAKABLES, {
+  // Flour-sack wall with a flower box on top (market) / sandbag wall with a wire coil (war). Dashing into it does not knock it down.
+  dwall(b, P, r, horror) {
+    const sack = horror ? [0x4a463e, 0x3c3932, 0x55504a] : [0xf4ece0, 0xe6d8c0, 0xf2e2c8];
+    for (let row = 0; row < 3; row++) for (let i = 0; i < (row % 2 ? 3 : 4); i++) b.rbox(sack[(i + row) % 3], 0.78, 0.4, 0.74, -1.14 + i * 0.76 + (row % 2 ? 0.38 : 0), 0.2 + row * 0.38, r.range(-0.04, 0.04), 0.12, 0, r.range(-0.12, 0.12), 0);
+    if (horror) { for (let i = 0; i < 4; i++) b.torus(P.metalD, 0.2, 0.02, -1.05 + i * 0.7, 1.42, 0, 0, H, 0, 7); b.box(P.accent, 0.5, 0.26, 0.03, 0.4, 0.6, 0.4, 0, 0, 0.1); }
+    else { for (let i = 0; i < 3; i++) { b.box(0xe2573d, 0.4, 0.05, 0.02, -0.76 + i * 0.76, 0.24, 0.38); b.box(0xe2573d, 0.26, 0.05, 0.02, -0.76 + i * 0.76, 0.14, 0.38); } b.cbox(P.wood, 2.6, 0.2, 0.5, 0, 1.3, 0, 0.03); for (let i = 0; i < 6; i++) { b.ball(P.plant, 0.2, 0, -1.05 + i * 0.42, 1.48, 0); b.ball([P.food1, P.cloth3, 0xffd84a][i % 3], 0.09, 0, -1.05 + i * 0.42, 1.66, 0.05); } }
+    return { hx: 1.52, hz: 0.42, h: 1.4, hp: 150, scrap: 4, sturdy: true, rubble: true, colors: [sack[0], sack[1], horror ? P.metalD : P.plant] };
+  },
+});
+export function lowWall(b, P, r, horror) {
+  const c = horror ? P.stoneD : P.stone, c2 = horror ? P.metalD : P.stoneD;
+  b.cbox(c, 3.04, 1.2, 0.74, 0, 0.6, 0, 0.05); b.cbox(c2, 3.14, 0.16, 0.86, 0, 1.28, 0, 0.04); b.box(c2, 3.1, 0.14, 0.82, 0, 0.07, 0);
+  for (let i = 0; i < 5; i++) b.box(c2, 0.04, 0.9, 0.76, -1.2 + i * 0.6, 0.62, 0);
+  if (horror) { b.gbox(P.glow, 1.6, 0.5, 0.06, 0.03, r.range(-0.8, 0.8), 0.8, 0.38); for (let i = 0; i < 3; i++) b.cyl(P.metalD, 0.03, 0.03, r.range(0.3, 0.7), 4, r.range(-1.3, 1.3), 1.5, r.range(-0.2, 0.2), r.range(-0.4, 0.4), 0, r.range(-0.4, 0.4)); }
+  else { for (let i = 0; i < 4; i++) { b.ball(P.plant, 0.24, 0, -1.1 + i * 0.74, 1.46, 0, 1.3, 0.8, 1); b.ball([P.food1, P.cloth3, P.cloth2, 0xffd84a][i], 0.09, 0, -1.1 + i * 0.74, 1.66, 0.08); } b.box(P.cloth1, 0.9, 0.5, 0.03, 0, 0.7, 0.39); b.box(P.cloth2, 0.7, 0.1, 0.035, 0, 0.74, 0.39); }
+  return { hx: 1.52, hz: 0.42, h: 1.4 };
+}
+// A raised terrace with steps up each side and something small on top.
+export function plinth(b, P, r, horror, w = 5, d = 5) {
+  const c = horror ? P.stoneD : P.stone, c2 = horror ? P.metalD : P.stoneD, hgt = 0.62;
+  b.cbox(c, w, hgt, d, 0, hgt / 2, 0, 0.05); b.box(c2, w + 0.12, 0.08, d + 0.12, 0, hgt + 0.02, 0); b.box(horror ? 0x1c1d20 : P.cloth2, w - 0.6, 0.03, d - 0.6, 0, hgt + 0.07, 0);
+  for (const s of [1, -1]) { // steps and a ramp wedge
+    for (let k = 0; k < 2; k++) { b.box(c2, 1.6, hgt * (1 - (k + 1) / 3), 0.4, 0, hgt * (1 - (k + 1) / 3) / 2, s * (d / 2 + 0.2 + k * 0.4)); }
+    b.box(c2, 0.5, 0.06, 1.5, s * (w / 2 + 0.52), hgt / 2, 0, 0, 0, s * -0.56);
+  }
+  for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { b.box(c2, 0.2, 0.5, 0.2, x * (w / 2 - 0.14), hgt + 0.25, z * (d / 2 - 0.14)); if (horror) b.gbox(P.glow2, 1.8, 0.1, 0.1, 0.1, x * (w / 2 - 0.14), hgt + 0.55, z * (d / 2 - 0.14)); else b.ball(P.cloth3, 0.14, 0, x * (w / 2 - 0.14), hgt + 0.58, z * (d / 2 - 0.14)); }
+  if (horror) { b.cbox(P.metalD, 1.2, 0.4, 0.8, r.range(-0.6, 0.6), hgt + 0.2, r.range(-0.6, 0.6), 0.04, 0, r.range(0, 3), 0); b.cyl(P.metal, 0.2, 0.2, 0.36, 7, 0.9, hgt + 0.18, -0.8); }
+  else { b.cyl(P.cloth2, 0.7, 0.7, 0.06, 10, 0, hgt + 0.42, 0); b.cyl(P.metalD, 0.06, 0.06, 0.4, 5, 0, hgt + 0.2, 0); b.ball(P.food1, 0.1, 0, 0.2, hgt + 0.5, 0.1); b.ball(P.food2, 0.1, 0, -0.2, hgt + 0.5, -0.1); for (const s of [1, -1]) b.box(P.wood, 0.4, 0.3, 0.4, s * 1.0, hgt + 0.15, 0.2); }
+  return { hx: w / 2, hz: d / 2, h: 0.7 };
+}
+// A footbridge on two posts; local x runs across the gap.
+export function bridge(b, P, horror, span = 12) {
+  const c = horror ? P.metalD : P.wood, c2 = horror ? P.metal : P.woodD, y = 3.5;
+  for (const s of [1, -1]) { b.cbox(c2, 1.0, y, 1.0, s * span / 2, y / 2, 0, 0.06); b.cbox(c, 1.3, 0.2, 1.3, s * span / 2, y + 0.1, 0, 0.04); for (let k = 0; k < 5; k++) b.box(c, 0.9, 0.08, 0.3, s * (span / 2 + 0.9 + k * 0.1), 0.3 + k * 0.6, 0.6, 0, 0, s * 0.2); }
+  b.box(c, span, 0.16, 1.5, 0, y, 0); for (let i = 0; i < Math.round(span / 0.6); i++) b.box(c2, 0.5, 0.05, 1.56, -span / 2 + 0.3 + i * 0.6, y + 0.1, 0);
+  for (const z of [0.74, -0.74]) { b.box(c2, span, 0.07, 0.07, 0, y + 0.8, z); for (let i = 0; i <= Math.round(span / 1.5); i++) b.box(c2, 0.07, 0.8, 0.07, -span / 2 + i * (span / Math.round(span / 1.5)), y + 0.4, z); }
+  if (horror) { for (let i = -1; i <= 1; i++) b.gbox(i ? P.glow : P.glow2, 2, 0.5, 0.12, 0.05, i * span * 0.28, y - 0.2, 0.78); b.cyl(0x101114, 0.03, 0.03, 1.6, 4, span * 0.2, y - 0.9, 0); }
+  else for (let i = 0; i < Math.round(span / 0.9); i++) { b.cone([P.cloth1, P.cloth3, P.cloth2, 0xffd84a][i % 4], 0.18, 0.4, 3, -span / 2 + 0.6 + i * 0.9, y - 0.3, 0.78, Math.PI); if (i % 2) b.gball(0xffe6a0, 1.5, 0.07, 0, -span / 2 + 0.6 + i * 0.9, y - 0.06, 0.8); }
+  return [{ x: span / 2, z: 0, hx: 0.56, hz: 0.56, h: 4 }, { x: -span / 2, z: 0, hx: 0.56, hz: 0.56, h: 4 }];
+}

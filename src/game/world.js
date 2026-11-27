@@ -4,21 +4,50 @@ import { Builder, toonMat } from '../gfx/build.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { ARENAS } from './arenas.js';
 import { PROPS, explosiveBarrel, rimDecor, propDetail } from './props.js';
-import { buildCenterpiece, SETPIECES, BREAKABLES, arch } from './landmarks.js';
+import { buildCenterpiece, SETPIECES, BREAKABLES, arch, lowWall, plinth, bridge } from './landmarks.js';
 import { addLights } from './hangar.js';
 import { Theme, LOOKS } from '../core/theme.js';
 import { makeRng, rand } from '../core/util.js';
+import { buildScenery } from './scenery.js';
+import { Plan, R } from './layout.js';
 
 const WATER_FRAG = /* glsl */`
 uniform float time; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; varying vec3 vW;
+uniform sampler2D uMask; uniform float uExt; uniform float uNight; uniform float uWar; uniform vec4 uRip[8]; uniform vec4 uLit[4]; uniform vec3 uLitC[4];
 void main(){
   vec2 p = floor(vW.xz * 6.0) / 6.0;
   float n = sin(p.x * 0.9 + time * 0.8 + sin(p.y * 0.7 + time * 0.5) * 1.5) * sin(p.y * 1.3 - time * 0.6 + sin(p.x * 0.5) * 1.2);
   float s = sin(p.x * 3.1 + p.y * 2.3 + time * 2.0) * sin(p.x * 1.7 - p.y * 2.9 - time * 1.3);
   vec3 col = n > 0.1 ? c2 : c1;
+  // a long slow swell under the chop
+  float sw = sin(p.x * 0.22 + p.y * 0.31 + time * 0.5) * sin(p.x * 0.13 - p.y * 0.17 - time * 0.3);
+  if (sw > 0.55) col = mix(col, c2, 0.45); else if (sw < -0.6) col = mix(col, c1 * 0.82, 0.6);
   if (n > 0.8 || s > 0.93) col = c3;
+  // foam lapping at the quay: bands that roll in toward the shore
+  vec2 uv = p / (2.0 * uExt) + 0.5;
+  if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+    float d = texture2D(uMask, uv).r * 8.0;
+    float lap = sin(d * 2.4 + time * 1.5 + sin(p.x * 0.7 + p.y * 0.5) * 1.3);
+    if (d < 0.45 || (d < 2.8 && lap > 0.74 + d * 0.06)) col = mix(c3, vec3(1.0), uWar > 0.5 ? 0.0 : 0.5);
+    else if (d < 1.6) col = mix(col, c2, 0.5);
+  }
+  // rings from shots, feet and rising fish
+  for (int i = 0; i < 8; i++) { vec4 r = uRip[i]; if (r.w > 0.0) { float q = distance(p, r.xy); if (abs(q - r.z) < 0.16 + 0.06 * r.w) col = mix(col, c3, clamp(r.w * 1.4, 0.0, 1.0)); else if (q < r.z && r.z < 0.9) col = mix(col, c3, r.w * 0.6); } }
+  // flashes from the fight, broken up on the chop
+  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { float q = distance(p, L.xy); float g = L.w * (1.0 - smoothstep(0.0, L.z * 1.6, q)); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } }
+  // stars on the water at night; neon glints on the oil in the war layer
+  float h = fract(sin(dot(floor(vW.xz * 2.0), vec2(127.1, 311.7))) * 43758.5453);
+  if (h > 0.991 && sin(time * 2.0 + h * 90.0) > 0.1) col = mix(col, uWar > 0.5 ? c3 * 1.3 : vec3(1.0, 0.97, 0.85), max(uNight * 0.9, uWar * 0.85));
   gl_FragColor = vec4(col, 1.0);
 }`;
+// Shared by every water surface and the wet-ground sheet: a shore-distance / inside mask, ripple rings, and the lights the fight throws.
+function makeWaterU(sdf, half, horror) {
+  const S = 256, ext = half + 8, d = new Uint8Array(S * S * 4);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const s = sdf(((i + 0.5) / S) * 2 * ext - ext, ((j + 0.5) / S) * 2 * ext - ext), k = (j * S + i) * 4; d[k] = Math.max(0, Math.min(255, Math.round((-s / 8) * 255))); d[k + 1] = s > 0.3 ? 255 : 0; d[k + 2] = Math.max(0, Math.min(255, Math.round((s / 8) * 255))); d[k + 3] = 255; }
+  const tex = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, 0));
+  return { uMask: { value: tex }, uExt: { value: ext }, uNight: { value: 0 }, uWar: { value: horror ? 1 : 0 }, uRip: { value: v4(8) }, uLit: { value: v4(4) }, uLitC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) } };
+}
 const WATER_VERT = /* glsl */`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 function texturedPlane(size, tex, y) {
@@ -31,16 +60,154 @@ function texturedPlane(size, tex, y) {
   return m;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Footprints. An arena is a union of discs, lanes, rings and rooms inside a big square; everything outside is water, town or cliff.
+const SHAPE_OF = { cross: 'trail', piers: 'islands', ring: 'lake', line: 'ell', open: 'arena', maze: 'ringroad', parade: 'pier', halls: 'cross', gauntlet: 'crescent' };
+const CHOKE = 4.9, STREET = 6.6; // half-widths: the narrowest lane still leaves a route its 6 clear after the edge wobble
+function makeShape(kind, h, seed, opts) {
+  const P = [], D = [], ST = [], GT = [];
+  const disc = (u, v, r) => P.push([0, u * h, v * h, r * h]);
+  const lane = (u0, v0, u1, v1, w) => P.push([1, u0 * h, v0 * h, u1 * h, v1 * h, w]);
+  const room = (u, v, hu, hv) => P.push([4, u * h, v * h, hu * h, hv * h]);
+  const dist = (u, v, r) => D.push({ x: u * h, z: v * h, r: r * h });
+  const stage = (u, v, r) => ST.push({ x: u * h, z: v * h, r: r * h });
+  // a gate sits in the gap between two spaces, on the line joining them
+  const gate = (u0, v0, r0, u1, v1, r1, w) => { const d = Math.hypot(u1 - u0, v1 - v0), t = (r0 + (d - r0 - r1) / 2) / d; GT.push({ x: (u0 + (u1 - u0) * t) * h, z: (v0 + (v1 - v0) * t) * h, w, yaw: Math.atan2(u1 - u0, v1 - v0) }); };
+  let edge = 'town';
+  switch (kind) {
+    case 'islands': edge = 'water';
+      disc(0, 0, 0.36); dist(0, 0, 0.34);
+      for (const [su, sv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { disc(su * 0.63, sv * 0.63, 0.345); lane(0, 0, su * 0.63, sv * 0.63, CHOKE); dist(su * 0.63, sv * 0.63, 0.34); }
+      lane(0.63, 0.63, -0.63, 0.63, CHOKE); lane(0.63, -0.63, -0.63, -0.63, CHOKE); // outer boardwalks, so the islands make a loop
+      break;
+    case 'lake': edge = 'water';
+      P.push([2, 0, 0, 0.56 * h, 0.93 * h]); disc(0, 0, 0.24); dist(0, 0, 0.3);
+      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { lane(0, 0, u * 0.62, v * 0.62, CHOKE); dist(u * 0.75, v * 0.75, 0.42); }
+      break;
+    case 'ringroad': edge = 'water';
+      P.push([3, 0.5 * h, 0.9 * h]); disc(0, 0, 0.27); dist(0, 0, 0.32);
+      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { lane(0, 0, u * 0.56, v * 0.56, 5); dist(u * 0.7 + v * 0.35, v * 0.7 - u * 0.35, 0.46); }
+      break;
+    case 'ell':
+      disc(0, 0, 0.3); room(0, 0.67, 0.37, 0.28); room(0.67, 0, 0.28, 0.37); lane(0, 0, 0, 0.6, CHOKE); lane(0, 0, 0.6, 0, CHOKE);
+      disc(-0.56, -0.56, 0.39); lane(0, 0, -0.56, -0.56, STREET); disc(-0.7, 0.2, 0.27); lane(-0.56, -0.56, -0.7, 0.2, CHOKE); disc(0.2, -0.7, 0.27); lane(-0.56, -0.56, 0.2, -0.7, CHOKE);
+      dist(0, 0, 0.3); dist(0, 0.67, 0.36); dist(0.67, 0, 0.36); dist(-0.56, -0.56, 0.4); dist(-0.7, 0.2, 0.28);
+      stage(0, 0, 0.3); stage(0, 0.67, 0.27); stage(0.67, 0, 0.27);
+      gate(0, 0, 0.3, 0, 0.67, 0.27, CHOKE); gate(0, 0, 0.3, 0.67, 0, 0.27, CHOKE);
+      break;
+    case 'cross':
+      disc(0, 0, 0.3); dist(0, 0, 0.3);
+      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { disc(u * 0.68, v * 0.68, 0.3); lane(0, 0, u * 0.68, v * 0.68, CHOKE); dist(u * 0.68, v * 0.68, 0.3); }
+      disc(-0.5, 0.5, 0.31); lane(-0.68, 0, -0.5, 0.5, CHOKE); lane(0, 0.68, -0.5, 0.5, CHOKE); // a back court between the two open streets
+      disc(0.45, 0.63, 0.22); lane(0, 0.68, 0.45, 0.63, CHOKE); disc(-0.63, -0.45, 0.22); lane(-0.68, 0, -0.63, -0.45, CHOKE); // yards off the open streets (kept clear of the gated ones)
+      stage(0, 0, 0.3); stage(0.68, 0, 0.3); stage(0, -0.68, 0.3);
+      gate(0, 0, 0.3, 0.68, 0, 0.3, CHOKE); gate(0, 0, 0.3, 0, -0.68, 0.3, CHOKE);
+      break;
+    case 'pier': edge = 'water';
+      lane(0, -0.95, 0, 0.95, 9); disc(0, 0, 0.32); disc(0, 0.71, 0.27); disc(0, -0.71, 0.27);
+      for (const [su, sv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { lane(0, sv * 0.36, su * 0.65, sv * 0.36, CHOKE); disc(su * 0.65, sv * 0.36, 0.27); lane(su * 0.65, sv * 0.36, su * 0.65, sv * 0.76, CHOKE); disc(su * 0.65, sv * 0.76, 0.2); }
+      dist(0, 0, 0.26); dist(0, 0.72, 0.26); dist(0, -0.72, 0.26); dist(0.65, 0.36, 0.27); dist(-0.65, -0.36, 0.27);
+      break;
+    case 'crescent': edge = 'water';
+      P.push([5, 0.94 * h, 0.7 * h, 0.52 * h]); disc(0.74, 0, 0.14); lane(0.1, 0, 0.74, 0, CHOKE);
+      dist(0, 0, 0.26); dist(-0.55, 0, 0.36); dist(0.34, -0.72, 0.3); dist(0.34, 0.72, 0.3); dist(0.74, 0, 0.16);
+      break;
+    case 'arena': { edge = 'cliff';
+      disc(0, 0, 0.79); dist(0, 0, 0.4);
+      const a0 = (seed % 7) * 0.9;
+      for (let k = 0; k < 3; k++) { const a = a0 + k * 2.094, u = Math.cos(a) * 0.62, v = Math.sin(a) * 0.62; dist(u, v, 0.24); }
+      dist(Math.cos(a0 + 1.05) * 0.5, Math.sin(a0 + 1.05) * 0.5, 0.24);
+      break; }
+    default: // 'trail': street, then plaza, then dock, with a garden off to one side
+      disc(0, 0, 0.32); disc(0.63, -0.36, 0.31); disc(0.04, -0.76, 0.23); disc(-0.62, 0.46, 0.35); disc(0.02, 0.71, 0.25);
+      lane(0, 0, 0.63, -0.36, CHOKE); lane(0.63, -0.36, 0.04, -0.76, CHOKE); lane(0, 0, -0.62, 0.46, STREET); lane(0, 0, 0.02, 0.71, STREET);
+      disc(-0.65, -0.33, 0.3); lane(0, 0, -0.65, -0.33, CHOKE); lane(-0.62, 0.46, -0.65, -0.33, CHOKE); disc(0.64, 0.54, 0.31); lane(0.02, 0.71, 0.64, 0.54, CHOKE); // side courts, joined in a loop
+      disc(-0.22, -0.74, 0.2); // the dock runs on round the corner
+      dist(0, 0, 0.32); dist(0.63, -0.36, 0.31); dist(0.04, -0.76, 0.25); dist(-0.62, 0.46, 0.35); dist(0.02, 0.71, 0.25);
+      stage(0, 0, 0.32); stage(0.63, -0.36, 0.31); stage(0.04, -0.76, 0.23);
+      gate(0, 0, 0.32, 0.63, -0.36, 0.31, CHOKE); gate(0.63, -0.36, 0.31, 0.04, -0.76, 0.23, CHOKE);
+  }
+  // whatever the mission needs to stand on is always part of the shape
+  const need = (x, z, r) => { P.push([0, x, z, r]); if (Math.hypot(x, z) > 8) P.push([1, 0, 0, x, z, 5]); };
+  if (opts.center) need(opts.center[0], opts.center[1], 15);
+  if (opts.spawn) need(opts.spawn[0], opts.spawn[1], 9);
+  for (const k of opts.keep || []) need(k.x, k.z, (k.r || 4) + 4);
+  const s1 = seed * 0.37, s2 = seed * 0.71;
+  const sd = (x, z) => {
+    let m = -1e9;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i]; let v;
+      switch (p[0]) {
+        case 0: v = p[3] - Math.hypot(x - p[1], z - p[2]); break;
+        case 1: { const ax = p[1], az = p[2], bx = p[3] - ax, bz = p[4] - az; let t = ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; v = p[5] - Math.hypot(x - ax - bx * t, z - az - bz * t); break; }
+        case 2: { const d = Math.hypot(x - p[1], z - p[2]); v = Math.min(d - p[3], p[4] - d); break; }
+        case 3: { const d = Math.max(Math.abs(x), Math.abs(z)); v = Math.min(d - p[1], p[2] - d); break; }
+        case 4: v = Math.min(p[3] - Math.abs(x - p[1]), p[4] - Math.abs(z - p[2])); break;
+        default: v = Math.min(p[1] - Math.hypot(x, z), Math.hypot(x - p[2], z) - p[3]);
+      }
+      if (v > m) m = v;
+    }
+    // a wobble so no edge is a ruler line
+    m += Math.sin(x * 0.23 + s1) * 0.3 + Math.sin(z * 0.19 + s2) * 0.3 + Math.sin((x + z) * 0.11 + s1) * 0.25 - 0.3;
+    return Math.min(m, h - 1.2 - Math.max(Math.abs(x), Math.abs(z)));
+  };
+  // true inside the narrow part of a lane (not where it runs through a plaza or room)
+  const corridor = (x, z, pad = 0) => {
+    let inLane = false;
+    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p[0] !== 1 || p[5] > 5.2) continue; const ax = p[1], az = p[2], bx = p[3] - ax, bz = p[4] - az; let t = ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; if (Math.hypot(x - ax - bx * t, z - az - bz * t) < p[5] + pad + 1) { inLane = true; break; } }
+    if (!inLane) return false;
+    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p[0] === 0 && p[3] - Math.hypot(x - p[1], z - p[2]) > pad + 3) return false; if (p[0] === 4 && Math.min(p[3] - Math.abs(x - p[1]), p[4] - Math.abs(z - p[2])) > pad + 3) return false; if ((p[0] === 2 || p[0] === 3 || p[0] === 5) && p.length && sdPrim(p, x, z) > pad + 3) return false; }
+    return true;
+  };
+  function sdPrim(p, x, z) { if (p[0] === 2) { const d = Math.hypot(x - p[1], z - p[2]); return Math.min(d - p[3], p[4] - d); } if (p[0] === 3) { const d = Math.max(Math.abs(x), Math.abs(z)); return Math.min(d - p[1], p[2] - d); } return Math.min(p[1] - Math.hypot(x, z), Math.hypot(x - p[2], z) - p[3]); }
+  return { kind, edge, sd, corridor, prims: P, districts: D, stages: ST, gates: GT, travel: ST.length > 0 };
+}
+// Five named quarters per arena: [market name, war name, kind].
+const DISTRICT_NAMES = {
+  patio: [['Bandstand Square', 'PARADE GROUND', 'plaza'], ['Food Court', 'MESS HALL', 'court'], ['Tea Garden', 'GRID T-1', 'garden'], ['Bakers Row', 'SUPPLY ROW', 'kitchen'], ['Picnic Green', 'DROP ZONE', 'garden']],
+  docks: [['Chowder Court', 'CANTEEN', 'court'], ['Fish Dock', 'PIER 9', 'dock'], ['Net Yard', 'CONTAINER YARD', 'yard'], ['Crab Shack Pier', 'FUEL PIER', 'dock'], ['Lighthouse Point', 'WATCH POINT', 'plaza']],
+  festival: [['Lantern Lane', 'SEARCHLIGHT LANE', 'plaza'], ['Game Booths', 'CHECKPOINT ROW', 'bazaar'], ['Candy Corner', 'MUNITIONS CORNER', 'court'], ['Ferris Green', 'ANTENNA FIELD', 'garden'], ['Fireworks Dock', 'LAUNCH PAD', 'dock']],
+  kitchen: [['Back Kitchen', 'BOILER ROOM', 'kitchen'], ['Cold Store', 'CRYO STORE', 'ice'], ['Pantry', 'ARMOURY', 'yard'], ['Dish Pit', 'COOLANT PIT', 'kitchen'], ['Loading Bay', 'LOADING BAY', 'yard']],
+  peak: [['Sundae Summit', 'SUMMIT RELAY', 'ice'], ['Sprinkle Slope', 'SHARD SLOPE', 'ice'], ['Wafer Ridge', 'RIDGE BATTERY', 'plaza'], ['Cherry Top', 'BEACON TOP', 'garden'], ['Cream Hollow', 'CRATER HOLLOW', 'court']],
+  bazaar: [['Tea House Square', 'COMMAND SQUARE', 'plaza'], ['Spice Row', 'FUEL ROW', 'bazaar'], ['Carpet Court', 'SCRAP COURT', 'court'], ['Rooftop Garden', 'ROOFTOP NEST', 'garden'], ['Caravan Yard', 'MOTOR POOL', 'yard']],
+};
+const DISTRICT_KIND = { // props that dress it, floor tint in the market, floor tint in the war layer
+  garden: [['planter', 'pine', 'lamp', 'balloons'], 0x8fd070, 0x2f6a3a], court: [['umbrella', 'stall', 'counter'], 0xffc070, 0x7a4a20], plaza: [['pillar', 'lamp', 'barrier'], 0xe0c8ff, 0x4a4a7a],
+  kitchen: [['wok', 'steamer', 'vat', 'counter'], 0xff9a7a, 0x6a2a22], dock: [['fishcrate', 'barrel', 'crates'], 0x7ad0e8, 0x1f5a66], yard: [['container', 'crates', 'barrel'], 0xc8a878, 0x4a4030],
+  bazaar: [['spice', 'booth', 'brazier'], 0xffb04a, 0x6a4412], ice: [['iceblock', 'parfait', 'pine'], 0xbfe8ff, 0x255a7a],
+};
+// One flat mesh from a list of [x0, x1, z0, z1] cells.
+function quadMesh(quads, y, mat) {
+  const pos = new Float32Array(quads.length * 18), nor = new Float32Array(quads.length * 18);
+  let i = 0;
+  for (const [x0, x1, z0, z1] of quads) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) { pos[i] = x; pos[i + 1] = y; pos[i + 2] = z; nor[i + 1] = 1; i += 3; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
+  return m;
+}
+
 export function buildWorld(scene, arenaId, seed, opts = {}) {
   const A = ARENAS[arenaId];
   const ti = Theme.idx, horror = ti === 1;
   const T = A.themes[ti];
-  const P = { ...T.pal, bgc: T.bg };
+  const P = { ...T.pal, ...((opts.pal && opts.pal[ti]) || {}), bgc: T.bg };
   const rng = makeRng(seed * 1013 + ti * 0 + 7);
   const half = A.half;
-  scene.background = new THREE.Color(T.bg);
+  // ---------- footprint ----------
+  const SHP = makeShape(opts.shape || SHAPE_OF[opts.layout] || 'trail', half, seed, opts);
+  const sdf = SHP.sd;
+  const inside = (x, z) => sdf(x, z) > 0.6;
+  // anything placed straight into the scene during the build is checked against the footprint at the end
+  const _sceneAdd = scene.add, _added = [];
+  scene.add = function (...o) { for (const k of o) _added.push(k); return _sceneAdd.apply(scene, o); };
+  scene.background = new THREE.Color((opts.bg && opts.bg[ti]) ?? T.bg);
+  // time of day in the market: each course is a little later than the last
+  const TOD = { morning: [0xfff0c8, 1.0, 1.0, [-0.7, 0.72, 0.3]], noon: [0xffffff, 1.08, 1.05, [-0.25, 1, 0.2]], evening: [0xffb070, 0.92, 0.86, [-0.8, 0.5, 0.4]], lantern: [0xffc890, 0.74, 0.76, [-0.6, 0.6, 0.5]], dusk: [0xff9a8a, 0.82, 0.8, [-0.85, 0.42, 0.3]] };
   const lights = addLights(scene, horror ? { ...T, hemi: [T.hemi[0], T.hemi[1], T.hemi[2] * 1.7], sun: [T.sun[0], T.sun[1] * 1.45] } : T, 40);
+  if (!horror && TOD[opts.tod]) { const [c, sk, hk, dir] = TOD[opts.tod]; lights.sun.color.lerp(new THREE.Color(c), 0.65); lights.sun.intensity *= sk; lights.sun.userData.base *= sk; lights.hemi.intensity *= hk; lights.hemi.userData.base *= hk; lights.sun.userData.dir.set(...dir).normalize(); lights.sun.position.copy(lights.sun.userData.dir).multiplyScalar(60); }
   const disposables = [];
+  const WXU = makeWaterU(sdf, half, horror); disposables.push(WXU.uMask.value);
 
   // ---------- ground ----------
   const tex = groundTexture(A.ground[ti], T.g, seed);
@@ -52,7 +219,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     g.rotateX(-Math.PI / 2);
     water = new THREE.Mesh(g, new THREE.ShaderMaterial({
       vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
-      uniforms: { time: { value: 0 }, c1: { value: new THREE.Color(T.rim[0]) }, c2: { value: new THREE.Color(T.rim[1]) }, c3: { value: new THREE.Color(T.rim[2]).multiplyScalar(horror ? 1.6 : 1) } },
+      uniforms: { ...WXU, time: { value: 0 }, c1: { value: new THREE.Color(T.rim[0]) }, c2: { value: new THREE.Color(T.rim[1]) }, c3: { value: new THREE.Color(T.rim[2]).multiplyScalar(horror ? 1.6 : 1) } },
     }));
     water.position.y = -0.7;
     scene.add(water);
@@ -95,9 +262,30 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // ---------- layout: avenues, plaza, market grid ----------
   const obstacles = [];
   const emitters = [];
+  const crowd = [], live = { cheer: 0 };
   const keep = [...(opts.keep || [])];
   const placed = [];
+  // the reservation map: lanes, gates and the drop point are claimed before anything is put down
+  const PLAN = new Plan({ half, sdf, shape: SHP, center: opts.center === undefined ? [0, 0] : opts.center, spawn: opts.spawn, keep });
   const AV = 4.6; // half-width of the two avenues that cross the arena
+  const RING = half * 0.68; // an outer loop road
+  // ---- layout rule: every mission lays its arena out differently ----
+  const LAY = opts.layout || 'cross';
+  const band = (v, period, lo, hi) => { const m = Math.abs(v) % period; return m >= lo && m <= hi; };
+  const MASK = {
+    cross: () => true, maze: () => true,
+    piers: (x) => band(x, 16, 6, 11.5),
+    ring: (x, z) => { const r = Math.hypot(x, z), q8 = Math.PI / 4, s = ((Math.atan2(z, x) % q8) + q8) % q8; return r > 13 && (band(r, 14, 0, 6.5) || r > 50) && s > 0.16 && s < q8 - 0.16; },
+    line: (x, z) => band(z, 15, 6, 10) && !band(x, 24, 0, 3.2),
+    open: (x, z) => Math.hypot(x, z) > 38,
+    halls: (x, z) => !(Math.abs(Math.abs(x) - 27) < 3.4 || Math.abs(Math.abs(z) - 27) < 3.4),
+    gauntlet: (x) => Math.abs(x) > 10,
+    parade: (x) => Math.abs(x) > 8.5,
+  };
+  const mask = MASK[LAY] || MASK.cross;
+  const SKIP = { maze: 0.08, open: 0.5, piers: 0.1, ring: 0.1, line: 0.12 }[LAY] ?? 0.26;
+  const hasRing = !['piers', 'ring', 'line', 'open'].includes(LAY);
+  const lanes = [], spots = { interactive: [], vendors: [], walkers: [] };
   // A pool of light on the ground under a landmark (additive, fades to nothing at the rim).
   const lightPool = (x, z, r, color, k) => {
     const g = new THREE.CircleGeometry(r, 28);
@@ -113,8 +301,10 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const HP2 = Math.PI / 2;
   const fits = (x, z, rad) => {
     if (Math.abs(x) > half - 2 - rad || Math.abs(z) > half - 2 - rad) return false;
+    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad)) return false;
     for (const k of keep) if (Math.hypot(x - k.x, z - k.z) < k.r + rad) return false;
     for (const p of placed) if (Math.hypot(x - p.x, z - p.z) < p.r + rad + 2.6) return false;
+    if (PLAN.blocks(x, z, Math.max(1, rad * 0.8), R.ROUTE | R.GATE | R.SPAWN)) return false;
     return true;
   };
   const addStatic = (fp, x, z, yawI) => {
@@ -129,12 +319,14 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   };
   const addProp = (name, x, z, yawI) => {
+    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.3, R.ROUTE | R.GATE | R.SPAWN)) return;
     b.at(x, 0, z, yawI * HP2);
     const fp = PROPS[name](b, P, rng, horror);
     propDetail(name, b, P, rng, horror);
     addStatic(fp, x, z, yawI);
   };
   const addBreakable = (kind, x, z, yawI = 0) => {
+    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.2, R.ROUTE | R.GATE | R.SPAWN)) return;
     const bb = new Builder(P);
     const fp = BREAKABLES[kind](bb, P, rng, horror);
     const mesh = bb.build();
@@ -145,9 +337,24 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     placed.push({ x, z, r: Math.max(hx, hz) });
   };
 
+  const vendorAt = (x, z, yawI, ob) => { const yaw = yawI * HP2, c = Math.cos(yaw), sn = Math.sin(yaw); spots.vendors.push({ x: x + 0.5 * c - 1.35 * sn, z: z - 0.5 * sn - 1.35 * c, yaw, ob }); };
+
   // avenue paving
   const pave = horror ? P.stoneD : P.stone;
+  // The old ground plan is a square grid. Its flat pieces (paving, kerbs, markings, worn paths) are only laid where the shape really is a street
+  // running the same way; across a plaza or a court they are left out, and long strips are cut into lengths so each is judged where it lies.
+  const box0 = b.box.bind(b);
+  const streetish = (x, z, ax, az) => { const lim = SHP.kind === 'ringroad' ? 40 : 10.5, s = sdf(x, z); if (s < 0.6 || s > lim) return false; const a = sdf(x + ax * 7, z + az * 7), c = sdf(x - ax * 7, z - az * 7); return a > 0.3 && c > 0.3 && a < lim + 3 && c < lim + 3; };
+  b.box = (c, w, h, d, x, y, z, rx, ry, rz) => {
+    if (h > 0.14 || (Math.abs(x) < 1.3 && w < 3 && d < 3)) return box0(c, w, h, d, x, y, z, rx, ry, rz); // solid things and the tram line are not paving
+    const alongZ = d >= w, L = alongZ ? d : w, ax = alongZ ? 0 : 1, az = alongZ ? 1 : 0;
+    if (L <= 8) return streetish(x, z, ax, az) ? box0(c, w, h, d, x, y, z, rx, ry, rz) : b;
+    const n = Math.ceil(L / 4), l = L / n;
+    for (let i = 0; i < n; i++) { const o = -L / 2 + (i + 0.5) * l, px = x + ax * o, pz = z + az * o; if (streetish(px, pz, ax, az)) box0(c, alongZ ? w : l + 0.02, h, alongZ ? l + 0.02 : d, px, y, pz, rx, ry, rz); }
+    return b;
+  };
   b.box(pave, AV * 2 - 0.8, 0.02, half * 2 - 2, 0, 0.008, 0); b.box(pave, half * 2 - 2, 0.02, AV * 2 - 0.8, 0, 0.009, 0);
+  if (hasRing) for (const s of [1, -1]) { b.box(pave, 5, 0.02, RING * 2 + 5, s * RING, 0.0075, 0); b.box(pave, RING * 2 + 5, 0.02, 5, 0, 0.0076, s * RING); for (const e of [1, -1]) { b.box(mk, 0.14, 0.03, RING * 2, s * (RING + e * 2.6), 0.016, 0); b.box(mk, RING * 2, 0.03, 0.14, 0, 0.016, s * (RING + e * 2.6)); } }
   for (const s of [1, -1]) { b.box(mk, 0.2, 0.03, half * 2 - 2, s * AV, 0.018, 0); b.box(mk, half * 2 - 2, 0.03, 0.2, 0, 0.018, s * AV); }
   // ground plan: kerbs, tram rails, drain grates, puddles and worn paths (market) / broken rails, craters, cracks and trench lines (war)
   {
@@ -167,13 +374,8 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       for (const o of [q + 6, q + len - 5]) { b.box(P.metalD, 0.9, 0.03, 0.6, sx * (q - 0.7), 0.02, sz * o); for (let j = -1; j <= 1; j++) b.box(dark, 0.14, 0.032, 0.46, sx * (q - 0.7 + j * 0.26), 0.022, sz * o); }
     }
     // tram rails down one avenue
-    for (let z = -half + 3; z < half - 3; z += 1.6) {
-      if (Math.abs(z) < 7) continue;
-      if (horror && gr.chance(0.25)) { z += 1.6; continue; }
-      b.box(P.metalD, 2.3, 0.03, 0.34, 0, 0.024, z, 0, horror ? gr.range(-0.2, 0.2) : 0, 0);
-      for (const s of [1, -1]) b.box(P.metal, 0.12, 0.06, 1.62, s * 0.85, 0.045, z, 0, 0, horror ? gr.range(-0.04, 0.04) : 0);
-    }
-    for (let i = 0; i < 26; i++) {
+    // (rails are laid further down, along the line the tram actually takes)
+    for (let i = 0; i < 44; i++) {
       const x = gr.range(-half + 4, half - 4), z = gr.range(-half + 4, half - 4), r = gr.range(0.7, 1.9);
       { const cc = opts.center || [0, 0]; if (Math.hypot(x - cc[0], z - cc[1]) < 10) continue; }
       if (horror) {
@@ -198,6 +400,20 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   }
   for (let i = -half + 4; i < half - 3; i += 5) { if (Math.abs(i) < 9) continue; b.box(horror ? P.accent : P.cloth2, 0.24, 0.03, 1.8, 0, 0.02, i); b.box(horror ? P.accent : P.cloth2, 1.8, 0.03, 0.24, i, 0.02, 0); }
+
+  b.box = box0;
+  // Paving that follows the shape: a strip down every lane (only where it is a lane, not where it runs through a plaza), and a kerb ring round every plaza.
+  for (const p of SHP.prims) {
+    if (p[0] === 1) {
+      const bx = p[3] - p[1], bz = p[4] - p[2], L = Math.hypot(bx, bz); if (L < 6) continue;
+      const yaw = Math.atan2(bx, bz), n = Math.ceil(L / 3), axial = (Math.abs(bx) < 0.5 && Math.abs(p[1]) < 1) || (Math.abs(bz) < 0.5 && Math.abs(p[2]) < 1);
+      if (axial) continue; // the avenues already pave these
+      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = p[1] + bx * t, z = p[2] + bz * t, s = sdf(x, z); if (s < 1 || s > p[5] + 2.2) continue; b.box(pave, p[5] * 2 - 1.2, 0.02, L / n + 0.06, x, 0.0105, z, 0, yaw, 0); if (i % 2) b.box(mk, 0.2, 0.03, (L / n) * 0.55, x, 0.019, z, 0, yaw, 0); }
+    } else if (p[0] === 0 && p[3] > 14) {
+      const n = Math.round(p[3] * 0.9);
+      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, x = p[1] + Math.cos(a) * (p[3] - 2.4), z = p[2] + Math.sin(a) * (p[3] - 2.4), s = sdf(x, z); if (s < 1.2 || s > 4.4) continue; b.box(i % 2 ? mk : pave, 1.5, 0.025, 0.4, x, 0.013, z, 0, Math.PI / 2 - a, 0); }
+    }
+  }
 
   // centerpiece on its plaza
   const cpos = opts.center === undefined ? [0, 0] : opts.center;
@@ -229,10 +445,11 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // one set piece in each quadrant
   const sp = Object.keys(SETPIECES);
   const q = half * 0.52;
-  [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([sx, sz], i) => {
+  [[1, 1], [-1, 1], [1, -1], [-1, -1], [1.62, 0.5], [-1.62, 0.5], [1.62, -0.5], [-1.62, -0.5], [0.5, 1.62], [-0.5, 1.62], [0.5, -1.62], [-0.5, -1.62]].forEach(([sx, sz], i) => {
     const x = sx * q + rng.range(-2, 2), z = sz * q + rng.range(-2, 2);
     if (!fits(x, z, 3.2)) return;
-    const name = sp[(i + (seed % 4)) % sp.length], yawI = rng.int(0, 3);
+    if (LAY === 'open' && i < 4) return;
+    const name = opts.sets ? opts.sets[i % opts.sets.length] : sp[(i + (seed % 4)) % sp.length], yawI = rng.int(0, 3);
     b.at(x, 0, z, yawI * HP2);
     addStatic(SETPIECES[name](b, P, rng, horror), x, z, yawI);
     lightPool(x, z, 8.5, horror ? P.glow2 : 0xfff0c8, horror ? 0.2 : 0.2);
@@ -247,18 +464,128 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const STEP = 7.4;
   for (let gx = -STEP * 5; gx <= STEP * 5 + 0.1; gx += STEP) for (let gz = -STEP * 5; gz <= STEP * 5 + 0.1; gz += STEP) {
     if (Math.abs(gx) < AV + 2.4 || Math.abs(gz) < AV + 2.4) continue;
-    if (rng() < 0.26) continue;
+    if (hasRing && (Math.abs(Math.abs(gx) - RING) < 4.4 || Math.abs(Math.abs(gz) - RING) < 4.4)) continue; // keep the ring road open
+    if (rng() < SKIP) continue;
+    if (!mask(gx, gz)) continue;
     const x = gx + rng.range(-0.9, 0.9), z = gz + rng.range(-0.9, 0.9);
     if (!fits(x, z, 1.4)) continue;
     const yawI = Math.abs(gx) < Math.abs(gz) ? (gx > 0 ? 3 : 1) : (gz > 0 ? 2 : 0);
-    if (rng() < 0.44) addBreakable(rng.pick(breakBag), x, z, yawI);
+    if (rng() < 0.22) { addBreakable('dstall', x, z, yawI); vendorAt(x, z, yawI, obstacles[obstacles.length - 1]); }
+    else if (rng() < 0.44) addBreakable(rng.pick(breakBag), x, z, yawI);
     else {
-      addProp(rng.pick(bag), x, z, yawI);
+      const pn = rng.pick(bag); addProp(pn, x, z, yawI); if (pn === 'stall' || pn === 'booth' || pn === 'counter' || pn === 'spice') vendorAt(x, z, yawI, null);
       // sometimes a small breakable tucked beside it
       if (rng() < 0.4) { const bx = x + rng.sign() * 2.6, bz = z + rng.sign() * 2.6; if (fits(bx, bz, 0.2) && Math.abs(bx) > AV + 1.2 && Math.abs(bz) > AV + 1.2) addBreakable(rng.pick(['dpot', 'dsign', 'dkeg', 'dcrate']), bx, bz, rng.int(0, 3)); }
     }
   }
   b.at();
+  // ---------- cover and height: low walls stop shots, plinths stop feet but not shots, bridges cross overhead ----------
+  {
+    const lr = makeRng(seed * 23 + 9);
+    const freeN = (x, z, rad, n0) => {
+      if (Math.abs(x) > half - 2 - rad || Math.abs(z) > half - 2 - rad) return false;
+    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad)) return false;
+      // solid cover never stands on the line of a lane, plaza or not: that line is where the route to the next quarter runs
+      for (const p of SHP.prims) { if (p[0] !== 1) continue; const bx = p[3] - p[1], bz = p[4] - p[2]; let t = ((x - p[1]) * bx + (z - p[2]) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; if (Math.hypot(x - p[1] - bx * t, z - p[2] - bz * t) < rad + 4.2) return false; }
+      for (const k of keep) if (Math.hypot(x - k.x, z - k.z) < k.r + rad) return false;
+      for (let i = 0; i < n0; i++) { const p = placed[i]; if (Math.hypot(x - p.x, z - p.z) < p.r + rad + 0.4) return false; }
+      return true;
+    };
+    const wallRun = (x0, z0, alongX, n, brk) => {
+      const n0 = placed.length, yawI = alongX ? 0 : 1;
+      for (let i = 0; i < n; i++) {
+        const x = x0 + (alongX ? i * 3.04 : 0), z = z0 + (alongX ? 0 : i * 3.04);
+        if (!freeN(x, z, 1.0, n0)) continue;
+        if (brk) addBreakable(brk, x, z, yawI); else { b.at(x, 0, z, yawI * HP2); addStatic(lowWall(b, P, lr, horror), x, z, yawI); b.at(); }
+      }
+    };
+    const addPlinth = (x, z, w, d) => { if (!freeN(x, z, Math.max(w, d) / 2, placed.length)) return; b.at(x, 0, z, 0); addStatic(plinth(b, P, lr, horror, w, d), x, z, 0); b.at(); };
+    const addBridge = (x, z, alongX, span) => {
+      if (!freeN(x + (alongX ? span / 2 : 0), z + (alongX ? 0 : span / 2), 0.8, placed.length) || !freeN(x - (alongX ? span / 2 : 0), z - (alongX ? 0 : span / 2), 0.8, placed.length)) return;
+      b.at(x, 0, z, alongX ? 0 : HP2);
+      for (const p of bridge(b, P, horror, span)) { const wx = x + (alongX ? p.x : 0), wz = z + (alongX ? 0 : -p.x); obstacles.push({ x: wx, z: wz, hx: p.hx, hz: p.hz, h: p.h, alive: true }); placed.push({ x: wx, z: wz, r: 0.8 }); }
+      b.at();
+    };
+    // dash lanes: painted chevrons down a clear run; dashing along one gives pep back
+    const lane = (x, z, hx, hz) => {
+      lanes.push({ x, z, hx, hz });
+      const alongX = hx > hz, L = alongX ? hx : hz, col = horror ? P.accent : P.cloth3;
+      for (let d = -L + 2; d < L - 1; d += 5.5) for (const s of [1, -1]) if (!horror) { for (let k = 0; k < 2; k++) { const fx = x + (alongX ? d + k * 0.9 : s * (0.3 + k * 0.1)), fz = z + (alongX ? s * (0.3 + k * 0.1) : d + k * 0.9); b.cyl(col, 0.2, 0.2, 0.03, 8, fx, 0.021, fz); for (let t = -1; t <= 1; t++) b.cyl(col, 0.07, 0.07, 0.03, 6, fx + (alongX ? 0.28 : t * 0.15), 0.021, fz + (alongX ? t * 0.15 : 0.28)); } } else b.box(col, 0.9, 0.03, 0.22, x + (alongX ? d + 0.3 : s * 0.34), 0.021, z + (alongX ? s * 0.34 : d + 0.3), 0, alongX ? s * 0.9 + HP2 : s * -0.9, 0);
+    };
+    const W = (k) => (k % 2 ? 'dwall' : null); // alternate breakable and solid
+    switch (LAY) {
+      case 'piers':
+        for (const lx of [16.75, 32.75]) for (const sx of [1, -1]) {
+          lane(sx * lx, 0, 2.2, half - 8);
+          [-40, -16, 12, 36].forEach((z, i) => wallRun(sx * (lx + (i % 2 ? 0.4 : -3.4)), z + (sx > 0 ? 6 : 0), true, 2, W(i)));
+        }
+        for (const z of [-26, 26]) for (const sx of [1, -1]) addBridge(sx * 16.75, z, true, 10.6);
+        for (const sx of [1, -1]) for (const z of [-44, 44]) addPlinth(sx * 16.75, z, 5, 4);
+        break;
+      case 'ring':
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8, x = Math.cos(a) * 24.2, z = Math.sin(a) * 24.2; wallRun(x - (Math.abs(Math.cos(a)) < 0.7 ? 1.5 : 0), z - (Math.abs(Math.cos(a)) < 0.7 ? 0 : 1.5), Math.abs(Math.cos(a)) < 0.7, 2, W(k)); }
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; addPlinth(Math.cos(a) * 38.2, Math.sin(a) * 38.2, 5, 5); }
+        for (let k = 0; k < 4; k++) { const a = k * HP2; lane(Math.cos(a) * 30, Math.sin(a) * 30, k % 2 ? 2 : 16, k % 2 ? 16 : 2); }
+        break;
+      case 'line':
+        for (const cz of [15.5, 30.5, 45.5]) for (const sz of [1, -1]) {
+          lane(0, sz * cz, half - 8, 2);
+          [-38, -14, 14, 38].forEach((x, i) => wallRun(x, sz * cz - 1.5, false, 1, W(i + (sz > 0 ? 1 : 0))));
+        }
+        for (const sz of [1, -1]) for (const x of [-24, 24]) addBridge(x, sz * 15.5, false, 9.4);
+        for (const sx of [1, -1]) for (const sz of [1, -1]) addPlinth(sx * 24, sz * 45.5, 4.4, 3.6);
+        break;
+      case 'open':
+        for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 + 0.3; addPlinth(Math.cos(a) * 31, Math.sin(a) * 31, 4.4, 4.4); }
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + 0.39, ax = Math.abs(Math.cos(a)) < 0.7; wallRun(Math.cos(a) * 21 - (ax ? 1.5 : 0), Math.sin(a) * 21 - (ax ? 0 : 1.5), ax, 2, W(k)); }
+        for (let k = 0; k < 4; k++) { const a = k * HP2 + Math.PI / 4; lane(Math.cos(a) * 26, Math.sin(a) * 26, k % 2 ? 2 : 10, k % 2 ? 10 : 2); }
+        break;
+      case 'maze':
+        for (let i = 0, t = 0; i < 34 && t < 500; t++) {
+          const gx = (lr.int(-5, 5) + 0.5) * STEP, gz = lr.int(-5, 5) * STEP, ax = lr.chance(0.5);
+          const x = ax ? gz : gx, z = ax ? gx : gz;
+          if (Math.abs(x) < AV + 3 || Math.abs(z) < AV + 3 || Math.abs(Math.abs(x) - RING) < 4 || Math.abs(Math.abs(z) - RING) < 4) continue;
+          wallRun(x - (ax ? 1.5 : 0), z - (ax ? 0 : 1.5), ax, 2, W(i)); i++;
+        }
+        for (const s of [1, -1]) { addBridge(s * RING, 14, true, 7.4); addBridge(14, s * RING, false, 7.4); lane(s * RING, 0, 2.2, RING - 4); lane(0, s * RING, RING - 4, 2.2); }
+        break;
+      case 'halls':
+        for (const s of [1, -1]) for (let d = -half + 5; d < half - 4; d += 3.04) {
+          if (Math.abs(d) < AV + 2.5 || Math.abs(Math.abs(d) - RING) < 3.6 || band(d, 18, 7.5, 10.6)) continue;
+          wallRun(s * 27, d, false, 1, null); wallRun(d, s * 27, true, 1, null);
+        }
+        for (const sx of [1, -1]) for (const sz of [1, -1]) { addPlinth(sx * 14, sz * 14, 5, 5); wallRun(sx * 44 - 1.5, sz * 44, true, 2, 'dwall'); }
+        for (const s of [1, -1]) { lane(s * RING, 0, 2.2, RING - 4); lane(0, s * RING, RING - 4, 2.2); }
+        break;
+      case 'gauntlet':
+        [-44, -30, -16, 16, 30, 44].forEach((z, i) => { const s = i % 2 ? 1 : -1; wallRun(s > 0 ? 2.6 : -8.7, z, true, 3, W(i)); });
+        for (const z of [-23, 23]) addBridge(0, z, true, AV * 2 + 3.6);
+        for (const sx of [1, -1]) for (const z of [-37, 0, 37]) addPlinth(sx * 13.5, z, 4, 6);
+        for (const s of [1, -1]) lane(s * RING, 0, 2.2, RING - 4);
+        break;
+      case 'parade':
+        for (const sx of [1, -1]) for (let z = -half + 9; z < half - 9; z += 12.2) { if (Math.abs(z) < AV + 3) continue; wallRun(sx * (AV + 1.7), z, false, 2, 'dwall'); }
+        for (const sx of [1, -1]) for (const z of [-30, -10, 10, 30]) addPlinth(sx * 13, z, 4.4, 5);
+        for (const z of [-20, 20]) addBridge(0, z, true, AV * 2 + 5.4);
+        lane(0, 0, 2, half - 8);
+        break;
+      default: // cross
+        for (const sx of [1, -1]) for (const sz of [1, -1]) {
+          wallRun(sx * 12 - 1.5, sz * (AV + 2.2), true, 2, sx * sz > 0 ? 'dwall' : null); wallRun(sx * (AV + 2.2), sz * 21 - 1.5, false, 2, sx * sz > 0 ? null : 'dwall');
+          addPlinth(sx * 17, sz * 17, 5, 5);
+        }
+        for (const s of [1, -1]) { addBridge(s * 24, 0, false, AV * 2 + 3.6); lane(s * RING, 0, 2.2, RING - 4); lane(0, s * RING, RING - 4, 2.2); }
+    }
+    // things to set off on purpose: bells, hanging signs, carts to tip into cover
+    for (const [kind, count] of [['icart', 4], ['isign', 3], ['ibell', 2]]) for (let i = 0, t = 0; i < count && t < 200; t++) {
+      const onX = lr.chance(0.5), off = (AV + 2.7) * lr.sign(), along = lr.range(9, half - 9) * lr.sign();
+      const x = onX ? off : along, z = onX ? along : off;
+      if (LAY === 'parade' && Math.abs(x) < 9) continue;
+      if (!freeN(x, z, 1.7, placed.length)) continue;
+      const yawI = onX ? (off > 0 ? 3 : 1) : (off > 0 ? 2 : 0);
+      spots.interactive.push({ kind, x, z, yawI }); placed.push({ x, z, r: 1.7 }); i++;
+    }
+  }
   // explosives
   for (let i = 0, t = 0; i < (opts.tanks ?? 7) && t < 300; t++) {
     const x = rng.range(-half + 6, half - 6), z = rng.range(-half + 6, half - 6);
@@ -273,10 +600,32 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const mesh = bb.build();
     mesh.position.set(x, 0, z);
     scene.add(mesh);
-    obstacles.push({ x, z, hx: 0.46, hz: 0.46, h: 1.25, alive: true, hp: 22, explosive: true, mesh, colors: [0xd8442f, 0x4a5160] });
+    obstacles.push({ x, z, hx: 0.46, hz: 0.46, h: 1.25, alive: true, hp: 22, explosive: true, mesh, colors: horror ? [0xd8442f, 0x4a5160] : [0xd8442f, 0xfffbe8, 0xff8ab0], jam: !horror });
     placed.push({ x, z, r: 0.5 });
     i++;
   }
+  // ---------- street furniture: lots of small things to smash through ----------
+  {
+    const r2 = makeRng(seed * 17 + 3);
+    let n = 0;
+    // food court, garden, back alley, stage
+    const DIST = [['dchair', 'dchair', 'dchair', 'dsoda', 'dbin'], ['dplanter', 'dplanter', 'dplanter', 'dlantern', 'dballoon'], ['dflour', 'dsoda', 'dfryer', 'dbin', 'dflour'], ['dballoon', 'dballoon', 'dlantern', 'dchair', 'dfryer']];
+    { const tint = horror ? [0x2c2a2e, 0x232a26, 0x2a2622, 0x2a2430] : [0xf4e6cc, 0xd4e4ba, 0xdcd2c6, 0xf2d6dc], q0 = AV + 5, len = half - q0 - 6; for (let qi = 0; qi < 4; qi++) { const sx = qi & 1 ? 1 : -1, sz = qi & 2 ? 1 : -1; b.rbox(tint[qi], len, 0.012, len, sx * (q0 + len / 2), 0.004, sz * (q0 + len / 2), 0.004); } }
+    for (let i = 0; i < 1900 && n < (LAY === 'open' ? 110 : 190); i++) {
+      const x = r2.range(-half + 3, half - 3), z = r2.range(-half + 3, half - 3);
+      if (Math.abs(x) < AV + 0.8 || Math.abs(z) < AV + 0.8 || (hasRing && (Math.abs(Math.abs(x) - RING) < 2.3 || Math.abs(Math.abs(z) - RING) < 2.3))) continue;
+      if (LAY === 'parade' && Math.abs(x) < 8) continue;
+      const kerb = Math.min(Math.abs(Math.abs(x) - (AV + 1.5)), Math.abs(Math.abs(z) - (AV + 1.5))) < 0.8;
+      if (!kerb && r2.chance(0.5)) continue;
+      if (!fits(x, z, 0.6)) continue;
+      let clear = true;
+      for (const p of placed) if (Math.hypot(x - p.x, z - p.z) < p.r + 0.9) { clear = false; break; }
+      if (!clear) continue;
+      const kind = kerb ? r2.pick(['dlantern', 'dbin', 'dplanter', 'dchair', 'dchair', 'dplanter']) : r2.pick(DIST[(x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)]);
+      addBreakable(kind, x, z, r2.int(0, 3)); n++;
+    }
+  }
+
   // ---------- ground clutter (no collision) ----------
   const HP = Math.PI / 2;
   for (let i = 0; i < 380; i++) {
@@ -303,26 +652,298 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   }
   b.at();
+  // dressing the market: bunting and string lights over the roads, flower beds at the kerbs, picnics on the grass, balloons in the sky
+  {
+    const dr = makeRng(seed * 9 + 2), flag = horror ? [P.cloth2, P.metalD, P.accent, P.cloth1, P.metal] : [P.cloth2, P.cloth3, P.accent, 0xffd84a, 0x6fd0ff];
+    const bunting = (ax, az, bx, bz, hgt) => {
+      for (const [px, pz] of [[ax, az], [bx, bz]]) { b.cyl(horror ? P.metalD : P.woodD, 0.07, 0.09, hgt, 6, px, hgt / 2, pz, 0, 0, horror ? dr.range(-0.08, 0.08) : 0); if (horror) b.gbox(P.glow, 1.8, 0.14, 0.14, 0.14, px, hgt + 0.08, pz); else b.ball(0xffd84a, 0.12, 0, px, hgt + 0.08, pz); }
+      const n = 11, yaw = Math.atan2(bx - ax, bz - az);
+      for (let i = 1; i < n; i++) { const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = hgt - Math.sin(t * Math.PI) * 0.9; if (horror) { if (dr.chance(0.3)) continue; b.box(flag[i % flag.length], 0.3, 0.5 + (i % 3) * 0.16, 0.03, x, y - 0.3 - (i % 3) * 0.08, z, 0, yaw + HP2, dr.range(-0.2, 0.2)); b.box(0x101114, 0.5, 0.03, 0.03, x, y, z, 0, yaw + HP2, 0); if (i % 3 === 0) b.gball(P.glow, 2, 0.06, 0, x, y - 0.04, z); } else { b.cone(flag[i % flag.length], 0.2, 0.42, 3, x, y - 0.2, z, Math.PI, yaw, 0); if (i % 2) b.gball(0xffe6a0, 1.5, 0.07, 0, x, y + 0.04, z); } }
+    };
+    for (let d = 12; d < half - 5; d += 13) for (const s of [1, -1]) { bunting(-AV - 0.5, s * d, AV + 0.5, s * d, 3.6); bunting(s * d, -AV - 0.5, s * d, AV + 0.5, 3.6); }
+    if (hasRing) for (let d = -RING + 9; d < RING - 6; d += 17) for (const s of [1, -1]) { if (Math.abs(d) < AV + 4) continue; bunting(s * RING - 2.7, d, s * RING + 2.7, d, 3.2); bunting(d, s * RING - 2.7, d, s * RING + 2.7, 3.2); }
+    // flower beds along the kerbs
+    const fl = [0xff5a7a, 0xffd84a, 0xc48aff, 0xfffbe8, 0xff9a3c];
+    for (let i = 0; i < 150; i++) {
+      const side = dr.int(0, 3), along = dr.range(AV + 2, half - 4) * dr.sign(), off = (AV + 1.0) * dr.sign();
+      const x = side < 2 ? off : along, z = side < 2 ? along : off;
+      if (horror) { b.torus(P.metalD, 0.28, 0.025, x, 0.28, z, 0, side < 2 ? 0 : HP2, 0, 7); b.torus(P.metal, 0.28, 0.025, x + (side < 2 ? 0 : 0.3), 0.28, z + (side < 2 ? 0.3 : 0), 0, side < 2 ? 0 : HP2, 0, 7); for (let k = 0; k < 2; k++) b.cyl(P.metalD, 0.02, 0.02, dr.range(0.4, 0.8), 4, x + dr.range(-0.3, 0.3), 0.3, z + dr.range(-0.3, 0.3), dr.range(-0.3, 0.3), 0, dr.range(-0.3, 0.3)); if (dr.chance(0.2)) b.gbox(P.glow, 1.6, 0.06, 0.06, 0.06, x, 0.1, z); continue; }
+      b.ball(P.plant, 0.3, 0, x, 0.1, z, 1.4, 0.5, 1.2);
+      for (let k = 0; k < 3; k++) { const fx_ = x + dr.range(-0.3, 0.3), fz = z + dr.range(-0.3, 0.3), fh = dr.range(0.3, 0.55); b.cyl(P.plant, 0.02, 0.02, fh, 4, fx_, fh / 2, fz); b.ball(dr.pick(fl), 0.1, 0, fx_, fh + 0.04, fz); b.ball(0xffd84a, 0.04, 0, fx_, fh + 0.1, fz); }
+    }
+    // picnic blankets with a basket
+    for (let i = 0, t = 0; i < 16 && t < 400; t++) {
+      const x = dr.range(-half + 6, half - 6), z = dr.range(-half + 6, half - 6);
+      if (Math.abs(x) < AV + 3 || Math.abs(z) < AV + 3 || (hasRing && (Math.abs(Math.abs(x) - RING) < 4 || Math.abs(Math.abs(z) - RING) < 4)) || !fits(x, z, 1.6)) continue;
+      let clear = true; for (const p of placed) if (Math.hypot(x - p.x, z - p.z) < p.r + 1.6) { clear = false; break; }
+      if (!clear) continue;
+      const c1 = dr.pick([0xd8442f, 0x6fb0e0, 0x7fc24a]), yaw = dr.range(0, 1.5);
+      b.at(x, 0, z, yaw);
+      if (horror) { b.box(P.cloth2, 2.4, 0.02, 2.4, 0, 0.012, 0); b.box(P.cloth1, 2.4, 0.022, 0.3, 0, 0.014, 0.6); b.cbox(P.metalD, 0.7, 0.36, 0.44, 0.5, 0.2, 0.3, 0.04); b.box(P.accent, 0.3, 0.1, 0.02, 0.5, 0.24, 0.53); for (let u = 0; u < 4; u++) b.cyl(P.accent, 0.04, 0.04, 0.18, 5, -0.5 + u * 0.14, 0.05, -0.3, HP2, u, 0); b.cyl(P.metal, 0.16, 0.16, 0.3, 7, -0.5, 0.15, 0.5); b.at(); i++; continue; }
+      b.box(0xfffbe8, 2.4, 0.02, 2.4, 0, 0.012, 0); for (let u = -2; u <= 2; u++) for (let v = -2; v <= 2; v++) if ((u + v) % 2 === 0) b.box(c1, 0.48, 0.022, 0.48, u * 0.48, 0.014, v * 0.48);
+      b.cbox(P.wood, 0.6, 0.36, 0.44, 0.5, 0.2, 0.3, 0.05); b.torus(P.woodD, 0.24, 0.03, 0.5, 0.42, 0.3, 0, 0, 0, 8); b.cyl(0xfffbe8, 0.3, 0.3, 0.03, 10, -0.4, 0.04, -0.3); b.ball(dr.pick(fl), 0.14, 0, -0.4, 0.14, -0.3); b.ball(0xe6ac62, 0.16, 0, -0.5, 0.14, 0.5, 1.4, 0.7, 1);
+      b.at(); i++;
+    }
+    // hot-air balloons hanging in the sky beyond the walls
+    for (let i = 0; i < 9; i++) {
+      const bb = new Builder(P), a = (i / 9) * 6.283 + dr.range(0, 0.5), d = half + dr.range(9, 20), c1 = dr.pick(fl), c2 = dr.pick([0xfffbe8, 0x6fd0ff, 0xffd84a]);
+      if (horror) { bb.ball(P.metalD, 1.7, 1, 0, 2.4, 0, 2.2, 1, 1); bb.cbox(P.metal, 1.2, 0.08, 1.6, -3.2, 2.4, 0, 0.02); bb.cbox(P.metal, 1.2, 1.4, 0.08, -3.2, 2.9, 0, 0.02); bb.gbox(P.glow, 2.2, 0.3, 0.2, 0.3, 3.4, 2.2, 0); bb.cbox(P.metalD, 1.2, 0.5, 0.7, 0, 0.5, 0, 0.04); bb.cyl(0x101114, 0.02, 0.02, 9, 3, 0, -4.5, 0); } else { bb.lathe(c1, [[0.6, 0], [1.9, 1.4], [2.3, 2.8], [1.7, 4.0], [0, 4.5]], 12, 0, 0, 0); } if (!horror) for (let k = 0; k < 6; k++) { const an = (k / 6) * 6.283; bb.box(c2, 0.5, 3.6, 0.08, Math.cos(an) * 2.0, 2.4, Math.sin(an) * 2.0, 0, -an + Math.PI / 2, 0); }
+      if (!horror) bb.cbox(P.wood, 0.8, 0.6, 0.8, 0, -1.2, 0, 0.05); if (!horror) for (const [x, z] of [[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]]) bb.cyl(P.woodD, 0.015, 0.015, 1.2, 3, x, -0.5, z);
+      const m = bb.build(); m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); scene.add(m);
+      crowd.push({ m, ph: dr.range(0, 6.28), sp: dr.range(3, 6), base: dr.range(9, 15), amp: dr.range(0.5, 1.1) });
+    }
+  }
+  // onlookers round the edge of the market: they bounce along and jump when something goes well
+  {
+    const cr = makeRng(seed * 5 + 11);
+    for (let side = 0; side < 4; side++) for (let g2 = 0; g2 < 7; g2++) {
+      const cb = new Builder(P);
+      for (let i = 0; i < 9; i++) {
+        const x = (i - 4) * 1.5 + cr.range(-0.3, 0.3), z = cr.range(-0.6, 0.6), c = cr.pick([0xe8b06a, 0xf2d6a0, 0xc88a5a, 0xf7b0b8, 0xbfe0a0, 0xd8c0f0, 0xfff0d0]), s = cr.range(0.8, 1.15), ek = cr.int(0, 2);
+        if (horror) { cb.cbox(P.metalD, 0.7 * s, 1.5 * s, 0.6 * s, x, 0.75 * s, z, 0.06); cb.box(0x101114, 0.5 * s, 0.9 * s, 0.05, x, 0.9 * s, z + 0.31 * s); cb.gbox(i % 4 === ek ? P.glow : P.glow2, 1.9, 0.3 * s, 0.07, 0.04, x, 1.25 * s, z + 0.33 * s); cb.cyl(P.metal, 0.05, 0.05, 0.5, 5, x + 0.2 * s, 1.7 * s, z - 0.2); cb.box(P.accent, 0.72 * s, 0.07, 0.62 * s, x, 0.2, z); continue; }
+        cb.ball(c, 0.4 * s, 1, x, 0.42 * s, z, 1, 1.1, 0.9); cb.ball(c, 0.32 * s, 1, x, 1.0 * s, z + 0.06);
+        for (const e of [1, -1]) {
+          if (ek === 0) cb.ball(c, 0.12 * s, 0, x + e * 0.22 * s, 1.3 * s, z); else if (ek === 1) cb.cone(c, 0.09 * s, 0.4 * s, 4, x + e * 0.16 * s, 1.44 * s, z); else cb.ball(c, 0.16 * s, 0, x + e * 0.3 * s, 1.1 * s, z, 1, 1, 0.4);
+          cb.box(0x2a2224, 0.06, 0.08, 0.04, x + e * 0.11 * s, 1.04 * s, z + 0.33 * s);
+        }
+        cb.box(cr.pick([P.cloth2, P.cloth3, P.accent]), 0.5 * s, 0.14, 0.5 * s, x, 0.72 * s, z);
+        if (cr.chance(0.3)) { cb.cyl(P.woodD, 0.02, 0.02, 0.9, 4, x + 0.36, 1.3, z); cb.box(cr.pick([P.cloth2, P.cloth3]), 0.4, 0.26, 0.03, x + 0.56, 1.6, z); }
+      }
+      const m = cb.build();
+      const along = (g2 - 3) * 16 + cr.range(-2, 2), d = half + 1.9;
+      m.position.set(side < 2 ? along : (side === 2 ? d : -d), 0, side < 2 ? (side === 0 ? d : -d) : along);
+      m.rotation.y = side === 0 ? Math.PI : side === 1 ? 0 : side === 2 ? -Math.PI / 2 : Math.PI / 2;
+      scene.add(m); crowd.push({ m, ph: cr.range(0, 6.28), sp: cr.range(5, 8), bx: m.position.x, bz: m.position.z, nx: side === 2 ? 1 : side === 3 ? -1 : 0, nz: side === 0 ? 1 : side === 1 ? -1 : 0, fear: 0 });
+    }
+  }
   // distant fires beyond the walls (war layer)
   if (horror) for (let i = 0; i < 9; i++) { const side = i % 4, along = rng.range(-half, half), d = half + rng.range(7, 15); const fx_ = side === 0 ? along : side === 1 ? along : side === 2 ? d : -d, fz = side === 0 ? d : side === 1 ? -d : along; b.gbox(0xff5a1a, 2.4, 1.6, 0.5, 1.6, fx_, 0.3, fz); b.gbox(0xffc060, 2.6, 0.7, 0.3, 0.7, fx_, 0.5, fz); emitters.push({ kind: 'bigfire', x: fx_, y: 0.6, z: fz, rate: 14, acc: 0 }); }
-  rimDecor(b, P, rng, arenaId, horror, half);
-  const staticMesh = b.build();
-  scene.add(staticMesh);
+  // ---------- districts: named quarters with their own floor, dressing and light ----------
+  const districts = [];
+  {
+    const names = DISTRICT_NAMES[arenaId] || DISTRICT_NAMES.patio, dr = makeRng(seed * 17 + 9);
+    SHP.districts.forEach((d, i) => {
+      const nm = names[(i === 0 ? 0 : 1 + ((i - 1 + seed) % (names.length - 1)))] || names[i % names.length], K = DISTRICT_KIND[nm[2]];
+      districts.push({ id: i, name: nm[0], nameWar: nm[1], x: d.x, z: d.z, r: d.r, floor: nm[2], tint: K[horror ? 2 : 1], props: K[0] });
+    });
+  }
+  const districtAt = (x, z) => {
+    if (sdf(x, z) < -1) return null;
+    let best = null, bd = 1e9;
+    for (const d of districts) { const q = Math.hypot(x - d.x, z - d.z) / d.r; if (q < bd) { bd = q; best = d; } }
+    return best;
+  };
+  for (const d of districts) {
+    const dr = makeRng(seed * 131 + d.id * 977 + 3);
+    // floor tint
+    const quads = [];
+    const x0 = Math.floor(d.x - d.r * 1.6), x1 = Math.ceil(d.x + d.r * 1.6), z0 = Math.floor(d.z - d.r * 1.6), z1 = Math.ceil(d.z + d.r * 1.6);
+    for (let z = z0; z < z1; z += 2) { let run = null; for (let x = x0; x <= x1; x += 2) { const on = x < x1 && sdf(x + 1, z + 1) > -0.2 && districtAt(x + 1, z + 1) === d; if (on && run === null) run = x; else if (!on && run !== null) { quads.push([run, x, z, z + 2]); run = null; } } }
+    if (quads.length) { const fm = quadMesh(quads, 0.022, new THREE.MeshBasicMaterial({ color: d.tint, transparent: true, opacity: horror ? 0.3 : 0.2, depthWrite: false })); fm.layers.set(1); fm.renderOrder = -1; scene.add(fm); }
+    // a banner pole and a pool of the quarter's own light
+    { const a = dr.range(0, 6.283), px = d.x + Math.cos(a) * d.r * 0.5, pz = d.z + Math.sin(a) * d.r * 0.5;
+      if (sdf(px, pz) > 2) { b.at(px, 0, pz, 0); b.box(horror ? P.metalD : P.cloth2, 0.22, 5.2, 0.22, 0, 2.6, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 4.5, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 3.3, 0); if (horror) b.gbox(d.tint, 2, 0.3, 0.3, 0.3, 0, 5.3, 0); else b.ball(d.tint, 0.26, 0, 0, 5.4, 0); b.at(0, 0, 0, 0); }
+      lightPool(d.x, d.z, Math.min(16, d.r * 0.6), d.tint, horror ? 0.34 : 0.16); }
+    // dressing that belongs to this quarter
+    const brk = ['dcrate', 'dkeg', 'dtable', 'dchair', 'dbin', 'dplanter', 'dlantern', 'dsign', 'dcart', 'dpot'].filter((k) => BREAKABLES[k]);
+    let made = 0; const want = Math.round(6 + d.r * 0.35);
+    for (let t = 0; t < 120 && made < want; t++) {
+      const a = dr.range(0, 6.283), q = Math.sqrt(dr.range(0.05, 1)) * d.r * 0.85, x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
+      if (!fits(x, z, 1.8) || districtAt(x, z) !== d) continue;
+      if (made % 2 && brk.length) { addBreakable(dr.pick(brk), x, z, dr.int(0, 3)); made++; continue; }
+      const name = dr.pick(d.props); if (!PROPS[name]) continue;
+      addProp(name, x, z, dr.int(0, 3)); made++;
+    }
+    b.at(0, 0, 0, 0);
+  }
 
+  // ---------- travelling levels: gates between one space and the next ----------
+  const stages = SHP.stages.map((s, i) => ({ id: i, x: s.x, z: s.z, r: s.r, gate: null, open: false }));
+  const gates = [];
+  SHP.gates.forEach((g, i) => {
+    const gb = new Builder(P), w = g.w + 1.4;
+    if (horror) { gb.box(P.metalD, w * 2, 3.4, 1.0, 0, 1.7, 0); for (let k = -2; k <= 2; k++) gb.box(P.accent, 0.3, 3.4, 1.06, k * w * 0.4, 1.7, 0, 0, 0, 0.5); gb.gbox(P.glow, 2.2, w * 1.6, 0.16, 1.1, 0, 3.0, 0); gb.sym((s) => gb.box(P.stoneD, 1.1, 4.4, 1.5, s * (w + 0.3), 2.2, 0)); }
+    else { for (let k = 0; k < 8; k++) gb.box(k % 2 ? P.cloth1 : 0xfaf3e4, (w * 2) / 8, 3.0, 0.7, -w + (k + 0.5) * (w * 2) / 8, 1.5, 0); gb.box(P.cloth2, w * 2 + 0.6, 0.5, 1.0, 0, 3.2, 0); gb.sym((s) => { gb.box(P.stone, 1.0, 4.2, 1.3, s * (w + 0.3), 2.1, 0); gb.ball(P.cloth3, 0.5, 0, s * (w + 0.3), 4.5, 0); }); gb.box(0xfaf3e4, 3.0, 0.9, 0.12, 0, 1.9, -0.42); gb.box(P.cloth1, 2.2, 0.16, 0.14, 0, 1.9, -0.44); }
+    const mesh = gb.build(); mesh.position.set(g.x, 0, g.z); mesh.rotation.y = g.yaw; mesh.userData.keepOutside = true; scene.add(mesh);
+    const ob = { x: g.x, z: g.z, hx: w, hz: w, h: 4, alive: true, mesh, gate: true, sturdy: true, kind: 'gate' };
+    obstacles.push(ob); gates.push(ob);
+  });
+  // gate k leaves the space it was declared from: stage order is the order they open in
+  gates.forEach((g, i) => { if (stages[i]) stages[i].gate = g; });
+
+  // ---------- nothing stands outside the footprint ----------
+  for (let i = obstacles.length - 1; i >= 0; i--) { const o = obstacles[i]; if (!o.gate && (sdf(o.x, o.z) < 0.3 || SHP.corridor(o.x, o.z, Math.min(o.hx, o.hz)))) { o.alive = false; if (o.mesh) scene.remove(o.mesh); obstacles.splice(i, 1); } }
+  delete scene.add;
+  for (const o of _added) { if (!o || !o.position || o.isLight || o.isCamera) continue; const x = o.position.x, z = o.position.z; if ((x || z) && !o.userData.keepOutside && Math.max(Math.abs(x), Math.abs(z)) < half + 1 && sdf(x, z) < -0.5) scene.remove(o); }
+  for (const key of ['vendors', 'interactive', 'walkers']) spots[key] = spots[key].filter((s) => sdf(s.x, s.z) > 1.2 && (!s.ob || s.ob.alive));
+  for (let i = lanes.length - 1; i >= 0; i--) if (sdf(lanes[i].x, lanes[i].z) < 2) lanes.splice(i, 1);
+
+  // ---------- what lies beyond the edge: water, town blocks, or cliff ----------
+  const waterMats = [];
+  const eb = new Builder(P);
+  {
+    const EDGE = SHP.edge, quads = [];
+    for (let z = -half - 1; z < half + 1; z++) { let run = null; for (let x = -half - 1; x <= half + 1; x++) { const on = x < half + 1 && sdf(x + 0.5, z + 0.5) < 0.25; if (on && run === null) run = x; else if (!on && run !== null) { quads.push([run, x, z, z + 1]); run = null; } } }
+    if (EDGE === 'water') {
+      let wm = water ? water.material : null;
+      if (!wm) { wm = new THREE.ShaderMaterial({ vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, uniforms: { ...WXU, time: { value: 0 }, c1: { value: new THREE.Color(horror ? 0x10221f : 0x4fa8c0) }, c2: { value: new THREE.Color(horror ? 0x1c3a34 : 0x86d4e0) }, c3: { value: new THREE.Color(horror ? 0x4affc0 : 0xeafcff) } } }); waterMats.push(wm); }
+      else { const R = 170; quads.push([-R, R, -R, -half - 1], [-R, R, half + 1, R], [-R, -half - 1, -half - 1, half + 1], [half + 1, R, -half - 1, half + 1]); }
+      scene.add(quadMesh(quads, 0.085, wm));
+    } else {
+      const cm = quadMesh(quads, 0.085, toonMat ? new THREE.MeshLambertMaterial({ color: EDGE === 'cliff' ? (horror ? 0x0e0f14 : 0x8fa4b8) : (horror ? 0x131418 : 0xa8927a) }) : null); cm.receiveShadow = true; scene.add(cm);
+    }
+    const kerb = horror ? P.metalD : P.stoneD;
+    for (let cz = -half - 1; cz < half + 1; cz++) for (let cx = -half - 1; cx < half + 1; cx++) {
+      const x = cx + 0.5, z = cz + 0.5, s = sdf(x, z);
+      if (s > 0.25 || s < -0.85) continue;
+      let gx = sdf(x + 0.6, z) - sdf(x - 0.6, z), gz = sdf(x, z + 0.6) - sdf(x, z - 0.6); const gl = Math.hypot(gx, gz) || 1; gx /= -gl; gz /= -gl; // outward
+      const hsh = (Math.imul(cx + 500, 73856093) ^ Math.imul(cz + 500, 19349663)) >>> 0, yaw = Math.atan2(gx, gz);
+      const seg = (Math.imul(Math.floor((cx + 500) / 13), 83492791) ^ Math.imul(Math.floor((cz + 500) / 13), 2654435761)) >>> 0;
+      if (EDGE === 'water') {
+        eb.at(x, 0, z, 0); eb.box(kerb, 1.08, 0.5, 1.08, 0, 0.06, 0);
+        eb.at(x + gx * 0.2, 0, z + gz * 0.2, yaw);
+        if (hsh % 9 === 0) { eb.cyl(horror ? P.accent : P.cloth2, 0.16, 0.2, 0.7, 6, 0, 0.6, 0); if (horror) eb.gbox(P.glow, 2, 0.14, 0.1, 0.14, 0, 1.0, 0); else eb.ball(P.cloth1, 0.2, 0, 0, 1.0, 0); }
+        else if (hsh % 41 === 3) { // something moored
+          if (horror) { eb.box(P.metalD, 1.8, 0.7, 4.0, 0, 0.3, 3.0); eb.box(P.accent, 1.2, 0.8, 1.2, 0, 1.0, 3.8); eb.gbox(P.glow2 || P.glow, 2, 0.5, 0.2, 0.1, 0, 1.0, 3.2); }
+          else { eb.box(P.cloth1, 1.7, 0.6, 3.6, 0, 0.3, 3.0); eb.box(0xfaf3e4, 1.5, 0.14, 3.4, 0, 0.64, 3.0); eb.box(P.cloth3, 1.1, 0.8, 1.2, 0, 1.1, 3.6); eb.box(P.cloth2, 0.08, 2.2, 0.08, 0, 1.7, 2.4); eb.box(0xfaf3e4, 0.06, 1.2, 1.0, 0, 2.0, 2.95); }
+        } else if (hsh % 17 === 5) { for (let k = 0; k < 3; k++) eb.box(horror ? P.stoneD : 0x6fa84a, 0.12, 0.9 + k * 0.3, 0.12, (k - 1) * 0.3, 0.4 + k * 0.15, 0.9 + (k % 2) * 0.3); }
+        else if (hsh % 29 === 7) eb.ball(horror ? P.accent : P.cloth1, 0.34, 0, 0, 0.2, 2.6 + (hsh % 3));
+      } else {
+        const type = EDGE === 'cliff' ? 3 : seg % 4;
+        if ((cx + cz * 2) % 3 !== 0 && type !== 3) continue;
+        eb.at(x + gx * 1.3, 0, z + gz * 1.3, yaw);
+        if (type === 0) { // shop and house fronts
+          const H = 2.3 + (hsh % 5) * 0.45, wall = horror ? [P.stoneD, P.metalD, 0x22242c][hsh % 3] : [0xf4e2c4, 0xe8c8b0, 0xd8e4c8, 0xf0d0d8][hsh % 4];
+          eb.box(wall, 3.3, H, 3.2, 0, H / 2, 0.6); eb.box(horror ? 0x0c0d10 : [0xb85a3a, 0x8a5a4a, 0x5a7a8a][hsh % 3], 3.6, 0.34, 3.5, 0, H + 0.17, 0.6);
+          eb.gbox(horror ? P.glow : 0xffe6a0, horror ? 2 : 1.3, 0.7, 0.7, 0.08, (hsh % 2 ? 0.8 : -0.8), H * 0.55, -1.02);
+          if (!horror) eb.box([P.cloth1, P.cloth2, P.cloth3][hsh % 3], 3.3, 0.14, 1.0, 0, 1.75, -1.4, 0.28); else eb.box(P.accent, 3.3, 0.2, 0.2, 0, 1.2, -1.1);
+        } else if (type === 1) { // hedges, or sandbags and wire
+          if (horror) { eb.box(P.stoneD, 3.2, 0.9, 1.1, 0, 0.45, 0); eb.box(P.metalD, 3.2, 0.06, 0.06, 0, 1.3, 0); eb.box(P.metalD, 0.1, 1.4, 0.1, 1.4, 0.7, 0); }
+          else { eb.box(0x4f9a3a, 3.3, 1.3, 1.5, 0, 0.65, 0.2); eb.ball(0x63b04a, 0.8, 0, -0.9, 1.25, 0.2); eb.ball(0x63b04a, 0.7, 0, 0.8, 1.3, 0.2); if (hsh % 3 === 0) eb.ball([0xff8ab0, 0xffd84a, 0xffffff][hsh % 3], 0.16, 0, 0.2, 1.75, -0.2); }
+        } else if (type === 2) { // parked trucks along a low wall
+          eb.box(horror ? P.stoneD : P.stone, 3.2, 0.8, 0.6, 0, 0.4, -0.4);
+          if (hsh % 4 === 0) { const body = horror ? P.metalD : [P.cloth1, P.cloth3, 0xfaf3e4][hsh % 3]; eb.box(body, 4.6, 2.0, 2.2, 0, 1.4, 1.6); eb.box(horror ? P.accent : P.cloth2, 1.5, 1.5, 2.1, 3.0, 1.1, 1.6); eb.gbox(horror ? P.glow : 0xcfeeff, 1.2, 0.1, 0.6, 1.6, 3.76, 1.4, 1.6); for (const wx of [-1.5, 1.4, 3.0]) eb.cyl(0x2a2a30, 0.45, 0.45, 2.4, 8, wx, 0.45, 1.6, Math.PI / 2); }
+        } else { // rock
+          const c = horror ? [P.stoneD, 0x1a1c24][hsh % 2] : [P.stone, P.stoneD, 0xdfe9f2][hsh % 3];
+          eb.box(c, 1.5 + (hsh % 3) * 0.4, 1.0 + (hsh % 7) * 0.45, 1.5 + (hsh % 4) * 0.3, 0, 0.4 + (hsh % 7) * 0.2, 0.2, 0, (hsh % 6) * 0.5, 0);
+          if (hsh % 5 === 0) eb.box(c, 1.0, 0.7, 1.0, 0.9, 0.3, 1.4, 0.2, 0.6, 0.1);
+        }
+      }
+    }
+    eb.at(0, 0, 0, 0);
+  }
+
+  // ---------- static geometry, built in chunks so far-off parts can be skipped ----------
+  const chunks = [];
+  const buildChunked = (bl, filter) => {
+    const CH = 44, groups = new Map(), grp = new THREE.Group(), c = new THREE.Vector3(), sz = new THREE.Vector3();
+    for (const key of ['solid', 'glow']) for (const g of bl[key]) {
+      g.computeBoundingBox(); g.boundingBox.getCenter(c); g.boundingBox.getSize(sz);
+      const mx = Math.max(Math.abs(c.x), Math.abs(c.z)), big = Math.max(sz.x, sz.z) > 30;
+      if (filter && mx <= half + 1.3 && ((sdf(c.x, c.z) < -0.4 && !big) || mx > half - 0.4 || (!big && g.boundingBox.max.y > 0.35 && SHP.corridor(c.x, c.z, 0)))) { g.dispose(); continue; }
+      const k = big || mx > half + 2 ? 'all' : Math.floor((c.x + 440) / CH) + ',' + Math.floor((c.z + 440) / CH);
+      let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: k === 'all' }));
+      e[key].push(g); e.x += c.x; e.z += c.z; e.n++;
+    }
+    for (const e of groups.values()) { const cb = new Builder(P); cb.solid = e.solid; cb.glow = e.glow; const m = cb.build(); m.userData.cx = e.x / e.n; m.userData.cz = e.z / e.n; m.userData.always = e.always; chunks.push(m); grp.add(m); }
+    return grp;
+  };
+  rimDecor(b, P, rng, arenaId, horror, half);
+  const staticMesh = buildChunked(b, true);
+  scene.add(staticMesh);
+  scene.add(buildChunked(eb, false));
+
+  // ---------- the tram line and the routes, now that everything permanent is standing ----------
+  const toCome = spots.interactive.map((s) => ({ x: s.x, z: s.z, hx: 1.7, hz: 1.7, alive: true })); // bells, signs and carts are stood on these later
+  const tramLine = opts.noTram ? null : PLAN.planTram(obstacles.concat(toCome));
+  PLAN.planRoutes(obstacles.concat(toCome), districts, stages);
+  PLAN.enforce(obstacles, (o) => { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } });
+  if (tramLine) {
+    const T = tramLine, tb = new Builder(P), L = T.len, axial = Math.abs(T.dx) < 0.01 || Math.abs(T.dz) < 0.01;
+    // rails and sleepers, in the line's own frame (z runs along it)
+    for (let u = 0.8; u < L; u += 1.6) { if (horror && ((u * 7.3) % 5) < 1) continue; tb.box(P.metalD, 2.3, 0.03, 0.34, 0, 0.026, u, 0, horror ? Math.sin(u) * 0.16 : 0, 0); }
+    for (const s of [1, -1]) tb.box(P.metal, 0.12, 0.06, L, s * 0.85, 0.05, L / 2);
+    // a painted crossing wherever a walking route goes over the line
+    { let on = false, u0 = 0; for (let u = 6; u <= L - 5; u += 1) { const c = (PLAN.at(T.ax + T.dx * u, T.az + T.dz * u) & R.CORE) !== 0 && u < L - 6; if (c && !on) { on = true; u0 = u; } if (!c && on) { on = false; const mid = (u0 + u) / 2, w = Math.min(9, u - u0 + 3); for (let k = -3; k <= 3; k++) tb.box(horror ? 0xff7a2a : 0xfff2c8, 0.5, 0.02, w, k * 0.9, 0.034, mid); for (const s of [1, -1]) { tb.box(horror ? 0x23272e : 0x8a4f22, 0.16, 1.5, 0.16, s * 3.4, 0.75, mid - w / 2); tb.box(horror ? 0xff3a2a : 0xffd84a, 0.5, 0.5, 0.08, s * 3.4, 1.6, mid - w / 2); } } } }
+    // each end is a doorway the tram comes out of and goes into: a tunnel mouth at the edge, a depot shed elsewhere
+    const ends = [[0, 1], [L, -1]];
+    for (const [u, s] of ends) {
+      const z0 = u - s * 1.5, z1 = u + s * 5.2, zm = (z0 + z1) / 2, len = Math.abs(z1 - z0), wall = horror ? P.metalD : 0xc8744a, trim = horror ? P.metal : 0xfff2c8, roof = horror ? 0x23272e : 0xd8442f;
+      // four designs on one footprint: 0 depot shed, 1 tunnel mouth (where the line meets the edge), 2 a halt with a pitched roof, 3 a tram barn with a clock tower
+      // picked per level from its seed so the two ends differ and levels differ; a tunnel only where the line really meets the edge
+      const ei = u === 0 ? 0 : 1, ORD = [1, 2, 3, 0], pick = (i) => ORD[(seed + i * (1 + ((seed >> 2) & 1)) + i) % 4];
+      let style = pick(ei); const other = pick(1 - ei);
+      if (style === 1 && !(T.edges && T.edges[ei])) style = [2, 3, 0].find((q) => q !== other);
+      if (ei === 1 && style === T.ends[0]) style = [2, 3, 0, 1].find((q) => q !== T.ends[0] && (q !== 1 || (T.edges && T.edges[1])));
+      (T.ends = T.ends || [])[ei] = style;
+      tb.box(0x0b0c10, 3.8, 3.4, 0.3, 0, 1.7, z0 + s * 0.2); // the dark behind the doorway
+      if (style === 1) {
+        const stone = horror ? 0x2a2e35 : 0xb9a58c, stone2 = horror ? 0x3a3f47 : 0x9c8a74;
+        for (const sx of [1, -1]) { tb.cbox(stone, 1.15, 3.9, len, sx * 2.45, 1.95, zm, 0.1); tb.box(stone2, 0.9, 0.8, len, sx * 1.62, 3.5, zm, 0, 0, sx * 0.62); for (let k = 0; k < 3; k++) tb.box(stone2, 1.2, 0.08, len + 0.06, sx * 2.45, 0.9 + k * 1.1, zm); }
+        tb.cbox(stone, 6.1, 0.95, len + 0.4, 0, 4.25, zm, 0.1);
+        for (let k = -2; k <= 2; k++) tb.cbox(k % 2 ? stone : stone2, 0.78, 0.62, 0.42, k * 0.86, 3.5 + (2 - Math.abs(k)) * 0.3, z1 + s * 0.05, 0.05, 0, 0, -k * 0.2);
+        tb.cbox(trim, 0.8, 1.15, 0.5, 0, 4.25, z1 + s * 0.1, 0.06);
+        if (horror) { for (let k = -3; k <= 3; k++) tb.box(k % 2 ? 0xe9b22a : 0x15171b, 0.8, 0.3, 0.1, k * 0.8, 4.55, z1 + s * 0.22, 0, 0, 0.5); for (const sx of [1, -1]) tb.gbox(0xff3a2a, 2.4, 0.3, 0.3, 0.16, sx * 2.45, 3.2, z1 + s * 0.06); tb.ball(0x23272e, 2.6, 0, 0, 4.6, zm - s * 1.0, 1.1, 0.3, 1.0); }
+        else { tb.ball(0x6fae5a, 2.9, 1, 0, 4.55, zm - s * 0.8, 1.05, 0.34, 1.0); tb.ball(0x8fc96a, 1.3, 1, 1.4, 4.9, zm - s * 1.6, 1, 0.5, 1); for (const sx of [1, -1]) { tb.cyl(0x8a4f22, 0.07, 0.07, 0.7, 5, sx * 2.45, 3.0, z1 + s * 0.4, Math.PI / 2); tb.gball(0xffe08a, 1.7, 0.24, 0, sx * 2.45, 2.9, z1 + s * 0.75); } }
+      } else if (style === 2) {
+        const glass = horror ? 0x2a4a44 : 0xa8d8f0;
+        for (const sx of [1, -1]) { tb.cbox(wall, 0.7, 1.5, len, sx * 2.25, 0.75, zm, 0.06); tb.box(glass, 0.24, 1.7, len - 0.7, sx * 2.25, 2.35, zm); tb.box(trim, 0.34, 0.14, len, sx * 2.25, 1.56, zm); for (const lz of [z0, zm, z1]) tb.cbox(trim, 0.4, 3.5, 0.4, sx * 2.25, 1.75, lz, 0.05); tb.box(roof, 3.5, 0.26, len + 1.3, sx * 1.5, 4.12, zm, 0, 0, -sx * 0.4); for (let k = 0; k < 4; k++) tb.box(trim, 0.5, 0.36, 0.14, sx * (0.5 + k * 0.72), 3.56 - k * 0.3 + 0.62, z1 + s * 0.7, 0, 0, -sx * 0.4); }
+        tb.box(trim, 0.34, 0.34, len + 1.5, 0, 4.78, zm);
+        tb.cbox(horror ? 0x23272e : 0xfff2c8, 2.7, 0.8, 0.2, 0, 3.5, z1 + s * 0.05, 0.05);
+        if (horror) { tb.gbox(0xff3a2a, 2.2, 1.9, 0.26, 0.1, 0, 3.5, z1 + s * 0.16); tb.cyl(P.metal, 0.09, 0.12, 5.4, 6, 3.15, 2.7, z1 - s * 0.6); tb.gbox(0xcfffe6, 1.8, 0.7, 0.3, 0.5, 3.15, 5.3, z1 - s * 0.3); tb.cbox(0x23272e, 0.5, 1.1, 0.5, -3.1, 0.55, z1 - s * 0.4, 0.05); for (let k = 0; k < 4; k++) tb.box(k % 2 ? 0xe9b22a : 0x15171b, 0.2, 0.2, 0.62, -3.1, 1.2, z1 - s * (0.4 + k * 0.62)); }
+        else { tb.gbox(0xffe08a, 1.5, 1.9, 0.26, 0.1, 0, 3.5, z1 + s * 0.16); tb.cyl(0x8a4f22, 0.08, 0.1, 3.3, 6, 3.15, 1.65, z1 - s * 0.6); tb.cyl(0xfff2c8, 0.46, 0.46, 0.2, 12, 3.15, 3.6, z1 - s * 0.6, Math.PI / 2); tb.cyl(0xd8442f, 0.54, 0.54, 0.12, 12, 3.15, 3.6, z1 - s * 0.6, Math.PI / 2); tb.box(0x4a2f2a, 0.05, 0.3, 0.26, 3.15, 3.7, z1 - s * 0.6); tb.cbox(0x8a4f22, 0.5, 0.1, 1.8, -3.1, 0.55, zm, 0.03); tb.cbox(0x8a4f22, 0.1, 0.5, 1.8, -3.36, 0.85, zm, 0.03); for (const k of [-0.7, 0.7]) tb.box(0x5a3a22, 0.4, 0.5, 0.1, -3.1, 0.27, zm + k); }
+      } else if (style === 3) {
+        for (const sx of [1, -1]) { tb.cbox(wall, 0.7, 3.5, len, sx * 2.25, 1.75, zm, 0.06); for (let k = 0; k < 3; k++) tb.box(horror ? 0x15171b : 0xa85a34, 0.74, 0.1, len + 0.04, sx * 2.25, 0.8 + k * 1.0, zm); }
+        tb.cbox(roof, 5.9, 0.5, len + 0.6, 0, 3.75, zm, 0.08);
+        for (let k = 0; k < 3; k++) tb.cbox(k === 1 ? trim : wall, 5.6 - k * 1.5, 0.62, 0.5, 0, 4.25 + k * 0.6, z1 - s * 0.2, 0.05);
+        tb.cyl(horror ? 0x15171b : 0xfff2c8, 0.62, 0.62, 0.16, 12, 0, 4.7, z1 + s * 0.1, Math.PI / 2); tb.box(horror ? 0xff3a2a : 0x4a2f2a, 0.07, 0.42, 0.06, 0, 4.86, z1 + s * 0.2); tb.box(horror ? 0xff3a2a : 0x4a2f2a, 0.3, 0.07, 0.06, 0.12, 4.7, z1 + s * 0.2);
+        const tz = zm - s * 1.4; tb.cbox(wall, 1.7, 2.6, 1.7, 0, 5.3, tz, 0.06); tb.cbox(trim, 1.9, 0.24, 1.9, 0, 6.6, tz, 0.04);
+        if (horror) { tb.cbox(0x23272e, 1.5, 0.5, 1.5, 0, 6.95, tz, 0.05); tb.cyl(P.metal, 0.05, 0.05, 2.0, 5, 0.4, 8.1, tz); tb.gball(0xff3a2a, 2.6, 0.2, 0, 0.4, 9.15, tz); for (const sx of [1, -1]) tb.gbox(0x49ff8a, 1.6, 0.5, 0.7, 0.1, sx * 0.4, 5.5, tz + s * 0.86); }
+        else { tb.cone(roof, 1.5, 1.5, 4, 0, 7.45, tz, 0, Math.PI / 4); tb.gbox(0xffe08a, 1.3, 0.6, 0.8, 0.1, 0, 5.6, tz + s * 0.86); tb.cyl(0x8a4f22, 0.04, 0.04, 0.8, 4, 0, 8.5, tz); tb.cone(0xffd84a, 0.2, 0.34, 3, 0.2, 8.75, tz, 0, 0, -Math.PI / 2); }
+      } else {
+        for (const sx of [1, -1]) tb.cbox(wall, 0.7, 3.5, len, sx * 2.25, 1.75, zm, 0.06);
+        tb.cbox(roof, 5.6, 0.5, len + 0.6, 0, 3.75, zm, 0.08); tb.cbox(trim, 5.3, 0.3, 0.3, 0, 3.4, z1, 0.04);
+        for (let k = 0; k < 5; k++) tb.box(k % 2 ? trim : roof, 0.76, 0.34, 0.34, -1.7 + k * 0.85, 4.15, z1);
+        if (horror) tb.gbox(0xff3a2a, 2.2, 0.5, 0.2, 0.1, 0, 3.0, z1 + s * 0.06); else tb.gbox(0xffe08a, 1.6, 0.5, 0.2, 0.1, 0, 3.0, z1 + s * 0.06);
+      }
+      // the walls of the doorway are solid
+      const put = (lx, lz, hlx, hlz) => { const wx = T.ax + T.dz * lx + T.dx * lz, wz = T.az - T.dx * lx + T.dz * lz; obstacles.push({ x: wx, z: wz, hx: axial ? Math.abs(T.dz) * hlx + Math.abs(T.dx) * hlz : Math.max(hlx, hlz) * 0.75, hz: axial ? Math.abs(T.dx) * hlx + Math.abs(T.dz) * hlz : Math.max(hlx, hlz) * 0.75, h: 3.8, alive: true, tramEnd: true, nobreak: true, sturdy: true, kind: 'tramdoor' }); };
+      if (axial) { put(2.25, zm, 0.4, len / 2); put(-2.25, zm, 0.4, len / 2); put(0, z0, 2.2, 0.3); } else for (const lz of [z0, zm, z1]) { put(2.25, lz, 0.5, 0.5); put(-2.25, lz, 0.5, 0.5); }
+      PLAN.claim('BIG', { x: T.ax + T.dx * zm, z: T.az + T.dz * zm, r: 4.2 }, 0, 'tram door');
+    }
+    const tm = tb.build(); tm.position.set(T.ax, 0, T.az); tm.rotation.y = T.yaw; tm.userData.dyn = true; tm.traverse((m) => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; } }); scene.add(tm);
+  }
   // ---------- navigation grid ----------
   const N = half * 2;
-  const blocked = new Uint8Array(N * N);
+  const blocked = new Uint8Array(N * N), maskG = new Uint8Array(N * N), comp = new Int16Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) maskG[z * N + x] = sdf(x + 0.5 - half, z + 0.5 - half) > 0.6 ? 1 : 0;
+  const queue = new Int32Array(N * N);
+  let navVer = 0;
   const rebuildNav = () => {
-    blocked.fill(0);
+    for (let i = 0; i < blocked.length; i++) blocked[i] = maskG[i] ? 0 : 1;
     for (const o of obstacles) {
       if (!o.alive) continue;
       const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.9 + half));
       const z0 = Math.max(0, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.9 + half));
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * N + x] = 1;
     }
+    // connected regions: a spawn or a goal is only useful if it can be walked to
+    comp.fill(0); let label = 0;
+    for (let s = 0; s < blocked.length; s++) {
+      if (blocked[s] || comp[s]) continue;
+      label++; let head = 0, tail = 0; comp[s] = label; queue[tail++] = s;
+      while (head < tail) { const c = queue[head++], x = c % N, z = (c / N) | 0;
+        if (x > 0 && !blocked[c - 1] && !comp[c - 1]) { comp[c - 1] = label; queue[tail++] = c - 1; }
+        if (x < N - 1 && !blocked[c + 1] && !comp[c + 1]) { comp[c + 1] = label; queue[tail++] = c + 1; }
+        if (z > 0 && !blocked[c - N] && !comp[c - N]) { comp[c - N] = label; queue[tail++] = c - N; }
+        if (z < N - 1 && !blocked[c + N] && !comp[c + N]) { comp[c + N] = label; queue[tail++] = c + N; } }
+    }
+    navVer++;
   };
   rebuildNav();
-  const queue = new Int32Array(N * N);
+  const cellOf = (x, z) => Math.min(N - 1, Math.max(0, Math.floor(z + half))) * N + Math.min(N - 1, Math.max(0, Math.floor(x + half)));
+  const compAt = (x, z) => { const c = cellOf(x, z); if (comp[c]) return comp[c]; for (const d of [1, -1, N, -N, N + 1, N - 1, -N + 1, -N - 1, 2, -2, 2 * N, -2 * N]) { const k = c + d; if (k >= 0 && k < comp.length && comp[k]) return comp[k]; } return 0; };
+  const reachable = (x0, z0, x1, z1) => { const a = compAt(x0, z0), q = compAt(x1, z1); return !a || !q || a === q; };
   const makeFlow = () => ({ dist: new Uint16Array(N * N).fill(65535) });
   const computeFlow = (flow, tx, tz) => {
     const d = flow.dist;
@@ -365,6 +986,8 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (e.x > lim) e.x = lim; else if (e.x < -lim) e.x = -lim;
     if (e.z > lim) e.z = lim; else if (e.z < -lim) e.z = -lim;
     let hit = false;
+    { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
+      for (let it = 0; it < 3 && s < m; it++) { let gx = sdf(e.x + 0.4, e.z) - sdf(e.x - 0.4, e.z), gz = sdf(e.x, e.z + 0.4) - sdf(e.x, e.z - 0.4); const gl = Math.hypot(gx, gz) || 1, push = Math.min(m - s, 3) + 0.01; e.x += (gx / gl) * push; e.z += (gz / gl) * push; s = sdf(e.x, e.z); hit = true; } }
     for (const o of obstacles) {
       if (!o.alive) continue;
       const dx = e.x - o.x, dz = e.z - o.z;
@@ -382,7 +1005,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     return hit;
   };
   // Ray vs. shot-blocking obstacles. Returns distance (or maxT) and sets ray.ob.
-  const ray = { ob: null };
+  const ray = { ob: null }, edgeOb = { x: 0, z: 0, hx: 0.6, hz: 0.6, h: 9, alive: true, edge: true, sturdy: true };
   const rayHit = (x, z, dx, dz, maxT) => {
     let best = maxT; ray.ob = null;
     for (const o of obstacles) {
@@ -394,6 +1017,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       else { let a = (o.z - o.hz - z) / dz, c = (o.z + o.hz - z) / dz; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
       if (t0 < best) { best = t0; ray.ob = o; }
     }
+    if (SHP.edge !== 'water') for (let t = 0.5; t < best; t += 1) { const px = x + dx * t, pz = z + dz * t; if (sdf(px, pz) < -0.9) { best = t; edgeOb.x = px + dx * 0.6; edgeOb.z = pz + dz * 0.6; ray.ob = edgeOb; break; } }
     return best;
   };
   const los = (x0, z0, x1, z1) => {
@@ -402,24 +1026,23 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     return rayHit(x0, z0, dx / l, dz / l, l) >= l - 0.01;
   };
   const edgePoint = (awayX, awayZ, minD = 15) => {
-    for (let i = 0; i < 40; i++) {
-      const side = (Math.random() * 4) | 0, along = rand(-half + 3, half - 3), d = half - rand(2.5, 6);
-      const x = side === 0 ? along : side === 1 ? along : side === 2 ? d : -d;
-      const z = side === 0 ? d : side === 1 ? -d : along;
+    for (let i = 0; i < 160; i++) {
+      const x = i < 110 ? awayX + rand(-46, 46) : rand(-half + 3, half - 3), z = i < 110 ? awayZ + rand(-46, 46) : rand(-half + 3, half - 3), s = sdf(x, z);
+      if (s < 2 || s > 9 || !reachable(x, z, awayX, awayZ)) continue;
       if (Math.hypot(x - awayX, z - awayZ) < minD) continue;
       const cx = Math.floor(x + half), cz = Math.floor(z + half);
-      if (blocked[cz * N + cx]) continue;
+      if (blocked[cz * N + cx] || (PLAN.at(x, z) & R.BIG)) continue;
       return { x, z };
     }
-    return { x: -awayX * 0.5, z: half - 4 };
+    return randomSpot({ from: { x: awayX, z: awayZ }, minDist: minD, reach: { x: awayX, z: awayZ } });
   };
   // A point near (but not on top of) the player to bring hostiles in.
   const spawnPoint = (px, pz, rMin = 17, rMax = 27) => {
     for (let i = 0; i < 50; i++) {
       const a = rand(6.283), d = rand(rMin, rMax);
       const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
-      if (Math.abs(x) > half - 3 || Math.abs(z) > half - 3) continue;
-      if (blocked[Math.floor(z + half) * N + Math.floor(x + half)]) continue;
+      if (Math.abs(x) > half - 3 || Math.abs(z) > half - 3 || sdf(x, z) < 1.6) continue;
+      if (blocked[Math.floor(z + half) * N + Math.floor(x + half)] || !reachable(x, z, px, pz) || (PLAN.at(x, z) & R.BIG)) continue;
       return { x, z };
     }
     return edgePoint(px, pz, 12);
@@ -428,20 +1051,109 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     for (let i = 0; i < 40; i++) {
       const a = rand(6.283), d = rand(rMin, rMax);
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
-      if (Math.abs(x) > half - 2 || Math.abs(z) > half - 2) continue;
-      if (blocked[Math.floor(z + half) * N + Math.floor(x + half)]) continue;
+      if (Math.abs(x) > half - 2 || Math.abs(z) > half - 2 || sdf(x, z) < 1.4) continue;
+      if (blocked[Math.floor(z + half) * N + Math.floor(x + half)] || (PLAN.at(x, z) & R.BIG)) continue;
       return { x, z };
     }
-    return { x: cx, z: cz };
+    return snap(cx, cz);
   };
+
+  // A clear spot inside the footprint. opts: { district, minDist, from: {x,z}, reach: {x,z} }
+  const randomSpot = (o = {}) => {
+    const d = o.district !== undefined && o.district !== null ? (typeof o.district === 'number' ? districts[o.district] : o.district) : null;
+    for (let i = 0; i < 80; i++) {
+      let x, z;
+      if (d) { const a = rand(6.283), q = Math.sqrt(Math.random()) * d.r; x = d.x + Math.cos(a) * q; z = d.z + Math.sin(a) * q; }
+      else { x = rand(-half + 3, half - 3); z = rand(-half + 3, half - 3); }
+      if (sdf(x, z) < 2.2 || blocked[cellOf(x, z)] || (PLAN.at(x, z) & (R.BIG | R.TRAM | R.GATE))) continue;
+      if (o.from && o.minDist && Math.hypot(x - o.from.x, z - o.from.z) < o.minDist) continue;
+      if (o.reach && !reachable(x, z, o.reach.x, o.reach.z)) continue;
+      return { x, z };
+    }
+    return d ? { x: d.x, z: d.z } : { x: 0, z: 0 };
+  };
+  // The nearest walkable point to (x,z): for anything that was placed by a rule that knows nothing about the footprint.
+  const snap = (x, z, margin = 2) => {
+    if (sdf(x, z) > margin && !blocked[cellOf(x, z)]) return { x, z };
+    for (let r = 2; r < half * 2; r += 2) for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283 + r, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (sdf(px, pz) > margin && !blocked[cellOf(px, pz)]) return { x: px, z: pz }; }
+    return { x: 0, z: 0 };
+  };
+  // Route finding for anyone who is not chasing the player: a few cached flow fields, keyed by where they lead.
+  const navCache = new Map();
+  const navDir = (fx, fz, tx, tz, out) => {
+    const key = Math.floor(tx / 3) + ',' + Math.floor(tz / 3);
+    let e = navCache.get(key);
+    if (!e || e.ver !== navVer) {
+      if (!e) { if (navCache.size >= 8) { let old = null; for (const [k, v] of navCache) if (!old || v.used < navCache.get(old).used) old = k; e = navCache.get(old); navCache.delete(old); } else e = { flow: makeFlow() }; navCache.set(key, e); }
+      const g = snap(tx, tz, 0.8); computeFlow(e.flow, g.x, g.z); e.ver = navVer;
+    }
+    e.used = time;
+    if (flowDir(e.flow, fx, fz, out)) return true;
+    const dx = tx - fx, dz = tz - fz, l = Math.hypot(dx, dz) || 1; out.x = dx / l; out.z = dz / l;
+    return false;
+  };
+  // decks are filled in by whoever builds raised structures: { x, z, hx, hz, y, ramps: [{ x, z, hx, hz, axis: 'x'|'z', dir: 1|-1 }] }
+  const decks = [];
+  const heightAt = (x, z) => {
+    let y = 0;
+    for (const d of decks) {
+      if (Math.abs(x - d.x) <= d.hx && Math.abs(z - d.z) <= d.hz) { if (d.y > y) y = d.y; continue; }
+      if (d.ramps) for (const r of d.ramps) { if (Math.abs(x - r.x) > r.hx || Math.abs(z - r.z) > r.hz) continue; const t = r.axis === 'x' ? (x - r.x) / (r.hx || 1) : (z - r.z) / (r.hz || 1), k = Math.min(1, Math.max(0, 0.5 + 0.5 * t * (r.dir || 1))); if (d.y * k > y) y = d.y * k; }
+    }
+    return y;
+  };
+  // Skip what the camera cannot see: static chunks and prop meshes far from the focus.
+  const cull = (cx, cz) => {
+    for (const m of chunks) m.visible = m.userData.always || (Math.abs(m.userData.cx - cx) < 104 && Math.abs(m.userData.cz - cz) < 104);
+    for (const o of obstacles) { if (!o.mesh || !o.alive) continue; const far = Math.abs(o.x - cx) > 86 || Math.abs(o.z - cz) > 86; if (far && o.mesh.visible) { o.mesh.visible = false; o._culled = true; } else if (!far && o._culled) { o.mesh.visible = true; o._culled = false; } }
+  };
+  let cullT = 0, curDistrict = null, gateHold = 0;
+  const openGate = (i) => {
+    const st = stages[i], g = st && st.gate;
+    if (!g || !g.alive) return false;
+    g.alive = false; st.open = true; if (g.mesh) scene.remove(g.mesh);
+    rebuildNav(); navCache.clear();
+    if (W.onStage) W.onStage(i + 1, stages[i + 1] || null, g);
+    return true;
+  };
+
 
   // ---------- per-frame ----------
   const anchor = new THREE.Vector3(1e9, 0, 0);
   let time = 0, wacc = 0, amb = 0;
   const weather = T.weather;
-  const update = (dt, focus, fx) => {
+  // what drifts through each arena, per layer: [kind, per-second]
+  const AMBIENT = {
+    patio: [[['butterfly', 3], ['crumbs', 2], ['vent', 2]], [['static', 3], ['sparks', 1.2], ['groundsmoke', 4]]],
+    docks: [[['bubbles', 4], ['gull', 0.5], ['mist', 3]], [['drip', 5], ['mist', 4], ['static', 1.5]]],
+    festival: [[['lanternglow', 4], ['streamer', 3], ['bubbles', 2]], [['static', 5], ['sparks', 2], ['groundsmoke', 3]]],
+    bazaar: [[['spice', 7], ['vent', 2], ['butterfly', 1]], [['cinder', 8], ['sparks', 2.4], ['groundsmoke', 4]]],
+    peak: [[['sparkle', 6], ['sprinkle', 3], ['mist', 2]], [['frost', 5], ['static', 2], ['mist', 3]]],
+    kitchen: [[['vent', 5], ['bubbles', 2], ['crumbs', 2]], [['vent', 4], ['drip', 3], ['sparks', 1.5], ['static', 2]]],
+  }[arenaId][ti];
+  const ambAcc = AMBIENT.map(() => 0);
+  const update = (dt, focus, fx, hot, game) => {
     time += dt;
+    if (W.scenery) W.scenery.update(dt, time, focus, fx, game);
     if (water) water.material.uniforms.time.value = time;
+    for (const wm of waterMats) wm.uniforms.time.value = time;
+    if ((cullT -= dt) <= 0) { cullT = 0.2; cull(focus.x, focus.z);
+      const d = districtAt(focus.x, focus.z); if (d && d !== curDistrict) { curDistrict = d; W.district = d; if (W.onDistrict) W.onDistrict(d); } }
+    if (!W.stageLock) { let near = false; for (let i = 0; i < stages.length; i++) { const g = stages[i].gate; if (!g || !g.alive) continue; if (Math.abs(focus.x - g.x) < g.hx + 3.2 && Math.abs(focus.z - g.z) < g.hz + 3.2) { near = true; gateHold += dt; if (gateHold > 0.7) { gateHold = 0; openGate(i); } } break; } if (!near) gateHold = 0; }
+    live.cheer = Math.max(0, live.cheer - dt * 1.2);
+    for (const c of crowd) {
+      if (c.amp) { c.m.position.y = c.base + Math.sin(time * c.sp * 0.1 + c.ph) * c.amp; continue; }
+      // onlookers shrink back from a fight that comes close, and lean in again when it moves off
+      let near = false;
+      if (hot) for (const h of hot) if (Math.abs(h.x - c.bx) < 15 && Math.abs(h.z - c.bz) < 15) { near = true; break; }
+      c.fear += ((near ? 1 : 0) - c.fear) * Math.min(1, dt * (near ? 6 : 1.2));
+      const sh = horror && c.fear > 0.05 ? Math.sin(time * 31 + c.ph) * 0.05 * c.fear : 0, back = horror ? 1.7 : 0.45; // the market crowd only steps back a little, and cheers
+      c.m.position.x = c.bx + c.nx * c.fear * back + sh; c.m.position.z = c.bz + c.nz * c.fear * back + sh;
+      c.m.position.y = horror ? (live.cheer > 0.5 ? Math.sin(time * 40 + c.ph) * 0.03 : 0) - c.fear * 0.25 : Math.abs(Math.sin(time * c.sp * (0.5 + c.fear * 0.7) + c.ph)) * (0.1 + live.cheer * 0.55 + c.fear * 0.3);
+    }
+    live.fear = 0; for (const c of crowd) if (c.fear > live.fear) live.fear = c.fear;
+    // motes of pollen and the odd butterfly drifting through the market
+    if (!horror && Math.random() < dt * 5) fx.glow.spawn(focus.x + rand(-20, 20), rand(0.6, 3.4), focus.z + rand(-20, 20), rand(-0.7, 0.7), rand(0.05, 0.5), rand(-0.7, 0.7), rand(2.5, 4.5), 0.1, 0.1, 0xffffff, [0xfff0a0, 0xffc0dc, 0xbfefff, 0xd8ffb0][(Math.random() * 4) | 0], 0, 0.2, 0, 1.3);
     if (centerpiece && Math.abs(focus.x - cpos[0]) < 40 && Math.abs(focus.z - cpos[1]) < 40) centerpiece.update(dt, time, fx, cpos[0], cpos[1]);
     if (Math.abs(focus.x - anchor.x) > 7 || Math.abs(focus.z - anchor.z) > 7) {
       anchor.set(Math.round(focus.x / 2) * 2, 0, Math.round(focus.z / 2) * 2);
@@ -450,6 +1162,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       lights.sun.target.updateMatrixWorld();
     }
     for (const e of emitters) {
+      // steam, smoke and fire belong to the prop they rise from: bound to it on first use, and they stop when it is destroyed
+      if (e.ob === undefined) { let best = null, bd = 9; for (const o of obstacles) { if (!o.alive || o.gate) continue; const dx = Math.max(0, Math.abs(o.x - e.x) - o.hx), dz = Math.max(0, Math.abs(o.z - e.z) - o.hz), q = dx * dx + dz * dz; if (q < bd) { bd = q; best = o; } } e.ob = best; }
+      if (e.ob && !e.ob.alive) continue;
       if (Math.abs(e.x - focus.x) > 42 || Math.abs(e.z - focus.z) > 42) continue;
       e.acc += e.rate * dt;
       while (e.acc > 1) {
@@ -476,27 +1191,58 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         case 'steam': fx.lit.spawn(x, 0.2, z, rand(-0.2, 0.2), rand(0.8, 1.4), rand(-0.2, 0.2), rand(1.5, 2.5), 0.3, 1.0, T.smoke, T.smoke, -0.1, 0.5); break;
       }
     }
-    // second ambient layer: butterflies and bubbles in the illusion; embers and ground smoke beneath it
-    amb += (horror ? 9 : 6) * dt;
-    while (amb > 1) {
-      amb -= 1;
-      const x = focus.x + rand(-24, 24), z = focus.z + rand(-24, 24);
-      if (horror) {
-        if (Math.random() < 0.6) fx.glow.spawn(x, 0.2, z, rand(-0.6, 0.6), rand(0.8, 2.2), rand(-0.6, 0.6), rand(1.5, 3.5), 0.07, 0.02, 0xffb030, 0xff3a10, -0.3, 0, 0, 1.8);
-        else fx.lit.spawn(x, 0.25, z, rand(-0.9, -0.3), rand(0.05, 0.2), rand(-0.3, 0.3), rand(3, 5), 0.5, 1.1, 0x1c1a20, 0x0e0d10, 0, 0.1);
-      } else if (Math.random() < 0.5) {
-        const c = [0xffd84a, 0xff9ad0, 0x9ae8ff, 0xffffff][(Math.random() * 4) | 0];
-        fx.lit.spawn(x, rand(0.8, 2.6), z, rand(-1.2, 1.2), rand(-0.2, 0.5), rand(-1.2, 1.2), rand(2.5, 4.5), 0.11, 0.11, c, c, 0, 0.3);
-      } else fx.glow.spawn(x, 0.3, z, rand(-0.2, 0.2), rand(0.5, 1.1), rand(-0.2, 0.2), rand(2, 3.5), 0.14, 0.05, 0xffffff, [0xbfefff, 0xffd0e8][(Math.random() * 2) | 0], -0.1, 0.2, 0, 1.1);
+    // the arena's own ambient layer: each market drifts with something different, and so does the war under it
+    for (let ai = 0; ai < AMBIENT.length; ai++) {
+      ambAcc[ai] += AMBIENT[ai][1] * dt;
+      while (ambAcc[ai] > 1) {
+        ambAcc[ai] -= 1;
+        const x = focus.x + rand(-24, 24), z = focus.z + rand(-24, 24);
+        if (Math.abs(x) > half + 4 || Math.abs(z) > half + 4 || (SHP.edge !== 'water' && sdf(x, z) < -3)) continue;
+        switch (AMBIENT[ai][0]) {
+          case 'butterfly': { const c = [0xffd84a, 0xff9ad0, 0x9ae8ff, 0xffffff][(Math.random() * 4) | 0]; fx.lit.spawn(x, rand(0.8, 2.6), z, rand(-1.2, 1.2), rand(-0.2, 0.5), rand(-1.2, 1.2), rand(2.5, 4.5), 0.11, 0.11, c, c, 0, 0.3); break; }
+          case 'crumbs': fx.lit.spawn(x, rand(2, 4), z, rand(-0.5, 0.5), -rand(0.4, 1), rand(-0.5, 0.5), rand(2, 3.5), 0.07, 0.05, 0xf2d6a0, 0xc8964e, 0.6, 0.2, 0.3); break;
+          case 'vent': { const e = emitters.length ? emitters[(Math.random() * emitters.length) | 0] : null, vx = e && Math.abs(e.x - focus.x) < 30 && Math.abs(e.z - focus.z) < 30 ? e.x : x, vz = vx === x ? z : e.z; for (let k = 0; k < 3; k++) fx.lit.spawn(vx + rand(-0.4, 0.4), 0.15 + k * 0.3, vz + rand(-0.4, 0.4), rand(-0.25, 0.25), rand(1.1, 2), rand(-0.25, 0.25), rand(1.4, 2.4), 0.25, 1.1, horror ? T.smoke : 0xffffff, horror ? T.smoke : 0xf4f2ea, -0.15, 0.6); break; }
+          case 'bubbles': fx.glow.spawn(x, 0.3, z, rand(-0.2, 0.2), rand(0.5, 1.1), rand(-0.2, 0.2), rand(2, 3.5), 0.14, 0.05, 0xffffff, [0xbfefff, 0xffd0e8][(Math.random() * 2) | 0], -0.1, 0.2, 0, 1.1); break;
+          case 'gull': for (let k = 0; k < 5; k++) fx.lit.spawn(x + k * 0.5, 8.5 + Math.abs(k - 2) * 0.2, z + Math.abs(k - 2) * 0.5, 4.2, 0, 1, 5, 0.16, 0.16, 0xffffff, 0xe8f0f4, 0, 0); break;
+          case 'mist': fx.lit.spawn(x, 0.3, z, rand(0.3, 0.9), rand(0, 0.1), rand(-0.2, 0.2), rand(3.5, 5.5), 0.7, 1.6, horror ? 0x1c2a2a : 0xeaf6fc, horror ? 0x101818 : 0xd8ecf4, 0, 0.1); break;
+          case 'lanternglow': fx.glow.spawn(x, rand(2.5, 5), z, rand(-0.2, 0.2), rand(0.1, 0.4), rand(-0.2, 0.2), rand(2.5, 4), 0.16, 0.04, 0xfff0c0, [0xffb04a, 0xff7ab0, 0xffd84a][(Math.random() * 3) | 0], 0, 0, 0, 1.5); break;
+          case 'streamer': { const c = [0xe0527a, 0xf2c14e, 0x4fb3bf, 0xfaf3e4, 0x8a4a9c][(Math.random() * 5) | 0]; for (let k = 0; k < 4; k++) fx.lit.spawn(x, 7 - k * 0.22, z + k * 0.1, 0.5, -rand(1.2, 1.5), 0.2, 4.5, 0.12, 0.12, c, c, 0, 0); break; }
+          case 'spice': fx.glow.spawn(x, rand(0.4, 3.5), z, rand(0.4, 1.1), rand(-0.1, 0.3), rand(-0.3, 0.3), rand(2, 4), 0.07, 0.02, 0xffe9a0, [0xff9a2e, 0xd8442f, 0xe8d04a][(Math.random() * 3) | 0], 0, 0, 0, 1.3); break;
+          case 'sparkle': fx.glow.spawn(x, rand(0.2, 4), z, 0, rand(-0.3, 0.1), 0, rand(0.5, 1.1), 0.02, 0.16, 0xffffff, 0xbfefff, 0, 0, 0, 2.2); break;
+          case 'sprinkle': { const c = [0xf08aa8, 0x8ad4d8, 0xfff2c8, 0xffd84a][(Math.random() * 4) | 0]; fx.lit.spawn(x, 9, z, rand(-0.3, 0.3), -rand(2.4, 3.4), rand(-0.3, 0.3), 3.4, 0.09, 0.09, c, c, 0, 0, 0.4); break; }
+          // ---- war layer ----
+          case 'static': { const y = rand(0.4, 5), c = [T.pal.glow, T.pal.glow2, 0xffffff][(Math.random() * 3) | 0]; for (let k = 0; k < 6; k++) fx.glow.spawn(x + k * 0.34, y, z, rand(9, 14), 0, 0, 0.09, 0.1, 0.02, 0xffffff, c, 0, 0, 0, 2.4); break; }
+          case 'sparks': fx.sparks(x, rand(1.6, 3.4), z, 5, T.pal.glow2, 6); if (Math.random() < 0.3) fx.light(x, 2.4, z, T.pal.glow2, 6, 0.1); break;
+          case 'groundsmoke': fx.lit.spawn(x, 0.25, z, rand(-0.9, -0.3), rand(0.05, 0.2), rand(-0.3, 0.3), rand(3, 5), 0.5, 1.1, 0x1c1a20, 0x0e0d10, 0, 0.1); break;
+          case 'drip': fx.glow.spawn(x, rand(5, 8), z, 0, -rand(9, 13), 0, 0.7, 0.07, 0.05, T.pal.glow, T.pal.glow, 0, 0, 0, 1.6); break;
+          case 'cinder': fx.glow.spawn(x, 0.2, z, rand(-0.6, 0.6), rand(0.8, 2.2), rand(-0.6, 0.6), rand(1.5, 3.5), 0.07, 0.02, 0xffb030, 0xff3a10, -0.3, 0, 0, 1.8); break;
+          case 'frost': fx.glow.spawn(x, rand(0.2, 3), z, rand(-1.6, -0.6), rand(-0.2, 0.1), rand(-0.2, 0.2), rand(1.2, 2.4), 0.05, 0.02, 0xffffff, 0x4ad8ff, 0, 0, 0, 1.6); break;
+        }
+      }
     }
   };
 
   const look = { ...LOOKS[Theme.name], ...(T.look || {}) };
-  return {
+  const W = {
+    live,
+    shape: { kind: SHP.kind, edge: SHP.edge, travel: SHP.travel, bounds: { minX: -half, maxX: half, minZ: -half, maxZ: half } }, inside, sdf, maskGrid: { N, half, data: maskG },
+    districts, districtAt, district: null, onDistrict: null, randomSpot, snap, reachable,
+    stages, stage: 0, stageLock: false, onStage: null, openGate(i) { const ok = openGate(i); if (ok) W.stage = Math.max(W.stage, i + 1); return ok; },
+    decks, heightAt, navDir, navDirty() { rebuildNav(); navCache.clear(); }, cull,
     arena: A, theme: T, pal: P, half, obstacles, lights, look, horror,
+    layout: LAY, plan: PLAN, tramLine, corridor: SHP.corridor, layoutCheck(game) { return PLAN.check(game); }, lanes, spots, AV, RING, hasRing, inLane(x, z) { for (const l of lanes) if (Math.abs(x - l.x) < l.hx && Math.abs(z - l.z) < l.hz) return true; return false; },
     collide, rayHit, ray, los, edgePoint, freePoint, spawnPoint, center: cpos, makeFlow, computeFlow, flowDir, rebuildNav, update,
     removeObstacle(o) { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } rebuildNav(); },
     addObstacle(o) { obstacles.push(o); rebuildNav(); return o; },
     dispose() { for (const d of disposables) d.dispose(); },
   };
+  // the look of the place: water, weather, floor art, the world beyond and the sky (each can be switched off)
+  PLAN.W = W;
+  W.lookFlags = { water: true, weather: true, backdrop: true, sky: true, tufts: true, floor: true, grade: true, ...(opts.lookFlags || {}) };
+  W.waterU = WXU;
+  try { W.scenery = buildScenery(scene, W, { arenaId, seed, opts, P, horror, sdf, half, disposables }); } catch (e) { console.warn('[scenery]', e); W.scenery = null; }
+  W.script = W.scenery ? W.scenery.script : null;
+  W.splash = (x, z, size = 1) => { if (W.scenery) W.scenery.splash(x, z, size); };
+  W.litter = (x, z, n, spread, up) => { if (W.scenery) W.scenery.litter(x, z, n, spread, up); };
+  return W;
 }

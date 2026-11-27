@@ -1,0 +1,463 @@
+// Signature moves. Every kind of hostile has one large attack that is drawn on the ground before it lands
+// (see telegraph.js for the shapes), a wind-up pose and sound, and a punish window afterwards.
+// Elites chain a second, larger move. Bosses run arena-scale attacks that reshape the level.
+import { Theme } from '../core/theme.js';
+import { clamp, angDiff, rand } from '../core/util.js';
+import { tele } from './telegraph.js';
+
+const war = () => Theme.idx === 1;
+const say = (g, e, a, b, cls = 'warn') => g.floatText(e.x, 4.2, e.z, war() ? b : a, cls);
+const cam = (g, k, t) => { if (g.camPull) g.camPull(k, t); };
+
+// Break whatever stands in a circle. Uses the destruction system when it is there.
+export function wreck(g, x, z, r, dmg = 400) {
+  if (g.wreckArea) { g.wreckArea(x, z, r, dmg); return; } // (wreckArea itself ignores blasts that happen up on a deck)
+  const obs = g.world && g.world.obstacles; if (!obs) return;
+  for (const o of obs) if (o.alive && o.hp !== undefined && Math.abs(o.x - x) < o.hx + r && Math.abs(o.z - z) < o.hz + r) g.damageObstacle(o, dmg);
+}
+
+const inCircle = (x, z, r) => (t) => Math.hypot(t.x - x, t.z - z) < r + t.radius * 0.4;
+const inLane = (x, z, a, len, wid) => { const sx = Math.sin(a), sz = Math.cos(a); return (t) => { const dx = t.x - x, dz = t.z - z, u = dx * sx + dz * sz, v = dx * sz - dz * sx; return u > -0.4 && u < len && Math.abs(v) < wid / 2 + t.radius * 0.4; }; };
+const inCone = (x, z, a, r, half) => (t) => { const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz); return d < r + t.radius * 0.4 && (d < 1 || Math.abs(angDiff(a, Math.atan2(dx, dz))) < half + 0.06); };
+
+// Hurt everything on the player's side that the test says is inside. Returns how many were hit.
+function strike(g, src, dmg, test, push = 0, px, pz, skip) {
+  let n = 0;
+  const sy = src.gy !== undefined ? src.gy : g.levelAt ? g.levelAt(src.x, src.z) : 0;
+  for (const t of g.allyTargets) {
+    if (!t.alive || t.untargetable || (skip && skip.has(t)) || !test(t)) continue;
+    if (Math.abs((t.gy || 0) - sy) > 2.2) continue; // up on a deck (or under one): out of reach
+    let dx = px, dz = pz;
+    if (dx === undefined) { dx = t.x - src.x; dz = t.z - src.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; }
+    g.damage(t, dmg * (src.dmgMul || 1) * (src.weakT > 0 ? 0.6 : 1), { x: t.x, z: t.z, y: 1.5, dx, dz, kind: 'ram' });
+    if (push && t.isPlayer) { t.vx += dx * push; t.vz += dz * push; }
+    if (skip) skip.add(t);
+    n++;
+  }
+  return n;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scheduled strikes: a marked shape that lands after its countdown, whoever is still around to see it.
+function sched(g, o) { (g._strikes || (g._strikes = [])).push(o); const T = tele(g); o.h = o.shape === 'c' ? T.circle(o.x, o.z, o.r, o.t, o.kind || 'blast', o.keep ? null : o.src) : o.shape === 'l' ? T.lane(o.x, o.z, o.a, o.len, o.wid, o.t, o.kind || 'rush', o.keep ? null : o.src) : T.cone(o.x, o.z, o.a, o.r, o.half, o.t, o.kind || 'sweep', o.keep ? null : o.src); return o; }
+function land(g, o) {
+  const fx = g.fx, src = o.src || { x: o.x, z: o.z, dmgMul: o.mul || 1 }, c = war() ? 0xff4030 : 0xff8ab8;
+  if (o.shape === 'c') {
+    if (o.boom) g.explode(o.x, o.z, o.r, o.dmg * (src.dmgMul || 1), 1, { silent: o.quiet, top: true }); // it falls from above: it lands on a deck, not under it
+    else { strike(g, { x: o.x, z: o.z, dmgMul: src.dmgMul, weakT: src.weakT }, o.dmg, inCircle(o.x, o.z, o.r), o.push || 0); fx.ring(o.x, o.z, o.r * 0.3, o.r, 0.3, c, 2); fx.dust(o.x, o.z, 8, 0.6, o.r); fx.splat(o.x, o.z, o.r * 0.4); }
+    if (o.wreck) wreck(g, o.x, o.z, o.r, o.wreck);
+    if (o.pit && g.level && g.level.crater) g.level.crater(o.x, o.z, o.r);
+  } else if (o.shape === 'l') {
+    const sx = Math.sin(o.a), sz = Math.cos(o.a);
+    strike(g, src, o.dmg, inLane(o.x, o.z, o.a, o.len, o.wid), o.push || 0, sx, sz);
+    for (let u = o.wid * 0.4; u < o.len; u += o.wid * 0.7) { const x = o.x + sx * u, z = o.z + sz * u; fx.dust(x, z, 3, 0.6, o.wid * 0.5); if (o.wreck) wreck(g, x, z, o.wid * 0.5, o.wreck); if (o.zone && Math.random() < 0.5) g.zones.add({ x, z, r: o.wid * 0.4, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg, team: 1 }); if (Math.random() < 0.6) fx.splat(x, z, o.wid * 0.25); }
+    fx.beam(o.x, 0.8, o.z, o.x + sx * o.len, 0.8, o.z + sz * o.len, c, o.wid * 0.25, 0.25, 2.2);
+  } else {
+    strike(g, src, o.dmg, inCone(o.x, o.z, o.a, o.r, o.half), o.push || 0);
+    for (let i = 0; i < 10; i++) { const a = o.a + rand(-o.half, o.half), d = rand(o.r * 0.2, o.r); const x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; fx.dust(x, z, 2, 0.5, 1.5); if (o.wreck && i % 2 === 0) wreck(g, x, z, 2.4, o.wreck); }
+  }
+  if (o.zone && o.shape !== 'l') g.zones.add({ x: o.x, z: o.z, r: o.zr || o.r * 0.75, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg, team: 1 });
+  if (o.shake) fx.shake(o.shake);
+  if (o.sound) g.audio.play(o.sound, { vol: 0.6 });
+  if (o.then) o.then(o);
+}
+// Called once a frame by the battle.
+export function sigTick(g, dt) {
+  tele(g).update(dt);
+  const L = g._strikes; if (!L) return;
+  for (let i = L.length - 1; i >= 0; i--) {
+    const o = L[i];
+    if (o.src && o.src.alive === false && !o.keep) { o.h.cancel(); L.splice(i, 1); continue; }
+    o.t -= dt;
+    if (o.t <= 0) { L.splice(i, 1); if (g.state === 'play') land(g, o); }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wind-up pose: frames crouch and flare, small machines swell.
+function wind(e, k = 1) {
+  if (e.mech) { e.mech.dip = Math.max(e.mech.dip, 0.32 * k); e.mech.flash = Math.max(e.mech.flash || 0, 0.3); if (!(e.mech.emoT > 0.2)) e.mech.emote('roar', 0.5); }
+  else e.pop = Math.max(e.pop || 0, 0.18 * k);
+  e.tellT = Math.max(e.tellT, 0.1);
+}
+const face = (e, a) => { e.aim = e.heading = a; };
+const hold = (e, dt) => e._move(dt, 0, 0);
+const aimAt = (e, t) => Math.atan2(t.x - e.x, t.z - e.z);
+const ready = (e) => e.state === 'fight' && !e.beam && e.burst <= 0;
+
+// Each move: can(e, tgt, dist) -> may start; start(e, g, tgt, M); run(e, g, dt, tgt, M) -> true when finished.
+// `cd` is the pause before the next one, `expose` the punish window after it.
+const MOVES = {
+  // Raider: a lane is marked, then a fast volley goes down it.
+  grunt: {
+    cd: [7, 10], expose: 0.9, can: (e, t, d) => e.los && d > 6 && d < 20,
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 19, 1.8, 0.8, 'rush', e); M.n = 7; g.audio.play('charge', { dur: 0.7, vol: 0.3 }); },
+    run(e, g, dt, t, M) {
+      face(e, M.a); hold(e, dt);
+      if (M.t < 0.8) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
+      M.st = (M.st || 0) - dt;
+      if (M.st <= 0) { M.st = 0.07; M.n--; e.shoot(M.a + rand(-0.02, 0.02), { dmg: 7, speed: 30, life: 0.65, wid: 0.3, len: 0.9 }); }
+      return M.n <= 0;
+    },
+  },
+  // Breacher: a cone, then one wide blast that shoves.
+  flak: {
+    cd: [7, 10], expose: 1.0, can: (e, t, d) => e.los && d < 10,
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).cone(e.x, e.z, M.a, 9.5, 0.55, 0.8, 'sweep', e); g.audio.play('charge', { dur: 0.7, vol: 0.35 }); },
+    run(e, g, dt, t, M) {
+      face(e, M.a); hold(e, dt);
+      if (M.t < 0.8) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
+      land(g, { shape: 'k', x: e.x, z: e.z, a: M.a, r: 9.5, half: 0.55, dmg: 26, push: 12, src: e, wreck: 120, shake: 0.2, sound: 'flak' });
+      if (e.mech) { e.mech.kick(1, 1.2); e.mech.kick(-1, 1.2); }
+      e.kx -= Math.sin(M.a) * 8; e.kz -= Math.cos(M.a) * 8;
+      return true;
+    },
+  },
+  // Rolling mine: marks a short lane and sprints it; pops on contact, sits dizzy if it misses.
+  rusher: {
+    cd: [5, 7], expose: 1.4, can: (e, t, d) => e.los && d > 5 && d < 15,
+    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 15; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 1.7, 0.55, 'rush', e); g.audio.play('beep', { pitch: 2.6, vol: 0.3 }); },
+    run(e, g, dt, t, M) {
+      face(e, M.a);
+      if (M.t < 0.55) { wind(e); hold(e, dt); return false; }
+      const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 30; e.vz = sz * 30; e.x += sx * 30 * dt; e.z += sz * 30 * dt; g.world.collide(e);
+      M.go = (M.go || 0) + 30 * dt;
+      for (const p of g.allyTargets) if (p.alive && !p.untargetable && Math.hypot(p.x - e.x, p.z - e.z) < e.radius + p.radius + 0.3) { g.explode(e.x, e.z, 3.2, 26 * e.dmgMul, 1); e.hp = 0; e.die(true); return true; }
+      if (M.go >= M.len) { e.vx = e.vz = 0; return true; }
+      return false;
+    },
+  },
+  // Lancer: an aim line that follows you and tightens, locks, then fires.
+  sniper: {
+    cd: [8, 11], expose: 1.4, can: (e, t, d) => e.los && d > 10,
+    start(e, g, t, M) {
+      M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 42, 3, 1.3, 'rush', e); g.audio.play('charge', { dur: 1.2, vol: 0.45 });
+      // a nearby bulwark steps in to cover the shot
+      let best = null, bd = 18; for (const o of g.enemies) if (o.alive && o.def.ai === 'shield' && !o.mv) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; best = o; } }
+      if (best) { best.escort = e; best.escortT = 3.2; e.guard = best; e.guardT = 3.2; say(g, best, 'Covering!', 'SCREENING'); }
+    },
+    run(e, g, dt, t, M) {
+      hold(e, dt);
+      if (M.t < 1.3) {
+        wind(e, 0.6);
+        if (M.t < 0.95) M.a += clamp(angDiff(M.a, aimAt(e, t)), -2.6 * dt, 2.6 * dt); // locks for the last third of a second
+        face(e, M.a); M.h.x = e.x; M.h.z = e.z; M.h.a = M.a; M.h.wid = 3 - 2.4 * Math.min(1, M.t / 0.95);
+        return false;
+      }
+      const sx = Math.sin(M.a), sz = Math.cos(M.a), len = Math.min(42, g.world.rayHit(e.x, e.z, sx, sz, 42));
+      g.fx.beam(e.x, 1.6, e.z, e.x + sx * len, 1.6, e.z + sz * len, war() ? 0xff5a2a : 0xffffff, 0.3, 0.3, 3);
+      strike(g, e, 34, inLane(e.x, e.z, M.a, len, 0.9), 6, sx, sz);
+      wreck(g, e.x + sx * len, e.z + sz * len, 1.2, 160);
+      g.audio.play('rail', { vol: 0.7 }); g.fx.shake(0.15); if (e.mech) { e.mech.kick(1, 1.5); e.mech.kick(-1, 1.5); }
+      return true;
+    },
+  },
+  // Siege frame: leaps onto a marked circle; the landing throws out a ring you have to dash through.
+  heavy: {
+    cd: [9, 12], expose: 1.7, can: (e, t, d) => d > 5 && d < 19,
+    start(e, g, t, M) {
+      const d = Math.hypot(t.x - e.x, t.z - e.z) || 1, k = Math.min(1, 14 / d);
+      M.x0 = e.x; M.z0 = e.z; M.tx = e.x + (t.x - e.x) * k; M.tz = e.z + (t.z - e.z) * k;
+      M.h = tele(g).circle(M.tx, M.tz, 5.5, 1.05, 'blast', e); g.audio.play('charge', { dur: 0.4, vol: 0.4 }); cam(g, 0.25, 2.2);
+    },
+    run(e, g, dt, t, M) {
+      const fx = g.fx;
+      if (M.t < 0.4) { wind(e, 1.4); hold(e, dt); face(e, Math.atan2(M.tx - e.x, M.tz - e.z)); return false; }
+      if (!M.up) { M.up = true; g.audio.play('jump', { vol: 0.7 }); fx.dust(e.x, e.z, 10, 0.6, 3); }
+      if (M.t < 1.05) { const u = (M.t - 0.4) / 0.65; e.x = M.x0 + (M.tx - M.x0) * u; e.z = M.z0 + (M.tz - M.z0) * u; e.y = Math.sin(Math.PI * u) * 5.5; e.vx = e.vz = 0; return false; }
+      if (!M.down) {
+        M.down = true; e.y = 0; g.world.collide(e);
+        g.explode(e.x, e.z, 5.5, 38 * e.dmgMul, 1, { noFx: true }); wreck(g, e.x, e.z, 5.5, 500);
+        fx.ring(e.x, e.z, 0.6, 5.5, 0.3, war() ? 0xff4030 : 0xff8ab8, 2.4); fx.ring(e.x, e.z, 5.5, 11.5, 0.55, war() ? 0xffb02a : 0xffffff, 2); fx.dust(e.x, e.z, 16, 0.7, 6); fx.shake(0.45); fx.splat(e.x, e.z, 2);
+        g.audio.play('land'); g.audio.play('rumble', { vol: 0.5 }); if (g.level && g.level.crater) g.level.crater(e.x, e.z, 4);
+        if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root);
+        M.wave = 0; M.hit = new Set();
+      }
+      // the shock ring travels outward; being mid-dash carries you through it
+      M.wave += dt; const r = 5.5 + (M.wave / 0.55) * 6; hold(e, dt);
+      strike(g, e, 14, (p) => Math.abs(Math.hypot(p.x - e.x, p.z - e.z) - r) < 1 && !(p.dashT > 0), 9, undefined, undefined, M.hit);
+      return M.wave >= 0.55;
+    },
+  },
+  // Mortar frame: a line of blasts walks toward and past you.
+  artillery: {
+    cd: [9, 12], expose: 1.2, can: (e, t, d) => d > 10,
+    start(e, g, t, M) {
+      const a = aimAt(e, t), d = Math.hypot(t.x - e.x, t.z - e.z);
+      for (let i = 0; i < 6; i++) { const u = d - 10 + i * 4.4; sched(g, { shape: 'c', x: e.x + Math.sin(a) * u, z: e.z + Math.cos(a) * u, r: 2.9, t: 0.95 + i * 0.24, dmg: 24, boom: true, wreck: 200, src: e, keep: true }); }
+      g.audio.play('mortar'); if (e.mech) e.mech.backFire(1.2);
+    },
+    run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.2; },
+  },
+  // Grenadier: a carpet of marked circles around you.
+  bomber: {
+    cd: [8, 11], expose: 1.2, can: (e, t, d) => d < 26,
+    start(e, g, t, M) {
+      const n = e.def.elite ? 12 : 8;
+      for (let i = 0; i < n; i++) { const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 8 : 0; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.6, t: 1.0 + i * 0.11, dmg: 22, boom: true, wreck: 160, src: e, keep: true, zone: e.def.elite ? { type: 'slow', t: 5 } : null }); }
+      g.audio.play('mortar', { pitch: 1.3 }); if (e.mech) { e.mech.swing(1); e.mech.swing(-1); }
+    },
+    run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.1; },
+  },
+  // Scout drone: marks a strafing run, then flies it with guns down.
+  drone: {
+    cd: [7, 10], expose: 0.8, can: (e, t, d) => d > 6 && d < 16,
+    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 18; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 2.2, 0.65, 'rush', e); g.audio.play('beep', { pitch: 2, vol: 0.25 }); },
+    run(e, g, dt, t, M) {
+      face(e, M.a);
+      if (M.t < 0.65) { wind(e); hold(e, dt); return false; }
+      const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 24; e.vz = sz * 24; e.x += sx * 24 * dt; e.z += sz * 24 * dt; M.go = (M.go || 0) + 24 * dt;
+      M.st = (M.st || 0) - dt;
+      if (M.st <= 0) { M.st = 0.09; strike(g, e, 6, inCircle(e.x, e.z, 1.2), 0); g.fx.dust(e.x, e.z, 1, 0.4, 1); g.fx.sparks(e.x, 0.4, e.z, 2, e.shotColor, 5); if ((M.sn = (M.sn || 0) + 1) % 3 === 0) g.audio.play('eshot', { vol: 0.3, pitch: 1.6 }); }
+      return M.go >= M.len;
+    },
+  },
+  // Swarmer: marks a spot and dives on it.
+  swarm: {
+    cd: [4, 7], expose: 0, can: (e, t, d) => d < 8 && d > 2,
+    start(e, g, t, M) { M.x0 = e.x; M.z0 = e.z; M.tx = t.x; M.tz = t.z; M.h = tele(g).circle(M.tx, M.tz, 1.7, 0.6, 'blast', e); },
+    run(e, g, dt, t, M) {
+      if (M.t < 0.25) { wind(e); hold(e, dt); return false; }
+      if (M.t < 0.6) { const u = (M.t - 0.25) / 0.35; e.x = M.x0 + (M.tx - M.x0) * u; e.z = M.z0 + (M.tz - M.z0) * u; return false; }
+      g.explode(e.x, e.z, 1.7, 9 * e.dmgMul, 1, { silent: true }); e.hp = 0; e.die(true); return true;
+    },
+  },
+  // Sentry turret: shows the arc, then drags a beam across it.
+  turret: {
+    cd: [9, 12], expose: 1.6, can: (e, t, d) => e.los && d < 24,
+    start(e, g, t, M) { M.c = aimAt(e, t); M.dir = e.strafe; M.h = tele(g).cone(e.x, e.z, M.c, 22, 0.7, 0.9, 'sweep', e); g.audio.play('charge', { dur: 0.9, vol: 0.4 }); },
+    run(e, g, dt, t, M) {
+      if (M.t < 0.9) { wind(e); e.aim = M.c - M.dir * 0.7; return false; }
+      const u = (M.t - 0.9) / 1.5, a = M.c + M.dir * (-0.7 + 1.4 * u), sx = Math.sin(a), sz = Math.cos(a); e.aim = a;
+      const len = Math.min(22, g.world.rayHit(e.x, e.z, sx, sz, 22));
+      g.fx.beam(e.x, 1.5, e.z, e.x + sx * len, 1.5, e.z + sz * len, war() ? 0xff3020 : 0xff8ab8, 0.16, 0.06, 3);
+      M.st = (M.st || 0) - dt;
+      if (M.st <= 0) { M.st = 0.12; strike(g, e, 7, inLane(e.x, e.z, a, len, 0.9), 0, sx, sz); g.fx.sparks(e.x + sx * len, 1, e.z + sz * len, 2, 0xffd27a, 5); }
+      return u >= 1;
+    },
+  },
+  // Bulwark: a wall-wide front is marked, then the tray comes across it.
+  shield: {
+    cd: [8, 11], expose: 1.4, can: (e, t, d) => e.los && d > 4 && d < 15,
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).wall(e.x, e.z, M.a, 14, 7, 0.9, e); g.audio.play('shield', { vol: 0.6 }); g.audio.play('charge', { dur: 0.8, vol: 0.3 }); },
+    run(e, g, dt, t, M) {
+      face(e, M.a);
+      if (M.t < 0.9) { wind(e, 1.2); hold(e, dt); return false; }
+      if (!M.hit) { M.hit = new Set(); M.front = tele(g).wall(e.x, e.z, M.a, 2.4, 7, 1.0, e); M.front.full = true; g.audio.play('dash', { vol: 0.6, pitch: 0.7 }); }
+      const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 13; e.vz = sz * 13; e.x += sx * 13 * dt; e.z += sz * 13 * dt; g.world.collide(e);
+      M.front.x = e.x; M.front.z = e.z;
+      strike(g, e, 24, inLane(e.x, e.z, M.a, 2.4, 7), 17, sx, sz, M.hit);
+      M.st = (M.st || 0) - dt; if (M.st <= 0) { M.st = 0.1; wreck(g, e.x + sx * 1.5, e.z + sz * 1.5, 3.4, 220); g.fx.dust(e.x - sz * rand(-3, 3), e.z + sx * rand(-3, 3), 2, 0.5, 2); }
+      if (M.t > 1.9) { M.front.cancel(); e.vx = e.vz = 0; return true; }
+      return false;
+    },
+  },
+  // Purifier: a cone that rotates across you.
+  flamer: {
+    cd: [8, 11], expose: 1.3, can: (e, t, d) => d < 12 && e.los,
+    start(e, g, t, M) { M.dir = e.strafe; M.sw = e.def.elite ? 3.1 : 0.95; M.c = aimAt(e, t); M.a = M.c - M.dir * M.sw; M.h = tele(g).cone(e.x, e.z, M.a, 10.5, 0.4, 0.85, 'sweep', e); M.arc = tele(g).cone(e.x, e.z, M.c, 10.5, Math.min(3.1, M.sw + 0.4), 0.85, 'sweep', e); g.audio.play('vent', { vol: 0.4, pitch: 1.4 }); },
+    run(e, g, dt, t, M) {
+      hold(e, dt);
+      if (M.t < 0.85) { wind(e); face(e, M.a); M.h.x = M.arc.x = e.x; M.h.z = M.arc.z = e.z; return false; }
+      if (!M.front) { M.front = tele(g).cone(e.x, e.z, M.a, 10.5, 0.4, 1.6, 'sweep', e); M.front.full = true; g.audio.play('flame', { vol: 0.5 }); }
+      const u = (M.t - 0.85) / 1.6, a = M.c + M.dir * M.sw * (-1 + 2 * u); face(e, a); M.front.a = a; M.front.x = e.x; M.front.z = e.z;
+      M.st = (M.st || 0) - dt; if (M.st <= 0) { M.st = 0.05; e.shoot(a + rand(-0.35, 0.35), { kind: 'flame', dmg: 4.5, speed: 15, life: 0.7, color: war() ? 0xff7a2a : 0xffc2dc }); }
+      if (u >= 1) { M.front.cancel(); return true; }
+      return false;
+    },
+  },
+  // Fabricator: a mending circle. Break the channel (hurt it enough, or stun it) or drag its friends out.
+  medic: {
+    cd: [10, 13], expose: 1.0, can: (e, t, d, g) => { let n = 0; for (const o of g.enemies) if (o !== e && o.alive && !o.def.fly && Math.hypot(o.x - e.x, o.z - e.z) < 12) n++; return n >= 1; },
+    start(e, g, t, M) {
+      M.h = tele(g).circle(e.x, e.z, 6.5, 5, 'heal', e); M.hp0 = e.hp; say(g, e, 'Tea time!', 'REPAIR FIELD', war() ? 'grim' : 'cozy'); g.audio.play('chime', { vol: 0.5 });
+      for (const o of g.enemies) if (o.alive && o.def.ai === 'heavy' && Math.hypot(o.x - e.x, o.z - e.z) < 18) { o.chainT = 5.2; o.chain = e; }
+    },
+    run(e, g, dt, t, M) {
+      hold(e, dt); M.h.x = e.x; M.h.z = e.z;
+      if (e.hp < M.hp0 - e.maxHp * 0.22) { // channel broken
+        M.h.cancel(); e.exposeBonus = 1.6; say(g, e, 'Spilled!', 'LINK SEVERED'); g.fx.ring(e.x, e.z, 6.5, 0.5, 0.3, 0xffffff, 2); g.audio.play('crit', { vol: 0.6 });
+        for (const o of g.enemies) if (o.chain === e) { o.chainT = 0; o.chain = null; o.markT = Math.max(o.markT || 0, 3); }
+        return true;
+      }
+      M.st = (M.st || 0) - dt;
+      if (M.st <= 0) {
+        M.st = 0.5;
+        for (const o of g.enemies) {
+          if (!o.alive || o === e) continue; const d = Math.hypot(o.x - e.x, o.z - e.z);
+          if (d < 6.5 + o.radius * 0.4) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * (o.isBoss ? 0.008 : 0.035)); g.fx.glow.spawn(o.x, 2.4, o.z, 0, 1.4, 0, 0.6, 0.2, 0.04, 0xffffff, war() ? 0x3aff8a : 0x9ae8b0, 0, 0, 0, 2); if (e.def.elite) o.chainT = Math.max(o.chainT || 0, 1); }
+          if (o.chain === e) g.fx.beam(e.x, 2, e.z, o.x, 2.4, o.z, war() ? 0x3aff8a : 0x9ae8b0, 0.08, 0.5, 2);
+        }
+      }
+      return M.t > 5;
+    },
+  },
+  // Ram frame: a long lane, then it goes down it through everything. Hitting a wall leaves it stunned.
+  charger: {
+    cd: [6, 9], expose: 1.3, can: (e, t, d) => e.los && d > 7 && d < 30,
+    start(e, g, t, M) {
+      M.a = aimAt(e, t); M.len = 28; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 3.2, 0.95, 'rush', e); g.audio.play('charge', { dur: 0.9, vol: 0.5 }); cam(g, 0.2, 2);
+      if (!M.partner) for (const o of g.enemies) if (o !== e && o.alive && o.def.ai === 'charger' && !o.mv && !(o.exposeT > 0) && ready(o) && Math.hypot(o.x - e.x, o.z - e.z) < 32) { begin(o, g, t, 'charger', { partner: true }); say(g, o, 'Together!', 'PINCER'); break; } // two chargers cross
+    },
+    run(e, g, dt, t, M) {
+      face(e, M.a);
+      if (M.t < 0.95) { wind(e, 1.3); hold(e, dt); if (M.t < 0.6) { M.a += clamp(angDiff(M.a, aimAt(e, t)), -1.2 * dt, 1.2 * dt); M.h.a = M.a; } M.h.x = e.x; M.h.z = e.z; return false; }
+      if (!M.hit) { M.hit = new Set(); g.audio.play('dash', { vol: 0.8 }); }
+      const sx = Math.sin(M.a), sz = Math.cos(M.a), ox = e.x, oz = e.z;
+      wreck(g, e.x + sx * 1.2, e.z + sz * 1.2, e.radius + 1.3, 900);
+      e.x += sx * 32 * dt; e.z += sz * 32 * dt; e.vx = sx * 32; e.vz = sz * 32; const hit = g.world.collide(e); M.go = (M.go || 0) + 32 * dt;
+      if (Math.random() < dt * 40) { g.fx.dust(e.x, e.z, 2, 0.6, 2); g.fx.skid(e.x, e.z, M.a, 0.3, 1.2); }
+      strike(g, e, 36, inCircle(e.x, e.z, e.radius + 0.9), 22, sx, sz, M.hit);
+      if (hit && Math.hypot(e.x - ox, e.z - oz) < 32 * dt * 0.45) { e.exposeBonus = 1.2; g.fx.dust(e.x, e.z, 12, 0.7, 4); g.fx.shake(0.3); g.audio.play('land', { vol: 0.6 }); say(g, e, 'Bonk!', 'IMPACT'); e.vx = e.vz = 0; return true; }
+      if (M.go >= M.len) { e.vx = e.vz = 0; return true; }
+      return false;
+    },
+  },
+  // Phantom: three marked spots; it blinks to each and pops.
+  blinker: {
+    cd: [8, 11], expose: 1.5, can: (e, t, d) => d < 20,
+    start(e, g, t, M) { M.pts = []; const a0 = rand(6.283); for (let i = 0; i < 3; i++) { const a = a0 + i * 2.1, p = { x: t.x + Math.cos(a) * 4, z: t.z + Math.sin(a) * 4, t: 0.75 + i * 0.45 }; M.pts.push(p); tele(g).circle(p.x, p.z, 3.1, p.t, 'blast', e); } M.i = 0; g.audio.play('beep', { pitch: 1.8, vol: 0.3 }); },
+    run(e, g, dt, t, M) {
+      hold(e, dt); wind(e, 0.5);
+      const p = M.pts[M.i];
+      if (M.t >= p.t) { g.fx.sparks(e.x, 1.5, e.z, 8, e.shotColor, 8); e.x = p.x; e.z = p.z; g.world.collide(e); g.explode(e.x, e.z, 3.1, 18 * e.dmgMul, 1); if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root); M.i++; }
+      return M.i >= 3;
+    },
+  },
+  // Carrier: marks drop zones; a swarmer lands hard in each.
+  carrier: {
+    cd: [10, 13], expose: 1.0, can: (e, t, d) => d < 26,
+    start(e, g, t, M) {
+      const n = e.def.elite ? 7 : 4, a0 = rand(6.283);
+      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.283, r = i % 2 ? 5.5 : 3.5; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.2, t: 1.2 + i * 0.15, dmg: 14, src: e, sound: 'land', then: (o) => g.pending.push({ t: 0.01, type: 'swarm', x: o.x, z: o.z, opts: { noDrop: true } }) }); }
+      say(g, e, 'Chicks, go!', 'LAUNCHING'); g.audio.play('spawn'); if (e.mech) e.mech.backFire(1.2);
+    },
+    run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.6) wind(e); return M.t > 1.0; },
+  },
+};
+
+// Elites follow their move with something larger.
+const NOVA = {
+  start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 8.5, 1.1, 'blast', e); g.audio.play('charge', { dur: 1.0, vol: 0.5 }); cam(g, 0.25, 2); },
+  run(e, g, dt, t, M) {
+    hold(e, dt); M.h.x = e.x; M.h.z = e.z;
+    if (M.t < 1.1) { wind(e, 1.5); return false; }
+    land(g, { shape: 'c', x: e.x, z: e.z, r: 8.5, dmg: 30, push: 14, src: e, wreck: 400, shake: 0.4, sound: 'explode' });
+    g.fx.ring(e.x, e.z, 1, 8.5, 0.35, war() ? 0xffb02a : 0xffffff, 2.4);
+    return true;
+  },
+};
+const SECOND = { charger: 'again', heavy: 'again', sniper: 'again', drone: 'again', rusher: null, swarm: null, turret: null, bomber: 'again', artillery: 'again', carrier: 'again' };
+
+function begin(e, g, tgt, key, extra) {
+  const def = key === 'nova' ? NOVA : MOVES[key];
+  const M = (e.mv = { key, def, t: 0, last: g.time, ...extra });
+  def.start(e, g, tgt, M);
+  if (e.beam) { e.beam.release(); e.beam = null; }
+  e.state = 'fight'; e.burst = 0;
+}
+function finish(e, g, M, cut) {
+  if (M.h && M.h.cancel && cut) M.h.cancel();
+  if (M.front) M.front.cancel(); if (M.arc) M.arc.cancel();
+  e.mv = null; e.y = 0;
+  const base = MOVES[e.def.ai];
+  if (!cut && e.alive && e.def.elite && !M.second && SECOND[e.def.ai] !== null) { // the larger follow-up
+    const k = SECOND[e.def.ai] === 'again' ? e.def.ai : 'nova';
+    e.chainN = (e.chainN || 0) + 1;
+    if (k === 'nova' || e.chainN < (e.def.ai === 'heavy' ? 3 : 2)) { const tg = e._tgt; if (tg && tg.alive) { begin(e, g, tg, k, { second: k === 'nova' || e.chainN >= (e.def.ai === 'heavy' ? 2 : 1), partner: true }); return; } }
+  }
+  e.chainN = 0;
+  e.mcd = rand(base.cd[0], base.cd[1]) * (e.def.elite ? 0.8 : 1);
+  const ex = cut ? 0 : base.expose + (e.exposeBonus || 0); e.exposeBonus = 0;
+  if (ex > 0 && e.alive) { e.exposeT = ex; e.markT = Math.max(e.markT || 0, ex); if (e.mech) e.mech.slump(0.45); if (ex > 1.1) say(g, e, 'Open!', 'EXPOSED', war() ? 'grim' : 'cozy'); }
+}
+
+// Called from Enemy.update. Returns true while a move (or its recovery) has control of the hostile.
+export function sigMove(e, dt, tgt, dist, active) {
+  const g = e.game;
+  if (e.isBoss) { bossMoves(e, dt); return false; }
+  const def = MOVES[e.def.ai];
+  if (!def || e.def.holo) return false;
+  e._tgt = tgt;
+  if (e.chainT > 0) e.chainT -= dt;
+  if (e.guardT > 0) { e.guardT -= dt; if (e.guardT <= 0) e.guard = null; }
+  if (e.def.elite && (e.auraT = (e.auraT || 0) - dt) <= 0) { e.auraT = 0.6; g.fx.ring(e.x, e.z, e.radius + 0.5, e.radius + 0.9, 0.6, war() ? 0xe9b22a : 0xffd84a, 1.6, 0.1); }
+  const M = e.mv;
+  if (M) {
+    if (g.time - M.last > 0.35) { finish(e, g, M, true); return false; } // interrupted (stunned): the move is lost
+    M.last = g.time; M.t += dt;
+    if (M.def.run(e, g, dt, tgt, M)) finish(e, g, M, false);
+    return true;
+  }
+  if (e.exposeT > 0) { // recovering: stands open
+    e.exposeT -= dt; e._move(dt, 0, 0);
+    if (e.exposeT <= 0 && e.mech) e.mech.powerTo = 1;
+    return true;
+  }
+  if (e.escortT > 0 && e.escort && e.escort.alive) { // bulwark screening a lancer: get between it and the target
+    e.escortT -= dt; const s = e.escort, d = Math.hypot(tgt.x - s.x, tgt.z - s.z) || 1, px = s.x + ((tgt.x - s.x) / d) * 3.2, pz = s.z + ((tgt.z - s.z) / d) * 3.2;
+    const dx = px - e.x, dz = pz - e.z, l = Math.hypot(dx, dz);
+    if (l > 0.6) { e._move(dt, dx / l, dz / l, 1.9); e.aim += clamp(angDiff(e.aim, Math.atan2(tgt.x - e.x, tgt.z - e.z)), -6 * dt, 6 * dt); return true; }
+  }
+  if (e.def.ai === 'charger') e.cd = Math.max(e.cd, 1); // the marked rush replaces the old unmarked one
+  if (e.mcd === undefined) e.mcd = rand(2.5, 6) * (g.tier > 3 ? 0.8 : 1);
+  e.mcd -= dt;
+  if (active && e.mcd <= 0 && ready(e) && !(e.lockT > 0) && def.can(e, tgt, dist, g)) {
+    // keep big moves from stacking: at most three in flight around the player
+    let busy = 0; for (const o of g.enemies) if (o.alive && o.mv) busy++;
+    if (busy >= 3) { e.mcd = rand(0.6, 1.4); return false; }
+    begin(e, g, tgt, e.def.ai);
+    return true;
+  }
+  return false;
+}
+
+// Damage rules that come from moves: exposed hostiles take more, screened and chained ones take less.
+export function moveDamage(e, d, info) {
+  if (e.exposeT > 0) d *= 1.25;
+  if (e.chainT > 0) d *= 0.5;
+  if (e.guard && e.guard.alive && Math.hypot(e.guard.x - e.x, e.guard.z - e.z) < 6.5) { d *= 0.4; if (Math.random() < 0.3) e.game.fx.sparks(info.x ?? e.x, 1.6, info.z ?? e.z, 2, 0xffffff, 6); }
+  return d;
+}
+// For tests: make this hostile start its signature move now. Returns false if it has none.
+export function forceMove(e, key) {
+  const g = e.game, k = key || e.def.ai; if (!MOVES[k] && k !== 'nova') return false;
+  if (e.mv) finish(e, g, e.mv, true);
+  e.exposeT = 0; begin(e, g, g.player, k); return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Boss attacks: arena-scale, slow to arrive, and they change the level where they land.
+const B = {
+  // a lane straight through where you stand, edge to edge
+  lane(g, b, pl, a = rand(6.283), T = 1.45) { const sx = Math.sin(a), sz = Math.cos(a); sched(g, { shape: 'l', x: pl.x - sx * 24, z: pl.z - sz * 24, a, len: 48, wid: 8, t: T, dmg: 40, push: 14, src: b, wreck: 1200, zone: { type: 'burn', t: 6, dmg: 16 }, shake: 0.5, sound: 'explode' }); },
+  cross(g, b, pl) { const a = rand(6.283); B.lane(g, b, pl, a, 1.45); B.lane(g, b, pl, a + Math.PI / 2, 1.9); },
+  // a slam that leaves a pit of slowing ground
+  pit(g, b, pl) { sched(g, { shape: 'c', x: pl.x, z: pl.z, r: 8, t: 1.35, dmg: 45, push: 12, src: b, wreck: 1500, pit: true, zone: { type: 'slow', t: 14 }, zr: 6.5, shake: 0.6, sound: 'land' }); },
+  carpet(g, b, pl) { for (let i = 0; i < 11; i++) { const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 15 : 0; sched(g, { shape: 'c', x: pl.x + Math.cos(a) * r, z: pl.z + Math.sin(a) * r, r: 3.1, t: 1.1 + i * 0.13, dmg: 26, boom: true, wreck: 500, src: b }); } },
+  // three wedges from the boss with gaps to stand in
+  fan(g, b, pl) { const a = Math.atan2(pl.x - b.x, pl.z - b.z) + rand(-0.12, 0.12); for (let i = -1; i <= 1; i++) sched(g, { shape: 'k', x: b.x, z: b.z, a: a + i * 0.62, r: 30, half: 0.2, t: 1.25 + Math.abs(i) * 0.25, dmg: 34, push: 10, src: b, wreck: 700, shake: 0.3, sound: 'explode' }); },
+  // a wall of lanes sweeping across a whole district
+  sweep(g, b, pl) { const a = Math.atan2(pl.x - b.x, pl.z - b.z), nx = Math.cos(a), nz = -Math.sin(a); for (let i = -2; i <= 2; i++) sched(g, { shape: 'l', x: b.x + nx * i * 7.5, z: b.z + nz * i * 7.5, a, len: 44, wid: 6, t: 1.3 + (i + 2) * 0.32, dmg: 32, push: 10, src: b, wreck: 900, shake: 0.3, sound: 'explode' }); },
+};
+const SETS = { elite: ['fan', 'cross', 'carpet'], warden: ['pit', 'fan', 'lane', 'carpet'], Giraffe: ['sweep', 'pit', 'carpet', 'fan'], Overmind: ['fan', 'cross', 'carpet', 'pit'] };
+const BNAMES = { lane: ['Clean sweep!', 'LANE STRIKE'], cross: ['Criss-cross!', 'CROSS STRIKE'], pit: ['Big stomp!', 'CRATER STRIKE'], carpet: ['Table for ten!', 'SATURATION'], fan: ['Fan of knives!', 'FAN BURST'], sweep: ['Tidy the whole floor!', 'DISTRICT SWEEP'] };
+
+export function bossMoves(b, dt, kind) {
+  const g = b.game, pl = g.player;
+  const S = b._bm || (b._bm = { cd: 6.5, i: 0, set: SETS[kind || (b.def && b.def.ai)] || SETS.warden });
+  if (!pl || !pl.alive || g.state !== 'play' || !(b.hp > 0) || b.alive === false || b.state === 'intro' || b.state === 'drop') return;
+  S.cd -= dt;
+  if (S.cd > 0) return;
+  const ph = b.phase || 0;
+  S.cd = 9.5 - ph * 1.6 + rand(0, 2.5);
+  const k = S.force || S.set[S.i++ % S.set.length]; S.force = null;
+  B[k](g, b, pl);
+  if (ph >= 2 && k !== 'carpet') B.carpet(g, b, pl); // the last phase doubles up
+  g.floatText(b.x, 7, b.z, BNAMES[k][war() ? 1 : 0], 'warn');
+  g.audio.play('charge', { dur: 1.2, vol: 0.6 }); g.audio.play('rumble', { vol: 0.4 });
+  cam(g, 0.4, 3);
+  if (b.mech) { b.mech.emote('roar', 1.2); b.mech.dip = 0.4; }
+}
+// For tests: make a boss use a named attack on its next update ('lane','cross','pit','carpet','fan','sweep').
+export function forceBoss(b, key) { bossMoves(b, 0); if (b._bm) { b._bm.force = key && B[key] ? key : null; b._bm.cd = 0; } }

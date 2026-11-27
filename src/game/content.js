@@ -1,0 +1,393 @@
+// What a level has to offer beyond its main objective: an optional side task, one event part way through, a mechanic of its own,
+// machines to use, hazards with rules, neutral actors, a secret room, and spots where the other layer shows through.
+// The first play of a mission is fixed; repeat plays reshuffle the choices from a seed that changes each attempt.
+import * as THREE from 'three';
+import { Builder } from '../gfx/build.js';
+import { Theme, tx, LOOKS } from '../core/theme.js';
+import { rand, clamp } from '../core/util.js';
+import { EVENTS, HAZARDS, MECHANICS } from './events.js';
+import { MACHINES, NEUTRALS } from './machines.js';
+
+const H = Math.PI / 2, TAU = Math.PI * 2;
+const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
+
+// What each mission can draw on. The first entry of each list is what a first play gets.
+export const PLAN = {
+  m1: { side: ['ingredients', 'course', 'rescue'], events: ['truck', 'parade'], mech: 'sprinklers', machines: ['vending', 'catapult'], hazards: [], neutrals: ['flock'], bleed: 0 },
+  m2: { side: ['rescue', 'ingredients', 'landmark'], events: ['flood', 'truck'], mech: 'slick', machines: ['crane', 'repair'], hazards: ['tide'], neutrals: ['flock'], bleed: 0 },
+  m3: { side: ['landmark', 'course', 'ingredients'], events: ['lightsout', 'parade'], mech: 'fog', machines: ['turret', 'vending'], hazards: ['tram'], neutrals: ['rival'], bleed: 1 },
+  m4: { side: ['course', 'rescue', 'landmark'], events: ['truck', 'derail'], mech: 'trolleys', machines: ['catapult', 'repair'], hazards: ['conveyor'], neutrals: ['flock'], bleed: 2 },
+  m5: { side: ['ingredients'], events: ['lightsout'], mech: 'spotlights', machines: ['vending', 'repair'], hazards: [], neutrals: [], bleed: 3 },
+  m6: { side: ['ingredients', 'rescue', 'course'], events: ['parade', 'derail'], mech: 'updraft', machines: ['turret', 'crane'], hazards: ['conveyor'], neutrals: ['flock', 'rival'], bleed: 1 },
+  m7: { side: ['landmark', 'ingredients'], events: ['flood', 'truck'], mech: 'cheer', machines: ['vending', 'turret'], hazards: [], neutrals: ['flock'], bleed: 2 },
+  m8: { side: ['rescue', 'course', 'ingredients'], events: ['lightsout', 'derail'], mech: 'ovens', machines: ['repair', 'catapult'], hazards: ['vents', 'conveyor'], neutrals: ['rival'], bleed: 2 },
+  m9: { side: ['landmark', 'rescue', 'course'], events: ['flood', 'parade', 'truck'], mech: 'lastorders', machines: ['turret', 'crane', 'vending'], hazards: ['vents', 'tram'], neutrals: ['flock', 'rival'], bleed: 3 },
+  m10: { side: ['ingredients'], events: ['lightsout'], mech: 'wells', machines: ['repair', 'vending'], hazards: [], neutrals: [], bleed: 3 },
+};
+const attempts = new Map(); // per session fallback if the save cannot hold the count
+
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---------------------------------------------------------------------
+// Side objectives
+// ---------------------------------------------------------------------
+const SIDE = {
+  // Three hidden things tucked away around the level.
+  ingredients(C) {
+    const g = C.g, items = []; let got = 0;
+    for (let i = 0; i < 3; i++) {
+      const p = C.spot(16 + i * 6, 34 + i * 6, g.player), b = new Builder(C.P);
+      if (C.war) { b.cbox(C.P.metalD, 0.5, 0.7, 0.3, 0, 0.8, 0, 0.05); b.gbox(C.P.glow2, 2.6, 0.3, 0.4, 0.06, 0, 0.84, 0.16); }
+      else { b.cyl(0xdff4ff, 0.3, 0.3, 0.6, 10, 0, 0.8, 0); b.cyl(C.P.cloth1, 0.32, 0.32, 0.12, 10, 0, 1.14, 0); b.ball([C.P.food1, C.P.food2, C.P.food3][i], 0.2, 0, 0, 0.74, 0); }
+      const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
+      items.push({ x: p.x, z: p.z, m, mk: C.marker(p.x, p.z, 1.1, C.war ? 0x2ee6ff : 0xffd84a, 0.5), live: true });
+    }
+    return { reward: 90, name: ['Find three secret ingredients', 'RECOVER 3 DATA SHARDS'],
+      text: () => `${got}/3`,
+      update(dt) {
+        const pl = g.player;
+        for (const it of items) { if (!it.live) continue; it.m.rotation.y += dt * 1.6; it.m.position.y = 0.2 + Math.sin(g.time * 3 + it.x) * 0.12;
+          if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < 2.2) { it.live = false; got++; g.scene.remove(it.m); g.scene.remove(it.mk); g.audio.play('coin'); g.fx.ring(it.x, it.z, 0.3, 2.4, 0.3, 0xffffff, 2); g.floatText(it.x, 3, it.z, C.tx([`Secret ingredient ${got}/3`, `SHARD ${got}/3`]), C.war ? 'grim' : 'cozy'); } }
+        return got >= 3 ? 'done' : null;
+      },
+      dispose() { for (const it of items) { if (it.m.parent) g.scene.remove(it.m); if (it.mk.parent) g.scene.remove(it.mk); C.drop(it.m); C.drop(it.mk); } } };
+  },
+  // A timed run through a line of gates. Touch the first to start the clock.
+  course(C) {
+    const g = C.g, gates = []; let prev = C.spot(8, 12, g.player), a = C.rng() * TAU;
+    for (let i = 0; i < 6; i++) {
+      if (i) { let p = null; for (let k = 0; k < 8 && !p; k++) { const aa = a + (C.rng() - 0.5) * 1.6 + (k > 3 ? Math.PI * C.rng() : 0), x = prev.x + Math.sin(aa) * 13, z = prev.z + Math.cos(aa) * 13; if (C.inside(x, z) && C.clearAt(x, z)) { p = { x, z }; a = aa; } } prev = p || C.spot(10, 14, prev); }
+      const grp = new THREE.Group(), col = C.war ? 0x49ff8a : 0xff8ab0;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.1, 6, 24), UNLIT(col, 0.85)); ring.position.y = 2; grp.add(ring);
+      const fl = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.9, 24).rotateX(-H), UNLIT(col, 0.6)); fl.position.y = 0.06; grp.add(fl);
+      grp.traverse((o) => o.layers.set(1)); grp.position.set(prev.x, 0, prev.z); grp.visible = i === 0; g.scene.add(grp);
+      gates.push({ x: prev.x, z: prev.z, grp, ring });
+    }
+    let i = 0, t = 0, tries = 3, best = null;
+    return { reward: 80, name: ['Beat the dash course', 'RUN THE DASH COURSE'],
+      text: () => (i === 0 ? C.tx(['touch the first hoop', 'ENTER FIRST GATE']) : `${i}/${gates.length}  ${t.toFixed(1)}s`),
+      update(dt) {
+        const pl = g.player, gt = gates[i]; if (!gt) return 'done';
+        gt.ring.rotation.y += dt * 2;
+        if (i > 0) { t -= dt; if (t <= 0) { tries--; for (const q of gates) q.grp.visible = false; i = 0; if (tries <= 0) return 'fail'; gates[0].grp.visible = true; g.banner([`Too slow! ${tries} tries left`, `COURSE FAILED // ${tries} ATTEMPTS LEFT`], 'warn', 1.4); return null; } }
+        if (pl.alive && Math.hypot(pl.x - gt.x, pl.z - gt.z) < 2.3) {
+          gt.grp.visible = false; g.audio.play('coin'); g.fx.ring(gt.x, gt.z, 0.4, 3, 0.25, 0xffffff, 2); pl.energy = Math.min(pl.maxEnergy || 999, pl.energy + 18);
+          i++; t = 3.6; if (gates[i]) gates[i].grp.visible = true; else return 'done';
+        }
+        return null;
+      },
+      dispose() { for (const q of gates) { g.scene.remove(q.grp); C.drop(q.grp); } } };
+  },
+  // A vendor is cornered. Clear the hostiles off and walk up to them.
+  rescue(C) {
+    const g = C.g, p = C.spot(20, 34, g.player), b = new Builder(C.P);
+    if (C.war) { b.cbox(C.P.metalD, 0.8, 1.0, 0.7, 0, 0.7, 0, 0.08); b.cbox(C.P.metal, 0.5, 0.4, 0.5, 0, 1.4, 0, 0.06); b.gbox(0x2ee6ff, 2.4, 0.3, 0.1, 0.05, 0, 1.44, 0.27); }
+    else { b.ball(0xf2d6a0, 0.5, 1, 0, 0.56, 0, 1, 1.1, 0.9); b.ball(0xf2d6a0, 0.38, 1, 0, 1.24, 0.05); b.box(C.P.cloth1, 0.66, 0.4, 0.08, 0, 0.6, 0.42); b.cyl(0xfffbe8, 0.24, 0.28, 0.3, 8, 0, 1.72, 0); b.ball(0xfffbe8, 0.3, 0, 0, 1.9, 0, 1, 0.7, 1); for (const s of [1, -1]) b.box(0x2a2224, 0.06, 0.08, 0.04, s * 0.13, 1.28, 0.4); }
+    const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    const mk = C.marker(p.x, p.z, 3, C.war ? 0x2ee6ff : 0xffd84a, 0.5);
+    let hp = 100, started = false, sos = 0;
+    return { reward: 100, name: ['Rescue the cornered vendor', 'EXTRACT THE STRANDED TECH'], pos: p,
+      text: () => Math.round(hp) + '%',
+      update(dt) {
+        const pl = g.player, d = Math.hypot(pl.x - p.x, pl.z - p.z);
+        if (!started && d < 30) { started = true; g.spawnGroup([['grunt', 2], ['swarm', 3]], { near: { x: p.x, z: p.z, radius: 2 }, delay: 0.6 }); }
+        const foes = C.foes(p.x, p.z, 7); m.position.y = foes ? Math.abs(Math.sin(g.time * 14)) * 0.12 : 0; m.rotation.y = Math.atan2(pl.x - p.x, pl.z - p.z);
+        if (foes) { hp -= foes * 2.2 * dt; sos -= dt; if (sos <= 0) { sos = 4; g.floatText(p.x, 3.2, p.z, C.tx(['Help!', 'REQUEST EXTRACTION']), 'warn'); } }
+        if (hp <= 0) { g.fx.dust(p.x, p.z, 10, 0.5, 3); return 'fail'; }
+        if (started && !foes && pl.alive && d < 3) { if (!C.war && g.fx._hearts) g.fx._hearts(p.x, 3, p.z, 6); pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.12); g.zones.orb(p.x + 1.5, p.z, 'mend'); return 'done'; }
+        return null;
+      },
+      dispose() { g.scene.remove(m); g.scene.remove(mk); C.drop(m); C.drop(mk); } };
+  },
+  // A landmark the hostiles keep going for. It has to be standing when the mission ends.
+  landmark(C) {
+    const g = C.g, p = C.spot(14, 24, g.player), b = new Builder(C.P);
+    b.cyl(C.war ? C.P.metalD : C.P.stoneD, 1.5, 1.7, 0.5, 10, 0, 0.25, 0);
+    if (C.war) { b.cyl(C.P.metal, 0.5, 0.7, 3.4, 8, 0, 2.2, 0); b.gball(0x2ee6ff, 2.6, 0.6, 1, 0, 4.4, 0); for (let i = 0; i < 3; i++) b.box(C.P.metalD, 0.14, 2.6, 0.14, Math.cos(i * 2.1) * 1.1, 1.6, Math.sin(i * 2.1) * 1.1, 0, 0, 0.2); }
+    else { b.cyl(0xfff2c8, 0.9, 1.1, 1.0, 12, 0, 1.0, 0); b.cyl(0xffffff, 0.7, 0.9, 0.9, 12, 0, 1.95, 0); b.cyl(0xfff2c8, 0.5, 0.7, 0.8, 12, 0, 2.8, 0); b.ball(C.P.food1, 0.4, 1, 0, 3.5, 0); for (let i = 0; i < 6; i++) b.ball(0xff8ab0, 0.14, 0, Math.cos(i * 1.05) * 0.96, 1.5, Math.sin(i * 1.05) * 0.96); }
+    const m = b.build(); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    const ob = C.W.addObstacle({ x: p.x, z: p.z, hx: 1.4, hz: 1.4, h: 3.4, alive: true });
+    const mk = C.marker(p.x, p.z, 5.5, C.war ? 0x2ee6ff : 0xffd84a, 0.3);
+    const A = { x: p.x, z: p.z, y: 0, radius: 1.7, team: 0, alive: true, static: true, maxHp: 700, hp: 700, isLandmark: true, knock() {}, takeDamage(d) { if (!this.alive) return 0; this.hp -= d; hitT = 0.2; if (this.hp <= 0) this.alive = false; return d; } };
+    let hitT = 0, raid = 18, warnT = 0, pickT = 6, flowT = 0;
+    // hostiles sent after it walk their own route to it and shoot it; the rest of the wave still wants the player
+    if (C.W.makeFlow && C.W.computeFlow) { try { A.flow = C.W.makeFlow(); C.W.computeFlow(A.flow, p.x, p.z + 2.8); } catch (e) { A.flow = null; } }
+    const raiders = () => { let n = 0; for (const e of g.enemies) if (e.alive && e.goal === A) n++; return n; };
+    const send = (max) => { let n = raiders(); if (n >= max) return; const c = g.enemies.filter((e) => e.alive && !e.goal && !e.isBoss && !e.static && e.def && !e.def.fly && !e.def.holo && e.state !== 'drop').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); for (const e of c) { if (n >= max || Math.hypot(e.x - p.x, e.z - p.z) > 70) break; e.goal = A; n++; } };
+    return { reward: 120, raiders, name: ['Keep the Showpiece Cake standing', 'KEEP THE UPLINK MAST STANDING'], atWin: true, actor: A, pos: p,
+      text: () => Math.round((A.hp / A.maxHp) * 100) + '%',
+      update(dt) {
+        if (!A.alive) { for (const e of g.enemies) if (e.goal === A) e.goal = null; g.scene.remove(m); C.W.removeObstacle && C.W.removeObstacle(ob); g.explode(p.x, p.z, 4, 0, 1, { color: 0xffffff }); return 'fail'; }
+        pickT -= dt; if (pickT <= 0 && g.state === 'play') { pickT = 2.5; send(3); }
+        flowT -= dt; if (A.flow && flowT <= 0) { flowT = 3; try { C.W.computeFlow(A.flow, p.x, p.z + 2.8); } catch (e) { /* keep the old route */ } }
+        const foes = C.foes(p.x, p.z, 5.5); if (foes) { A.takeDamage(foes * 3 * dt); /* crowding it still wears it down a little; most of the harm is now aimed fire */ if (Math.random() < dt * 8) g.fx.sparks(p.x + rand(-1, 1), rand(1, 3), p.z + rand(-1, 1), 2, C.war ? 0x2ee6ff : 0xffd84a, 5); }
+        hitT -= dt; m.position.x = p.x + (hitT > 0 ? rand(-0.05, 0.05) : 0);
+        warnT -= dt; if (foes && warnT <= 0) { warnT = 7; g.banner(['The showpiece is being nibbled!', 'UPLINK MAST UNDER ATTACK'], 'warn', 1.4); }
+        raid -= dt; if (raid <= 0 && g.state === 'play') { raid = 26; g.spawnGroup([['grunt', 2]], { near: { x: p.x, z: p.z, radius: 4 }, delay: 1.4 }); pickT = 2.2; }
+        return null;
+      },
+      dispose() { if (m.parent) g.scene.remove(m); g.scene.remove(mk); C.drop(m); C.drop(mk); } };
+  },
+};
+
+// ---------------------------------------------------------------------
+export class Content {
+  constructor(game) {
+    const g = (this.g = game), W = (this.W = game.world); this.war = game.horror; this.P = W.pal;
+    const id = game.mission.id, save = game.app.save;
+    save.plays = save.plays || {}; const n = (save.plays[id] = (save.plays[id] || attempts.get(id) || 0) + 1); attempts.set(id, n);
+    this.attempt = n; this.first = n <= 1;
+    this.rng = mulberry((game.mission.seed || 1) * 7919 + n * 104729);
+    this.plan = PLAN[id] || PLAN.m1;
+    this.side = null; this.sideState = null; this.event = null; this.eventAt = 0; this.eventDone = false;
+    this.mech = null; this.hazards = []; this.machines = []; this.neutrals = []; this.bleeds = []; this.secret = null;
+    this.meshes = []; this.notes = {}; this.sideText = ''; this.promptText = ''; this.stage = 0; this.tipT = 3.5;
+  }
+  pick(list) { return !list || !list.length ? null : this.first ? list[0] : list[(this.rng() * list.length) | 0]; }
+  tx(pair) { return tx(pair); }
+  say(pair) { const pl = this.g.player; this.g.floatText(pl.x, 3.8, pl.z, tx(pair), this.war ? 'grim' : 'cozy'); }
+  note(k) { this.notes[k] = true; }
+  unlit(c, o, add) { return UNLIT(c, o, add); }
+  drop(m) { m.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose && o.material.isMeshBasicMaterial) o.material.dispose(); }); }
+  marker(x, z, r, color, op = 0.5) { const m = new THREE.Mesh(new THREE.RingGeometry(r - 0.16, r, 36).rotateX(-H), UNLIT(color, op)); m.position.set(x, 0.06, z); m.layers.set(1); this.g.scene.add(m); this.meshes.push(m); return m; }
+  bounds() { const b = this.W.shape && this.W.shape.bounds; if (b) { const x0 = b.x0 ?? b.minX ?? -this.W.half, x1 = b.x1 ?? b.maxX ?? this.W.half, z0 = b.z0 ?? b.minZ ?? -this.W.half, z1 = b.z1 ?? b.maxZ ?? this.W.half; return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2 }; } const h = this.W.half || 58; return { cx: 0, cz: 0, hx: h, hz: h }; }
+  inside(x, z) { if (this.W.inside) return !!this.W.inside(x, z); const h = (this.W.half || 58) - 2.5; return Math.abs(x) < h && Math.abs(z) < h; }
+  clearAt(x, z, r = 1.6) { for (const o of this.W.obstacles) if (o.alive && Math.abs(o.x - x) < o.hx + r && Math.abs(o.z - z) < o.hz + r) return false; return true; }
+  district(x, z) { if (this.W.districtAt) { const d = this.W.districtAt(x, z); if (d) return d; } return null; }
+  // a clear spot between min and max from a point, away from the boss ring and from anything already placed
+  spot(min, max, from) {
+    const g = this.g, W = this.W, t = g.obj && g.obj.type, bossy = t === 'giraffe' || t === 'overmind', c = W.center || [0, 0];
+    this.taken = this.taken || [];
+    let best = null;
+    for (let k = 0; k < 14; k++) {
+      let p = null;
+      if (W.randomSpot && k < 6) { try { p = W.randomSpot({ minDist: min, from }); } catch (e) { p = null; } if (p && Math.hypot(p.x - from.x, p.z - from.z) > max * 1.6) p = null; }
+      if (!p) { const a = this.rng() * TAU, r = min + this.rng() * (max - min); p = W.freePoint(from.x + Math.sin(a) * r * 0.2, from.z + Math.cos(a) * r * 0.2, min * 0.8, max); }
+      if (!p || !this.inside(p.x, p.z)) continue;
+      best = best || p;
+      if (bossy && Math.hypot(p.x, p.z) < 19) continue;
+      if (Math.hypot(p.x - c[0], p.z - c[1]) < 6 && (t === 'deliver' || t === 'defend')) continue;
+      if (this.taken.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 7)) continue;
+      best = p; break;
+    }
+    best = best || { x: from.x + min, z: from.z };
+    // every point is moved to open ground nothing else has claimed, and claimed in turn
+    if (W.plan) best = W.plan.place('OBJ', best.x, best.z, 1.7, { tag: 'content', maxD: 46 });
+    this.taken.push(best); this.sidePts = this.taken; return { x: best.x, z: best.z };
+  }
+  // the sealed room needs a square of its own, with open ground in front of the cracked wall
+  _secretSpot() {
+    const g = this.g, PL = this.W.plan; let far = null;
+    if (PL) { for (let t = 0; t < 30 && !far; t++) { const q = PL.findSpot({ hx: 3.7, hz: 3.7, pad: 1.8, plaza: t < 16, edge: 3.5, near: g.player, minD: 20, maxD: 60 + t * 5, tries: 60 }); if (q && PL.free({ x: q.x, z: q.z + 6.2, r: 1.8 }, 0, { mask: 2 | 4 | 32 })) far = q; } }
+    if (!far) far = this.spot(30, 52, g.player);
+    if (PL) PL.claim('BIG', { x: far.x, z: far.z, hx: 3.4, hz: 3.4 }, 0.6, 'secret room');
+    return far;
+  }
+  foes(x, z, r) { let n = 0; for (const e of this.g.enemies) if (e.alive && !e.rival && Math.hypot(e.x - x, e.z - z) < r) n++; return n; }
+  hurt(t, d, x, z) { if (t === this.g.player) t.takeDamage(d, { x, z }); else if (t.takeDamage) { const got = t.takeDamage(d, { x, z, kind: 'crush' }); if (got > 0) t._acc = (t._acc || 0) + got; } }
+  shove(t, vx, vz) { if (t === this.g.player) this.carry(t, vx * 0.12, vz * 0.12); else if (t.knock) t.knock(vx, vz); }
+  // move something a little, unless that would put it through a wall or off the level
+  carry(t, dx, dz) { const nx = t.x + dx, nz = t.z + dz; if (!this.inside(nx, nz)) return; const d = Math.hypot(dx, dz) || 1; if (this.W.rayHit && this.W.rayHit(t.x, t.z, dx / d, dz / d, d + (t.radius || 1)) < d + (t.radius || 1)) return; t.x = nx; t.z = nz; }
+  wreck(x, z, r, dmg) { const g = this.g; if (g.wreckArea) { g.wreckArea(x, z, r, dmg); return; } for (const o of this.W.obstacles) if (o.alive && o.hp !== undefined && o.hp < 1e8 && !o.trigger && Math.abs(o.x - x) < o.hx + r && Math.abs(o.z - z) < o.hz + r) g.damageObstacle(o, dmg); }
+
+  // ------------------------------------------------------------------
+  setup() {
+    const g = this.g, pl = this.plan, type = g.obj.type;
+    const safe = (f) => { try { return f(); } catch (e) { console.warn('[content]', e); return null; } };
+    // one mechanic of the mission's own
+    this.mech = safe(() => MECHANICS[pl.mech] && MECHANICS[pl.mech](this));
+    // hazards and machines: a first play gets the listed ones, repeats shuffle which and where
+    for (const h of pl.hazards) if (this.first || this.rng() < 0.75) { const o = safe(() => HAZARDS[h](this)); if (o) this.hazards.push(o); }
+    const ms = this.first ? pl.machines.slice(0, 2) : [...pl.machines].sort(() => this.rng() - 0.5).slice(0, 2);
+    for (const k of ms) safe(() => { const p = this.spot(11, 28, g.player); const m = MACHINES[k](this, p); m.id = k; m.ring = this.marker(p.x, p.z, m.r ? 2.2 : 2.6, this.war ? 0x2ee6ff : 0xffffff, 0.35); this.machines.push(m); });
+    for (const k of pl.neutrals) if (this.first ? k !== 'rival' || g.tier >= 2 : this.rng() < 0.7) { const o = safe(() => NEUTRALS[k](this)); if (o) { o.id = k; this.neutrals.push(o); } }
+    // side objective
+    const sk = this.pick(pl.side);
+    if (sk) this.setSide(sk);
+    // event: once, part way through
+    this.eventKind = this.pick(pl.events); this.eventAt = type === 'giraffe' || type === 'overmind' ? 40 : 24 + this.rng() * 14;
+    safe(() => this.buildSecret());
+    safe(() => this.buildBleeds(pl.bleed));
+    safe(() => this.chasePath());
+  }
+  setSide(k) { if (this.side && this.side.dispose) this.side.dispose(); this.side = null; this.sideState = null; try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { console.warn('[content] side', e); } }
+  // for tests and the tuning console: force('event'|'side'|'machine'|'hazard'|'neutral'|'mech', id)
+  force(kind, id) {
+    const g = this.g;
+    if (kind === 'event') { if (this.event && this.event.dispose) this.event.dispose(); this.event = EVENTS[id](this); this.eventDone = true; return this.event; }
+    if (kind === 'side') { this.setSide(id); return this.side; }
+    if (kind === 'machine') { const p = this.spot(4, 8, g.player); const m = MACHINES[id](this, p); m.id = id; m.ring = this.marker(p.x, p.z, 2.6, 0xffffff, 0.35); this.machines.push(m); return m; }
+    if (kind === 'hazard') { const o = HAZARDS[id](this); if (o) this.hazards.push(o); return o; }
+    if (kind === 'neutral') { const o = NEUTRALS[id](this); o.id = id; this.neutrals.push(o); return o; }
+    if (kind === 'mech') { if (this.mech && this.mech.dispose) this.mech.dispose(); this.mech = MECHANICS[id](this); return this.mech; }
+    if (kind === 'secret') { this.buildSecret(this.spot(5, 9, g.player)); return this.secret; }
+    if (kind === 'bleed') { this.buildBleeds(1, this.spot(4, 7, g.player)); return this.bleeds; }
+    return null;
+  }
+
+  // A sealed room with a cracked wall. Break in for the cache; the first time, something rare is inside.
+  buildSecret(at) {
+    const g = this.g, W = this.W, P = this.P, war = this.war, far = at || this._secretSpot(), x = far.x, z = far.z;
+    const walls = [[x, z - 2.6, 3.0, 0.4], [x - 2.6, z, 0.4, 3.0], [x + 2.6, z, 0.4, 3.0]];
+    const grp = new THREE.Group();
+    for (const w of walls) { const b = new Builder(P); b.cbox(war ? P.metalD : P.stoneD, w[2] * 2, 2.6, w[3] * 2, 0, 1.3, 0, 0.06); b.box(war ? P.metal : P.stone || P.stoneD, w[2] * 2 + 0.1, 0.24, w[3] * 2 + 0.1, 0, 2.6, 0); const m = b.build(); m.position.set(w[0], 0, w[1]); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); grp.add(m); W.addObstacle({ x: w[0], z: w[1], hx: w[2], hz: w[3], h: 2.6, alive: true, sturdy: true }); }
+    const fb = new Builder(P); fb.cbox(war ? 0x4a4f58 : 0xd8c8a8, 5.6, 2.5, 0.7, 0, 1.25, 0, 0.06);
+    for (let i = 0; i < 5; i++) fb.box(0x1a1614, 0.07, rand(0.6, 1.4), 0.72, rand(-2, 2), rand(0.8, 1.9), 0, 0, 0, rand(-0.6, 0.6)); // cracks give it away
+    const fm = fb.build(); fm.position.set(x, 0, z + 2.6); grp.add(fm);
+    const front = W.addObstacle({ x, z: z + 2.6, hx: 2.8, hz: 0.38, h: 2.5, alive: true, hp: 160, kind: 'secretwall', mesh: null, colors: [0xd8c8a8, 0x8a7a66] });
+    const cb = new Builder(P);
+    if (war) { cb.cbox(P.metalD, 1.6, 0.9, 1.0, 0, 0.45, 0, 0.08); cb.gbox(0xb07aff, 2.6, 1.2, 0.14, 0.06, 0, 0.6, 0.52); cb.gball(0xb07aff, 2.8, 0.2, 0, 0, 1.3, 0); }
+    else { cb.cbox(P.wood, 1.6, 0.8, 1.0, 0, 0.4, 0, 0.1); cb.cbox(0xffd84a, 1.66, 0.3, 1.06, 0, 0.9, 0, 0.12); cb.box(0xffd84a, 0.26, 0.4, 0.1, 0, 0.6, 0.52); cb.ball(0xff8ab0, 0.2, 0, 0, 1.3, 0); }
+    const chest = cb.build(); chest.position.set(x, 0, z); grp.add(chest);
+    g.scene.add(grp);
+    this.secret = { x, z, front, fm, chest, grp, open: false, taken: false };
+  }
+  updateSecret(dt) {
+    const s = this.secret, g = this.g; if (!s || s.taken) return;
+    if (!s.open && (!s.front.alive || s.front.hp <= 0)) {
+      s.open = true; s.front.alive = false; if (this.W.rebuildNav) this.W.rebuildNav(); s.grp.remove(s.fm);
+      g.fx.dust(s.x, s.z + 2.6, 16, 0.7, 5); g.fx.shake(0.3); g.audio.play('explode', { size: 0.9, vol: 0.5 });
+      g.banner(['A hidden pantry!', 'SEALED CACHE BREACHED'], 'good', 2);
+    }
+    if (s.open) {
+      s.chest.rotation.y += dt * 0.8;
+      const pl = g.player;
+      if (pl.alive && Math.hypot(pl.x - s.x, pl.z - s.z) < 2.6) {
+        s.taken = true; s.grp.remove(s.chest); g.dropScrap(s.x, s.z, 70); g.zones.orb(s.x + 1.2, s.z, 'mend'); g.zones.orb(s.x - 1.2, s.z, 'rapid'); g.audio.play('buy');
+        if (!this.war && g.fx._confetti) g.fx._confetti(s.x, 2.4, s.z, 40, 10); g.fx.ring(s.x, s.z, 0.5, 6, 0.5, this.war ? 0xb07aff : 0xffd84a, 2.4);
+        const save = g.app.save, id = g.mission.id; save.secrets = save.secrets || {};
+        if (!save.secrets[id]) {
+          save.secrets[id] = true;
+          const rare = ['pt_crumb', 'pt_leaf', 'pt_plate', 'pt_wood', 'pt_worn'].find((q) => save.owned && !save.owned.includes(q));
+          if (rare && save.owned) { save.owned.push(rare); g.banner(['A rare coat was inside! Check the Style tab.', 'RARE COATING RECOVERED // SEE STYLE'], 'good', 3); this.notes.coat = rare; }
+          else { g.stats.scrap += 150; g.banner(['A fat purse was inside! +150', 'HIGH-VALUE SALVAGE +150'], 'good', 2.6); }
+          if (g.app.saveNow) g.app.saveNow();
+        } else g.floatText(s.x, 3.4, s.z, tx(['Pantry raided again!', 'CACHE RECOVERED']), this.war ? 'grim' : 'cozy');
+        this.notes.secret = true;
+      }
+    }
+  }
+
+  // Places where the other layer shows through. Stand in one and the rules of that layer apply to you.
+  buildBleeds(n, at) {
+    const g = this.g;
+    for (let i = 0; i < n; i++) {
+      const p = at || this.spot(12, 34, g.player), col = this.war ? 0xffd84a : 0xff3a2a;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 28).rotateX(-H), UNLIT(col, 0.1, true)); disc.position.set(p.x, 0.065, p.z); disc.layers.set(1); g.scene.add(disc);
+      const ring = this.marker(p.x, p.z, 4, col, 0.55);
+      this.bleeds.push({ x: p.x, z: p.z, disc, ring, in: false });
+    }
+  }
+  updateBleeds(dt, rawDt) {
+    const g = this.g, pl = g.player; let inside = null;
+    for (const b of this.bleeds) {
+      b.ring.material.opacity = 0.3 + 0.3 * Math.abs(Math.sin(g.time * 3 + b.x)) * (Math.random() < 0.9 ? 1 : 0.2); b.disc.material.opacity = 0.07 + 0.06 * Math.random();
+      const now = pl.alive && Math.hypot(pl.x - b.x, pl.z - b.z) < 4;
+      if (now && !b.in) { g.fx.flicker && g.fx.flicker(0.5, b.x, b.z); g.audio.play('glitch', { vol: 0.35 }); g.px.fx.glitch = Math.max(g.px.fx.glitch, 0.5);
+        if (!this.bleedSaid) { this.bleedSaid = true; g.banner(this.war ? ['The Chorus: There you are! Come and sit down. It is nice here.', 'SIGNAL BLEED // THE LONG TABLE PERSISTS HERE'] : ['Tabs: That patch is the real Ark showing through. Look if you like.', 'T.A.B.S. // WAR LAYER EXPOSED'], 'warn', 3); } }
+      b.in = now; if (now) inside = b;
+      // hostiles caught in one are shown for what the other layer says they are
+      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - b.x, e.z - b.z) < 4) { if (this.war) e.slowT = Math.max(e.slowT || 0, 0.3); else e.markT = Math.max(e.markT || 0, 0.3); }
+    }
+    if (inside && !g.flip) {
+      g.leak = Math.max(g.leak || 0, 0.12); if (!this.bleedLook) { this.bleedLook = true; g.px.applyLook(LOOKS[this.war ? 'cozy' : 'horror']); }
+      if (this.war) { pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.015 * dt); pl.heat = Math.max(0, pl.heat - 10 * dt); } // the market mends you and calms what follows you in
+      else { pl.overT = Math.max(pl.overT || 0, 0.3); pl.heat = Math.min(pl.heatCap, pl.heat + 5 * dt); if (pl.hp > pl.maxHp * 0.2) pl.hp -= pl.maxHp * 0.008 * dt; } // the war makes you faster and costs you for it
+    } else if (this.bleedLook) this.bleedLook = false;
+  }
+
+  // Chase missions: the runaway takes a route through the districts instead of a fixed ring.
+  chasePath() {
+    const g = this.g, W = this.W; if (g.obj.type !== 'chase' || !W.districts || W.districts.length < 3) return;
+    let ds = [...W.districts]; if (!this.first) ds.sort(() => this.rng() - 0.5);
+    const c = this.bounds(); if (this.first) ds.sort((a, b) => Math.atan2(a.x - c.cx, a.z - c.cz) - Math.atan2(b.x - c.cx, b.z - c.cz));
+    const pts = ds.map((d) => { const p = W.freePoint(d.x, d.z, 0, 4); return { x: p.x, z: p.z }; });
+    const seg = []; let total = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; seg.push({ a, b, l, s: total }); total += l; }
+    this.path = { seg, total };
+    g.chasePath = (u, out) => { u = ((u % total) + total) % total; let s = seg[0]; for (const q of seg) if (u >= q.s) s = q; const k = (u - s.s) / s.l; out.x = s.a.x + (s.b.x - s.a.x) * k; out.z = s.a.z + (s.b.z - s.a.z) * k; out.dx = (s.b.x - s.a.x) / s.l; out.dz = (s.b.z - s.a.z) / s.l; return out; };
+    g.chaseLen = total;
+  }
+
+  targets(at, et) {
+    if (this.side && this.side.actor && this.side.actor.alive && !this.sideState) at.push(this.side.actor);
+    for (const n of this.neutrals) if (n.list) for (const e of n.list()) et.push(e);
+  }
+  onWin() {
+    const g = this.g;
+    if (this.side && !this.sideState && this.side.atWin) this.finishSide('done');
+    g.stats.side = this.side ? { name: tx(this.side.name), done: this.sideState === 'done', reward: this.sideState === 'done' ? this.side.reward : 0 } : null;
+    g.stats.secret = !!this.notes.secret; g.stats.attempt = this.attempt;
+  }
+  finishSide(r) {
+    const g = this.g, s = this.side; if (!s || this.sideState) return;
+    this.sideState = r;
+    if (r === 'done') { const bonus = Math.round(s.reward * (1 + g.tier * 0.08)); s.reward = bonus; g.stats.scrap += bonus; g.stats.sideBonus = bonus; g.audio.play('buy'); g.banner([`Extra credit! +${bonus} coins`, `SECONDARY COMPLETE +${bonus}`], 'good', 2.2); }
+    else g.banner(['Extra credit missed.', 'SECONDARY FAILED'], 'warn', 1.6);
+    if (s.dispose && !s.atWin) s.dispose();
+  }
+
+  update(dt, rawDt, input) {
+    const g = this.g, pl = g.player, env = g.env;
+    if (g.state !== 'play' && g.state !== 'intro') { this.sideText = ''; this.promptText = ''; return; }
+    const safe = (f) => { try { return f(); } catch (e) { if (!this.warned) { this.warned = true; console.warn('[content]', e); } return true; } };
+    const lines = [];
+    // mechanic
+    if (this.mech) { safe(() => this.mech.update(dt)); if (this.tipT > 0 && g.state === 'play') { this.tipT -= rawDt; if (this.tipT <= 0 && this.mech.tip) g.banner(this.mech.tip, 'info', 3.4); } const t = this.mech.text && this.mech.text(); if (t) lines.push(t); }
+    for (const h of this.hazards) { safe(() => h.update(dt)); const t = h.text && h.text(); if (t) lines.push(t); }
+    for (const n of this.neutrals) safe(() => n.update(dt));
+    // event
+    if (!this.eventDone && this.eventKind && g.state === 'play' && g.time > this.eventAt) { this.eventDone = true; this.event = safe(() => EVENTS[this.eventKind](this)); if (this.event === true) this.event = null; if (g.camPull) g.camPull(4, 3); }
+    if (this.event) { const r = safe(() => this.event.update(dt)); if (r === false) this.event = null; }
+    // side objective
+    if (this.side && !this.sideState) { const r = safe(() => this.side.update(dt)); if (r === 'done' && !this.side.atWin) this.finishSide('done'); else if (r === 'fail') this.finishSide('fail'); if (!this.sideState) lines.unshift('★ ' + tx(this.side.name) + '  ' + this.side.text()); }
+    else if (this.side) lines.unshift((this.sideState === 'done' ? '✓ ' : '✗ ') + tx(this.side.name));
+    // machines
+    let prompt = '';
+    for (const m of this.machines) {
+      safe(() => m.update(dt));
+      if (m.gone && m.gone()) { if (m.ring.visible) m.ring.visible = false; continue; }
+      const near = pl.alive && Math.hypot(pl.x - m.x, pl.z - m.z) < (m.r || 3.2), ok = m.ready();
+      m.ring.material.opacity = ok ? 0.3 + 0.2 * Math.sin(g.time * 4) : 0.1;
+      if (near && !m.auto) { const st = m.state && m.state(); prompt = (ok ? '[G] ' : '') + tx(m.label) + (st ? '  ' + st : ''); if (ok && input && input.hit && input.hit('KeyG')) safe(() => m.use()); }
+      else if (near && m.auto) { const st = m.state && m.state(); prompt = tx(m.label) + (st ? '  ' + st : ''); }
+    }
+    this.promptText = prompt; if (prompt) lines.push(prompt);
+    safe(() => this.updateSecret(dt));
+    safe(() => this.updateBleeds(dt, rawDt));
+    this.updateStages();
+    // sight: fog and blackouts hide what is far away, and hostiles lose you at range too
+    const sight = Math.min(env.sight || 1e9, env.fog || 1e9);
+    if (sight < 1e8 || this.hid) {
+      this.hid = sight < 1e8;
+      for (const e of g.enemies) { if (!e.alive || !e.mech || !e.mech.root) continue; const far = this.hid && !e.isBoss && Math.hypot(e.x - pl.x, e.z - pl.z) > sight; e.mech.root.visible = !far; e.blindT = far ? 0.3 : 0; }
+    }
+    env.gripNow = (env.grip ?? 1) * (env.tideGrip ?? 1);
+    this.sideText = lines.join('   ·   ');
+  }
+
+  // Travelling levels: when the objective is far enough along, the next gate opens and the fight moves on.
+  updateStages() {
+    const g = this.g, W = this.W, st = W.stages; if (!st || st.length < 2 || !W.openGate) return;
+    const O = g.obj, n = st.length; if (this.stage >= n - 1) return;
+    let p = O.progress; if (p == null && O.wave !== undefined && g.mission.obj.waves) p = (O.wave + (g.pending.length || g.enemies.some((e) => e.alive) ? 0 : 1)) / (g.mission.obj.waves.length + (g.mission.obj.boss ? 1 : 0));
+    if (p == null) return;
+    if (p >= (this.stage + 1) / n - 0.001) {
+      try { W.openGate(this.stage); } catch (e) { /* the shape may not have gates */ }
+      this.stage++; const s = st[this.stage] || {};
+      g.banner([`The way to ${s.name || 'the next part'} is open!`, `SECTOR ${this.stage + 1}/${n} UNLOCKED // ADVANCE`], 'good', 2.4); g.audio.play('buy'); if (g.camPull) g.camPull(5, 2.5);
+      if (s.x !== undefined) { this.stageBeacon && g.level.dropBeacon(this.stageBeacon); this.stageBeacon = g.level.beacon(s.x, s.z, this.war ? 0x49ff8a : 0xffd84a, 3); this.stageAt = s; }
+    }
+    if (this.stageBeacon && this.stageAt && Math.hypot(g.player.x - this.stageAt.x, g.player.z - this.stageAt.z) < (this.stageAt.r || 8)) { g.level.dropBeacon(this.stageBeacon); this.stageBeacon = null; }
+  }
+
+  dispose() {
+    const g = this.g;
+    for (const o of [this.mech, this.event, this.side, ...this.hazards, ...this.neutrals]) if (o && o.dispose) { try { o.dispose(); } catch (e) { /* already gone */ } }
+    for (const m of this.machines) { if (m.mesh && m.mesh.parent) g.scene.remove(m.mesh); for (const x of m.extra || []) if (x.parent) g.scene.remove(x); }
+    for (const b of this.bleeds) { g.scene.remove(b.disc); this.drop(b.disc); }
+    for (const m of this.meshes) { if (m.parent) g.scene.remove(m); this.drop(m); }
+    if (this.secret) g.scene.remove(this.secret.grp);
+    Object.assign(g.env, { speed: 1, grip: 1, dark: 1, sight: 0, fog: 0, tideGrip: 1, gripNow: 1 });
+    g.chasePath = null;
+  }
+}

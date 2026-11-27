@@ -96,4 +96,143 @@ export const WFX = {
   w_blade: { swing(g, x, y, z, ang) { if (!hz()) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; bits(g.fx, p, 3, 0xffe37a, 4, 1.0, 0.1); } } },
 };
 
-export const wfx = (id, hook, ...a) => { const w = WFX[id]; if (w && w[hook]) w[hook](...a); };
+Object.assign(WFX, {
+  w_gravy: {
+    muzzle(g, x, y, z, ang) { for (let i = 0; i < 5; i++) g.fx.lit.spawn(x, y, z, Math.sin(ang) * rand(3, 7) + rand(-1, 1), rand(0, 2), Math.cos(ang) * rand(3, 7) + rand(-1, 1), rand(0.3, 0.6), 0.14, 0.06, hz() ? 0xdff6ff : 0xb07a3a, hz() ? 0x7ae8ff : 0x7a4c22, 12, 0.2, 1); },
+    impact(g, p) { if (hz()) { arcs(g.fx, p, 3, 0x7ae8ff, 2); g.fx.ring(p.x, p.z, 0.3, 3.2, 0.3, 0xdff6ff, 2, 0.2); puffs(g.fx, p, 5, 0.8, 0xffffff, 0xbfefff); } else { bits(g.fx, p, 9, [0xb07a3a, 0x7a4c22, 0xd09a54], 5, 1.4, 0.14); tone(g, 'sine', 260, 90, 0.2, 0.18); } },
+  },
+  w_boomer: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.2, 1.4, 0.16, hz() ? 0x7ae8ff : 0xffe6a0, 1.6, y); tone(g, 'triangle', 500, 900, 0.12, 0.1); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0x7ae8ff, 10); else bits(g.fx, p, 4, [0xf2c070, 0xffe6a0, 0xd89a4a], 4, 1.2, 0.08); },
+  },
+  w_skewer: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.2, 1.8, 0.14, 0xffffff, 1.8, y); },
+    impact(g, p) { g.fx.ring(p.x, p.z, 0.2, 1.4, 0.18, hz() ? 0xffb060 : 0xffffff, 1.6, p.y); if (hz()) g.fx.sparks(p.x, p.y, p.z, 7, 0xffd27a, 12); else bits(g.fx, p, 3, [0xd8442f, 0x7fc24a, 0x8a4a2c], 4, 1.4, 0.12); tone(g, 'square', 180, 70, 0.07, 0.14); },
+  },
+  w_fizz: {
+    impact(g, p) { if (hz()) arcs(g.fx, p, 2, 0x7ae8ff, 1.3); else for (let i = 0; i < 3; i++) g.fx.glow.spawn(p.x + rand(-0.3, 0.3), p.y, p.z + rand(-0.3, 0.3), rand(-0.5, 0.5), rand(1, 2.6), rand(-0.5, 0.5), rand(0.4, 0.8), 0.12, 0.03, 0xffffff, 0xbfefff, -0.5, 0.3, 0, 1.6); tone(g, 'sine', 1600 + rand(600), 2400, 0.03, 0.03); },
+  },
+  w_fondue: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.3, 2.2, 0.2, hz() ? 0xff7a2a : 0xffe08a, 1.8, y); tone(g, 'sine', 200, 90, 0.12, 0.2); },
+    impact(g, p) { if (hz()) { g.fx.burn(p.x, 0.3, p.z, 1.2, 3); g.fx.ring(p.x, p.z, 0.5, 4, 0.4, 0xff5a1a, 2, 0.2); } else { bits(g.fx, p, 12, [0xffc21a, 0xffe08a, 0xf5b82e], 6, 1.8, 0.14); for (let i = 0; i < 6; i++) g.fx.lit.spawn(p.x + rand(-1.4, 1.4), rand(0.4, 1.6), p.z + rand(-1.4, 1.4), 0, -0.3, 0, rand(1, 1.8), 0.14, 0.08, 0xffd84a, 0xf5b82e, 3, 0.4, 1); } },
+  },
+});
+
+Object.assign(WFX, {
+  w_gumball: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0xff7ab0, 10); else { bits(g.fx, p, 4, [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 4, 1.4, 0.1); g.fx.ball(p.x, p.y, p.z, 0.4, 0.12, 0xffffff, 0xffc0dc, 1.2); } tone(g, 'sine', 700 + rand(500), 300, 0.05, 0.06); } },
+  w_vortex: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 1.4, 0.2, 0.2, 0xc48aff, 2, y); tone(g, 'sine', 90, 300, 0.2, 0.2); },
+    impact(g, p) { g.fx.ring(p.x, p.z, 5.5, 0.4, 0.5, 0xc48aff, 2.4, 0.6); g.fx.ring(p.x, p.z, 4, 0.4, 0.7, 0xffffff, 1.6, 1.2); g.fx.light(p.x, 2, p.z, 0xc48aff, 18, 0.5); arcs(g.fx, p, 4, 0xc48aff, 3); tone(g, 'sawtooth', 220, 40, 0.5, 0.16); },
+  },
+  w_popcandy: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.3, 2, 0.18, 0xffffff, 1.6, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xffb060, 9); else { bits(g.fx, p, 3, [0xff5a7a, 0x6fd0ff, 0xffd84a, 0x8dff6a], 3, 1.2, 0.07); tone(g, 'square', 1200 + rand(900), 600, 0.025, 0.04); } },
+  },
+  w_straw: { beam(g, m, ex, ez) { if (hz()) g.fx.sparks(ex, m.y, ez, 2, 0xff2a4a, 6); else g.fx.lit.spawn(ex + rand(-0.3, 0.3), m.y, ez + rand(-0.3, 0.3), 0, rand(0.5, 1.5), 0, 0.5, 0.1, 0.05, 0xff8ab0, 0xff5a7a, 6, 0, 1); } },
+});
+
+Object.assign(WFX, {
+  w_wok: {
+    muzzle(g, x, y, z, ang) { const h = g.player.heat / g.player.heatCap; if (Math.random() < h) g.fx.fire(x + Math.sin(ang) * 0.4, y, z + Math.cos(ang) * 0.4, 1, 0.3 + h * 0.4); },
+    impact(g, p) { const h = g.player.heat / g.player.heatCap; g.fx.sparks(p.x, p.y, p.z, 2 + Math.round(h * 6), hz() ? 0xff5a1a : 0xffb060, 8 + h * 6); if (h > 0.6) g.fx.fire(p.x, p.y, p.z, 1, 0.5); },
+  },
+  w_fortune: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xffe08a, 9); else { bits(g.fx, p, 3, [0xe6ac62, 0xf2c070], 3, 1.2, 0.07); if (Math.random() < 0.25) g.fx.lit.spawn(p.x, p.y, p.z, rand(-1, 1), rand(2, 4), rand(-1, 1), 1.6, 0.2, 0.2, 0xffffff, 0xfff8e0, 5, 2, 1); } tone(g, 'triangle', 1000 + rand(400), 700, 0.03, 0.05); } },
+  w_meatball: { muzzle(g, x, y, z) { g.fx.ring(x, z, 0.3, 2, 0.2, 0xffffff, 1.6, y); tone(g, 'sine', 160, 60, 0.16, 0.24); } },
+  w_snow: { beam(g, m, ex, ez) { for (let i = 0; i < 2; i++) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.2, 0.2), m.z + (ez - m.z) * k, rand(-0.3, 0.3), rand(-0.8, -0.2), rand(-0.3, 0.3), rand(0.4, 0.8), 0.1, 0.02, 0xffffff, 0xbfefff, 0, 0, 0, 1.6); } if (!hz() && Math.random() < 0.4) g.fx.decal(ex + rand(-0.4, 0.4), ez + rand(-0.4, 0.4), 0.3, 0xeaf8ff); } },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Signature layer: every weapon owns a different combination of shaped particles for its muzzle, its flight,
+// its impact and what it leaves behind. Columns: muzzle shape, flight shape, impact shape, linger, market colours, war colour.
+// tests/weapon-identity.mjs prints this table and fails if two weapons share a row or a weapon has none.
+export const SIG = {
+  w_auto: ['drop', 'drop', 'crumb', 'pips', [0x3a2a22, 0x6a4a34], 0xffd36b],
+  w_flak: ['star', 'crumb', 'puff', 'pips', [0xffffff, 0xfff0c0], 0xffb04a],
+  w_flame: ['ember', 'ember', 'puff', 'scorch', [0xffc04a, 0xff8a3a], 0xff7a2a],
+  w_cannon: ['puff', 'puff', 'puff', 'pool', [0xffffff, 0xfff8ec], 0xffe2a0],
+  w_blade: ['sliver', 'sliver', 'sliver', 'none', [0xffe37a, 0xffffff], 0xff9a3c],
+  w_chain: ['bubble', 'drop', 'drip', 'splat', [0xfff6c8, 0xffe08a], 0xfff09a],
+  w_laser: ['spark', 'spark', 'ring', 'scorch', [0xbff8ff, 0xffffff], 0x5ff5ff],
+  w_micro: ['puff', 'puff', 'star', 'none', [0xff8ad0, 0xffe37a], 0xff8ad0],
+  w_plasma: ['drip', 'drip', 'drip', 'pool', [0xf2a81e, 0xffc84a], 0x8dff6a],
+  w_rail: ['sliver', 'zap', 'shard', 'scorch', [0xc8a078, 0xffffff], 0xb9a2ff],
+  w_needle: ['sliver', 'sliver', 'sliver', 'pips', [0xe8c890, 0xfff2b0], 0xfff2b0],
+  w_burst: ['flake', 'flake', 'flake', 'pips', [0xffffff, 0xeef4ff], 0xffffff],
+  w_grenade: ['puff', 'leaf', 'crumb', 'splat', [0xfbf4e6, 0x7fc24a, 0x8a4a2c], 0xffd9a0],
+  w_tesla: ['zap', 'zap', 'zap', 'scorch', [0xc8ff9a, 0xffffff], 0x9dff5a],
+  w_lance: ['chevron', 'chevron', 'shard', 'none', [0xffd27a, 0xffffff], 0xffd27a],
+  w_grater: ['crumb', 'crumb', 'crumb', 'pips', [0xf5b82e, 0xffe08a], 0xffd060],
+  w_pop: ['bubble', 'bubble', 'ring', 'steam', [0xbfefff, 0xffffff], 0x7ae8ff],
+  w_chili: ['ember', 'leaf', 'ember', 'scorch', [0xd8442f, 0xb0ff4a], 0xb0ff4a],
+  w_rocket: ['puff', 'ember', 'star', 'pool', [0xffa060, 0xffe37a, 0xff9ad0], 0xffa060],
+  w_pea: ['drop', 'leaf', 'drop', 'splat', [0x8fd05a, 0x6fb04a], 0xb8ff7a],
+  w_whisk: ['ring', 'ring', 'puff', 'none', [0xffffff, 0xfff6e0], 0xffffff],
+  w_hive: ['star', 'drop', 'drip', 'pips', [0xffc0e0, 0xffd84a], 0xffc0e0],
+  w_egg: ['drop', 'bubble', 'drip', 'pool', [0xfffdf4, 0xffc21a], 0xfff2c8],
+  w_honey: ['drip', 'drip', 'drop', 'pool', [0xffc84a, 0xf2a81e], 0xffc84a],
+  w_gravy: ['drip', 'puff', 'drip', 'pool', [0xb07a3a, 0x8a5a2a], 0x7ae8ff],
+  w_boomer: ['chevron', 'chevron', 'crumb', 'none', [0xf2c070, 0xffe6a0], 0x7ae8ff],
+  w_skewer: ['sliver', 'drop', 'crumb', 'none', [0xd8442f, 0x7fc24a, 0xe8c890], 0xe8c890],
+  w_fizz: ['bubble', 'bubble', 'bubble', 'steam', [0xdff6ff, 0x7ae8ff], 0x7ae8ff],
+  w_fondue: ['drip', 'bubble', 'drip', 'pool', [0xffc21a, 0xffe08a], 0xff7a2a],
+  w_gumball: ['drop', 'drop', 'star', 'pips', [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 0xff7ab0],
+  w_vortex: ['ring', 'ring', 'ring', 'ringmark', [0xc48aff, 0xffffff], 0xc48aff],
+  w_popcandy: ['star', 'star', 'spark', 'pips', [0xff5a7a, 0x6fd0ff, 0xffd84a], 0xff9ad0],
+  w_straw: ['bubble', 'drop', 'drip', 'none', [0xff6a8a, 0xffc0d0], 0xff2a4a],
+  w_wok: ['ember', 'ember', 'spark', 'scorch', [0xffb060, 0xff7a2a], 0xff5a1a],
+  w_fortune: ['crumb', 'note', 'crumb', 'none', [0xe6ac62, 0xfffaf0], 0xffe08a],
+  w_meatball: ['puff', 'crumb', 'drip', 'splat', [0xd8442f, 0x8a4a2c], 0xd8442f],
+  w_snow: ['flake', 'flake', 'flake', 'frost', [0xffffff, 0xbfefff], 0xbfefff],
+  w_curry: ['puff', 'leaf', 'puff', 'pool', [0xe8a020, 0xffd060], 0xe8a020],
+  w_cracker: ['shard', 'crumb', 'shard', 'pips', [0xf2d8a0, 0xffd27a], 0xffd27a],
+  w_cleaver: ['sliver', 'chevron', 'shard', 'none', [0xffe08a, 0xffffff], 0xffe08a],
+  w_kernel: ['star', 'crumb', 'star', 'pips', [0xffe08a, 0xfffaf0], 0xffe08a],
+  w_syrup: ['drip', 'drop', 'drip', 'splat', [0xc8782a, 0xe8a04a], 0xc8782a],
+  w_kimchi: ['leaf', 'leaf', 'leaf', 'splat', [0xf2602a, 0x8fd05a], 0xf2602a],
+  w_sour: ['plus', 'bubble', 'plus', 'steam', [0xdff4ff, 0xfff0a0], 0xdff4ff],
+  w_iceberg: ['flake', 'shard', 'flake', 'frost', [0xbfefff, 0xffffff], 0xbfefff],
+  w_poke: ['plus', 'sliver', 'drop', 'none', [0xff9a7a, 0xffffff], 0xff9a7a],
+  w_omakase: ['leaf', 'sliver', 'heart', 'none', [0xff8a6a, 0x2a3a2a, 0xffffff], 0xff8a6a],
+};
+const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1, leaf: 0 };
+const mk = (s) => ({ along: ALONG[s] ? 1 : 0 });
+const pick = (c) => (Array.isArray(c) ? c[(Math.random() * c.length) | 0] : c);
+// what a hit leaves on the ground for a while
+function linger(fx, kind, x, z, col, big) {
+  const war = hz(), c = pick(col), r = big ? 1.5 : 0.5;
+  switch (kind) {
+    case 'pips': for (let i = 0; i < (big ? 6 : 3); i++) fx.mark(x + rand(-r, r), z + rand(-r, r), 0.09, 0.09, 0, war ? 0x101014 : pick(col), rand(4, 7)); break;
+    case 'splat': fx.mark(x, z, r * 0.8, r * rand(0.6, 1), rand(6.28), war ? 0x0c0a0e : c, rand(6, 9)); fx.mark(x + rand(-r, r), z + rand(-r, r), r * 0.3, r * 0.3, 0, war ? 0x0c0a0e : c, rand(4, 6)); break;
+    case 'pool': fx.mark(x, z, r * 1.2, r * 1.1, rand(6.28), war ? 0x120a08 : c, rand(8, 12)); break;
+    case 'scorch': fx.mark(x, z, r * 0.9, r * 0.7, rand(6.28), war ? 0x08060a : 0x6a4a34, rand(6, 10)); break;
+    case 'frost': for (let i = 0; i < 3; i++) fx.mark(x + rand(-r, r), z + rand(-r, r), 0.22, 0.05, rand(6.28), war ? 0x9ae8ff : 0xffffff, rand(4, 7)); break;
+    case 'ringmark': fx.ring(x, z, r * 1.2, r * 1.3, 0.9, c, 1.2, 0.06, false); break;
+    case 'steam': if (fx.later) for (let i = 1; i <= 3; i++) fx.later(i * 0.18, () => fx.spr('puff', x + rand(-0.3, 0.3), 0.3, z + rand(-0.3, 0.3), 0, rand(0.9, 1.6), 0, 0.6, 0.14, 0.36, war ? 0x3a4a52 : 0xffffff, war ? 0x101418 : 0xeaf8ff, -0.3, 1)); break;
+    default: break;
+  }
+}
+function sigFx(id, hook, g, a, b, c, d, e) {
+  const S = SIG[id]; if (!S) return; const fx = g.fx; if (!fx || !fx.spr) return;
+  const war = hz(), col = war ? S[5] : S[4], k = war ? 2.3 : 1.25;
+  if (hook === 'muzzle') { const dx = Math.sin(d), dz = Math.cos(d);
+    fx.burst(S[0], a + dx * 0.3, b, c + dz * 0.3, 3, col, { speed: 4.5, up: 1.4, life: 0.32, size: 0.2, grav: 2, drag: 2, dirx: dx * 0.9, dirz: dz * 0.9, k, ...mk(S[0]) });
+  } else if (hook === 'flight') { const p = a; if (p.age - (p.sigA ?? -1) < (war ? 0.07 : 0.055)) return; p.sigA = p.age;
+    fx.spr(S[1], p.x - b * 0.3, p.y + rand(-0.08, 0.08), p.z - c * 0.3, -b * 1.5 + rand(-0.5, 0.5), rand(-0.2, 0.7), -c * 1.5 + rand(-0.5, 0.5), 0.34, 0.15, 0.03, pick(col), undefined, 1.5, 1.5, { k, ...mk(S[1]) });
+  } else if (hook === 'impact') { const p = a, big = (p.aoe || 0) > 1.2;
+    fx.pri(1, () => fx.burst(S[2], p.x, p.y, p.z, big ? 9 : 4, col, { speed: big ? 7 : 4.5, up: big ? 6 : 3.5, life: big ? 0.9 : 0.55, size: big ? 0.26 : 0.19, grav: 12, k, bounce: S[2] === 'crumb' || S[2] === 'shard' || S[2] === 'drop', ...mk(S[2]) }));
+    if (S[3] !== 'none' && (big || Math.random() < 0.5)) linger(fx, S[3], p.x, p.z, col, big);
+  } else if (hook === 'beam') { const m = a, ex = b, ez = c, u = Math.random();
+    fx.spr(S[1], m.x + (ex - m.x) * u, m.y + rand(-0.15, 0.15), m.z + (ez - m.z) * u, rand(-0.6, 0.6), rand(0.2, 1.2), rand(-0.6, 0.6), 0.4, 0.16, 0.03, pick(col), undefined, 1, 1.5, { k, ...mk(S[1]) });
+    if (Math.random() < 0.35) fx.burst(S[2], ex, m.y, ez, 2, col, { speed: 3.5, up: 3, life: 0.45, size: 0.17, grav: 9, k, ...mk(S[2]) });
+    if (S[3] !== 'none' && Math.random() < 0.06) linger(fx, S[3], ex, ez, col, false);
+  } else if (hook === 'scar') { const ax = a, az = b, bx = c, bz = d, y = e, len = Math.hypot(bx - ax, bz - az), n = Math.min(14, Math.floor(len / 2));
+    for (let i = 1; i <= n; i++) { const u = i / (n + 1); fx.spr(S[1], ax + (bx - ax) * u, y + rand(-0.15, 0.15), az + (bz - az) * u, rand(-0.5, 0.5), rand(0.3, 1.3), rand(-0.5, 0.5), 0.5, 0.18, 0.03, pick(col), undefined, 1, 1.4, { k, ...mk(S[1]) }); }
+    fx.pri(1, () => fx.burst(S[2], bx, y, bz, 6, col, { speed: 6, up: 5, life: 0.7, size: 0.22, grav: 12, k, ...mk(S[2]) }));
+    if (S[3] !== 'none') linger(fx, S[3], bx, bz, col, false);
+  } else if (hook === 'swing') { const ang = d; // an arc of the muzzle shape across the swing, and the impact shape at its reach
+    for (let i = -2; i <= 2; i++) { const q = ang + i * 0.32, r = 2.3; fx.spr(S[0], a + Math.sin(q) * r, b + rand(-0.2, 0.2), c + Math.cos(q) * r, Math.sin(q) * 3, rand(0.2, 1), Math.cos(q) * 3, 0.26, 0.26, 0.05, pick(col), undefined, 0, 2, { k, ...mk(S[0]) }); }
+    fx.burst(S[2], a + Math.sin(ang) * 2.8, b, c + Math.cos(ang) * 2.8, 3, col, { speed: 4, up: 3, life: 0.5, size: 0.18, grav: 10, k, ...mk(S[2]) });
+  }
+}
+
+export const wfx = (id, hook, ...a) => { const w = WFX[id]; if (w && w[hook]) w[hook](...a); sigFx(id, hook, ...a); };

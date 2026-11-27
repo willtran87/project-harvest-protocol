@@ -4,6 +4,7 @@ import { TUNE, TUNE_DEFAULTS, TUNE_RANGE, saveTune, resetTune } from '../core/tu
 const LABEL = {
   recoil: 'Weapon recoil', flinch: 'Hit flinch', squash: 'Squash on impact', armSwing: 'Arm swing', headLead: 'Head lead',
   breathe: 'Breathing', crouch: 'Landing crouch', sway: 'Loose parts sway', fidget: 'Idle fidgets', shake: 'Screen shake', hitstop: 'Hit freeze', twist: 'Waist twist limit',
+  moveSnap: 'Move: acceleration', stopGrip: 'Move: stopping grip', reverseGrip: 'Move: reversing grip', turnSnap: 'Move: turn speed', aimSnap: 'Aim: arm speed', aimEase: 'Aim: settle zone (rad)', dashBuffer: 'Dash: early-press window (s)', fxDensity: 'Effects: particle budget',
 };
 let el = null, fpsEl = null, frames = 0, last = performance.now(), worst = 0, prev = performance.now();
 

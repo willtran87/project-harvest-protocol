@@ -1,9 +1,12 @@
+import { EXTRA_SLOTS, EXTRA_KIND, EXTRA_LABEL, EXTRA_DEFAULT, EXTRA_STARTER, EXTRA_PARTS, extSlotsFor } from './extras-data.js';
+import { speciesParts, tagParts, applySets } from './species-data.js';
+import { limbSig } from './limb-sigs.js';
 // Part catalogue. Every part has a cozy (illusion layer) and horror (war layer) identity.
-export const SLOTS = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'back'];
-export const SLOT_KIND = { head: 'head', core: 'core', arms: 'arms', legs: 'legs', wl: 'weapon', wr: 'weapon', back: 'back' };
+export const SLOTS = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', ...EXTRA_SLOTS];
+export const SLOT_KIND = { head: 'head', core: 'core', arms: 'arms', legs: 'legs', wl: 'weapon', wr: 'weapon', bl: 'back', br: 'back', ...EXTRA_KIND };
 export const SLOT_LABEL = {
   head: ['Lid', 'Head'], core: ['Body', 'Core'], arms: ['Mitts', 'Arms'], legs: ['Wheels & Feet', 'Legs'],
-  wl: ['Left Utensil', 'L Weapon'], wr: ['Right Utensil', 'R Weapon'], back: ['Backpack', 'Back Unit'],
+  wl: ['Left Utensil', 'L Weapon'], wr: ['Right Utensil', 'R Weapon'], bl: ['Left Pack', 'L Back'], br: ['Right Pack', 'R Back'], ...EXTRA_LABEL,
 };
 
 const P = (id, kind, cozy, horror, price, o) => ({ id, kind, name: [cozy[0], horror[0]], desc: [cozy[1], horror[1]], price, ...o });
@@ -188,19 +191,19 @@ export const PART_LIST = [
     { weight: 70, power: 30, wk: 'bullet', dmg: 16, rate: 7, heat: 1.7, spread: 0.05, speed: 48, range: 30, color: 0xffd36b, snd: 'auto' }),
   P('w_flak', 'weapon', ['Popcorn Popper', 'Pops loudly in every direction. Best served close.'],
     ['SG-8 Flak Gun', 'Eight-pellet scattergun. Devastating at close range.'], 700,
-    { weight: 85, power: 30, wk: 'bullet', pellets: 8, dmg: 11, rate: 1.35, heat: 11, spread: 0.3, speed: 42, range: 15, color: 0xffb04a, snd: 'flak', kick: 1.6 }),
+    { weight: 85, power: 30, wk: 'bullet', pellets: 8, dmg: 13, rate: 1.35, heat: 11, spread: 0.3, speed: 42, range: 15, color: 0xffb04a, snd: 'flak', kick: 1.6 }),
   P('w_flame', 'weapon', ['Hot Sauce', 'A generous, continuous drizzle.'],
     ['INCINERATOR', 'Short-range flame projector. Melts crowds; cooks your own core.'], 1200,
     { weight: 90, power: 50, wk: 'flame', dmg: 9.5, rate: 20, heat: 1.05, spread: 0.2, speed: 19, range: 10.5, color: 0xff7a2a, snd: 'flame' }),
   P('w_cannon', 'weapon', ['Rolling Pin', 'One firm thump. Flattens the whole table.'],
     ['HE-90 Cannon', 'High-explosive shell. Slow cycle, wide blast.'], 1300,
-    { weight: 150, power: 40, wk: 'shell', dmg: 105, aoe: 3.4, rate: 0.85, heat: 16, spread: 0.015, speed: 32, range: 32, color: 0xffe2a0, snd: 'cannon', kick: 2.4 }),
+    { weight: 150, power: 40, wk: 'shell', dmg: 84, aoe: 3.4, rate: 0.85, heat: 16, spread: 0.015, speed: 32, range: 32, color: 0xffe2a0, snd: 'cannon', kick: 2.4 }),
   P('w_blade', 'weapon', ['Butter Knife', 'Spreads evenly. Warm to the touch.'],
     ['THERMAL Blade', 'Superheated edge with a lunge. Enormous damage in an arc.'], 1400,
     { weight: 60, power: 70, wk: 'blade', dmg: 170, rate: 1.45, heat: 6, spread: 0, speed: 0, range: 4.6, color: 0xff9a3c, snd: 'blade' }),
   P('w_chain', 'weapon', ['Egg Beater', 'Takes a moment to get going. Then it really gets going.'],
     ['VULCAN Rotary', 'Six-barrel rotary. Spins up to a wall of fire.'], 1500,
-    { weight: 140, power: 55, wk: 'bullet', dmg: 9.5, rate: 19, heat: 1.45, spread: 0.1, speed: 50, range: 26, color: 0xfff09a, snd: 'chain', spin: 0.8, kick: 0.5 }),
+    { weight: 140, power: 55, wk: 'bullet', dmg: 10.5, rate: 19, heat: 1.45, spread: 0.1, speed: 50, range: 26, color: 0xfff09a, snd: 'chain', spin: 0.8, kick: 0.5 }),
   P('w_laser', 'weapon', ['Soda Jet', 'A bright fizzy stream. Do not shake.'],
     ['LANCET Beam Laser', 'Continuous beam. Instant hit, no travel time, heavy heat.'], 1600,
     { weight: 80, power: 110, wk: 'laser', dmg: 135, rate: 0, heat: 27, spread: 0, speed: 0, range: 23, color: 0x5ff5ff, snd: 'laser' }),
@@ -210,11 +213,11 @@ export const PART_LIST = [
   P('w_plasma', 'weapon', ['Hot Honey', 'Slow, golden, and sticks to everything.'],
     ['PLASMA Caster', 'Heavy plasma orb with splash. Slow projectile.'], 2000,
     { weight: 110, power: 120, wk: 'plasma', dmg: 74, aoe: 2.3, rate: 1.6, heat: 13, spread: 0.03, speed: 24, range: 27, color: 0x8dff6a, snd: 'plasma', kick: 1.2 }),
-  P('w_rail', 'weapon', ['Espresso Shot', 'Small cup. Goes straight through you.'],
+  P('w_rail', 'weapon', ['Espresso Jolt', 'Small cup. Goes straight through you.'],
     ['RAILGUN R-9', 'Charged hypervelocity slug. Pierces every target on the line.'], 2600,
-    { weight: 130, power: 140, wk: 'rail', dmg: 270, rate: 0.5, heat: 30, spread: 0, speed: 0, range: 46, color: 0xb9a2ff, snd: 'rail', charge: 0.55, kick: 3 }),
+    { weight: 130, power: 140, wk: 'rail', dmg: 228, rate: 0.5, heat: 30, spread: 0, speed: 0, range: 46, color: 0xb9a2ff, snd: 'rail', charge: 0.55, kick: 3 }),
 
-  P('w_needle', 'weapon', ['Toothpick Gun', 'Hundreds of tiny pokes.'],
+  P('w_needle', 'weapon', ['Toothpick Flicker', 'Hundreds of tiny pokes.'],
     ['NEEDLER SMG', 'Very fast, very cool-running, short ranged.'], 600,
     { weight: 50, power: 25, wk: 'bullet', dmg: 6.5, rate: 24, heat: 0.75, spread: 0.12, speed: 44, range: 20, color: 0xfff2b0, snd: 'chain', kick: 0.3 }),
   P('w_burst', 'weapon', ['Salt Shaker', 'Three firm shakes at a time.'],
@@ -232,7 +235,7 @@ export const PART_LIST = [
 
   P('w_grater', 'weapon', ['Cheese Grater', 'Shreds everything in front of it. Slowly.'],
     ['SCRAP Scattergun', 'Fourteen pellets in a wide cone. Slow cycle, vicious up close.'], 1000,
-    { weight: 110, power: 30, wk: 'bullet', pellets: 14, dmg: 12, rate: 0.75, heat: 15, spread: 0.4, speed: 38, range: 13, color: 0xffd060, snd: 'flak', kick: 2.2 }),
+    { weight: 110, power: 30, wk: 'bullet', pellets: 14, dmg: 14, rate: 0.75, heat: 15, spread: 0.4, speed: 38, range: 13, color: 0xffd060, snd: 'flak', kick: 2.2 }),
   P('w_pop', 'weapon', ['Soda Pop', 'A quick fizz, straight through.'],
     ['LANCE Marksman', 'Light quick-charge rail. Pierces; half the punch of the R-9 at twice the pace.'], 1700,
     { weight: 85, power: 90, wk: 'rail', dmg: 105, rate: 1.15, heat: 13, spread: 0, speed: 0, range: 38, color: 0x7ae8ff, snd: 'rail', charge: 0.22, kick: 1.4 }),
@@ -241,7 +244,7 @@ export const PART_LIST = [
     { weight: 115, power: 70, wk: 'flame', dmg: 10.5, rate: 20, heat: 1.3, spread: 0.12, speed: 24, range: 15.5, color: 0xb0ff4a, snd: 'flame' }),
   P('w_rocket', 'weapon', ['Corn Dog', 'On a stick. Do not drop it.'],
     ['RPG Launcher', 'Single heavy homing rocket with a large blast.'], 2300,
-    { weight: 125, power: 50, wk: 'missile', dmg: 125, aoe: 3.3, rate: 0.75, heat: 15, spread: 0.02, speed: 20, range: 36, color: 0xffa060, snd: 'missile', kick: 1.8 }),
+    { weight: 125, power: 50, wk: 'missile', dmg: 105, aoe: 3.3, rate: 0.75, heat: 15, spread: 0.02, speed: 20, range: 36, color: 0xffa060, snd: 'missile', kick: 1.8 }),
 
   P('w_pea', 'weapon', ['Pea Shooter', 'One pea at a time, exactly where you want it.'],
     ['DMR-7 Marksman', 'Semi-automatic rifle. Accurate, fast-travelling, efficient.'], 800,
@@ -254,7 +257,7 @@ export const PART_LIST = [
     { weight: 115, power: 65, wk: 'missile', burst: 8, dmg: 15, aoe: 1.1, rate: 0.75, heat: 14, spread: 0.9, speed: 24, range: 30, color: 0xffc0e0, snd: 'missile' }),
   P('w_egg', 'weapon', ['Egg Launcher', 'Do not put them all in one basket. Put them over there.'],
     ['CLUSTER Gun', 'Slow, heavy shell with a very large blast.'], 2100,
-    { weight: 160, power: 45, wk: 'shell', dmg: 160, aoe: 4.6, rate: 0.5, heat: 20, spread: 0.02, speed: 22, range: 28, color: 0xfff2c8, snd: 'cannon', kick: 2.6 }),
+    { weight: 160, power: 45, wk: 'shell', dmg: 150, aoe: 4.6, rate: 0.5, heat: 20, spread: 0.02, speed: 22, range: 28, color: 0xfff2c8, snd: 'cannon', kick: 2.6 }),
   P('w_honey', 'weapon', ['Honey Dipper', 'A long, slow, golden drizzle from far away.'],
     ['FUSION Lance', 'Long-range beam. Lower damage than the Lancet, far more reach, cooler.'], 2400,
     { weight: 100, power: 115, wk: 'laser', dmg: 100, rate: 0, heat: 17, spread: 0, speed: 0, range: 33, color: 0xffc84a, snd: 'laser' }),
@@ -304,15 +307,133 @@ export const PART_LIST = [
   P('b_shield', 'back', ['Cloche', 'A lovely polished dome. Keeps the flies off.'],
     ['AEGIS Projector', 'Hold to raise an energy barrier that absorbs damage from your capacitor.'], 1900,
     { weight: 90, power: 130, bk: 'shield' }),
+  P('head_owl', 'head', ['Pancake Owl', 'Wide eyes, short stack. Misses nothing.'],
+    ['STRIX Array', 'Wide-aperture optics. Excellent radar, lock and crit; light plating.'], 1900,
+    { armor: 110, weight: 45, power: 40, radar: 70, crit: 0.14, spread: 0.9, lock: 1.3 }),
+  P('head_ram', 'head', ['Pretzel Ram', 'Twisted, salted, and very hard-headed.'],
+    ['RAM Helm', 'Heavy horned casque. Lots of armour, modest sensors.'], 1500,
+    { armor: 230, weight: 80, power: 24, radar: 30, crit: 0.07, spread: 1.05, lock: 0.9 }),
+  P('core_pie', 'core', ['Pot Pie Armadillo', 'Golden crust, piping hot inside.'],
+    ['BULWARK Dome', 'Domed pressure hull. Very heavy armour and a deep heat sink; slow recharge.'], 2400,
+    { armor: 520, weight: 240, powerOut: 380, energy: 90, regen: 24, cooling: 15, heatCap: 120 }),
+  P('core_bento', 'core', ['Bento Crab', 'Everything in its own little compartment.'],
+    ['MODULE Rack', 'Compartmented hull with a strong generator and efficient cooling.'], 2500,
+    { armor: 340, weight: 170, powerOut: 470, energy: 120, regen: 34, cooling: 20, heatCap: 110 }),
+  P('arms_pretzel', 'arms', ['Pretzel Knots', 'Tied up tight. Quick on the twist.'],
+    ['COIL Arms', 'Wound actuators. Faster cycling and a steadier hand.'], 1800,
+    { armor: 190, weight: 100, power: 70, rof: 1.18, spread: 0.8, melee: 1.1 }),
+  P('w_gravy', 'weapon', ['Gravy Boat', 'Pours slow. Everything it touches wades.'],
+    ['CRYO Sprayer', 'Low-damage splash that leaves a slowing pool where it lands.'], 1700,
+    { weight: 95, power: 90, wk: 'plasma', dmg: 30, aoe: 2.6, rate: 1.3, heat: 10, spread: 0.03, speed: 22, range: 24, color: 0xb07a3a, snd: 'plasma', kick: 0.9, rider: { slow: 2.5, zone: { type: 'slow', r: 3.2, t: 5 } } }),
+  P('w_boomer', 'weapon', ['Croissant', 'Throw it away. It comes back buttery.'],
+    ['ARC Glaive', 'Thrown blade that passes through targets on the way out and again on the way back.'], 2100,
+    { weight: 85, power: 70, wk: 'bullet', dmg: 58, rate: 1.1, heat: 7, spread: 0.02, speed: 26, range: 40, color: 0xffd27a, snd: 'blade', kick: 0.8, rider: { ret: true, pierce: true, r: 0.6, k: 2 } }),
+  P('w_skewer', 'weapon', ['Kebab Skewer', 'One stick. Several guests.'],
+    ['HARPOON Driver', 'Heavy bolt that pierces a line of targets and staggers each one.'], 2300,
+    { weight: 105, power: 95, wk: 'bullet', dmg: 60, rate: 1.4, heat: 9, spread: 0.01, speed: 60, range: 36, color: 0xe8c890, snd: 'rail', kick: 1.4, rider: { pierce: true, stun: 0.7 } }),
+  P('w_fizz', 'weapon', ['Soda Fizz', 'Shake well. Point away from face.'],
+    ['SHOCK Carbine', 'Rapid arcing rounds that jump to a second target and briefly slow both.'], 1900,
+    { weight: 75, power: 85, wk: 'bullet', dmg: 11, rate: 11, heat: 1.5, spread: 0.07, speed: 46, range: 26, color: 0x7ae8ff, snd: 'auto', kick: 0.3, rider: { chain: 1, slow: 0.6 } }),
+  P('w_fondue', 'weapon', ['Fondue Pot', 'Molten cheese. The floor is now lava, but delicious.'],
+    ['NAPALM Lobber', 'Shell that bursts and leaves a burning patch for five seconds.'], 2400,
+    { weight: 125, power: 100, wk: 'shell', dmg: 60, aoe: 3, rate: 0.8, heat: 16, spread: 0.03, speed: 22, range: 26, color: 0xffb41e, snd: 'mortar', kick: 1.6, rider: { zone: { type: 'burn', r: 3.2, t: 5, dmg: 30 } } }),
+  P('b_sentry', 'back', ['Lunch Box', 'Packed with love. And a small pea-shooter.'],
+    ['SENTRY Pod', 'Drops an automatic turret in front of you that fights for fourteen seconds.'], 2000,
+    { weight: 90, power: 70, bk: 'sentry', dmg: 12, rate: 5, dur: 14, cd: 16 }),
+  P('b_field', 'back', ['Tea Cosy', 'Everyone slow down and have a cuppa.'],
+    ['STASIS Field', 'Lays a wide slowing field around the frame for six seconds.'], 1500,
+    { weight: 70, power: 85, bk: 'field', aoe: 7, dur: 6, cd: 14 }),
+  P('b_ring', 'back', ['Birthday Candles', 'Make a wish. Stand well back.'],
+    ['FIRE Ring', 'Ignites a ring of burning patches around the frame.'], 1800,
+    { weight: 85, power: 75, bk: 'ring', dmg: 34, aoe: 2.6, count: 8, dur: 5, cd: 12 }),
+  P('legs_ostrich', 'legs', ['Drumstick Sprinters', 'Long legs, backwards knees, gone before the bill arrives.'],
+    ['SPRINT Talons', 'Reverse-joint runner. The fastest walker; light load and thin armour.'], 2600,
+    { armor: 200, weight: 0, power: 0, load: 440, speed: 10.8, accel: 54, turn: 9, dash: { type: 'boost', speed: 31, time: 0.2, cost: 26, cd: 0.8 } }),
+  P('head_frog', 'head', ['Matcha Frog', 'Wide mouth, wider eyes, very calm.'],
+    ['LEAP Optics', 'Twin raised sensor domes. Great radar and tight spread.'], 1700,
+    { armor: 130, weight: 50, power: 34, radar: 62, crit: 0.1, spread: 0.84, lock: 1.15 }),
+  P('head_rhino', 'head', ['Donut Rhino', 'One horn, glazed. Charges first, asks never.'],
+    ['HORN Ram', 'Massive armoured prow. The heaviest head plating; poor sensors.'], 2100,
+    { armor: 290, weight: 105, power: 26, radar: 26, crit: 0.06, spread: 1.08, lock: 0.85 }),
+  P('core_waffle', 'core', ['Waffle Hedgehog', 'Crisp grid in front, prickly at the back.'],
+    ['SPINE Reactor', 'Finned reactor block. Outstanding cooling and heat capacity; average armour.'], 2600,
+    { armor: 360, weight: 180, powerOut: 440, energy: 105, regen: 30, cooling: 27, heatCap: 135 }),
+  P('arms_mitt', 'arms', ['Quilted Mitts', 'Quilted. Holds hot things steady.'],
+    ['CLAMP Arms', 'Padded clamps. Very steady aim and a heavy melee swing; slower cycling.'], 1700,
+    { armor: 230, weight: 115, power: 60, rof: 0.94, spread: 0.6, melee: 1.5 }),
+  P('w_gumball', 'weapon', ['Gumball Machine', 'Bounces off the walls. And the floor. And them.'],
+    ['RICOCHET Gun', 'Heavy slugs that rebound off cover up to three times.'], 1800,
+    { weight: 90, power: 60, wk: 'bullet', dmg: 34, rate: 2.6, heat: 4, spread: 0.04, speed: 30, range: 34, color: 0xff7ab0, snd: 'auto', kick: 0.7, rider: { bounce: 3, r: 0.38, k: 2 } }),
+  P('w_vortex', 'weapon', ['Whirlpool Whisk', 'Stirs everyone into one tidy pile.'],
+    ['SINGULARITY Caster', 'Orb that collapses into a well, dragging nearby hostiles to its centre.'], 2800,
+    { weight: 120, power: 130, wk: 'plasma', dmg: 54, aoe: 2.4, rate: 0.7, heat: 18, spread: 0.02, speed: 20, range: 24, color: 0xc48aff, snd: 'plasma', kick: 1.3, rider: { zone: { type: 'pull', r: 5.5, t: 3.5, dmg: 14 } } }),
+  P('w_popcandy', 'weapon', ['Popping Candy', 'One big pop, then lots of little ones.'],
+    ['CLUSTER Shell', 'Shell that bursts and throws eight fragments in a ring.'], 2200,
+    { weight: 105, power: 85, wk: 'shell', dmg: 52, aoe: 2.2, rate: 1.2, heat: 11, spread: 0.03, speed: 30, range: 26, color: 0xff9ad0, snd: 'mortar', kick: 1.2, rider: { frag: 8 } }),
+  P('w_straw', 'weapon', ['Bendy Straw', 'Slurp. A little of theirs becomes yours.'],
+    ['SIPHON Beam', 'Short beam that returns a quarter of the damage it deals as hull repair.'], 2700,
+    { weight: 95, power: 125, wk: 'laser', dmg: 70, rate: 0, heat: 7, spread: 0, speed: 0, range: 19, color: 0xff6a8a, snd: 'laser', leech: 0.25 }),
+  P('b_blink', 'back', ['Trapdoor', 'Now you see the toast. Now you do not.'],
+    ['BLINK Drive', 'Short-range teleport to the cursor with a blast at both ends.'], 2400,
+    { weight: 75, power: 110, bk: 'blink', dmg: 70, aoe: 4, range: 17, cd: 6 }),
+  P('b_picnic', 'back', ['Picnic Blanket', 'Sit down a minute. Have a sandwich.'],
+    ['REPAIR Beacon', 'Plants a repair field. Stand in it to mend the hull.'], 1900,
+    { weight: 80, power: 70, bk: 'beacon', heal: 36, aoe: 4.5, dur: 6, cd: 20 }),
+  P('b_barrage', 'back', ['Sprinkler', 'A light shower over there. Of anvils.'],
+    ['ORBITAL Strike', 'Calls seven delayed strikes around the cursor.'], 2900,
+    { weight: 95, power: 120, bk: 'barrage', dmg: 95, aoe: 3.4, count: 7, cd: 13 }),
+  P('legs_crab', 'legs', ['Crab Cakes', 'Four legs, sideways manners, never tips over.'],
+    ['SCUTTLE Quad', 'Four-legged strafing chassis. Heavy load, instant turns, sharp acceleration.'], 2800,
+    { armor: 330, weight: 0, power: 0, load: 610, speed: 8.0, accel: 62, turn: 11, dash: { type: 'boost', speed: 26, time: 0.22, cost: 26, cd: 0.85 } }),
+  P('head_rooster', 'head', ['Popcorn Rooster', 'Up early. Loud about it.'],
+    ['KLAXON Crest', 'Crested sensor head. High crit and lock speed; light plating.'], 2000,
+    { armor: 120, weight: 48, power: 38, radar: 50, crit: 0.16, spread: 0.95, lock: 1.35 }),
+  P('head_shark', 'head', ['Sashimi Shark', 'Smiles a lot. Count the teeth.'],
+    ['MAKO Prow', 'Streamlined armoured snout. Good armour and crit, narrow radar.'], 2300,
+    { armor: 210, weight: 78, power: 32, radar: 34, crit: 0.13, spread: 0.92, lock: 1.05 }),
+  P('core_dumpling', 'core', ['Dumpling Panda', 'Pleated on top, steaming inside.'],
+    ['STEAM Drum', 'Pressure drum. Huge energy reserve and fast recharge; runs warm.'], 2700,
+    { armor: 400, weight: 190, powerOut: 430, energy: 160, regen: 42, cooling: 14, heatCap: 100 }),
+  P('arms_cannoli', 'arms', ['Cannoli Cuffs', 'Crisp shell, sweet filling, quick hands.'],
+    ['ROTARY Arms', 'Tube-mounted actuators. The fastest cycling arms; a little loose.'], 2200,
+    { armor: 160, weight: 90, power: 90, rof: 1.26, spread: 1.1, melee: 1.0 }),
+  P('w_wok', 'weapon', ['Wok Burner', 'The hotter the pan, the better the sear.'],
+    ['THERMAL Repeater', 'Rounds hit harder the hotter the frame is running: up to 2.5 times at the limit.'], 2300,
+    { weight: 85, power: 80, wk: 'bullet', dmg: 18, rate: 6, heat: 3.4, spread: 0.05, speed: 44, range: 27, color: 0xff7a2a, snd: 'auto', kick: 0.5, heatScale: 1.5 }),
+  P('w_fortune', 'weapon', ['Fortune Cookies', 'Your future holds a small crunchy surprise.'],
+    ['SEEKER Darts', 'Light rounds that curve toward the nearest hostile.'], 2000,
+    { weight: 70, power: 75, wk: 'bullet', dmg: 13, rate: 6.5, heat: 2, spread: 0.12, speed: 30, range: 30, color: 0xffe08a, snd: 'auto', kick: 0.3, rider: { turn: 5, r: 0.3 } }),
+  P('w_meatball', 'weapon', ['Meatball Sub', 'Goes up, comes down, makes a mess.'],
+    ['ARC Mortar', 'Lobbed shell that flies over cover and lands on the cursor.'], 2200,
+    { weight: 115, power: 85, wk: 'lob', dmg: 100, aoe: 3, rate: 0.9, heat: 12, spread: 0.6, speed: 0, range: 30, color: 0xd8442f, snd: 'mortar', kick: 1.5 }),
+  P('w_snow', 'weapon', ['Snow Cone', 'Brain freeze, at range.'],
+    ['CRYO Beam', 'Chilling beam. Slows what it touches and freezes it solid after one second.'], 2600,
+    { weight: 90, power: 115, wk: 'laser', dmg: 60, rate: 0, heat: 14, spread: 0, speed: 0, range: 20, color: 0xbfefff, snd: 'laser', chill: 1 }),
+  P('b_cutout', 'back', ['Cardboard Cutout', 'A very convincing you. From a distance.'],
+    ['HOLO Decoy', 'Projects a decoy that hostiles attack for seven seconds.'], 1700,
+    { weight: 60, power: 80, bk: 'decoy', dur: 7, cd: 15 }),
+  P('b_jelly', 'back', ['Jelly Mould', 'Wobbles. Absorbs everything.'],
+    ['AEGIS Charge', 'Instant 280-point barrier that lasts eight seconds or until it breaks.'], 2100,
+    { weight: 85, power: 95, bk: 'jelly', amount: 280, dur: 8, cd: 16 }),
+  P('b_timer', 'back', ['Egg Timer', 'Three minutes. Soft boiled. Everyone waits.'],
+    ['CHRONO Brake', 'Slows time around the frame for three seconds.'], 3000,
+    { weight: 70, power: 130, bk: 'chrono', dur: 3, cd: 20 }),
+  ...speciesParts(),
+  ...EXTRA_PARTS,
   P('b_drone', 'back', ['Sous Chef', 'Follows you around. Chops things.'],
     ['WINGMAN Drone', 'Autonomous gun drone. Engages the nearest target.'], 2200,
     { weight: 60, power: 90, bk: 'drone', dmg: 10, rate: 4.5 }),
+  P('b_wing', 'back', ['Extra Hands', 'Rings for a friend, who turns up and helps for half a minute.'],
+    ['WINGMATE Beacon', 'Calls a wingmate frame that fights beside you for thirty seconds and draws fire.'], 2600,
+    { weight: 70, power: 80, bk: 'wing', dmg: 9, dur: 30, cd: 42, count: 1 }),
 ];
 
 export const PARTS = Object.fromEntries(PART_LIST.map((p) => [p.id, p]));
+tagParts(PARTS);
 
-export const DEFAULT_LOADOUT = { head: 'head_std', core: 'core_std', arms: 'arms_std', legs: 'legs_biped', wl: 'w_auto', wr: 'w_auto', back: 'b_none' };
-export const STARTER_OWNED = ['head_std', 'core_std', 'arms_std', 'legs_biped', 'w_auto', 'b_none'];
+export const DEFAULT_LOADOUT = { head: 'head_std', core: 'core_std', arms: 'arms_std', legs: 'legs_biped', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none', ...EXTRA_DEFAULT };
+export const STARTER_OWNED = ['head_std', 'core_std', 'arms_std', 'legs_biped', 'w_auto', 'b_none', ...EXTRA_STARTER];
+export const extSlots = (lo) => extSlotsFor(PARTS[(lo && lo.core) || 'core_std']);
 
 export const PAINTS = {
   A: [0x8fb86a, 0xf0902a, 0x8fa8c8, 0xefe6d2, 0xd9d2c0, 0x8fa57a, 0x5f7a8c, 0x3d4350, 0xd9a441, 0xc2543c, 0x8a5a9c, 0x6fb6c9, 0xe8a7b8],
@@ -329,27 +450,39 @@ export function weaponDps(w) {
 
 // Aggregate the stats of a loadout. Pure; used by the garage and the runtime.
 export function computeStats(lo) {
+  const st = applySets(baseStats(lo));
+  // limb signatures that change a number on the sheet are applied here, so the hangar and the fight agree
+  st.limbs = [st.parts.arms, st.parts.legs].map((p) => p && limbSig(p.id) && { id: p.id, ...limbSig(p.id) }).filter(Boolean);
+  for (const s of st.limbs) {
+    if (s.k === 'anchor') st.armor = Math.round(st.armor * 1.1);
+    if (s.k === 'sidestep' && st.dash) st.dash = { ...st.dash, cost: st.dash.cost * (1 - s.v) };
+  }
+  return st;
+}
+function baseStats(lo) {
   const g = (s) => PARTS[lo[s]] || PARTS[DEFAULT_LOADOUT[s]];
-  const head = g('head'), core = g('core'), arms = g('arms'), legs = g('legs'), wl = g('wl'), wr = g('wr'), back = g('back');
-  const all = [head, core, arms, legs, wl, wr, back];
+  const head = g('head'), core = g('core'), arms = g('arms'), legs = g('legs'), wl = g('wl'), wr = g('wr'), bl = g('bl'), br = g('br'), back = bl;
+  const ex = {}; for (const k of EXTRA_SLOTS) ex[k] = g(k);
+  const all = [head, core, arms, legs, wl, wr, bl, br, ...Object.values(ex)];
+  const cool = (bl.bk === 'cool' ? 1 : 0) + (br.bk === 'cool' ? 1 : 0);
   const armor = all.reduce((a, p) => a + (p.armor || 0), 0);
   const weight = all.reduce((a, p) => a + (p.weight || 0), 0);
   const power = all.reduce((a, p) => a + (p.power || 0), 0);
   const load = legs.load, powerOut = core.powerOut;
   const ratio = weight / load;
-  const boost = back.bk === 'boost';
+  const boost = bl.bk === 'boost' || br.bk === 'boost';
   const speed = legs.speed * (1.14 - 0.14 * Math.min(1, ratio)) * (boost ? 1.1 : 1);
   return {
     armor, weight, load, power, powerOut,
     overweight: weight > load, overpower: power > powerOut,
     valid: weight <= load && power <= powerOut,
     speed, accel: legs.accel, turn: legs.turn,
-    dash: { ...legs.dash, cd: legs.dash.cd * (boost ? 0.6 : 1) },
-    energy: core.energy, regen: core.regen * (boost ? 1.25 : 1), cooling: core.cooling * (back.bk === 'cool' ? 1.45 : 1), heatCap: core.heatCap + (back.bk === 'cool' ? 30 : 0),
+    dash: { ...(ex.dash.dash || legs.dash), cd: (ex.dash.dash || legs.dash).cd * (boost ? 0.6 : 1) },
+    energy: core.energy, regen: core.regen * (boost ? 1.25 : 1), cooling: core.cooling * (cool ? 1.45 : 1), heatCap: core.heatCap + cool * 30,
     radar: head.radar, crit: head.crit, lock: head.lock,
     spread: head.spread * arms.spread, rof: arms.rof, melee: arms.melee,
     dpsL: weaponDps(wl) * (wl.wk === 'blade' ? arms.melee : arms.rof),
     dpsR: weaponDps(wr) * (wr.wk === 'blade' ? arms.melee : arms.rof),
-    parts: { head, core, arms, legs, wl, wr, back },
+    parts: { head, core, arms, legs, wl, wr, bl, br, back, ...ex },
   };
 }

@@ -3,3 +3,6 @@ dist/
 .playwright-mcp/
 *.log
 shots/
+shots-models/
+tests/tmp/
+tests/attachment-audit.json

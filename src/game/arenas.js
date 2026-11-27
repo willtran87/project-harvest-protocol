@@ -6,7 +6,7 @@ export const ARENAS = {
   patio: C({
     name: ['Sunny Breakfast Patio', 'Solar Ration Patio'],
     mood: ['Warm tiles, striped umbrellas, the smell of toast.', 'Dead breakfast lanes feed the culling protocol.'],
-    half: 44, ground: ['checker', 'checker'], rimGround: ['grass', 'dirt'],
+    half: 120, ground: ['checker', 'checker'], rimGround: ['grass', 'dirt'],
     props: [['umbrella', 5], ['stall', 3], ['crates', 4], ['planter', 4], ['lamp', 3], ['barrel', 2], ['barrier', 2]],
     sig: 'toaster',
     themes: [
@@ -23,14 +23,14 @@ export const ARENAS = {
   docks: C({
     name: ['Rainy Fish Market', 'Flooded Protein Docks'],
     mood: ['Rain on the awnings, fresh catch on ice.', 'Black water and dock machines reward flood pressure.'],
-    half: 44, ground: ['planks', 'plate'], rimGround: ['water', 'water'],
+    half: 120, ground: ['planks', 'plate'], rimGround: ['water', 'water'],
     props: [['stall', 4], ['fishcrate', 5], ['barrel', 4], ['lamp', 3], ['container', 3], ['crates', 3], ['vat', 2]],
     sig: 'crane',
     themes: [
-      { bg: 0x5f9db8, hemi: [0xd8ecf4, 0x6f8fa0, 1.05], sun: [0xe8f4ff, 1.35], sunDir: [-0.4, 1, 0.5],
-        g: [0xb98d5e, 0xa67a50, 0x6a4a34], rim: [0x4f94b4, 0x67aac6, 0xc8eaf4], weather: 'rain', dust: 0xb0c4cc, smoke: 0xa8b4bc,
-        pal: { wood: 0xa67a50, woodD: 0x76553a, cloth1: 0x3f7fb5, cloth2: 0xf4f7fa, cloth3: 0xf2c14e, metal: 0xb8c4cc, metalD: 0x7e8c96, stone: 0xb8c0c4, stoneD: 0x8e989e, accent: 0x3f7fb5, glow: 0xffe9a0, glow2: 0xbfefff, plant: 0x5fa08a, plantD: 0x3f7a6a, food1: 0xf28a7a, food2: 0xc8e4f0, food3: 0x8fb8d8, bldg: 0xdfe8ec, roof: 0x3f7fb5, win: 0xfff0b0 },
-        look: { tint: [0.97, 1.0, 1.04], sat: 1.05 } },
+      { bg: 0x8cc4c0, hemi: [0xfff0dc, 0xa89a84, 1.08], sun: [0xfff0d0, 1.4], sunDir: [-0.4, 1, 0.5],
+        g: [0xb98d5e, 0xa67a50, 0x6a4a34], rim: [0x4f94b4, 0x67aac6, 0xc8eaf4], weather: 'rain', dust: 0xe8dcc8, smoke: 0xe4d8cc,
+        pal: { wood: 0xa67a50, woodD: 0x76553a, cloth1: 0x4f9aa8, cloth2: 0xfff6e8, cloth3: 0xf2c14e, metal: 0xd8ccb8, metalD: 0x9a8c7a, stone: 0xd4c8b4, stoneD: 0xa8998a, accent: 0x4f9aa8, glow: 0xffe9a0, glow2: 0xbfefff, plant: 0x5fa08a, plantD: 0x3f7a6a, food1: 0xf28a7a, food2: 0xc8e4f0, food3: 0x8fb8d8, bldg: 0xdfe8ec, roof: 0x3f7fb5, win: 0xfff0b0 },
+        look: { tint: [1.04, 1.0, 0.95], sat: 1.06 } },
       { bg: 0x05090c, hemi: [0x5f7f8c, 0x0c1216, 0.8], sun: [0xbcd8e0, 1.0], sunDir: [-0.4, 1, 0.5],
         g: [0x3a424a, 0x30373f, 0x121518], rim: [0x06100f, 0x0b1c18, 0x2cff9a], weather: 'rain', dust: 0x4a565c, smoke: 0x2f363c,
         pal: { wood: 0x3a342e, woodD: 0x26221e, cloth1: 0x1f4a44, cloth2: 0x8a9488, cloth3: 0x5a5030, metal: 0x4f5a64, metalD: 0x2c343c, stone: 0x3c444a, stoneD: 0x23292e, accent: 0xe9b22a, glow: 0x2cff9a, glow2: 0xff3b2a, plant: 0x1f3a34, plantD: 0x142622, food1: 0x4a2a2a, food2: 0x3a4a50, food3: 0x2a3a48, bldg: 0x1c2228, roof: 0x101418, win: 0x2cff9a },
@@ -40,7 +40,7 @@ export const ARENAS = {
   festival: C({
     name: ['Street Festival', 'Blackout Street Carnival'],
     mood: ['Paper lanterns, music, a line at every booth.', 'Festival grids rot into convoy signal noise.'],
-    half: 44, ground: ['cobble', 'cobble'], rimGround: ['cobble', 'dirt'],
+    half: 120, ground: ['cobble', 'cobble'], rimGround: ['cobble', 'dirt'],
     props: [['booth', 5], ['stall', 3], ['balloons', 3], ['lamp', 4], ['crates', 3], ['barrier', 3], ['barrel', 2]],
     sig: 'stage',
     themes: [
@@ -57,7 +57,7 @@ export const ARENAS = {
   bazaar: C({
     name: ['Spice Bazaar', 'Ember Spice Foundry'],
     mood: ['Saffron, cinnamon, and a hundred bright rugs.', 'Furnace dust makes hostile statuses linger.'],
-    half: 44, ground: ['tile', 'plate'], rimGround: ['dirt', 'dirt'],
+    half: 120, ground: ['tile', 'plate'], rimGround: ['dirt', 'dirt'],
     props: [['spice', 6], ['stall', 4], ['brazier', 3], ['crates', 3], ['vat', 2], ['barrel', 3], ['pillar', 3]],
     sig: 'furnace',
     themes: [
@@ -74,14 +74,14 @@ export const ARENAS = {
   peak: C({
     name: ['Frozen Parfait Peak', 'Cryo-Dairy Vault'],
     mood: ['Powder snow, sweet cream, sprinkles on everything.', 'Gene-storage bunker. The cold keeps what was bred here.'],
-    half: 44, ground: ['ice', 'plate'], rimGround: ['ice', 'ice'],
+    half: 120, ground: ['ice', 'plate'], rimGround: ['ice', 'ice'],
     props: [['iceblock', 5], ['pine', 4], ['parfait', 3], ['stall', 2], ['crates', 3], ['lamp', 3], ['vat', 3]],
     sig: 'parfaitBig',
     themes: [
-      { bg: 0xcfe8f4, hemi: [0xf4fbff, 0xa8c8e0, 1.15], sun: [0xfff4f0, 1.6], sunDir: [-0.5, 1, 0.3],
-        g: [0xeaf6fc, 0xcfe6f4, 0x9cc4dc], rim: [0xf4fbff, 0xdcedf8, 0xa8c8e0], weather: 'snow', dust: 0xf4fbff, smoke: 0xd8e4ec,
-        pal: { wood: 0xa87a5a, woodD: 0x7a563e, cloth1: 0xf08aa8, cloth2: 0xffffff, cloth3: 0x8ad4d8, metal: 0xd4e0e8, metalD: 0x98a8b4, stone: 0xdcecf4, stoneD: 0xa8c4d8, accent: 0xf08aa8, glow: 0xfff0b0, glow2: 0xbfefff, plant: 0x4f8f7a, plantD: 0x3a6e5e, food1: 0xf08aa8, food2: 0xfff2c8, food3: 0x8a5a3c, bldg: 0xf4f0ea, roof: 0xf08aa8, win: 0xffe9a0 },
-        look: { tint: [0.98, 1.0, 1.04], sat: 1.08 } },
+      { bg: 0xf4dce0, hemi: [0xfff6ee, 0xd8c0c4, 1.15], sun: [0xffe8c8, 1.6], sunDir: [-0.5, 1, 0.3],
+        g: [0xfff6f0, 0xf4e4e0, 0xd8bcc0], rim: [0xfffaf4, 0xf8e8e4, 0xdcc4c8], weather: 'snow', dust: 0xfffaf4, smoke: 0xf0e4e0,
+        pal: { wood: 0xa87a5a, woodD: 0x7a563e, cloth1: 0xf08aa8, cloth2: 0xffffff, cloth3: 0x8ad4d8, metal: 0xe8dcd4, metalD: 0xb0a098, stone: 0xf0e4dc, stoneD: 0xc8b4b0, accent: 0xf08aa8, glow: 0xfff0b0, glow2: 0xbfefff, plant: 0x4f8f7a, plantD: 0x3a6e5e, food1: 0xf08aa8, food2: 0xfff2c8, food3: 0x8a5a3c, bldg: 0xf4f0ea, roof: 0xf08aa8, win: 0xffe9a0 },
+        look: { tint: [1.03, 1.0, 0.97], sat: 1.08 } },
       { bg: 0x05080e, hemi: [0x7a9ac0, 0x0a1018, 0.85], sun: [0xc0dcff, 1.05], sunDir: [-0.5, 1, 0.3],
         g: [0x3c4654, 0x323a48, 0x12161c], rim: [0x56687c, 0x485a6e, 0x2a3644], weather: 'snow', dust: 0x8a9cb0, smoke: 0x44505c,
         pal: { wood: 0x2e343c, woodD: 0x1e2228, cloth1: 0x2a4a6a, cloth2: 0x8a98a8, cloth3: 0x1f4a52, metal: 0x566474, metalD: 0x2e3844, stone: 0x485464, stoneD: 0x28303c, accent: 0xe9b22a, glow: 0x4ad8ff, glow2: 0xff3b2a, plant: 0x1f2c34, plantD: 0x141c22, food1: 0x4a8ab0, food2: 0x8ab0c8, food3: 0x2a3a4a, bldg: 0x1a2028, roof: 0x0e1218, win: 0x4ad8ff },
@@ -91,7 +91,7 @@ export const ARENAS = {
   kitchen: C({
     name: ['Dim Sum Kitchen', 'Steam Canteen Block'],
     mood: ['Bamboo steamers stacked to the ceiling.', 'An automated bunker canteen, still serving no one.'],
-    half: 44, ground: ['tile', 'tile'], rimGround: ['tile', 'dirt'],
+    half: 120, ground: ['tile', 'tile'], rimGround: ['tile', 'dirt'],
     props: [['steamer', 6], ['wok', 3], ['counter', 4], ['crates', 3], ['pillar', 3], ['vat', 2], ['barrel', 2]],
     sig: 'bigpot',
     themes: [

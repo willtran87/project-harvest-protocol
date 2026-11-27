@@ -12,7 +12,7 @@ export const tx = (pair) => (Array.isArray(pair) ? pair[Theme.idx] : pair);
 
 const WORDS = {
   title: ['Harvest Friends', 'HARVEST PROTOCOL'],
-  subtitle: ['Mech Catering Co.', 'Project Green Ark // Biomass Recovery'],
+  subtitle: ['Mech Catering Co. // Now Serving the Long Table', 'Project Green Ark // Pilot Recovery'],
   scrap: ['Coins', 'Scrap'],
   armor: ['Health', 'Hull'],
   energy: ['Pep', 'Energy'],
@@ -21,7 +21,7 @@ const WORDS = {
   missions: ['Catering Orders', 'War Manifest'],
   hangar: ['The Kitchen', 'Frame Bay'],
   deploy: ['Serve!', 'Deploy'],
-  enemies: ['Leftovers', 'Hostiles'],
+  enemies: ['Sleepers', 'Held Frames'],
   frame: ['Cater-Frame', 'War-Frame'],
   buy: ['Buy', 'Requisition'],
   equip: ['Use', 'Equip'],

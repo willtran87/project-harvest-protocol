@@ -1,0 +1,47 @@
+// What you see when an ability fires: every species ability and every limb signature has its own
+// shape + motion, so it can be told apart at a glance. tests/ability-cues.mjs checks none are shared or missing.
+// Entry: [shape (see gfx/sprites.js), motion, colour]. Motions: rise, burst, fall, orbit, in.
+import { rand } from '../core/util.js';
+
+export const SIG_CUE = {
+  taunt_guard: ['chevron', 'in', 0xffd84a], execute: ['sliver', 'fall', 0xff5a3a], cleave: ['sliver', 'burst', 0xffe37a], back_row: ['chevron', 'rise', 0x9ae8ff],
+  heal: ['plus', 'rise', 0x8dff6a], pepper_dash: ['ember', 'burst', 0xff5a3a], kernel_combo: ['star', 'burst', 0xffe08a], syrup_start: ['drip', 'fall', 0xc8782a],
+  armor_break: ['shard', 'burst', 0xd8dce4], slow: ['flake', 'fall', 0x7ad8ff], sour_aura: ['plus', 'orbit', 0xdff4a0], bagel_build: ['ring', 'rise', 0xe6ac62],
+  treat_income: ['drop', 'rise', 0xffd84a], status_spread: ['ember', 'orbit', 0xff7a2a], sticky_lane: ['drip', 'burst', 0xc8802a], row_shield: ['ring', 'in', 0xffd84a],
+  cleanse: ['bubble', 'rise', 0xdff6ff], shakshuka_burn: ['ember', 'rise', 0xff5a1a], pull_start: ['drop', 'in', 0xc48aff], copy_luck: ['star', 'orbit', 0xfff0a0],
+  survive_scale: ['plus', 'burst', 0xffb060], ginger_decoy: ['crumb', 'burst', 0xb06a2a], pearl_stun: ['bubble', 'burst', 0xffffff], iceberg_lock: ['flake', 'in', 0xbfefff],
+  thorns: ['shard', 'orbit', 0x8fd05a], formation_captain: ['star', 'rise', 0x9ae8ff], shield_breaker: ['shard', 'fall', 0xffd84a],
+};
+export const LIMB_CUE = {
+  // arms
+  steady: ['drop', 'fall', 0xffffff], quickdraw: ['spark', 'burst', 0xffffff], brace: ['chevron', 'fall', 0xd8dce4], movingaim: ['spark', 'orbit', 0x9ae8ff],
+  frontguard: ['chevron', 'burst', 0xffe08a], rend: ['sliver', 'orbit', 0xff8a6a], reach: ['leaf', 'rise', 0xffe08a], pluck: ['drop', 'burst', 0xffd84a],
+  whip: ['zap', 'burst', 0xe6ac62], pinch: ['zap', 'in', 0xff8a6a], gust: ['puff', 'burst', 0xffffff], cushion: ['puff', 'in', 0xfff4e4],
+  doubletap: ['spark', 'rise', 0xffe08a], haymaker: ['star', 'in', 0xffb060], slap: ['ring', 'burst', 0x9ae8ff], catch: ['heart', 'in', 0xff8ab0],
+  twist: ['zap', 'orbit', 0xe6ac62], flourish: ['note', 'rise', 0xff9ad0], reap: ['leaf', 'in', 0x8dff6a], bulwark: ['plus', 'in', 0xffd84a], grab: ['bone', 'in', 0xc48aff],
+  // legs
+  sidestep: ['puff', 'orbit', 0xffffff], springkick: ['star', 'fall', 0xffe08a], crush: ['crumb', 'fall', 0xb8a890], planted: ['bone', 'fall', 0xd8dce4],
+  surefoot: ['flake', 'orbit', 0xdff6ff], glide: ['bubble', 'orbit', 0x9ae8ff], momentum: ['sliver', 'rise', 0xffb060], deploy: ['ring', 'fall', 0xffd84a],
+  trample: ['crumb', 'orbit', 0xb8a890], slip: ['drip', 'orbit', 0x8fd05a], bounce: ['bubble', 'in', 0xff8ab0], scuttle: ['puff', 'rise', 0xffe0c8],
+  belly: ['drip', 'in', 0x9ae8ff], pounce: ['zap', 'fall', 0xffb060], sprint: ['sliver', 'in', 0xffffff], wake: ['drip', 'rise', 0x7ad8ff],
+  quake: ['shard', 'in', 0xb8a890], anchor: ['bone', 'burst', 0xd8dce4], cling: ['heart', 'orbit', 0xc48aff], toboggan: ['flake', 'burst', 0xffffff],
+};
+const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1 };
+
+// Draw one cue at (x, z). y is roughly chest height. Strength scales the count a little (stacked abilities).
+export function playCue(fx, spec, x, z, y = 1.6, strength = 1) {
+  if (!spec || !fx || !fx.spr) return;
+  const [shape, motion, color] = spec, n = Math.round(5 + strength), o = { k: fx.horror ? 2.3 : 1.5, along: ALONG[shape] ? 1 : 0 }, s = shape === 'puff' || shape === 'ring' || shape === 'bubble' ? 0.3 : 0.22;
+  fx.pri(1, () => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + rand(0.4), c = Math.cos(a), sn = Math.sin(a);
+      switch (motion) {
+        case 'rise': fx.spr(shape, x + c * 0.6, y - 0.6 + i * 0.12, z + sn * 0.6, 0, rand(1.6, 2.6), 0, 0.6, s, s * 0.3, 0xffffff, color, -0.4, 0.6, o); break;
+        case 'fall': fx.spr(shape, x + c * 0.9, y + 2.2 + i * 0.1, z + sn * 0.9, -c * 0.6, -rand(4.5, 6.5), -sn * 0.6, 0.42, s, s * 0.5, 0xffffff, color, 2, 0, o); break;
+        case 'orbit': fx.spr(shape, x + c * 1.3, y + rand(-0.3, 0.3), z + sn * 1.3, -sn * 4.2 - c * 1.2, 0.4, c * 4.2 - sn * 1.2, 0.55, s, s * 0.4, 0xffffff, color, 0, 0.5, o); break;
+        case 'in': fx.spr(shape, x + c * 2.3, y + rand(-0.4, 0.4), z + sn * 2.3, -c * 5.2, 0.2, -sn * 5.2, 0.4, s * 1.1, s * 0.3, color, 0xffffff, 0, 0.3, o); break;
+        default: fx.spr(shape, x, y, z, c * rand(3, 5), rand(1, 3.4), sn * rand(3, 5), 0.5, s, s * 0.3, 0xffffff, color, 7, 1.2, o);
+      }
+    }
+  });
+}

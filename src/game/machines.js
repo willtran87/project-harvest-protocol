@@ -1,0 +1,186 @@
+// Things in a level you can use, and things in it that are on nobody's side.
+// Machines: walk up, press the interact key (G). Neutrals: a rival frame that fights everyone, and animals that stampede.
+import * as THREE from 'three';
+import { Builder } from '../gfx/build.js';
+import { rand, clamp } from '../core/util.js';
+import { Enemy } from './enemies.js';
+
+const H = Math.PI / 2, TAU = Math.PI * 2;
+const shadow = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
+
+export const MACHINES = {
+  // Climb on: for six seconds you are a gun emplacement. Press again to get off.
+  turret(C, p) {
+    const g = C.g, b = new Builder(C.P), top = new Builder(C.P);
+    b.cyl(C.war ? C.P.metalD : C.P.stoneD, 1.2, 1.4, 0.5, 10, 0, 0.25, 0); b.cyl(C.war ? C.P.metal : C.P.woodD, 0.4, 0.5, 1.0, 8, 0, 1.0, 0);
+    if (C.war) { top.cbox(C.P.metalD, 1.2, 0.7, 1.4, 0, 0, 0, 0.08); for (const x of [-0.3, 0.3]) top.cyl(C.P.metal, 0.12, 0.14, 2.2, 6, x, 0.05, 1.4, H); top.gbox(C.P.glow, 2.2, 0.5, 0.2, 0.06, 0, 0.3, -0.5); }
+    else { top.cbox(C.P.cloth1, 1.2, 0.7, 1.4, 0, 0, 0, 0.14); top.cyl(0xfff2c8, 0.3, 0.36, 2.0, 10, 0, 0.05, 1.3, H); top.torus(0xffd84a, 0.36, 0.08, 0, 0.05, 2.3, 0, 0, 0, 10); top.ball(C.P.food1, 0.3, 0, 0, 0.6, -0.3); }
+    const m = shadow(b.build()), tm = shadow(top.build()); tm.position.y = 1.7; m.add(tm); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    let on = 0, cd = 0, shot = 0;
+    return { x: p.x, z: p.z, mesh: m, label: ['Mount the Pie Cannon', 'MAN THE EMPLACEMENT'],
+      ready: () => cd <= 0 || on > 0,
+      use() { if (on > 0) { on = 0.001; return; } on = 6; g.audio.play('buy'); C.say(['All aboard!', 'EMPLACEMENT MANNED']); },
+      update(dt) {
+        cd -= dt; const pl = g.player;
+        if (on > 0) {
+          on -= dt; pl.x = p.x; pl.z = p.z - 0.01; pl.vx = pl.vz = 0; pl.invulnT = Math.max(pl.invulnT || 0, 0.1);
+          const a = Math.atan2(pl.aimPoint.x - p.x, pl.aimPoint.z - p.z); tm.rotation.y = a;
+          shot -= dt;
+          if (shot <= 0) { shot = 0.13; const s = Math.sin(a), c = Math.cos(a); g.proj.spawn({ team: 0, kind: 'bullet', x: p.x + s * 2.4, y: 1.9, z: p.z + c * 2.4, ang: a + rand(-0.03, 0.03), speed: 46, life: 1.1, dmg: 24 * pl.dmgMul(), color: C.war ? 0xffb040 : 0xffe08a, wid: 0.2, len: 1.1, r: 0.3 }); g.fx.muzzle(p.x + s * 2.4, 1.9, p.z + c * 2.4, a, C.war ? 0xffb040 : 0xffe08a, 1.2); g.audio.play('auto', { vol: 0.3 }); }
+          if (on <= 0) { cd = 16; pl.x = p.x; pl.z = p.z + 2.2; C.say(['Out of pie!', 'BARRELS COOLING']); }
+        }
+      },
+      state: () => (on > 0 ? Math.ceil(on) + 's' : cd > 0 ? Math.ceil(cd) + 's' : '') };
+  },
+  // Lobs one very large thing at wherever you are aiming.
+  catapult(C, p) {
+    const g = C.g, b = new Builder(C.P), arm = new Builder(C.P);
+    b.cbox(C.war ? C.P.metalD : C.P.wood, 2.2, 0.5, 3.0, 0, 0.4, 0, 0.06); for (const x of [-0.9, 0.9]) b.box(C.war ? C.P.metal : C.P.woodD, 0.24, 1.6, 0.24, x, 1.2, 0.4);
+    for (const x of [-1.2, 1.2]) for (const z of [-1.0, 1.0]) b.axle(0x1a1a1e, 0.4, 0.16, 10, x, 0.4, z);
+    arm.box(C.war ? C.P.metal : C.P.woodD, 0.2, 0.2, 3.2, 0, 0, -1.2); arm.lathe(C.war ? C.P.metalD : 0xb8b8c0, [[0.1, 0], [0.5, 0.1], [0.6, 0.34], [0.5, 0.3], [0, 0.12]], 10, 0, 0.05, -2.9);
+    if (C.war) arm.gball(C.P.glow, 2.4, 0.36, 0, 0, 0.5, -2.9); else arm.ball(C.P.food2, 0.4, 1, 0, 0.5, -2.9);
+    const m = shadow(b.build()), am = shadow(arm.build()); am.position.set(0, 1.9, 0.4); m.add(am); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    let cd = 0, swing = 0;
+    return { x: p.x, z: p.z, mesh: m, label: ['Fling the Pudding Catapult', 'FIRE SIEGE MORTAR'], ready: () => cd <= 0,
+      use() { const pl = g.player; cd = 11; swing = 1; let dx = pl.aimPoint.x - p.x, dz = pl.aimPoint.z - p.z; const d = Math.hypot(dx, dz) || 1, k = Math.min(1, 34 / d); m.rotation.y = Math.atan2(dx, dz);
+        g.proj.lob({ team: 0, x0: p.x, y0: 3, z0: p.z, x1: p.x + dx * k, z1: p.z + dz * k, T: 1.1, dmg: 260 * pl.dmgMul(), aoe: 5.5, height: 10 }); g.fx.telegraph(p.x + dx * k, p.z + dz * k, 5.5, 1.1, C.war ? 0xffb040 : 0xffd84a); g.audio.play('explode', { size: 0.8, vol: 0.5 }); g.fx.shake(0.2); },
+      update(dt) { cd -= dt; swing = Math.max(0, swing - dt * 1.2); am.rotation.x = swing * 1.3; },
+      state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
+  },
+  // A crane with a load hanging over a marked spot. Lure something under it, then let go.
+  crane(C, p) {
+    const g = C.g, b = new Builder(C.P), a = C.rng() * TAU, tx = p.x + Math.sin(a) * 9, tz = p.z + Math.cos(a) * 9;
+    b.cbox(C.war ? C.P.metalD : C.P.woodD, 1.6, 0.6, 1.6, 0, 0.3, 0, 0.06); b.box(C.war ? C.P.metal : C.P.wood, 0.4, 8, 0.4, 0, 4.3, 0); b.box(C.war ? C.P.metal : C.P.wood, 0.3, 0.3, 10, 0, 8.2, 4.4); b.box(C.war ? C.P.metalD : C.P.woodD, 0.2, 0.2, 3, 0, 7.6, -1.2, -0.5);
+    const m = shadow(b.build()); m.position.set(p.x, 0, p.z); m.rotation.y = a; g.scene.add(m);
+    const lb = new Builder(C.P); if (C.war) { lb.cbox(C.P.metalD, 2.6, 1.6, 2.6, 0, 0, 0, 0.1); lb.gbox(C.P.glow2, 2, 2.0, 0.2, 0.06, 0, 0, 1.32); } else { lb.cbox(C.P.wood, 2.6, 1.6, 2.6, 0, 0, 0, 0.1); for (let i = 0; i < 6; i++) lb.ball([C.P.food1, C.P.food2, C.P.food3][i % 3], 0.5, 0, -0.8 + (i % 3) * 0.8, 1.0, -0.4 + ((i / 3) | 0) * 0.8); }
+    lb.cyl(0x2a2a2e, 0.04, 0.04, 2, 4, 0, 1.8, 0);
+    const load = shadow(lb.build()); load.position.set(tx, 6.4, tz); g.scene.add(load);
+    const mark = C.marker(tx, tz, 4.2, C.war ? 0xffb040 : 0xffd84a, 0.5);
+    let cd = 0, fall = -1, o = null;
+    return { x: p.x, z: p.z, mesh: m, label: ['Drop the crane load', 'RELEASE CRANE LOAD'], ready: () => cd <= 0 && fall < 0,
+      use() { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('alarm', { vol: 0.3 }); },
+      update(dt) {
+        cd -= dt;
+        if (fall >= 0) { fall += dt; load.position.y = Math.max(0.8, 6.4 - fall * fall * 22);
+          if (load.position.y <= 0.8) { fall = -1; cd = 18; g.explode(tx, tz, 4.6, 340 * g.player.dmgMul(), 0, { color: C.war ? 0xffb040 : 0xffd84a }); C.wreck(tx, tz, 4.6, 400); if (Math.hypot(g.player.x - tx, g.player.z - tz) < 4) C.hurt(g.player, 40, tx, tz); g.fx.shake(0.6); g.hitstop(0.05); g.dropScrap(tx, tz, 12); }
+        } else if (cd > 0) load.position.y = clamp(0.8 + (1 - cd / 18) * 5.6 * 1.2, 0.8, 6.4); // winching back up
+        else load.position.y = 6.4 + Math.sin(g.time * 1.3) * 0.12;
+        mark.material.opacity = cd <= 0 ? 0.5 : 0.15;
+      },
+      extra: [load, mark], state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
+  },
+  // A drink for the road: costs a few coins, mends a little and speeds your fire.
+  vending(C, p) {
+    const g = C.g, b = new Builder(C.P);
+    if (C.war) { b.cbox(C.P.metalD, 1.4, 2.6, 1.1, 0, 1.3, 0, 0.08); b.gbox(C.P.glow2, 2.2, 1.0, 1.2, 0.06, 0, 1.6, 0.56); b.box(C.P.accent, 1.42, 0.2, 1.12, 0, 0.5, 0); }
+    else { b.cbox(C.P.cloth1, 1.4, 2.6, 1.1, 0, 1.3, 0, 0.14); b.box(0x9ad8ff, 1.0, 1.3, 0.06, 0, 1.6, 0.56); for (let i = 0; i < 6; i++) b.cyl([0xff8ab0, 0xffd84a, 0x8dc24a][i % 3], 0.12, 0.12, 0.3, 8, -0.3 + (i % 3) * 0.3, 1.35 + ((i / 3) | 0) * 0.5, 0.5); b.box(0x2a2224, 0.8, 0.3, 0.08, 0, 0.5, 0.56); b.cbox(0xfff2c8, 1.5, 0.3, 1.2, 0, 2.7, 0, 0.1); }
+    const m = shadow(b.build()); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    const o = C.W.addObstacle({ x: p.x, z: p.z, hx: 0.7, hz: 0.55, h: 2.6, alive: true, hp: 260, kind: 'vending', mesh: m, colors: [0xd8442f, 0xfff2c8] });
+    let cd = 0, uses = 3, spilt = false; const cost = 12;
+    return { x: p.x, z: p.z, mesh: m, r: 3.4, label: [`Buy a fizzy drink (${cost})`, `DISPENSE STIM (${cost})`], ready: () => cd <= 0 && uses > 0 && o.alive && g.stats.scrap >= cost,
+      use() { const pl = g.player; g.stats.scrap -= cost; uses--; cd = 8; pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.16); pl.overT = Math.max(pl.overT || 0, 6); pl.heat = Math.max(0, pl.heat - pl.heatCap * 0.4); g.audio.play('buy'); g.fx.ring(pl.x, pl.z, 0.4, 3, 0.4, C.war ? 0x49ff8a : 0xff8ab0, 2); C.say(['Fizzy!', 'STIM ADMINISTERED']); if (!C.war && g.fx._hearts) g.fx._hearts(pl.x, 3, pl.z, 4); },
+      update(dt) { cd -= dt; if (!o.alive && !spilt) { spilt = true; g.dropScrap(p.x, p.z, 20); } },
+      gone: () => !o.alive || uses <= 0, state: () => (uses > 0 ? '×' + uses : '') };
+  },
+  // Park here for three quiet seconds and it puts a third of your hull back. Twice.
+  repair(C, p) {
+    const g = C.g, b = new Builder(C.P);
+    b.cyl(C.war ? C.P.metalD : C.P.stoneD, 3.0, 3.1, 0.14, 16, 0, 0.07, 0);
+    for (let i = 0; i < 4; i++) { const a = i * H + 0.78; if (C.war) { b.box(C.P.metal, 0.3, 2.4, 0.3, Math.cos(a) * 2.8, 1.2, Math.sin(a) * 2.8); b.gball(C.P.glow2, 2.4, 0.2, 0, Math.cos(a) * 2.8, 2.6, Math.sin(a) * 2.8); } else { b.cyl(C.P.woodD, 0.12, 0.14, 2.4, 6, Math.cos(a) * 2.8, 1.2, Math.sin(a) * 2.8); b.ball(0xffd84a, 0.24, 0, Math.cos(a) * 2.8, 2.6, Math.sin(a) * 2.8); } }
+    const m = shadow(b.build()); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    const mark = C.marker(p.x, p.z, 3, C.war ? 0x49ff8a : 0x8dff6a, 0.4);
+    let uses = 2, hold = 0;
+    return { x: p.x, z: p.z, mesh: m, auto: true, label: ['Tea break: stand still to mend', 'REPAIR BAY: HOLD POSITION'], ready: () => uses > 0,
+      use() {},
+      update(dt) {
+        const pl = g.player; mark.material.opacity = uses > 0 ? 0.4 : 0.08;
+        const inK = uses > 0 && pl.alive && pl.hp < pl.maxHp * 0.98 && Math.hypot(pl.x - p.x, pl.z - p.z) < 3 && !C.foes(p.x, p.z, 9);
+        hold = inK ? hold + dt : 0;
+        if (inK && Math.random() < dt * 10) g.fx.sparks(pl.x + rand(-1, 1), 0.4, pl.z + rand(-1, 1), 1, C.war ? 0x49ff8a : 0x8dff6a, 3);
+        if (hold >= 3) { hold = 0; uses--; pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.34); g.fx.ring(p.x, p.z, 0.5, 4, 0.5, 0x8dff6a, 2.2); g.audio.play('buy'); C.say(['Good as new!', 'HULL RESTORED']); }
+      },
+      extra: [mark], gone: () => uses <= 0, state: () => (hold > 0 ? Math.round((hold / 3) * 100) + '%' : uses > 0 ? '×' + uses : '') };
+  },
+};
+
+// ---------------------------------------------------------------------
+// Neutral actors
+// ---------------------------------------------------------------------
+export const NEUTRALS = {
+  // Pigeons (or scrap rats) loaf about until something goes bang near them; then they run through anything in the way.
+  flock(C) {
+    const g = C.g, herds = [];
+    for (let h = 0; h < 2; h++) {
+      const p = C.spot(12, 30, g.player), list = [];
+      for (let i = 0; i < 7; i++) {
+        const b = new Builder(C.P);
+        if (C.war) { b.cbox(C.P.metalD, 0.5, 0.36, 0.8, 0, 0.3, 0, 0.06); b.gbox(C.P.glow, 2.2, 0.3, 0.08, 0.05, 0, 0.36, 0.42); b.cyl(C.P.metal, 0.03, 0.03, 0.7, 4, 0, 0.3, -0.6, H * 0.8); }
+        else { b.ball(i % 3 ? 0xd8d8e0 : 0xfff6dc, 0.34, 1, 0, 0.4, 0, 0.9, 1, 1.2); b.ball(i % 3 ? 0xb8b8c8 : 0xfff6dc, 0.2, 0, 0, 0.74, 0.3); b.cone(0xf2a02a, 0.07, 0.2, 4, 0, 0.72, 0.52, H); b.cone(i % 3 ? 0xa8a8b8 : 0xf2e2b8, 0.2, 0.4, 4, 0, 0.44, -0.46, -H * 0.8); }
+        const m = b.build(); const x = p.x + rand(-2.4, 2.4), z = p.z + rand(-2.4, 2.4); m.position.set(x, 0, z); m.rotation.y = rand(TAU); g.scene.add(m);
+        list.push({ m, x, z, ph: rand(TAU) });
+      }
+      herds.push({ list, x: p.x, z: p.z, run: 0, dx: 0, dz: 0, cool: 0, hit: new Map() });
+    }
+    return {
+      startle(x, z) { for (const h of herds) if (h.run <= 0 && h.cool <= 0 && Math.hypot(h.x - x, h.z - z) < 11) { const a = Math.atan2(h.x - x, h.z - z) + rand(-0.4, 0.4); h.dx = Math.sin(a); h.dz = Math.cos(a); h.run = 3.6; g.banner(['Stampede!', 'VERMIN SWARM // SCATTER'], 'warn', 1.2); g.audio.play('alarm', { vol: 0.25 }); } },
+      update(dt) {
+        const pl = g.player;
+        for (const h of herds) {
+          h.cool -= dt;
+          // anything loud nearby sets them off: a blast, a dash through them, a fight on top of them
+          if (h.run <= 0 && h.cool <= 0 && ((g.lightPulse || 0) > 0.35 && Math.hypot(pl.x - h.x, pl.z - h.z) < 22 || (pl.dashT > 0 && Math.hypot(pl.x - h.x, pl.z - h.z) < 4) || C.foes(h.x, h.z, 4))) this.startle(pl.x, pl.z);
+          if (h.run > 0) {
+            h.run -= dt; const sp = 15 * dt;
+            let nx = h.x + h.dx * sp, nz = h.z + h.dz * sp; if (!C.inside(nx, nz)) { h.dx = -h.dx; h.dz = -h.dz; nx = h.x; nz = h.z; }
+            h.x = nx; h.z = nz; C.wreck(h.x, h.z, 2.2, 60 * dt * 6);
+            for (const t of [...g.enemies, pl]) { if (!t.alive || t.isBoss || Math.hypot(t.x - h.x, t.z - h.z) > 3 + (t.radius || 1)) continue; const last = h.hit.get(t) ?? -9; if (g.time - last < 0.7) continue; h.hit.set(t, g.time); C.hurt(t, t === pl ? 12 : 34, h.x, h.z); C.shove(t, h.dx * 5, h.dz * 5); if (t !== pl) t.slowT = Math.max(t.slowT || 0, 1.2); }
+            if (Math.random() < dt * 24) g.fx.dust(h.x + rand(-2, 2), h.z + rand(-2, 2), 1, 0.4, 1.5);
+            if (h.run <= 0) h.cool = 8;
+          }
+          let i = 0;
+          for (const q of h.list) {
+            const a = (i++ / h.list.length) * TAU + q.ph * 0.2, R = h.run > 0 ? 1.6 : 2.2, tx = h.x + Math.cos(a) * R, tz = h.z + Math.sin(a) * R, k = Math.min(1, dt * (h.run > 0 ? 9 : 2));
+            const ox = q.x, oz = q.z; q.x += (tx - q.x) * k; q.z += (tz - q.z) * k;
+            q.m.position.set(q.x, h.run > 0 ? Math.abs(Math.sin(g.time * 16 + q.ph)) * 0.4 : Math.max(0, Math.sin(g.time * 2 + q.ph)) * 0.08, q.z);
+            if (h.run > 0) q.m.rotation.y = Math.atan2(h.dx, h.dz); else if (Math.hypot(q.x - ox, q.z - oz) < 0.002 && Math.random() < dt * 0.6) q.m.rotation.y += rand(-1, 1);
+          }
+        }
+        return true;
+      },
+      dispose() { for (const h of herds) for (const q of h.list) { g.scene.remove(q.m); C.drop(q.m); } },
+    };
+  },
+  // A rival frame turns up part way through and fights everybody. Beat it for a big purse.
+  rival(C) {
+    const g = C.g; let e = null, state = 0, shotT = 2, sayT = 0;
+    return {
+      list: () => (e && e.alive ? [e] : []),
+      update(dt) {
+        if (state === 0) {
+          if (g.state !== 'play' || g.time < 26 + C.rng() * 0.01) return true;
+          state = 1; const p = g.world.spawnPoint(g.player.x, g.player.z, 16, 24);
+          g.fx.spawnBeam(p.x, p.z, C.war ? 0xb07aff : 0xffd84a); g.audio.play('alarm', { vol: 0.5 });
+          g.banner(['A sleepwalker wanders in, half awake!', 'ROGUE FRAME // HALF WOKEN // HOSTILE TO ALL'], 'warn', 2.6);
+          const type = g.tier >= 6 ? 'heavy' : 'grunt';
+          try { e = new Enemy(g, type, p.x, p.z, { rival: true }); } catch (err) { e = null; state = 3; return true; }
+          e.rival = true; e.maxHp = e.hp = (e.hp || 300) * 2.6; e.hp0 = e.hp; e.name = ['Sleepwalker', 'Rogue Frame'];
+          return true;
+        }
+        if (state === 1 && e) {
+          if (!e.alive) { state = 2; g.dropScrap(e.x, e.z, 90); g.zones.orb(e.x, e.z); g.stats.scrap += 60; g.floatText(e.x, 4.4, e.z, C.tx(['Sleepwalker woken! +60', 'ROGUE WOKEN +60']), C.war ? 'grim' : 'cozy'); C.note('rival'); return true; }
+          e.update(dt);
+          // it has no friends: it shoots at whatever hostile is nearest as well
+          shotT -= dt;
+          if (shotT <= 0) {
+            shotT = 1.5; let best = null, bd = 22;
+            for (const t of g.enemies) { if (!t.alive || t === e) continue; const d = Math.hypot(t.x - e.x, t.z - e.z); if (d < bd) { bd = d; best = t; } }
+            if (best) { const a = Math.atan2(best.x - e.x, best.z - e.z); for (let i = 0; i < 3; i++) g.proj.spawn({ team: 0, kind: 'bullet', x: e.x + Math.sin(a) * 1.6, y: 1.7, z: e.z + Math.cos(a) * 1.6, ang: a + (i - 1) * 0.07, speed: 30, life: 1, dmg: 20, color: C.war ? 0xb07aff : 0xffd84a, wid: 0.2, len: 0.8, r: 0.26 }); }
+          }
+          sayT -= dt; if (sayT <= 0) { sayT = rand(9, 14); g.floatText(e.x, 4.2, e.z, C.tx([['My pitch!', 'Out of my kitchen!', 'Amateurs!'][(Math.random() * 3) | 0], ['NO ALLEGIANCE', 'ALL TARGETS VALID', 'SIGNAL REJECTED'][(Math.random() * 3) | 0]]), 'warn'); }
+        }
+        return true;
+      },
+      dispose() { if (e && e.dispose) e.dispose(); },
+    };
+  },
+};

@@ -6,6 +6,10 @@ import { foodPal } from '../mech/animal.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand, damp, randSign } from '../core/util.js';
+import { speciesFx, speciesOf } from './speciesfx.js';
+import { bossPhase } from './bossphase.js';
+import { sigMove, moveDamage, forceMove } from './moves.js';
+import { wearOn } from '../mech/wear.js';
 
 const _v = new THREE.Vector3();
 const _d = { x: 0, z: 0 };
@@ -47,7 +51,15 @@ export const ENEMY_DEFS = {
     lo: { legs: 'legs_quad', core: 'core_bao', head: 'head_lobster', arms: 'arms_claw', wl: 'w_cannon', wr: 'w_flame', back: 'b_mortar' } },
 };
 
+// Elite variants: every frame type has a bigger, tougher version that chains a second, larger move (see moves.js).
+for (const k of Object.keys(ENEMY_DEFS)) {
+  const d = ENEMY_DEFS[k]; if (!d.lo || d.boss || d.holo) continue;
+  ENEMY_DEFS['x_' + k] = { ...d, name: ['Head ' + d.name[0], d.name[1].replace(' Frame', '') + ' PRIME'], hp: d.hp * 2.3, scrap: d.scrap * 2.6, cost: d.cost * 2.2, scale: (d.scale || 1) * 1.16, radius: d.radius * 1.12, elite: true, base: k };
+}
+
 function enemyPal(type, horror) {
+  const elite = !!ENEMY_DEFS[type].elite; type = ENEMY_DEFS[type].base || type;
+  if (elite) { const p = enemyPal(type, horror); p.B = horror ? 0xe9b22a : 0xffd84a; return p; }
   if (ENEMY_DEFS[type].holo) return { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff };
   if (horror) {
     const A = { drone: 0x4a4f58, grunt: 0x5c4a40, flak: 0x4a4038, roller: 0x3a3f45, sniper: 0x40464c, heavy: 0x4c443c, mortar: 0x454a40, turret: 0x44484e, elite: 0x2c2f36, warden: 0x3a302a }[type] || 0x4a4f58;
@@ -57,10 +69,58 @@ function enemyPal(type, horror) {
   return { A, B: type === 'elite' ? 0x3f7fb5 : type === 'warden' ? 0x8a3a2a : 0xffffff, M: 0x9a8f98, L: 0xd8d2dc, K: 0x5a4a55, G: 0xff5a9a };
 }
 
+// Rank you can read from across the street. Elites and the two frame bosses are dressed for their job: one piece on the head
+// and one on the body, each left unnamed so the frame merges it into the mesh it sits on (no extra draw calls).
+function dressRank(m, type, def, horror) {
+  const hg = m.head.group, pal = m.pal, mat = m.mat; m.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(hg).applyMatrix4(hg.matrixWorld.clone().invert());
+  const w = box.max.x - box.min.x, cz = (box.min.z + box.max.z) / 2 - 0.04, r = clamp(w * 0.3, 0.26, 0.46), ty = box.max.y - 0.1, ny = box.min.y + 0.07, nr = clamp(w * 0.36, 0.26, 0.5);
+  const hb = new Builder(pal), tb = new Builder(pal);
+  const tg = m.torso, cg = m.core.group; const cb = new THREE.Box3().setFromObject(cg).applyMatrix4(tg.matrixWorld.clone().invert());
+  const cw = (cb.max.x - cb.min.x) / 2, cy = (cb.min.y + cb.max.y) / 2, fz = cb.max.z, bz = cb.min.z, top = cb.max.y;
+  if (def.boss && type === 'elite') {
+    if (!horror) { // the Sous Chef: a tall toque, a neckerchief, a row of buttons, a tasting spoon in the breast pocket
+      wearOn(hb, 'chef', { ty, cz, r: r * 1.12, ny, nr, col: 0x3f7fb5 }); hb.cyl(0xfff6e8, r * 0.98, r * 1.0, 0.3, 12, 0, ty + 0.5, cz); hb.ball(0xfff6e8, r * 1.1, 1, 0, ty + 0.78, cz, 1, 0.6, 1);
+      for (let i = 0; i < 4; i++) for (const s of [1, -1]) tb.ball(0x3f7fb5, 0.06, 0, s * cw * 0.28, cy + 0.36 - i * 0.2, fz + 0.02, 1, 1, 0.5);
+      tb.rbox(0xfff6e8, cw * 0.5, 0.2, 0.05, -cw * 0.5, cy + 0.2, fz + 0.01, 0.03); tb.cyl(0xc0c4cc, 0.02, 0.02, 0.3, 4, -cw * 0.5, cy + 0.36, fz + 0.04); tb.ball(0xc0c4cc, 0.06, 0, -cw * 0.5, cy + 0.52, fz + 0.04, 1, 1.3, 0.5);
+      tb.ball(0xffd84a, 0.09, 0, cw * 0.5, cy + 0.3, fz + 0.03, 1, 1, 0.4); tb.box(0xe2573d, 0.07, 0.2, 0.02, cw * 0.5, cy + 0.16, fz + 0.02);
+    } else { // ACE: a command crest, twin sensor masts, kill tallies and a rank bar
+      for (let i = 0; i < 4; i++) hb.cbox('B', 0.05, 0.3 - i * 0.05, 0.22, 0, ty + 0.14 - i * 0.02, cz + 0.2 - i * 0.2, 0.01, -0.25);
+      for (const s of [1, -1]) { hb.flex(0.4, true); hb.cyl('L', 0.014, 0.02, 0.7, 4, s * r * 0.9, ty + 0.3, cz - r * 0.6, -0.15, 0, s * -0.12); hb.gball('G', 2.6, 0.04, 0, s * r * 0.98, ty + 0.66, cz - r * 0.66); hb.flex(0); hb.cbox('K', 0.1, 0.12, 0.2, s * r * 0.9, ty - 0.02, cz - r * 0.5, 0.02); }
+      hb.gbox('G', 2.4, r * 1.2, 0.03, 0.03, 0, ty + 0.02, cz + r * 0.9);
+      for (let i = 0; i < 6; i++) tb.box('L', 0.03, 0.14, 0.02, -cw * 0.6 + i * 0.07, cy + 0.34, fz + 0.02, 0, 0, i === 5 ? 0.9 : 0);
+      tb.cbox('B', cw * 0.7, 0.07, 0.04, cw * 0.36, cy + 0.36, fz + 0.02, 0.01); tb.gbox('G', 2.2, cw * 0.5, 0.025, 0.045, cw * 0.36, cy + 0.36, fz + 0.025);
+      for (const s of [1, -1]) tb.cbox('K', 0.1, 0.5, 0.36, s * (cw + 0.02), cy + 0.1, (fz + bz) / 2, 0.03);
+    }
+  } else if (def.boss && type === 'warden') {
+    if (!horror) { // the Stockpot: a pan lid for a hat, a ladle through the belt, a rim of rivets and a bubbling brim
+      hb.cyl(0xc0c4cc, r * 1.5, r * 1.6, 0.06, 14, 0, ty + 0.06, cz); hb.ball(0xc0c4cc, r * 1.3, 1, 0, ty + 0.08, cz, 1, 0.3, 1); hb.cyl(0x5a3a22, 0.07, 0.07, 0.12, 8, 0, ty + 0.5 * r + 0.12, cz); hb.ball(0x5a3a22, 0.11, 0, 0, ty + 0.5 * r + 0.22, cz, 1, 0.7, 1); hb.torus(0x9aa0aa, r * 1.56, 0.03, 0, ty + 0.06, cz, Math.PI / 2, 0, 0, 14);
+      tb.rbox(0xfff6e8, cw * 0.9, 0.5, 0.05, 0, cy + 0.05, fz + 0.01, 0.04); tb.box(0xe2573d, cw * 0.6, 0.06, 0.06, 0, cy + 0.14, fz + 0.02); tb.box(0xe2573d, cw * 0.4, 0.06, 0.06, 0, cy - 0.02, fz + 0.02); // a label: today's soup
+      tb.cyl(0xc0c4cc, 0.03, 0.03, 0.9, 5, cw * 0.6, cy - 0.1, fz + 0.06, 0, 0, 0.35); tb.ball(0xc0c4cc, 0.14, 0, cw * 0.6 + 0.17, cy - 0.52, fz + 0.08, 1, 0.6, 1);
+      for (let i = 0; i < 5; i++) tb.ball(0xffe0b0, 0.07 + (i % 2) * 0.04, 0, (i - 2) * cw * 0.3, top + 0.02, (fz + bz) / 2 + ((i * 7) % 3 - 1) * 0.2);
+    } else { // WARDEN: twin stacks with a furnace glow, a horned brow, skirt plates and tow chains
+      for (const s of [1, -1]) { tb.cyl('K', 0.14, 0.18, 0.9, 8, s * cw * 0.6, top + 0.3, bz + 0.1); tb.torus('L', 0.16, 0.03, s * cw * 0.6, top + 0.7, bz + 0.1, Math.PI / 2, 0, 0, 8); tb.gcyl(0xff7a2a, 2.4, 0.1, 0.1, 0.04, 8, s * cw * 0.6, top + 0.76, bz + 0.1); tb.torus('M', 0.19, 0.025, s * cw * 0.6, top + 0.1, bz + 0.1, Math.PI / 2, 0, 0, 8); }
+      for (let i = -2; i <= 2; i++) { tb.cbox('M', cw * 0.36, 0.5, 0.07, i * cw * 0.4, cb.min.y + 0.2, fz + 0.03, 0.02, 0.2); tb.ball('L', 0.035, 0, i * cw * 0.4, cb.min.y + 0.38, fz + 0.08); }
+      for (let i = 0; i < 3; i++) tb.gbox(0xff7a2a, 2.2, cw * 1.0, 0.03, 0.04, 0, cy - 0.1 + i * 0.1, fz + 0.03);
+      for (const s of [1, -1]) { hb.cone('L', 0.09, 0.44, 5, s * r * 1.0, ty + 0.1, cz + 0.05, 0.3, 0, s * -0.7); for (let i = 0; i < 5; i++) tb.torus('K', 0.06, 0.02, s * (cw + 0.06), cy + 0.3 - i * 0.1, fz - 0.1, i % 2 ? 0 : Math.PI / 2, 0, 0, 6); }
+      hb.cbox('B', r * 2.0, 0.1, 0.16, 0, ty - 0.02, cz + r * 0.8, 0.03, 0.2);
+    }
+  } else if (!horror) { // a head chef: the tall hat and a gold star
+    wearOn(hb, 'chef', { ty, cz, r, ny, nr, col: 0xffd84a }); tb.ball(0xffd84a, 0.1, 0, cw * 0.4, cy + 0.3, fz + 0.03, 1, 1, 0.4); tb.cone(0xffd84a, 0.07, 0.14, 4, cw * 0.4, cy + 0.42, fz + 0.03);
+  } else { // PRIME: a gold command cap, chevrons on the chest and a marker light
+    wearOn(hb, 'crown', { ty, cz, r, ny, nr, war: true }); for (let i = 0; i < 3; i++) for (const s of [1, -1]) tb.box('B', 0.2, 0.045, 0.03, cw * 0.4 + s * 0.08, cy + 0.34 - i * 0.09, fz + 0.02, 0, 0, s * -0.5);
+    tb.gball('G', 2.4, 0.05, 0, -cw * 0.4, cy + 0.3, fz + 0.03);
+  }
+  if (hb.solid.length || hb.glow.length) hg.add(hb.build(mat));
+  if (tb.solid.length || tb.glow.length) tg.add(tb.build(mat));
+}
+
 export class Enemy {
   constructor(game, type, x, z, opts = {}) {
+    // now and then a frame arrives as its elite variant; later missions see more of them
+    if (!opts.plain && !opts.goal && ENEMY_DEFS['x_' + type] && game.tier >= 2 && Math.random() < 0.04 + game.tier * 0.012) type = 'x_' + type;
     const def = (this.def = ENEMY_DEFS[type]);
-    this.game = game; this.type = type; this.team = 1;
+    this.game = game; this.type = def.base || type; this.team = 1;
     this.x = x; this.z = z; this.y = 0; this.vx = 0; this.vz = 0;
     this.radius = def.radius;
     const tier = game.tier;
@@ -74,23 +134,26 @@ export class Enemy {
     this.los = false; this.losT = rand(0.3);
     this.state = 'drop'; this.dropT = opts.noDrop ? 0 : 0.5; this.aimT = 0; this.lockAng = 0;
     this.kx = 0; this.kz = 0; this.orbit = rand(6.28); this.orbitR = rand(7.5, 11.5);
+    this.tellT = 0; this.qcd = rand(2, 5); this.qT = 0; this.qKind = null;
     this.isBoss = !!def.boss; this.name = def.name;
     this.goal = opts.goal || null; // structure to attack instead of the player
     const horror = Theme.idx === 1;
-    const pal = (this.pal = enemyPal(type, horror));
+    const pal = (this.pal = enemyPal(type, horror)); type = this.type;
     this.shotColor = horror ? 0xff5a2a : [0xff6aa8, 0xffb04a, 0x7ad8e8, 0xb48af0][type.length % 4];
     if (def.lo) {
-      const m = (this.mech = new Mech(def.lo, pal, { scale: def.scale }));
+      const m = (this.mech = new Mech(def.lo, pal, { scale: def.scale, sleeper: true, capless: !!(def.boss || def.elite) }));
+      if ((def.boss || def.elite) && !def.holo) { try { dressRank(m, type, def, horror); } catch (e) { /* decoration only */ } }
       if (def.holo) { m.mat.dispose(); m.mat = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false }); m.mat.color.multiplyScalar(1.4); m.build(); m.root.traverse((o) => { o.castShadow = false; }); }
       this.root = m.root;
       m.place(x, z, this.heading);
-      m.onStep = (pos) => { if (def.radius > 1.2) game.fx.dust(pos.x, pos.z, 1, 0.3, 1); };
+      m.onStep = (pos) => { if (def.radius > 1.2) { game.fx.dust(pos.x, pos.z, 1, 0.3, 1); game.fx.footprint(pos.x, pos.z, this.heading, 0.36); } };
+      this.species = speciesOf(m.stats && m.stats.parts);
     } else {
       this.mat = toonMat();
       const fp = { ...foodPal(pal), ...pal };
       const built = def.model === 'drone' ? buildDrone(fp, this.mat) : def.model === 'roller' ? buildRoller(fp, this.mat) : buildTurret(fp, this.mat);
       this.mat.userData.char.value = 0.5; this.mat.userData.dmgColor.value.set(horror ? 0x100e12 : 0x6a3a22);
-      this.model = built; this.root = built.group;
+      this.model = built; this.root = built.group; this.root.rotation.order = 'YXZ';
       if (def.scale) this.root.scale.setScalar(def.scale);
     }
     game.scene.add(this.root);
@@ -98,9 +161,94 @@ export class Enemy {
     else { this.state = 'fight'; this.untargetable = false; this._pose(0); }
   }
 
-  knock(vx, vz) { if (this.def.speed > 0 && !this.isBoss) { this.kx += vx; this.kz += vz; } }
+  // Market: the frame has stopped, so the sleeper inside wakes. It steps back from its plate, yawns, stretches, and sits down;
+  // then it is off home. Runs on the effects clock after this hostile has left the roster, so it stops when the game is paused.
+  _wakeUp() {
+    const g = this.game, fx = g.fx, m = this.mech, r = this.radius;
+    if (!fx || !fx.later || !m.wakeSit || !m.root.parent) { m.dispose(); return; }
+    const st = { x: this.x, z: this.z, y: this.gy || 0, heading: this.heading, aim: this.aim, vx: 0, vz: 0, alert: false, aimDist: 12 };
+    const x0 = this.x, z0 = this.z, bx = -Math.sin(this.aim) * r * 0.8, bz = -Math.cos(this.aim) * r * 0.8;
+    if (m.mat.emissive) m.mat.emissive.setScalar(0); m.flash = 0; if (m.setDamage) m.setDamage(1);
+    m.wakeSit(this.isBoss ? 3.0 : 2.3);
+    let last = performance.now(), t = 0;
+    const tick = () => {
+      if (!m.root.parent) return;
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      const k = Math.min(1, t / 0.45), e = k * k * (3 - 2 * k), v = k < 1 ? (6 * k * (1 - k)) / 0.45 : 0;
+      st.x = x0 + bx * e; st.z = z0 + bz * e; st.vx = bx * v; st.vz = bz * v;
+      let done = true; try { done = m.wakeTick(dt, st); } catch (err) { done = true; }
+      if (done || fx.sched.length >= 150) { if (fx.dust) fx.dust(st.x, st.z, 5, 0.5, 2); if (fx._hearts) fx._hearts(st.x, 1.6, st.z, 2); m.dispose(); return; }
+      fx.later(0, tick);
+    };
+    fx.later(0, tick);
+  }
+
+  knock(vx, vz) {
+    if (!(this.def.speed > 0) || this.isBoss) return;
+    const k = this.game.fx.knockBudget(Math.hypot(vx, vz), this);
+    this.kx += vx * k; this.kz += vz * k;
+    const l = Math.hypot(this.kx, this.kz); if (l > 20) { this.kx *= 20 / l; this.kz *= 20 / l; }
+  }
+
+  // A readable wind-up before an attack. Each kind of hostile has its own cue; returns the delay to wait.
+  _tell(T) {
+    const g = this.game, fx = g.fx, war = Theme.idx, c = war ? 0xff4030 : 0xff8ab8;
+    this.tellT = T;
+    if (this.mech) this.mech.flash = 0.35;
+    switch (this.def.ai) {
+      case 'heavy': fx.ring(this.x, this.z, 3.2, 0.5, T, c, 1.8, 0.2, false); g.audio.play('charge', { dur: T, vol: 0.3 }); break;
+      case 'turret': { const a = this.aim; fx.beam(this.x, 1.6, this.z, this.x + Math.sin(a) * 22, 1.6, this.z + Math.cos(a) * 22, c, 0.05, T, 1.6); g.audio.play('beep', { pitch: 2, vol: 0.25 }); break; }
+      case 'flamer': for (let i = 0; i < 6; i++) fx.lit.spawn(this.x + Math.sin(this.aim) * 1.6 + rand(-0.3, 0.3), 1.6, this.z + Math.cos(this.aim) * 1.6 + rand(-0.3, 0.3), Math.sin(this.aim) * 2, rand(0.5, 1.5), Math.cos(this.aim) * 2, 0.5, 0.2, 0.5, war ? 0x2a282e : 0xffffff, war ? 0x121114 : 0xffe0e0, -0.3, 1.5); g.audio.play('vent', { vol: 0.3, pitch: 1.4 }); break;
+      default: fx.ring(this.x, this.z, 1.6, 0.3, T, c, 1.6, 2.2); g.audio.play('beep', { pitch: 1.4 + this.def.radius * 0.3, vol: 0.18 });
+    }
+    return T;
+  }
+
+  // What makes each kind of hostile behave like itself, beyond how it shoots. Each one is announced before it lands.
+  _quirk(dt, tgt, dist, active) {
+    const g = this.game, fx = g.fx, pl = g.player, war = Theme.idx, c = war ? 0xff4030 : 0xff8ab8;
+    const ux = (tgt.x - this.x) / dist, uz = (tgt.z - this.z) / dist;
+    this.qcd -= dt;
+    if (this.qT > 0) { // a wound-up move lands
+      this.qT -= dt; this.tellT = Math.max(this.tellT, this.qT);
+      if (this.qT > 0) return;
+      switch (this.qKind) {
+        case 'stomp': g.explode(this.x, this.z, 5, 30 * this.dmgMul, 1, { noFx: true }); fx.ring(this.x, this.z, 0.6, 5, 0.3, c, 2); fx.dust(this.x, this.z, 12, 0.6, 5); fx.shake(0.3); fx.splat(this.x, this.z, 1.4); g.audio.play('land'); break;
+        case 'bash': this.kx += ux * 17; this.kz += uz * 17; this.bashT = 0.35; g.audio.play('dash', { vol: 0.5 }); break;
+        case 'dive': this.kx += ux * 19; this.kz += uz * 19; this.diveT = 0.5; g.audio.play('dash', { vol: 0.4, pitch: 1.6 }); break;
+        case 'launch': g.spawnGroup([['swarm', 4]], { near: this }); break;
+      }
+      return;
+    }
+    if (this.bashT > 0) { this.bashT -= dt; if (dist < this.radius + tgt.radius + 0.8) { this.bashT = 0; g.damage(tgt, 22 * this.dmgMul, { x: tgt.x, z: tgt.z, y: 1.5, dx: ux, dz: uz, kind: 'ram' }); if (tgt.isPlayer) { tgt.vx += ux * 12; tgt.vz += uz * 12; } fx.shake(0.2); } }
+    if (this.diveT > 0) { this.diveT -= dt; if (dist < this.radius + tgt.radius + 0.5) { this.diveT = 0; g.damage(tgt, 9 * this.dmgMul, { x: tgt.x, z: tgt.z, y: 1.8, dx: ux, dz: uz, kind: 'ram' }); } }
+    if (!active) return;
+    const go = (kind, T) => { this.qKind = kind; this.qT = T; this._tell(T); };
+    switch (this.def.ai) {
+      case 'grunt': { // ducks sideways when you draw a bead on it
+        if (this.qcd > 0 || !tgt.isPlayer || dist > 22) break;
+        if (Math.abs(angDiff(pl.aim, Math.atan2(-ux, -uz))) < 0.1) { this.qcd = rand(2.6, 4.2); this.kx += -uz * this.strafe * 10; this.kz += ux * this.strafe * 10; fx.dust(this.x, this.z, 4, 0.4, 2.5); if (this.mech) this.mech.sq = 0.14; }
+        break;
+      }
+      case 'flak': if (this.qcd <= 0 && dist < 4.5) { this.qcd = 3; this.kx -= ux * 12; this.kz -= uz * 12; fx.dust(this.x, this.z, 5, 0.4, 3); } break; // hops back to keep its spread
+      case 'heavy': if (this.qcd <= 0 && dist < 5.5) { this.qcd = 6; go('stomp', 0.8); fx.telegraph(this.x, this.z, 5, 0.8, c); } break; // stamps when crowded
+      case 'shield': if (this.qcd <= 0 && dist < 7 && dist > 2.5 && this.los) { this.qcd = 4.5; go('bash', 0.45); } break; // lowers the tray and charges
+      case 'medic': if (dist < 9) { this.kx -= ux * 26 * dt; this.kz -= uz * 26 * dt; } break; // keeps its distance
+      case 'drone': if (this.qcd <= 0 && dist < 13 && dist > 5) { this.qcd = rand(4, 6); go('dive', 0.4); } break; // swoops through you
+      case 'bomber': if (this.qcd <= 0 && dist < 8) { this.qcd = 3.5; this.kx -= ux * 11; this.kz -= uz * 11; fx.dust(this.x, this.z, 4, 0.4, 2.5); } break; // backs off to throwing range
+      case 'sniper': if (this.qcd <= 0 && dist < 9) { this.qcd = 4; this.kx += (-uz * this.strafe - ux) * 9; this.kz += (ux * this.strafe - uz) * 9; fx.dust(this.x, this.z, 4, 0.4, 2.5); } break; // relocates when pressed
+      case 'rusher': if (dist < 9 && (this.beepT = (this.beepT || 0) - dt) <= 0) { this.beepT = 0.08 + dist * 0.05; this.tellT = Math.max(this.tellT, 0.06); g.audio.play('beep', { pitch: 2.4, vol: 0.12 }); } break; // ticks faster the closer it gets
+      case 'carrier': if (!this._launched && this.hp < this.maxHp * 0.5) { this._launched = true; go('launch', 0.7); g.floatText(this.x, 4, this.z, war ? 'EMERGENCY LAUNCH' : 'Chicks, go!', 'warn'); } break;
+    }
+  }
 
   takeDamage(d, info = {}) {
+    if (this.shredT > 0) d *= 1.3;
+    d = moveDamage(this, d, info);
+    if (info.dx !== undefined && this.mech && !this.isBoss && this.alive && info.dx * Math.sin(this.aim) + info.dz * Math.cos(this.aim) > 0.55) {
+      d *= 1.3; this.flankT = (this.flankT || 0) - 1;
+      if (this.flankT <= 0) { this.flankT = 4; const fx = this.game.fx; fx.sparks(this.x, 2, this.z, 5, 0xffffff, 9); fx.ring(this.x, this.z, 0.3, 1.5, 0.18, 0xffffff, 1.6, 2); }
+    }
     if (!this.alive || this.untargetable) return 0;
     // Bulwark frames shrug off most of what hits their front.
     if (this.def.ai === 'shield' && info.dx !== undefined && (Math.sin(this.aim) * -info.dx + Math.cos(this.aim) * -info.dz) > 0.25) {
@@ -113,6 +261,7 @@ export class Enemy {
     const hf = this.hp / this.maxHp;
     if (this.mech) { this.mech.flash = 0.55; this.mech.setDamage(hf); if (info.dx !== undefined) this.mech.hit(info.dx, info.dz, d); else this.mech.sq = Math.min(0.16, (this.mech.sq || 0) + 0.03); this.lastDx = info.dx || 0; this.lastDz = info.dz || 0; } else { this.pop = 0.3; this.mat.emissive.setScalar(0.8); this.mat.userData.damage.value = hf < 0.3 ? 1 : hf < 0.6 ? 0.5 : 0; }
     if (info.dx !== undefined && !this.isBoss) this.knock(info.dx * Math.min(6, d * 0.05), info.dz * Math.min(6, d * 0.05));
+    if (this.isBoss) bossPhase(this, this.game);
     if (this.hp <= 0) this.die();
     return d;
   }
@@ -132,27 +281,35 @@ export class Enemy {
       if (this.isBoss) { for (let i = 0; i < 6; i++) fx.explosion(this.x + rand(-3, 3), rand(1, 3), this.z + rand(-3, 3), rand(2, 4)); g.hitstop(0.25); g.px.fx.flash = 0.5; }
       else if (r > 1.2) g.hitstop(0.05);
     }
-    if (!silent) { g.stats.kills++; g.dropScrap(this.x, this.z, this.def.scrap * (1 + g.tier * 0.06)); }
+    if (!silent && g.player && g.player.onKill) g.player.onKill(this);
+    if (!silent) { g.stats.kills++; const v = this.def.scrap * (1 + g.tier * 0.06); if (this.mech && !g.horror && !this.def.holo && g.zones) this._dishV = v; else g.dropScrap(this.x, this.z, v); }
     g.onEnemyDeath(this);
-    if (this.mech && !this.def.holo && g.wrecks) this.mech.shatter(g, this.lastDx || 0, this.lastDz || 0);
+    if (this.mech && !this.def.holo && !g.horror && g.zones) { g.zones.dish(this, this._dishV || 0); this._wakeUp(); }
+    else if (this.mech && !this.def.holo && g.wrecks) this.mech.shatter(g, this.lastDx || 0, this.lastDz || 0);
     else if (this.mech) this.mech.dispose();
     else { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.mat.dispose(); g.scene.remove(this.root); }
   }
 
+  // For tests: start this hostile's signature move now.
+  forceMove(key) { return forceMove(this, key); }
+
   // ---- helpers ----
   shoot(ang, o = {}) {
+    if (this.lockT > 0) return;
     const g = this.game;
     let x = this.x, y = 1.6, z = this.z;
     if (this.mech) { this.side = -this.side; const m = this.mech.muzzle(o.side ?? this.side, _v); x = m.x; y = Math.max(1.3, m.y); z = m.z; this.mech.kick(o.side ?? this.side, 0.6); }
     else { x += Math.sin(ang) * this.radius; z += Math.cos(ang) * this.radius; y = this.def.fly ? 1.7 : 1.5; }
-    g.proj.spawn({ team: 1, kind: 'bullet', x, y, z, ang, speed: 16, life: 2.2, dmg: 8 * this.dmgMul, color: this.shotColor, wid: 0.34, len: 0.5, r: 0.26, k: 2.2, ...o, dmg: (o.dmg ?? 8) * this.dmgMul });
+    if (!this.def.fly) { const qx = x - this.x, qz = z - this.z, q = Math.hypot(qx, qz); if (q > 0.5) { const h = g.world.rayHit(this.x, this.z, qx / q, qz / q, q + 0.25); if (h < q + 0.25) { const k = Math.max(0.3, h - 0.3) / q; x = this.x + qx * k; z = this.z + qz * k; } } } // never fire from the far side of a wall
+    if (this.species && (this.spN = (this.spN || 0) + 1) % 2 === 0) speciesFx(g.fx, this.species, x, y, z, Math.sin(ang), Math.cos(ang), 1);
+    g.proj.spawn({ team: 1, kind: 'bullet', x, y, z, ang, species: this.species, speed: 16, life: 2.2, dmg: 8 * this.dmgMul, color: this.shotColor, wid: 0.34, len: 0.5, r: 0.26, k: 2.2, ...o, dmg: (o.dmg ?? 8) * this.dmgMul * (this.weakT > 0 ? 0.6 : 1) });
     g.fx.muzzle(x, y, z, ang, this.shotColor, 0.7);
     g.audio.play('eshot', { pitch: o.pitch ?? 1, vol: 0.6 });
   }
 
   _move(dt, mx, mz, speedK = 1) {
     const def = this.def, g = this.game;
-    const sp = def.speed * speedK;
+    const sp = def.speed * speedK * (this.slowT > 0 ? 0.45 : 1);
     const tvx = mx * sp, tvz = mz * sp;
     const k = 1 - Math.exp(-(def.fly ? 3 : 6) * dt);
     this.vx += (tvx - this.vx) * k; this.vz += (tvz - this.vz) * k;
@@ -167,8 +324,9 @@ export class Enemy {
   _approach(tx, tz, out) {
     const g = this.game;
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz) || 1;
+    if (!this.def.fly && !this.goal && g.structs && g.structs.climb && g.structs.climb(this, tx, tz, out)) return d; // the player is up on a bridge: use the ramp
     if (!this.def.fly && (!this.los || d > 14)) {
-      const flow = this.goal ? g.goalFlow : g.flow;
+      const flow = this.goal ? this.goal.flow || g.goalFlow : g.flow;
       if (flow && g.world.flowDir(flow, this.x, this.z, out)) return d;
     }
     out.x = dx / d; out.z = dz / d;
@@ -176,19 +334,28 @@ export class Enemy {
   }
 
   _pose(dt) {
-    if (this.mech) this.mech.update(dt, { x: this.x, z: this.z, y: this.y, heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, alert: this.state !== 'drop', aimDist: 12 });
+    { const fx = this.game.fx, top = this.def.fly ? 3.5 : this.mech ? (this.mech.height || 2.6) * (this.def.scale || 1) + 0.9 : 2.3; if (this.state !== 'drop') { const n = fx.statusIcons(this, top + this.y); if (this.tellT > 0) { this.tellT -= dt; fx.icon('warn', this.x, top + this.y + (n ? 0.5 : 0), this.z, 1.2); } } }
+    if (this.mech && !this._arc && !this.def.holo) { this._arc = true; this.mech.addRearArc(); }
+    if (this.mech && !Theme.idx) { this.hp0 = this.hp0 || this.hp; this.mech.coreK = (this.mech.coreBase || 1) * (1 + clamp(1 - this.hp / this.hp0, 0, 1) * 0.32); if (!this._full && !this.def.holo) { this._full = true; this.mech.addFullness(); } this.mech.setFullness(clamp(1 - this.hp / this.hp0, 0, 1)); } // market guests visibly fill up
+    if (this.mech) this.mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, alert: this.state !== 'drop', aimDist: 12 });
     else {
       const m = this.model;
-      this.root.position.set(this.x, this.y, this.z);
+      this.root.position.set(this.x, this.y + (this.gy || 0), this.z);
       if (this.def.model === 'drone') {
         this.root.position.y = this.y + 2.3 + Math.sin(this.t * 4) * 0.2;
         this.root.rotation.y = this.aim;
         this.root.rotation.z = clamp(-this.vx * 0.03, -0.4, 0.4);
-        for (const r of m.rotors) r.rotation.y += dt * 40;
+        { const sp = Math.hypot(this.vx, this.vz), fwd = this.vx * Math.sin(this.aim) + this.vz * Math.cos(this.aim); this._px = damp(this._px || 0, clamp(fwd * 0.035, -0.3, 0.4), 8, dt); this.root.rotation.x = this._px + (this.tellT > 0 ? -0.25 : 0); for (const r of m.rotors) r.rotation.y += dt * (30 + sp * 3); } // noses down into a run, rears back before it fires
       } else if (this.def.model === 'roller') {
         this.root.rotation.y = this.heading;
-        m.ball.rotation.x += Math.hypot(this.vx, this.vz) * dt / 0.7;
-      } else m.head.rotation.y = this.aim;
+        const sp = Math.hypot(this.vx, this.vz);
+        m.ball.rotation.x += sp * dt / 0.7;
+        if (m.ring) { m.ring.rotation.y -= dt * (1.2 + sp * 0.5) * (Theme.idx ? 1 : 0.15); m.ring.rotation.z = Math.sin(this.t * 7) * Math.min(0.12, sp * 0.012); m.ball.position.y = 0.72 + Math.abs(Math.sin(this.t * 9)) * Math.min(0.12, sp * 0.012); } // the ring stays level and turns; the ball bounces in it
+      } else {
+        m.head.rotation.y = this.aim;
+        if (m.dish) m.dish.rotation.y += dt * (this.tellT > 0 ? 9 : 2.2);
+        this._rk = damp(this._rk || 0, this.tellT > 0 ? 1 : 0, 10, dt); m.head.rotation.x = -this._rk * 0.1; m.head.position.y = 1.2 + Math.sin(this.t * 2.4) * 0.015 - this._rk * 0.05; // settles and tips back as it winds up
+      }
       const e = this.mat.emissive;
       if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 6));
       if (this.pop > 0) { this.pop = Math.max(0, this.pop - dt * 3); const k = this.def.scale || 1; this.root.scale.set(k * (1 + this.pop), k * (1 - this.pop * 0.7), k * (1 + this.pop)); }
@@ -211,6 +378,9 @@ export class Enemy {
       this._pose(dt);
       return;
     }
+    if (this.slowT > 0) this.slowT -= dt;
+    if (!Theme.idx && this.mech && !this.def.holo && Math.random() < dt * 0.06) this.game.floatText(this.x, 3.5, this.z, ['Me first!', 'Is it ready?', 'So hungry!', 'Seconds!', 'Smells good!', 'One more!'][(Math.random() * 6) | 0], 'cozy');
+    if (this.shredT > 0) this.shredT -= dt; if (this.weakT > 0) this.weakT -= dt; if (this.lockT > 0) this.lockT -= dt;
     if (this.stunT > 0) {
       this.stunT -= dt; this.vx *= 0.8; this.vz *= 0.8; this.burst = 0;
       if (this.state !== 'fight') this.state = 'fight';
@@ -219,12 +389,13 @@ export class Enemy {
       this._pose(dt);
       return;
     }
-    const tgt = this.goal && this.goal.alive ? this.goal : (g.decoy && g.decoy.alive && !this.isBoss ? g.decoy : g.player);
+    let tgt = this.goal && this.goal.alive ? this.goal : (g.decoy && g.decoy.alive && !this.isBoss ? g.decoy : g.player);
+    if (tgt === g.player && g.allies && !this.isBoss) { const al = g.allies.nearest(this.x, this.z, Math.hypot(g.player.x - this.x, g.player.z - this.z) * 0.7); if (al && al.y < 1) tgt = al; }
     const pl = g.player;
     const dxp = tgt.x - this.x, dzp = tgt.z - this.z;
     const dist = Math.hypot(dxp, dzp) || 0.01;
     this.losT -= dt;
-    if (this.losT <= 0) { this.losT = 0.25; this.los = this.def.fly || g.world.los(this.x, this.z, tgt.x, tgt.z); }
+    if (this.losT <= 0) { this.losT = 0.25; this.los = (this.def.fly || g.world.los(this.x, this.z, tgt.x, tgt.z)) && !(this.blindT > 0); }
     const toAng = Math.atan2(dxp, dzp);
     const active = pl.alive && g.state === 'play';
     this.strafeT -= dt;
@@ -235,13 +406,15 @@ export class Enemy {
     let mx = 0, mz = 0, aimRate = 5;
     const px_ = -dzp / dist * this.strafe, pz_ = dxp / dist * this.strafe; // perpendicular
     const range = this.def.range || 18;
+    // signature moves (moves.js): while one is winding up, landing or recovering, it has control
+    if (sigMove(this, dt, tgt, dist, active)) { this._pose(dt); return; }
 
     switch (this.def.ai) {
       case 'grunt': {
         if (!this.los || dist > range * 0.8) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
         else if (dist < range * 0.4) { mx = -dxp / dist * 0.8 + px_ * 0.5; mz = -dzp / dist * 0.8 + pz_ * 0.5; }
         else { mx = px_ * 0.7; mz = pz_ * 0.7; }
-        if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0) { this.burst = this.def.holo ? 2 : 3; this.burstT = 0; this.cd = rand(1.5, 2.3); }
+        if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0) { this.burst = this.def.holo ? 2 : 3; this.burstT = this._tell(0.3); this.cd = rand(1.8, 2.6); }
         if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.14; this.burst--; this.shoot(this.aim + rand(-0.07, 0.07), { dmg: this.def.holo ? 4 : 8 }); } }
         break;
       }
@@ -303,7 +476,7 @@ export class Enemy {
             this.shoot(this.aim, { kind: 'shell', dmg: 30, aoe: 2.8, speed: 15, life: 2.2, wid: 0.5, len: 0.8, r: 0.4, side: 1 });
             g.audio.play('cannon', { vol: 0.6 }); fx.shake(0.1);
           }
-          if (this.cd2 <= 0 && this.burst <= 0) { this.cd2 = rand(3.4, 4.4); this.burst = 9; this.burstT = 0; }
+          if (this.cd2 <= 0 && this.burst <= 0) { this.cd2 = rand(3.9, 4.9); this.burst = 9; this.burstT = this._tell(0.5); }
         }
         if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.08; this.burst--; this.shoot(this.aim + rand(-0.14, 0.14), { dmg: 6, speed: 19, side: -1 }); this.mech.spin(-1, 40); } }
         break;
@@ -333,7 +506,7 @@ export class Enemy {
       }
       case 'turret': {
         aimRate = 2.6;
-        if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.3) { this.burst = 4; this.burstT = 0; this.cd = rand(2.0, 2.6); }
+        if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.3) { this.burst = 4; this.burstT = this._tell(0.4); this.cd = rand(2.4, 3.0); }
         if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.11; this.burst--; this.side = -this.side; this.shoot(this.aim + rand(-0.04, 0.04), { dmg: 8, speed: 19, x: this.x + Math.sin(this.aim) * 1.3 + Math.cos(this.aim) * 0.3 * this.side, z: this.z + Math.cos(this.aim) * 1.3 - Math.sin(this.aim) * 0.3 * this.side }); } }
         break;
       }
@@ -375,7 +548,7 @@ export class Enemy {
           this.burst -= dt; this.burstT -= dt;
           if (this.burstT <= 0) { this.burstT = 0.07; this.side = -this.side; const m = this.mech.muzzle(this.side, _v); g.proj.spawn({ team: 1, kind: 'flame', x: m.x, y: Math.max(1.3, m.y), z: m.z, ang: this.aim + rand(-0.16, 0.16), speed: 15, life: 0.7, dmg: 3.4 * this.dmgMul, color: Theme.idx ? 0xff7a2a : 0xffb04a, r: 0.4 }); }
           g.audio.play('flame', { vol: 0.5 });
-        } else if (active && this.los && dist < 10.5 && this.cd <= 0) { this.burst = 1.6; this.burstT = 0; this.cd = 3.2; }
+        } else if (active && this.los && dist < 10.5 && this.cd <= 0) { this.burst = 1.6; this.burstT = 0; this.cd = 3.2; this._tell(0.3); }
         break;
       }
       case 'medic': {
@@ -505,6 +678,8 @@ export class Enemy {
         break;
       }
     }
+
+    this._quirk(dt, tgt, dist, active);
 
     // separation
     if (this.def.speed > 0) {

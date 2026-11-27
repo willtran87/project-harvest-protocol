@@ -285,11 +285,18 @@ export function propDetail(name, b, P, r, horror) {
 
 // Explosive barrel (individual destructible mesh).
 export function explosiveBarrel(b, P, horror) {
-  b.cyl(horror ? 0x8a2f25 : 0xd8442f, 0.46, 0.46, 1.2, 8, 0, 0.6, 0);
-  b.cyl(horror ? 0x23252d : 0xfaf3e4, 0.48, 0.48, 0.16, 8, 0, 0.9, 0);
-  b.cyl(horror ? 0x23252d : 0xfaf3e4, 0.48, 0.48, 0.16, 8, 0, 0.3, 0);
+  if (!horror) { // a big jar of strawberry jam with a gingham lid
+    b.cyl(0xc8343a, 0.44, 0.4, 0.9, 12, 0, 0.47, 0); b.cyl(0xe86a6a, 0.36, 0.36, 0.5, 10, 0.06, 0.5, 0.06);
+    b.cyl(0xfffbe8, 0.46, 0.46, 0.34, 12, 0, 0.5, 0); b.box(0xff5a7a, 0.16, 0.14, 0.04, 0, 0.5, 0.46); b.box(0xff5a7a, 0.04, 0.14, 0.16, 0.46, 0.5, 0);
+    b.cyl(0xfffbe8, 0.5, 0.5, 0.16, 12, 0, 1.0, 0); for (let i = 0; i < 6; i++) { const an = (i / 6) * 6.283; b.box(0xd8442f, 0.14, 0.17, 0.14, Math.cos(an) * 0.42, 1.0, Math.sin(an) * 0.42, 0, -an, 0); }
+    b.torus(0xe8c890, 0.46, 0.03, 0, 0.9, 0); b.ball(0xd8442f, 0.1, 0, 0, 1.14, 0);
+    return;
+  }
+  b.cyl(0x8a2f25, 0.46, 0.46, 1.2, 8, 0, 0.6, 0);
+  b.cyl(0x23252d, 0.48, 0.48, 0.16, 8, 0, 0.9, 0);
+  b.cyl(0x23252d, 0.48, 0.48, 0.16, 8, 0, 0.3, 0);
   b.box(0xe9b22a, 0.3, 0.3, 0.06, 0, 0.6, 0.45); b.box(0xe9b22a, 0.06, 0.3, 0.3, 0.45, 0.6, 0);
-  b.gcyl(horror ? 0xff3b2a : 0xffb04a, 1.8, 0.2, 0.2, 0.06, 6, 0, 1.22, 0);
+  b.gcyl(0xff3b2a, 1.8, 0.2, 0.2, 0.06, 6, 0, 1.22, 0);
 }
 
 // Decor outside the play area.
