@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { SPEC, ARMS, LEGS, WEAPONS, BACKS } from './species-data.js';
 import { skirtPlates } from './warsurf.js';
+import { NEW_LEGS } from './legs-new.js';
 import { mouth, nb, hz, skull, snout, ear, eye, neck, waist, belly, forelimb, walkerLeg, tail, drips, seeds, bolts, LIMB, nails, put, pr } from './animal.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
@@ -27,6 +28,7 @@ function genHat(b, hat, y, z) {
     case 'scoop': b.ball(c1, 0.26, 1, 0, y + 0.1, z, 1, 0.8, 1); b.ball(c2, 0.18, 1, 0.04, y + 0.32, z, 1, 0.8, 1); if (c3) b.ball(c3, 0.07, 0, 0.04, y + 0.48, z); break;
     case 'slab': b.rbox(c1, 0.5, 0.12, 0.44, 0, y + 0.04, z, 0.04); b.rbox(c2, 0.2, 0.05, 0.2, 0.06, y + 0.12, z, 0.02, 0, 0.4, 0); break;
     case 'ring': b.torus(c1, 0.2, 0.09, 0, y + 0.06, z); b.torus(c2, 0.2, 0.06, 0, y + 0.1, z); break;
+    case 'chip': b.cyl(c1, 0.3, 0.3, 0.05, 3, 0, y + 0.2, z, H, 0.25, 0.12); b.cyl(c2, 0.2, 0.2, 0.05, 3, 0.16, y + 0.14, z + 0.1, H, -0.5, -0.3); if (c3) for (let i = 0; i < 4; i++) b.box(c3, 0.03, 0.03, 0.03, (pr(i) - 0.5) * 0.3, y + 0.16 + pr(i + 2) * 0.14, z + 0.04); break;
     case 'bowl': b.cyl(c1, 0.3, 0.2, 0.16, 10, 0, y + 0.06, z); b.cyl(c2, 0.27, 0.27, 0.03, 10, 0, y + 0.14, z); if (c3) for (let i = 0; i < 3; i++) b.ball(c3, 0.06, 0, Math.cos(i * 2.1) * 0.14, y + 0.17, z + Math.sin(i * 2.1) * 0.14); break;
     case 'leaf': for (let i = 0; i < 3; i++) b.ball(i % 2 ? c2 : c1, 0.16, 0, Math.cos(i * 2.1) * 0.12, y + 0.05, z + Math.sin(i * 2.1) * 0.12, 1.5, 0.3, 0.9); b.cyl(c2, 0.02, 0.02, 0.2, 4, 0, y + 0.14, z); break;
     case 'wrap': b.torus(c1, 0.3, 0.07, 0, y - 0.06, z, H, 0, 0.2, 12); b.ball(c2, 0.1, 0, 0.26, y + 0.0, z); break;
@@ -208,7 +210,8 @@ function genTop(b, k, c2, c3, w, d, y) {
     case 'noodle': for (let i = 0; i < 4; i++) b.torus(c3, 0.18 + i * 0.07, 0.05, (i % 2 ? 0.1 : -0.08), y + 0.02 + i * 0.02, 0.04, H, 0, i * 0.3, 10); b.ball(CREAM, 0.16, 0, w * 0.22, y + 0.06, -d * 0.16, 1, 0.5, 1); b.ball(0xffb41e, 0.08, 0, w * 0.22, y + 0.12, -d * 0.16); b.box(0x1f2a24, 0.26, 0.3, 0.03, -w * 0.26, y + 0.14, -d * 0.2, 0.2, 0.3, 0); break;
     case 'leaf': for (let i = 0; i < 7; i++) b.ball(i % 2 ? c2 : 0x6fb04a, 0.2, 0, (pr(i) - 0.5) * w * 0.7, y + 0.04 + pr(i + 2) * 0.08, (pr(i + 5) - 0.5) * d * 0.7, 1.4, 0.35, 1); for (let i = 0; i < 4; i++) b.rbox(c3, 0.13, 0.13, 0.13, (pr(i + 9) - 0.5) * w * 0.6, y + 0.14, (pr(i + 12) - 0.5) * d * 0.6, 0.02, pr(i), pr(i + 1), 0); break;
     case 'egg': for (const [x, z] of [[-0.3, 0.1], [0.3, -0.1]]) { b.ball(c3, 0.26, 1, x, y + 0.02, z, 1, 0.24, 1); b.ball(0xffb41e, 0.11, 0, x, y + 0.08, z, 1, 0.7, 1); } for (let i = 0; i < 4; i++) b.box(0x6fb04a, 0.08, 0.02, 0.04, (pr(i) - 0.5) * w * 0.7, y + 0.03, (pr(i + 4) - 0.5) * d * 0.7, 0, pr(i) * 3, 0); break;
-    case 'chips': for (let i = 0; i < 7; i++) b.box(i % 2 ? c3 : c2, 0.1, 0.5 + pr(i) * 0.2, 0.1, (i - 3) * w * 0.11, y + 0.2, (pr(i + 3) - 0.5) * d * 0.4, (pr(i + 5) - 0.5) * 0.4, 0, (i - 3) * -0.06); break;
+    // triangular tortilla chips standing in the basket (flat three-sided prisms), not sticks: the hamster's food is corn chips
+    case 'chips': for (let i = 0; i < 8; i++) { const r = 0.24 + pr(i) * 0.1; b.cyl(i % 2 ? c3 : c2, r, r, 0.05, 3, (i - 3.5) * w * 0.1, y + 0.1 + r * 0.55, (pr(i + 3) - 0.5) * d * 0.5, H, (pr(i + 5) - 0.5) * 0.9, (i - 3.5) * -0.07 + (pr(i + 7) - 0.5) * 0.3); } for (let i = 0; i < 5; i++) b.box(0xd8442f, 0.03, 0.03, 0.03, (pr(i + 11) - 0.5) * w * 0.6, y + 0.03, (pr(i + 13) - 0.5) * d * 0.6); break;
     case 'straw': b.cyl(c2, 0.04, 0.04, 0.6, 6, 0.12, y + 0.3, 0, 0, 0, -0.2); b.ball(c3, 0.16, 0, -0.16, y + 0.06, 0.1, 1.5, 0.3, 1); break;
     case 'slices': for (let i = 0; i < 4; i++) { b.cyl(c2, 0.2, 0.2, 0.05, 10, (i - 1.5) * w * 0.2, y + 0.04 + (i % 2) * 0.03, (i % 2 ? 0.14 : -0.14), 0, 0, 0.2); b.cyl(c3, 0.15, 0.15, 0.055, 10, (i - 1.5) * w * 0.2, y + 0.04 + (i % 2) * 0.03, (i % 2 ? 0.14 : -0.14), 0, 0, 0.2); } break;
     case 'chunks': for (let i = 0; i < 12; i++) b.rbox(i % 3 === 0 ? c3 : i % 3 === 1 ? c2 : CREAM, 0.12, 0.1, 0.12, (pr(i) - 0.5) * w * 0.7, y + 0.03 + pr(i + 2) * 0.05, (pr(i + 5) - 0.5) * d * 0.7, 0.02, pr(i), pr(i + 1), 0); break;
@@ -273,7 +276,7 @@ function genArms(a, pal, mat, s) {
     case 'slab': b.rbox(G, 0.66, 0.6, 0.8, s * 0.16, 0.12, 0, 0.08); for (let i = -1; i <= 1; i++) { b.box(fc(CREAM, 'L'), 0.16, 0.05, 0.04, s * (0.16 + i * 0.18), 0.12, 0.41, 0, 0, i % 2 ? 0.6 : -0.6); b.ball(fc(i ? 0x6fd0ff : 0xff5a7a, 'G'), 0.06, 0, s * (0.16 + i * 0.18), 0.43, 0.2 * i); } break;
   }
   if (hz()) b.gbox('G', 2, 0.05, 0.05, 0.4, s * 0.48, 0.14, 0);
-  const f = forelimb(b, s, x, yE, zH, w);
+  const f = forelimb(b, s, x, yE, zH, w, { pincer: 'pincer', wing: 'feather', flipper: 'fin', fist: 'fist', scythe: 'hook', ribbon: 'wrap', tentacle: 'tentacle', slab: 'block' }[k]);
   switch (k) {
     case 'pincer': f.cone('S', 0.12, 0.62, 5, s * x, yE + 0.3, zH + 0.12, H - 0.2); f.cone('SD', 0.09, 0.46, 5, s * x, yE + 0.14, zH + 0.16, H + 0.12); break;
     case 'wing': f.flex(0.3, true); for (let i = 0; i < 5; i++) f.cone(i % 2 ? fc(CREAM, 'PL') : 'SL', 0.1, 0.7, 4, s * (x + 0.2), yE + 0.1, 0.1 + i * 0.16, -1.9, 0, s * -0.4); f.flex(0); break;
@@ -296,6 +299,9 @@ const LEGP = {
   pillar: { hipY: 1.9, L1: 0.9, L2: 0.9, hx: 0.6, fx: 0.72, bend: [0, 0, 1], r: 0.32, foot: 'round', step: [0.6, 0.3, 0.26], quad: [0.62, 0.8], tail: 'thin' },
   tentacle: { hipY: 1.5, L1: 0.9, L2: 1.0, hx: 0.6, fx: 1.4, bend: [0, 1, 0], r: 0.16, foot: 'tip', step: [0.5, 0.34, 0.16], quad: [0.4, 0.8] },
   slab: { hipY: 1.7, L1: 0.82, L2: 0.82, hx: 0.5, fx: 0.56, bend: [0, 0, 1], r: 0.22, foot: 'block', step: [0.56, 0.26, 0.22], flat: 0xb06a2a },
+  // four-legged cats: a long low body on slim legs. The lynx stands square and steps short; the cheetah is all leg and stride.
+  lynx: { hipY: 1.5, L1: 0.74, L2: 0.78, hx: 0.5, fx: 0.56, bend: [0, 0, -1], r: 0.17, foot: 'paw', step: [0.62, 0.34, 0.17], quad: [0.66, 0.74], tail: 'puff' },
+  cheetah: { hipY: 1.86, L1: 0.92, L2: 1.0, hx: 0.44, fx: 0.48, bend: [0, 0, -1], r: 0.14, foot: 'long', step: [1.0, 0.5, 0.13], quad: [0.8, 0.96], tail: 'thin' },
 };
 function genLegs(l, pal, mat) {
   const P = LEGP[l.k], group = new THREE.Group(), hipY = P.hipY, r = P.r;
@@ -394,7 +400,7 @@ for (const S of Object.values(SPEC)) {
   SPECIES_BUILDERS['core_' + S.s] = (pal, mat) => genCore(S, pal, mat);
 }
 ARMS.forEach((a, i) => { SPECIES_BUILDERS[a.id] = (pal, mat, s) => { const A = genArms(a, pal, mat, s); A.group.add(armMark(i, A.group, pal, mat, s || 1)); return A; }; });
-for (const l of LEGS) SPECIES_BUILDERS[l.id] = (pal, mat) => genLegs(l, pal, mat);
+for (const l of LEGS) SPECIES_BUILDERS[l.id] = (pal, mat) => (NEW_LEGS[l.k] ? NEW_LEGS[l.k](l, pal, mat) : genLegs(l, pal, mat));
 for (const w of WEAPONS) SPECIES_BUILDERS[w.id] = (pal, mat) => genWeapon(w, pal, mat);
 BACKS.forEach((k, i) => { SPECIES_BUILDERS[k.id] = (pal, mat) => { const U = genBack(k, pal, mat); U.group.add(backMark(i, U.group, pal, mat)); return U; }; });
 

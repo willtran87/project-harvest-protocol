@@ -740,4 +740,26 @@ body[data-theme='horror'] .obuild .ochange { font-size: 13px; }
 .obuild .ob2 { flex-wrap: wrap; gap: 2px 12px; }
 @media (max-width: 1100px) { .obuild .ob1 span { display: none; } .oguests .mt { width: 31px; height: 31px; } .mg { margin-right: 6px; } .mrow .mi.todo b { display: none; } .obuild .me { width: 46px; height: 46px; } }
 @media (max-height: 680px) { .oprog { display: none; } .ocol { bottom: 100px; gap: 7px; } .os-t { -webkit-line-clamp: 3; } .ospot { padding: 7px 10px; } .odetail .brief { font-size: 13px; } .mg { margin-bottom: 4px; } .oc-n { display: none; } }
+/* toppings, drinks and sides: the row on the build card and its picker (data/toppings.js) */
+.obuild { position: relative; }
+.obuild .ob4 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 2px; font-size: 13px; }
+.obuild .ob4 .otops b { margin-left: 4px; }
+.obuild .ob4 .otops, .otoppick .th0 .btn { font-size: 13px; padding: 3px 10px; min-height: 0; min-width: 0; line-height: 1.3; border-width: 2px; }
+.obuild .tcell { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 9px; border: 1px dashed var(--line, rgba(120, 90, 70, 0.4)); opacity: 0.6; white-space: nowrap; }
+.obuild .tcell.on { border-style: solid; opacity: 1; }
+.tdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.35); flex: none; }
+.otoppick { position: absolute; left: 0; bottom: calc(100% + 8px); width: min(760px, 62vw); max-height: 62vh; overflow: auto; padding: 10px 12px; z-index: 30; font-size: 13px; }
+.otoppick .th0 { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
+.otoppick .th0 span { opacity: 0.75; flex: 1; }
+.otoppick .tcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.otoppick h5 { margin: 0 0 4px; font-family: var(--font-head); text-transform: var(--caps); font-size: 13px; }
+.otoppick .trow { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 6px; align-items: center; width: 100%; text-align: left; padding: 4px 6px; margin-bottom: 3px; border-radius: 6px; border: 1px solid transparent; background: rgba(127, 127, 127, 0.1); color: inherit; font: inherit; cursor: pointer; }
+.otoppick .trow .tn { font-weight: 700; }
+.otoppick .trow .td { grid-column: 2 / 4; opacity: 0.8; font-size: 13px; line-height: 1.25; }
+.otoppick .trow .tp { white-space: nowrap; }
+.otoppick .trow.on { border-color: currentColor; background: rgba(127, 127, 127, 0.22); }
+.otoppick .trow.shop { background: transparent; border-style: dashed; border-color: rgba(127, 127, 127, 0.45); }
+.otoppick .trow.cant { opacity: 0.5; }
+.otoppick .trow:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+@media (max-width: 1100px) { .otoppick .tcols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* ================= mission list + top bar (end) ================= */

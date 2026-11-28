@@ -23,7 +23,9 @@ const FLOORS = {
 };
 // how each leg set meets the ground
 const LEGFAM = { legs_biped: 'foot', legs_rj: 'foot', legs_trot: 'foot', legs_tripod: 'pad', legs_ostrich: 'claw', legs_hopper: 'claw', legs_waddle: 'flip', legs_flipper: 'flip', legs_paddle: 'flip',
-  legs_quad: 'pad', legs_hex: 'pad', legs_crab: 'pad', legs_pillar: 'slab', legs_slab: 'slab', legs_tentacle: 'tent', legs_tread: 'track', legs_wheel: 'wheel', legs_ball: 'ball', legs_slither: 'tail', legs_hover: 'hover' };
+  legs_quad: 'pad', legs_hex: 'pad', legs_crab: 'pad', legs_pillar: 'slab', legs_slab: 'slab', legs_tentacle: 'tent', legs_tread: 'track', legs_wheel: 'wheel', legs_ball: 'ball', legs_slither: 'tail', legs_hover: 'hover',
+  legs_hotwheel: 'wheel', legs_armadillo: 'ball', legs_rotor: 'hover', legs_batwing: 'hover', legs_goosewing: 'hover', legs_dodojet: 'hover', legs_subhull: 'hover',
+  legs_python: 'tail', legs_cobra: 'tail', legs_viper: 'tail', legs_cater: 'tail', legs_lynx: 'claw', legs_cheetah: 'claw' };
 export const legFamily = (id) => LEGFAM[id] || 'foot';
 
 class PSys {

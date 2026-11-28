@@ -1,5 +1,6 @@
 import { SPECIES_BUILDERS } from './species-build.js';
 import { layerWeapon } from './detail.js';
+import { PARTS } from './parts.js';
 import { smallWar } from './warsurf.js';
 // Weapon, back-unit and drone models. Chassis parts (legs, cores, heads, arms) live in animal.js.
 // Forward is +Z, up is +Y. Food colour keys (wood, crust, pot, ...) resolve to plate in the war layer.
@@ -290,6 +291,18 @@ function b_shield(pal, mat) {
     bolts(b, [[s * 0.3, 0.6, -0.04]]);
   });
   if (!hz()) { b.ball('L', 0.3, 1, 0, 1.36, -0.42, 1, 0.6, 1); b.ball('woodD', 0.07, 0, 0, 1.56, -0.42); }
+  return { group: b.build(mat) };
+}
+// Wingmate beacon / "Extra Hands": a call box on a short mast with a bell (market) or a lit beacon (war). It had no model,
+// so its shop picture was a broken image and nothing showed on the frame.
+function b_wing(pal, mat) {
+  const b = nb(pal), war = hz();
+  b.cbox('M', 0.5, 0.42, 0.34, 0, 0.6, -0.38, 0.05);
+  b.cbox(war ? 'A' : 'cream', 0.36, 0.2, 0.04, 0, 0.64, -0.2, 0.02);
+  b.cyl('L', 0.03, 0.035, 0.62, 6, 0.14, 1.1, -0.42);
+  if (war) { b.gball('G', 2.2, 0.09, 1, 0.14, 1.46, -0.42); b.cyl('M', 0.12, 0.12, 0.04, 8, 0.14, 1.38, -0.42); b.sym((s) => bolts(b, [[s * 0.2, 0.78, -0.2]])); }
+  else { b.cone('butter', 0.15, 0.2, 8, 0.14, 1.42, -0.42); b.ball('pot', 0.045, 0, 0.14, 1.3, -0.42); b.torus('L', 0.06, 0.015, 0.14, 1.55, -0.42, 0, 0, 0, 8); }
+  b.gbox('G', 1.4, 0.2, 0.05, 0.02, 0, 0.66, -0.175);
   return { group: b.build(mat) };
 }
 function b_drone(pal, mat) {
@@ -906,7 +919,7 @@ export const BUILDERS = {
   ...ANIMAL,
   w_auto, w_needle, w_burst, w_flak, w_flame, w_grenade, w_cannon, w_blade, w_lance, w_chain, w_laser, w_tesla, w_micro, w_plasma, w_rail,
   w_grater, w_pop, w_rocket, w_chili, w_egg, w_whisk, w_honey, w_pea, w_hive,
-  b_none, b_missile, b_swarm, b_mortar, b_repair, b_boost, b_shield, b_drone, b_pulse, b_armor, b_arty, b_medic, b_cool,
+  b_none, b_missile, b_swarm, b_mortar, b_repair, b_boost, b_shield, b_drone, b_wing, b_pulse, b_armor, b_arty, b_medic, b_cool,
   b_ventburst, b_over, b_mines,
   w_gravy, w_boomer, w_skewer, w_fizz, w_fondue, b_sentry, b_field, b_ring,
   w_gumball, w_vortex, w_popcandy, w_straw, b_blink, b_picnic, b_barrage,
@@ -1024,10 +1037,62 @@ function fitWeapon(id, W, b) {
     case 'guard': b.torus('L', 0.2, 0.025, 0, -0.1, 0.14, 0, H, 0, 8); break;
   }
 }
+// One outline family per weapon kind, so a flame weapon, a lobber, a launcher and a beam read apart at a glance even when
+// the bodies behind them are similar. Everything hangs off the barrel line and stops at the muzzle: the firing point does not move.
+// Weapons whose own model already is the outline (a gumball machine, a wok, a boomerang) are left alone.
+const KIND_SKIP = new Set(['w_gumball', 'w_boomer', 'w_hive', 'w_micro', 'w_meatball', 'w_fondue', 'w_wok', 'w_snow', 'w_gravy', 'w_popcandy', 'w_grater', 'w_tesla', 'w_chain']);
+function kindShape(id, W, b) {
+  const d = PARTS[id]; if (!d || !d.wk || d.wk === 'blade' || KIND_SKIP.has(id)) return;
+  const war = hz(), mz = W.muzzle[2], y = W.muzzle[1] || 0, x = W.muzzle[0] || 0;
+  let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  const v = h % 3, body = war ? 'M' : 'cream', dark = war ? 'K' : 'woodD', hi = war ? 'L' : 'butter', red = war ? 'B' : 'tomato';
+  const glow = (k, r, gx, gy, gz) => b.gball('G', k, r, 0, gx, gy, gz);
+  switch (d.wk) {
+    case 'flame': { // a tank slung under, a flared nozzle and a pilot light
+      b.cyl(red, 0.15, 0.15, 0.5 + v * 0.06, 9, x, y - 0.3, mz * 0.42, H); b.ball(red, 0.15, 0, x, y - 0.3, mz * 0.42 + 0.26 + v * 0.03); b.ball(red, 0.15, 0, x, y - 0.3, mz * 0.42 - 0.26 - v * 0.03);
+      b.torus(hi, 0.155, 0.02, x, y - 0.3, mz * 0.42, 0, 0, 0, 9); b.cyl(dark, 0.025, 0.025, 0.3, 5, x, y - 0.16, mz * 0.6, 0.5);
+      b.cone(dark, 0.2 + v * 0.03, 0.34, 9, x, y, mz - 0.17, -H); b.torus(hi, 0.2 + v * 0.03, 0.025, x, y, mz - 0.01, 0, 0, 0, 9);
+      glow(2.4, 0.05, x, y - 0.14, mz - 0.04); break; }
+    case 'lob': { // an open cup tipped skyward: a mortar, not a gun
+      const r = 0.24 + v * 0.03;
+      b.cyl(body, r, r * 0.8, 0.5, 10, x, y + 0.2, mz - 0.22, 0.75); b.torus(red, r, 0.035, x, y + 0.37, mz - 0.06, 0.75 - H, 0, 0, 10);
+      b.cyl(dark, r * 0.8, r * 0.8, 0.04, 10, x, y + 0.36, mz - 0.07, 0.75);
+      b.box(dark, 0.05, 0.3, 0.05, x - 0.2, y - 0.1, mz - 0.3, 0.5); b.box(dark, 0.05, 0.3, 0.05, x + 0.2, y - 0.1, mz - 0.3, 0.5); break; }
+    case 'shell': { // a short fat barrel with a heavy muzzle collar
+      b.cyl(body, 0.2, 0.22, 0.5, 10, x, y, mz - 0.3, H); b.cyl(dark, 0.26, 0.26, 0.12, 10, x, y, mz - 0.05, H); b.cyl(dark, 0.24, 0.24, 0.08, 10, x, y, mz - 0.5, H);
+      for (let i = 0; i < 4; i++) b.box(hi, 0.05, 0.05, 0.3, x + Math.cos(i * H + 0.78) * 0.22, y + Math.sin(i * H + 0.78) * 0.22, mz - 0.28); break; }
+    case 'missile': { // a boxed pod of tubes with fins behind it
+      const w = 0.42 + v * 0.05;
+      b.cbox(body, w, 0.36, 0.56, x, y + 0.04, mz - 0.3, 0.04); b.box(red, w + 0.02, 0.06, 0.58, x, y + 0.2, mz - 0.3);
+      for (const [ox, oy] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { b.cyl(dark, 0.075, 0.075, 0.06, 7, x + ox * w * 0.24, y + 0.04 + oy * 0.09, mz - 0.01, H); }
+      for (const sx of [-1, 1]) b.box(hi, 0.03, 0.26, 0.22, x + sx * (w / 2 + 0.02), y + 0.04, mz - 0.62, 0.5); break; }
+    case 'laser': { // a long slim emitter stepped with lens rings and a lit tip
+      for (let i = 0; i < 3; i++) b.torus(hi, 0.13 - i * 0.02, 0.028, x, y, mz - 0.14 - i * 0.2, 0, 0, 0, 10);
+      b.cyl(dark, 0.05, 0.06, 0.66, 7, x, y, mz - 0.34, H);
+      for (const sx of [-1, 1]) b.box(body, 0.03, 0.2 + v * 0.04, 0.34, x + sx * 0.12, y + 0.02, mz - 0.7);
+      glow(2.6, 0.07, x, y, mz - 0.02); break; }
+    case 'plasma': { // a glowing chamber in the middle of the barrel, bound with coils
+      const cz = mz * 0.58;
+      glow(2.0, 0.2 + v * 0.02, x, y + 0.02, cz); b.torus(dark, 0.22 + v * 0.02, 0.035, x, y + 0.02, cz - 0.12, 0, 0, 0, 10); b.torus(dark, 0.22 + v * 0.02, 0.035, x, y + 0.02, cz + 0.12, 0, 0, 0, 10);
+      b.torus(hi, 0.24 + v * 0.02, 0.025, x, y + 0.02, cz, H, 0, 0, 10); b.cone(body, 0.16, 0.26, 8, x, y, mz - 0.13, H); break; }
+    case 'rail': { // two flat rails with daylight between them
+      const L = 0.9 + v * 0.1;
+      for (const sy of [-1, 1]) { b.box(body, 0.1, 0.05, L, x, y + sy * 0.11, mz - L / 2); b.box(hi, 0.12, 0.02, L * 0.9, x, y + sy * 0.145, mz - L / 2); }
+      for (let i = 0; i < 3; i++) b.box(dark, 0.14, 0.3, 0.05, x, y, mz - 0.14 - i * L * 0.36);
+      if (war) b.gbox('G', 1.8, 0.03, 0.03, L * 0.8, x, y, mz - L / 2); break; }
+    case 'bullet': { // guns stay guns, but the business end says which sort
+      if ((d.pellets || 1) > 1) { b.cone(dark, 0.24, 0.34, 9, x, y, mz - 0.17, -H); b.torus(hi, 0.24, 0.03, x, y, mz - 0.01, 0, 0, 0, 9); } // a scatter bell
+      else if (d.rate >= 10) { for (let i = 0; i < 3; i++) b.cyl(dark, 0.035, 0.035, 0.6, 5, x + Math.cos(i * 2.094) * 0.09, y + Math.sin(i * 2.094) * 0.09, mz - 0.3, H); b.cyl(hi, 0.15, 0.15, 0.04, 9, x, y, mz - 0.04, H); b.cyl(hi, 0.15, 0.15, 0.04, 9, x, y, mz - 0.56, H); } // a cluster of thin barrels
+      else if (d.burst) { for (let i = -1; i <= 1; i++) b.cyl(dark, 0.05, 0.05, 0.44, 6, x, y + i * 0.11, mz - 0.22, H); b.box(body, 0.14, 0.38, 0.08, x, y, mz - 0.44); } // three stacked barrels
+      else if (d.range >= 34) { b.cyl(dark, 0.04, 0.05, 0.6, 6, x, y, mz - 0.3, H); b.torus(hi, 0.11, 0.022, x, y + 0.2, mz * 0.45, 0, 0, 0, 9); b.cyl(dark, 0.07, 0.07, 0.4, 7, x, y + 0.2, mz * 0.45, H); b.box(dark, 0.03, 0.3, 0.03, x - 0.1, y - 0.18, mz - 0.2, 0, 0, 0.4); b.box(dark, 0.03, 0.3, 0.03, x + 0.1, y - 0.18, mz - 0.2, 0, 0, -0.4); } // a long thin barrel, a glass and a bipod
+      else { for (let i = 0; i < 3; i++) b.torus(i === 1 ? hi : dark, 0.12, 0.024, x, y, mz - 0.1 - i * 0.12, 0, 0, 0, 9); } // a ringed muzzle brake
+      break; }
+  }
+}
 for (const id of Object.keys(BUILDERS)) {
   if (!id.startsWith('w_')) continue;
   const f = BUILDERS[id];
-  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); layerWeapon(id, W, b, FIT[id]); W.group.add(b.build(mat)); return W; };
+  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); kindShape(id, W, b); layerWeapon(id, W, b, FIT[id]); W.group.add(b.build(mat)); return W; };
 }
 
 // Back units that shared a model with another get their own piece: the swarm rack its drone roost, the repair pot its ladle arm, the overcharger its gauge.

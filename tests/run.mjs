@@ -23,7 +23,7 @@ for (const [file, ...args] of list) {
   if (!existsSync(new URL('./' + file, import.meta.url))) { rows.push([file, 'skipped (not present)', 0]); continue; }
   if (noBrowser && file.includes('.browser.')) { rows.push([file, 'skipped (--no-browser)', 0]); continue; }
   const t = Date.now();
-  const r = spawnSync(process.execPath, ['--import', './tests/lib/seed.mjs', 'tests/' + file, ...args], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...process.env, HP_SEED: process.env.HP_SEED || '1' } });
+  const r = spawnSync(process.execPath, ['--import', './tests/lib/seed.mjs', 'tests/' + file, ...args], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 12 * 60000, killSignal: 'SIGKILL', env: { ...process.env, HP_SEED: process.env.HP_SEED || '1' } });
   const secs = (Date.now() - t) / 1000, ok = r.status === 0;
   const tail = ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(ok ? -1 : -25).join('\n');
   rows.push([[file, ...args].join(' '), ok ? 'ok' : 'FAILED', secs]);

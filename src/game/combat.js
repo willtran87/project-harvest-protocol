@@ -4,6 +4,7 @@ import { toonMat } from '../gfx/build.js';
 import { rand, angDiff, clamp } from '../core/util.js';
 import { wfx } from './weaponfx.js';
 import { speciesFx } from './speciesfx.js';
+import { MUN } from './munitions.js';
 
 const _c = new THREE.Color();
 const _c2 = new THREE.Color();
@@ -94,6 +95,8 @@ export class Projectiles {
     };
     p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
     p.life0 = p.life;
+    // signature munitions (looks only, munitions.js): the player's shots take their species' shape and colours
+    if (p.team === 0 && p.style && p.sp === undefined) { const mu = this.game.player && this.game.player.mun; if (mu) p.sp = mu.all || (p.style === mu.wlId ? mu.wl : p.style === mu.wrId ? mu.wr : null) || null; }
     { const st = this.game.structs; p.gy = o.gy ?? (st ? st.heightAt(p.x, p.z, p.y - 0.6) : 0); } // the level the shot is travelling on
     if (p.kind === 'flame' || p.pierce) p.hitSet = new Set();
     this.list.push(p);
@@ -212,7 +215,12 @@ export class Projectiles {
       if (k >= 1) {
         L.mesh.visible = false;
         g.explode(L.x1, L.z1, L.aoe, L.dmg, L.team, { color: L.color, big: true, top: true });
+        if (L.zone) g.zones.add({ ...L.zone, x: L.x1, z: L.z1 }); // a sticky lob leaves its patch where it lands
         this.lobs.splice(i, 1);
+        if (L.skip > 0) { // a skipping lob carries on along its line with a smaller blast each time
+          const dx = L.x1 - L.x0, dz = L.z1 - L.z0, d = Math.hypot(dx, dz) || 1, hop = Math.min(7, Math.max(3.5, d * 0.45));
+          this.lob({ team: L.team, x0: L.x1, y0: 0.4, z0: L.z1, x1: L.x1 + (dx / d) * hop, z1: L.z1 + (dz / d) * hop, T: Math.max(0.4, L.T * 0.55), dmg: L.dmg * 0.6, aoe: L.aoe * 0.85, color: L.color, height: Math.max(2, L.height * 0.5), zone: L.zone, skip: L.skip - 1 });
+        }
       }
     }
     this._draw();
@@ -258,10 +266,10 @@ export class Projectiles {
       default:
         if (p.team === 1 && !hz) { p.trailT = 0.09; fx.glow.spawn(p.x, p.y, p.z, rand(-0.4, 0.4), rand(0.2, 0.8), rand(-0.4, 0.4), 0.3, 0.12, 0.02, 0xffffff, p.color, 0, 0, 0, 1.6); }
         else if (hz && p.team === 1) { p.trailT = 0.07; fx.glow.spawn(p.x - dx * 0.3, p.y, p.z - dz * 0.3, 0, 0, 0, 0.12, 0.2, 0.04, p.color, 0x5a0a04, 0, 0, 0, 1.6); }
-        else { const T = p.team === 0 && TRAILS[p.style]; if (T) { p.trailT = T[1]; trailBit(fx, T[0], p, dx, dz, hz, hz ? p.color : this._foodCol(p)); } else p.trailT = 5; }
+        else { const T = p.team === 0 && ((p.sp && MUN[p.sp] && [MUN[p.sp].t, 0.06]) || TRAILS[p.style]); if (T) { p.trailT = T[1]; trailBit(fx, T[0], p, dx, dz, hz, hz ? p.color : this._foodCol(p)); } else p.trailT = 5; }
     }
   }
-  _foodCol(p) { const F = FOOD[p.style]; if (!F) return p.color; return Array.isArray(F[0]) ? F[0][(p.fs || 0) % F[0].length] : F[0]; }
+  _foodCol(p) { const F = (p.sp && MUN[p.sp] && MUN[p.sp].f) || FOOD[p.style]; if (!F) return p.color; return Array.isArray(F[0]) ? F[0][(p.fs || 0) % F[0].length] : F[0]; }
 
   // cluster shells throw a ring of fragments where they burst
   _frag(p, on) {
@@ -373,11 +381,13 @@ export class Projectiles {
         k = 2.2 - t * 1.2;
       } else if (p.kind === 'plasma') { const s = 1 + Math.sin(p.age * 30) * 0.15; w *= s; l *= s; h *= s; }
       let ang = p.ang;
-      if (!this.food && p.kind === 'bullet') { const W = WAR[p.style]; if (W) { h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) ang = p.ang + p.age * W[3]; } }
+      const MU = p.sp ? MUN[p.sp] : null; // a species munition overrides the weapon's own flight shape
+      if (!this.food && MU && p.kind !== 'flame' && p.kind !== 'laser') { const W = MU.w; h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) ang = p.ang + p.age * W[3]; _c.lerp(_c2.set(MU.c), 0.55); }
+      else if (!this.food && p.kind === 'bullet') { const W = WAR[p.style]; if (W) { h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) ang = p.ang + p.age * W[3]; } }
       if (this.food) {
         k = 1;
         if (p.kind !== 'flame') {
-          const F = FOOD[p.style] || (p.team === 1 ? THROWN : null);
+          const F = (MU && MU.f) || FOOD[p.style] || (p.team === 1 ? THROWN : null);
           if (p.fs === undefined) p.fs = (Math.random() * 8) | 0;
           const base = Math.max(0.24, p.wid * 1.3);
           if (F) { _c.set(Array.isArray(F[0]) ? F[0][p.fs % F[0].length] : F[0]); w = h = base * (F[1] || 1); l = w * (F[2] || 1); if (!F[2]) ang = p.ang + p.age * 9 + p.fs; }

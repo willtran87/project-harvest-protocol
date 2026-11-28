@@ -140,7 +140,7 @@ for (const idx of LAYERS) {
       });
     } else {
       const f = fit([body], points(L.group)); if (f.gap > FLOAT) fault('legs', what, f.gap, 'chassis floats under the body');
-      box.setFromObject(L.group); if (L.kind !== 'hover' && box.min.y > 0.14) fault('legs', what, box.min.y, 'chassis off the ground'); else if (box.min.y < -0.2) fault('legs', what, -box.min.y, 'chassis under the ground');
+      box.setFromObject(L.group); if (L.kind !== 'hover' && L.kind !== 'flyer' && box.min.y > 0.14) fault('legs', what, box.min.y, 'chassis off the ground'); else if (box.min.y < -0.2) fault('legs', what, -box.min.y, 'chassis under the ground');
     }
   }
   // legs in motion: walk each leg set for a second and a half and re-measure the joins while it moves
@@ -213,6 +213,18 @@ for (const idx of LAYERS) {
     const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group)); for (const a of m.arms) fs.push(field(a.pauld));
     const f = fit(fs, points(m.flairG)); if (f.gap > FLOAT) fault('flair', what, f.gap, 'flair pole floats');
   }
+  // tails and mantles: each seats on every body (and, for the mantle, on the body with a pack fitted) without floating or being buried
+  if (want('tail')) for (const tl of by('tail')) { if (tl.id === 'tl_none') continue; for (const c of cores) {
+    const what = `${LN[idx]} ${tl.id} on ${c.id}`, m = tryFrame('tail', what, { tail: tl.id, core: c.id }, idx); rec('tail'); if (!m) continue; if (!m.tail) { fault('tail', what, 9, 'tail missing'); continue; }
+    const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
+    const f = fit(fs, points(m.tail.root)); if (f.gap > FLOAT) fault('tail', what, f.gap, 'tail floats off the hull'); else if (f.sunk > 0.6) fault('tail', what, f.sunk, 'tail buried in the hull');
+  } }
+  if (want('mantle')) for (const mt of by('mantle')) { if (mt.id === 'mt_none') continue; for (const c of cores) for (const bk of ['b_none', 'b_missile']) {
+    const what = `${LN[idx]} ${mt.id} on ${c.id}${bk !== 'b_none' ? ' with pack' : ''}`, m = tryFrame('mantle', what, { mantle: mt.id, core: c.id, bl: bk, br: bk }, idx); rec('mantle'); if (!m) continue; if (!m.mantle) { fault('mantle', what, 9, 'mantle missing'); continue; }
+    const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
+    const base = m.mantle.root.getObjectByName('mantleBase'), f = fit(fs, points(base || m.mantle.root)), all = fit(fs, points(m.mantle.root));
+    if (f.gap > FLOAT) fault('mantle', what, f.gap, 'mantle floats off the hull'); else if (all.sunk > 0.6) fault('mantle', what, all.sunk, 'mantle buried in the hull');
+  } }
   // cables (war layer): both ends of every cable sit on the part they plug into. Frames are wired "dry" (routed, nothing merged in),
   // so each end is measured against the bare part, not against its own socket. Every part is tried in several mixed builds
   // (K rounds, each pairing every body with a different head, arms, legs, pack and weapons), as the player's frame and as a held one.

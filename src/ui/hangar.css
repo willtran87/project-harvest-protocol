@@ -114,6 +114,18 @@ body[data-theme='horror'] .bright h3 { font-size: 0.95em; }
 .srow .meter { height: 0.62em; }
 .srow.cap.over .k, .srow.cap.over .v { color: var(--bad); } .srow.cap .v em { font-style: normal; }
 .srow.cap .meter { height: 0.8em; }
+/* Portion / Load: the meter runs to the hard limit; the 100% mark and the paid-for zone past it are drawn on it */
+.srow.cap .meter.zoned { position: relative; overflow: hidden; }
+.srow.cap .meter .softz { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--warn, #d98a1f) 55%, transparent) 3px 6px); pointer-events: none; text-decoration: none; }
+.srow.cap .meter .mark { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; text-decoration: none; }
+.srow.cap.soft .k, .srow.cap.soft .v { color: var(--warn, #b86a12); }
+.srow.cap .meter.soft > i { background: var(--warn, #d98a1f); }
+.wstate { margin: 0.05em 0 0.1em; line-height: 1.2; font-size: 0.95em; color: var(--ink2); }
+.wstate b { color: var(--ink); } .wstate s { text-decoration: none; opacity: 0.7; font-weight: 400; }
+.wstate.ws-light b { color: var(--good); }
+.wstate.ws-heavy b, .wstate.ws-overloaded b { color: var(--warn, #b86a12); }
+.wstate.ws-overloaded span { color: var(--warn, #b86a12); }
+.wstate.ws-illegal b, .wstate.ws-illegal span { color: var(--bad); }
 .bkeys { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2em 0.6em; margin-top: 0.2em; }
 .bkey { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; line-height: 1.25; }
 .bkey kbd { font: inherit; font-size: 0.92em; font-weight: 700; border: 1.5px solid var(--line); border-bottom-width: 3px; border-radius: 0.35em; padding: 0 0.35em; background: var(--bg2); white-space: nowrap; flex: none; }
@@ -177,7 +189,8 @@ body[data-theme='horror'] .bmark span { border-radius: 0; font-size: 0.92em; bor
 .prow.look .th img { transform: scale(1.9) translateY(-6%); }
 /* slot buttons: the body face, which is narrow enough for "Seasoning" on one line */
 .bslots .slot { font-family: var(--font-body); font-weight: 700; text-transform: none; letter-spacing: 0; overflow-wrap: normal; word-break: normal; }
-.bdetail { max-height: 34%; } .bdetail .dh { flex-wrap: wrap; gap: 0.1em 0.6em; } .bdetail .dh .nm { white-space: normal; overflow: visible; }
+/* fixed height: a card that grew on hover shrank the list, slid the hovered row from under the pointer, lost the hover and shrank back, several times a second */
+.bdetail { height: 34%; max-height: 34%; } .bdetail .dh { flex-wrap: wrap; gap: 0.1em 0.6em; } .bdetail .dh .nm { white-space: normal; overflow: visible; }
 .bigth { width: 3.3em; height: 3.3em; }
 .srow .k small { display: block; font-size: 0.9em; opacity: 0.75; letter-spacing: 0; text-transform: none; line-height: 1; }
 .srow .meter { position: relative; } .srow .meter .mk { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: 0.55; text-decoration: none; }
@@ -193,3 +206,46 @@ body[data-theme='horror'] .bhint .coach { border-radius: 0; }
 .bdrawer { pointer-events: auto; } .bdrawer .fbtn { pointer-events: auto; font: inherit; font-size: 1em; background: var(--bg2); color: var(--ink2); border: 2px solid var(--dim); border-radius: 999px; padding: 0.05em 0.6em; white-space: nowrap; flex: none; } .bdrawer .fbtn.on { color: var(--ink); border-color: var(--accent); background: var(--bg); }
 .bdrawer .obtn .fbtn { white-space: normal; }
 @media (max-width: 1150px) { .bhint .coach { display: none; } }
+
+/* ---- round three: room for the list, one-line slot tabs, a steady card, one toolbar ---- */
+/* slot tabs: one line each, the worn part as a small picture; six or more wrap to a second compact row, never mid-word */
+.bslots { flex-wrap: wrap; gap: 0.25em; padding: 0.35em 0.45em; }
+.bslots .slot { flex: 1 1 auto; min-height: 1.9em; flex-direction: row; gap: 0.3em; padding: 0.12em 0.45em; white-space: nowrap; overflow: visible; }
+.bslots .slot span { white-space: nowrap; }
+.bslots .slot .sth { width: 1.5em; height: 1.5em; image-rendering: pixelated; flex: none; }
+.bslots .slot.lit, .prow.lit, .rb.lit { outline: 2px solid var(--gold); outline-offset: 1px; }
+/* the list: a thin scrollbar that shows, headers that stay, rows a little tighter */
+.blist { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; gap: 0.2em; }
+.bsec { position: sticky; top: -0.4em; z-index: 2; background: var(--bg); }
+.prow.cant { opacity: 0.55; } .prow.cant:hover, .prow.cant.kbf, .prow.cant.sel, .prow.cant:focus-visible { opacity: 0.9; }
+.blist.fresh .prow, .blist.fresh .bsec { animation: brin 0.16s ease both; }
+@keyframes brin { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .blist.fresh .prow, .blist.fresh .bsec { animation: none; } }
+.bpos { position: absolute; right: 0.9em; bottom: calc(26% + 0.25em); z-index: 3; pointer-events: none; font-variant-numeric: tabular-nums; color: var(--ink2); background: var(--bg); border: 1px solid var(--dim); border-radius: 999px; padding: 0 0.5em; line-height: 1.3; }
+.bpos:empty { display: none; }
+/* the card: a fixed height (a card that resized on hover made the list flicker), what the part is and does, the main action first */
+.bdetail { height: 26%; max-height: 26%; }
+.bdetail .dact { margin-top: 0.25em; }
+.bdetail .dact .fbtn.act { font-weight: 700; padding: 0.16em 0.9em; }
+.bdetail .dact .fbtn.act.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+/* the sheet: one word and one number for weight; rows a tried-on part does not move step back */
+.wstate { white-space: nowrap; }
+.bright.trying .srow:not(.up):not(.dn):not(.cap) { opacity: 0.45; }
+.bright h3 .pl { white-space: nowrap; }
+/* the rail's tools: one short line each, nothing wraps */
+.rb.sm { flex-direction: row; justify-content: flex-start; gap: 0.3em; padding: 0.1em 0.25em; }
+.rb.sm span { white-space: nowrap; line-height: 1.2; } .rb.sm i { font-size: 1.05em; width: 1.1em; text-align: center; }
+/* what this visit has changed, by the launch button */
+.bgo .bsum { display: flex; align-items: center; gap: 0.6em; padding: 0.25em 0.7em; pointer-events: auto; white-space: nowrap; font-size: calc(clamp(13px, 0.68vw + 0.78vh, 24px) * var(--ts, 1) / var(--uis, 1)); }
+.bgo .bsum .coin { margin-right: 0.15em; }
+/* the marker on the frame carries "trying on" and the equip moment */
+.bmark.try span { background: var(--gold); color: #2a1a10; border-color: var(--gold); white-space: nowrap; }
+.bmark.fit span { background: var(--good, #2f8f5b); color: #fff; border-color: var(--good, #2f8f5b); white-space: nowrap; }
+.bmark.fit i { animation-duration: 0.5s; border-style: solid; }
+/* the first-visit card and Tabs's strip do not share the top of the gap */
+body:has(#bcoach) .btabs { display: none; }
+.bslots { display: grid; }
+.bslots .slot { min-width: 0; justify-content: center; }
+.bslots.many .slot .sth { display: none; }
+.prow .nm { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.1; }
+.dtags .tg.more { cursor: help; }

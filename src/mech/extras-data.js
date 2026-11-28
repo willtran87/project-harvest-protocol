@@ -1,17 +1,19 @@
 // Extra equipment slots: shoulder mounts, weapon mods, dash drives, tuning presets, knacks, coats and flair.
 // They are ordinary catalogue parts, so the shop, ownership, cards and saved builds all treat them like any other.
 // `mod` = stat changes (x multiplies, *Add adds); `wm` = changes to the weapon in the matching hand.
+import { TM_PARTS } from './tailmantle-data.js';
 
 const E = (id, kind, cozy, horror, price, o = {}) => ({ id, kind, name: [cozy[0], horror[0]], desc: [cozy[1], horror[1]], price, ...o });
 const BOOST = { type: 'boost', speed: 27, time: 0.22, cost: 27, cd: 0.9 };
 
-export const EXTRA_SLOTS = ['sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'pattern', 'flair'];
-export const EXTRA_KIND = { sl: 'shoulder', sr: 'shoulder', ml: 'wmod', mr: 'wmod', dash: 'dash', tune: 'tune', perk: 'perk', pattern: 'pattern', flair: 'flair' };
+export const EXTRA_SLOTS = ['sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'pattern', 'flair', 'tail', 'mantle'];
+export const EXTRA_KIND = { sl: 'shoulder', sr: 'shoulder', ml: 'wmod', mr: 'wmod', dash: 'dash', tune: 'tune', perk: 'perk', pattern: 'pattern', flair: 'flair', tail: 'tail', mantle: 'mantle' };
 export const EXTRA_LABEL = {
   sl: ['Left Shoulder', 'L Shoulder'], sr: ['Right Shoulder', 'R Shoulder'], ml: ['Left Seasoning', 'L Weapon Mod'], mr: ['Right Seasoning', 'R Weapon Mod'],
   dash: ['Dash', 'Dash Drive'], tune: ['Tuning', 'Tuning'], perk: ['Knack', 'Perk'], pattern: ['Coat', 'Pattern'], flair: ['Flair', 'Flair'],
+  tail: ['Tail', 'Tail Unit'], mantle: ['Topper', 'Mantle'],
 };
-export const EXTRA_DEFAULT = { sl: 'sh_none', sr: 'sh_none', ml: 'm_none', mr: 'm_none', dash: 'd_none', tune: 't_none', perk: 'k_none', pattern: 'pt_none', flair: 'f_none' };
+export const EXTRA_DEFAULT = { sl: 'sh_none', sr: 'sh_none', ml: 'm_none', mr: 'm_none', dash: 'd_none', tune: 't_none', perk: 'k_none', pattern: 'pt_none', flair: 'f_none', tail: 'tl_none', mantle: 'mt_none' };
 export const EXTRA_STARTER = Object.values(EXTRA_DEFAULT);
 
 export const EXTRA_PARTS = [
@@ -38,6 +40,9 @@ export const EXTRA_PARTS = [
   E('d_none', 'dash', ['As They Come', 'Whatever the legs do naturally.'], ['Factory Drive', 'Use the chassis default.'], 0),
   E('d_boost', 'dash', ['Belly Slide', 'A long, fast, steerable skid.'], ['Boost Drive', 'Persistent steerable boost.'], 900, { dash: BOOST }),
   E('d_jump', 'dash', ['Big Hop', 'Up and over. Untouchable in the air.'], ['Jump Jets', 'Leap with a landing blast; untargetable mid-air.'], 1100, { dash: { type: 'jump', speed: 24, time: 0.5, cost: 30, cd: 1.1 } }),
+  E('d_roll', 'dash', ['Tuck and Roll', 'Curl up and tumble through. Knocks land at half strength while you roll.'], ['Roll Drive', 'Tucked roll: half damage taken for its length, shoulders light hostiles aside.'], 1000, { dash: { type: 'roll', speed: 25, time: 0.42, cost: 26, cd: 1.0 } }),
+  E('d_burrow', 'dash', ['Dig Under', 'Down a hole, along a bit, up with a thump. Nothing can reach you below.'], ['Burrow Drive', 'Tunnel for 0.6 s, untargetable, then erupt: 55 damage in 3.5 m.'], 1400, { dash: { type: 'burrow', speed: 20, time: 0.6, cost: 34, cd: 1.6 } }),
+  E('d_glide', 'dash', ['Long Glide', 'Wings out, feet up. Sails over gaps and puddles and sets down with a gust.'], ['Glide Drive', 'Long low glide over gaps and ground hazards; landing gust shoves light hostiles back.'], 1300, { dash: { type: 'glide', speed: 19, time: 0.95, cost: 30, cd: 1.5 } }),
   E('d_ram', 'dash', ['Shoulder Barge', 'The longer the run-up, the bigger the bump.'], ['Ram Drive', 'Charge that builds speed and damage the longer it runs.'], 1100, { dash: { type: 'ram', speed: 22, time: 0.4, cost: 32, cd: 1.4 } }),
   // ---- tuning presets ----
   E('t_none', 'tune', ['Balanced', 'Just right.'], ['Balanced', 'No trade-offs.'], 0),
@@ -82,6 +87,8 @@ export const EXTRA_PARTS = [
   E('f_chef', 'flair', ['Chef Hat', 'Tall, pleated, and entirely unearned.'], ['Mess Cap', 'Issued headgear, galley pattern.'], 300, { wear: 'chef' }),
   E('f_scarf', 'flair', ['Long Scarf', 'Stripes all the way down.'], ['Neck Shroud', 'A dust wrap for the collar ring.'], 300, { wear: 'scarf' }),
   E('f_crown', 'flair', ['Paper Crown', 'From a cracker. Wear it all day.'], ['Command Cap', 'Issued headgear, with rank tabs.'], 300, { wear: 'crown' }),
+  // ---- tails and mantles (data and builders in tailmantle.js) ----
+  ...TM_PARTS,
 ];
 
 // A weapon as changed by the mod in the same hand.

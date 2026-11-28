@@ -124,7 +124,7 @@ export const EVENTS = {
         t -= dt; const k = clamp(Math.min((24 - t) / 3, t / 3), 0, 1); m.scale.setScalar(R * (0.4 + 0.6 * k)); m.material.opacity = 0.26 * k;
         const r = R * (0.4 + 0.6 * k), pl = g.player;
         if (Math.random() < dt * 14) { const a = rand(TAU), q = Math.sqrt(Math.random()) * r; g.fx.ring(cx + Math.cos(a) * q, cz + Math.sin(a) * q, 0.1, 0.9, 0.5, C.war ? 0x8dffc8 : 0xffffff, 1, 0.09); }
-        if (pl.alive && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.25); pl.heat = Math.max(0, pl.heat - 22 * dt); }
+        if (pl.alive && !pl.flying && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.25); pl.heat = Math.max(0, pl.heat - 22 * dt); }
         for (const e of g.enemies) if (e.alive && Math.hypot(e.x - cx, e.z - cz) < r) { e.slowT = Math.max(e.slowT || 0, 0.3); if (e.burnT > 0) e.burnT = 0; }
         if (C.war) { zap -= dt; if (zap <= 0) { zap = 3.5; g.fx.ring(cx, cz, 0.5, r, 0.4, 0x8dffc8, 2.4, 0.2); g.audio.play('glitch', { vol: 0.3 }); for (const e of g.enemies) if (e.alive && !e.isBoss && !e.static && Math.hypot(e.x - cx, e.z - cz) < r) e.stunT = Math.max(e.stunT || 0, 0.5); if (pl.alive && Math.hypot(pl.x - cx, pl.z - cz) < r) C.hurt(pl, 14, cx, cz); } }
         if (t <= 0) { g.scene.remove(m); C.drop(m); return false; }
@@ -222,7 +222,7 @@ export const HAZARDS = {
         t += dt; const k = 0.5 - 0.5 * Math.cos((t / 26) * TAU), r = R0 * (0.35 + 0.75 * k); m.scale.setScalar(r);
         const ph = Math.floor(t / 13); if (ph !== said && k > 0.1) { said = ph; }
         const pl = g.player; g.env.tideGrip = 1;
-        if (pl.alive && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.2); g.env.tideGrip = 0.4; pl.heat = Math.max(0, pl.heat - 8 * dt); }
+        if (pl.alive && !pl.flying && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.2); g.env.tideGrip = 0.4; pl.heat = Math.max(0, pl.heat - 8 * dt); }
         for (const e of g.enemies) if (e.alive && !(e.def && e.def.fly) && Math.hypot(e.x - cx, e.z - cz) < r) e.slowT = Math.max(e.slowT || 0, 0.3);
         if (Math.random() < dt * 6) { const a = rand(TAU); g.fx.ring(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.2, 1.2, 0.6, 0xffffff, 0.8, 0.09); }
         return true;

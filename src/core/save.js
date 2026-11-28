@@ -1,6 +1,7 @@
 import { DEFAULT_LOADOUT, DEFAULT_PAINT, STARTER_OWNED, PARTS, extSlots } from '../mech/parts.js';
 import { MODS, PILOTS, EXTS, DEFAULT_PILOT } from '../mech/mods.js';
 import { STORY_VERSION } from '../data/story.js';
+import { TOP_STARTER, TOP_BY, cleanPick } from '../data/toppings.js';
 
 // Storage. Slot 0 keeps the original key so existing saves are found; slots 1 and 2 add a suffix. `?save=name` in the address
 // gives a throwaway namespace (tests use it so they can never touch a real save on the same origin).
@@ -61,6 +62,7 @@ export function freshSave() {
     seenParts: null, // parts already noticed as affordable (the shelf marks the rest NEW); null until the first visit
     last: null, // how the last mission went, for Tabs to remark on
     recovered: 0, // pilots brought back alive in the war layer, all told (the bay's cots)
+    tops: [...TOP_STARTER], topPick: [], // toppings, drinks and sides owned, and the up-to-three taken along (data/toppings.js)
     claims: {}, // mission id -> reward slots already given ('clear', 'side', 'mini', 'par', 'spicy'), see data/economy.js
     cards: {}, // mission id -> challenge cards done
     second: { on: false, cleared: {} }, // second service: on or off, and which missions have been cleared in it
@@ -139,6 +141,7 @@ export function migrate(raw) {
   s.recovered = Number.isFinite(+r.recovered) ? Math.max(0, Math.round(+r.recovered)) : 0;
   { // rewards claimed, challenge cards and second service: lists of short strings under known mission ids, nothing else
     const mid = (k) => /^m([1-9]|10)$/.test(k), strs = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && x.length < 16))].slice(0, 12) : []);
+    s.tops = [...new Set([...TOP_STARTER, ...(Array.isArray(r.tops) ? r.tops : []).filter((id) => TOP_BY[id])])]; s.topPick = cleanPick({ tops: s.tops, topPick: Array.isArray(r.topPick) ? r.topPick : [] });
     s.claims = {}; { const c = obj(r.claims) || {}; for (const k in c) if (mid(k)) s.claims[k] = strs(c[k]); }
     s.cards = {}; { const c = obj(r.cards) || {}; for (const k in c) if (mid(k)) s.cards[k] = strs(c[k]); }
     const sec = obj(r.second) || {}, cl = obj(sec.cleared) || {}; s.second = { on: sec.on === true, cleared: {} }; for (const k in cl) if (mid(k) && cl[k] === true) s.second.cleared[k] = true;

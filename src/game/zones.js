@@ -296,6 +296,7 @@ export class Zones {
       if (pl.alive && pl.y < 0.5 && Math.abs((pl.gy || 0) - z.gy) <= 2.2 && Math.hypot(pl.x - z.x, pl.z - z.z) < z.r) {
         if (z.type === 'cool') pl.heat = Math.max(0, pl.heat - (z.dmg || 14) * 0.25);
         if (z.type === 'heal') pl.hp = Math.min(pl.maxHp, pl.hp + (z.dmg || 12) * 0.25);
+        else if (pl.flying && (z.type === 'burn' || z.type === 'slow' || z.type === 'pull')) { /* a flying frame is above anything lying on the floor */ }
         else if (z.type === 'burn' && z.team === 2) pl.takeDamage(z.dmg * 0.08, {});
         else if (z.team === 1 && pl.immuneT > 0) { /* cleansed: hazards do nothing */ }
         else if (z.team === 1 && z.type === 'burn') pl.takeDamage(z.dmg * 0.25, {});

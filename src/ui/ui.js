@@ -53,7 +53,7 @@ export const voc = (t) => vocFor(t, Theme.idx === 1);
 
 // Hangar slots, grouped.
 export const GROUPS = [
-  { id: 'frame', n: ['Frame', 'Frame'], slots: ['head', 'core', 'arms', 'legs'] },
+  { id: 'frame', n: ['Frame', 'Frame'], slots: ['head', 'core', 'arms', 'legs', 'tail', 'mantle'] },
   { id: 'weapons', n: ['Utensils', 'Weapons'], slots: ['wl', 'wr', 'ml', 'mr'] },
   { id: 'packs', n: ['Packs', 'Packs'], slots: ['bl', 'br', 'sl', 'sr', 'ext'] },
   { id: 'tuning', n: ['Tuning', 'Tuning'], slots: ['pilot', 'dash', 'tune', 'perk'] },
@@ -206,7 +206,7 @@ export class UI {
       case 'calm': { const st = app.save.settings; st.calm = st.calm ? 0 : 1; Object.assign(st, st.calm ? { shake: 0.3, fxq: 1, calmFlash: 1, calmWarp: 1, speed: 0.85 } : { shake: 1, fxq: 2, calmFlash: 0, calmWarp: 0, speed: 1 }); app.applySettings(); this._refreshSettings(); break; }
       case 'bindreset': this.app.save.settings.binds = { ...DEFAULT_BINDS }; this.rebind = null; this.app.applySettings(); this._refreshSettings(); break;
       // saved games (title menu only): three slots, a copyable export, import, and starting over
-      case 'slot': this.app.switchSlot(+v); break;
+      case 'saveslot': this.app.switchSlot(+v); break; // not 'slot': that name is the build screen's part-slot tabs, and sharing it reloaded the page on every tab
       case 'saveexport': { const line = this.app.exportText(); const done = () => { this.saveMsg = 'Copied. Paste it somewhere safe.'; this._refreshSettings(); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(line).then(done, () => { window.prompt('Copy this line and keep it somewhere safe:', line); }); else window.prompt('Copy this line and keep it somewhere safe:', line); break; }
       case 'savefile': { const blob = new Blob([this.app.exportText()], { type: 'text/plain' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'harvest-protocol-save.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); break; }
       case 'saveimport': { const text = window.prompt('Paste a saved game line here. It replaces the game in this slot.'); if (text == null) break; try { this.app.importText(text); } catch (err) { this.saveMsg = err.message || 'That did not work.'; this._refreshSettings(); } break; }
@@ -284,7 +284,7 @@ export class UI {
       ${full ? `<label>Pixel size</label><select data-set="rows"><option value="900" ${st.rows == 900 ? 'selected' : ''}>Finest (900)</option><option value="810" ${st.rows == 810 ? 'selected' : ''}>Finer (810)</option><option value="720" ${st.rows == 720 ? 'selected' : ''}>Fine (720)</option><option value="540" ${st.rows == 540 ? 'selected' : ''}>Chunky (540)</option></select>` : ''}
       ${hudSettingsHtml(st, this)}
       ${full ? `<div class="sethead">Saved games</div>
-      <label>Slot</label><span class="saveslots">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="slot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}">${i + 1}${s ? (s.broken ? ' !' : ' · ' + s.cleared + '/10') : ' · new'}</button>`).join(' ')}</span>
+      <label>Slot</label><span class="saveslots">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}">${i + 1}${s ? (s.broken ? ' !' : ' · ' + s.cleared + '/10') : ' · new'}</button>`).join(' ')}</span>
       <label>Keep a copy</label><span><button class="btn alt small" data-a="saveexport">Copy as text</button> <button class="btn alt small" data-a="savefile">Save a file</button></span>
       <label>Bring one back</label><button class="btn alt small" data-a="saveimport">Paste a saved game</button>
       <label>Start over</label><button class="btn alt small" data-a="savereset">Reset this slot</button>
@@ -406,7 +406,8 @@ export class UI {
     if (s.exts.length < extSlots(s.loadout) && s.owned.some((id) => EXTS[id] && !s.exts.includes(id))) lines.push(T('There is an empty pocket on that frame and an extra sitting in the pantry.', 'Open extension socket and unused extension in stock.'));
     const melee = P.wl.wk === 'blade' || P.wr.wk === 'blade';
     if (melee && S.speed < 9) lines.push(T('Close-up utensils on slow feet? You will get there eventually.', 'Melee weapon on a slow chassis. Closing speed insufficient.'));
-    if (S.weight / S.load > 0.93) lines.push(T('You are packed right to the brim. One more sprinkle and the legs give out.', 'Load above 93%. Mobility penalty near maximum.'));
+    if (S.overloaded) lines.push(T('You are packed past the brim. It will go, but slowly, and it will not turn or hop the way you are used to.', 'Load above 100%. Deployable, but speed, turning and dash are cut hard.'));
+    else if (S.weight / S.load > 0.9) lines.push(T('You are packed nearly to the brim. It will be a little slow to get going.', 'Load above 90%. Speed and dash recovery reduced.'));
     if (S.cooling < 17 && S.dpsL + S.dpsR > 260) lines.push(T('Spicy utensils, small fan. You will be pressing the cool-off key a lot.', 'High heat output, low cooling. Expect frequent venting.'));
     const up = [P.head, P.core].find((p) => p.forms && tierOf(p.id) < 3 && s.scrap >= tierCost(p, tierOf(p.id)));
     if (up) lines.push(T(`Your ${up.name[0]} is ready to grow. Click it again.`, `${up.name[1]}: tier upgrade affordable.`));

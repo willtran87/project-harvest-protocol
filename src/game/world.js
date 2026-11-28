@@ -1090,7 +1090,20 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       const v = d[nz * N + nx];
       if (v < best) { best = v; bx = i; bz = j; }
     }
-    if (!bx && !bz) return false;
+    if (!bx && !bz) {
+      if (best < 65535) return false; // on the target cell
+      // Standing in a cell the field does not cover: inside the margin kept round an obstacle, or put ashore hard against a closed gap.
+      // Callers used to fall back to a straight line from here, which pressed them into the obstacle for good. Make for the nearest
+      // cell the field does cover instead (cells cut off from the target, such as the inside of a closed gap, are never covered).
+      let br = 1e9, bv = 65535;
+      for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+        if (Math.abs(i) < 2 && Math.abs(j) < 2) continue;
+        const nx = cx + i, nz = cz + j; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        const v = d[nz * N + nx]; if (v >= 65535) continue;
+        const r = i * i + j * j; if (r < br || (r === br && v < bv)) { br = r; bv = v; bx = i; bz = j; }
+      }
+      if (!bx && !bz) return false;
+    }
     const tx = cx + bx + 0.5 - half - x, tz = cz + bz + 0.5 - half - z;
     const l = Math.hypot(tx, tz) || 1;
     out.x = tx / l; out.z = tz / l;
@@ -1103,7 +1116,10 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (e.x > lim) e.x = lim; else if (e.x < -lim) e.x = -lim;
     if (e.z > lim) e.z = lim; else if (e.z < -lim) e.z = -lim;
     let hit = false;
-    { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
+    // a flying frame may leave the land where there is water under it (never the dressed rim: it turns back 12 short of the edge)
+    const overWater = !!e.flying && SHP.edge === 'water' && sdL(e.x, e.z) < 0;
+    if (overWater) { const fl = half - 12; if (e.x > fl) e.x = fl; else if (e.x < -fl) e.x = -fl; if (e.z > fl) e.z = fl; else if (e.z < -fl) e.z = -fl; }
+    if (!overWater) { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
       for (let it = 0; it < 3 && s < m; it++) { let gx = sdf(e.x + 0.4, e.z) - sdf(e.x - 0.4, e.z), gz = sdf(e.x, e.z + 0.4) - sdf(e.x, e.z - 0.4); const gl = Math.hypot(gx, gz) || 1, push = Math.min(m - s, 3) + 0.01; e.x += (gx / gl) * push; e.z += (gz / gl) * push; s = sdf(e.x, e.z); hit = true; } }
     for (const o of obstacles) {
       if (!o.alive) continue;

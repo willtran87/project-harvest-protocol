@@ -1,4 +1,5 @@
 import './data/economy-apply.js'; // shop prices are set before anything reads one
+import { nextTopping } from './data/toppings.js';
 import { ECONOMY, CARDS, grantRewards, scoreCards, firstClear, noteClear, fieldFloor, diffFor, secondOn } from './data/economy.js';
 import { setTiers, tierOf, tierCost } from './mech/species-data.js';
 import './ui/tunepanel.js';
@@ -419,6 +420,7 @@ class App {
         for (const g of got) lines.push({ k: tx(['A present: ', 'AWARDED: ']) + nameOf(g.id), v: g.dupe ? '+' + g.coins + tx([' (you had one)', ' (DUPLICATE)']) : '★', gift: g.id });
         let cards = []; try { cards = scoreCards(s, m, r, ECON.payout); } catch (e) { cards = []; }
         for (const c of cards) lines.push({ k: tx(['Card: ', 'CHALLENGE: ']) + tx(CARDS[c.id].name), v: '+' + c.coins, card: c.id });
+        if (first) { const tp = nextTopping(s); if (tp) { s.tops = [...(s.tops || []), tp.id]; lines.push({ k: tx(['For the road: ', 'ISSUED: ']) + tx(tp.name), v: '★', top: tp.id }); } } // a first clear hands over one topping, drink or side (data/toppings.js)
         r.rewards = got; r.cards = cards; noteClear(s, m.id);
       }
       lines.push({ k: tx(['Sleepers sent home', 'Frames silenced']), v: r.stats.kills, mute: true }); if (Theme.idx) lines.push({ k: 'Pilots recovered alive', v: r.stats.recovered || 0, mute: true });
@@ -495,7 +497,8 @@ class App {
       const melee = P.wl.wk === 'blade' || P.wr.wk === 'blade';
       if (last && !last.win && last.id === b.mission.id && last.fails >= 2) say([['Third time is the charm! Probably.', 'Fourth time, then. I believe in you. Statistically.'][Math.min(1, last.fails - 2)], 'REPEAT FAILURE LOGGED. ADJUST LOADOUT OR TACTICS.'], 'info', 10);
       else if (S.kit) say(['A matching set! You look like a menu photo.', 'FULL KIT DETECTED. LINE COHERENCE +5%.'], 'good', 10);
-      else if (S.weight / S.load > 0.93) say(['That is a LOT of frame. Mind the furniture.', 'LOAD AT ' + Math.round((S.weight / S.load) * 100) + '%. MOBILITY REDUCED.'], 'info', 10);
+      else if (S.overloaded) say(['That is more frame than those legs like. It will go, slowly.', 'LOAD AT ' + Math.round((S.weight / S.load) * 100) + '%. OVERLOADED: SPEED, TURN AND DASH CUT.'], 'info', 10);
+      else if (S.weight / S.load > 0.9) say(['That is a LOT of frame. Mind the furniture.', 'LOAD AT ' + Math.round((S.weight / S.load) * 100) + '%. MOBILITY REDUCED.'], 'info', 10);
       else if (melee) say(['Close-up service today? Bold. Wear the apron.', 'MELEE LOADOUT. CLOSE THE DISTANCE.'], 'info', 10);
       else if (P.bl.bk === 'none' && P.br.bk === 'none' && this.save.missions.m2?.cleared) say(['Nothing on your back? The pantry has packs, you know.', 'NO BACK UNITS FITTED.'], 'info', 10);
       else if (S.speed > 11.5) say(['Quick little thing today. Do not outrun your tips.', 'HIGH MOBILITY CONFIGURATION.'], 'info', 10);
@@ -631,7 +634,12 @@ if (app && DEBUG) window.__hpFaults = FAULTS;
 if (app && DEBUG) window.__hp = {
   // deterministic capture: hold(true) stops the frame loop, step(dt, n) advances the game exactly n fixed steps and draws
   hold(on = true) { app.hold = !!on; },
-  step(dt = 1 / 60, n = 1) { app.hold = true; for (let i = 0; i < n; i++) app.step(dt); },
+  // draw = false simulates without drawing all but the last step: a software renderer (CI) takes about a second a frame
+  step(dt = 1 / 60, n = 1, draw = true) {
+    app.hold = true;
+    const px = app.px, real = px.render;
+    try { for (let i = 0; i < n; i++) { px.render = draw || i === n - 1 ? real : () => {}; app.step(dt); } } finally { px.render = real; }
+  },
   layout: () => (app.battle && app.battle.world.plan ? app.battle.world.plan.check(app.battle) : ['no level']),
   topDown: (size = 1024) => (app.battle && app.battle.world.plan ? app.battle.world.plan.topDown(app.battle, size).toDataURL('image/png') : null),
   app,

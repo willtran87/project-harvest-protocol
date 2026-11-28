@@ -455,7 +455,8 @@ export function wireTick(m, dt) {
 
 // The node a chassis's cables ride on. A hover skirt bobs and breathes inside its legs group (Mech.update moves hover.float),
 // so cables plugged into the group itself were left up to 0.09 off the skirt at the ends of the bob: they ride the float instead.
-const chassisNode = (m) => (m.legs.hover && m.legs.hover.float && m.legs.hover.float.parent ? m.legs.hover.float : m.legs.group);
+// A flyer's wings flap and a chip wheel's hoop turns inside their legs groups, so their cables ride the fixed keel or carriage (legs.body).
+const chassisNode = (m) => (m.legs.hover && m.legs.hover.float && m.legs.hover.float.parent ? m.legs.hover.float : (m.legs.kind === 'flyer' || m.legs.kind === 'ring') && m.legs.body && m.legs.body.parent ? m.legs.body : m.legs.group);
 
 // which node a recorded cable end sits on (for the attachment audit)
 export function wireNode(m, key) {

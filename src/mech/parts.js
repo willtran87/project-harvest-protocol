@@ -192,9 +192,9 @@ export const PART_LIST = [
   P('w_flak', 'weapon', ['Popcorn Popper', 'Pops loudly in every direction. Best served close, and twice as good at anything up in the air.'],
     ['SG-8 Flak Gun', 'Eight-pellet scattergun. Devastating at close range. ANTI-AIR: double damage to drones, gunships and anything else flying.'], 700,
     { weight: 85, power: 30, wk: 'bullet', pellets: 8, dmg: 13, rate: 1.35, heat: 11, spread: 0.3, speed: 42, range: 15, color: 0xffb04a, snd: 'flak', kick: 1.6, rider: { air: 2 } }),
-  P('w_flame', 'weapon', ['Hot Sauce', 'A generous, continuous drizzle.'],
-    ['INCINERATOR', 'Short-range flame projector. Melts crowds; cooks your own core.'], 1200,
-    { weight: 90, power: 50, wk: 'flame', dmg: 9.5, rate: 20, heat: 1.05, spread: 0.2, speed: 19, range: 10.5, color: 0xff7a2a, snd: 'flame' }),
+  P('w_flame', 'weapon', ['Hot Sauce', 'A generous, continuous drizzle that keeps sizzling where it lands.'],
+    ['INCINERATOR', 'Short-range flame projector. Melts crowds and leaves the ground burning at the end of its reach; cooks your own core.'], 1200,
+    { weight: 90, power: 50, wk: 'flame', dmg: 9.5, rate: 20, heat: 1.05, spread: 0.2, speed: 19, range: 10.5, color: 0xff7a2a, snd: 'flame', fl: { zone: { type: 'burn', r: 1.7, t: 2.6, dmg: 12 }, every: 12 } }),
   P('w_cannon', 'weapon', ['Rolling Pin', 'One firm thump. Flattens the whole table.'],
     ['HE-90 Cannon', 'High-explosive shell. Slow cycle, wide blast: for clearing a group, not for one target.'], 1300,
     { weight: 150, power: 40, wk: 'shell', dmg: 86, aoe: 3.4, rate: 0.85, heat: 16, spread: 0.015, speed: 32, range: 32, color: 0xffe2a0, snd: 'cannon', kick: 2.4 }),
@@ -223,9 +223,9 @@ export const PART_LIST = [
   P('w_burst', 'weapon', ['Salt Shaker', 'Three firm shakes at a time.'],
     ['BR-3 Burst Rifle', 'Accurate three-round burst with long reach.'], 900,
     { weight: 80, power: 35, wk: 'bullet', burst: 3, dmg: 22, rate: 1.9, heat: 7, spread: 0.022, speed: 58, range: 36, color: 0xffffff, snd: 'auto', kick: 0.8 }),
-  P('w_grenade', 'weapon', ['Dumpling Tosser', 'Soft outside. Surprising inside.'],
-    ['GL-40 Launcher', 'Rapid light explosive rounds. Good against groups.'], 1100,
-    { weight: 105, power: 35, wk: 'shell', dmg: 58, aoe: 2.9, rate: 2.0, heat: 9, spread: 0.05, speed: 24, range: 21, color: 0xffd9a0, snd: 'mortar', kick: 1.4 }),
+  P('w_grenade', 'weapon', ['Dumpling Tosser', 'Three at a time, tossed in a ring. Soft outside. Surprising inside.'],
+    ['GL-40 Launcher', 'Lobs three light explosive rounds in a ring round the cursor. Good against groups and anything behind cover.'], 1100,
+    { weight: 105, power: 35, wk: 'lob', dmg: 34, aoe: 2.4, rate: 1.25, heat: 14, spread: 0.3, speed: 0, range: 21, color: 0xffd9a0, snd: 'mortar', kick: 1.4, dpsK: 2.7, lob: { n: 3, ring: 2.1 } }),
   P('w_tesla', 'weapon', ['Wasabi Arc', 'Clears the sinuses of anything nearby.'],
     ['ARC Projector', 'Short-range arc beam. The highest sustained damage, at brutal heat.'], 1900,
     { weight: 95, power: 125, wk: 'laser', dmg: 195, rate: 0, heat: 31, spread: 0, speed: 0, range: 13, color: 0x9dff5a, snd: 'laser' }),
@@ -241,7 +241,7 @@ export const PART_LIST = [
     { weight: 85, power: 90, wk: 'rail', dmg: 105, rate: 1.15, heat: 13, spread: 0, speed: 0, range: 38, color: 0x7ae8ff, snd: 'rail', charge: 0.22, kick: 1.4 }),
   P('w_chili', 'weapon', ['Chili Breath', 'Longer, greener, meaner.'],
     ['DRAGON Thrower', 'Pressurised flame lance with half again the reach of the Incinerator.'], 2000,
-    { weight: 115, power: 70, wk: 'flame', dmg: 10.5, rate: 20, heat: 1.3, spread: 0.12, speed: 24, range: 15.5, color: 0xb0ff4a, snd: 'flame' }),
+    { weight: 115, power: 70, wk: 'flame', dmg: 10.5, rate: 20, heat: 1.3, spread: 0.07, speed: 26, range: 15.5, color: 0xb0ff4a, snd: 'flame', fl: { r: 0.3 } }),
   P('w_rocket', 'weapon', ['Corn Dog', 'On a stick. Do not drop it.'],
     ['RPG Launcher', 'Single heavy homing rocket with a large blast.'], 2300,
     { weight: 125, power: 50, wk: 'missile', dmg: 122, aoe: 3.3, rate: 0.75, heat: 15, spread: 0.02, speed: 20, range: 36, color: 0xffa060, snd: 'missile', kick: 1.8 }),
@@ -255,9 +255,9 @@ export const PART_LIST = [
   P('w_hive', 'weapon', ['Confetti Cannon', 'Eight at once. A party in every direction.'],
     ['FLECHETTE Hive', 'Eight light homing darts per volley.'], 1900,
     { weight: 115, power: 65, wk: 'missile', burst: 8, dmg: 19, aoe: 1.1, rate: 0.75, heat: 14, spread: 0.9, speed: 24, range: 30, color: 0xffc0e0, snd: 'missile' }),
-  P('w_egg', 'weapon', ['Egg Launcher', 'Do not put them all in one basket. Put them over there.'],
-    ['CLUSTER Gun', 'Slow, heavy shell with the largest blast of any weapon. One shell empties a swarm pack.'], 2100,
-    { weight: 160, power: 45, wk: 'shell', dmg: 196, aoe: 4.6, rate: 0.5, heat: 20, spread: 0.02, speed: 22, range: 28, color: 0xfff2c8, snd: 'cannon', kick: 2.6 }),
+  P('w_egg', 'weapon', ['Egg Launcher', 'Lands, then bounces on twice more. Do not put them all in one basket.'],
+    ['SKIP Mortar', 'Slow, heavy lobbed shell that lands on the cursor, then skips on twice along its line with smaller blasts. One shell empties a swarm pack.'], 2100,
+    { weight: 160, power: 45, wk: 'lob', dmg: 130, aoe: 4.0, rate: 0.55, heat: 20, spread: 0.3, speed: 0, range: 28, color: 0xfff2c8, snd: 'cannon', kick: 2.6, dpsK: 1.4, lob: { skip: 2 } }),
   P('w_honey', 'weapon', ['Honey Dipper', 'A long, slow, golden drizzle from far away.'],
     ['FUSION Lance', 'Long-range beam. Lower damage than the Lancet, far more reach, cooler.'], 2400,
     { weight: 100, power: 115, wk: 'laser', dmg: 114, rate: 0, heat: 17, spread: 0, speed: 0, range: 33, color: 0xffc84a, snd: 'laser' }),
@@ -335,8 +335,8 @@ export const PART_LIST = [
     ['SHOCK Carbine', 'Rapid arcing rounds that jump to a second target and briefly slow both.'], 1900,
     { weight: 75, power: 85, wk: 'bullet', dmg: 11, rate: 11, heat: 1.5, spread: 0.07, speed: 46, range: 26, color: 0x7ae8ff, snd: 'auto', kick: 0.3, rider: { chain: 1, slow: 0.6 } }),
   P('w_fondue', 'weapon', ['Fondue Pot', 'Molten cheese. The floor is now lava, but delicious.'],
-    ['NAPALM Lobber', 'Shell that bursts and leaves a burning patch for five seconds.'], 2400,
-    { weight: 125, power: 100, wk: 'shell', dmg: 60, aoe: 3, rate: 0.8, heat: 16, spread: 0.03, speed: 22, range: 26, color: 0xffb41e, snd: 'mortar', kick: 1.6, rider: { zone: { type: 'burn', r: 3.2, t: 5, dmg: 30 } } }),
+    ['NAPALM Lobber', 'Lobbed over cover onto the cursor; bursts and leaves a burning patch for five seconds.'], 2400,
+    { weight: 125, power: 100, wk: 'lob', dmg: 60, aoe: 3, rate: 0.8, heat: 16, spread: 0.3, speed: 0, range: 26, color: 0xffb41e, snd: 'mortar', kick: 1.6, rider: { zone: { type: 'burn', r: 3.2, t: 5, dmg: 30 } } }),
   P('b_sentry', 'back', ['Lunch Box', 'Packed with love. And a small pea-shooter.'],
     ['SENTRY Pod', 'Drops an automatic turret in front of you that fights for fourteen seconds.'], 2000,
     { weight: 90, power: 70, bk: 'sentry', dmg: 12, rate: 5, dur: 14, cd: 16 }),
@@ -397,12 +397,12 @@ export const PART_LIST = [
   P('arms_cannoli', 'arms', ['Cannoli Cuffs', 'Crisp shell, sweet filling, quick hands.'],
     ['ROTARY Arms', 'Tube-mounted actuators. The fastest cycling arms; a little loose.'], 2200,
     { armor: 160, weight: 90, power: 90, rof: 1.26, spread: 1.1, melee: 1.0 }),
-  P('w_wok', 'weapon', ['Wok Burner', 'The hotter the pan, the better the sear.'],
-    ['THERMAL Repeater', 'Rounds hit harder the hotter the frame is running: up to 2.5 times at the limit.'], 2300,
-    { weight: 85, power: 80, wk: 'bullet', dmg: 18, rate: 6, heat: 3.4, spread: 0.05, speed: 44, range: 27, color: 0xff7a2a, snd: 'auto', kick: 0.5, heatScale: 1.5 }),
+  P('w_wok', 'weapon', ['Wok Burner', 'A wide roaring sear, right up close. The hotter the pan, the better.'],
+    ['THERMAL Fan', 'Three flame tongues in a wide fan at very short range. Hits harder the hotter the frame is running: up to 2.5 times at the limit.'], 2300,
+    { weight: 85, power: 80, wk: 'flame', dmg: 4.2, rate: 12, heat: 1.25, spread: 0.06, speed: 17, range: 8.5, color: 0xff7a2a, snd: 'flame', heatScale: 1.5, dpsK: 2.2, fl: { n: 3, fan: 0.3, r: 0.5 } }),
   P('w_fortune', 'weapon', ['Fortune Cookies', 'Your future holds a small crunchy surprise.'],
-    ['SEEKER Darts', 'Light rounds that curve toward the nearest hostile.'], 2000,
-    { weight: 70, power: 75, wk: 'bullet', dmg: 16, rate: 6.5, heat: 2, spread: 0.12, speed: 30, range: 30, color: 0xffe08a, snd: 'auto', kick: 0.3, rider: { turn: 5, r: 0.3 } }),
+    ['SEEKER Darts', 'A steady stream of light homing darts that steer onto whatever is nearest the cursor.'], 2000,
+    { weight: 70, power: 75, wk: 'missile', dmg: 16, rate: 6.5, heat: 2, spread: 0.12, speed: 30, range: 30, color: 0xffe08a, snd: 'auto', kick: 0.3, rider: { turn: 5, r: 0.3 } }),
   P('w_meatball', 'weapon', ['Meatball Sub', 'Goes up, comes down, makes a mess.'],
     ['ARC Mortar', 'Lobbed shell that flies over cover and lands on the cursor.'], 2200,
     { weight: 115, power: 85, wk: 'lob', dmg: 122, aoe: 3, rate: 0.9, heat: 12, spread: 0.6, speed: 0, range: 30, color: 0xd8442f, snd: 'mortar', kick: 1.5 }),
@@ -430,6 +430,32 @@ export const PART_LIST = [
 
 export const PARTS = Object.fromEntries(PART_LIST.map((p) => [p.id, p]));
 tagParts(PARTS);
+
+// ---- carrying capacity and the weight curve ------------------------------------------------------
+// What each chassis carries at 100%. One table, so the whole range can be read and tuned in one place: the lightest
+// legs still carry least, the cart still carries most, and the starter sits near two thirds full with room for two packs.
+export const LEG_LOAD = {
+  legs_rj: 550, legs_hopper: 550, legs_ostrich: 560, legs_ball: 610, legs_hover: 620,
+  legs_biped: 680, legs_slither: 700, legs_flipper: 700, legs_wheel: 750, legs_paddle: 760,
+  legs_crab: 800, legs_waddle: 810, legs_tentacle: 840, legs_slab: 900, legs_hex: 900,
+  legs_tripod: 940, legs_pillar: 1020, legs_quad: 1010, legs_trot: 1100, legs_tread: 1340,
+  // wheels, wings, hulls and coils (legs-new.js): flyers carry least of all, the hull and the python sit with the heavy walkers
+  legs_batwing: 500, legs_rotor: 520, legs_dodojet: 540, legs_goosewing: 590, legs_cheetah: 570, legs_viper: 620, legs_lynx: 660, legs_cobra: 680,
+  legs_hotwheel: 760, legs_armadillo: 880, legs_cater: 900, legs_python: 960, legs_subhull: 980,
+};
+for (const id in LEG_LOAD) if (PARTS[id]) PARTS[id].load = LEG_LOAD[id];
+// Past 100% a frame may still go out, up to this much, and pays for it in how it moves. Past this it cannot deploy.
+export const LOAD = { soft: 1.15, light: 0.6, heavy: 0.9 };
+// How a frame moves for how full it is: 1 is the chassis's own figure. Light frames get a little extra, weight starts to
+// tell from about 60%, and past 100% it falls away steeply.
+const MOB = [[0.4, 1.07], [0.6, 1.04], [0.8, 0.98], [1.0, 0.9], [1.15, 0.66]];
+export function mobility(ratio) {
+  if (!(ratio > MOB[0][0])) return MOB[0][1];
+  for (let i = 1; i < MOB.length; i++) if (ratio <= MOB[i][0]) { const a = MOB[i - 1], b = MOB[i]; return a[1] + (b[1] - a[1]) * ((ratio - a[0]) / (b[0] - a[0])); }
+  return MOB[MOB.length - 1][1];
+}
+// 'light' | 'balanced' | 'heavy' | 'overloaded' | 'illegal'
+export function loadState(ratio) { return ratio > LOAD.soft ? 'illegal' : ratio > 1 ? 'overloaded' : ratio > LOAD.heavy ? 'heavy' : ratio >= LOAD.light ? 'balanced' : 'light'; }
 
 export const DEFAULT_LOADOUT = { head: 'head_std', core: 'core_std', arms: 'arms_std', legs: 'legs_biped', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none', ...EXTRA_DEFAULT };
 export const STARTER_OWNED = ['head_std', 'core_std', 'arms_std', 'legs_biped', 'w_auto', 'b_none', ...EXTRA_STARTER];
@@ -480,13 +506,19 @@ function baseStats(lo) {
   const load = legs.load, powerOut = core.powerOut;
   const ratio = weight / load;
   const boost = bl.bk === 'boost' || br.bk === 'boost';
-  const speed = legs.speed * (1.14 - 0.14 * Math.min(1, ratio)) * (boost ? 1.1 : 1);
+  // weight: light frames move a little better, it starts to tell from about 60%, and a frame may go out up to 115% full
+  // at a steep cost. `overweight` still means "cannot deploy"; `overloaded` is the paid-for zone between 100% and the limit.
+  const mob = mobility(ratio), wstate = loadState(ratio), loadMax = Math.round(load * LOAD.soft), over = Math.max(0, Math.min(1, (ratio - 1) / (LOAD.soft - 1)));
+  const speed = legs.speed * mob * (boost ? 1.1 : 1);
+  const d0 = ex.dash.dash || legs.dash;
+  const dashCd = ratio <= LOAD.light ? 1 : ratio <= 1 ? 1 + (ratio - LOAD.light) * 0.3 : 1.12 + over * 0.6; // 1 → 1.12 at full → 1.72 at the limit
   return {
-    armor, weight, load, power, powerOut,
-    overweight: weight > load, overpower: power > powerOut,
-    valid: weight <= load && power <= powerOut,
-    speed, accel: legs.accel, turn: legs.turn,
-    dash: { ...(ex.dash.dash || legs.dash), cd: (ex.dash.dash || legs.dash).cd * (boost ? 0.6 : 1) },
+    armor, weight, load, loadMax, power, powerOut,
+    ratio, mob, wstate, overloaded: wstate === 'overloaded',
+    overweight: weight > loadMax, overpower: power > powerOut,
+    valid: weight <= loadMax && power <= powerOut,
+    speed, accel: legs.accel * mob * mob, turn: legs.turn * Math.min(1.04, mob),
+    dash: { ...d0, speed: d0.speed * (1 - 0.3 * over), cd: d0.cd * dashCd * (boost ? 0.6 : 1) },
     energy: core.energy, regen: core.regen * (boost ? 1.25 : 1), cooling: core.cooling * (cool ? 1.45 : 1), heatCap: core.heatCap + cool * 30,
     radar: head.radar, crit: head.crit, lock: head.lock,
     spread: head.spread * arms.spread, rof: arms.rof, melee: arms.melee,

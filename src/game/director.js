@@ -73,7 +73,8 @@ export class Director {
     for (const e of g.enemies) if (e.alive && !e.isBoss && !(e.post && e.post.asleep)) n += weightOf(e.rtype || e.type);
     for (const s of g.pending) if (!s.boss) n += weightOf(s.type);
     // frames that are drawn but are not on the roster count too: a mini-boss that has left its post, and the wingmate
-    const T = g.tactics; if (T && T.minis) for (const e of T.minis) if (e.alive && e.mini && e.mini.state === 'fight') n += 1;
+    // (a mini-boss that has joined is pushed onto the roster by tactics.js and was being counted twice: once above, once here)
+    const T = g.tactics; if (T && T.minis) for (const e of T.minis) if (e.alive && e.mini && e.mini.state === 'fight' && (e.isBoss || !g.enemies.includes(e))) n += 1;
     if (g.allies && g.allies.count) n += g.allies.count;
     return n;
   }
@@ -332,7 +333,11 @@ export class Director {
       if (S.kind === 'patrol' && S.asleep && !S.returning) { if (Math.hypot(S.lx - S.wp.x, S.lz - S.wp.z) < 7) { S.restT = (S.restT || 0) + dt; if (S.restT > 5) { S.restT = 0; this._nextWp(S); } } }
       if (S.returning && Math.hypot(S.lx - S.home.x, S.lz - S.home.z) < 7) S.returning = false;
     }
-    // over the frame budget (posts woken by a hit, a splitter's halves, arrivals that could not be held): the awake post furthest from the player stands down
+    // The budget is a hard limit. Arrivals that came in round room() (a splitter's halves, a carrier, a set-piece's escorts, a surge's
+    // companions) and have not started coming in yet (no pod falling, not built) go back to the queue and follow on as room frees.
+    { let over = this.load() - BUDGET.frames;
+      if (over > 0) for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const w = weightOf(s.type); if (!(w > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= w; } }
+    // still over (posts woken by a hit, something already on its way in): the awake post furthest from the player stands down
     this.overT = (this.overT || 0) - dt;
     if (this.overT <= 0) {
       this.overT = 0.25;
@@ -346,6 +351,21 @@ export class Director {
         for (const e of pick.members) if (e.alive) over -= weightOf(e.rtype || e.type);
         if (pick.kind !== 'patrol') { pick.flow = pick.flow || W.makeFlow(); W.computeFlow(pick.flow, pick.home.x, pick.home.z); } else W.computeFlow(pick.flow, pick.wp.x, pick.wp.z);
       }
+    }
+  }
+  // Called just before something that cannot be held back joins the fight (a mini-boss leaving its post): its room is made at once,
+  // not a quarter of a second later, so the frame budget is never exceeded even for a frame.
+  makeRoom(w = 1) {
+    const g = this.g, W = g.world; let over = this.load() + w - BUDGET.frames; if (over <= 0) return;
+    for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const sw = weightOf(s.type); if (!(sw > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= sw; }
+    for (let guard = 0; over > 0 && guard < 8; guard++) {
+      let pick = null;
+      for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 14 && (!pick || S.nearP > pick.nearP)) pick = S;
+      if (!pick) for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 7 && (!pick || S.nearP > pick.nearP)) pick = S;
+      if (!pick) break;
+      this.stats.returns++; pick.calmT = 6; pick.returning = true; pick.asleep = true; pick.farT = 0;
+      for (const e of pick.members) if (e.alive) over -= weightOf(e.rtype || e.type);
+      if (pick.kind !== 'patrol') { pick.flow = pick.flow || W.makeFlow(); W.computeFlow(pick.flow, pick.home.x, pick.home.z); } else W.computeFlow(pick.flow, pick.wp.x, pick.wp.z);
     }
   }
   alert(S, quiet) {

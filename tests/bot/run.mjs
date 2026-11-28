@@ -1,5 +1,7 @@
 // node bal-run.mjs threat <type,type,...> [modes]      |  node bal-run.mjs play <th> <id,id,...> [K] [limit]
 // Several pages in one headless browser, a few at a time.
+// Debugging aids for `play`: CHASEDBG=1 records where the bot stands when it has not moved for 25 s while trying to (and ends that run 20 s
+// later, with the state under `chase.stuck`); POOL='[["charger",2,0.4]]' adds types to the mission's reinforcement pool for these runs.
 // The game must be served on localhost (debug hooks are on there): `npm run preview` after `npm run build`, then PORT=4173.
 import { open } from '../lib/headless.mjs';
 import { fileURLToPath } from 'url';
@@ -16,7 +18,7 @@ try {
     const res = await pool(a1.split(','), (p, t) => p.evaluate(([t, modes]) => { window.__modes = modes; return window.__threat([t], 20, 2); }, [t, modes]));
     console.log(JSON.stringify(Object.assign({}, ...res)));
   } else if (cmd === 'play') {
-    const res = await pool(a2.split(','), (p, id) => p.evaluate((o) => { window.__chaseDbg = o.dbg; window.__stopOnStuck = o.dbg; if (o.pool) window.__poolAdd = o.pool; if (o.nowing && window.__hp) window.__noWing = true; return window.__play(o); }, { id, th: a1, K: +(a3 || 8), limit: +(a4 || 900), diff: process.env.DIFF ?? null, kit: process.env.KIT || null, dbg: !!process.env.CHASEDBG, nowing: !!process.env.NOWING, pool: process.env.POOL ? JSON.parse(process.env.POOL) : null }));
+    const res = await pool(a2.split(','), (p, id) => p.evaluate((o) => { window.__chaseDbg = o.dbg; window.__stopOnStuck = o.dbg; if (o.pool) window.__poolAdd = o.pool; return window.__play(o); }, { id, th: a1, K: +(a3 || 8), limit: +(a4 || 900), diff: process.env.DIFF ?? null, kit: process.env.KIT || null, dbg: !!process.env.CHASEDBG, pool: process.env.POOL ? JSON.parse(process.env.POOL) : null }));
     for (const r of res.sort((x, y) => String(x.id).localeCompare(String(y.id), undefined, { numeric: true }))) console.log(JSON.stringify(r));
   } else if (cmd === 'eval') {
     const p = await mk(); console.log(JSON.stringify(await p.evaluate(a1))); await p.close();

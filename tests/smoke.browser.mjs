@@ -22,14 +22,16 @@ try {
 
   for (const layer of ['cozy', 'horror']) for (const id of missions) {
     const r = await page.evaluate(async ([layer, id, seconds]) => {
-      __hp.hold(false); __hp.theme(layer); __hp.start(id);
-      // the level is built behind a short fade: wait (in real time) until the battle exists, then take over the clock
-      for (let i = 0; i < 400 && !(__hp.app.battle && __hp.app.state === 'battle'); i++) await new Promise((r) => setTimeout(r, 100));
-      const b = __hp.app.battle; if (!b || __hp.app.state !== 'battle') return { err: 'no battle after 40 s (state ' + __hp.app.state + ')' };
+      // hold the clock from the start and step without drawing: under a software renderer a drawn frame takes about a second
+      __hp.hold(true); __hp.theme(layer); __hp.start(id);
+      const px0 = __hp.app.px, draw0 = px0.render; px0.render = () => {}; // simulate only: works on builds whose step() has no draw switch
+      for (let i = 0; i < 900 && !(__hp.app.battle && __hp.app.state === 'battle'); i++) { __hp.step(1 / 30, 1, false); await new Promise((r) => setTimeout(r, 20)); }
+      const b = __hp.app.battle; if (!b || __hp.app.state !== 'battle') { px0.render = draw0; return { err: 'no battle after 40 s (state ' + __hp.app.state + ')' }; }
       __hp.hold(true);
       const p = b.player, keep = () => { p.hp = p.maxHp; };
       const steps = Math.round(seconds * 60);
-      for (let i = 0; i < steps; i += 30) { keep(); __hp.step(1 / 60, 30); if (__hp.app.dead) break; }
+      for (let i = 0; i < steps; i += 30) { keep(); __hp.step(1 / 60, 30, false); if (__hp.app.dead) break; await new Promise((r) => setTimeout(r, 0)); }
+      px0.render = draw0; __hp.step(1 / 60, 1); // one real frame at the end, so drawing is exercised too
       const pos = [p.x, p.z, b.time];
       return { state: b.state, time: +b.time.toFixed(2), nan: pos.some((v) => !Number.isFinite(v)), enemies: b.enemies.filter((e) => e.alive).length, dead: !!__hp.app.dead, layout: (__hp.layout() || []).length, faults: { ...window.__hpFaults.count }, first: window.__hpFaults.first };
     }, [layer, id, seconds]);

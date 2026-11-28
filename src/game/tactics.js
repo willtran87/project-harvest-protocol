@@ -315,6 +315,7 @@ export class Tactics {
         else { e.vx = e.vz = 0; e.aim += Math.max(-dt, Math.min(dt, Math.atan2(Math.sin(Math.atan2(pl.x - e.x, pl.z - e.z) - e.aim), Math.cos(Math.atan2(pl.x - e.x, pl.z - e.z) - e.aim)))); }
         e.t += dt; e._pose(dt);
         if (pl.alive && g.state === 'play' && d < MINI.wake * (g.boss && g.boss.alive && g.boss.isBoss !== false ? MINI.bossWake : 1) && (d < MINI.wake * 0.6 * (g.boss && g.boss.alive && g.boss.isBoss !== false ? MINI.bossWake : 1) || g.world.los(e.x, e.z, pl.x, pl.z))) {
+          if (g.director && g.director.makeRoom) g.director.makeRoom(1); // the frame budget is a hard limit: its room is made before it joins
           S.state = 'fight'; S.awayT = 0; e.untargetable = false; e.state = 'fight'; g.enemies.push(e); g.miniBoss = e;
           if (!S.seen && g.drops) { try { g.drops.unberth(e); } catch (err) { console.warn('[drops]', err); } }
           if (!S.seen) { S.seen = true; g.app.ui.nameCard(P(e.name), P(['is minding this corner', 'SECTOR GUARD']), 1.7, 'boss'); g.audio.play('warn3', { vol: 0.7 }); this.cue(e, 'spawn', true); }

@@ -17,6 +17,9 @@ import { Allies } from './allies.js';
 import { TUNE } from '../core/tune.js';
 import { SIG_CUE, LIMB_CUE, playCue } from './cues.js';
 import { legFamily } from '../gfx/fx.js';
+import { tmInit, tmUpdate } from './tailfx.js';
+import { munitionFor } from './munitions.js';
+import { applyToppings, topTick, cleanPick } from '../data/toppings.js';
 
 const _v = new THREE.Vector3(), _m = new THREE.Vector3();
 
@@ -142,7 +145,12 @@ class Gun {
         g.proj.spawn({ ...base, kind: 'missile', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * 0.6, accel: 40, maxSpeed: d.speed * 1.5, life: 2.6, dmg, aoe: d.aoe, wid: 0.2, len: 0.6, r: 0.3, target: t, turn: 5.5 * S.lock, color: 0xffffff, k: 1.4 });
         break;
       }
-      case 'flame': g.proj.spawn({ ...base, kind: 'flame', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.85, 1.1), life: d.range / d.speed, dmg, r: 0.4 }); break;
+      case 'flame': { // d.fl shapes the flame: n tongues fanned out, their size, and a patch left sizzling at the end of the reach every so many ticks
+        const F = d.fl || {}, n = F.n || 1;
+        for (let i = 0; i < n; i++) g.proj.spawn({ ...base, kind: 'flame', ang: ang0 + (i - (n - 1) / 2) * (F.fan || 0) + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.85, 1.1), life: d.range / d.speed, dmg, r: F.r || 0.4 });
+        if (F.zone && (this.flN = (this.flN || 0) + 1) % (F.every || 10) === 0) { const rr = d.range * R * 0.8; g.zones.add({ ...F.zone, x: m.x + Math.sin(ang0) * rr, z: m.z + Math.cos(ang0) * rr }); }
+        break;
+      }
       case 'rail': {
         const res = g.hitscan(m.x, m.z, ang0, d.range * R, 0, { pierce: true, width: 0.5 });
         const ex = m.x + Math.sin(ang0) * res.dist, ez = m.z + Math.cos(ang0) * res.dist;
@@ -160,7 +168,8 @@ class Gun {
       case 'lob': {
         let dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z; const dist = Math.hypot(dx, dz) || 1, k = Math.min(1, (d.range * R) / dist);
         const tx = P.x + dx * k + rand(-spread, spread), tz = P.z + dz * k + rand(-spread, spread), T = 0.5 + Math.min(dist, d.range) * 0.028;
-        g.proj.lob({ team: 0, x0: m.x, y0: m.y, z0: m.z, x1: tx, z1: tz, T, dmg, aoe: d.aoe, height: 5 + Math.min(dist, d.range) * 0.2 });
+        const LB = d.lob || {}, nl = LB.n || 1; // d.lob: several at once in a ring round the mark, or one that skips on after it lands; a zone rider is left where it lands
+        for (let i = 0; i < nl; i++) { const a = (i / nl) * Math.PI * 2 + ang0, rr = nl > 1 ? LB.ring || 2 : 0; g.proj.lob({ team: 0, x0: m.x, y0: m.y, z0: m.z, x1: tx + Math.sin(a) * rr, z1: tz + Math.cos(a) * rr, T: T * (1 + i * 0.08), dmg, aoe: d.aoe, height: 5 + Math.min(dist, d.range) * 0.2, color: d.color, zone: d.rider && d.rider.zone, skip: LB.skip || 0 }); }
         fx.smoke(m.x, m.y, m.z, 3, 0.5); fx.shake(0.12);
         break;
       }
@@ -194,18 +203,23 @@ export class Player {
     this.heat = 0; this.heatCap = S.heatCap; this.overheated = false; this.ventT = 0;
     this.x = 0; this.z = 0; this.y = 0; this.vx = 0; this.vz = 0;
     this.heading = Math.PI * 1.25; this.aim = this.heading;
-    this.radius = ['legs_tread', 'legs_quad', 'legs_hex', 'legs_wheel', 'legs_tripod', 'legs_trot'].includes(S.parts.legs.id) ? 1.25 : 1.05;
+    this.radius = ['legs_tread', 'legs_quad', 'legs_hex', 'legs_wheel', 'legs_tripod', 'legs_trot', 'legs_hotwheel', 'legs_subhull', 'legs_python', 'legs_armadillo', 'legs_cater'].includes(S.parts.legs.id) ? 1.25 : 1.05;
     this.alive = true; this.untargetable = false;
     this.dashT = 0; this.dashCd = 0; this.dashX = 0; this.dashZ = 0; this.regenDelay = 0;
     this.ramHit = new Set();
     this.aimPoint = new THREE.Vector3(0, 0, -5);
     this.guns = [new Gun(this, 1, modWeapon(S.parts.wl, S.parts.ml)), new Gun(this, -1, modWeapon(S.parts.wr, S.parts.mr))];
+    try { tmInit(this); } catch (e) { console.warn('[tailfx]', e); } // tail and mantle effects (tailfx.js)
+    this._topIds = save ? cleanPick(save) : []; // applied on the first update, once hull and the supply drone exist
+    try { const Q = S.parts; this.mun = { ...munitionFor({ head: Q.head.id, core: Q.core.id, wl: Q.wl.id, wr: Q.wr.id }), wlId: Q.wl.id, wrId: Q.wr.id }; } catch (e) { this.mun = null; } // signature munitions (looks only)
     this.pods = [S.parts.sl, S.parts.sr].filter((p) => p && p.auto === 'missile').length; this.podT = 2.5;
     this.sg = S.sigs || {}; // species signatures carried by the head and body
     this.sigFired = {}; this._sigCue = {};
     // arm and leg signatures
     this.la = limbSig(S.parts.arms.id) || {}; this.ll = limbSig(S.parts.legs.id) || {};
-    this.armK = (k) => (this.la.k === k ? this.la.v : 0); this.legK = (k) => (this.ll.k === k ? this.ll.v : 0);
+    // a leg signature may stand in for an older mechanic (`as`): it runs that code under its own name and shows its own cue
+    this.armK = (k) => (this.la.k === k ? this.la.v : 0); this.legK = (k) => (this.ll.k === k || this.ll.as === k ? this.ll.v : 0);
+    this.flying = !!S.parts.legs.fly; this.spin = 0; this.wheelHit = new Map(); // flyers ride above the floor; `spin` is the chip wheel's built-up momentum (0..1)
     this.species = speciesOf(S.parts);
     this.stillT = 0; this.moveT = 0; this.stepN = 0; this.catchCd = 0; this.pinchCd = 0; this.pluckCd = 0; this.flourT = 0; this.clingT = 0; this.bounceCd = 0; this.crushT = 0;
     if (this.armK('reach')) S.pickup *= 1.5;
@@ -216,7 +230,7 @@ export class Player {
     this.healT = 0; this.shieldOn = false; this.shieldBreak = 0; this.salvo = []; this.moving = false;
     this.control = false; this.hurtFlash = 0; this.lowT = 0;
     const kind = S.parts.legs.id;
-    this.align = kind === 'legs_tread' ? 1 : kind === 'legs_wheel' ? 0.85 : kind === 'legs_biped' || kind === 'legs_rj' ? 0.35 : kind === 'legs_trot' ? 0.25 : 0;
+    this.align = kind === 'legs_tread' ? 1 : kind === 'legs_hotwheel' ? 0.95 : kind === 'legs_subhull' || kind === 'legs_dodojet' ? 0.7 : kind === 'legs_wheel' ? 0.85 : kind === 'legs_biped' || kind === 'legs_rj' ? 0.35 : kind === 'legs_trot' ? 0.25 : 0;
     this.aimRate = 14 - S.parts.arms.weight * 0.045;
     this.heavy = S.weight > 420;
     mech.onStep = (pos) => {
@@ -255,7 +269,7 @@ export class Player {
   }
 
   rollCrit() { return this.crackT > 0 || Math.random() < this.stats.crit; }
-  dmgMul() { return (this.ext.overdrive ? 1 + 0.4 * clamp(this.heat / this.heatCap, 0, 1) : 1) * (1 + (this.growK || 0)) * (this.sigDmg || 1) * (this.limbDmg || 1); }
+  dmgMul() { return (this.topDmg || 1) * (this.ext.overdrive ? 1 + 0.4 * clamp(this.heat / this.heatCap, 0, 1) : 1) * (1 + (this.growK || 0)) * (this.sigDmg || 1) * (this.limbDmg || 1); }
   rateMul() { return (1 + this.combo * 0.06) * (this.coldT > 0 ? 1.25 : 1) * (this.overT > 0 ? 1.3 : 1) * (this.flourT > 0 ? 1.25 : 1); }
 
   // A species signature fired: count it (for tests) and give a small cue, at most a few times a second per signature.
@@ -280,6 +294,7 @@ export class Player {
   // ---- limb signature cues: each arm and leg mechanic shows its own shape when it does something ----
   cue(k, x = this.x, z = this.z) {
     const t = this.game.time || 0, C = this._limbCue || (this._limbCue = {}); this.limbFired = this.limbFired || {}; this.limbFired[k] = (this.limbFired[k] || 0) + 1;
+    if (this.ll && this.ll.as === k && LIMB_CUE[this.ll.k]) k = this.ll.k; // a stand-in signature shows its own cue
     if (t - (C[k] ?? -9) < 0.7) return; C[k] = t; playCue(this.game.fx, LIMB_CUE[k], x, z, 1.5);
   }
   // passive signatures cue when they switch on
@@ -329,10 +344,13 @@ export class Player {
   // Every hit the player lands passes through here (shots and swings).
   onHit(t, crit, melee) {
     const g = this.game, light = !t.isBoss && t.def && !t.static;
-    if (this.armK('pinch') && light && this.pinchCd <= 0 && Math.random() < this.armK('pinch')) { this.pinchCd = 3; this.cue('pinch', t.x, t.z); t.stunT = Math.max(t.stunT || 0, 0.6); g.fx.ring(t.x, t.z, 1.4, 0.3, 0.2, 0xffffff, 1.8, 1.2); }
+    // pincers: nip the target's trigger hand, so it roots briefly and cannot fire for a while
+    if (this.armK('pinch') && light && this.pinchCd <= 0 && Math.random() < this.armK('pinch')) { this.pinchCd = 3; this.cue('pinch', t.x, t.z); t.stunT = Math.max(t.stunT || 0, 0.6); if (t.cd !== undefined) t.cd = Math.max(t.cd || 0, 2.2); if (t.cd2 !== undefined) t.cd2 = Math.max(t.cd2 || 0, 2.2); t.burst = 0; g.fx.ring(t.x, t.z, 1.4, 0.3, 0.2, 0xffffff, 1.8, 1.2); }
     if (this.armK('pluck') && this.pluckCd <= 0 && t.def) { this.pluckCd = this.armK('pluck'); this.cue('pluck', t.x, t.z); g.dropScrap(t.x, t.z, 3); }
     if (melee) {
-      if (this.armK('rend')) this.cue('rend', t.x, t.z), t.shredT = Math.max(t.shredT || 0, this.armK('rend'));
+      if (this.armK('rend')) { this.cue('rend', t.x, t.z); t.shredT = Math.max(t.shredT || 0, this.armK('rend')); if (light && (this.clampCd || 0) <= g.time) { this.clampCd = g.time + 2.5; t.stunT = Math.max(t.stunT || 0, 0.9); g.fx.ring(t.x, t.z, 1.2, 0.25, 0.2, 0xffffff, 1.6, 1.2); } } // the claw clamps shut on what it hits
+      if (this.armK('grab') && light) { t.slowT = Math.max(t.slowT || 0, 1.4); t.stunT = Math.max(t.stunT || 0, 0.35); } // tentacles keep hold of what they touch
+      if (this.armK('reap') && (this.sweepCd || 0) <= g.time) { this.sweepCd = g.time + 0.45; g.explode(t.x, t.z, 3.2, 20 + this.maxHp * 0.008, 0, { noFx: true }); g.fx.ring(t.x, t.z, 0.4, 3.2, 0.2, 0xffffff, 1.6, 1.2); } // the scythe carries on through everything beside the target
       if (this.armK('whip')) this.cue('whip', t.x, t.z), t.slowT = Math.max(t.slowT || 0, 1.5);
       if (this.armK('haymaker') && t.knock) this.cue('haymaker', t.x, t.z), t.knock(Math.sin(this.aim) * 12, Math.cos(this.aim) * 12);
       if (this.armK('reap') && !t.alive) { this.cue('reap'); this.hp = Math.min(this.maxHp, this.hp + this.maxHp * this.armK('reap')); g.fx.sparks(this.x, 2, this.z, 4, 0x8dff6a, 4); }
@@ -412,7 +430,7 @@ export class Player {
     this.mech.emote('roar');
     if (this.sg.pull_start) { this.game.zones.add({ x: this.x, z: this.z, r: 4.5 + this.sg.pull_start, t: 2.5, type: 'pull', dmg: 10 }); this.sigFire('pull_start', this.x, this.z, 0xc48aff); }
     const g = this.game, fx = g.fx, id = this.pilot.id;
-    this.specCd = this.pilot.cd * (this.stats.kit ? 0.8 : 1); // a matched head and body: the driver's special comes round a fifth sooner
+    this.specCd = this.pilot.cd * (this.stats.kit ? 0.8 : 1) * ((this.top && this.top.special) || 1); // a matched head and body: the driver's special comes round a fifth sooner
     g.banner(this.pilot.special, 'good', 1.1);
     switch (id) {
       default: this.kindSpecial(this.pilot.sk, this.pilot.sv); break;
@@ -667,6 +685,7 @@ export class Player {
     if (!this.alive || this.untargetable) return 0;
     const g = this.game;
     const front = info.dx !== undefined && -(info.dx * Math.sin(this.aim) + info.dz * Math.cos(this.aim)) > 0.3;
+    if (this.top && this.top.brace < 1 && info.kind === 'ram') d *= this.top.brace; // Breadstick Guard: marked hits hurt a little less
     if (this.sg.taunt_guard && front) { d *= 1 - 0.1 * this.sg.taunt_guard; this.sigFire('taunt_guard', this.x + Math.sin(this.aim) * 1.4, this.z + Math.cos(this.aim) * 1.4, 0xffd27a); }
     if (this.sg.thorns && d > 0) { const ne = g.nearestEnemy(this.x, this.z, 9); if (ne) { g.damage(ne, d * 0.2 * this.sg.thorns, { x: ne.x, z: ne.z, y: 1.5, kind: 'thorn' }); this.sigFire('thorns', ne.x, ne.z, 0x8fd05a); } }
     // arm and leg signatures
@@ -698,6 +717,9 @@ export class Player {
       return 0;
     }
     if (this.dashT > 0 && this.stats.dash.type === 'ram') d *= 0.4;
+    if (this.dashT > 0 && this.stats.dash.type === 'roll') d *= 0.5;                    // tucked up: knocks land at half strength
+    if (this.flying && info && info.kind) d *= 1.12;                                    // thin-skinned and out in the open
+    if (this.legK('flywheel') && this.spin < 0.15 && this.dashT <= 0 && info && info.kind) d *= 1.12; // a wheel standing still is a sitting target
     this.hp -= d; this.sinceHit = 0;
     g.stats.dmgTaken += d; g.stats.low = Math.min(g.stats.low ?? 1, Math.max(0, this.hp) / (this.maxHp || 1)); // lowest hull share seen: a challenge card reads it
     this.mech.flash = 0.45; this.hurtFlash = 1;
@@ -771,10 +793,10 @@ export class Player {
       this.dashT -= dt; this.dashHold += dt;
       if ((this.sg.sticky_lane || this.legK('wake')) && (this.stickyT = (this.stickyT || 0) - dt) <= 0) { this.stickyT = 0.25; if (this.legK('wake')) this.cue('wake'); g.zones.add({ x: this.x, z: this.z, r: 1.4 + 0.3 * (this.sg.sticky_lane || 1), t: 3, type: 'slow' }); if (this.sg.sticky_lane) this.sigFire('sticky_lane', this.x, this.z, 0xc8802a, true); }
       // skid marks behind a dashing frame
-      if (dash.type !== 'jump' && (this.skidT = (this.skidT || 0) - dt) <= 0) { this.skidT = 0.05; const a = Math.atan2(this.dashX, this.dashZ), ox = this.dashZ * 0.55, oz = -this.dashX * 0.55; fx.skid(this.x + ox, this.z + oz, a); fx.skid(this.x - ox, this.z - oz, a); }
+      if (dash.type !== 'jump' && dash.type !== 'glide' && dash.type !== 'burrow' && (this.skidT = (this.skidT || 0) - dt) <= 0) { this.skidT = 0.05; const a = Math.atan2(this.dashX, this.dashZ), ox = this.dashZ * 0.55, oz = -this.dashX * 0.55; fx.skid(this.x + ox, this.z + oz, a); fx.skid(this.x - ox, this.z - oz, a); }
       if (this.legK('trample')) for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e)) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.4) { this.ramHit.add(e); if (this.legK('trample')) this.cue('trample', e.x, e.z); if (e.knock) e.knock(this.dashX * 11, this.dashZ * 11); g.damage(e, this.legK('trample'), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
       // persistent dash: hold Space to keep going (it drains pep), and steer with the movement keys
-      const sustain = dash.type !== 'jump';
+      const sustain = dash.type !== 'jump' && dash.type !== 'burrow' && dash.type !== 'glide';
       if (sustain && ctl && input.down('Space') && this.energy > 1 && this.dashT < 0.08) { this.dashT = 0.08; this.energy -= dash.cost * 0.85 * (1 - this.legK('belly')) * dt; this.regenDelay = 0.5; this.dashCd = 0.3; }
       if (sustain && this.moving) {
         const cur = Math.atan2(this.dashX, this.dashZ), na = cur + clamp(angDiff(cur, Math.atan2(ix, iz)), -S.turn * 0.55 * dt, S.turn * 0.55 * dt);
@@ -785,14 +807,25 @@ export class Player {
       // a shot that only just misses a dashing frame gives a little pep back
       for (const p of g.proj.list) if (p.team === 1 && !p.grazed && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < 2.1) { p.grazed = true; this.energy = Math.min(this.maxEnergy, this.energy + (this.legK('slip') ? 14 : 7)); fx.glow.spawn(this.x, 2.6, this.z, 0, 3, 0, 0.3, 0.2, 0.03, 0xffffff, mech.pal.G, 0, 0, 0, 2.4); if (fx.feedback) fx.feedback('graze', this, {}, g); }
       // shoulder light hostiles aside
-      if (dash.type === 'boost') for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e) || !e.knock) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) { this.ramHit.add(e); e.knock(this.dashX * 9, this.dashZ * 9); g.damage(e, 14, { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
+      if (dash.type === 'boost' || dash.type === 'roll') for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e) || !e.knock) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) { this.ramHit.add(e); e.knock(this.dashX * 9, this.dashZ * 9); g.damage(e, 14, { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
       for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && !o.explosive && Math.abs(o.x - this.x) < o.hx + this.radius + 0.3 && Math.abs(o.z - this.z) < o.hz + this.radius + 0.3) g.damageObstacle(o, 999);
-      const k = dash.type === 'jump' ? 1 : dash.type === 'ram' ? Math.min(1.3, 0.75 + this.dashHold * 0.22) : 0.62 + 0.38 * (this.dashT / dash.time);
+      const k = dash.type === 'jump' || dash.type === 'glide' || dash.type === 'burrow' ? 1 : dash.type === 'ram' ? Math.min(1.3, 0.75 + this.dashHold * 0.22) : 0.62 + 0.38 * (this.dashT / dash.time);
       this.vx = this.dashX * dash.speed * k; this.vz = this.dashZ * dash.speed * k;
       const t = 1 - this.dashT / dash.time;
       if (dash.type === 'jump') {
         this.y = Math.sin(Math.PI * clamp(t, 0, 1)) * 3.4;
         this.untargetable = this.y > 0.8;
+      } else if (dash.type === 'glide') {
+        // a long low arc: over gaps, puddles and anything lying on the floor, but still in plain sight
+        this.y = Math.sin(Math.PI * clamp(t, 0, 1)) * 1.9;
+        // it clears a gap of about ten units; past the top of the arc it is held to ground it can land on, so it never sets down in the drink
+        if (t > 0.55) { const gx = this.x, gz = this.z; g.world.collide(this); if (Math.hypot(this.x - gx, this.z - gz) > 0.05) { this.dashX *= 0.2; this.dashZ *= 0.2; } }
+        if (Math.random() < dt * 30) fx.lit.spawn(this.x + rand(-0.8, 0.8), this.y + rand(0.6, 1.6), this.z + rand(-0.8, 0.8), -this.dashX * rand(2, 5), rand(-0.3, 0.3), -this.dashZ * rand(2, 5), rand(0.3, 0.6), 0.16, 0.3, 0xffffff, Theme.idx ? 0xa8c8e8 : 0xfff6e0, 0, 0.6);
+      } else if (dash.type === 'burrow') {
+        // under the floor: nothing can reach it, and a crack runs along above so everyone can see where it is going
+        this.y = -0.5 - 3 * Math.sin(Math.PI * clamp(t, 0, 1)); this.untargetable = true;
+        if ((this.crackT = (this.crackT || 0) - dt) <= 0) { this.crackT = 0.04; fx.skid(this.x, this.z, Math.atan2(this.dashX, this.dashZ)); fx.dust(this.x, this.z, 2, 0.5, 2.5); }
+        if (this.dashT < 0.3 && !this._emergeTold) { this._emergeTold = true; fx.telegraph(this.x + this.dashX * dash.speed * this.dashT, this.z + this.dashZ * dash.speed * this.dashT, 3.5, Math.max(0.1, this.dashT), Theme.idx ? 0xffb060 : 0xfff0c0); }
       } else {
         // thruster wash (war layer) or a trail of flour and crumbs (market)
         if (!Theme.idx) { if (Math.random() < dt * 50) fx.lit.spawn(this.x - this.dashX * 0.8 + rand(-0.4, 0.4), rand(0.2, 0.9), this.z - this.dashZ * 0.8 + rand(-0.4, 0.4), -this.dashX * rand(1, 3), rand(0.5, 2), -this.dashZ * rand(1, 3), rand(0.4, 0.8), 0.2, 0.5, 0xffffff, 0xfff0e0, -0.3, 1.5); if (Math.random() < dt * 20) fx.lit.spawn(this.x + rand(-0.4, 0.4), 0.3, this.z + rand(-0.4, 0.4), rand(-1, 1), rand(2, 4), rand(-1, 1), 0.8, 0.08, 0.08, 0xe6ac62, 0xc88a42, 14, 0.4, 1); }
@@ -818,6 +851,20 @@ export class Player {
           if (pn) for (const e of g.enemyTargets) if (e.alive && !e.isBoss && e.def && !e.static && Math.hypot(e.x - this.x, e.z - this.z) < rr + e.radius) e.stunT = Math.max(e.stunT || 0, 0.5);
           fx.ring(this.x, this.z, 0.5, rr, 0.25, 0xffffff, 1.8); fx.dust(this.x, this.z, 8, 0.5, 4); fx.shake(0.14); g.audio.play('land', { vol: 0.5 }); fx.splat(this.x, this.z, 0.7);
         }
+        if (dash.type === 'glide') {
+          // set down with a gust: light hostiles are shoved back, nobody is hurt
+          this.y = 0; g.world.collide(this);
+          for (const e of g.enemyTargets) { const qx = e.x - this.x, qz = e.z - this.z, q = Math.hypot(qx, qz) || 1; if (e.alive && e.knock && !e.isBoss && q < 3.6 + (e.radius || 0)) e.knock((qx / q) * 8, (qz / q) * 8); }
+          fx.ring(this.x, this.z, 0.5, 3.6, 0.3, 0xffffff, 1.2, 1.0); fx.dust(this.x, this.z, 6, 0.5, 3.5); g.audio.play('land', { vol: 0.35, pitch: 1.3 });
+          if (mech.walker) mech.walker.reset(mech.root);
+        }
+        if (dash.type === 'burrow') {
+          // up through the floor with a thump
+          this.y = 0; this.untargetable = false; this._emergeTold = false; g.world.collide(this);
+          g.explode(this.x, this.z, 3.5, 55, 0, { silent: true, noFx: true });
+          fx.ring(this.x, this.z, 0.5, 3.5, 0.3, 0xffffff, 1.8); impact(g, this.x, this.z, 1.3, { heavy: false }); fx.dust(this.x, this.z, 12, 0.7, 5); fx.shake(0.16); g.audio.play('land', { vol: 0.5, pitch: 0.8 });
+          if (mech.walker) mech.walker.reset(mech.root);
+        }
         if (dash.type === 'jump') {
           this.y = 0; this.untargetable = false;
           fx.ring(this.x, this.z, 0.6, 4.6, 0.3, 0xffffff, 1.6); impact(g, this.x, this.z, 1.5, { heavy: false });
@@ -827,12 +874,15 @@ export class Player {
       }
     } else {
       const speed = S.speed * (this.game.env ? this.game.env.speed ?? 1 : 1) * (this.slowT > 0 ? 0.6 : 1) * (this.ventT > 0 ? 0.6 : 1) * (this.shieldOn ? 0.75 : 1) * (this.shellT > 0 ? 0.55 : 1)
+        * (this.legK('flywheel') ? 1 + this.legK('flywheel') * this.spin : 1) * (this.legK('flit') && this.afterDashT > 0 ? 1 + this.legK('flit') : 1)
         * (this.legK('sprint') ? 1 + this.legK('sprint') * Math.min(1, this.moveT / 2) : 1) * (this.legK('scuttle') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('scuttle') : 1);
       let f = 1;
       if (this.moving) {
         const want = Math.atan2(ix, iz);
         const diff = angDiff(this.heading, want);
-        this.heading += clamp(diff, -S.turn * (TUNE.turnSnap ?? 1.15) * dt, S.turn * (TUNE.turnSnap ?? 1.15) * dt);
+        const tk = this.legK('flywheel') ? 1 - 0.6 * this.spin : 1; // the wheel turns wide once it is up to speed
+        this.heading += clamp(diff, -S.turn * tk * (TUNE.turnSnap ?? 1.15) * dt, S.turn * tk * (TUNE.turnSnap ?? 1.15) * dt);
+        if (this.legK('flywheel')) this._straight = Math.abs(diff) < 0.28;
         f = 1 - this.align * (1 - Math.max(0, Math.cos(diff)));
       }
       const tvx = ix * speed * f, tvz = iz * speed * f;
@@ -859,6 +909,24 @@ export class Player {
     if (this.y < 1.2) g.world.collide(this);
     // limb signatures that depend on how the frame is moving
     this.stillT = this.moving || this.dashT > 0 ? 0 : this.stillT + dt; this.moveT = this.moving ? this.moveT + dt : 0;
+    if (this.legK('flywheel')) {
+      // the chip wheel: momentum builds while it holds a line, bleeds off in a turn, and is gone when it stops
+      const sp0 = this.spin, going = this.moving || this.dashT > 0;
+      this.spin = clamp(this.spin + (going && (this._straight || this.dashT > 0) ? dt * 0.62 : going ? -dt * 0.55 : -dt * 1.7), 0, 1);
+      if (sp0 < 0.9 && this.spin >= 0.9) this.cue('flywheel');
+      // whatever it rolls into at speed gets run down (a ram dash does its own, harder hit)
+      if (this.spin > 0.45 && !(this.dashT > 0 && this.stats.dash.type === 'ram')) {
+        const sl = Math.hypot(this.vx, this.vz) || 1, t = g.time || 0;
+        for (const e of g.enemyTargets) {
+          if (!e.alive || t - (this.wheelHit.get(e) ?? -9) < 0.9 || Math.hypot(e.x - this.x, e.z - this.z) > this.radius + (e.radius || 0.6) + 0.45) continue;
+          this.wheelHit.set(e, t);
+          g.damage(e, 16 + 46 * this.spin, { x: e.x, z: e.z, y: 1.5, dx: this.vx / sl, dz: this.vz / sl, kind: 'ram' });
+          if (e.knock) e.knock((this.vx / sl) * (6 + 8 * this.spin), (this.vz / sl) * (6 + 8 * this.spin));
+          this.cue('flywheel', e.x, e.z); fx.shake(0.08 + 0.1 * this.spin); this.spin *= 0.82;
+        }
+        if (this.wheelHit.size > 40) this.wheelHit.clear();
+      }
+    }
     this.catchCd -= dt; this.pinchCd -= dt; this.pluckCd -= dt; this.flourT -= dt; this.bounceCd -= dt;
     if (this.legK('bounce') && this.dashT > 0 && this.bounceCd <= 0 && Math.hypot(this.x - bx0, this.z - bz0) > 0.12) { this.bounceCd = 0.6; this.cue('bounce'); g.explode(this.x, this.z, 3, this.legK('bounce'), 0, { noFx: true, silent: true }); fx.ring(this.x, this.z, 0.4, 3, 0.25, 0xffffff, 2); fx.shake(0.12); g.audio.play('land', { vol: 0.4, pitch: 1.5 }); this.dashX = -this.dashX; this.dashZ = -this.dashZ; }
     if (this.legK('crush') && (this.moving || this.dashT > 0)) {
@@ -900,6 +968,9 @@ export class Player {
       if (this.hasBk('income')) this.stats.scrapMul *= 1.3;
       if (this.ext.brew) { this.overT = Math.max(this.overT || 0, 20); g.banner(['Bean Brew!', 'STIM INJECTOR'], 'good', 1); }
     }
+    if (this.tm) tmUpdate(this, dt, g, ctl);
+    if (this._topIds) { const ids = this._topIds; this._topIds = null; if (ids.length) { try { applyToppings(this, ids, g); } catch (e) { console.warn('[toppings]', e); } } }
+    if (this.top) topTick(this, dt, g); // toppings, drinks and sides picked for this mission (data/toppings.js)
     if (this.pods && ctl) { this.podT -= dt; if (this.podT <= 0) { const t = g.nearestEnemy(this.x, this.z, 22); if (t) { this.podT = 4.2 / this.pods; const a = Math.atan2(t.x - this.x, t.z - this.z); g.proj.spawn({ team: 0, kind: 'missile', x: this.x, y: 2.8, z: this.z, ang: a + rand(-0.6, 0.6), speed: 10, accel: 40, maxSpeed: 30, life: 2.6, dmg: 26 * this.dmgMul() * (1 + 0.3 * (this.sg.formation_captain || 0)), aoe: 1.6, wid: 0.18, len: 0.5, r: 0.26, target: t, turn: 6, color: 0xffffff, k: 1.4, style: 'w_micro' }); if (this.sg.formation_captain) this.sigFire('formation_captain', this.x, this.z, 0xffd84a, true); fx.smoke(this.x, 2.8, this.z, 1, 0.3); g.audio.play('missile', { vol: 0.4 }); } else this.podT = 0.4; } }
     { // signatures that tick
       const sg = this.sg; this.aliveT = (this.aliveT || 0) + dt;
@@ -1009,7 +1080,8 @@ export class Player {
     const ne = this.alive ? g.nearestEnemy(this.x, this.z, 15) : null;
     mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, skate: this.dashT > 0,
       aimDist: this.aimPoint ? Math.hypot(this.aimPoint.x - this.x, this.aimPoint.z - this.z) : 0, alert: !!ne || (ctl && (input.mb[0] || input.mb[2])),
-      look: ne ? Math.atan2(ne.x - this.x, ne.z - this.z) : undefined, heat: this.heat / this.heatCap, overheat: this.overheated, venting });
+      look: ne ? Math.atan2(ne.x - this.x, ne.z - this.z) : undefined, heat: this.heat / this.heatCap, overheat: this.overheated, venting,
+      air: this.flying ? (this.stillT > 1.6 && this.game.world.inside && this.game.world.inside(this.x, this.z) ? 0 : 1) : undefined, spin: this.spin });
     if (mech.anim && mech.anim.fume) mech.anim.fume(this.game.fx, dt); // hot barrels fume
 
     if (this.shieldMesh) {

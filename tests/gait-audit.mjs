@@ -63,6 +63,21 @@ for (const idx of [0, 1]) {
         }
       }
       r.slideMean = slideN ? slideSum / slideN : 0;
+      // running gear that is not walking legs has its own "feet must not slide": a wheel or hoop must turn exactly as far as it
+      // travels (rolling contact), and a flyer must leave the floor when it moves and set down on its skids when told to.
+      if (!m.walker && !enemy) {
+        const L = m.legs, roll = L.kind === 'ring' ? L.ring.spin : L.kind === 'wheel' ? L.wheel.nodes[0] : null, rr = L.kind === 'ring' ? L.ring.r : L.kind === 'wheel' ? L.wheel.r : 0;
+        m.place(0, 0, 0); let z = 0; const a0 = roll ? roll.rotation.x : 0;
+        for (let f = 0; f < 150; f++) { z += 8 * DT; m.update(DT, { x: 0, z, y: 0, heading: 0, aim: 0, vx: 0, vz: 8, skate: false, aimDist: 14, alert: true, air: 1 }); }
+        if (roll) { const slip = Math.abs((roll.rotation.x - a0) * rr - z) / z; r.slip = slip; if (slip > 0.03) bad.push(`${part.id} ${r.layer}: wheel slips ${(slip * 100).toFixed(1)}% against the floor`); }
+        if (L.kind === 'flyer') {
+          const up = L.fly.lift; if (up < L.fly.up * 0.9) bad.push(`${part.id} ${r.layer}: flyer only lifts ${up.toFixed(2)} of ${L.fly.up}`);
+          for (let f = 0; f < 240; f++) m.update(DT, { x: 0, z, y: 0, heading: 0, aim: 0, vx: 0, vz: 0, skate: false, aimDist: 14, alert: false, air: 0 });
+          const b3 = new THREE.Box3().setFromObject(L.group); if (L.fly.lift > 0.06 || Math.abs(b3.min.y) > 0.16) bad.push(`${part.id} ${r.layer}: flyer does not set down (lift ${L.fly.lift.toFixed(2)}, skids at ${b3.min.y.toFixed(2)})`);
+        }
+        if (L.kind === 'slither') { let far = 0; for (const sg of L.slither.segs) far = Math.max(far, Math.abs(sg.position.x), Math.abs(sg.position.y)); if (far > 2.2) bad.push(`${part.id} ${r.layer}: a coil segment strays ${far.toFixed(2)} from the line`); }
+        if (!finite(m)) r.nan++;
+      }
       rows.push(r);
       if (r.nan) bad.push(part.id + ' NaN in ' + r.layer);
       if (r.slide > LIMIT.slide) bad.push(`${part.id} ${r.layer}${enemy ? ' hostile' : ''}: planted foot slides ${r.slide.toFixed(2)} u/s`);

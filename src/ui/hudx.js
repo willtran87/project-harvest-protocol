@@ -9,6 +9,7 @@ import { ENEMY_DEFS } from '../game/enemies.js';
 import { PAD_DEFAULTS, PAD_NAMES } from '../core/input.js';
 import { BIND_ACTIONS, DEFAULT_BINDS } from '../core/save.js';
 import { GUIDE, GUIDE_MODS, MOMENTS, CAPTIONS, TIPS } from './guide-data.js';
+import { TOP_BY } from '../data/toppings.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (a, b) => (Theme.idx ? b : a);
@@ -176,6 +177,8 @@ export class HudX {
     if (!h || !p) return;
     this.t += dt;
     if (this.devDirty) { this.devDirty = false; this._glyphs(); }
+    // toppings, drinks and sides taken on this order: small dots by the vitals, named on hover (data/toppings.js)
+    if (p.top && this._topFor !== p) { this._topFor = p; let el = this.tri && this.tri.querySelector('.tops'); if (this.tri && !el) { el = document.createElement('div'); el.className = 'tops'; this.tri.appendChild(el); } if (el) el.innerHTML = p.top.ids.map((id) => { const t = TOP_BY[id]; return t ? `<span title="${esc(t.name[Theme.idx] + ': ' + t.desc[Theme.idx])}"><i style="background:#${t.ic.toString(16).padStart(6, '0')}"></i>${esc(t.name[Theme.idx])}</span>` : ''; }).join(''); }
     this._bannerTick(dt);
     // low health: a red edge that breathes, a pulsing bar and a slow repeating cue
     const f = p.hp / p.maxHp, low = p.alive && f < HUDX.lowHp && game.state === 'play';

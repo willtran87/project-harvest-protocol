@@ -14,6 +14,7 @@ import { fmtTime } from '../core/util.js';
 import { ECON, DIFFICULTY } from '../core/save.js';
 import { ECONOMY, SLOT_NAME, diffFor, rewardsFor, cardsFor, goalsOf, secondOpen, secondOn, setSecond } from '../data/economy.js';
 import { MODS } from '../mech/mods.js';
+import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
 import { frameThumb, objThumb } from './thumbs.js';
 import { enemyPal } from '../game/enemies.js';
 import { buildHostile } from '../game/hvehicles.js';
@@ -234,6 +235,7 @@ function buildSummary(s, st) {
   const builds = (s.builds || []).filter(Boolean), kept = builds.findIndex((b) => sameBuild(s, b));
   const warn = [];
   if (st.overweight) warn.push(ti ? 'OVER LOAD' : 'Over-packed');
+  const wword = { light: ti ? 'light' : 'light', balanced: '', heavy: ti ? 'heavy' : 'heavy', overloaded: ti ? 'OVERLOADED' : 'over-full', illegal: '' }[st.wstate] || '';
   if (st.overpower) warn.push(ti ? 'OVER POWER' : 'Too hungry');
   if (!st.valid && !warn.length) warn.push(ti ? 'FRAME INVALID' : 'Not ready');
   const keptName = kept >= 0 ? (builds[kept].name || `${ti ? 'Build' : 'Outfit'} ${(s.builds || []).indexOf(builds[kept]) + 1}`) : '';
@@ -246,10 +248,12 @@ function buildSummary(s, st) {
       <div class="ob0">${ti ? 'YOUR FRAME' : 'Your frame'}${warn.length ? '' : note ? `<span class="${kept >= 0 ? 'kept' : 'soft'}">${kept >= 0 ? IC.tick : IC.starO}${esc(note)}</span>` : ''}</div>
       <div class="ob1"><b>${esc((PILOTS[s.pilot] || { name: ['', ''] }).name[ti])}</b><span>${esc(nm('wl'))} · ${esc(nm('wr'))}</span></div>
       <div class="ob2"><span>${ti ? 'Hull' : 'Health'} <b>${Math.round(st.armor)}</b></span>
-        <span>${ti ? 'Load' : 'Portion'} <b>${Math.round(st.weight)}/${Math.round(st.load)}</b>${bar(st.weight, st.load, st.overweight)}</span>
+        <span>${ti ? 'Load' : 'Portion'} <b>${Math.round(st.weight)}/${Math.round(st.load)}</b>${bar(st.weight, st.loadMax || st.load, st.overweight)}${wword ? ` <em class="wst${st.overloaded ? ' over' : ''}">${wword}</em>` : ''}</span>
         <span>${ti ? 'Power' : 'Appetite'} <b>${Math.round(st.power)}/${Math.round(st.powerOut)}</b>${bar(st.power, st.powerOut, st.overpower)}</span></div>
       ${warn.length ? `<div class="ob3 bad">${IC.lock}${esc(warn.join(' · '))} — ${ti ? 'fix it in the Frame Bay' : 'tidy it in the Kitchen'}</div>` : ''}
+      ${topsRow(s, ti)}
     </div>
+    ${topsOpen ? topsPicker(s, ti) : ''}
     <button class="btn alt small ochange" data-a="tab" data-v="hangar" title="${ti ? 'Back to the Frame Bay to change this frame' : 'Back to the Kitchen to change this frame'}">${IC.pen}<span>${ti ? 'Change' : 'Change'}</span></button>
   </div>`;
 }
@@ -377,8 +381,31 @@ export function ordersScreen(ui) {
 }
 
 // clicks that belong to this screen; returns true when handled
+// ---- toppings, drinks and sides: up to three taken along on this order (data/toppings.js) ----
+let topsOpen = false;
+const dot = (c) => `<i class="tdot" style="background:#${c.toString(16).padStart(6, '0')}"></i>`;
+function topsRow(s, ti) {
+  const pick = cleanPick(s), cells = [];
+  for (let i = 0; i < TOP_MAX; i++) { const t = TOP_BY[pick[i]]; cells.push(t ? `<span class="tcell on" title="${esc(t.desc[ti])}">${dot(t.ic)}${esc(t.name[ti])}</span>` : `<span class="tcell">${ti ? 'empty' : 'nothing yet'}</span>`); }
+  return `<div class="ob4"><button class="btn alt small otops ${topsOpen ? 'on' : ''}" data-a="otops" aria-expanded="${topsOpen}" title="${ti ? 'Choose up to three charges, brews and rations for this mission' : 'Choose up to three toppings, drinks and sides for this order'}">${ti ? 'Loadout extras' : 'Toppings & drinks'} <b>${pick.length}/${TOP_MAX}</b></button>${cells.join('')}</div>`;
+}
+function topsPicker(s, ti) {
+  const own = new Set(s.tops || []), pick = cleanPick(s), full = pick.length >= TOP_MAX;
+  const col = (kind) => `<div class="tcol"><h5>${esc(TOP_KIND[kind][ti])}</h5>${TOPPINGS.filter((t) => t.kind === kind).map((t) => { const o = own.has(t.id), on = pick.includes(t.id), cant = !o && (s.scrap || 0) < t.price;
+    return `<button class="trow ${on ? 'on' : ''} ${o ? '' : 'shop'} ${cant || (o && !on && full) ? 'cant' : ''}" data-a="${o ? 'otoppick' : 'otopbuy'}" data-v="${t.id}" aria-pressed="${on}" title="${esc(t.desc[ti])}">${dot(t.ic)}<span class="tn">${esc(t.name[ti])}</span><span class="td">${esc(t.desc[ti])}</span><span class="tp">${on ? IC.tick : o ? '' : `${IC.coin || ''}${t.price}`}</span></button>`; }).join('')}</div>`;
+  return `<div class="panel otoppick" role="dialog" aria-label="${ti ? 'Loadout extras' : 'Toppings, drinks and sides'}"><div class="th0"><b>${ti ? 'Take up to three' : 'Take up to three along'}</b><span>${ti ? 'Owned once bought or earned. Not used up.' : 'Yours once bought or earned. They are not used up.'}</span><button class="btn alt small" data-a="otops">${ti ? 'Done' : 'Done'}</button></div><div class="tcols">${col('top')}${col('drink')}${col('side')}</div></div>`;
+}
+function topsAction(ui, a, v) {
+  const app = ui.app, s = app.save;
+  if (a === 'otops') { topsOpen = !topsOpen; app.audio.play('click'); ui.renderHub(); return true; }
+  if (a === 'otoppick') { const pick = cleanPick(s), i = pick.indexOf(v); if (i >= 0) pick.splice(i, 1); else if (pick.length < TOP_MAX && (s.tops || []).includes(v)) pick.push(v); else { app.audio.play('error'); return true; } s.topPick = pick; app.saveNow(); app.audio.play('equip'); ui.renderHub(); return true; }
+  if (a === 'otopbuy') { const t = TOP_BY[v]; if (!t || (s.tops || []).includes(v)) return true; if ((s.scrap || 0) < t.price) { app.audio.play('error'); return true; } s.scrap -= t.price; s.tops = [...(s.tops || []), v]; const pick = cleanPick(s); if (pick.length < TOP_MAX) pick.push(v); s.topPick = pick; app.saveNow(); app.audio.play('buy'); ui.renderHub(); return true; }
+  return false;
+}
+
 export function ordersAction(ui, a, v, t) {
   const app = ui.app;
+  if (topsAction(ui, a, v)) return true;
   if (a === 'mission') {
     const i = MISSIONS.findIndex((m) => m.id === v);
     if (i >= 0 && !ui.unlocked(i)) { app.audio.play('error'); ui._kick(t, 'nope'); return true; }

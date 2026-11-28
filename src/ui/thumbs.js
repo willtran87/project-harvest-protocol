@@ -1,6 +1,7 @@
 // Small rendered thumbnails of parts for cards and HUD slots (own tiny renderer, cached as data URLs).
 import * as THREE from 'three';
 import { BUILDERS } from '../mech/builders.js';
+import { tmBuilder } from '../mech/tailmantle.js';
 import { toonMat, BASE_PAL } from '../gfx/build.js';
 import { foodPal, takeEyes, takeLimb, buildEye } from '../mech/animal.js';
 import { Theme } from '../core/theme.js';
@@ -81,7 +82,7 @@ function shoot(g, size, yaw, pitch, bg) {
   return url;
 }
 export function partThumb(id, o = {}) {
-  const fn = BUILDERS[id]; if (!fn) return '';
+  const fn = BUILDERS[id] || tmBuilder(id); if (!fn) return ''; // tails and mantles build from tailmantle.js
   const pal = { ...BASE_PAL, ...foodPal(o.paint || {}), ...(o.paint || {}) }, mat = toonMat();
   takeEyes(); takeLimb();
   const built = fn(pal, mat, 1), g = new THREE.Group(); g.add(built.group);

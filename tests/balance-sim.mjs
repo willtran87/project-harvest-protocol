@@ -63,13 +63,14 @@ const modMul = (tier) => { const c = MODC[Math.min(tier, MODC.length - 1)] || 0,
 const HEAT_CAP = BASE.heatCap, COOL = BASE.cooling;
 export function weaponRow(w) {
   const beam = w.wk === 'laser', melee = w.wk === 'blade';
-  const dps = beam ? w.dmg : w.dmg * (w.pellets || 1) * (w.burst || 1) * (w.charge ? 1 / (1 / w.rate + w.charge) : w.rate); // a charge-up lengthens the cycle (same rule as weaponDps)
+  const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1); // a ring of lobs mostly overlaps on the mark, a skipping lob usually lands one more blast, a flame fan lands most of its tongues up close
+  const dps = beam ? w.dmg : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * (w.charge ? 1 / (1 / w.rate + w.charge) : w.rate); // a charge-up lengthens the cycle (same rule as weaponDps)
   const heatRate = beam ? w.heat : w.heat * w.rate; // heat is charged once per trigger pull, whatever the salvo size
   let duty = 1;
   if (heatRate > COOL) { const t1 = HEAT_CAP / (heatRate - COOL), t2 = 1.5 + (HEAT_CAP * 0.7) / (COOL * 1.6); duty = t1 / (t1 + t2); }
   const range = w.range || (melee ? 4.2 : w.wk === 'rail' ? 46 : 26);
   // pellets and wide spread lose shots at range; splash, piercing and status add value. Coarse on purpose.
-  const acc = melee ? 0.9 : w.wk === 'missile' ? 0.9 : (w.pellets || 1) > 1 || w.wk === 'flame' ? Math.max(0.45, 1 - (w.spread || 0) * 1.2) : Math.max(0.6, 1 - (w.spread || 0) * 4);
+  const acc = melee ? 0.9 : w.wk === 'missile' ? 0.9 : w.wk === 'lob' ? 0.88 : (w.pellets || 1) > 1 || w.wk === 'flame' ? Math.max(0.45, 1 - (w.spread || 0) * 1.2) : Math.max(0.6, 1 - (w.spread || 0) * 4);
   const reach = Math.sqrt(Math.min(1.3, Math.max(0.35, range / 30)));
   const splash = 1 + Math.min(0.6, (w.aoe || 0) * 0.13);
   const rk = w.rider ? Object.keys(w.rider) : [];

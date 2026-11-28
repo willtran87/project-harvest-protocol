@@ -20,6 +20,7 @@ import { warPaint, warSeed, warSurface, sensorEye, aimGlint } from './warsurf.js
 import { bakeMech, skinMech, skinTick, unskinMech, BAKE, tracked } from './bake.js';
 import { wireFrame, wireTick } from './wires.js';
 import { stowApply, stowArmK, poseExtras, idleLife, STOW } from './stow.js';
+import { buildTail, buildMantle, tmTick, speciesTail } from './tailmantle.js';
 import { clamp, damp, smooth, angDiff } from '../core/util.js';
 
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
@@ -216,6 +217,7 @@ export class Mech {
     this.mat = toonMat();
     this.root = new THREE.Group();
     this.scale = opts.scale || 1;
+    this._hostile = !!opts.sleeper;
     this.sleeper = !!opts.sleeper && !Theme.idx; // a held food animal, dreaming at the Long Table
     this.hostile = !!opts.sleeper;               // any held frame, in either layer
     this.capless = !!opts.capless;              // ranked sleepers wear their own hat, so no nightcap
@@ -452,6 +454,13 @@ export class Mech {
     { const pa = PARTS[lo.arms] || {}, ph = PARTS[lo.head] || {}, pc = PARTS[lo.core] || {}; this.feel = { recoil: clamp(115 / (pa.weight || 100), 0.72, 1.4), head: clamp(600 / ((ph.weight || 60) + 10), 5.5, 15), breath: clamp(300 / (pc.weight || 170), 1.1, 2.4) }; }
     // flair: carried on a pole behind one shoulder
     if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !(PARTS[lo.flair] || {}).wear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
+    // tail and mantle: seated on the hull's own rear and upper back (tailmantle.js). A held frame wears its species' tail.
+    this.tail = null; this.mantle = null;
+    try {
+      const bc2 = bodyCloud(), tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail((PARTS[lo.core] || {}).species) : null);
+      if (tid) { const TL = buildTail(tid, pal, mat); if (TL) { const ty = Math.max(0.16, C.shoulderY * 0.3), rz = bc2.front(0, ty, 0.16, true); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.05); TL.k = Math.min(2.3, Math.max(1.4, C.shoulderX * 1.8)); TL.root.scale.setScalar(TL.k); torso.add(TL.root); this.tail = TL; } }
+      if (lo.mantle && lo.mantle !== 'mt_none' && !L.flying && L.kind !== 'flyer') { const MT = buildMantle(lo.mantle, pal, mat); if (MT) { const sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5))); torso.add(MT.root); this.mantle = MT; } }
+    } catch (e) { console.warn('[tailmantle]', e); }
     // war layer: hardware that says what this hull is for
     if (Theme.idx) { const wkit = warKit(lo.core, C, pal, mat); wkit.name = 'warKit'; torso.add(wkit); }
     try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { /* dressing is decoration only */ }
@@ -599,9 +608,11 @@ export class Mech {
       L.group.rotation.x = this.vehP + Math.sin(this.time * 19) * 0.004 * Math.min(1, speed);
     } else if (L.kind === 'slither') {
       const sl = L.slither;
-      sl.phase += (speed * 1.2 + 0.5) * dt;
+      sl.phase += (speed * 1.2 + 0.5) * dt * (sl.rate || 1);
       if (s.skate) sl.phase += speed * 0.8 * dt;                                     // a dash is a fast, tight ripple
-      const amp = (0.1 + Math.min(0.32, speed * 0.04)) * (s.skate ? 0.4 : 1);
+      const amp = (0.1 + Math.min(0.32, speed * 0.04)) * (s.skate ? 0.4 : 1) * (sl.amp || 1);
+      // a caterpillar humps along (each segment lifts in turn); a sidewinder throws its loops out to the side it is travelling
+      if (sl.hump || sl.side) sl.segs.forEach((seg, i) => { if (seg._y0 === undefined) seg._y0 = seg.position.y; seg.position.y = seg._y0 + (sl.hump ? Math.max(0, Math.sin(sl.phase * 3 - i * 1.1)) * sl.hump * Math.min(1, 0.25 + speed * 0.2) : 0); if (sl.side) seg.rotation.z = Math.sin(sl.phase * 2.2 - i * 0.9) * 0.25; });
       const bend = clamp(hr * 0.05, -0.3, 0.3);                                        // the tail curls round behind a turn
       sl.segs.forEach((seg, i) => { seg.position.x = Math.sin(sl.phase * 2.2 - i * 0.9) * amp * (0.4 + i * 0.3) + bend * i * 0.12; seg.rotation.y = Math.cos(sl.phase * 2.2 - i * 0.9) * 0.4 * (s.skate ? 0.5 : 1) + bend * i * 0.5; });
       bob = Math.sin(this.time * 2) * 0.02 - crouch * 0.6;
@@ -615,6 +626,38 @@ export class Mech {
       this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.007, -0.14, 0.14), 6, dt);
       L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR;
       L.body.position.y = bob;
+    } else if (L.kind === 'ring') {
+      // the chip wheel: the hoop turns with the ground, the carriage inside stays level, the whole thing leans into a turn
+      const R = L.ring, mom = s.spin || 0;
+      R.spin.rotation.x += (vlz / R.r) * dt;
+      bob = (Math.sin(this.time * 23) * 0.012 + Math.sin(this.time * 8.1) * 0.014) * Math.min(1, speed) - crouch * 0.4;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 16) * 0.013, -0.32, 0.32), 5, dt);
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.08, 0.08) + (s.skate ? 0.06 : 0), 7, dt); this._pvlz = vlz;
+      // the hoop leans about its contact with the floor; the carriage (same pivot) is turned back so it stays level under the body
+      L.group.rotation.z = this.vehR; L.body.rotation.z = -this.vehR; L.body.rotation.x = this.vehP * 0.4; L.body.position.y = bob;
+      // stabiliser feet come down when it stands and tuck up when it rolls
+      R.st = damp(R.st, speed < 0.9 && !s.skate ? 1 : 0, 7, dt);
+      for (const p of R.stabs) p.rotation.z = p.userData.side * (1 - R.st) * 1.15;
+      // the plume off the back grows with speed and with built-up momentum
+      const fk = clamp((speed - 8) / 5, 0, 1) * (0.6 + 0.4 * mom) + (s.skate ? 0.5 : 0);
+      R.flame.visible = fk > 0.04; if (R.flame.visible) R.flame.scale.set(1, (0.7 + Math.sin(this.time * 37) * 0.2) * fk, (0.8 + Math.sin(this.time * 29) * 0.25) * fk * 1.4);
+    } else if (L.kind === 'flyer') {
+      // wings, rotors, jets: the whole frame rides on `lift`, bobs and banks, and sets down on its skids when told to (s.air === 0)
+      const F = L.fly, want = (s.air === 0 || (this.stw && this.stw.legs > 0.5) ? 0 : F.up) + (s.skate ? 0.35 : 0);
+      F.lift = damp(F.lift, want, want > F.lift ? 3.2 : 2.2, dt);
+      const up = F.lift / F.up, hov = Math.min(1, up);
+      bob = F.lift + (Math.sin(this.time * 2.3) * 0.09 + Math.sin(this.time * 5.1) * 0.025) * hov - crouch * 0.4;
+      L.group.position.y = bob;
+      for (const r of F.rotors) r.rotation.y += dt * (12 + 34 * Math.max(0.25, hov) + speed * 3);
+      const flap = F.fk === 'bat' ? Math.sin(this.time * (7 + speed * 0.5)) * 0.34 * hov : F.fk === 'goose' ? Math.sin(this.time * 3.2) * 0.1 * hov : Math.sin(this.time * 2) * 0.03;
+      for (const w of F.wings) w.rotation.z = w.userData.side * (flap - (1 - hov) * 0.5);
+      for (const j of F.jets) j.scale.setScalar(hov * (0.7 + Math.sin(this.time * 41 + j.id) * 0.25 + Math.min(0.6, speed * 0.05)) + 0.001);
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.016, -0.38, 0.38) * hov, 4, dt);
+      this.vehP = damp(this.vehP || 0, clamp(vlz * 0.014, -0.16, 0.2) * hov, 4, dt);
+      // bank and pitch about the hip mount, not the floor, so the gear stays joined to the body
+      L.group.rotation.z = this.vehR; L.group.rotation.x = this.vehP;
+      L.group.position.x = L.hipY * Math.sin(this.vehR); L.group.position.z = -L.hipY * Math.sin(this.vehP); L.group.position.y = bob + L.hipY * (2 - Math.cos(this.vehR) - Math.cos(this.vehP));
+      if (this.blob) this.blob.scale.setScalar(1.8 - 0.5 * hov);
     } else if (L.kind === 'hover') {
       bob = Math.sin(this.time * 2.6) * 0.07 + 0.05 - crouch * 0.8;
       L.hover.float.position.y = bob - (s.skate ? 0.12 : 0);
@@ -784,6 +827,7 @@ export class Mech {
     if (this.anim) this.anim.update(dt, s, speed, hr, emo);
     if (this.useTiers && !(this.stw && (this.stw.legs > 0 || this.stw.arms[0] > 0 || this.stw.dorm)) && this.anim && (this.anim.idleT > 2.5 || (this._il && this._il.k > 0)) && this.power > 0.9) idleLife(this, dt); // the player's frame, left alone (stow.js)
     if (this.flr || this.stwRelax || this.hurt > STOW.droop || this._lost) poseExtras(this, dt); // ability flare, a dormant frame waking, damage droop
+    if (this.tail || this.mantle) tmTick(this, dt, s); // tail sway and counter-swing, wings, crests
     if (this.stw) stowApply(this); // packed form and unfold, laid over the finished pose
     root.updateMatrixWorld(true);
   }

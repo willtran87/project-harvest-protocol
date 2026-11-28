@@ -104,6 +104,20 @@ t('comfort and controller settings: older saves get defaults, bad values are cle
   assert.ok('interact' in migrate({}).settings.binds && 'pause' in migrate({}).settings.binds); // the newer actions have keys
 });
 
+t('tail and mantle slots: older saves get empty mounts, owned ones are kept, unowned ones are dropped', () => {
+  const old = migrate({ v: 5, owned: ['tl_paddle'], loadout: { ...DEFAULT_LOADOUT, tail: undefined, mantle: undefined } });
+  validLoadout(old.loadout); assert.equal(old.loadout.tail, 'tl_none'); assert.equal(old.loadout.mantle, 'mt_none');
+  const worn = migrate({ v: 5, owned: ['tl_paddle'], loadout: { ...DEFAULT_LOADOUT, tail: 'tl_paddle', mantle: 'mt_goose' } });
+  assert.equal(worn.loadout.tail, 'tl_paddle'); assert.equal(worn.loadout.mantle, 'mt_none');
+  assert.ok(freshSave().owned.includes('tl_none') && freshSave().owned.includes('mt_none'));
+});
+
+t('toppings: older saves get the three starters and no picks; picks are limited to three owned, known ones', () => {
+  const old = migrate({ v: 5 }); assert.deepEqual(old.topPick, []); assert.ok(old.tops.includes('tp_egg') && old.tops.includes('dr_brew') && old.tops.includes('sd_cracker'));
+  const s = migrate({ v: 5, tops: ['tp_butter', 'nope'], topPick: ['tp_butter', 'tp_butter', 'tp_truffle', 'dr_brew', 'sd_cracker', 'tp_egg'] });
+  assert.ok(!s.tops.includes('nope')); assert.deepEqual(s.topPick, ['tp_butter', 'dr_brew', 'sd_cracker']);
+});
+
 t('a current save round-trips unchanged', () => { const f = freshSave(); assert.deepEqual(migrate(JSON.parse(JSON.stringify(f))), f); });
 
 // ---- storage: slots, backups, export and import (a small stand-in for localStorage) ----

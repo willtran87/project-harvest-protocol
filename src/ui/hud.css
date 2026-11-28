@@ -121,3 +121,8 @@ body[data-theme='horror'] .guide .gr span { text-transform: uppercase; font-size
 
 /* ---- settings: the extra comfort and controller rows ---- */
 .settings .sethead { grid-column: 1 / -1; }
+
+/* toppings, drinks and sides taken on this order (data/toppings.js) */
+#hud .vitals .tops { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; line-height: 1.2; opacity: 0.9; }
+#hud .vitals .tops span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#hud .vitals .tops i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.4); }

@@ -171,7 +171,7 @@ export function boltOn(mech, slot) {
   if (/^w|^arms|^s[lr]/.test(s)) { const i = /r$/.test(s) ? 1 : 0, both = /^arms/.test(s); for (const k of both ? [0, 1] : [i]) { S.arms[k] = 0.75; S.weap[k] = 1; } }
   else if (/^head/.test(s)) S.head = 1;
   else if (/^legs/.test(s)) S.legs = 0.75;
-  else if (/^b/.test(s)) S.back = 1;
+  else if (/^b|^tail|^mantle/.test(s)) S.back = 1; // tails and mantles fold away with the back units
   else { S.legs = 0.4; S.head = 0.6; S.arms[0] = S.arms[1] = 0.4; S.back = 1; }
   mech.stwRelax = 1;
 }

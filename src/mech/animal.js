@@ -695,7 +695,85 @@ function head_lobster(pal, mat) {
 // forearm coordinates are written in shoulder space and shifted to the elbow automatically.
 let LIMB_OUT = null;
 export function takeLimb() { const l = LIMB_OUT; LIMB_OUT = null; return l; }
-function forelimb(b, s, x, yE, zH, w) {
+// The end of the forearm: one distinct hand per arm set, so a claw reads as a claw and a paw as a paw at fight zoom.
+// The weapon hangs on the hand point (x, yE, zH), so big pieces sit above it or out to the side and leave the grip clear.
+function handPiece(f, st, s, x, yE, zH, w) {
+  const X = s * x, war = hz(), M = war ? 'K' : 'S', D = 'SD', top = yE + w * 0.5, out = s * (x + w * 0.5), o = s;
+  const palm = (k = 0.6, sy = 0.92) => { if (war) f.cbox('K', w * 1.4 * k, w * 1.25 * k, 0.16, X, yE, zH - 0.06, 0.03); else f.ball('S', w * k, 1, X, yE, zH - 0.08, 1, sy, 1.05); };
+  switch (st) {
+    case 'stump': // tortoise: a blunt scaled stump with three thick toenails
+      palm(0.66, 0.84);
+      for (const i of [-1, 0, 1]) f.cone('nail', w * 0.15, w * 0.34, 5, X + i * w * 0.3, yE - w * 0.26, zH + 0.1, H + 0.35);
+      f.rbox(D, w * 0.9, 0.07, 0.2, X, top, zH - 0.14, 0.03); f.rbox(D, w * 0.7, 0.07, 0.16, X, top + 0.02, zH - 0.34, 0.03); break;
+    case 'batwing': // bat: a small wrist, a thumb hook and long finger bones raking back with skin between
+      f.ball(M, w * 0.42, 0, X, yE, zH - 0.06);
+      f.cone('nail', w * 0.12, w * 0.6, 4, X, top + w * 0.2, zH, 0.5);
+      f.flex(0.3, true);
+      for (let i = 0; i < 3; i++) f.cyl(D, 0.02, 0.03, 0.8 - i * 0.12, 4, out + o * 0.05, yE + 0.22 - i * 0.2, zH - 0.42 + i * 0.04, -1.25 - i * 0.2, 0, o * -0.2);
+      f.box(D, 0.03, 0.62, 0.62, out + o * 0.06, yE + 0.02, zH - 0.44, -0.5, 0, o * -0.2); f.flex(0); break;
+    case 'paw': // big cat: a broad paw, four toes and curved claws
+      palm(0.72, 0.86);
+      for (const i of [-1.5, -0.5, 0.5, 1.5]) { f.ball(war ? D : 'SL', w * 0.2, 0, X + i * w * 0.3, yE - w * 0.22, zH + 0.14); f.cone('nail', w * 0.08, w * 0.42, 4, X + i * w * 0.3, yE - w * 0.34, zH + 0.26, H + 0.9); }
+      f.ball(war ? D : 'cheek', w * 0.3, 0, X, yE - w * 0.5, zH - 0.08, 1.3, 0.4, 1.2); break;
+    case 'fin': // seal or penguin: a flat paddle sweeping out past the wrist
+      f.ball(M, w * 0.4, 0, X, yE, zH - 0.08);
+      f.rbox(M, 0.08, w * 1.5, 0.74, out + o * 0.04, yE - w * 0.1, zH + 0.12, 0.03, 0.25, 0, o * -0.18);
+      for (let i = 0; i < 3; i++) f.box(D, 0.03, w * 1.2, 0.04, out + o * 0.09, yE - w * 0.1, zH - 0.12 + i * 0.2, 0.25, 0, o * -0.18); break;
+    case 'claw': // lobster: a crusher carried over the grip, big jaw above and a thumb jaw below it
+      f.ball(M, w * 0.56, 1, X, top + w * 0.14, zH - 0.16, 1, 0.9, 1.2);
+      f.ball(M, w * 0.56, 1, X, top + w * 0.66, zH + 0.3, 0.8, 0.72, 1.9); f.cone(M, w * 0.3, 0.44, 5, X, top + w * 0.5, zH + 0.92, H + 0.45);
+      f.ball(D, w * 0.34, 1, X, top - w * 0.04, zH + 0.26, 0.8, 0.6, 1.8); f.cone(D, w * 0.2, 0.34, 5, X, top + w * 0.04, zH + 0.74, H - 0.4);
+      for (let i = 0; i < 4; i++) f.cone('nail', 0.045, 0.12, 4, X, top + w * 0.3, zH + 0.18 + i * 0.15, Math.PI);
+      if (war) f.gbox('G', 2.0, 0.05, 0.05, 0.4, out, top + w * 0.3, zH + 0.2); break;
+    case 'sprint': // cheetah: a narrow running foot with a dewclaw
+      f.ball(M, w * 0.46, 1, X, yE, zH - 0.02, 0.9, 0.8, 1.6);
+      for (const i of [-1, 0, 1]) f.cone('nail', w * 0.08, w * 0.5, 4, X + i * w * 0.2, yE - w * 0.18, zH + 0.26, H + 0.5);
+      f.cone('nail', w * 0.09, w * 0.5, 4, X, top + w * 0.1, zH - 0.3, -0.9); break;
+    case 'digger': // badger: four long straight digging claws
+      palm(0.6, 0.9);
+      for (const i of [-1.5, -0.5, 0.5, 1.5]) f.cone('nail', w * 0.1, 0.46, 4, X + i * w * 0.24, yE + w * 0.1, zH + 0.3, H + 0.12);
+      f.rbox(D, w * 1.1, w * 0.3, 0.14, X, top - w * 0.1, zH - 0.02, 0.04); break;
+    case 'tongs': // serving tongs: two long flat jaws on a pivot
+      f.ball('K', w * 0.3, 0, X, top, zH - 0.14);
+      f.rbox('L', w * 0.5, 0.05, 0.84, X, top + 0.16, zH + 0.3, 0.02, -0.16); f.rbox('L', w * 0.5, 0.05, 0.84, X, top - 0.04, zH + 0.3, 0.02, 0.1);
+      f.rbox('K', w * 0.6, 0.08, 0.14, X, top + 0.22, zH + 0.68, 0.03); f.rbox('K', w * 0.6, 0.08, 0.14, X, top + 0.04, zH + 0.68, 0.03); break;
+    case 'knot': // pretzel: the wrist ties itself into two crossing loops
+      f.torus(M, w * 0.52, w * 0.2, X + o * w * 0.3, yE + w * 0.1, zH, H, 0, 0.6, 10); f.torus(M, w * 0.52, w * 0.2, X - o * w * 0.3, yE + w * 0.1, zH, H, 0, -0.6, 10);
+      for (let i = 0; i < 5; i++) f.box(war ? 'L' : 'SL', 0.05, 0.05, 0.05, X + (pr(i) - 0.5) * w * 1.4, yE + w * 0.4, zH + (pr(i + 4) - 0.5) * 0.3); break;
+    case 'mitt': // oven mitt: one fat pocket, a thumb and a cuff
+      f.ball(M, w * 0.72, 1, X, yE + w * 0.04, zH + 0.02, 1.0, 0.8, 1.35);
+      f.ball(M, w * 0.34, 0, X - o * w * 0.6, yE, zH - 0.1, 1, 0.8, 1.3);
+      f.torus(war ? 'L' : 'SL', w * 0.56, 0.06, X, yE, zH - 0.34, 0, 0, 0, 10); break;
+    case 'tube': // cannoli: a rolled shell for a hand, filling showing at the open end
+      f.cyl(M, w * 0.52, w * 0.46, 0.5, 9, X, yE, zH - 0.02, H);
+      f.ball(war ? 'L' : 'cream', w * 0.4, 0, X, yE, zH + 0.24, 1, 1, 0.6);
+      f.torus(D, w * 0.5, 0.04, X, yE, zH - 0.2, 0, 0, 0, 9); break;
+    case 'pincer': // prawn or crab: two slim pincers held open in a V beside the grip
+      f.ball(M, w * 0.5, 0, X, top, zH - 0.1);
+      f.cone(M, w * 0.3, 0.8, 5, X + o * w * 0.5, top + w * 0.1, zH + 0.3, H, 0, o * -0.22);
+      f.cone(D, w * 0.22, 0.66, 5, X - o * w * 0.3, top + w * 0.1, zH + 0.26, H, 0, o * 0.26);
+      f.cone('nail', 0.05, 0.16, 4, X + o * w * 0.42, top + w * 0.1, zH + 0.74, H); break;
+    case 'feather': // goose: primary feathers fanned off the wrist
+      f.ball(M, w * 0.4, 0, X, yE, zH - 0.08);
+      f.flex(0.3, true);
+      for (let i = 0; i < 4; i++) f.cone(i % 2 ? (war ? 'L' : 'SL') : M, 0.11, 0.78 - i * 0.08, 4, out + o * 0.06, yE + 0.16 - i * 0.14, zH - 0.3 + i * 0.05, -1.7 - i * 0.12, 0, o * -0.4);
+      f.flex(0); break;
+    case 'fist': palm(0.5); break; // the set adds its own boxing fist
+    case 'hook': // mantis: a small hooked gripper under the folded blade
+      f.ball(M, w * 0.4, 0, X, yE, zH - 0.06);
+      f.cone('nail', w * 0.16, w * 0.9, 4, X, yE - w * 0.2, zH + 0.16, H + 1.1); break;
+    case 'wrap': f.ball(M, w * 0.46, 0, X, yE, zH - 0.06); f.torus(D, w * 0.5, 0.05, X, yE, zH - 0.02, 0, 0, 0, 8); break;
+    case 'tentacle': { // kraken: the arm ends in a curl of segments with suckers along the inside
+      f.ball(M, w * 0.5, 1, X, yE, zH - 0.1);
+      f.flex(0.4, true);
+      for (let i = 0; i < 9; i++) { const a = i * 0.5, r = w * (0.5 - i * 0.04), cy = top + 0.06 + Math.sin(a) * 0.46, cz = zH + 0.2 + (1 - Math.cos(a)) * 0.42; f.ball(i % 2 ? D : M, r, 0, X, cy, cz); if (i < 7) f.ball(war ? 'L' : 'SL', r * 0.36, 0, X - o * r * 0.85, cy, cz); }
+      f.flex(0); break; }
+    case 'block': f.rbox(M, w * 1.1, w * 0.9, 0.3, X, yE, zH - 0.04, 0.05); break;
+    case 'tray': palm(0.5); f.rbox(war ? 'L' : 'SL', w * 0.9, 0.05, 0.3, X, top + 0.02, zH - 0.02, 0.02); break;
+    default: palm();
+  }
+}
+function forelimb(b, s, x, yE, zH, w, st) {
   const u = nb(b.pal), f = nb(b.pal);
   u.lathe('S', LIMB(w * 0.5, w * 0.42, Math.abs(yE)), 10, s * x, 0.04, 0, Math.PI);
   u.ball('K', w * 0.36, 0, s * x, 0.0, 0);
@@ -708,7 +786,8 @@ function forelimb(b, s, x, yE, zH, w) {
     .lathe('S', LIMB(w * 0.48, w * 0.56, zH - 0.08), 10, s * x, yE, -0.04, H)
     .box('SD', w + 0.02, 0.07, 0.16, s * x, yE + w * 0.34, zH * 0.3).box('SD', w + 0.02, 0.07, 0.12, s * x, yE + w * 0.34, zH * 0.55)
     .box('SL', w * 0.6, 0.05, zH * 0.6, s * x, yE - w * 0.48, zH * 0.45);
-  if (hz()) f.cbox('K', w * 0.84, w * 0.76, 0.16, s * x, yE, zH - 0.06, 0.03);
+  if (st) handPiece(f, st, s, x, yE, zH, w);
+  else if (hz()) f.cbox('K', w * 0.84, w * 0.76, 0.16, s * x, yE, zH - 0.06, 0.03);
   else { f.ball('S', w * 0.6, 1, s * x, yE, zH - 0.08, 1, 0.92, 1.05); for (const i of [-1, 0, 1]) f.ball('SL', w * 0.17, 0, s * x + i * w * 0.27, yE - w * 0.32, zH + 0.12); f.ball('cheek', w * 0.2, 0, s * x, yE - w * 0.46, zH - 0.06, 1.3, 0.4, 1.2); }
   bolts(f, [[s * (x + w / 2 + 0.01), yE, zH * 0.3], [s * (x + w / 2 + 0.01), yE, zH * 0.6]]);
   // wrist band, knuckle guard and an elbow pad
@@ -717,8 +796,8 @@ function forelimb(b, s, x, yE, zH, w) {
   f.rbox('SD', w * 0.9, 0.2, 0.2, s * x, yE + 0.02, -w * 0.5, 0.05);
   if (hz()) f.gbox('G', 1.6, 0.03, 0.05, zH * 0.4, s * (x + w / 2 + 0.02), yE + 0.06, zH * 0.45);
   else for (let i = 0; i < 3; i++) f.box('SL', 0.03, 0.05, 0.05, s * (x + w / 2 + 0.02), yE - 0.06 + i * 0.07, zH * 0.45);
-  if (hz()) for (const i of [-1, 0, 1]) { f.cone('nail', w * 0.085, w * 0.34, 4, s * x + i * w * 0.27, yE - w * 0.3, zH + 0.06, H + 0.7); f.rbox('SD', w * 0.2, w * 0.14, w * 0.2, s * x + i * w * 0.27, yE - w * 0.36, zH - 0.04, 0.02); }
-  if (hz()) f.cone('nail', w * 0.08, w * 0.28, 4, s * (x - w * 0.4), yE + w * 0.26, zH + 0.04, H - 0.5);
+  if (hz() && !st) for (const i of [-1, 0, 1]) { f.cone('nail', w * 0.085, w * 0.34, 4, s * x + i * w * 0.27, yE - w * 0.3, zH + 0.06, H + 0.7); f.rbox('SD', w * 0.2, w * 0.14, w * 0.2, s * x + i * w * 0.27, yE - w * 0.36, zH - 0.04, 0.02); }
+  if (hz() && !st) f.cone('nail', w * 0.08, w * 0.28, 4, s * (x - w * 0.4), yE + w * 0.26, zH + 0.04, H - 0.5);
   u.torus('SD', w * 0.44, 0.03, s * x, yE * 0.2, 0); u.torus('SD', w * 0.4, 0.03, s * x, yE * 0.7, 0);
   LIMB_OUT = { u, f, x: s * x, yE, zH };
   return f;
@@ -734,7 +813,7 @@ function arms_std(pal, mat, s) {
   b.at(s * 0.14, 0, 0); seeds(b, 0.4, 0.56, 0.44, 5, s * 3 + 9); b.at();
   if (hz()) { b.box('PD', 0.62, 0.05, 0.05, s * 0.14, 0.12, 0.41); bolts(b, [[s * 0.47, 0.3, 0.3], [s * 0.47, 0.3, -0.3], [s * 0.47, -0.06, 0.3], [s * 0.47, -0.06, -0.3]]); }
   else b.box('lettuce', 0.62, 0.07, 0.84, s * 0.14, -0.18, 0);
-  forelimb(b, s, 0.12, -0.62, 0.8, 0.36);
+  forelimb(b, s, 0.12, -0.62, 0.8, 0.36, 'stump');
   return { group: b.build(mat), hand: [s * 0.12, -0.62, 0.8] };
 }
 // Bat wing.
@@ -748,7 +827,7 @@ function arms_light(pal, mat, s) {
   b.tbox('berryD', 0.05, 0.6, 0.8, 1, 0.2, s * 0.4, -0.1, -0.9, 0.9, 0, s * -0.2);
   b.cone('nail', 0.04, 0.16, 4, s * 0.5, 0.94, -1.0);
   if (hz()) { b.gbox('G', 1.8, 0.06, 0.06, 0.5, s * 0.36, 0.34, -0.4, 0.6); b.gbox('G', 1.8, 0.06, 0.06, 0.4, s * 0.4, 0.0, -0.7, 1.1); }
-  forelimb(b, s, 0.1, -0.56, 0.74, 0.26);
+  forelimb(b, s, 0.1, -0.56, 0.74, 0.26, 'batwing');
   return { group: b.build(mat), hand: [s * 0.1, -0.56, 0.74] };
 }
 // Taco shell pauldron, overstuffed.
@@ -763,7 +842,7 @@ function arms_heavy(pal, mat, s) {
   for (let i = -1; i <= 1; i++) { if (hz()) b.gbox('R', 2.2, 0.16, 0.12, 0.16, s * 0.27, 0.64, i * 0.34); else { b.ball(i ? 'tomato' : 'cheese', 0.15, 0, s * 0.27, 0.66, i * 0.34); b.box('cheese', 0.05, 0.05, 0.4, s * 0.2, 0.62, i * 0.3 + 0.1, 0, i + 0.5, 0); } }
   if (hz()) for (let i = -2; i <= 2; i++) bolts(b, [[s * 0.7, 0.2, i * 0.22]]);
   b.box('SD', 0.5, 0.1, 0.5, s * 0.18, -0.46, 0.44);
-  forelimb(b, s, 0.18, -0.7, 0.92, 0.48);
+  forelimb(b, s, 0.18, -0.7, 0.92, 0.48, 'paw');
   return { group: b.build(mat), hand: [s * 0.18, -0.7, 0.92] };
 }
 // Nigiri pauldron on a steady flipper.
@@ -776,7 +855,7 @@ function arms_gyro(pal, mat, s) {
   for (let i = 0; i < 6; i++) b.box('seed', 0.05, 0.05, 0.04, s * (0.14 + (pr(i) - 0.5) * 0.4), -0.06 + pr(i + 3) * 0.14, 0.43);
   b.torus('L', 0.26, 0.04, s * 0.45, 0.04, 0, 0, H, 0); b.torus('K', 0.18, 0.03, s * 0.46, 0.04, 0, 0, H, 0);
   b.gball('G', 2.2, 0.09, 0, s * 0.46, 0.04, 0);
-  const f = forelimb(b, s, 0.12, -0.6, 0.82, 0.32);
+  const f = forelimb(b, s, 0.12, -0.6, 0.82, 0.32, 'fin');
   f.rbox('S', 0.06, 0.3, 0.6, s * 0.32, -0.6, 0.3, 0.02);
   return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.82] };
 }
@@ -787,11 +866,8 @@ function arms_claw(pal, mat, s) {
   for (const z of [-0.2, 0.1]) b.box('SD', 0.68, 0.06, 0.06, s * 0.2, 0.36, z);
   b.cone('SD', 0.08, 0.24, 4, s * 0.5, 0.44, 0);
   b.rbox('S', 0.3, 0.3, 0.5, s * 0.34, 0.16, 0.56, 0.06);
-  b.tbox('S', 0.4, 0.4, 0.9, 0.5, 0.4, s * 0.4, 0.34, 1.2, H);
-  b.tbox('SD', 0.3, 0.22, 0.7, 0.5, 0.3, s * 0.38, 0.02, 1.2, H);
-  for (let i = 0; i < 4; i++) b.cone('nail', 0.04, 0.1, 4, s * 0.4, 0.16, 0.96 + i * 0.16, Math.PI);
-  if (hz()) b.gbox('G', 2.0, 0.06, 0.06, 0.5, s * 0.4, 0.14, 1.1); else b.ball('butter', 0.1, 0, s * 0.4, 0.5, 0.2);
-  forelimb(b, s, 0.16, -0.68, 0.88, 0.42);
+  if (!hz()) b.ball('butter', 0.1, 0, s * 0.4, 0.5, 0.2); // the claw itself is on the forearm now ('claw' hand), so it moves with the arm
+  forelimb(b, s, 0.16, -0.68, 0.88, 0.42, 'claw');
   return { group: b.build(mat), hand: [s * 0.16, -0.68, 0.88] };
 }
 // Noodle arms: springy coils, fast and loose.
@@ -1001,7 +1077,7 @@ function arms_churro(pal, mat, s) {
   }
   b.box(hz() ? 'L' : 'cream', 0.5, 0.5, 0.12, s * 0.14, 0.14, -0.1);
   for (let i = 0; i < 8; i++) b.box('seed', 0.04, 0.04, 0.04, s * (pr(i) * 0.3), 0.36 + pr(i + 3) * 0.06, (pr(i + 6) - 0.5) * 0.8);
-  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28);
+  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28, 'sprint');
   for (let i = 0; i < 4; i++) f.box('SD', 0.06, 0.06, 0.06, s * 0.25, -0.5 - (i % 2) * 0.14, 0.16 + i * 0.14);
   return { group: b.build(mat), hand: [s * 0.1, -0.58, 0.78] };
 }
@@ -1009,7 +1085,7 @@ function arms_churro(pal, mat, s) {
 function arms_shield(pal, mat, s) {
   const b = nb(pal);
   b.rbox('S', 0.6, 0.5, 0.74, s * 0.16, 0.1, 0, 0.14); b.box('SD', 0.62, 0.07, 0.3, s * 0.16, 0.34, 0);
-  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38, 'tray');
   const x = s * 0.5;
   f.axle(hz() ? 'PD' : 'L', 0.78, 0.08, 14, x, -0.36, 0.44);
   f.axle(hz() ? 'P' : 'crust', 0.72, 0.1, 14, x + s * 0.06, -0.36, 0.44);
@@ -1208,7 +1284,7 @@ function arms_bao(pal, mat, s) {
   const b = nb(pal);
   b.cyl('wood', 0.42, 0.42, 0.3, 12, s * 0.16, 0.14, 0); b.cyl('woodD', 0.44, 0.44, 0.06, 12, s * 0.16, 0.14, 0); b.cyl('woodD', 0.44, 0.44, 0.06, 12, s * 0.16, 0.28, 0);
   b.ball(hz() ? 'PL' : 'bun', 0.3, 1, s * 0.16, 0.36, 0, 1, 0.6, 1);
-  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.36);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.36, 'digger');
   f.ball(hz() ? 'P' : 'bun', 0.4, 2, s * 0.14, -0.62, 0.46, 1, 0.9, 1.1);
   for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; f.box(hz() ? 'PD' : 'toast', 0.03, 0.03, 0.24, s * 0.14 + Math.sin(a) * 0.14, -0.3, 0.46 + Math.cos(a) * 0.14, 0.5, a, 0); }
   if (hz()) { for (const z of [0.3, 0.6]) f.gbox('G', 1.6, 0.06, 0.06, 0.06, s * 0.52, -0.6, z); f.box('W', 0.5, 0.06, 0.1, s * 0.14, -0.24, 0.46); }
@@ -1220,7 +1296,7 @@ function arms_tongs(pal, mat, s) {
   b.cyl(hz() ? 'PD' : 'wood', 0.42, 0.26, 0.3, 12, s * 0.14, 0.12, 0); b.torus(hz() ? 'L' : 'woodD', 0.42, 0.04, s * 0.14, 0.27, 0);
   if (hz()) b.gcyl('G', 2.0, 0.34, 0.34, 0.04, 10, s * 0.14, 0.27, 0);
   else { b.ball('lettuce', 0.34, 1, s * 0.14, 0.3, 0, 1, 0.5, 1); frill(b, 'lettuce', 0.5, 0.5, 0.36, 8, 0.2); b.ball('tomato', 0.1, 0, s * 0.24, 0.44, 0.1); b.ball('tomato', 0.09, 0, s * 0.02, 0.44, -0.1); b.rbox('toast', 0.12, 0.12, 0.12, s * 0.1, 0.46, 0.16, 0.02, 0.4, 0.4, 0); }
-  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28);
+  const f = forelimb(b, s, 0.1, -0.58, 0.78, 0.28, 'wrap');
   for (const y of [-0.34, -0.82]) { f.cbox('L', 0.08, 0.04, 1.2, s * 0.32, y, 0.9, 0.015, y > -0.5 ? 0.06 : -0.06); f.cbox('L', 0.14, 0.05, 0.2, s * 0.32, y + (y > -0.5 ? -0.06 : 0.06), 1.5, 0.015); }
   f.cyl('K', 0.05, 0.05, 0.56, 6, s * 0.32, -0.58, 0.3);
   return { group: b.build(mat), hand: [s * 0.1, -0.58, 0.78] };
@@ -1610,7 +1686,7 @@ function arms_pretzel(pal, mat, s) {
   b.ball(c, 0.16, 0, s * 0.16, 0.44, 0);
   for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; b.box(hz() ? 'G' : 'cream', 0.05, 0.05, 0.05, s * 0.16 + Math.cos(a) * 0.36, 0.3 + (i % 2) * 0.06, Math.sin(a) * 0.36); }
   if (hz()) b.gbox('G', 2.0, 0.06, 0.06, 0.5, s * 0.5, 0.16, 0);
-  forelimb(b, s, 0.12, -0.6, 0.8, 0.32);
+  forelimb(b, s, 0.12, -0.6, 0.8, 0.32, 'knot');
   return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.8] };
 }
 Object.assign(ANIMAL, { head_owl, head_ram, core_pie, core_bento, arms_pretzel });
@@ -1691,7 +1767,7 @@ function arms_mitt(pal, mat, s) {
   for (let i = -1; i <= 1; i++) { b.box(hz() ? 'L' : 'cream', 0.62, 0.03, 0.03, s * 0.16, 0.12 + i * 0.14, 0.41); b.box(hz() ? 'L' : 'cream', 0.03, 0.44, 0.03, s * (0.16 + i * 0.18), 0.12, 0.41); b.box(hz() ? 'L' : 'cream', 0.03, 0.03, 0.74, s * (0.16 + i * 0.18), 0.38, 0); }
   b.torus(hz() ? 'PD' : 'cream', 0.12, 0.03, s * 0.44, 0.3, -0.2, 0, H, 0, 8);
   if (hz()) b.gbox('G', 2.0, 0.05, 0.05, 0.5, s * 0.47, 0.12, 0);
-  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38);
+  const f = forelimb(b, s, 0.14, -0.64, 0.84, 0.38, 'mitt');
   f.rbox(hz() ? 'B' : 'tomato', 0.5, 0.46, 0.5, s * 0.14, -0.64, 0.5, 0.16);
   for (let i = -1; i <= 1; i++) f.box(hz() ? 'L' : 'cream', 0.52, 0.03, 0.03, s * 0.14, -0.64 + i * 0.14, 0.76);
   f.rbox(hz() ? 'B' : 'tomato', 0.16, 0.22, 0.3, s * 0.42, -0.6, 0.56, 0.06); f.cyl(hz() ? 'L' : 'cream', 0.27, 0.27, 0.08, 10, s * 0.14, -0.64, 0.24, H);
@@ -1781,7 +1857,7 @@ function arms_cannoli(pal, mat, s) {
   for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; b.box(hz() ? 'PD' : 'toast', 0.05, 0.05, 0.92, s * 0.16 + Math.cos(a) * 0.34, 0.14 + Math.sin(a) * 0.34, 0); }
   for (const z of [0.46, -0.46]) { if (hz()) b.gtube('G', 2.2, 0.26, 0.05, 10, s * 0.16, 0.14, z); else { b.ball('cream', 0.3, 1, s * 0.16, 0.14, z, 1, 1, 0.5); for (let i = 0; i < 4; i++) b.box(i % 2 ? 'syrup' : 'cherry', 0.06, 0.06, 0.05, s * 0.16 + Math.cos(i * 1.6) * 0.16, 0.14 + Math.sin(i * 1.6) * 0.16, z + Math.sign(z) * 0.14); } }
   if (hz()) bolts(b, [[s * 0.5, 0.14, 0.3], [s * 0.5, 0.14, -0.3], [s * 0.16, 0.5, 0.3], [s * 0.16, 0.5, -0.3]]);
-  forelimb(b, s, 0.12, -0.6, 0.8, 0.3);
+  forelimb(b, s, 0.12, -0.6, 0.8, 0.3, 'tube');
   return { group: b.build(mat), hand: [s * 0.12, -0.6, 0.8] };
 }
 Object.assign(ANIMAL, { legs_crab, head_rooster, head_shark, core_dumpling, arms_cannoli });

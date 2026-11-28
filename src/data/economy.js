@@ -9,7 +9,7 @@
 export const ECONOMY = {
   // --- shop prices: multiplier on the base price by kind, then rounded. id: per-item overrides (a final price, or { k } for a multiplier)
   price: {
-    kind: { head: 0.6, core: 0.6, arms: 0.6, legs: 0.6, weapon: 0.6, back: 0.6, shoulder: 0.7, wmod: 0.7, dash: 0.7, tune: 0.7, perk: 0.7, pattern: 0.5, flair: 0.5 },
+    kind: { head: 0.6, core: 0.6, arms: 0.6, legs: 0.6, weapon: 0.6, back: 0.6, shoulder: 0.7, wmod: 0.7, dash: 0.7, tune: 0.7, perk: 0.7, pattern: 0.5, flair: 0.5, tail: 0.7, mantle: 0.7 },
     pilot: 0.55, ext: 0.6, other: 0.6, round: 50, min: 100,
     id: {},
   },

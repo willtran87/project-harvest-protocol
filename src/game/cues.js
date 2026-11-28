@@ -25,6 +25,9 @@ export const LIMB_CUE = {
   trample: ['crumb', 'orbit', 0xb8a890], slip: ['drip', 'orbit', 0x8fd05a], bounce: ['bubble', 'in', 0xff8ab0], scuttle: ['puff', 'rise', 0xffe0c8],
   belly: ['drip', 'in', 0x9ae8ff], pounce: ['zap', 'fall', 0xffb060], sprint: ['sliver', 'in', 0xffffff], wake: ['drip', 'rise', 0x7ad8ff],
   quake: ['shard', 'in', 0xb8a890], anchor: ['bone', 'burst', 0xd8dce4], cling: ['heart', 'orbit', 0xc48aff], toboggan: ['flake', 'burst', 0xffffff],
+  flywheel: ['ember', 'in', 0xffb41e], aloft: ['leaf', 'orbit', 0xdff6ff], flit: ['spark', 'in', 0xc48aff], steadywing: ['note', 'orbit', 0x9fd05a], afterburn: ['ember', 'fall', 0xff8a3a],
+  breach: ['drop', 'orbit', 0x7ad8ff], constrict: ['ring', 'orbit', 0xb5651d], rearup: ['chevron', 'orbit', 0x8fd05a], sidewind: ['puff', 'fall', 0xe8e0a0], manyfeet: ['crumb', 'rise', 0xf2b632],
+  ambush: ['shard', 'rise', 0xfff0a0], fullstride: ['zap', 'rise', 0xffb060], shellbump: ['crumb', 'in', 0xe8dcc0],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1 };
 
