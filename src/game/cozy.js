@@ -2,6 +2,7 @@
 // and the dream's little temptations. Every piece has a war-layer counterpart built at the same spot, so the layers flip one for one.
 // Nothing here collides: frames knock things over, and when the fight moves on somebody puts them back.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { makeRng } from '../core/util.js';
@@ -194,16 +195,19 @@ export class Cozy {
   // window boxes, a glowing window and a dish cooling on the sill of every building (war: vents and a dead window)
   _windows() {
     const S = this.game.structs, w = this.war; if (!S || !S.buildings) return;
-    for (const bd of S.buildings) for (const sz of [1, -1]) {
-      const m = this._mesh((b) => { for (const dx of [-0.5, 0.5]) { const x = dx * bd.hx;
+    const D = this.game.level && this.game.level.destruct;
+    for (const bd of S.buildings) for (const sz of [1, -1]) for (const dx of [-0.5, 0.5]) { // (one mesh a window: each hangs on its own section of wall and comes down with it)
+      const m = this._mesh((b) => { { const x = dx * bd.hx;
         if (w) { b.cbox(GRIM.metalD, 1.0, 0.7, 0.1, x, 1.7, 0, 0.03); for (let k = 0; k < 3; k++) b.box(GRIM.metal, 0.9, 0.06, 0.12, x, 1.5 + k * 0.2, 0); }
         else { b.gbox(0xffd98a, 1.5, 0.9, 0.8, 0.04, x, 1.9, -0.04); b.rbox(WARM.cream, 1.06, 0.08, 0.1, x, 1.46, 0.02, 0.02); b.rbox(WARM.wood, 1.0, 0.2, 0.3, x, 1.34, 0.16, 0.05); for (let k = 0; k < 4; k++) { b.ball(WARM.sage, 0.13, 0, x - 0.36 + k * 0.24, 1.5, 0.16); b.ball([WARM.berry, WARM.butter, 0xffc8d8, 0xffffff][k], 0.06, 0, x - 0.36 + k * 0.24, 1.62, 0.2); }
           if (dx > 0) { b.cyl(WARM.linen, 0.2, 0.2, 0.03, 10, x + 0.2, 1.52, 0.04); b.ball(WARM.crust, 0.17, 1, x + 0.2, 1.58, 0.04, 1, 0.5, 1); } } } });
       m.position.set(bd.x, 0, bd.z + sz * (bd.hz + 0.12)); m.rotation.y = sz > 0 ? 0 : Math.PI; this.scene.add(m); this.items.push({ s: { kind: 'window', x: bd.x, z: bd.z }, m, r: 0, live: false, ph: 0 });
+      const wx = bd.x + sz * dx * bd.hx, wz = bd.z + sz * bd.hz, on = (bd.walls || []).filter((q) => q.alive && q.hp < 1e8 && Math.abs(q.z - wz) < 0.4 && Math.abs(q.x - wx) < q.hx + 0.3);
+      if (D && D.hang && on.length) D.hang({ mesh: m, supports: on, need: on.length, x: wx, z: wz + sz * 0.2, hx: 0.6, hz: 0.3, y0: 1.2, y1: 2.4, colors: w ? [GRIM.metalD, GRIM.metal] : [WARM.wood, WARM.cream, WARM.sage], quiet: true, swing: false, wait: 0.1 });
     }
   }
   // the war layer's version of everything here, in another scene (the reality break turns one into the other)
-  mirror(scene) { try { return new Cozy(this.game, { war: true, scene, spots: this.spots.map((s) => ({ kind: s.kind, x: s.x, z: s.z, ry: s.ry, i: s.i, v: s.v, n: s.n, queue: s.queue })) }); } catch (e) { console.warn('[cozy] mirror', e); return null; } }
+  mirror(scene) { try { return new Cozy(this.game, { war: true, scene, spots: this.spots.map((s) => ({ kind: s.kind, x: s.x, z: s.z, ry: s.ry, i: s.i, v: s.v, n: s.n, queue: s.queue })) }); } catch (e) { report('cozy:mirror', e); return null; } }
 
   spill(x, z, n = 5) { // apples, oranges and bread rolls go everywhere
     if (!this.rolls) return; const cols = [0xe2573d, 0xf2a03a, 0xa8c84a, 0xd9a05a, 0xffd98a];

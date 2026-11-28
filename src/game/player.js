@@ -1,6 +1,7 @@
 // Player war-frame: momentum movement, independent torso traverse, dash variants,
 // heat + energy management, arm weapons and back units.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Mech } from '../mech/mech.js';
 import { buildDrone } from '../mech/builders.js';
 import { toonMat } from '../gfx/build.js';
@@ -20,6 +21,7 @@ import { legFamily } from '../gfx/fx.js';
 import { tmInit, tmUpdate } from './tailfx.js';
 import { munitionFor } from './munitions.js';
 import { applyToppings, topTick, cleanPick } from '../data/toppings.js';
+import { control } from './control.js';
 
 const _v = new THREE.Vector3(), _m = new THREE.Vector3();
 
@@ -54,12 +56,13 @@ class Gun {
           if (res.hits[0]) g.damage(res.hits[0], d.dmg * 0.1 * P.dmgMul() * (crit ? P.stats.critMul : 1), { x: ex, z: ez, y: m.y, crit, kind: 'laser' });
           if (res.ob && res.ob.hp !== undefined) g.damageObstacle(res.ob, d.dmg * 0.1);
           if (d.chill && res.hits[0]) {
-            const t = res.hits[0]; t.slowT = Math.max(t.slowT || 0, 0.6);
+            const t = res.hits[0]; control(t, 'slow', 0.6);
             if (Math.random() < 0.6) fx.glow.spawn(t.x + rand(-0.7, 0.7), rand(0.5, 2.4), t.z + rand(-0.7, 0.7), 0, rand(0.2, 1), 0, 0.5, 0.12, 0.02, 0xffffff, 0xbfefff, 0, 0, 0, 1.8);
-            if (!t.isBoss && t.def && !t.static) {
+            if (t.def && !t.static) {
               t.chill = (t.chill || 0) + 0.1 * d.chill;
-              if (t.chill >= 1.0) {
-                t.chill = 0; t.stunT = Math.max(t.stunT || 0, 1.8);
+              let froze = 0;
+              if (t.chill >= 1.0) { t.chill = 0; froze = control(t, 'freeze', 1.8); } // shorter on elites and bosses, nothing while they are immune
+              if (froze > 0) {
                 fx.ring(t.x, t.z, 0.3, 2.6, 0.3, 0xdff6ff, 2.4, 1.2); fx.light(t.x, 2, t.z, 0xbfefff, 12, 0.3);
                 for (let i = 0; i < 12; i++) fx.lit.spawn(t.x + rand(-0.8, 0.8), rand(0.4, 2.6), t.z + rand(-0.8, 0.8), rand(-2, 2), rand(1, 4), rand(-2, 2), rand(0.8, 1.6), 0.16, 0.1, 0xffffff, 0xbfefff, 10, 0.3, 1);
                 g.floatText(t.x, 3.8, t.z, Theme.idx ? 'FROZEN' : 'Brain freeze!', Theme.idx ? 'grim' : 'cozy'); g.audio.play('shield', { vol: 0.6, pitch: 1.6 });
@@ -166,11 +169,7 @@ class Gun {
         break;
       }
       case 'lob': {
-        let dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z; const dist = Math.hypot(dx, dz) || 1, k = Math.min(1, (d.range * R) / dist);
-        const tx = P.x + dx * k + rand(-spread, spread), tz = P.z + dz * k + rand(-spread, spread), T = 0.5 + Math.min(dist, d.range) * 0.028;
-        const LB = d.lob || {}, nl = LB.n || 1; // d.lob: several at once in a ring round the mark, or one that skips on after it lands; a zone rider is left where it lands
-        for (let i = 0; i < nl; i++) { const a = (i / nl) * Math.PI * 2 + ang0, rr = nl > 1 ? LB.ring || 2 : 0; g.proj.lob({ team: 0, x0: m.x, y0: m.y, z0: m.z, x1: tx + Math.sin(a) * rr, z1: tz + Math.cos(a) * rr, T: T * (1 + i * 0.08), dmg, aoe: d.aoe, height: 5 + Math.min(dist, d.range) * 0.2, color: d.color, zone: d.rider && d.rider.zone, skip: LB.skip || 0 }); }
-        fx.smoke(m.x, m.y, m.z, 3, 0.5); fx.shake(0.12);
+        g.proj.fireLob(P, d, m, dmg, spread, ang0, crit, R); // d.lob shapes the throw (combat.js): how many, how high, and what the shell does where it lands
         break;
       }
       case 'blade': if (d.lunge && !P.leap) { P.vx += Math.sin(P.aim) * d.lunge; P.vz += Math.cos(P.aim) * d.lunge; fx.dust(P.x, P.z, 4, 0.4, 3); } P.melee(this, dmg * (P.armK('haymaker') ? 1.15 : 1), crit); speciesFx(fx, P.species, P.x + Math.sin(P.aim) * 2.4, 1.6, P.z + Math.cos(P.aim) * 2.4, Math.sin(P.aim), Math.cos(P.aim), 5); if (P.sg.cleave) { P.sigFire('cleave', P.x, P.z, d.color); const cx = P.x + Math.sin(P.aim) * 3.6, cz = P.z + Math.cos(P.aim) * 3.6; g.explode(cx, cz, 2.2 + P.sg.cleave * 0.4, dmg * 0.4, 0, { noFx: true }); fx.ring(cx, cz, 0.3, 2.4, 0.2, d.color, 1.6, 1.2); } wfx(d.id, 'swing', g, P.x, 1.5, P.z, P.aim); break;
@@ -209,7 +208,7 @@ export class Player {
     this.ramHit = new Set();
     this.aimPoint = new THREE.Vector3(0, 0, -5);
     this.guns = [new Gun(this, 1, modWeapon(S.parts.wl, S.parts.ml)), new Gun(this, -1, modWeapon(S.parts.wr, S.parts.mr))];
-    try { tmInit(this); } catch (e) { console.warn('[tailfx]', e); } // tail and mantle effects (tailfx.js)
+    try { tmInit(this); } catch (e) { report('player:tailfx', e); } // tail and mantle effects (tailfx.js)
     this._topIds = save ? cleanPick(save) : []; // applied on the first update, once hull and the supply drone exist
     try { const Q = S.parts; this.mun = { ...munitionFor({ head: Q.head.id, core: Q.core.id, wl: Q.wl.id, wr: Q.wr.id }), wlId: Q.wl.id, wrId: Q.wr.id }; } catch (e) { this.mun = null; } // signature munitions (looks only)
     this.pods = [S.parts.sl, S.parts.sr].filter((p) => p && p.auto === 'missile').length; this.podT = 2.5;
@@ -218,7 +217,7 @@ export class Player {
     // arm and leg signatures
     this.la = limbSig(S.parts.arms.id) || {}; this.ll = limbSig(S.parts.legs.id) || {};
     // a leg signature may stand in for an older mechanic (`as`): it runs that code under its own name and shows its own cue
-    this.armK = (k) => (this.la.k === k ? this.la.v : 0); this.legK = (k) => (this.ll.k === k || this.ll.as === k ? this.ll.v : 0);
+    this.armK = (k) => (this.la.k === k ? this.la.v : 0); this.legK = (k) => (this.ll.k === k || this.ll.as === k || (Array.isArray(this.ll.as) && this.ll.as.includes(k)) ? this.ll.v : 0); // `as` names an older mechanic (or several) this one also runs
     this.flying = !!S.parts.legs.fly; this.spin = 0; this.wheelHit = new Map(); // flyers ride above the floor; `spin` is the chip wheel's built-up momentum (0..1)
     this.species = speciesOf(S.parts);
     this.stillT = 0; this.moveT = 0; this.stepN = 0; this.catchCd = 0; this.pinchCd = 0; this.pluckCd = 0; this.flourT = 0; this.clingT = 0; this.bounceCd = 0; this.crushT = 0;
@@ -294,7 +293,7 @@ export class Player {
   // ---- limb signature cues: each arm and leg mechanic shows its own shape when it does something ----
   cue(k, x = this.x, z = this.z) {
     const t = this.game.time || 0, C = this._limbCue || (this._limbCue = {}); this.limbFired = this.limbFired || {}; this.limbFired[k] = (this.limbFired[k] || 0) + 1;
-    if (this.ll && this.ll.as === k && LIMB_CUE[this.ll.k]) k = this.ll.k; // a stand-in signature shows its own cue
+    if (this.ll && (this.ll.as === k || (Array.isArray(this.ll.as) && this.ll.as.includes(k))) && LIMB_CUE[this.ll.k]) k = this.ll.k; // a stand-in signature shows its own cue
     if (t - (C[k] ?? -9) < 0.7) return; C[k] = t; playCue(this.game.fx, LIMB_CUE[k], x, z, 1.5);
   }
   // passive signatures cue when they switch on
@@ -345,13 +344,13 @@ export class Player {
   onHit(t, crit, melee) {
     const g = this.game, light = !t.isBoss && t.def && !t.static;
     // pincers: nip the target's trigger hand, so it roots briefly and cannot fire for a while
-    if (this.armK('pinch') && light && this.pinchCd <= 0 && Math.random() < this.armK('pinch')) { this.pinchCd = 3; this.cue('pinch', t.x, t.z); t.stunT = Math.max(t.stunT || 0, 0.6); if (t.cd !== undefined) t.cd = Math.max(t.cd || 0, 2.2); if (t.cd2 !== undefined) t.cd2 = Math.max(t.cd2 || 0, 2.2); t.burst = 0; g.fx.ring(t.x, t.z, 1.4, 0.3, 0.2, 0xffffff, 1.8, 1.2); }
+    if (this.armK('pinch') && light && this.pinchCd <= 0 && Math.random() < this.armK('pinch')) { this.pinchCd = 3; this.cue('pinch', t.x, t.z); const held = control(t, 'stun', 0.6) > 0; if (held && t.cd !== undefined) t.cd = Math.max(t.cd || 0, 2.2); if (held && t.cd2 !== undefined) t.cd2 = Math.max(t.cd2 || 0, 2.2); if (held) t.burst = 0; g.fx.ring(t.x, t.z, 1.4, 0.3, 0.2, 0xffffff, 1.8, 1.2); }
     if (this.armK('pluck') && this.pluckCd <= 0 && t.def) { this.pluckCd = this.armK('pluck'); this.cue('pluck', t.x, t.z); g.dropScrap(t.x, t.z, 3); }
     if (melee) {
-      if (this.armK('rend')) { this.cue('rend', t.x, t.z); t.shredT = Math.max(t.shredT || 0, this.armK('rend')); if (light && (this.clampCd || 0) <= g.time) { this.clampCd = g.time + 2.5; t.stunT = Math.max(t.stunT || 0, 0.9); g.fx.ring(t.x, t.z, 1.2, 0.25, 0.2, 0xffffff, 1.6, 1.2); } } // the claw clamps shut on what it hits
-      if (this.armK('grab') && light) { t.slowT = Math.max(t.slowT || 0, 1.4); t.stunT = Math.max(t.stunT || 0, 0.35); } // tentacles keep hold of what they touch
+      if (this.armK('rend')) { this.cue('rend', t.x, t.z); t.shredT = Math.max(t.shredT || 0, this.armK('rend')); if (light && (this.clampCd || 0) <= g.time) { this.clampCd = g.time + 2.5; control(t, 'stun', 0.9); g.fx.ring(t.x, t.z, 1.2, 0.25, 0.2, 0xffffff, 1.6, 1.2); } } // the claw clamps shut on what it hits
+      if (this.armK('grab') && light) { control(t, 'slow', 1.4); control(t, 'stun', 0.35); } // tentacles keep hold of what they touch
       if (this.armK('reap') && (this.sweepCd || 0) <= g.time) { this.sweepCd = g.time + 0.45; g.explode(t.x, t.z, 3.2, 20 + this.maxHp * 0.008, 0, { noFx: true }); g.fx.ring(t.x, t.z, 0.4, 3.2, 0.2, 0xffffff, 1.6, 1.2); } // the scythe carries on through everything beside the target
-      if (this.armK('whip')) this.cue('whip', t.x, t.z), t.slowT = Math.max(t.slowT || 0, 1.5);
+      if (this.armK('whip')) this.cue('whip', t.x, t.z), control(t, 'slow', 1.5);
       if (this.armK('haymaker') && t.knock) this.cue('haymaker', t.x, t.z), t.knock(Math.sin(this.aim) * 12, Math.cos(this.aim) * 12);
       if (this.armK('reap') && !t.alive) { this.cue('reap'); this.hp = Math.min(this.maxHp, this.hp + this.maxHp * this.armK('reap')); g.fx.sparks(this.x, 2, this.z, 4, 0x8dff6a, 4); }
     }
@@ -372,8 +371,8 @@ export class Player {
       case 'barrier:b': this.barrier = Math.max(this.barrier || 0, 0) + 150; this.jellyT = 8; this.cleanse(4); g.audio.play('shield'); return;
       case 'slow:b': g.zones.add({ x: ax, z: az, r: 6.5, t: 6, type: 'slow' }); fx.ring(ax, az, 0.5, 6.5, 0.35, col, 2); g.audio.play('shield'); return;
       case 'slow:c': g.zones.add({ x, z, r: 5, t: 5, type: 'slow' }); this.regrowT = Math.max(this.regrowT || 0, 3); g.audio.play('repair'); return;
-      case 'mark:b': near(10, (e) => { e.markT = 6; e.slowT = Math.max(e.slowT || 0, 2.5); fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0x8dff6a, 2, 2.4); }); g.audio.play('beep', { pitch: 1.6 }); return;
-      case 'stun:b': near(16, (e) => { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if ((dx * sa + dz * ca) / d < 0.86) return; if (!e.isBoss && !e.static) e.stunT = Math.max(e.stunT || 0, 3); g.damage(e, 20, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' }); fx.ring(e.x, e.z, 0.3, 1.6, 0.25, 0xd8dce4, 1.8, 2); }); fx.beam(x, 2, z, x + sa * 16, 2, z + ca * 16, 0xd8dce4, 0.5, 0.3, 2); g.audio.play('explode', { size: 1, vol: 0.4 }); return;
+      case 'mark:b': near(10, (e) => { e.markT = 6; control(e, 'slow', 2.5); fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0x8dff6a, 2, 2.4); }); g.audio.play('beep', { pitch: 1.6 }); return;
+      case 'stun:b': near(16, (e) => { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if ((dx * sa + dz * ca) / d < 0.86) return; if (!e.static) control(e, 'stun', 3); g.damage(e, 20, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' }); fx.ring(e.x, e.z, 0.3, 1.6, 0.25, 0xd8dce4, 1.8, 2); }); fx.beam(x, 2, z, x + sa * 16, 2, z + ca * 16, 0xd8dce4, 0.5, 0.3, 2); g.audio.play('explode', { size: 1, vol: 0.4 }); return;
       case 'sentry:b': for (const s of [-1, 1]) g.zones.sentry(x + ca * s * 2.6, z - sa * s * 2.6, 10, 7 * this.dmgMul(), 5, this.mech.pal); g.audio.play('equip'); return;
       case 'gold:b': this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08); this.energy = this.maxEnergy; this.dashCd = 0; fx.sparks(x, 2, z, 8, 0x8dff6a, 6); g.audio.play('repair'); return;
       case 'brake:b': g.slowT = Math.max(g.slowT || 0, 2); this.coldT = Math.max(this.coldT || 0, 4); g.audio.play('charge', { dur: 0.4 }); return;
@@ -391,7 +390,7 @@ export class Player {
       case 'slow': g.zones.add({ x, z, r: 7, t: 6, type: 'slow' }); g.audio.play('shield'); break;
       case 'burn': for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; g.zones.add({ x: x + Math.cos(a) * 5, z: z + Math.sin(a) * 5, r: 2.6, t: 5, type: 'burn', dmg: 30 }); } g.audio.play('vent'); fx.shake(0.2); break;
       case 'pull': g.zones.add({ x: this.aimPoint.x, z: this.aimPoint.z, r: 6, t: 3.5, type: 'pull', dmg: 16 }); g.audio.play('glitch', { vol: 0.5 }); break;
-      case 'stun': near(11, (e) => { if (!e.isBoss && !e.static) e.stunT = Math.max(e.stunT || 0, 2); g.damage(e, 30, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' }); }); fx.ring(x, z, 1, 11, 0.4, 0xffffff, 2, 1); fx.shake(0.25); g.audio.play('explode', { size: 1, vol: 0.5 }); break;
+      case 'stun': near(11, (e) => { if (!e.static) control(e, 'stun', 2); g.damage(e, 30, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' }); }); fx.ring(x, z, 1, 11, 0.4, 0xffffff, 2, 1); fx.shake(0.25); g.audio.play('explode', { size: 1, vol: 0.5 }); break;
       case 'haste': this.overT = 6; this.energy = this.maxEnergy; g.audio.play('buy'); break;
       case 'cool': this.heat = 0; this.overheated = false; this.ventT = 0; this.coldT = 5; g.audio.play('vent'); break;
       case 'crit': this.crackT = 4; g.audio.play('crit'); break;
@@ -440,7 +439,7 @@ export class Player {
         for (let i = 0; i < 3; i++) fx.ring(this.x, this.z, 0.5 + i * 1.5, R - i * 3, 0.5 + i * 0.12, i % 2 ? 0xffffff : 0xc89aff, 2, 1.0 + i * 0.4);
         for (const e of g.enemyTargets) {
           if (!e.alive || Math.hypot(e.x - this.x, e.z - this.z) > R) continue;
-          e.stunT = e.isBoss || e.static ? 0 : 2.5; e.markT = 6;
+          if (!e.static) control(e, 'stun', 2.5); e.markT = 6;
           g.damage(e, 40, { x: e.x, z: e.z, y: 1.6, kind: 'sonar' });
         }
         g.audio.play('beep', { pitch: 2.4 }); g.audio.play('beep', { pitch: 3.1, vol: 0.7 }); g.audio.play('dash', { vol: 0.6 }); fx.shake(0.2);
@@ -693,6 +692,12 @@ export class Player {
     if (this.armK('frontguard') && front) this.cue('frontguard', this.x + Math.sin(this.aim) * 1.2, this.z + Math.cos(this.aim) * 1.2), d *= 1 - this.armK('frontguard');
     if (this.armK('cushion') && info.kind === 'blast') this.cue('cushion'), d *= 1 - this.armK('cushion');
     if (this.legK('planted') && this.stillT > 0.3) d *= 1 - this.legK('planted');
+    // the shark's bow wave and a cart's plough: on the move, what comes from in front lands softer
+    if ((this.legK('breach') || this.legK('plough')) && front && this.moving) { const pk = this.legK('breach') || this.legK('plough'); this.cue(this.legK('breach') ? 'breach' : 'plough', this.x + Math.sin(this.aim) * 1.2, this.z + Math.cos(this.aim) * 1.2); d *= 1 - pk; }
+    // a sidewinder going sideways is hard to tag with a shot
+    if (this.legK('sidewind') && info.kind !== 'blast' && this.moving && Math.abs(Math.sin(angDiff(this.heading, this.aim))) > 0.8) d *= 0.75;
+    // quills: whoever is close when it is hurt gets prickled
+    if (this.legK('quills') && d > 0 && !(this.quillT > 0)) { this.quillT = 0.8; this.cue('quills'); g.explode(this.x, this.z, 3, this.legK('quills'), 0, { noFx: true, silent: true }); g.fx.ring(this.x, this.z, 0.4, 3, 0.2, 0xfff1d0, 1.4); }
     if (this.legK('glide') && info.kind === 'flame' && info.dx === undefined) d *= 0.5;
     // Anchor legs: measured, the old 25% cap never engaged (the biggest marked hit is about 5% of hull), so it neither helped nor broke telegraphs.
     // Now any single hit above 6% of hull has the part above that line halved: big marked hits still hurt (about a fifth less), small fire is untouched.
@@ -778,7 +783,9 @@ export class Player {
       if (this.ext.dashmine) { const mx = this.x, mz = this.z; g.fx.telegraph(mx, mz, 4.2, 0.35, 0x6ff2ff); this.mines = this.mines || []; this.mines.push({ x: mx, z: mz, t: 0.35 }); }
       this.energy -= this.freeDash ? 0 : dash.cost * 0.5; this.regenDelay = 0.5;
       if (this.freeDash) { this.freeDash = false; fx.ring(this.x, this.z, 0.3, 2, 0.2, 0x9ae8ff, 2, 0.8); }
-      this.dashT = dash.time; this.dashCd = 0.25 + dash.time; this.dashHold = 0; this.stickyT = 0; this.skidT = 0; this.dashBuf = 0;
+      // the gap after a dash follows the legs' own recovery (dash.cd): a standard boost (0.9) keeps the old 0.25 s, a ram waits longer,
+      // quick legs less. It was a flat 0.25 s, so leg recovery, the weight curve and anything that shortens it did nothing.
+      this.dashT = dash.time; this.dashCd = dash.time + 0.25 * clamp((dash.cd || 0.9) / 0.9, 0.4, 2.6); this.dashHold = 0; this.stickyT = 0; this.skidT = 0; this.dashBuf = 0;
       if (this.sg.pepper_dash && g.time - (this._pepAt ?? -9) > 3) { this._pepAt = g.time; this.overT = Math.max(this.overT || 0, 0.5 + 0.25 * this.sg.pepper_dash); this.sigFire('pepper_dash', this.x, this.z, 0xff5a3a); }
       if (this.legK('slip')) this.cue('slip'), this.invulnT = Math.max(this.invulnT || 0, 0.2);
       if (this.armK('gust')) { this.cue('gust'); for (const e of g.enemyTargets) { const qx = e.x - this.x, qz = e.z - this.z, q = Math.hypot(qx, qz) || 1; if (e.alive && e.knock && q < 5) e.knock((qx / q) * this.armK('gust') * 1.6, (qz / q) * this.armK('gust') * 1.6); } fx.ring(this.x, this.z, 0.6, 5, 0.3, 0xffffff, 1.8, 1.2); }
@@ -794,7 +801,8 @@ export class Player {
       if ((this.sg.sticky_lane || this.legK('wake')) && (this.stickyT = (this.stickyT || 0) - dt) <= 0) { this.stickyT = 0.25; if (this.legK('wake')) this.cue('wake'); g.zones.add({ x: this.x, z: this.z, r: 1.4 + 0.3 * (this.sg.sticky_lane || 1), t: 3, type: 'slow' }); if (this.sg.sticky_lane) this.sigFire('sticky_lane', this.x, this.z, 0xc8802a, true); }
       // skid marks behind a dashing frame
       if (dash.type !== 'jump' && dash.type !== 'glide' && dash.type !== 'burrow' && (this.skidT = (this.skidT || 0) - dt) <= 0) { this.skidT = 0.05; const a = Math.atan2(this.dashX, this.dashZ), ox = this.dashZ * 0.55, oz = -this.dashX * 0.55; fx.skid(this.x + ox, this.z + oz, a); fx.skid(this.x - ox, this.z - oz, a); }
-      if (this.legK('trample')) for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e)) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.4) { this.ramHit.add(e); if (this.legK('trample')) this.cue('trample', e.x, e.z); if (e.knock) e.knock(this.dashX * 11, this.dashZ * 11); g.damage(e, this.legK('trample'), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
+      const trmp = this.legK('trample') || (this.legK('breach') ? 42 : 0); // the shark hull bowls guests over too
+      if (trmp) for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e)) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.4) { this.ramHit.add(e); if (this.legK('trample')) this.cue('trample', e.x, e.z); if (e.knock) e.knock(this.dashX * 11, this.dashZ * 11); g.damage(e, trmp, { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
       // persistent dash: hold Space to keep going (it drains pep), and steer with the movement keys
       const sustain = dash.type !== 'jump' && dash.type !== 'burrow' && dash.type !== 'glide';
       if (sustain && ctl && input.down('Space') && this.energy > 1 && this.dashT < 0.08) { this.dashT = 0.08; this.energy -= dash.cost * 0.85 * (1 - this.legK('belly')) * dt; this.regenDelay = 0.5; this.dashCd = 0.3; }
@@ -848,8 +856,15 @@ export class Player {
         if (dash.type !== 'jump' && (this.legK('springkick') || this.legK('pounce'))) {
           const pn = this.legK('pounce'), dm = pn || this.legK('springkick'), rr = pn ? 3 : 3.5; this.cue(pn ? 'pounce' : 'springkick');
           g.explode(this.x, this.z, rr, dm, 0, { noFx: true, silent: true });
-          if (pn) for (const e of g.enemyTargets) if (e.alive && !e.isBoss && e.def && !e.static && Math.hypot(e.x - this.x, e.z - this.z) < rr + e.radius) e.stunT = Math.max(e.stunT || 0, 0.5);
+          if (pn) for (const e of g.enemyTargets) if (e.alive && !e.isBoss && e.def && !e.static && Math.hypot(e.x - this.x, e.z - this.z) < rr + e.radius) control(e, 'stun', 0.5);
           fx.ring(this.x, this.z, 0.5, rr, 0.25, 0xffffff, 1.8); fx.dust(this.x, this.z, 8, 0.5, 4); fx.shake(0.14); g.audio.play('land', { vol: 0.5 }); fx.splat(this.x, this.z, 0.7);
+        }
+        // the cobra: reared up and still for a breath beforehand, the dash ends in a lunge
+        if (this.legK('rearup') && this._rear > 0 && dash.type !== 'jump') {
+          this._rear = 0; const rr = 3.2; this.cue('rearup');
+          g.explode(this.x, this.z, rr, this.legK('rearup'), 0, { noFx: true, silent: true });
+          for (const e of g.enemyTargets) if (e.alive && !e.isBoss && e.def && !e.static && Math.hypot(e.x - this.x, e.z - this.z) < rr + e.radius) control(e, 'stun', 0.6);
+          fx.ring(this.x, this.z, 0.5, rr, 0.25, 0xffffff, 1.8); fx.dust(this.x, this.z, 8, 0.5, 4); fx.shake(0.14); g.audio.play('land', { vol: 0.5 });
         }
         if (dash.type === 'glide') {
           // set down with a gust: light hostiles are shoved back, nobody is hurt
@@ -875,7 +890,9 @@ export class Player {
     } else {
       const speed = S.speed * (this.game.env ? this.game.env.speed ?? 1 : 1) * (this.slowT > 0 ? 0.6 : 1) * (this.ventT > 0 ? 0.6 : 1) * (this.shieldOn ? 0.75 : 1) * (this.shellT > 0 ? 0.55 : 1)
         * (this.legK('flywheel') ? 1 + this.legK('flywheel') * this.spin : 1) * (this.legK('flit') && this.afterDashT > 0 ? 1 + this.legK('flit') : 1)
-        * (this.legK('sprint') ? 1 + this.legK('sprint') * Math.min(1, this.moveT / 2) : 1) * (this.legK('scuttle') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('scuttle') : 1);
+        * (this.legK('sprint') ? 1 + this.legK('sprint') * Math.min(1, this.moveT / 2) : 1) * (this.legK('scuttle') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('scuttle') : 1)
+        * (this.legK('sidewind') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('sidewind') : 1)
+        * (this.legK('fullstride') ? 1 + this.legK('fullstride') * Math.min(1, (this.strideT || 0) / 2.5) : 1);
       let f = 1;
       if (this.moving) {
         const want = Math.atan2(ix, iz);
@@ -883,6 +900,7 @@ export class Player {
         const tk = this.legK('flywheel') ? 1 - 0.6 * this.spin : 1; // the wheel turns wide once it is up to speed
         this.heading += clamp(diff, -S.turn * tk * (TUNE.turnSnap ?? 1.15) * dt, S.turn * tk * (TUNE.turnSnap ?? 1.15) * dt);
         if (this.legK('flywheel')) this._straight = Math.abs(diff) < 0.28;
+        if (this.legK('fullstride')) this.strideT = Math.abs(diff) < 0.5 ? (this.strideT || 0) + dt : 0; // a sharp turn and the stride starts again
         f = 1 - this.align * (1 - Math.max(0, Math.cos(diff)));
       }
       const tvx = ix * speed * f, tvz = iz * speed * f;
@@ -933,12 +951,22 @@ export class Player {
       for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && !o.explosive && Math.abs(o.x - this.x) < o.hx + this.radius + 0.25 && Math.abs(o.z - this.z) < o.hz + this.radius + 0.25) g.damageObstacle(o, 999);
       if ((this.crushT -= dt) <= 0) { this.crushT = 0.4; for (const e of g.enemyTargets) if (e.alive && e.def && e.radius < 1 && !e.def.fly && Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) g.damage(e, 22, { x: e.x, z: e.z, y: 1, dx: Math.sin(this.heading), dz: Math.cos(this.heading), kind: 'ram' }); }
     }
-    if (this.legK('cling') && (this.clingT -= dt) <= 0) { this.clingT = 0.3; for (const e of g.enemyTargets) if (e.alive && e.def && Math.hypot(e.x - this.x, e.z - this.z) < 3 + e.radius) e.slowT = Math.max(e.slowT || 0, 0.5); }
+    // kraken tentacles: close guests are slowed, and one that actually touches is held for a moment (not bosses or big frames; 4 s before it can be held again)
+    if (this.legK('cling') && (this.clingT -= dt) <= 0) { this.clingT = 0.3; for (const e of g.enemyTargets) if (e.alive && e.def) { const dd = Math.hypot(e.x - this.x, e.z - this.z); if (dd < 3 + e.radius) control(e, 'slow', 0.5); if (dd < this.radius + e.radius + 0.5 && !e.isBoss && !e.static && !e.def.fly && e.radius < 1.6 && !(e._heldT > g.time)) { e._heldT = g.time + 4; control(e, 'stun', 0.7); this.cue('cling', e.x, e.z); } } }
+    // python coils: the squeeze slows, hurts, and tightens the longer a guest stays inside it
+    if (this.legK('constrict') && (this.clingT -= dt) <= 0) { this.clingT = 0.3; let any = false; for (const e of g.enemyTargets) if (e.alive && e.def) { if (Math.hypot(e.x - this.x, e.z - this.z) < 3 + e.radius) { any = true; control(e, 'slow', 0.5); e._sqz = Math.min(2, (e._sqz || 0) + 0.15); g.damage(e, this.legK('constrict') * (1 + e._sqz), { x: e.x, z: e.z, y: 1.2, kind: 'squeeze' }); } else e._sqz = 0; } this._edge('constrict', any); }
+    if (this.legK('manyfeet')) { this.slowT = 0; if (this.moving) this.energy = Math.min(this.maxEnergy, this.energy + this.maxEnergy * this.legK('manyfeet') * dt); this._edge('manyfeet', this.moving); }
+    if (this.legK('ambush')) { if (this.stillT > 1) this._amb = 1.5; else if (this._amb > 0) this._amb -= dt; this._edge('ambush', this._amb > 0 && this.stillT <= 1); }
+    if (this.legK('rearup')) { if (this.stillT > 0.8) { if (!(this._rear > 0)) this.cue('rearup'); this._rear = 2; } else if (this._rear > 0 && this.dashT <= 0) this._rear -= dt; }
+    if (this.legK('fullstride')) { if (!this.moving) this.strideT = 0; this._edge('fullstride', (this.strideT || 0) > 2.5); }
+    if (this.legK('sidewind')) this._edge('sidewind', this.moving && Math.abs(Math.sin(angDiff(this.heading, this.aim))) > 0.85);
+    if (this.quillT > 0) this.quillT -= dt;
     if (this.legK('surefoot')) this.slowT = 0;
     if (this.armK('brace') && this.slowT > 0) this.slowT -= dt;
     if (this.armK('bulwark') && this.stillT > 1.5 && (this.barrier || 0) < 60) this.barrier = Math.min(60, Math.max(this.barrier || 0, 0) + this.armK('bulwark') * dt);
     this._moveFx(dt); this._passiveCues();
-    this.limbDmg = (this.legK('momentum') ? 1 + this.legK('momentum') * Math.min(1, this.moveT / 3) : 1) * (this.legK('deploy') && this.stillT > 1 ? 1 + this.legK('deploy') : 1);
+    this.limbDmg = (this.legK('momentum') ? 1 + this.legK('momentum') * Math.min(1, this.moveT / 3) : 1) * (this.legK('deploy') && this.stillT > 1 ? 1 + this.legK('deploy') : 1)
+      * (this.legK('ambush') && this._amb > 0 && this.stillT <= 1 ? 1 + this.legK('ambush') : 1);
     if (g.allies) g.allies.update(dt);
     else { const lim = g.world.half - this.radius; this.x = clamp(this.x, -lim, lim); this.z = clamp(this.z, -lim, lim); }
     for (const e of g.blockers) {
@@ -969,7 +997,7 @@ export class Player {
       if (this.ext.brew) { this.overT = Math.max(this.overT || 0, 20); g.banner(['Bean Brew!', 'STIM INJECTOR'], 'good', 1); }
     }
     if (this.tm) tmUpdate(this, dt, g, ctl);
-    if (this._topIds) { const ids = this._topIds; this._topIds = null; if (ids.length) { try { applyToppings(this, ids, g); } catch (e) { console.warn('[toppings]', e); } } }
+    if (this._topIds) { const ids = this._topIds; this._topIds = null; if (ids.length) { try { applyToppings(this, ids, g); } catch (e) { report('player:toppings', e); } } }
     if (this.top) topTick(this, dt, g); // toppings, drinks and sides picked for this mission (data/toppings.js)
     if (this.pods && ctl) { this.podT -= dt; if (this.podT <= 0) { const t = g.nearestEnemy(this.x, this.z, 22); if (t) { this.podT = 4.2 / this.pods; const a = Math.atan2(t.x - this.x, t.z - this.z); g.proj.spawn({ team: 0, kind: 'missile', x: this.x, y: 2.8, z: this.z, ang: a + rand(-0.6, 0.6), speed: 10, accel: 40, maxSpeed: 30, life: 2.6, dmg: 26 * this.dmgMul() * (1 + 0.3 * (this.sg.formation_captain || 0)), aoe: 1.6, wid: 0.18, len: 0.5, r: 0.26, target: t, turn: 6, color: 0xffffff, k: 1.4, style: 'w_micro' }); if (this.sg.formation_captain) this.sigFire('formation_captain', this.x, this.z, 0xffd84a, true); fx.smoke(this.x, 2.8, this.z, 1, 0.3); g.audio.play('missile', { vol: 0.4 }); } else this.podT = 0.4; } }
     { // signatures that tick
@@ -1039,7 +1067,7 @@ export class Player {
     this._bkT = Math.max(0, (this._bkT || 0) - dt);
     if (this.hasBk('cool') && this._bkT <= 0 && !this.overheated && this.heat > this.heatCap * 0.75) {
       this._bkT = 14; this.heat -= this.heatCap * 0.25; fx.ring(this.x, this.z, 0.6, 6, 0.4, 0x9fe8ff, 2.2, 0.6); fx.sparks(this.x, 2.4, this.z, 10, 0xbfefff, 7); g.audio.play('vent', { pitch: 1.5, vol: 0.6 });
-      for (const e of g.enemyTargets) if (e.alive && Math.hypot(e.x - this.x, e.z - this.z) < 6 + (e.radius || 1)) e.slowT = Math.max(e.slowT || 0, 2);
+      for (const e of g.enemyTargets) if (e.alive && Math.hypot(e.x - this.x, e.z - this.z) < 6 + (e.radius || 1)) control(e, 'slow', 2);
       g.floatText(this.x, 4.4, this.z, Theme.idx ? 'CRYO DUMP' : 'Ice bucket!', Theme.idx ? 'grim' : 'cozy');
     }
     if (this.hasBk('boost')) { if (this.dashT > 0 && !this._bkDash) { this._bkDash = true; this.overT = Math.max(this.overT || 0, 1.2); fx.ring(this.x, this.z, 0.5, 3.4, 0.25, 0xffd27a, 2, 1.6); } else if (this.dashT <= 0) this._bkDash = false; }

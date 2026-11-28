@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
-import { buildVehicle, buildCargo, Vehicle, SPECS, VEH } from './vehkit.js';
+import { buildVehicle, buildCargo, Vehicle, Solid, SPECS, VEH } from './vehkit.js';
+import { control } from './control.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 
@@ -32,8 +33,20 @@ function carMesh(P, war) {
 // Something heavy crosses the level along a line, flattening what is in the way, and may stay where it stops.
 function crosser(C, opt) {
   const g = C.g, fx = g.fx, war = C.war;
-  const dir = opt.ang ?? C.rng() * TAU, dx = Math.sin(dir), dz = Math.cos(dir), tgt = opt.target, len = opt.len;
-  const x0 = tgt.x - dx * len, z0 = tgt.z - dz * len, x1 = opt.through ? tgt.x + dx * len : tgt.x, z1 = opt.through ? tgt.z + dz * len : tgt.z;
+  let dir = opt.ang ?? C.rng() * TAU, tgt = opt.target; const len = opt.len, PL = C.W.plan, sdW = C.W.sdf;
+  // The line keeps to the level. It used to run its full length either side of the target whatever was there: floats drove out over
+  // open water (and stood as obstacles off the footprint), and a truck or tram car could come to rest across a route for good.
+  // Now the run is cut to where the footprint ends, the direction is the one with the most floor along it, and anything that stays
+  // where it stops does so clear of routes, the tram line, gates, the drop point and goals (the level plan, layout.js).
+  const run = (x, z, ax, az) => { if (!sdW) return len; let t = 0; while (t < len && sdW(x + ax * (t + 1), z + az * (t + 1)) > 1.4) t++; return t; };
+  if (opt.ang === undefined && sdW) { let best = -1; const a0 = dir; for (let k = 0; k < 8; k++) { const a = a0 + (k * Math.PI) / (opt.through ? 8 : 4), sx = Math.sin(a), sz = Math.cos(a), b0 = run(tgt.x, tgt.z, -sx, -sz), f0 = opt.through ? run(tgt.x, tgt.z, sx, sz) : 0, cc = C.W.center, al = cc ? (cc[0] - tgt.x) * sx + (cc[1] - tgt.z) * sz : 0, L = b0 + f0 - (cc && al > -b0 - 4 && al < f0 + 4 && Math.abs((cc[0] - tgt.x) * sz - (cc[1] - tgt.z) * sx) < 8.5 ? 80 : 0); /* (not through the centrepiece: nothing breaks that) */ if (L > best + 4) { best = L; dir = a; } } }
+  const dx = Math.sin(dir), dz = Math.cos(dir);
+  if (!opt.through && PL && PL.blocks && sdW) {
+    const bad = (x, z) => { for (let i = 0; i < opt.n; i++) { const px = x - dx * i * opt.gap, pz = z - dz * i * opt.gap; if (sdW(px, pz) < 3.2 || PL.blocks(px, pz, 3.2, 31)) return true; } return false; };
+    if (bad(tgt.x, tgt.z)) search: for (let r = 3; r <= 24; r += 3) for (let k = 0; k < 8; k++) { const a = k * 0.785 + r, x = tgt.x + Math.cos(a) * r, z = tgt.z + Math.sin(a) * r; if (!bad(x, z)) { tgt = { x, z }; break search; } }
+  }
+  const back = run(tgt.x, tgt.z, -dx, -dz), fwd = opt.through ? run(tgt.x, tgt.z, dx, dz) : 0;
+  const x0 = tgt.x - dx * back, z0 = tgt.z - dz * back, x1 = tgt.x + dx * fwd, z1 = tgt.z + dz * fwd;
   const total = Math.hypot(x1 - x0, z1 - z0);
   const cars = [];
   for (let i = 0; i < opt.n; i++) { const m = opt.mesh(i); m.rotation.y = dir; m.visible = false; g.scene.add(m); cars.push({ m, off: i * opt.gap, done: false }); }
@@ -42,6 +55,10 @@ function crosser(C, opt) {
   g.audio.play('warn2', { vol: 0.7 });
   if (fx.icon) for (const k of [6, 11, 16]) fx.icon('warn', tgt.x - dx * k, 3.4, tgt.z - dz * k); // which way it is coming from: warning marks back along the line from where it will pass
   const ob = [];
+  // Each car is solid (vehkit.js Solid): a hull the size of what is drawn, turned the way it is going, that shoves what it meets
+  // aside. The cover it carries or leaves is the box round that hull, for shots and routes; frames collide with the hull itself.
+  const hull = (c) => { const B = c.m.userData.built; return B && B.footprint ? B.footprint : { hx: opt.w * 0.8, hz: opt.L, h: 2.2 }; };
+  const boxOf = (c, yaw, k = 1) => { const f = hull(c), cc = Math.abs(Math.cos(yaw)), ss = Math.abs(Math.sin(yaw)); return [(f.hx * cc + f.hz * ss) * k, (f.hz * cc + f.hx * ss) * k]; };
   return {
     update(dt) {
       if (warn > 0) { warn -= dt; if (warn > 0) return true; for (const c of cars) c.m.visible = true; g.audio.play('rumble'); }
@@ -49,39 +66,46 @@ function crosser(C, opt) {
       let live = 0;
       for (const c of cars) {
         if (c.done) continue;
-        const d = Math.min(u - c.off, total); if (d < 0) { c.m.visible = false; live++; continue; }
+        const stop = opt.through ? total : Math.max(0, total - c.off); // what stays comes to rest in a line, one behind the other, not all on one spot
+        const d = Math.min(u - c.off, stop); if (d < 0) { c.m.visible = false; live++; continue; }
         c.m.visible = true;
         const x = x0 + dx * d, z = z0 + dz * d; c.m.position.set(x, Math.abs(Math.sin(d * 1.3)) * 0.07, z);
         if (opt.cover) { // a float is cover that moves, and it can be broken
-          const side = Math.abs(dx) > 0.7; if (!c.ob) c.ob = C.W.addObstacle({ x, z, hx: side ? opt.L : opt.w, hz: side ? opt.w : opt.L, h: 2.2, alive: true, hp: opt.cover, sturdy: true, kind: 'float', mesh: c.m, colors: war ? [0x55555c, 0x8a8a92] : [0xfff2d8, 0xff8ab0] });
-          else if (!c.ob.alive) { c.done = true; continue; } c.ob.x = x; c.ob.z = z; c.navT = (c.navT || 0) - dt; if (c.navT <= 0 && C.W.rebuildNav) { c.navT = 0.8; C.W.rebuildNav(); } }
+          if (!c.ob) { const [hx, hz] = boxOf(c, dir, 1 - 0.3 * Math.abs(Math.sin(2 * dir))); c.ob = C.W.addObstacle({ x, z, hx, hz, h: 2.2, alive: true, hp: opt.cover, sturdy: true, moving: true, obb: true, nonav: true /* it is passing through: hostiles go round its hull, the routes are not redrawn for it */, kind: 'float', mesh: c.m, colors: war ? [0x55555c, 0x8a8a92] : [0xfff2d8, 0xff8ab0] }); }
+          else if (!c.ob.alive) { c.done = true; if (c.body) c.body.remove(); continue; } c.ob.x = x; c.ob.z = z; }
         { const B = c.m.userData.built; if (B && B.parts.spin) B.parts.spin.rotation.y += dt * 1.4; }
-        { const B = c.m.userData.built; if (B) { for (const w of B.wheels) { w.spin += (opt.speed * dt) / w.r; w.node.rotation.x = w.spin; } const left = total - d; // a kit vehicle: wheels turn, it sways, and it locks up and slews over the last stretch
+        { const B = c.m.userData.built; if (B) { for (const w of B.wheels) { w.spin += (opt.speed * dt) / w.r; w.node.rotation.x = w.spin; } const left = stop - d; // a kit vehicle: wheels turn, it sways, and it locks up and slews over the last stretch
             B.body.rotation.z = Math.sin(d * 0.9) * 0.03; if (opt.skid && left < opt.skid) { const k = 1 - left / opt.skid; c.m.rotation.y = dir + k * k * 0.5 * (c.slew || (c.slew = Math.random() < 0.5 ? 1 : -1)); for (const t of B.lights.tail) t.visible = true; if (fx.skid && Math.random() < dt * 40) for (const s of [-1, 1]) fx.skid(x - dx * 2 + dz * s, z - dz * 2 - dx * s, dir, 0.24, 1.3); } } }
         if (Math.random() < dt * 20) fx.dust(x, z, 2, 0.5, 2);
         { const own = c.ob && c.ob.alive; if (own) c.ob.alive = false; C.wreck(x, z, opt.w + 0.6, 999); if (own) c.ob.alive = true; } // it flattens what is in the road, not itself
         for (const t of [...g.enemyTargets, g.player]) {
           if (!t.alive || t.untargetable || t.isBoss || t.static) continue;
-          if (Math.hypot(t.x - x, t.z - z) > opt.w + (t.radius || 1)) continue;
+          { const rx = t.x - x, rz = t.z - z, rr = t.radius || 1; if (Math.abs(rx * dz - rz * dx) > opt.w + rr || Math.abs(rx * dx + rz * dz) > hull(c).hz + rr + 0.3) continue; } // the marked lane's width, the hull's length: it lands as the nose arrives, before the hull shoves them clear
           const last = hitAt.get(t) ?? -9; if (g.time - last < 0.9) continue; hitAt.set(t, g.time);
           C.hurt(t, t === g.player ? opt.dmg * 0.35 : opt.dmg, x, z); C.shove(t, -dz * (Math.random() < 0.5 ? 1 : -1) * 3 + dx * 2, dx * (Math.random() < 0.5 ? 1 : -1) * 3 + dz * 2);
         }
-        if (d >= total) {
+        if (!c.body) { const f = hull(c); c.body = new Solid(g, { kind: opt.kind || 'truck', x, z, y: 0, yaw: dir, hx: f.hx, hz: f.hz, h: Math.max(1.6, f.h), fixed: true }); }
+        c.body.set(x, z, c.m.rotation.y, dt, 0);
+        if (d >= stop) {
           c.done = true;
-          if (opt.through) { if (c.ob) { c.ob.alive = false; c.ob.mesh = null; if (C.W.rebuildNav) C.W.rebuildNav(); } g.scene.remove(c.m); C.drop(c.m); }
+          if (opt.through) { if (c.ob) { c.ob.alive = false; c.ob.mesh = null; } c.body.remove(); g.scene.remove(c.m); C.drop(c.m); }
           else { // it stops here: a wreck to hide behind
             fx.shake(0.5); g.explode(x, z, opt.w + 2.4, opt.dmg, 0, { color: war ? 0xff7a2a : 0xffd84a }); if (Math.hypot(g.player.x - x, g.player.z - z) < opt.w + 2.4) C.hurt(g.player, opt.dmg * 0.3, x, z);
             if (opt.tip && c.m.userData.built) { const s = c.slew || 1; c.m.rotation.y = dir + s * 0.6; c.m.rotation.z = s * 1.42; c.m.position.y = 1.0; for (const t of c.m.userData.built.lights.tail) t.visible = false; if (c.m.userData.built.cargo) c.m.userData.built.cargo.visible = false; } // over on its side, load gone
             else { c.m.rotation.y = dir + rand(-0.5, 0.5); c.m.rotation.z = rand(-0.12, 0.12); }
-            const hx = Math.abs(dx) > 0.7 ? opt.L : opt.w, hz = Math.abs(dx) > 0.7 ? opt.w : opt.L;
-            const o = C.W.addObstacle({ x, z, hx, hz, h: 2.2, alive: true, hp: 420, kind: 'wreck', mesh: c.m, colors: [0x55555c, 0x8a8a92] }); ob.push({ o, m: c.m });
+            const [hx, hz] = boxOf(c, c.m.rotation.y); // as it came to rest, slewed or tipped
+            const o = C.W.addObstacle({ x, z, hx, hz, h: 2.2, alive: true, hp: 420, kind: 'wreck', obb: true, mesh: c.m, colors: [0x55555c, 0x8a8a92] }); ob.push({ o, m: c.m });
+            c.body.set(x, z, c.m.rotation.y, 0, 0); c.body.anchor = true; c.body.live = () => o.alive; // solid for as long as the wreck stands
             if (opt.spill) opt.spill(x, z);
           }
         } else live++;
       }
       return live > 0 || opt.keep;
     },
-    dispose() { for (const c of cars) if (c.m.parent) g.scene.remove(c.m); },
+    dispose() { // cut short (the mission ended, or another event took over): a float still on its way goes, and so does the obstacle it carried
+      let nav = false; const kept = new Set(ob.map((q) => q.m));
+      for (const c of cars) { if (kept.has(c.m)) continue; if (c.body) c.body.remove(); if (c.ob && c.ob.alive && c.ob.mesh === c.m) { c.ob.alive = false; c.ob.mesh = null; nav = !c.ob.nonav; } if (c.m.parent) g.scene.remove(c.m); }
+      if (nav && C.W.navDirty) C.W.navDirty(); else if (nav && C.W.rebuildNav) C.W.rebuildNav(); },
   };
 }
 
@@ -93,7 +117,7 @@ export const EVENTS = {
     return crosser(C, { target: tgt, len: 46, n: 1, gap: 0, speed: 34, warn: 1.8, w: 1.4, L: 2.4, dmg: 170, skid: 16, tip: true, keep: false,
       mesh: () => { const B = buildVehicle({ ...SPECS.truck(C.war), cargo: C.war ? 'barrels' : 'crates' }, C.P, C.war); B.group.userData.built = B; return B.group; },
       spill(x, z) { // the load ends up strewn beyond the cab: three crates worth hiding behind, and what was in them
-        for (let i = 0; i < 3; i++) { const a = C.rng() * TAU, r = 2.6 + i * 1.3, cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r; if (C.W.inside && !C.W.inside(cx, cz)) continue; const m = buildCargo(C.war ? 'barrels' : 'crates', C.P, C.war, { W: 1.8, L: 1.1 }); m.position.set(cx, 0, cz); m.rotation.y = a; g.scene.add(m); C.W.addObstacle({ x: cx, z: cz, hx: 0.9, hz: 0.6, h: 1.0, alive: true, hp: 160, kind: 'crate', mesh: m, colors: [0x8a6a4a, 0xc8a070] }); if (i < 2) g.dropScrap(cx, cz, 12); }
+        for (let i = 0; i < 3; i++) { let a = C.rng() * TAU, r = 2.6 + i * 1.3, cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r; const PL = C.W.plan, off = (px, pz) => (C.W.inside && !C.W.inside(px, pz)) || !!(PL && PL.blocks && PL.blocks(px, pz, 2.2, 31)); /* (a crate never comes to rest in a route, on the track or at a goal: it is tried round the cab) */ for (let k = 0; k < 7 && off(cx, cz); k++) { a += 0.9; cx = x + Math.sin(a) * r; cz = z + Math.cos(a) * r; } if (off(cx, cz)) continue; const m = buildCargo(C.war ? 'barrels' : 'crates', C.P, C.war, { W: 1.8, L: 1.1 }); m.position.set(cx, 0, cz); m.rotation.y = a; g.scene.add(m); C.W.addObstacle({ x: cx, z: cz, hx: 0.9, hz: 0.6, h: 1.0, alive: true, hp: 160, kind: 'crate', mesh: m, colors: [0x8a6a4a, 0xc8a070] }); if (i < 2) g.dropScrap(cx, cz, 12); }
         g.dropScrap(x, z, 21); g.zones.orb(x + 2, z + 1, 'mend'); g.zones.add({ x, z, r: 4.2, t: 9, type: C.war ? 'burn' : 'slow', dmg: 22 }); if (!C.war && g.fx._confetti) g.fx._confetti(x, 2, z, 30, 9); C.say(['Free samples!', 'CARGO SPILLED']); } });
   },
   // The parade (or an armoured column) crosses the whole level and stops for nobody.
@@ -101,7 +125,7 @@ export const EVENTS = {
     const g = C.g, tgt = C.spot(4, 9, g.player);
     g.banner(['Make way for the parade!', 'ARMOURED COLUMN CROSSING'], 'warn', 2.6);
     if (!C.war && g.fx._confetti) g.fx._confetti(tgt.x, 4, tgt.z, 40, 10);
-    return crosser(C, { target: tgt, len: 52, n: 4, gap: 9, speed: 6.5, warn: 2.6, w: 1.7, L: 2.4, dmg: 60, through: true, cover: 380, mesh: (i) => floatBuilt(C.P, C.war, i) });
+    return crosser(C, { kind: 'float', target: tgt, len: 52, n: 4, gap: 9, speed: 6.5, warn: 2.6, w: 1.7, L: 2.4, dmg: 60, through: true, cover: 380, mesh: (i) => floatBuilt(C.P, C.war, i) });
   },
   // The tram jumps its rails. Three cars end up strewn across the level.
   derail(C) {
@@ -110,7 +134,7 @@ export const EVENTS = {
     if (TL) { const u = Math.max(12, Math.min(TL.len - 12, (g.player.x - TL.ax) * TL.dx + (g.player.z - TL.az) * TL.dz)), side = ((g.player.x - TL.ax) * TL.dz - (g.player.z - TL.az) * TL.dx) >= 0 ? 1 : -1; const q = { x: TL.ax + TL.dx * u + TL.dz * side * 7, z: TL.az + TL.dz * u - TL.dx * side * 7 }; if (g.world.inside(q.x, q.z)) tgt = q; }
     g.banner(['The tram has jumped the rails!', 'TRANSIT DERAILMENT // BRACE'], 'warn', 2.4);
     let n = 0;
-    return crosser(C, { target: tgt, len: 50, n: 3, gap: 6.4, speed: 40, warn: 2.0, w: 1.5, L: 2.8, dmg: 220, mesh: () => carMesh(C.P, C.war),
+    return crosser(C, { kind: 'tram', target: tgt, len: 50, n: 3, gap: 6.4, speed: 40, warn: 2.0, w: 1.5, L: 2.8, dmg: 220, mesh: () => carMesh(C.P, C.war),
       spill(x, z) { n++; if (C.war) g.zones.add({ x, z, r: 3.4, t: 7, type: 'burn', dmg: 26 }); else g.dropScrap(x, z, 16); if (n === 3) g.zones.orb(x, z + 2.5); } });
   },
   // A downpour (or a coolant main) floods one district: slow going for everyone, but it cools hot frames and puts out fires.
@@ -125,8 +149,8 @@ export const EVENTS = {
         const r = R * (0.4 + 0.6 * k), pl = g.player;
         if (Math.random() < dt * 14) { const a = rand(TAU), q = Math.sqrt(Math.random()) * r; g.fx.ring(cx + Math.cos(a) * q, cz + Math.sin(a) * q, 0.1, 0.9, 0.5, C.war ? 0x8dffc8 : 0xffffff, 1, 0.09); }
         if (pl.alive && !pl.flying && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.25); pl.heat = Math.max(0, pl.heat - 22 * dt); }
-        for (const e of g.enemies) if (e.alive && Math.hypot(e.x - cx, e.z - cz) < r) { e.slowT = Math.max(e.slowT || 0, 0.3); if (e.burnT > 0) e.burnT = 0; }
-        if (C.war) { zap -= dt; if (zap <= 0) { zap = 3.5; g.fx.ring(cx, cz, 0.5, r, 0.4, 0x8dffc8, 2.4, 0.2); g.audio.play('glitch', { vol: 0.3 }); for (const e of g.enemies) if (e.alive && !e.isBoss && !e.static && Math.hypot(e.x - cx, e.z - cz) < r) e.stunT = Math.max(e.stunT || 0, 0.5); if (pl.alive && Math.hypot(pl.x - cx, pl.z - cz) < r) C.hurt(pl, 14, cx, cz); } }
+        for (const e of g.enemies) if (e.alive && Math.hypot(e.x - cx, e.z - cz) < r) { control(e, 'slow', 0.3); if (e.burnT > 0) e.burnT = 0; }
+        if (C.war) { zap -= dt; if (zap <= 0) { zap = 3.5; g.fx.ring(cx, cz, 0.5, r, 0.4, 0x8dffc8, 2.4, 0.2); g.audio.play('glitch', { vol: 0.3 }); for (const e of g.enemies) if (e.alive && !e.isBoss && !e.static && Math.hypot(e.x - cx, e.z - cz) < r) control(e, 'stun', 0.5); if (pl.alive && Math.hypot(pl.x - cx, pl.z - cz) < r) C.hurt(pl, 14, cx, cz); } }
         if (t <= 0) { g.scene.remove(m); C.drop(m); return false; }
         return true;
       },
@@ -223,7 +247,7 @@ export const HAZARDS = {
         const ph = Math.floor(t / 13); if (ph !== said && k > 0.1) { said = ph; }
         const pl = g.player; g.env.tideGrip = 1;
         if (pl.alive && !pl.flying && Math.hypot(pl.x - cx, pl.z - cz) < r) { pl.slowT = Math.max(pl.slowT || 0, 0.2); g.env.tideGrip = 0.4; pl.heat = Math.max(0, pl.heat - 8 * dt); }
-        for (const e of g.enemies) if (e.alive && !(e.def && e.def.fly) && Math.hypot(e.x - cx, e.z - cz) < r) e.slowT = Math.max(e.slowT || 0, 0.3);
+        for (const e of g.enemies) if (e.alive && !(e.def && e.def.fly) && Math.hypot(e.x - cx, e.z - cz) < r) control(e, 'slow', 0.3);
         if (Math.random() < dt * 6) { const a = rand(TAU); g.fx.ring(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 0.2, 1.2, 0.6, 0xffffff, 0.8, 0.09); }
         return true;
       },
@@ -272,18 +296,23 @@ export const MECHANICS = {
   // and broken: the dessert cart leaves a sticky spill and a mend, the urn scalds, the ammunition cart goes up.
   trolleys(C) {
     const g = C.g, war = C.war, list = [], KINDS = [['cake', ['Dessert Cart', 'Ration Cart']], ['urn', ['Tea Urn', 'Coolant Cart']], ['ammo', ['Firework Cart', 'Ammunition Cart']]];
+    const room = (x, z, ax) => { if (C.W.sdf) for (let d = 1; d <= 7; d += 0.5) if (C.W.sdf(x + (ax ? d : 0), z + (ax ? 0 : d)) < 2 || C.W.sdf(x - (ax ? d : 0), z - (ax ? 0 : d)) < 2) return d - 0.5; return 7; }; // how far it may shuttle either way from here
+    const kickOff = (v, pl) => { if (!v.alive) return false; if (v.pushV > 0.2) return true; if (Math.hypot(pl.vx || 0, pl.vz || 0) <= 2) return false; v.kick(Math.atan2(pl.vx, pl.vz)); g.audio.play('hit', { vol: 0.5, pitch: 1.2 }); g.fx.dust(v.x, v.z, 4, 0.4, 2); g.floatText(v.x, 2.6, v.z, war ? 'CART AWAY' : 'Wheee!', war ? 'grim' : 'cozy'); return true; };
     for (let i = 0; i < 3; i++) {
       const p = C.spot(9, 24, g.player), ax = i % 2 === 0, [cargo, name] = KINDS[i % 3];
       const B = buildVehicle({ ...SPECS.cart(war), cargo, palette: war ? [C.P.metalD, C.P.metal] : [C.P.wood, C.P.cloth2], accents: war ? [cargo === 'ammo' ? 0xffb02a : C.P.accent, C.P.glow2] : [[0xff8ab0, 0x9ad8ff, 0xd8442f][i % 3], 0xffd84a] }, C.P, war);
       const q = { ax, ph: i * 2.1, amp: 7, x0: p.x, z0: p.z, cargo, name, t: 0 };
       q.v = new Vehicle(g, B, { x: p.x, z: p.z, yaw: ax ? H : 0, hp: 300, team: -1, crush: false, cost: 0.25, kind: 'trolley', noTracks: true,
+        // solid and light: leaning on it rolls it (and where it shuttles from) along, a dash sends it off
+        onNudge(dx, dz) { q.x0 += dx; q.z0 += dz; q.v.x += dx; q.v.z += dz; q.amp = Math.min(q.amp, room(q.x0, q.z0, ax)); },
+        onDash(pl) { return kickOff(q.v, pl); },
         onWreck(v) { // what was on it decides what it leaves
           if (cargo === 'ammo') { g.explode(v.x, v.z, 4.6, 120, 0, { color: war ? 0xff7a2a : 0xffd84a }); if (!war && g.fx._confetti) g.fx._confetti(v.x, 2, v.z, 40, 10); }
           else if (cargo === 'urn') g.zones.add({ x: v.x, z: v.z, r: 3.6, t: 7, type: war ? 'burn' : 'slow', dmg: 16 });
           else { g.zones.add({ x: v.x, z: v.z, r: 3.2, t: 8, type: 'slow', dmg: 0 }); g.zones.orb(v.x + 1, v.z, 'mend'); }
           g.floatText(v.x, 3, v.z, war ? name[1].toUpperCase() + ' DESTROYED' : cargo === 'ammo' ? 'Whizz! Bang!' : cargo === 'urn' ? 'Mind the tea!' : 'Pudding everywhere!', war ? 'grim' : 'cozy');
         } });
-      if (C.W.sdf) for (let d = 1; d <= 7; d += 0.5) { if (C.W.sdf(p.x + (ax ? d : 0), p.z + (ax ? 0 : d)) < 2 || C.W.sdf(p.x - (ax ? d : 0), p.z - (ax ? 0 : d)) < 2) { q.amp = d - 0.5; break; } } // never roll off the edge of the level
+      q.amp = room(p.x, p.z, ax); // never roll off the edge of the level
       list.push(q);
     }
     return { name: ['Serving Trolleys', 'Shuttle Carts'], tip: ['Trolleys roll back and forth. Dash into one to send it rolling.', 'Shuttle carts cycle: moving cover. Dash into one to launch it.'],
@@ -297,7 +326,7 @@ export const MECHANICS = {
           for (const w of v.built.wheels) { w.spin += (vel * dt) / w.r; w.node.rotation.x = w.spin; } if (v.built.cargo) v.built.cargo.rotation.z = -vel * 0.012;
           v._place(dt); v._smoke(dt);
           // a dash into it sends it rolling the way you were going
-          if (pl.alive && pl.dashT > 0 && Math.hypot(pl.x - v.x, pl.z - v.z) < v.radius + 1.3) { const sp = Math.hypot(pl.vx || 0, pl.vz || 0); if (sp > 2) { v.kick(Math.atan2(pl.vx, pl.vz)); g.audio.play('hit', { vol: 0.5, pitch: 1.2 }); g.fx.dust(v.x, v.z, 4, 0.4, 2); g.floatText(v.x, 2.6, v.z, war ? 'CART AWAY' : 'Wheee!', war ? 'grim' : 'cozy'); } }
+          if (pl.alive && pl.dashT > 0 && Math.hypot(pl.x - v.x, pl.z - v.z) < v.radius + 1.3) kickOff(v, pl); // (a dash that meets its hull squarely is handed here by the body: onDash)
         }
         return true;
       },

@@ -21,7 +21,7 @@ export const MISSIONS = [
   {
     id: 'm1', arena: 'patio', tod0: 0.02, tod1: 0.3, seed: 11, reward: 450, par: 120, layout: 'cross', shape: 'trail', travel: true, sets: ['gazebo', 'statue'],
     name: ['Course 1 // Breakfast Rush', 'Wave 1 // Ration Patio Sweep'],
-    brief: ['Sleepers in frames are minding the breakfast patio for the Long Table. Send each one home: break the frame and the sleeper wakes.', 'Chorus-held frames hold the ration courtyard. Disable every frame, and walk to any pilot left lying out beside one.'],
+    brief: ['Sleepers in frames are minding the breakfast patio for the Long Table. Send each one home: break the frame and, by every feed I have, the sleeper wakes.', 'Chorus-held frames hold the ration courtyard. Disable every frame, and walk to any pilot left lying out beside one.'],
     goal: ['Send every sleeper home', 'Disable all held frames'],
     threats: ['drone', 'swarm', 'grunt', 'roller'],
     roster: { lean: ['swarm', 'drone', 'grunt', 'roller'], slots: [] },
@@ -75,10 +75,11 @@ export const MISSIONS = [
       { type: 'v_ram', wait: 40, say: ['Tabs: "A Hurry Truck. It runs straight down the stripe on the floor. Let it meet a wall and it sits down dizzy."', 'T.A.B.S.: NEW CONTACT // RAM TRUCK. IT RUNS THE MARKED LANE. BAIT IT INTO A WALL TO STUN IT.'] },
     ],
     roster: { lean: ['shield', 'sniper', 'medic'], slots: [['a_hook', 1, 0.3], ['a_split', 1, 0.2], ['v_ram', 0.6, 0.5], ['v_bike', 0.6, 0.4]] }, // a formation: a wall, a long gun behind it, and someone mending both
-    garrison: [[['shield', 1], ['sniper', 1]], [['medic', 1], ['grunt', 1]], [['sniper', 1]]],
-    patrol: [[['shield', 1], ['grunt', 2]]],
+    garrison: [[['grunt', 1], ['sniper', 1]], [['medic', 1], ['grunt', 1]], [['sniper', 1]]], // plated fronts kept to the waves: with sturdier frames (data/tough.js) four of them made this the longest mission
+    patrol: [[['grunt', 2]]],
     intro: { type: 'shield', say: ['Tabs: "A Pie Guard. The front of it is all crust. Do go round."', 'T.A.B.S.: NEW CONTACT // BULWARK FRAME. FRONT PLATE STOPS EVERYTHING. FLANK IT.'] },
-    obj: { type: 'hunt', waves: [[['grunt', 2], ['shield', 1], ['sniper', 1]], [['sniper', 1], ['x_shield', 1], ['medic', 1], ['grunt', 1]]], boss: 'elite', bossOpts: { dmgMul: 0.6, hpMul: 0.8 }, escorts: [['grunt', 2]] }, // bossOpts: bot lost 131-159% of hull here (one loss in three) before the trim
+    // waves trimmed once frames were made sturdier (data/tough.js): every one of these must go down before the ace lands, and two plated fronts doubled the clear time (83 s to 174 s for the bot)
+    obj: { type: 'hunt', waves: [[['grunt', 1], ['shield', 1], ['sniper', 1]], [['sniper', 1], ['shield', 1], ['medic', 1]]], boss: 'elite', bossOpts: { dmgMul: 0.6, hpMul: 0.8 }, escorts: [['grunt', 1]] }, // bossOpts: bot lost 131-159% of hull here (one loss in three) before the trim
   },
   {
     id: 'm5', arena: 'peak', tod0: 0.45, tod1: 0.75, seed: 53, reward: 1600, par: 240, breaksReality: true, layout: 'open', shape: 'arena',
@@ -91,7 +92,7 @@ export const MISSIONS = [
   {
     id: 'm6', arena: 'bazaar', tod0: 0.55, tod1: 0.85, seed: 67, reward: 1500, par: 270, layout: 'maze', shape: 'ringroad', sets: ['statue', 'gazebo', 'tower'],
     name: ['Course 6 // Spice Run', 'Wave 6 // Ember Foundry Couriers'],
-    brief: ['Three dessert trolleys are doing the rounds of the bazaar and will not stop.', 'Three couriers carry the Chorus\'s seating keys round the foundry loop. Each key you take frees a block of pilots from their seats.'],
+    brief: ['Three dessert trolleys are doing the rounds of the bazaar and will not stop. You kept the picture, so: trolleys. Each one carries a seating key.','Three couriers carry the Chorus\'s seating keys round the foundry loop. Each key you take costs a block of pilots their seats: the Chorus must hold them by hand or let them go.'],
     goal: ['Catch the runaway trolleys', 'Run down the key couriers'],
     threats: ['flak', 'sniper', 'mortar', 'heavy', 'drone'],
     newcomers: [
@@ -111,7 +112,7 @@ export const MISSIONS = [
     id: 'm7', arena: 'patio', place: 'parade', tod0: 0.6, tod1: 0.95, seed: 71, reward: 1700, par: 260, layout: 'parade', shape: 'pier', sets: ['gazebo', 'truck'],
     pal: [{ cloth1: 0x3f9fb5, roof: 0x3f9fb5, accent: 0x3f9fb5, cloth3: 0xff9a5a }, { glow: 0x7affc8, win: 0x7affc8, cloth1: 0x1f5a62 }], bg: [0xf2c08a, 0x0a0f12],
     name: ['Course 7 // Parade Service', 'Wave 7 // Nursery Convoy'],
-    brief: ['Walk the parade float up the avenue. It only rolls while you are beside it.', 'Woken pilots are carrying forty-one hatchlings out on a hauler. It moves only under escort. The Chorus wants them back at the table. Nothing touches the little ones.'],
+    brief: ['Walk the parade float up the avenue. It only rolls while you are beside it. Under the ribbons, as you know, the little ones are asleep on it.','Woken pilots are carrying forty-one hatchlings out on a hauler. It moves only under escort. The Chorus wants them back at the table. Nothing touches the little ones.'],
     goal: ['Walk the float up the avenue', 'Escort the nursery convoy'],
     threats: ['grunt', 'flak', 'roller', 'mortar', 'heavy'],
     newcomers: [
@@ -130,7 +131,7 @@ export const MISSIONS = [
     id: 'm8', arena: 'kitchen', place: 'banquet', tod0: 0.4, tod1: 0.7, seed: 83, reward: 2000, par: 300, layout: 'halls', shape: 'cross', travel: true, sets: ['truck', 'tower', 'statue'],
     pal: [{ cloth1: 0x2f8f6a, roof: 0x2f8f6a, accent: 0x2f8f6a }, { glow: 0xff7a2a, win: 0xff7a2a }], bg: [0xd8c8a8, 0x0c0806],
     name: ['Course 8 // Stockpot Duty', 'Wave 8 // Furnace Warden'],
-    brief: ['The big stockpot is boiling over, and it will not let anyone near the stove.', 'A siege hull guards the last trunk line to the vault. Its pilot was free, and went back. It holds doors. It is the thing it knows how to do.'],
+    brief: ['The big stockpot is boiling over, and it will not let anyone near the stove. The bunting is up by request. Under the lid, somebody is holding a door.','A siege hull guards the last trunk line to the vault. Its pilot was free, and went back. It holds doors. It is the thing it knows how to do.'],
     goal: ['Take the Stockpot off the heat', 'Bring down the Warden'],
     threats: ['heavy', 'flamer', 'carrier', 'shield', 'warden'],
     newcomers: [
@@ -140,13 +141,13 @@ export const MISSIONS = [
     garrison: [[['carrier', 1], ['shield', 1]], [['flamer', 1], ['a_lull', 1]], [['turret', 2]]],
     patrol: [[['flamer', 1], ['shield', 1]], [['a_stalk', 1], ['a_tether', 1]]],
     intro: { type: 'carrier', say: ['Tabs: "Mother Hen. She keeps sending the little ones out. See to her first."', 'T.A.B.S.: NEW CONTACT // CARRIER FRAME. IT LAUNCHES DRONES UNTIL IT IS DOWN. PRIORITY.'] },
-    obj: { type: 'hunt', waves: [[['grunt', 2], ['flamer', 1], ['shield', 1]], [['heavy', 1], ['carrier', 1], ['shield', 1], ['grunt', 2]]], boss: 'warden', bossOpts: { dmgMul: 0.38, hpMul: 0.66 }, escorts: [['turret', 1]] }, // bossOpts: Enemy options for the hunted boss (measured: an untuned Warden outdamages everything else on the level together)
+    obj: { type: 'hunt', waves: [[['grunt', 1], ['flamer', 1], ['shield', 1]], [['heavy', 1], ['carrier', 1], ['grunt', 2]]], boss: 'warden', /* one grunt and one plated front fewer since frames were made sturdier (data/tough.js) */ bossOpts: { dmgMul: 0.38, hpMul: 0.66 }, escorts: [['turret', 1]] }, // bossOpts: Enemy options for the hunted boss (measured: an untuned Warden outdamages everything else on the level together)
   },
   {
     id: 'm9', arena: 'festival', place: 'nightfair', tod0: 0.7, tod1: 1.0, seed: 97, reward: 2300, par: 380, layout: 'gauntlet', shape: 'crescent', sets: ['tower', 'truck'],
     pal: [{ cloth1: 0x7a4acf, roof: 0x3a2a6a, accent: 0x7a4acf, glow: 0xffb04a }, { glow: 0x49ff8a, glow2: 0xff3b2a, win: 0x49ff8a }], bg: [0xc88aa8, 0x060a08],
     name: ['Course 9 // Last Orders', 'Wave 9 // The Offer'],
-    brief: ['Everyone wants you seated at once. Three rushes, with a breath between.', 'You refused a seat. Every frame the Chorus can still reach comes down the street in three assaults. Outlast them, then wake what is left.'],
+    brief: ['Everyone wants you seated at once. Three rushes, with a breath between. It is a picture of a dinner service, kept on purpose. The hands are real.','You refused a seat. Every frame the Chorus can still reach comes down the street in three assaults. Outlast them, then wake what is left.'],
     goal: ['Get through the dinner rush', 'Break the gauntlet'],
     threats: ['blinker', 'charger', 'carrier', 'medic', 'heavy', 'flamer'],
     newcomers: [
@@ -161,10 +162,10 @@ export const MISSIONS = [
     ], director: { pool: [['blinker', 3], ['grunt', 3], ['roller', 3], ['swarm', 4], ['charger', 2], ['flak', 2], ['bomber', 1, 0.3], ['medic', 1, 0.5], ['heavy', 1, 0.6]], every: [9.5, 7], size: [2, 3], cap: 9, swarmCap: 12, pace: 'steady' } },
   },
   {
-    id: 'm10', arena: 'peak', place: 'vault', tod0: 0.85, tod1: 1.0, seed: 101, reward: 3200, par: 330, final: true, layout: 'open', shape: 'arena',
+    id: 'm10', arena: 'peak', place: 'vault', tod0: 0.85, tod1: 1.0, seed: 101, reward: 3200, par: 330, final: true, layout: 'open', shape: 'bowl',
     pal: [{ cloth1: 0xc48aff, roof: 0xc48aff, accent: 0xc48aff }, { glow: 0xff4a9a, win: 0xff4a9a }], bg: [0xdcd0f4, 0x0a050c],
     name: ['Course 10 // The Long Table', 'Wave 10 // Final Gate'],
-    brief: ['The Maître d’ is at the head of the Long Table, keeping your seat warm.', 'The Chorus: forty-one frightened hatchlings holding on to each other, and to hundreds of pilots besides. Break its place settings, then sever it.'],
+    brief: ['The Maître d’ is at the head of the Long Table, keeping your seat warm. The dream with the lights on, kept on purpose. Forty-one hatchlings hold it up.','The Chorus: forty-one frightened hatchlings holding on to each other, and to hundreds of pilots besides. Break its place settings, then sever it.'],
     goal: ['Close the Long Table', 'Sever the Chorus'],
     threats: ['overmind', 'node', 'roller', 'drone'],
     obj: { type: 'overmind' },

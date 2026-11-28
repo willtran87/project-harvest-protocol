@@ -1,4 +1,5 @@
 import { SPECIES_BUILDERS } from './species-build.js';
+import { report } from '../core/report.js';
 import { layerWeapon } from './detail.js';
 import { PARTS } from './parts.js';
 import { smallWar } from './warsurf.js';
@@ -1066,15 +1067,19 @@ function kindShape(id, W, b) {
       b.cbox(body, w, 0.36, 0.56, x, y + 0.04, mz - 0.3, 0.04); b.box(red, w + 0.02, 0.06, 0.58, x, y + 0.2, mz - 0.3);
       for (const [ox, oy] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) { b.cyl(dark, 0.075, 0.075, 0.06, 7, x + ox * w * 0.24, y + 0.04 + oy * 0.09, mz - 0.01, H); }
       for (const sx of [-1, 1]) b.box(hi, 0.03, 0.26, 0.22, x + sx * (w / 2 + 0.02), y + 0.04, mz - 0.62, 0.5); break; }
-    case 'laser': { // a long slim emitter stepped with lens rings and a lit tip
-      for (let i = 0; i < 3; i++) b.torus(hi, 0.13 - i * 0.02, 0.028, x, y, mz - 0.14 - i * 0.2, 0, 0, 0, 10);
-      b.cyl(dark, 0.05, 0.06, 0.66, 7, x, y, mz - 0.34, H);
-      for (const sx of [-1, 1]) b.box(body, 0.03, 0.2 + v * 0.04, 0.34, x + sx * 0.12, y + 0.02, mz - 0.7);
-      glow(2.6, 0.07, x, y, mz - 0.02); break; }
-    case 'plasma': { // a glowing chamber in the middle of the barrel, bound with coils
-      const cz = mz * 0.58;
-      glow(2.0, 0.2 + v * 0.02, x, y + 0.02, cz); b.torus(dark, 0.22 + v * 0.02, 0.035, x, y + 0.02, cz - 0.12, 0, 0, 0, 10); b.torus(dark, 0.22 + v * 0.02, 0.035, x, y + 0.02, cz + 0.12, 0, 0, 0, 10);
-      b.torus(hi, 0.24 + v * 0.02, 0.025, x, y + 0.02, cz, H, 0, 0, 10); b.cone(body, 0.16, 0.26, 8, x, y, mz - 0.13, H); break; }
+    case 'laser': { // a ray gun: three broad focusing discs stepping down to a lit tip, a glowing core showing between them.
+      // (The first version was thin lens rings a hand wide: at game zoom a beam weapon was a stick like any other.)
+      const r0 = 0.27 + v * 0.02;
+      for (let i = 0; i < 3; i++) { const r = r0 - i * 0.065, z = mz - 0.62 + i * 0.22; b.cyl(i === 1 ? body : hi, r, r, 0.045, 12, x, y, z, H); b.cyl(dark, r * 0.6, r * 0.6, 0.07, 10, x, y, z, H); }
+      b.gcyl('G', 2.2, 0.075, 0.075, 0.5, 8, x, y, mz - 0.4, H);
+      b.cyl(dark, 0.04, 0.05, 0.2, 7, x, y, mz - 0.1, H);
+      glow(3.0, 0.085, x, y, mz - 0.02); break; }
+    case 'plasma': { // a caged orb: a big glowing chamber in the barrel held by two crossed hoops between heavy collars
+      const cz = mz * 0.58, r = 0.26 + v * 0.02;
+      glow(2.6, r, x, y + 0.02, cz);
+      b.torus(dark, r + 0.035, 0.04, x, y + 0.02, cz, H, 0, 0, 12); b.torus(dark, r + 0.035, 0.04, x, y + 0.02, cz, 0, H, 0, 12);
+      for (const s of [-1, 1]) { b.cyl(dark, 0.2, 0.2, 0.07, 10, x, y + 0.02, cz + s * (r + 0.01), H); b.torus(hi, 0.2, 0.028, x, y + 0.02, cz + s * (r + 0.05), 0, 0, 0, 10); }
+      b.cone(body, 0.17, 0.26, 8, x, y, mz - 0.13, H); break; }
     case 'rail': { // two flat rails with daylight between them
       const L = 0.9 + v * 0.1;
       for (const sy of [-1, 1]) { b.box(body, 0.1, 0.05, L, x, y + sy * 0.11, mz - L / 2); b.box(hi, 0.12, 0.02, L * 0.9, x, y + sy * 0.145, mz - L / 2); }
@@ -1089,10 +1094,18 @@ function kindShape(id, W, b) {
       break; }
   }
 }
+// A part build a piece per step, for a frame made a stage at a time (game/framepool.js): the same build as BUILDERS[id], which
+// runs these same steps straight through. Only while BUILDERS[id] is still that wrapper; anything wrapped round it later is
+// called whole instead. The caller sets any module-wide build settings (DETAIL.lite) again for each step.
+const STEPS = new Map(); // id -> [the BUILDERS wrapper, its steps]
+const runSteps = (it) => { for (;;) { const r = it.next(); if (r.done) return r.value; } };
+export function* partSteps(id, pal, mat) { const s = STEPS.get(id); if (s && BUILDERS[id] === s[0]) return yield* s[1](pal, mat); return BUILDERS[id](pal, mat); }
 for (const id of Object.keys(BUILDERS)) {
   if (!id.startsWith('w_')) continue;
   const f = BUILDERS[id];
-  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); kindShape(id, W, b); layerWeapon(id, W, b, FIT[id]); W.group.add(b.build(mat)); return W; };
+  const steps = function* (pal, mat) { const W = f(pal, mat), b = nb(pal); yield; fitWeapon(id, W, b); yield; kindShape(id, W, b); yield; layerWeapon(id, W, b, FIT[id]); yield; W.group.add(b.build(mat)); return W; };
+  BUILDERS[id] = (pal, mat) => runSteps(steps(pal, mat));
+  STEPS.set(id, [BUILDERS[id], steps]);
 }
 
 // Back units that shared a model with another get their own piece: the swarm rack its drone roost, the repair pot its ladle arm, the overcharger its gauge.
@@ -1173,5 +1186,7 @@ function legFit(id, L, pal, mat) {
 for (const id of Object.keys(BUILDERS)) {
   if (!id.startsWith('legs_')) continue;
   const f = BUILDERS[id];
-  BUILDERS[id] = (pal, mat) => { const L = f(pal, mat); try { legFit(id, L, pal, mat); } catch (e) { console.warn('[legfit]', id, e.message); } return L; };
+  const steps = function* (pal, mat) { const L = f(pal, mat); yield; try { legFit(id, L, pal, mat); } catch (e) { report('legfit:' + id, e); } return L; };
+  BUILDERS[id] = (pal, mat) => runSteps(steps(pal, mat));
+  STEPS.set(id, [BUILDERS[id], steps]);
 }

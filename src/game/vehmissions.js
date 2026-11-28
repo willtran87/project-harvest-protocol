@@ -7,11 +7,13 @@
 //                   line. Stay on to the end for the bounty.
 // The camera is never zoomed. Everything here is data in VEHM.
 import { Theme, tx } from '../core/theme.js';
+import { report } from '../core/report.js';
 import { rand } from '../core/util.js';
 import { buildVehicle, Vehicle, SPECS } from './vehkit.js';
 import { tele } from './telegraph.js';
 import { Enemy } from './enemies.js';
 import { mvKit as K } from './moves.js';
+import { control } from './control.js';
 
 export const VEHM = {
   crawler: {
@@ -34,6 +36,7 @@ export const VEHM = {
   chase: {
     missions: ['m8', 'm3'], slow: 0.32,                 // tram speed while the run is on (share of cruise)
     bikes: 3, gunshipAfter: 3.5, minRide: 6,            // seconds on the roof that count as a run
+    endAt: 12,                                          // this close to the end of the line counts as riding it out: the rider is set down 11 short of the doorway (structures.js), so the old 8 could never be met and every run read as lost
     bounty: 170, orb: 'rapid',
     board: { first: 5, every: [7, 10], max: 2, type: 'grunt', roofY: 2.7, halfWid: 1.3 }, // an outrider's passenger jumps aboard and fights on the roof
   },
@@ -49,9 +52,9 @@ export class VehMissions {
 
   update(dt) {
     const g = this.g; if (g.state !== 'play' || !g.player || !g.player.alive) return; this.t += dt;
-    try { this._centre(dt); } catch (e) { if (!this._w1) { this._w1 = 1; console.warn('[vehmissions] centre', e); } this.centreDone = true; }
-    try { this._ambush(dt); } catch (e) { if (!this._w2) { this._w2 = 1; console.warn('[vehmissions] ambush', e); } this._endAmbush(true); }
-    try { this._chase(dt); } catch (e) { if (!this._w3) { this._w3 = 1; console.warn('[vehmissions] chase', e); } this.runDone = true; }
+    try { this._centre(dt); } catch (e) { if (!this._w1) { this._w1 = 1; report('vehmissions:centre', e); } this.centreDone = true; }
+    try { this._ambush(dt); } catch (e) { if (!this._w2) { this._w2 = 1; report('vehmissions:ambush', e); } this._endAmbush(true); }
+    try { this._chase(dt); } catch (e) { if (!this._w3) { this._w3 = 1; report('vehmissions:chase', e); } this.runDone = true; }
   }
 
   // ---- 41: the crawler as a centrepiece --------------------------------------------------------------------
@@ -89,7 +92,7 @@ export class VehMissions {
     const x = v.x, z = v.z, q = g.world.freePoint(x, z, 3.5, 6);
     g.banner(['The road is clear!', 'SIEGE CRAWLER DESTROYED // ROAD CLEAR'], 'good', 2.8);
     g.dropScrap(q.x, q.z, C.bounty); C.orbs.forEach((o, i) => g.zones.orb(q.x + (i ? 1.4 : -1.4), q.z, o));
-    if (war() && g.remains && g.remains.addHeap) { try { g.remains.addHeap({ x: x - Math.sin(v.heading) * 3.4, z: z - Math.cos(v.heading) * 3.4, r: 2.4, wires: 8 }); } catch (e) { /* the hull alone will do */ } }
+    if (war() && g.remains && g.remains.addHeap) { try { g.remains.addHeap({ x: x - Math.sin(v.heading) * 3.4, z: z - Math.cos(v.heading) * 3.4, r: 2.4, wires: 8 }); } catch (e) { report('vehmissions:hullHeap', e); /* the hull alone will do */ } }
     else if (g.fx._confetti) g.fx._confetti(x, 3, z, 30);
   }
 
@@ -118,7 +121,7 @@ export class VehMissions {
         onArrive: (v) => { if (!v.alive || v._gone) return; v._gone = true; S.away++; g.floatText(g.player.x, 4.6, g.player.z, tx(['One got through', 'ONE VEHICLE ESCAPED']), 'warn'); } });
       car.setPath(S.pts, { loop: false, speed: A.speed }); car._role = kind; S.cars.push(car);
     }
-    for (const c of S.cars) { if (c._gone && !c._out) { c._out = true; if (c._m && c._m.h) c._m.h.cancel(); try { c.dispose(); } catch (e) { /* */ } continue; } if (!c._out) { c.update(dt); this._carFight(c, dt); } }
+    for (const c of S.cars) { if (c._gone && !c._out) { c._out = true; if (c._m && c._m.h) c._m.h.cancel(); try { c.dispose(); } catch (e) { report('vehmissions:carGone', e); } continue; } if (!c._out) { c.update(dt); this._carFight(c, dt); } }
     if (S.next >= A.cars.length && S.stopped + S.away >= A.cars.length) {
       if (S.away === 0) { const p = g.player, q = g.world.freePoint(p.x, p.z, 3, 6); g.dropScrap(q.x, q.z, A.all); g.zones.orb(q.x + 1.4, q.z, A.orb); g.banner(['Every cart stopped. The caravan is yours!', 'CONVOY STOPPED // CARGO RECOVERED'], 'good', 2.8); }
       else g.banner([`${S.stopped} of ${A.cars.length} carts stopped`, `CONVOY: ${S.stopped}/${A.cars.length} STOPPED`], S.stopped ? 'info' : 'warn', 2.6);
@@ -144,7 +147,7 @@ export class VehMissions {
     if (c._role === 'guard') { c._cd = rand(F.every[0], F.every[1]); c._m = { t: 0, x: p.x, z: p.z, h: tele(g).circle(p.x, p.z, F.r, F.T, 'blast', c) }; g.audio.play('charge', { dur: F.T, vol: 0.4 }); }
     else { const a = c.yaw, u = (p.x - c.x) * Math.sin(a) + (p.z - c.z) * Math.cos(a); if (u < 1) return; c._cd = rand(F.every[0], F.every[1]); c._m = { t: 0, x: c.x, z: c.z, a, h: tele(g).lane(c.x, c.z, a, F.len, F.wid, F.T, 'rush', c) }; g.audio.play('charge', { dur: F.T, vol: 0.4 }); }
   }
-  _endAmbush(force) { const S = this.amb; this.ambDone = true; if (!S) return; if (force) for (const c of S.cars) { if (!c._out) { c._out = true; try { c.dispose(); } catch (e) { /* */ } } } } // wrecks stay as cover; those are ordinary obstacles by then
+  _endAmbush(force) { const S = this.amb; this.ambDone = true; if (!S) return; if (force) for (const c of S.cars) { if (!c._out) { c._out = true; try { c.dispose(); } catch (e) { report('vehmissions:ambushEnd', e); } } } } // wrecks stay as cover; those are ordinary obstacles by then
 
   // ---- 39: the express run -----------------------------------------------------------------------------------
   _chase(dt) {
@@ -167,7 +170,7 @@ export class VehMissions {
     if (R.tram) R.tram.chase = 1;
     this._boardersOff(R);
     this.runDone = true;
-    const end = gone || (R.tram.dir > 0 ? R.tram.line.len - R.tram.u : R.tram.u) < 8; // rode it to the end, or near enough
+    const end = gone || (R.tram.dir > 0 ? R.tram.line.len - R.tram.u : R.tram.u) < C.endAt; // rode it to the end, or near enough
     if (end && R.t >= C.minRide) { const q = g.world.freePoint(p.x, p.z, 2.5, 5); g.dropScrap(q.x, q.z, C.bounty); g.zones.orb(q.x + 1.4, q.z, C.orb); g.banner(['End of the line. What a ride!', 'EXPRESS RUN COMPLETE'], 'good', 2.6); }
     else g.banner(['Off the roof. The tram rolls on', 'EXPRESS RUN LOST // OFF THE ROOF'], 'info', 2.2);
   }
@@ -177,6 +180,7 @@ export class VehMissions {
   _boarders(R, dt) {
     const g = this.g, B = VEHM.chase.board, tram = R.tram, TL = tram.line, p = g.player; if (!B || !TL) return;
     const list = R.boarders || (R.boarders = []), hl = (tram.halfLen || 4.2) - 0.7, nx = TL.dz, nz = -TL.dx, sp = (tram.speed ?? 17) * tram.dir;
+    if (!R._fw && g.frames && g.frames.want) { R._fw = true; g.frames.want(B.type, B.max || 1); } // their frames are made ahead (framepool.js): a boarder jumps on unannounced
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i]; if (!e.alive) { list.splice(i, 1); continue; }
       e.x += TL.dx * sp * dt; e.z += TL.dz * sp * dt;
@@ -188,8 +192,8 @@ export class VehMissions {
     let bike = null, bd = 16; for (const e of g.enemies) if (e.alive && e.type === 'v_bike') { const d = Math.hypot(e.x - tram.x, e.z - tram.z); if (d < bd) { bd = d; bike = e; } }
     if (!bike) return; // nobody alongside to jump from
     const prx = p.x - tram.x, prz = p.z - tram.z, pal = prx * TL.dx + prz * TL.dz, al = pal >= 0 ? -hl : hl; // the end of the roof away from the player
-    let e; try { e = new Enemy(g, B.type, tram.x + TL.dx * al, tram.z + TL.dz * al, { noDrop: true, noSquad: true, noMod: true }); } catch (err) { if (!this._w4) { this._w4 = 1; console.warn('[vehmissions] boarder', err); } return; }
-    e.rtype = B.type; e.boarder = true; e.noSquad = true; e.gy = B.roofY; e.gyHold = B.roofY; e.stunT = Math.max(e.stunT || 0, 0.7); // lands, steadies, then fights
+    let e; try { e = new Enemy(g, B.type, tram.x + TL.dx * al, tram.z + TL.dz * al, { noDrop: true, noSquad: true, noMod: true }); } catch (err) { if (!this._w4) { this._w4 = 1; report('vehmissions:boarder', err); } return; }
+    e.rtype = B.type; e.boarder = true; e.noSquad = true; e.gy = B.roofY; e.gyHold = B.roofY; control(e, 'hold', 0.7); // lands, steadies, then fights
     g.enemies.push(e); list.push(e);
     g.fx.dust(bike.x, bike.z, 4, 0.5, 1.4); g.fx.sparks(e.x, B.roofY + 0.6, e.z, 8, 0xffd27a, 7); g.audio.play('land', { vol: 0.6, pitch: 1.2 });
     g.floatText(e.x, B.roofY + 3.2, e.z, tx(['Stowaway!', 'BOARDER ON THE ROOF']), 'warn');
@@ -201,5 +205,5 @@ export class VehMissions {
     list.length = 0;
   }
 
-  dispose() { this._endAmbush(true); if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { /* */ } } this.amb = null; this.centre = null; this.run = null; }
+  dispose() { this._endAmbush(true); if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { report('vehmissions:dispose', e); } } this.amb = null; this.centre = null; this.run = null; }
 }

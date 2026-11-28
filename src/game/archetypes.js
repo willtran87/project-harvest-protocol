@@ -9,6 +9,7 @@ import { tele } from './telegraph.js';
 import { registerMoves, mvKit as K } from './moves.js';
 import { dressArch } from './archetype-models.js';
 import { impact } from './drops.js';
+import { control } from './control.js';
 
 const war = () => Theme.idx === 1;
 const hyp = Math.hypot;
@@ -486,8 +487,8 @@ export function archDeath(e, silent) {
   }
   switch (d.arch) {
     case 'split': if (live) { const ax = Math.cos(e.aim), az = -Math.sin(e.aim); for (const s of [1, -1]) { const p = g.world.freePoint(e.x + ax * s * 1.4, e.z + az * s * 1.4, 0, 1.2); push(g, 'a_split_s', p.x, p.z, {}); } txt(g, e, ['Two for one!', 'FISSION']); } break;
-    case 'conduct': if (live) { let n = 0; allies(g, e, 11, (o) => { o.stunT = Math.max(o.stunT || 0, 1.6); n++; }); if (n) txt(g, e, ['Lost the beat!', 'CADENCE LOST'], war() ? 'grim' : 'cozy'); } break;
-    case 'wall': { const p = e.pair; if (p && p.alive) { p.pair = null; p.lead = true; p._twinT = null; if (live) { p.stunT = Math.max(p.stunT || 0, 1.6); txt(g, p, ['Oh no, my twin!', 'LINK BROKEN'], war() ? 'grim' : 'cozy'); } } break; }
+    case 'conduct': if (live) { let n = 0; allies(g, e, 11, (o) => { control(o, 'stun', 1.6); n++; }); if (n) txt(g, e, ['Lost the beat!', 'CADENCE LOST'], war() ? 'grim' : 'cozy'); } break;
+    case 'wall': { const p = e.pair; if (p && p.alive) { p.pair = null; p.lead = true; p._twinT = null; if (live) { control(p, 'stun', 1.6); txt(g, p, ['Oh no, my twin!', 'LINK BROKEN'], war() ? 'grim' : 'cozy'); } } break; }
     case 'burrow': e.untargetable = false; break;
   }
 }

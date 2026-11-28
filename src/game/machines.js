@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
 import { Enemy } from './enemies.js';
+import { control } from './control.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const shadow = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
@@ -36,6 +37,7 @@ export const MACHINES = {
   catapult(C, p) {
     const g = C.g, b = new Builder(C.P), arm = new Builder(C.P);
     b.cbox(C.war ? C.P.metalD : C.P.wood, 2.2, 0.5, 3.0, 0, 0.4, 0, 0.06); for (const x of [-0.9, 0.9]) b.box(C.war ? C.P.metal : C.P.woodD, 0.24, 1.6, 0.24, x, 1.2, 0.4);
+    b.box(C.war ? C.P.metalD : C.P.woodD, 2.04, 0.14, 0.14, 0, 1.9, 0.4); // the axle the arm turns on, post to post
     for (const x of [-1.2, 1.2]) for (const z of [-1.0, 1.0]) b.axle(0x1a1a1e, 0.4, 0.16, 10, x, 0.4, z);
     arm.box(C.war ? C.P.metal : C.P.woodD, 0.2, 0.2, 3.2, 0, 0, -1.2); arm.lathe(C.war ? C.P.metalD : 0xb8b8c0, [[0.1, 0], [0.5, 0.1], [0.6, 0.34], [0.5, 0.3], [0, 0.12]], 10, 0, 0.05, -2.9);
     if (C.war) arm.gball(C.P.glow, 2.4, 0.36, 0, 0, 0.5, -2.9); else arm.ball(C.P.food2, 0.4, 1, 0, 0.5, -2.9);
@@ -106,6 +108,15 @@ export const MACHINES = {
 // ---------------------------------------------------------------------
 // Neutral actors
 // ---------------------------------------------------------------------
+// What marks a neutral out from a hostile: a dashed ring on the ground round it and a diamond turning overhead, gold in the market
+// and violet in the war layer (the colours the rival's arrival beam and shots already use; no hostile wears either). One small
+// lit mesh per neutral, moved with it.
+function neutralMark(C, r, top) {
+  const b = new Builder(C.P), col = C.war ? 0xb07aff : 0xffd84a, k = C.war ? 2.2 : 1.5;
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; b.gbox(col, k, 0.62, 0.05, 0.16, Math.cos(a) * r, 0.06, Math.sin(a) * r, 0, -a + H, 0); }
+  b.gbox(col, k, 0.5, 0.5, 0.5, 0, top, 0, 0.62, 0.79, 0); b.gbox(col, k, 0.07, 0.5, 0.07, 0, top - 0.7, 0);
+  const m = b.build(undefined, { shadow: false }); m.userData.dyn = true; m.name = 'neutralmark'; C.g.scene.add(m); return m;
+}
 export const NEUTRALS = {
   // Pigeons (or scrap rats) loaf about until something goes bang near them; then they run through anything in the way.
   flock(C) {
@@ -119,7 +130,7 @@ export const NEUTRALS = {
         const m = b.build(); const x = p.x + rand(-2.4, 2.4), z = p.z + rand(-2.4, 2.4); m.position.set(x, 0, z); m.rotation.y = rand(TAU); g.scene.add(m);
         list.push({ m, x, z, ph: rand(TAU) });
       }
-      herds.push({ list, x: p.x, z: p.z, run: 0, dx: 0, dz: 0, cool: 0, hit: new Map() });
+      herds.push({ list, x: p.x, z: p.z, run: 0, dx: 0, dz: 0, cool: 0, hit: new Map(), mark: neutralMark(C, 3.1, 2.4), told: false });
     }
     return {
       startle(x, z) { for (const h of herds) if (h.run <= 0 && h.cool <= 0 && Math.hypot(h.x - x, h.z - z) < 11) { const a = Math.atan2(h.x - x, h.z - z) + rand(-0.4, 0.4); h.dx = Math.sin(a); h.dz = Math.cos(a); h.run = 3.6; g.banner(['Stampede!', 'VERMIN SWARM // SCATTER'], 'warn', 1.2); g.audio.play('warn2', { vol: 0.5 }); } },
@@ -133,41 +144,49 @@ export const NEUTRALS = {
             h.run -= dt; const sp = 15 * dt;
             let nx = h.x + h.dx * sp, nz = h.z + h.dz * sp; if (!C.inside(nx, nz)) { h.dx = -h.dx; h.dz = -h.dz; nx = h.x; nz = h.z; }
             h.x = nx; h.z = nz; C.wreck(h.x, h.z, 2.2, 60 * dt * 6);
-            for (const t of [...g.enemies, pl]) { if (!t.alive || t.isBoss || Math.hypot(t.x - h.x, t.z - h.z) > 3 + (t.radius || 1)) continue; const last = h.hit.get(t) ?? -9; if (g.time - last < 0.7) continue; h.hit.set(t, g.time); C.hurt(t, t === pl ? 12 : 34, h.x, h.z); C.shove(t, h.dx * 5, h.dz * 5); if (t !== pl) t.slowT = Math.max(t.slowT || 0, 1.2); }
+            for (const t of [...g.enemies, pl]) { if (!t.alive || t.isBoss || Math.hypot(t.x - h.x, t.z - h.z) > 3 + (t.radius || 1)) continue; const last = h.hit.get(t) ?? -9; if (g.time - last < 0.7) continue; h.hit.set(t, g.time); C.hurt(t, t === pl ? 12 : 34, h.x, h.z); C.shove(t, h.dx * 5, h.dz * 5); if (t !== pl) control(t, 'slow', 1.2); }
             if (Math.random() < dt * 24) g.fx.dust(h.x + rand(-2, 2), h.z + rand(-2, 2), 1, 0.4, 1.5);
             if (h.run <= 0) h.cool = 8;
           }
+          // the ring and diamond go with the herd (and say what it is the first time you come close)
+          { const y = g.world.heightAt ? g.world.heightAt(h.x, h.z) : 0; h.mark.position.set(h.x, y, h.z); h.mark.rotation.y = g.time * (h.run > 0 ? 5 : 0.8);
+            if (!h.told && Math.hypot(pl.x - h.x, pl.z - h.z) < 15) { h.told = true; g.floatText(h.x, y + 3.6, h.z, C.tx(['Pigeons: nobody\'s side. A bang sets them running.', 'VERMIN // NO SIDE // LOUD NOISE STARTS A RUN']), C.war ? 'grim' : 'cozy'); } }
           let i = 0;
           for (const q of h.list) {
             const a = (i++ / h.list.length) * TAU + q.ph * 0.2, R = h.run > 0 ? 1.6 : 2.2, tx = h.x + Math.cos(a) * R, tz = h.z + Math.sin(a) * R, k = Math.min(1, dt * (h.run > 0 ? 9 : 2));
             const ox = q.x, oz = q.z; q.x += (tx - q.x) * k; q.z += (tz - q.z) * k;
-            q.m.position.set(q.x, h.run > 0 ? Math.abs(Math.sin(g.time * 16 + q.ph)) * 0.4 : Math.max(0, Math.sin(g.time * 2 + q.ph)) * 0.08, q.z);
+            q.m.position.set(q.x, (g.world.heightAt ? g.world.heightAt(q.x, q.z) : 0) + (h.run > 0 ? Math.abs(Math.sin(g.time * 16 + q.ph)) * 0.4 : Math.max(0, Math.sin(g.time * 2 + q.ph)) * 0.08), q.z);
             if (h.run > 0) q.m.rotation.y = Math.atan2(h.dx, h.dz); else if (Math.hypot(q.x - ox, q.z - oz) < 0.002 && Math.random() < dt * 0.6) q.m.rotation.y += rand(-1, 1);
           }
         }
         return true;
       },
-      dispose() { for (const h of herds) for (const q of h.list) { g.scene.remove(q.m); C.drop(q.m); } },
+      dispose() { for (const h of herds) { for (const q of h.list) { g.scene.remove(q.m); C.drop(q.m); } g.scene.remove(h.mark); C.drop(h.mark); } },
     };
   },
   // A rival frame turns up part way through and fights everybody. Beat it for a big purse.
   rival(C) {
-    const g = C.g; let e = null, state = 0, shotT = 2, sayT = 0;
+    const g = C.g; let e = null, state = 0, shotT = 2, sayT = 0, mark = null, expd = null;
+    const unmark = () => { if (mark) { g.scene.remove(mark); C.drop(mark); mark = null; } };
     return {
       list: () => (e && e.alive ? [e] : []),
       update(dt) {
         if (state === 0) {
+          if (!expd && g.state === 'play' && g.frames && g.frames.expect) { expd = g.tier >= 6 ? 'heavy' : 'grunt'; g.frames.expect(expd); } // its frame is made ready before it turns up (framepool.js)
           if (g.state !== 'play' || g.time < 26 + C.rng() * 0.01) return true;
+          if (expd && g.frames) { g.frames.unexpect(expd); expd = null; }
           state = 1; const p = g.world.spawnPoint(g.player.x, g.player.z, 16, 24);
           g.fx.spawnBeam(p.x, p.z, C.war ? 0xb07aff : 0xffd84a); g.audio.play('warn1', { vol: 0.8 });
           g.banner(['A sleepwalker wanders in, half awake!', 'ROGUE FRAME // HALF WOKEN // HOSTILE TO ALL'], 'warn', 2.6);
           const type = g.tier >= 6 ? 'heavy' : 'grunt';
           try { e = new Enemy(g, type, p.x, p.z, { rival: true }); } catch (err) { e = null; state = 3; return true; }
           e.rival = true; e.maxHp = e.hp = (e.hp || 300) * 2.6; e.hp0 = e.hp; e.name = ['Sleepwalker', 'Rogue Frame'];
+          mark = neutralMark(C, (e.radius || 1.2) + 1.3, 5.2);
           return true;
         }
         if (state === 1 && e) {
-          if (!e.alive) { state = 2; g.dropScrap(e.x, e.z, 90); g.zones.orb(e.x, e.z); g.stats.scrap += 60; g.floatText(e.x, 4.4, e.z, C.tx(['Sleepwalker woken! +60', 'ROGUE WOKEN +60']), C.war ? 'grim' : 'cozy'); C.note('rival'); return true; }
+          if (mark) { mark.position.set(e.x, e.gy || 0, e.z); mark.rotation.y = g.time * 1.4; }
+          if (!e.alive) { unmark(); state = 2; g.dropScrap(e.x, e.z, 90); g.zones.orb(e.x, e.z); g.stats.scrap += 60; g.floatText(e.x, 4.4, e.z, C.tx(['Sleepwalker woken! +60', 'ROGUE WOKEN +60']), C.war ? 'grim' : 'cozy'); C.note('rival'); return true; }
           e.update(dt);
           // it has no friends: it shoots at whatever hostile is nearest as well
           shotT -= dt;
@@ -180,7 +199,7 @@ export const NEUTRALS = {
         }
         return true;
       },
-      dispose() { if (e && e.dispose) e.dispose(); },
+      dispose() { unmark(); if (e && e.dispose) e.dispose(); },
     };
   },
 };

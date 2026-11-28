@@ -2,18 +2,19 @@
 // the victory closer, and choosing the frame that becomes the results postcard.
 // One instance per battle (battle.cine). Everything here is presentation: it bends time and the camera, never the rules.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Theme, tx } from '../core/theme.js';
-import { clamp, lerp, rand } from '../core/util.js';
+import { clamp, lerp, rand, smooth } from '../core/util.js';
 import { CHORUS_LINES } from '../data/story.js';
 
 // What the name card says under a boss's name.
 const TAG = {
   Giraffe: ['Today’s special. Very tall. It holds the dream up.', 'BROADCAST UNIT // SOURCE OF THE LONG TABLE'],
   Overmind: ['“We kept your seat warm.”', 'FORTY-ONE SMALL SIGNATURES // HUNDREDS HELD'],
-  elite: ['The Sous Chef. Best sleeper at the table.', 'HELD ACE // LINE 22 // BRING IT DOWN'],
+  elite: ['Best sleeper at the table. Very fast, very polite.','HELD ACE // LINE 22 // BRING IT DOWN'],
   warden: ['The Stockpot will not leave the stove.', 'WARDEN FRAME // LINE 07 // IT CHOSE TO STAY'],
+  crawler: ['It takes up the whole road, and it is in no hurry.', 'SIEGE HULL ON THE ROAD // BREAK IT TO CLEAR THE STREET'],
 };
-const smooth = (t) => t * t * (3 - 2 * t);
 const anyPress = (input) => !!input && (input.pressed.size > 0 || input.mPressed[0] || input.mPressed[2]);
 // a boss card is dismissed on purpose (Space, Enter or Escape), not by whatever the trigger finger was already doing
 const skipPress = (input) => !!input && (input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('NumpadEnter') || input.pressed.has('Escape'));
@@ -31,6 +32,8 @@ export class Cine {
     this.vicT = 0; this.vicN = 0; this.phase = 0;
     if (!this.skip && !game.app._noFlyin) this._flyStart();
     game.app._noFlyin = false;
+    // no interface until control is handed over: through the fly-over, the drop and the unfold (a retry skips the fly-over but still drops in)
+    this.hudHold = !this.skip; if (this.hudHold) flag('flyover', true);
   }
 
   // ---- mission opener: a pass over the level, far end first, ending on the drop point ----
@@ -40,9 +43,20 @@ export class Cine {
     if (ds.length) { pts.push(ds[0]); if (ds.length > 2) pts.push(ds[(ds.length / 2) | 0]); }
     else { const h = (w.half || 58) * 0.6; pts.push({ x: -pl.x + (pl.x ? 0 : h), z: -pl.z + (pl.z ? 0 : -h) }); }
     pts.push({ x: pl.x, z: pl.z });
-    this.fly = { t: 0, T: 1.5 + pts.length * 1.05, pts, seg: -1 };
-    g.cam.set(pts[0].x, 0, pts[0].z);
-    const px = g.px; px.zoom = 2.3; px.zoomTo = 2.3; px.zoomHold = this.fly.T - 1.0;
+    // Each stop is its own shot, cut to rather than flown to: the old wide pass (2.3x) crossed the bare ground between districts.
+    // A stop is framed to its district (a small one closer, never wider than 1.3x) and drifts a few units towards the next stop.
+    const D = 1.3, n = pts.length;
+    for (let i = 0; i < n - 1; i++) { // an outlying district is framed a quarter of its radius towards the middle of the level, away from its outer rim and whatever lies past it
+      const p = pts[i], r = (p.name && p.name.r) || 0, d0 = Math.hypot(p.x, p.z), pull = Math.min(d0, r * 0.25);
+      if (pull > 0) pts[i] = { ...p, x: p.x - (p.x / d0) * pull, z: p.z - (p.z / d0) * pull };
+    }
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = i < n - 1 ? pts[i + 1] : pts[i - 1], dx = (q.x - p.x) * (i < n - 1 ? 1 : -1), dz = (q.z - p.z) * (i < n - 1 ? 1 : -1), l = Math.hypot(dx, dz) || 1;
+      p.ux = dx / l; p.uz = dz / l; p.zoom = i === n - 1 ? 1.25 : clamp(((p.name && p.name.r) || 34) / 30, 1, 1.3); p.drift = Math.min(5, ((p.name && p.name.r) || 34) * 0.1);
+    }
+    this.fly = { t: 0, D, T: n * D, pts, seg: -1, drift: 5 };
+    g.cam.set(pts[0].x - pts[0].ux * pts[0].drift * 0.5, 0, pts[0].z - pts[0].uz * pts[0].drift * 0.5);
+    const px = g.px; px.zoom = px.zoomTo = pts[0].zoom; px.zoomHold = 0.3;
     this.app.ui.nameCard(tx(g.mission.name), tx(g.mission.goal), this.fly.T - 0.4, 'open');
     flag('flyover', true); // no health bars, weapon bar or map over the opening pass (ui/story.css)
   }
@@ -56,7 +70,7 @@ export class Cine {
       const f = this.fly; f.t += rawDt;
       if ((f.t > 0.35 && anyPress(input)) || this.app.skipCine) f.t = f.T;
       for (const s of g.pending) s.t += dt * 0.75; // nobody arrives while the camera is away
-      if (f.t >= f.T) { this.fly = null; g.px.zoomHold = 0; this.app.ui.nameCard(null); flag('flyover', false); }
+      if (f.t >= f.T) { this.fly = null; g.px.zoom = g.px.zoomTo = 1; g.px.zoomHold = 0; this.app.ui.nameCard(null); } // (the interface stays hidden until play begins: see watch())
       return dt * 0.25;
     }
     if (this.boss) {
@@ -78,6 +92,7 @@ export class Cine {
   // ---- called once a frame after the game has moved: watches for things worth staging ----
   watch(rawDt) {
     const g = this.g, pl = g.player;
+    if (this.hudHold && g.state !== 'flyin' && g.state !== 'intro') { this.hudHold = false; flag('flyover', false); } // control has been handed over: the interface comes up
     // a boss walks on
     const boss = g.boss && g.boss.alive ? g.boss : null;
     if (boss && boss !== this.seenBoss && g.state === 'play' && !(g.runners && g.runners.includes(boss)) && boss !== g.convoy && boss.team !== 0 && !boss.dropping) { // (a boss still unfolding from its pod gets its card as the weapons lock)
@@ -86,6 +101,8 @@ export class Cine {
     }
     // a boss changes phase
     if (boss && boss === this.seenBoss && (boss.phase || 0) > this.phase) { this.phase = boss.phase; this.finish(boss.x, boss.z, 0.9, true); this.shot(25, tx(['The special fights back', 'PHASE SHIFT'])); }
+    // a sector guard (tactics.js) puts its own name up as it wakes; the camera leans its way so the name has a face
+    { const mb = g.miniBoss; if (mb && mb.alive && mb !== this.seenMini) { this.seenMini = mb; if (!this.skip && !this.boss && !this.fly && g.state === 'play') this.mini = { who: mb, t: 0, T: 1.9 }; } }
     this._chorus(rawDt);
     // the closer
     if (g.state === 'won' && !g.flip) this._victory(rawDt);
@@ -95,10 +112,10 @@ export class Cine {
     const g = this.g, pl = g.player, ti = Theme.idx;
     // class names do not survive the production build's minifier, so the boss is recognised by its name as well
     const nm = String(Array.isArray(boss.name) ? boss.name.join(' ') : boss.name || '');
-    const key = boss.constructor && TAG[boss.constructor.name] ? boss.constructor.name : boss.type && TAG[boss.type] ? boss.type : /giraffe/i.test(nm) ? 'Giraffe' : /chorus|ma[iî]tre/i.test(nm) ? 'Overmind' : null;
+    const key = boss.constructor && TAG[boss.constructor.name] ? boss.constructor.name : boss.type && TAG[boss.type] ? boss.type : /giraffe/i.test(nm) ? 'Giraffe' : /chorus|ma[iî]tre/i.test(nm) ? 'Overmind' : /crawler|banquet roller/i.test(nm) ? 'crawler' : null;
     const tag = key ? TAG[key][ti] : '';
     this.boss = { t: 0, T: 2.8, who: boss, ctl: pl.control, x0: g.cam.x, z0: g.cam.z };
-    if (g.drops && !boss.mech) { try { g.drops.reveal(boss, 2.2); } catch (e) { /* effects only */ } } // a boss that was here all along powers up in stages under its card (drops.js)
+    if (g.drops && !boss.mech) { try { g.drops.reveal(boss, 2.2); } catch (e) { report('cine:bossReveal', e); /* effects only */ } } // a boss that was here all along powers up in stages under its card (drops.js)
     pl.control = false; pl.vx *= 0.2; pl.vz *= 0.2;
     this.dim = 0.5;
     if (!this.calm()) g.px.fx.flash = Math.max(g.px.fx.flash, 0.35);
@@ -112,8 +129,31 @@ export class Cine {
     this.app.ui.nameCard(tx(boss.name), tag, 2.3, 'boss inset');
     flag('bosscard', true);
   }
+  // Where the camera must look for a figure to sit in the middle of the picture, and how much taller the view has to be
+  // to hold all of it. A boss's origin is on the floor between its feet: a tall one (the Giraffe), or one still coming
+  // down, is nowhere near that point on the screen. This takes the box round everything visible of it instead.
+  _frameOn(who) {
+    const g = this.g, px = g.px, obj = (who.mech && who.mech.root) || who.root || null;
+    const box = this._bx || (this._bx = new THREE.Box3()), tb = this._tb || (this._tb = new THREE.Box3()), v = this._fv || (this._fv = new THREE.Vector3()), s = this._fs || (this._fs = { x: 0, y: 0 });
+    box.makeEmpty();
+    try { if (obj) { obj.updateWorldMatrix(true, true); obj.traverseVisible((o) => { if (!o.isMesh || !o.geometry || o.isInstancedMesh) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (isFinite(tb.min.x) && isFinite(tb.max.y)) box.union(tb); }); } } catch (e) { box.makeEmpty(); }
+    const R = Math.max(3, (who.radius || 2) * 3.2), wy = (who.y || 0) + (who.gy || 0);
+    if (box.isEmpty()) { const r = who.radius || 2; box.min.set(who.x - r, wy, who.z - r); box.max.set(who.x + r, wy + r * 2.4, who.z + r); }
+    // beams, glows and trailing cables are not the figure: keep the box near its footprint
+    box.min.x = Math.max(box.min.x, who.x - R); box.max.x = Math.min(box.max.x, who.x + R); box.min.z = Math.max(box.min.z, who.z - R); box.max.z = Math.min(box.max.z, who.z + R); box.min.y = Math.max(box.min.y, Math.min(0, wy)); box.max.y = Math.min(box.max.y, wy + 26);
+    const W = window.innerWidth, H = window.innerHeight, P = (x, y, z) => { px.worldToScreen(v.set(x, y, z), s); return [s.x, s.y]; };
+    const cx = (box.min.x + box.max.x) / 2, cy = (box.min.y + box.max.y) / 2, cz = (box.min.z + box.max.z) / 2;
+    const [ox, oy] = P(cx, 0, cz), [ax, ay] = P(cx + 1, 0, cz), [bx, by] = P(cx, 0, cz + 1), [mx, my] = P(cx, cy, cz);
+    const a = ax - ox, b = bx - ox, c = ay - oy, d = by - oy, det = a * d - b * c || 1e-6;
+    const ground = (sx, sy) => [(d * sx - b * sy) / det, (-c * sx + a * sy) / det]; // a step on the screen, as a step on the floor
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < 8; i++) { const [qx, qy] = P(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z); x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy); }
+    const fit = Math.max((y1 - y0) / (H * 0.58), (x1 - x0) / (W * 0.62)); // above 1: it does not fit the clear part of the picture
+    const [dx, dz] = ground(mx - ox, my - oy + H * 0.06 * Math.min(1, 1 / Math.max(fit, 0.01))); // a little above centre: the card is along the bottom
+    return { x: cx + dx, z: cz + dz, fit };
+  }
   _bossEnd() {
-    const g = this.g, b = this.boss; this.boss = null; this.dim = null;
+    const g = this.g, b = this.boss; this.boss = null; this.dim = null; this.vhMul = 1;
     flag('bosscard', false);
     if (g.state === 'play' && g.player.alive) g.player.control = b.ctl !== false;
     this.app.ui.nameCard(null);
@@ -177,18 +217,52 @@ export class Cine {
   camera(rawDt) {
     const g = this.g, cam = g.cam;
     if (this.fly) {
-      const f = this.fly, n = f.pts.length - 1, u = clamp(f.t / (f.T - 0.5), 0, 1) * n, i = Math.min(n - 1, Math.floor(u)), k = smooth(u - i);
-      const a = f.pts[i], b = f.pts[Math.min(n, i + 1)];
-      cam.x = lerp(a.x, b.x, k); cam.z = lerp(a.z, b.z, k);
+      const f = this.fly, n = f.pts.length, i = Math.min(n - 1, Math.floor(f.t / f.D)), k = clamp((f.t - i * f.D) / f.D, 0, 1), p = f.pts[i], last = i === n - 1;
+      // a slow drift inside the district; the last shot comes to rest on the drop point and closes to the playing distance as it does
+      const e = 1 - (1 - k) * (1 - k), s = last ? -p.drift * (1 - e) : p.drift * (k - 0.5);
+      cam.x = p.x + p.ux * s; cam.z = p.z + p.uz * s;
+      const px = g.px; px.zoom = px.zoomTo = last ? lerp(p.zoom, 1, smooth(k)) : p.zoom; px.zoomHold = 0.3;
       if (i !== f.seg) { f.seg = i; const d = f.pts[i].name; if (d && d.name) this.app.ui.cineLabel(Theme.idx ? d.nameWar || d.name : d.name); }
       return;
     }
     const pull = (x, z, k) => { cam.x = lerp(cam.x, x, 1 - Math.exp(-k * rawDt)); cam.z = lerp(cam.z, z, 1 - Math.exp(-k * rawDt)); };
+    if (g.flip) { this._flipCam(rawDt, pull); return; }
     if (this.boss) { // across to the boss and home again before control returns. Set outright: Battle's own follow camera would otherwise hold it half way
-      const b = this.boss, w = b.who, pl = g.player, out = clamp(b.t / 0.7, 0, 1), home = clamp((b.T - b.t) / 0.6, 0, 1), k = 0.96 * smooth(Math.min(out, home));
-      cam.x = lerp(pl.x, w.x, k); cam.z = lerp(pl.z, w.z, k);
+      const b = this.boss, w = b.who, pl = g.player, out = clamp(b.t / 0.7, 0, 1), home = clamp((b.T - b.t) / 0.6, 0, 1), k = smooth(Math.min(out, home));
+      // framed on what can be seen of it, not on the point between its feet; the view opens up if it is too tall to fit
+      let f = null; try { f = this._frameOn(w); } catch (e) { f = null; }
+      if (!f || !isFinite(f.x) || !isFinite(f.z)) f = { x: w.x, z: w.z, fit: 1 };
+      b.fx = b.fx === undefined ? f.x : lerp(b.fx, f.x, 1 - Math.exp(-10 * rawDt)); b.fz = b.fz === undefined ? f.z : lerp(b.fz, f.z, 1 - Math.exp(-10 * rawDt));
+      const need = clamp((g.px.viewHeight / 20) * f.fit, 1, 1.7); b.vh = b.vh === undefined ? need : lerp(b.vh, need, 1 - Math.exp(-6 * rawDt));
+      this.vhMul = home < 1 ? lerp(1, b.vh, home) : b.vh;
+      cam.x = lerp(pl.x, b.fx, k); cam.z = lerp(pl.z, b.fz, k);
+    }
+    else if (this.mini) { // a sector guard wakes: no card of its own to wait through, the view just leans over far enough to show who the name belongs to
+      const m = this.mini; m.t += rawDt;
+      if (m.t >= m.T || !m.who.alive || this.fin) this.mini = null;
+      else { let f = null; try { f = this._frameOn(m.who); } catch (e) { f = null; } if (f && isFinite(f.x) && isFinite(f.z)) pull(f.x, f.z, 7 * smooth(clamp(Math.min(m.t / 0.3, (m.T - m.t) / 0.5), 0, 1))); }
     }
     else if (this.fin) { const f = this.fin, pl = g.player; pull(lerp(pl.x, f.x, 0.4), lerp(pl.z, f.z, 0.4), 6); }
+  }
+
+  // ---- the reality break (mission 5), as the camera sees it ----
+  // Battle builds the war layer of the arena alongside and spreads it out from where the Giraffe fell (battle.js _flipStart).
+  // Left alone the view sits wide and the stalls are specks. So: while the colour drains the view leans in on the nearest
+  // stalls and tables, holds there as the edge crosses them and each one is seen to become what it really was, then
+  // pulls back wide for the whole floor. Presentation only: Battle does not touch the view height while the flip runs.
+  _flipCam(rawDt, pull) {
+    const g = this.g, f = g.flip, px = g.px, pl = g.player;
+    if (!this.flipC) {
+      const mx = lerp(pl.x, f.x, 0.5), mz = lerp(pl.z, f.z, 0.5); let sx = 0, sz = 0, n = 0;
+      for (const o of g.world.obstacles || []) { if (!o.mesh || o.alive === false || o.kind === 'gap') continue; const d = Math.hypot(o.x - mx, o.z - mz); if (d > 12 || d < 1) continue; sx += o.x; sz += o.z; n++; }
+      this.flipC = { x: n ? lerp(mx, sx / n, 0.7) : mx, z: n ? lerp(mz, sz / n, 0.7) : mz, vh: px.viewHeight, t: 0 };
+    }
+    const c = this.flipC; c.t += rawDt;
+    const k = clamp((f.t - 2.8) / f.T, 0, 1); // 0 until the floor starts to turn (the 2.8 s of drain and stray tiles in battle.js), 1 when it has all gone
+    const lean = smooth(clamp(c.t / 2.6, 0, 1)), back = smooth(clamp((k - 0.5) / 0.3, 0, 1));
+    const want = lerp(lerp(c.vh, 14, lean), Math.max(c.vh, 23), back);
+    px.viewHeight = lerp(px.viewHeight, want, 1 - Math.exp(-5 * rawDt));
+    pull(lerp(c.x, lerp(pl.x, f.x, 0.5), back), lerp(c.z, lerp(pl.z, f.z, 0.5), back), 9 * Math.max(lean * (1 - back), back));
   }
 
   // ---- the Chorus talks during a fight: kind early, asking in the middle missions, pleading at the end ----
@@ -199,7 +273,7 @@ export class Cine {
     this.chT = rand(48, 72); // rate-limited: at most about once a minute
     const n = parseInt(String(g.mission && g.mission.id || 'm1').slice(1), 10) || 1, band = CHORUS_LINES[n >= 9 ? 2 : n >= 5 ? 1 : 0];
     const line = band[Math.min(band.length - 1, this.chN++)]; if (this.chN >= band.length) this.chN = band.length - 2; // climbs through the set, then alternates the last two
-    try { g.banner(line, 'chorus', 3.2); g.audio.play('talk', { f: 420, wave: 'sine', vol: 0.5 }); } catch (e) { /* presentation only */ }
+    try { g.banner(line, 'chorus', 3.2); g.audio.play('talk', { f: 420, wave: 'sine', vol: 0.5 }); } catch (e) { report('cine:chorusLine', e); /* presentation only */ }
   }
 
   dispose() { this.app.ui.nameCard(null); this.vhMul = 1; flag('flyover', false); flag('bosscard', false); }

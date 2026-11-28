@@ -33,7 +33,7 @@ Node 20 or newer. The browser tests use Playwright; run `npx playwright install 
 **Privacy:** the game makes no network requests beyond loading its own files. Saved games live in this browser's
 `localStorage` and nowhere else; there are no analytics.
 
-**Licence:** TODO — not chosen yet. Until one is added, the code is public to read but carries no reuse rights.
+**Licence:** MIT (see `LICENSE`).
 Third-party pieces keep their own licences: three.js (MIT), Pixelify Sans and Silkscreen (SIL Open Font Licence).
 
 ## Controls
@@ -51,10 +51,12 @@ Third-party pieces keep their own licences: three.js (MIT), Pixelify Sans and Si
 | G | Use / call: machines, the tram, rides (ferry, cable car, gun truck, scooter), the convoy turret, and the supply drop |
 | M, or hold Tab | Larger map |
 | Esc | Pause (settings, key bindings, field guide) |
+| F9 | Switch between the market layer and the war layer (in the kitchen / frame bay only) |
+| ` (backquote) | Tuning panel: motion and feedback sliders, frame-rate readout |
 
 Every action, including the two fire buttons, interact and pause, can be rebound in Settings (title screen or pause
-menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, A dash, Y special, LB / RB back units,
-Start pause; pad buttons can be remapped in Settings, with dead zone, sensitivity, invert and stick swap.
+menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, A (or a left-stick click) dash, B vent, X use / call,
+Y special, LB / RB back units, Start pause; pad buttons can be remapped in Settings, with dead zone, sensitivity, invert and stick swap.
 
 Settings also hold: difficulty (Gentle / Standard / Spicy — scales hostile numbers as well as damage), how graphic the
 war layer's remains are (Full / Reduced / Off), short or full arrival sequences, text size, screen shake, flashes, a
@@ -69,6 +71,9 @@ range with dummies. Outfits (O) keep four named builds; "Pick for me" (P) sugges
 - 10 missions, each with a market and a war-layer skin. Levels are shaped (trails, islands, lakes, piers, crescents…),
   split into named districts, and edged by water with banks and bridges, a town on a terrace, or a drop, with a skyline
   behind. Everything in them breaks.
+- Your frame: head, body, arms, legs, two weapons, two back units, a tail and a mantle, plus mods, a dash, tunes and
+  perks. 50 leg types including a hoop wheel, flyers, coils and carts. Weight is a slope, not a wall: up to 115% of what
+  the legs carry, with handling cut hard past 100%. Before a mission you pick up to three toppings, drinks or sides.
 - Hostiles: about 20 frame types plus elite versions, 13 archetypes with a signature move each (burrower, tether, hook,
   cloaked stalker, splitter…), three swarm kinds that arrive in dozens, eight vehicles (troop carrier, siege crawler,
   relay truck, harvester, outriders, gunship, ram truck, dispenser van), a named mini-boss per mission, and the bosses.
@@ -115,6 +120,34 @@ Newer game modules, by what they own: `director.js` (pacing, garrisons, entries)
 `water.js`, `bridges.js`, `edge.js`, `skyline.js` (the border), `trunks.js` (the Chorus's cabling), `layout.js` (what
 may stand where), `mech/wires.js`, `mech/warsurf.js`, `mech/detail.js`, `mech/gold.js` (frame dressing).
 
+The rest, by folder:
+
+- `src/core/`: `input.js` (keyboard, mouse and gamepad mapped onto fixed codes; rebinding), `music.js` (what the
+  score follows in a battle), `theme.js` (the two layers and their text helpers), `tune.js` (live-tunable feel
+  values), `util.js` (shared math helpers and the seeded random source).
+- `src/data/`: `economy.js` and `economy-apply.js` (prices, payouts, rewards, applied on import), `hordes.js` (swarm
+  kinds, surges, nests), `toppings.js` (the pre-mission pick), `tough.js` (how sturdy held frames are), `borders.js`
+  (what stands beyond each level's edge).
+- `src/game/`: `arenas.js`, `places.js`, `props.js`, `landmarks.js`, `scenery.js`, `structures.js`, `cozy.js` (what a
+  level is made of and dressed with), `level.js`, `content.js`, `events.js`, `machines.js`, `zones.js` (set pieces,
+  side tasks, events and hazards, usable machines, ground zones and drops), `destruct.js` (hull and collapse for
+  everything in a level), `combat.js` (projectiles, shells, pickups), `munitions.js`, `speciesfx.js`, `cues.js`,
+  `tailfx.js` (what shots, abilities, tails and mantles look like), `bossphase.js` (boss thresholds), `cine.js`
+  (fly-ins, boss introductions, the finishing beat), `allies.js` (wingmates), `strays.js` (hostiles that got stuck),
+  `hpbars.js` (hull pips), `archetype-models.js` and `hvehicle-models.js` (models for the new hostiles and the hostile
+  vehicles), `hangar.js` (the hub scene).
+- `src/gfx/`: `lights.js` (dynamic lights and the sun rig), `sprites.js` (shaped particles), `textures.js`
+  (procedural ground textures and decals).
+- `src/mech/`: `species-data.js`, `species-build.js`, `species-ref.js` (the species roster and its generic builders),
+  `legs-new.js` (running gear that is not walking legs), `limb-sigs.js` (arm and leg signature mechanics),
+  `extras-data.js` and `mods.js` (extra slots, pilots, extensions), `tailmantle.js` and `tailmantle-data.js` (tails
+  and mantles), `sockets.js` (where parts sit on a measured body), `anim.js` (sway, anticipation, squash), `soft.js`
+  (market softness), `wear.js` (hats and scarves), `bake.js` (draw-call reduction and detail levels).
+- `src/ui/`: `ui.js` (screens and the base display), `portraits.js` (dialogue portraits), `thumbs.js` (part
+  thumbnails), `guide-data.js` (field guide and tips), `voc-data.js` (one vocabulary per layer), `tunepanel.js` (the
+  tuning panel), `fonts.css` (the two pixel faces, woff2 only) and one stylesheet per screen family.
+- `src/dev/`: the model gallery behind `gallery.html` (development only).
+
 Conventions: one module per system with `constructor(game)`, `update(dt)`, `dispose()`, registered in `battle.js`
 behind `guard()`; data tables at the top of the file that owns them; market text never uses combat words (the naming
 audit checks); static scenery sets `matrixAutoUpdate = false`.
@@ -133,7 +166,13 @@ audit checks); static scenery sets `matrixAutoUpdate = false`.
 | `layout.test.mjs` | every level: routes, bridges, boat lanes, sightlines (`--seeds N` for more) | ~70 s |
 | `attachment-audit.mjs` | every part combination sits on its body (`--only=cable --quick` for the fast subset) | ~80 min full |
 | `smoke.browser.mjs` | the built game loads; missions start in both layers; no faults | ~1 min |
+| `debug-gate.browser.mjs` | the published game does not expose the debug hooks | ~10 s |
+| `ui/tabs-smoke.browser.mjs` | clicking any tab on the build screen or the order sheet leaves the game working | ~40 s |
+| `ui/layout-stability.browser.mjs` | nothing on the build screen or the order sheet resizes or scrolls on its own | minutes |
 | `soak.browser.mjs` | memory and step time over many start-and-leave cycles | ~5 min |
+| `lint.mjs` (`npm run lint`) | syntax of every source and test file; debug globals are gated | ~30 s |
+| `layout-seeds.browser.js`, `threat-measure.browser.js` | run inside the dev server: layouts over many seeds; damage per second of each hostile type | minutes |
+| `gallery-sink.mjs` | collects the regression picture set from `gallery.html` | manual |
 | `bot/run.mjs` | a dodging bot that can lose plays missions; `ui/*.mjs` walk the menus by keyboard and pad | minutes |
 
 `npm test` runs the fast set with a seeded `Math.random` (`HP_SEED`, printed on failure). `.github/workflows/ci.yml`

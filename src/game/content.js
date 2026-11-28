@@ -2,12 +2,14 @@
 // machines to use, hazards with rules, neutral actors, a secret room, and spots where the other layer shows through.
 // The first play of a mission is fixed; repeat plays reshuffle the choices from a seed that changes each attempt.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme, tx, LOOKS } from '../core/theme.js';
 import { rand, clamp } from '../core/util.js';
 import { sideReward } from '../data/economy.js';
 import { EVENTS, HAZARDS, MECHANICS } from './events.js';
 import { MACHINES, NEUTRALS } from './machines.js';
+import { control } from './control.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
@@ -114,7 +116,7 @@ export const SIDE = {
     if (C.war) { b.cyl(C.P.metal, 0.5, 0.7, 3.4, 8, 0, 2.2, 0); b.gball(0x2ee6ff, 2.6, 0.6, 1, 0, 4.4, 0); for (let i = 0; i < 3; i++) b.box(C.P.metalD, 0.14, 2.6, 0.14, Math.cos(i * 2.1) * 1.1, 1.6, Math.sin(i * 2.1) * 1.1, 0, 0, 0.2); }
     else { b.cyl(0xfff2c8, 0.9, 1.1, 1.0, 12, 0, 1.0, 0); b.cyl(0xffffff, 0.7, 0.9, 0.9, 12, 0, 1.95, 0); b.cyl(0xfff2c8, 0.5, 0.7, 0.8, 12, 0, 2.8, 0); b.ball(C.P.food1, 0.4, 1, 0, 3.5, 0); for (let i = 0; i < 6; i++) b.ball(0xff8ab0, 0.14, 0, Math.cos(i * 1.05) * 0.96, 1.5, Math.sin(i * 1.05) * 0.96); }
     const m = b.build(); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); m.position.set(p.x, 0, p.z); g.scene.add(m);
-    const ob = C.W.addObstacle({ x: p.x, z: p.z, hx: 1.4, hz: 1.4, h: 3.4, alive: true });
+    const ob = C.W.addObstacle({ x: p.x, z: p.z, hx: 1.4, hz: 1.4, h: 3.4, alive: true, nobreak: true }); // (it falls when its own hull runs out, below: not to a stray shot at the scenery)
     const mk = C.marker(p.x, p.z, 5.5, C.war ? 0x2ee6ff : 0xffd84a, 0.3);
     const A = { x: p.x, z: p.z, y: 0, radius: 1.7, team: 0, alive: true, static: true, maxHp: 700, hp: 700, isLandmark: true, knock() {}, takeDamage(d) { if (!this.alive) return 0; this.hp -= d; hitT = 0.2; if (this.hp <= 0) this.alive = false; return d; } };
     let hitT = 0, raid = 18, warnT = 0, pickT = 6, flowT = 0;
@@ -127,7 +129,7 @@ export const SIDE = {
       update(dt) {
         if (!A.alive) { for (const e of g.enemies) if (e.goal === A) e.goal = null; g.scene.remove(m); C.W.removeObstacle && C.W.removeObstacle(ob); g.explode(p.x, p.z, 4, 0, 1, { color: 0xffffff }); return 'fail'; }
         pickT -= dt; if (pickT <= 0 && g.state === 'play') { pickT = 2.5; send(3); }
-        flowT -= dt; if (A.flow && flowT <= 0) { flowT = 3; try { C.W.computeFlow(A.flow, p.x, p.z + 2.8); } catch (e) { /* keep the old route */ } }
+        flowT -= dt; if (A.flow && flowT <= 0) { flowT = 3; try { C.W.computeFlow(A.flow, p.x, p.z + 2.8); } catch (e) { report('content:flow', e); /* keep the old route */ } }
         const foes = C.foes(p.x, p.z, 5.5); if (foes) { A.takeDamage(foes * 3 * dt); /* crowding it still wears it down a little; most of the harm is now aimed fire */ if (Math.random() < dt * 8) g.fx.sparks(p.x + rand(-1, 1), rand(1, 3), p.z + rand(-1, 1), 2, C.war ? 0x2ee6ff : 0xffd84a, 5); }
         hitT -= dt; m.position.x = p.x + (hitT > 0 ? rand(-0.05, 0.05) : 0);
         warnT -= dt; if (foes && warnT <= 0) { warnT = 7; g.banner(['The showpiece is being nibbled!', 'UPLINK MAST UNDER ATTACK'], 'warn', 1.4); }
@@ -135,6 +137,30 @@ export const SIDE = {
         return null;
       },
       dispose() { if (m.parent) g.scene.remove(m); g.scene.remove(mk); C.drop(m); C.drop(mk); } };
+  },
+  // The building at the far edge of a land or cliff level (structures.js _borderBuilding): go in and open the strongbox in the back room.
+  // It is always there, on top of the mission's own side objective, and pays through the same path (finishSide).
+  annex(C) {
+    const g = C.g, B = g.structs && g.structs.border; if (!B) return null;
+    B.annexDone = true; // what is inside is this objective's to give (not skyline.js enterAnnex)
+    const x = B.x - B.hx * 0.5, z = B.z - B.hz * 0.35, b = new Builder(C.P);
+    if (C.war) { b.cbox(C.P.metalD, 1.5, 0.8, 0.9, 0, 0.4, 0, 0.06); b.cbox(C.P.metal, 1.56, 0.2, 0.96, 0, 0.9, 0, 0.05); b.gbox(0x2ee6ff, 2.6, 1.1, 0.12, 0.06, 0, 0.56, 0.47); b.gball(0x2ee6ff, 2.8, 0.16, 0, 0, 1.25, 0); }
+    else { b.cbox(0x3f8f7a, 1.5, 0.8, 0.9, 0, 0.4, 0, 0.08); b.cbox(0xffd84a, 1.56, 0.24, 0.96, 0, 0.9, 0, 0.1); b.box(0xffd84a, 0.24, 0.36, 0.1, 0, 0.56, 0.47); b.cyl(0xfffbe8, 0.3, 0.3, 0.05, 10, 0, 1.06, 0); b.ball(0xff8ab0, 0.2, 0, 0, 1.24, 0); }
+    const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); g.scene.add(m);
+    let got = false, near = false;
+    return { reward: 70, pos: { x: B.x, z: B.z }, name: [`Find the strongbox in the ${B.name}`, `SEARCH THE ${B.name}`], building: B,
+      say: (n) => [`Tabs: "Somebody laid this by for a traveller. Today that is you." +${n} coins`, `T.A.B.S.: CACHE LOGGED // LEFT FOR A CREW THAT NEVER CAME BACK // +${n}`],
+      text: () => C.tx(near ? ['it is in the back room', 'CACHE INSIDE'] : ['at the far edge of town', 'FAR EDGE']),
+      update(dt) {
+        const pl = g.player; near = Math.abs(pl.x - B.x) < B.hx + 6 && Math.abs(pl.z - B.z) < B.hz + 6;
+        if (!got && pl.alive && Math.abs(pl.x - B.x) < B.hx && Math.abs(pl.z - B.z) < B.hz && Math.hypot(pl.x - x, pl.z - z) < 2.4) {
+          got = true; g.scene.remove(m); g.audio.play('chime'); g.fx.ring(x, z, 0.4, 4, 0.4, C.war ? 0x2ee6ff : 0xffd84a, 2.2); if (!C.war && g.fx._confetti) g.fx._confetti(x, 2.2, z, 24, 8);
+          try { g.zones.orb(x + 1.4, z + 1.2, 'mend'); for (let i = 0; i < 3; i++) g.pickups.drop(x + 1.2 + i * 0.9, z - 0.6 + (i % 2) * 0.9, 40 + (g.tier || 0) * 6); } catch (e) { report('content:box', e); /* the box is optional */ }
+          return 'done';
+        }
+        return null;
+      },
+      dispose() { if (m.parent) g.scene.remove(m); C.drop(m); } };
   },
 };
 
@@ -204,7 +230,7 @@ export class Content {
   // ------------------------------------------------------------------
   setup() {
     const g = this.g, pl = this.plan, type = g.obj.type;
-    const safe = (f) => { try { return f(); } catch (e) { console.warn('[content]', e); return null; } };
+    const safe = (f) => { try { return f(); } catch (e) { report('content:setup', e); return null; } };
     // one mechanic of the mission's own
     this.mech = safe(() => MECHANICS[pl.mech] && MECHANICS[pl.mech](this));
     // hazards and machines: a first play gets the listed ones, repeats shuffle which and where
@@ -215,6 +241,8 @@ export class Content {
     // side objective
     const sk = this.pick(pl.side);
     if (sk) this.setSide(sk);
+    // the building at the far edge is a second, standing side objective on every land and cliff level (SIDE.annex)
+    if (!g.mission.bare) safe(() => { this.extra = SIDE.annex(this); if (this.extra) { this.extra.id = 'annex'; this.extraState = null; const B = this.extra.building; if (g.level && g.level.beacon) { try { this.extraBeacon = g.level.beacon(B.x, B.z + B.hz + 3, this.war ? 0x2ee6ff : 0xffd84a, 2.6); } catch (e) { this.extraBeacon = null; } } } });
     // event: once, part way through
     this.eventKind = this.pick(pl.events); this.eventAt = type === 'giraffe' || type === 'overmind' ? 40 : 24 + this.rng() * 14;
     safe(() => this.buildSecret());
@@ -226,17 +254,18 @@ export class Content {
     if (this.side && this.side.dispose) this.side.dispose(); this.side = null; this.sideState = null; this._dropSideBeacon();
     const type = g.obj && g.obj.type, far = (this.W.districts || []).filter((d) => d.id > 0 && Math.hypot(d.x - pl.x, d.z - pl.z) > 34).map((d) => ({ x: d.x, z: d.z, r: d.r, dd: Math.hypot(d.x - pl.x, d.z - pl.z) })).sort((a, b) => b.dd - a.dd);
     this._anchors = type === 'giraffe' || type === 'overmind' ? null : far.slice(0, 3);
-    try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { console.warn('[content] side', e); }
+    try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { report('content:side', e); }
     this._anchors = null;
     // a beacon stands over it until the player first gets there
     const q = this.sidePos(); if (q && g.level && g.level.beacon) { try { this.sideBeacon = g.level.beacon(q.x, q.z, this.war ? 0x2ee6ff : 0xffd84a, 3.2); this.sideBeaconAt = { x: q.x, z: q.z }; } catch (e) { this.sideBeacon = null; } }
   }
-  _dropSideBeacon() { if (this.sideBeacon && this.g.level && this.g.level.dropBeacon) { try { this.g.level.dropBeacon(this.sideBeacon); } catch (e) { /* gone */ } } this.sideBeacon = null; }
+  _dropSideBeacon() { if (this.sideBeacon && this.g.level && this.g.level.dropBeacon) { try { this.g.level.dropBeacon(this.sideBeacon); } catch (e) { report('content:sideBeacon', e); /* gone */ } } this.sideBeacon = null; }
   // Where things are, for the compass and the minimap:
   //   sidePos() -> { x, z, name, state } or null;  points() -> [{ kind: 'side' | 'machine' | 'hazard', id, x, z, done, label }]
   sidePos() { const s = this.side, p = s && (typeof s.pos === 'function' ? s.pos() : s.pos); return p && typeof p.x === 'number' ? { x: p.x, z: p.z, name: s.name, state: this.sideState || null } : null; }
   points() {
     const out = [], q = this.sidePos(); if (q) out.push({ kind: 'side', id: this.side.id, x: q.x, z: q.z, done: !!this.sideState, label: q.name });
+    if (this.extra) out.push({ kind: 'side', id: 'annex', x: this.extra.pos.x, z: this.extra.pos.z, done: !!this.extraState, label: this.extra.name });
     for (const m of this.machines) if (typeof m.x === 'number' && !(m.gone && m.gone())) out.push({ kind: 'machine', id: m.id, x: m.x, z: m.z, done: !m.ready(), label: m.label });
     for (const h of this.hazards) if (h._at) out.push({ kind: 'hazard', id: h._id, x: h._at.x, z: h._at.z, done: false, label: h.name || HAZ_SAY[h._id] });
     return out;
@@ -283,7 +312,7 @@ export class Content {
   updateSecret(dt) {
     const s = this.secret, g = this.g; if (!s || s.taken) return;
     if (!s.open && (!s.front.alive || s.front.hp <= 0)) {
-      s.open = true; s.front.alive = false; if (this.W.rebuildNav) this.W.rebuildNav(); s.grp.remove(s.fm);
+      s.open = true; s.front.alive = false; if (this.W.navDirty) this.W.navDirty(s.front); else if (this.W.rebuildNav) this.W.rebuildNav(); s.grp.remove(s.fm);
       g.fx.dust(s.x, s.z + 2.6, 16, 0.7, 5); g.fx.shake(0.3); g.audio.play('explode', { size: 0.9, vol: 0.5 });
       g.banner(['A hidden pantry!', 'SEALED CACHE BREACHED'], 'good', 2);
     }
@@ -325,7 +354,7 @@ export class Content {
         if (!this.bleedSaid) { this.bleedSaid = true; g.banner(this.war ? ['The Chorus: There you are! Come and sit down. It is nice here.', 'SIGNAL BLEED // THE LONG TABLE PERSISTS HERE'] : ['Tabs: That patch is the real Ark showing through. Look if you like.', 'T.A.B.S. // WAR LAYER EXPOSED'], 'warn', 3); } }
       b.in = now; if (now) inside = b;
       // hostiles caught in one are shown for what the other layer says they are
-      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - b.x, e.z - b.z) < 4) { if (this.war) e.slowT = Math.max(e.slowT || 0, 0.3); else e.markT = Math.max(e.markT || 0, 0.3); }
+      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - b.x, e.z - b.z) < 4) { if (this.war) control(e, 'slow', 0.3); else e.markT = Math.max(e.markT || 0, 0.3); }
     }
     if (inside && !g.flip) {
       g.leak = Math.max(g.leak || 0, 0.12); if (!this.bleedLook) { this.bleedLook = true; g.px.applyLook(LOOKS[this.war ? 'cozy' : 'horror']); }
@@ -355,6 +384,15 @@ export class Content {
     if (this.side && !this.sideState && this.side.atWin) this.finishSide('done');
     g.stats.side = this.side ? { name: tx(this.side.name), done: this.sideState === 'done', reward: this.sideState === 'done' ? this.side.reward : 0 } : null;
     g.stats.secret = !!this.notes.secret; g.stats.attempt = this.attempt;
+    g.stats.annex = this.extra ? { name: tx(this.extra.name), done: this.extraState === 'done', reward: this.extraState === 'done' ? this.extra.reward : 0 } : null;
+  }
+  // the standing side objective (the border building): paid through the same reward scale as the mission's own (data/economy.js sideReward)
+  finishExtra() {
+    const g = this.g, s = this.extra; if (!s || this.extraState) return;
+    this.extraState = 'done'; const bonus = sideReward(s.reward, g); s.reward = bonus; g.stats.scrap += bonus; g.stats.annexBonus = bonus; g.audio.play('buy');
+    g.banner(s.say ? s.say(bonus) : [`Extra credit! +${bonus} coins`, `SECONDARY COMPLETE +${bonus}`], 'good', 3.2); this.notes.annex = true;
+    if (this.extraBeacon) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; }
+    if (s.dispose) s.dispose();
   }
   finishSide(r) {
     const g = this.g, s = this.side; if (!s || this.sideState) return;
@@ -367,13 +405,13 @@ export class Content {
   update(dt, rawDt, input) {
     const g = this.g, pl = g.player, env = g.env;
     if (g.state !== 'play' && g.state !== 'intro') { this.sideText = ''; this.promptText = ''; return; }
-    const safe = (f) => { try { return f(); } catch (e) { if (!this.warned) { this.warned = true; console.warn('[content]', e); } return true; } };
+    const safe = (f) => { try { return f(); } catch (e) { if (!this.warned) { this.warned = true; report('content:tick', e); } return true; } };
     const lines = [];
     // mechanic
     if (this.mech) { safe(() => this.mech.update(dt)); if (this.tipT > 0 && g.state === 'play') { this.tipT -= rawDt; if (this.tipT <= 0 && this.mech.tip) g.banner(this.mech.tip, 'info', 3.4); } const t = this.mech.text && this.mech.text(); if (t) lines.push(t); }
     for (const h of this.hazards) { safe(() => h.update(dt)); const t = h.text && h.text(); if (t) lines.push(t);
       if (h._sayAt && g.state === 'play' && g.time > h._sayAt) { h._sayAt = 0; const say = HAZ_SAY[h._id]; if (say) g.banner(say, 'warn', 2.8); if (h._at && g.level && g.level.beacon) { const bc = g.level.beacon(h._at.x, h._at.z, this.war ? 0xff7a2a : 0xff9a4a, 2.6); h._mark = { bc, until: g.time + 14 }; } }
-      if (h._mark && g.time > h._mark.until) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { /* gone */ } h._mark = null; } }
+      if (h._mark && g.time > h._mark.until) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { report('content:hazardBeacon', e); /* gone */ } h._mark = null; } }
     if (this.sideBeacon) { const q = this.sideBeaconAt; if (this.sideState || (pl.alive && Math.hypot(pl.x - q.x, pl.z - q.z) < 13)) { if (!this.sideState) { g.audio.play('chime', { pitch: 1.2 }); g.fx.ring(q.x, q.z, 0.5, 6, 0.6, this.war ? 0x2ee6ff : 0xffd84a, 2); g.floatText(q.x, 3.4, q.z, tx(this.side.name), this.war ? 'grim' : 'cozy'); } this._dropSideBeacon(); } }
     for (const n of this.neutrals) safe(() => n.update(dt));
     // event
@@ -382,6 +420,8 @@ export class Content {
     // side objective
     if (this.side && !this.sideState) { const r = safe(() => this.side.update(dt)); if (r === 'done' && !this.side.atWin) this.finishSide('done'); else if (r === 'fail') this.finishSide('fail'); if (!this.sideState) lines.unshift('★ ' + tx(this.side.name) + '  ' + this.side.text()); }
     else if (this.side) lines.unshift((this.sideState === 'done' ? '✓ ' : '✗ ') + tx(this.side.name));
+    if (this.extra && !this.extraState) { const r = safe(() => this.extra.update(dt)); if (r === 'done') this.finishExtra(); else { lines.push('★ ' + tx(this.extra.name) + '  ' + this.extra.text()); if (this.extraBeacon && this.extra.building && pl.alive && Math.abs(pl.x - this.extra.building.x) < this.extra.building.hx + 9 && Math.abs(pl.z - this.extra.building.z) < this.extra.building.hz + 9) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; } } }
+    else if (this.extra) lines.push('✓ ' + tx(this.extra.name));
     // machines
     let prompt = '';
     for (const m of this.machines) {
@@ -413,7 +453,7 @@ export class Content {
     let p = O.progress; if (p == null && O.wave !== undefined && g.mission.obj.waves) p = (O.wave + (g.pending.length || g.enemies.some((e) => e.alive) ? 0 : 1)) / (g.mission.obj.waves.length + (g.mission.obj.boss ? 1 : 0));
     if (p == null) return;
     if (p >= (this.stage + 1) / n - 0.001) {
-      try { W.openGate(this.stage); } catch (e) { /* the shape may not have gates */ }
+      try { W.openGate(this.stage); } catch (e) { report('content:openGate', e); /* the shape may not have gates */ }
       this.stage++; const s = st[this.stage] || {};
       g.banner([`The way to ${s.name || 'the next part'} is open!`, `SECTOR ${this.stage + 1}/${n} UNLOCKED // ADVANCE`], 'good', 2.4); g.audio.play('buy'); if (g.camPull) g.camPull(5, 2.5);
       if (s.x !== undefined) { this.stageBeacon && g.level.dropBeacon(this.stageBeacon); this.stageBeacon = g.level.beacon(s.x, s.z, this.war ? 0x49ff8a : 0xffd84a, 3); this.stageAt = s; }
@@ -423,8 +463,9 @@ export class Content {
 
   dispose() {
     const g = this.g;
-    for (const o of [this.mech, this.event, this.side, ...this.hazards, ...this.neutrals]) if (o && o.dispose) { try { o.dispose(); } catch (e) { /* already gone */ } }
-    this._dropSideBeacon(); for (const h of this.hazards) if (h._mark) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { /* gone */ } }
+    if (this.extraBeacon && g.level && g.level.dropBeacon) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; }
+    for (const o of [this.mech, this.event, this.side, this.extra, ...this.hazards, ...this.neutrals]) if (o && o.dispose) { try { o.dispose(); } catch (e) { report('content:dispose', e); /* already gone */ } }
+    this._dropSideBeacon(); for (const h of this.hazards) if (h._mark) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { report('content:disposeBeacon', e); /* gone */ } }
     for (const m of this.machines) { if (m.mesh && m.mesh.parent) g.scene.remove(m.mesh); for (const x of m.extra || []) if (x.parent) g.scene.remove(x); }
     for (const b of this.bleeds) { g.scene.remove(b.disc); this.drop(b.disc); }
     for (const m of this.meshes) { if (m.parent) g.scene.remove(m); this.drop(m); }

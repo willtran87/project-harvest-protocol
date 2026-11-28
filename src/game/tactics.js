@@ -16,13 +16,15 @@
 //   scatterAt(x, z, r?, T?)    raise that event yourself.
 //   spawnMini(id?, x?, z?)     place this mission's mini-boss (done automatically beside the side objective).
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { rand } from '../core/util.js';
 import { Modifiers } from './modifiers.js';
-import { MINI, MINIBOSSES, makeMini, miniTick } from './miniboss.js';
+import { MINI, MINIBOSSES, makeMini, miniTick, miniWake, miniFallen, miniLine, callsTick } from './miniboss.js';
 import { miniBounty } from '../data/economy.js';
 import { villager } from './cozy.js';
+import { control } from './control.js';
 
 // every number is a knob for the balance pass
 export const TACTICS = {
@@ -109,7 +111,7 @@ export class Tactics {
 
   onSpawn(e, opts = {}) {
     if (!this.on || !e || e.def.holo || e.def.mini) return;
-    if (!e.isBoss && !opts.noMod) { try { this.mods.roll(e, opts.mod); } catch (err) { /* a marker is decoration */ } }
+    if (!e.isBoss && !opts.noMod) { try { this.mods.roll(e, opts.mod); } catch (err) { report('tactics:modRoll', err); /* a marker is decoration */ } }
     const role = ROLE[e.def.ai]; if (!role || e.isBoss) return;
     e.role = role; if (opts.noSquad) return; // raiders with a goal join too: they take turns and fall back with the rest, but keep their own target // it still uses the ground like its role, just not in a squad
     const g = this.g, key = opts.squad; let sq = null;
@@ -264,12 +266,12 @@ export class Tactics {
   // ---------------------------------------------------------------- deaths
   _fall(e) { // a leader, an elite or a boss has gone: swarms scatter, the raiders that rallied to it lose heart
     const g = this.g; this.scatterAt(e.x, e.z);
-    let n = 0; for (const o of g.enemies) if (o.alive && o.rallyTo === e) { o.rallyTo = null; o.stunT = Math.max(o.stunT || 0, TACTICS.rally.dismay); n++; }
+    let n = 0; for (const o of g.enemies) if (o.alive && o.rallyTo === e) { o.rallyTo = null; control(o, 'stun', TACTICS.rally.dismay); n++; }
     if (n) g.floatText(e.x, 4.6, e.z, P(['Oh no, Chef!', 'COMMAND LOST']), 'warn');
   }
   onDeath(e) {
     if (!this.on) return;
-    try { this.mods.onDeath(e); } catch (err) { /* decoration */ }
+    try { this.mods.onDeath(e); } catch (err) { report('tactics:modDeath', err); /* decoration */ }
     const sq = e.squad, led = sq && sq.leader === e;
     if (sq) { this._leave(e); if (sq.members.length) { this._lead(sq); this._slots(sq); } }
     if (led || e.def.elite || e.isBoss) this._fall(e);
@@ -289,7 +291,7 @@ export class Tactics {
     }
     const e = makeMini(g, id, x, z); if (!e) return null;
     e.gy = g.structs ? g.structs.heightAt(x, z, 0) : 0; e.heading = e.aim = Math.atan2(g.player.x - x, g.player.z - z);
-    if (g.drops) { try { g.drops.berth(e, 'boss'); } catch (err) { console.warn('[drops]', err); } } // it waits packed in a carrier and unfolds when it wakes (drops.js)
+    if (g.drops) { try { g.drops.berth(e, 'boss'); } catch (err) { report('tactics:berth', err); } } // it waits packed in a carrier and unfolds when it wakes (drops.js)
     this.minis.push(e); return e;
   }
   _miniDown(e) {
@@ -297,14 +299,16 @@ export class Tactics {
     const x = rp ? rp.dx : e.x, z = rp ? rp.dz : e.z;
     if (g.stats) g.stats.miniDown = true;
     g.dropScrap(x, z, v, true); if (g.zones && g.zones.orb) { g.zones.orb(x + 1.2, z, 'mend'); g.zones.orb(x - 1.2, z); }
-    g.banner([`${e.name[0]} is off home! A big tip for you.`, `${e.name[1]} DOWN // BOUNTY PAID`], 'good', 2.6);
+    let gone = null; try { gone = miniFallen(e); } catch (err) { report('tactics:miniFallen', err); } // its calls stop and whoever it called loses heart (miniboss.js)
+    g.banner(gone || [`${e.name[0]} is off home! A big tip for you.`, `${e.name[1]} DOWN // BOUNTY PAID`], 'good', gone ? 3.6 : 2.6);
     g.audio.play('win', { vol: 0.35 }); if (g.miniBoss === e) g.miniBoss = null; e.mini.state = 'down';
   }
   barTarget() { const m = this.g.miniBoss; return m && m.alive ? m : null; }
   _minis(dt) {
     const g = this.g, pl = g.player;
     // built in the first moments (during the opening pass), so the cost of building its frame is not felt mid-fight
-    if (!this.miniMade && (this.miniT -= dt) <= 0) { this.miniMade = true; const t0 = performance.now(); try { this.spawnMini(); } catch (err) { console.warn('[miniboss]', err); } this.perf.build = performance.now() - t0; this._skip = true; }
+    try { callsTick(g); } catch (err) { report('tactics:callsTick', err); } // whoever a mini-boss has called: their pay and its cap (miniboss.js)
+    if (!this.miniMade && (this.miniT -= dt) <= 0) { this.miniMade = true; const t0 = performance.now(); try { this.spawnMini(); } catch (err) { report('tactics:spawnMini', err); } this.perf.build = performance.now() - t0; this._skip = true; }
     for (let i = this.minis.length - 1; i >= 0; i--) {
       const e = this.minis[i], S = e.mini;
       if (!e.alive) { this.minis.splice(i, 1); continue; }
@@ -317,8 +321,9 @@ export class Tactics {
         if (pl.alive && g.state === 'play' && d < MINI.wake * (g.boss && g.boss.alive && g.boss.isBoss !== false ? MINI.bossWake : 1) && (d < MINI.wake * 0.6 * (g.boss && g.boss.alive && g.boss.isBoss !== false ? MINI.bossWake : 1) || g.world.los(e.x, e.z, pl.x, pl.z))) {
           if (g.director && g.director.makeRoom) g.director.makeRoom(1); // the frame budget is a hard limit: its room is made before it joins
           S.state = 'fight'; S.awayT = 0; e.untargetable = false; e.state = 'fight'; g.enemies.push(e); g.miniBoss = e;
-          if (!S.seen && g.drops) { try { g.drops.unberth(e); } catch (err) { console.warn('[drops]', err); } }
-          if (!S.seen) { S.seen = true; g.app.ui.nameCard(P(e.name), P(['is minding this corner', 'SECTOR GUARD']), 1.7, 'boss'); g.audio.play('warn3', { vol: 0.7 }); this.cue(e, 'spawn', true); }
+          if (!S.seen && g.drops) { try { g.drops.unberth(e); } catch (err) { report('tactics:unberth', err); } }
+          try { miniWake(e, !S.seen); } catch (err) { report('tactics:miniWake', err); } // its escort lands with it, and its calls start (miniboss.js)
+          if (!S.seen) { S.seen = true; g.app.ui.nameCard(P(e.name), P(miniLine(e)), 1.7, 'boss inset') /* a strip at the lower left: full size, the name lay across the frame while it unfolded out of its carrier */; g.audio.play('warn3', { vol: 0.7 }); this.cue(e, 'spawn', true); }
         }
       } else if (S.state === 'fight') {
         miniTick(e, dt);
@@ -416,7 +421,7 @@ export class Tactics {
   }
 
   dispose() {
-    for (const e of this.minis) { if (e.alive && e.mini.state !== 'fight') { e.alive = false; try { e.dispose(); } catch (err) { /* already gone */ } } }
+    for (const e of this.minis) { if (e.alive && e.mini.state !== 'fight') { e.alive = false; try { e.dispose(); } catch (err) { report('tactics:miniDispose', err); /* already gone */ } } }
     this.minis.length = 0; this.mods.dispose(); for (const a of this.acts) this._dropAct(a); this.acts.length = 0;
     this.squads.length = 0; this.keyed.clear(); this.mat.dispose(); if (this.g.miniBoss) this.g.miniBoss = null;
   }

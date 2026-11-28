@@ -8,13 +8,10 @@ export const angDiff = (a, b) => {
   if (d < -Math.PI) d += TAU;
   return d;
 };
-export const turnToward = (a, b, max) => a + clamp(angDiff(a, b), -max, max);
 export const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 export const randSign = () => (Math.random() < 0.5 ? -1 : 1);
 export const pick = (arr) => arr[(Math.random() * arr.length) | 0];
-export const dist2 = (ax, az, bx, bz) => (ax - bx) * (ax - bx) + (az - bz) * (az - bz);
 export const smooth = (t) => t * t * (3 - 2 * t);
-export const easeOut = (t) => 1 - (1 - t) * (1 - t);
 
 // Deterministic RNG (mulberry32) with helpers.
 export function makeRng(seed) {

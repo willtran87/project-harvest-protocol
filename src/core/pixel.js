@@ -604,7 +604,7 @@ export class PixelRenderer {
   render(scene, dt = 0.016, alt = null) {
     this.fx.time += dt;
     FX_TIME.value = this.fx.time;
-    this._rect = null; // the canvas rectangle is read at most once a frame
+    if (((this._rectN = (this._rectN || 0) + 1) & 31) === 0) this._rect = null; // the canvas rectangle is read again twice a second (and on a resize): reading it every frame forced a layout of the whole HUD each time
     if (((this._swN = (this._swN || 0) + 1) & 15) === 1) { this._sweep(scene); if (alt && alt.scene) this._sweep(alt.scene); }
     { // camera zoom and lift ease toward their targets
       if (this.zoomHold > 0) this.zoomHold -= dt;
@@ -653,6 +653,21 @@ export class PixelRenderer {
       if (flat === undefined) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z; flat = g.userData.hpFlat = Math.min(x, y, z) <= Math.max(x, y, z) * 0.002; }
       if (flat) m.forceSinglePass = true; else m.userData.hpTwoPass = true;
     });
+  }
+
+  // Behind the loading screen (core/warm.js): draw `scene` into the colour target and the shadow map without putting anything
+  // on screen. layer >= 0 draws only the objects on that layer; post also runs the bloom and composite passes.
+  // second: a scene drawn beside the main one (the reveal's other layer): the light pool is not moved into it.
+  warmDraw(scene, layer = -1, post = true, second = false) {
+    const r = this.renderer, cam = this.camera;
+    this._updateCamera(); if (!second) this._preFrame(scene, 0);
+    try {
+      if (layer < 0) { this._shScene = null; this._scenePasses(scene, this.rtComp, post); return; }
+      r.shadowMap.needsUpdate = true;
+      cam.layers.set(layer);
+      r.setRenderTarget(this.rtColor);
+      r.render(scene, cam);
+    } finally { cam.layers.set(0); cam.layers.enable(1); r.setRenderTarget(null); }
   }
 
   // Frames that are standing or moving slowly are drawn on whole art pixels, so their outlines do not crawl.

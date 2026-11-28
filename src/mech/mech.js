@@ -2,7 +2,8 @@
 // two-joint arms that aim and recoil, a head on its own neck, working struts, a crouch spring,
 // back units that act, power-up / slump, and damage posture.
 import * as THREE from 'three';
-import { BUILDERS } from './builders.js';
+import { report } from '../core/report.js';
+import { BUILDERS, partSteps } from './builders.js';
 import { PARTS, DEFAULT_LOADOUT, computeStats } from './parts.js';
 import { toonMat, BASE_PAL, Builder, setSkinPat, setSoft } from '../gfx/build.js';
 import { wearOn } from './wear.js';
@@ -14,11 +15,11 @@ import { tierOf } from './species-data.js';
 import { Theme } from '../core/theme.js';
 import { TUNE } from '../core/tune.js';
 import { MechAnim } from './anim.js';
-import { Cloud, sampleCloud, layerFrame, DETAIL } from './detail.js';
-import { goldFrame, backMotion, backDrive } from './gold.js';
+import { Cloud, sampleCloud, sampleCloudSteps, layerSteps, DETAIL } from './detail.js';
+import { goldSteps, backMotionSteps, backDrive } from './gold.js';
 import { warPaint, warSeed, warSurface, sensorEye, aimGlint } from './warsurf.js';
-import { bakeMech, skinMech, skinTick, unskinMech, BAKE, tracked } from './bake.js';
-import { wireFrame, wireTick } from './wires.js';
+import { bakeMech, skinMech, bakeSteps, skinSteps, skinTick, unskinMech, stripMech, BAKE, tracked } from './bake.js';
+import { wireFrame, wireSteps, wireTick } from './wires.js';
 import { stowApply, stowArmK, poseExtras, idleLife, STOW } from './stow.js';
 import { buildTail, buildMantle, tmTick, speciesTail } from './tailmantle.js';
 import { clamp, damp, smooth, angDiff } from '../core/util.js';
@@ -72,11 +73,23 @@ export class Walker {
       t: 1, stepping: false, group: def.gait.findIndex((g) => g.includes(i)), sqz: 0, curl: 0, yaw: 0, pyaw: 0, yawFrom: 0,
     }));
     for (const leg of this.legs) { leg.foot.rotation.order = 'YXZ'; leg.fy0 = leg.foot.rotation.y; }
+    // A stance set wider than the legs can reach left them at full stretch with no room to stride: the foot was held at the
+    // limit of the leg and lifted again the moment it landed (sprawlers, crabs, the lobster). Draw such a stance in until the
+    // knee has some bend and the foot has ground to cover.
+    for (const l of this.legs) { const ox = l.homeV.x - l.hipV.x, oz = l.homeV.z - l.hipV.z, h0 = Math.hypot(ox, oz), dy = l.hipV.y - l.homeV.y, r0 = Math.sqrt(Math.max(0.02, (l.L1 + l.L2) ** 2 * 0.96 - dy * dy)); if (h0 > r0 * 0.78) { const k = (r0 * 0.78) / h0; l.homeV.x = l.hipV.x + ox * k; l.homeV.z = l.hipV.z + oz * k; l.cur.copy(l.homeV); } l.eta = 9; l.lk = 1; }
+    this._eta = [9, 9];
     this.bob = 0;
     this.sway = 0; this.stride = 0;      // hips shift over the standing foot; the pelvis turns with the stride
     this.pushX = 0; this.pushZ = 0;      // a shove on the hips (stagger); the feet stay where they are
     this.idleSway = 0;                   // slow weight shift while standing
     { let w = 0; for (const l of this.legs) w += Math.abs(l.homeV.x); this.swayAmp = Math.min(0.1, (w / this.legs.length) * 0.16) / Math.max(1, this.legs.length / 2); }
+    // what makes one gait read differently from another (all optional, set on the legs build's walker def):
+    //   swayK  how far the hips swing over the standing foot (a waddle is 2+)      bobK  how much the body rises over a swinging foot (a stomp is 2+)
+    //   rock   side-to-side roll of the pelvis, radians at full sway                 lag   stagger between the legs of one set, so they ripple instead of moving as one
+    //   flex   spine flex: the body pitches as the front or the back pair reaches    yawK  how much the pelvis turns with the stride
+    this.swayAmp = Math.min(0.24, this.swayAmp * (def.swayK ?? 1));
+    this.rock = 0; this.pitch = 0;
+    if (def.lag) for (const l of this.legs) l.lag = ((l.i * 0.618) % 1) * def.lag;
     this.extraDrop = 0; // crouch added by the frame (landing, bracing, powering down)
   }
 
@@ -98,14 +111,20 @@ export class Walker {
     const drop = Math.min(0.22, speed * 0.02) + this.extraDrop;
     const steppingGroup = [false, false];
     for (const leg of this.legs) if (leg.stepping) steppingGroup[leg.group] = true;
-    let lift = 0, sway = 0, land = 0, stride = 0;
+    let lift = 0, land = 0, stride = 0, strideN = 0, liftF = 0, liftB = 0;
     const ry = root.rotation.y, mdx = speed > 0.2 ? dx : 0, mdz = speed > 0.2 ? dz : 1;
+    // when each set of legs will next lift (seconds, from last frame): a lifting leg sizes its step from this so the two sets stay half a cycle apart
+    const eta = this._eta, vv = Math.max(speed, 0.1); eta[0] = eta[1] = 9; for (const leg of this.legs) if (leg.eta < eta[leg.group]) eta[leg.group] = leg.eta;
     for (const leg of this.legs) {
       const dy = leg.hipV.y - drop - leg.homeV.y;
       const reach = Math.sqrt(Math.max(0.02, (leg.L1 + leg.L2) ** 2 * 0.96 - dy * dy));
-      const thresh = Math.min(def.stepLen * (1 + speed * 0.1), reach * 0.8);
-      const lead = thresh * 0.85;
-      const stepT = clamp(((lead + thresh) / Math.max(speed, 0.1)) * 0.42, 0.06, def.stepTime);
+      // room: how far the foot can trail behind its stance, and reach ahead of it, along the line of travel before the leg is at
+      // full stretch. A step is never longer than its room, so a foot is lifted by the gait and not snatched up at the limit of the leg
+      // (which ignored the other set and let every leg fall into step: bipeds hopped on both feet at any speed above a stroll).
+      const ox = leg.homeV.x - leg.hipV.x, oz = leg.homeV.z - leg.hipV.z, od = ox * mdx + oz * mdz, lim = Math.max(0.05, reach * 0.96 - this.swayAmp), disc = Math.sqrt(Math.max(0, od * od - ox * ox - oz * oz + lim * lim));
+      const thresh = Math.max(0.05, Math.min(def.stepLen * (1 + speed * 0.1), reach * 0.8, (od + disc) * 0.92 - speed * dt * 1.5));
+      const lead = Math.max(0.02, Math.min(thresh * 0.85, (disc - od) * 0.92));
+      const stepT = clamp(((lead + thresh) / vv) * 0.42, 0.06, def.stepTime);
       let curl = 0;
       if (skate) {
         // dashing: a skater's lunge, one set of feet leading and the other trailing just off the ground
@@ -114,22 +133,22 @@ export class Walker {
         leg.cur.lerp(_t, 1 - Math.exp(-18 * dt));
         leg.planted.copy(leg.cur); root.localToWorld(leg.planted);
         leg.stepping = false; leg.pyaw = ry; leg.yaw = damp(leg.yaw, 0, 18, dt);
-        curl = g < 0 ? 0.5 : 0.12;
+        curl = g < 0 ? 0.5 : 0.12; leg.eta = 9; leg.lk = 1;
       } else if (leg.stepping) {
         leg.t += dt / stepT;
-        const k = smooth(Math.min(1, leg.t));
-        _t.set(leg.homeV.x + dx * lead, leg.homeV.y, leg.homeV.z + dz * lead);
+        const k = smooth(Math.min(1, leg.t)), ld = lead * leg.lk;
+        leg.eta = speed > 0.5 ? Math.max(0, 1 - leg.t) * stepT + (ld + thresh) / vv : 9;
+        _t.set(leg.homeV.x + dx * ld, leg.homeV.y, leg.homeV.z + dz * ld);
         root.localToWorld(_t);
         _w.lerpVectors(leg.from, _t, k);
         leg.cur.copy(_w).applyMatrix4(inv);
         const up = Math.sin(Math.PI * k) * def.stepHeight;
         leg.cur.y = leg.homeV.y + up;
-        lift += up;
+        lift += up; if (leg.homeV.z > 0) liftF += up; else liftB += up;
         { // the ankle: push off the toes, swing through level, reach with the heel; never further than the lift gives room for
           const tl = leg.toeL || 0.3, a = k < 0.4 ? Math.sin((k / 0.4) * Math.PI) * 0.75 : k > 0.55 ? -Math.sin(((k - 0.55) / 0.45) * Math.PI) * 0.4 : 0;
           curl = a > 0 ? Math.min(a, Math.asin(Math.min(1, up / tl)) + 0.1) : Math.max(a, -Math.asin(Math.min(1, up / (tl * 0.6))) - 0.06); }
         leg.yaw = leg.yawFrom * (1 - k);     // the foot swings back in line with the body as it travels
-        sway -= Math.sign(leg.homeV.x) * Math.sin(Math.PI * k);
         if (leg.t >= 1) {
           leg.planted.copy(_t);
           leg.stepping = false; leg.pyaw = ry; leg.yaw = 0;
@@ -141,22 +160,29 @@ export class Walker {
         leg.cur.y = leg.homeV.y;
         const ex = leg.cur.x - leg.homeV.x, ez = leg.cur.z - leg.homeV.z;
         const err = Math.hypot(ex, ez);
-        const need = speed > 0.3 ? thresh : 0.14;
+        const need = (speed > 0.3 ? thresh : 0.14) * (1 + (leg.lag || 0));
         const otherBusy = steppingGroup[1 - leg.group];
         // a planted foot stays exactly where it landed, facing the way it landed, until it is lifted:
         // if the hips have left it behind or the body has turned too far over it, it steps now instead of being dragged
         leg.yaw = angDiff(ry, leg.pyaw);
-        const over = Math.hypot(leg.cur.x - leg.hipV.x, leg.cur.z - leg.hipV.z) > reach * 0.96 - speed * dt * 2;
+        const over = Math.hypot(leg.cur.x - leg.hipV.x, leg.cur.z - leg.hipV.z) > reach * 0.96;
+        leg.eta = speed > 0.5 ? Math.max(0, (need + ex * mdx + ez * mdz) / vv) : 9;
         if ((err > need && !otherBusy) || err > thresh * 2.4 || over || Math.abs(leg.yaw) > 0.62 || (Math.abs(leg.yaw) > 0.3 && !otherBusy)) {
           leg.stepping = true; leg.t = 0; leg.from.copy(leg.planted); leg.yawFrom = leg.yaw;
           steppingGroup[leg.group] = true;
+          if (this.legs.length <= 2 || leg.homeV.z > 0) this.side = -Math.sign(leg.homeV.x); // the weight goes onto the other foot (on four or six legs the front pair leads: a diagonal pair would cancel to nothing)
+          // this foot should next lift half a cycle after the other set does: if that set is due sooner, land short of the full reach
+          const S = (lead + thresh) / vv, want = eta[1 - leg.group] + (S + stepT) / 2 - stepT;
+          leg.lk = speed > 0.5 && eta[1 - leg.group] < 8 ? clamp((want * vv - thresh) / lead, 0.3, 1) : 1;
+          leg.eta = stepT + (lead * leg.lk + thresh) / vv; eta[leg.group] = leg.eta;
         }
-        stride += Math.sign(leg.homeV.x) * (leg.cur.z - leg.homeV.z);
+        stride += Math.sign(leg.homeV.x) * (leg.cur.z - leg.homeV.z); strideN += thresh;
       }
       if (this.tuck) { // packed (stow.js): the foot is drawn in under its hip; below zero it reaches out past its stance as the leg unfolds, one leg after another
-        const n1 = this.legs.length - 1, f = n1 > 0 ? leg.i / n1 : 0, tk = this.tuck > 0 ? clamp((this.tuck - f * 0.3) / 0.7, 0, 1) : this.tuck, e = tk < 0 ? Math.max(-0.4, tk * 2.4) : tk * tk * (3 - 2 * tk);
-        const out = e < 0 ? -e * (leg.L1 + leg.L2) * 0.3 : 0, ol = Math.hypot(leg.homeV.x, leg.homeV.z) || 1; // the reach past the stance, away from the centre
-        leg.cur.set(leg.homeV.x + (leg.hipV.x * 0.72 - leg.homeV.x) * 0.9 * Math.max(0, e) + (leg.homeV.x / ol) * out, leg.homeV.y, leg.homeV.z + (leg.hipV.z * 0.72 - leg.homeV.z) * 0.9 * Math.max(0, e) + (leg.homeV.z / ol) * out);
+        const n1 = this.legs.length - 1, f = n1 > 0 ? leg.i / n1 : 0, tk = this.tuck > 0 ? clamp((this.tuck - f * 0.45) / 0.55, 0, 1) : this.tuck, e = tk < 0 ? Math.max(-0.7, tk * 5) : tk * tk * (3 - 2 * tk);
+        const out = e < 0 ? -e * (leg.L1 + leg.L2) * 0.55 : 0, ol = Math.hypot(leg.homeV.x, leg.homeV.z) || 1; // the kick out past the stance, away from the centre
+        // (tuckUp: with the hull hoisted on jacks the foot is also drawn up off the floor, and swings down as the leg unfolds)
+        leg.cur.set(leg.homeV.x + (leg.hipV.x * 0.72 - leg.homeV.x) * 0.9 * Math.max(0, e) + (leg.homeV.x / ol) * out, leg.homeV.y + (this.tuckUp || 0) * Math.max(0, e) + out * 0.3, leg.homeV.z + (leg.hipV.z * 0.72 - leg.homeV.z) * 0.9 * Math.max(0, e) + (leg.homeV.z / ol) * out);
         leg.planted.copy(leg.cur); root.localToWorld(leg.planted); leg.stepping = false; leg.pyaw = ry; leg.yaw = 0; curl = Math.max(0, e) * 0.3;
       }
       // keep the foot inside reach so it never floats
@@ -171,9 +197,16 @@ export class Walker {
       { const fk = leg.fk || 1; leg.foot.scale.set(fk * (1 + leg.sqz * 0.2), fk * (1 - leg.sqz * 0.18), fk * (1 + leg.sqz * 0.2)); }
     }
     const n = this.legs.length;
-    this.sway = damp(this.sway, clamp(sway, -1, 1) * this.swayAmp * (skate ? 0 : 1) + this.idleSway, 9, dt);
-    this.stride = damp(this.stride, skate ? 0 : clamp(stride / (n * def.stepLen), -1, 1), 10, dt);
-    this.bob = -drop + (lift / n) * 0.12 - (land / n) * 0.03; // rises over the swinging foot, sinks as a foot takes the weight
+    // the weight sits over the standing foot from the moment the other lifts until the next one does (a pulse that lasted only
+    // the swing never built up on a quick gait: a waddle rocked a fifth of what it was given, and anything at a run not at all)
+    const sd = speed > 0.3 && !skate ? this.side || 0 : 0;
+    this.sway = damp(this.sway, sd * this.swayAmp + this.idleSway, 9, dt);
+    this.stride = damp(this.stride, skate || speed < 0.3 ? 0 : clamp(stride / Math.max(0.05, strideN), -1, 1), 10, dt);
+    this.bob = -drop + (lift / n) * 0.2 * (def.bobK ?? 1) - (land / n) * 0.04 * (def.bobK ?? 1); // rises over the swinging foot, sinks as a foot takes the weight
+    // the body tips over the standing foot. nod: the body pitches as each foot takes the weight.
+    this.rk = damp(this.rk || 0, sd, 11, dt);
+    this.rock = def.rock ? -this.rk * def.rock : 0;
+    this.pitch = def.flex || def.nod ? damp(this.pitch, (def.flex ? (skate ? -def.flex * 0.5 : clamp((liftB - liftF) / Math.max(0.05, def.stepHeight), -1, 1) * def.flex) : 0) + (def.nod && !skate ? Math.min(1, (land / n) * 2) * def.nod : 0), 14, dt) : 0;
     return this.bob;
   }
 
@@ -207,6 +240,12 @@ function bodyCloudOf(core, fk, seat, objs, torso) {
   let c = BODY_CLOUDS.get(key); if (c) return c;
   c = sampleCloud(objs, torso, 0.07); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
 }
+// the same, measured with pauses (a frame made a stage at a time)
+function* bodyCloudSteps(core, fk, seat, objs, torso) {
+  const key = core + '|' + Theme.idx + '|' + fk.toFixed(3) + '|' + seat.toFixed(3);
+  let c = BODY_CLOUDS.get(key); if (c) return c;
+  c = yield* sampleCloudSteps(objs, torso, 0.07); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
+}
 
 export class Mech {
   constructor(loadout, paint = {}, opts = {}) {
@@ -215,7 +254,7 @@ export class Mech {
     this.paint = { ...paint, ...(opts.pal || {}) };
     this.pal = { ...BASE_PAL, ...foodPal(this.paint), ...this.paint };
     this.mat = toonMat();
-    this.root = new THREE.Group();
+    this.root = new THREE.Group(); this.root.userData.mech = true; // marks a frame for whole-scene passes that leave frames alone (overlaybias.js)
     this.scale = opts.scale || 1;
     this._hostile = !!opts.sleeper;
     this.sleeper = !!opts.sleeper && !Theme.idx; // a held food animal, dreaming at the Long Table
@@ -235,13 +274,17 @@ export class Mech {
     this.power = 1; this.powerTo = 1; this.hurt = 0; this.twT = 1; this.backK = 0; this.backPop = 0; this._ly = 0;
     if (this.mat.userData.char) { this.mat.userData.char.value = 0.5; this.mat.userData.dmgColor.value.set(Theme.idx ? 0x100e12 : 0x6a3a22); }
     this.heading = 0; this.aim = 0;
-    this.build();
+    if (!opts.defer) this.build(); // defer: the caller drives buildSteps() itself, a stage per frame (game/framepool.js)
   }
 
   setPaint(paint) { Object.assign(this.paint, paint); this.build(); }
   setLoadout(lo) { this.loadout = { ...DEFAULT_LOADOUT, ...lo }; if (this.loadout.back !== undefined) { if (!lo.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; } this.build(); }
 
-  build() {
+  build() { const it = this.buildSteps(); while (!it.next().done) { /* all at once */ } }
+  // The same build a stage at a time: a whole frame is tens of milliseconds, so a frame built during play (the held-frame pool,
+  // game/framepool.js) is resumed once per rendered frame. The module-wide build settings are set for each stage and put back
+  // after it, so another frame built whole in between is not disturbed and does not disturb this one.
+  *buildSteps() {
     const root = this.root;
     for (let i = root.children.length - 1; i >= 0; i--) {
       const c = root.children[i];
@@ -251,14 +294,13 @@ export class Mech {
     const wp = warPaint(this.paint, this.hostile), pal = (this.pal = { ...BASE_PAL, ...foodPal(wp), ...wp });
     const lo = this.loadout, mat = this.mat;
     warSurface(mat, !!Theme.idx, warSeed(lo, this.hostile ? (this._wseed || (this._wseed = Math.floor(Math.random() * 60))) : 0), this.hostile);
-    this._baked = false; this._bakeN = 0; if (this._skin) unskinMech(this); this._skinOff = false; this._skinWait = 2;
+    this._baked = false; this._bakeN = 0; if (this._skin) unskinMech(this); this._skinOff = false; this._skinWait = 2; this._plan = null; // (a rebuilt frame's staged-damage plan, bake.js, is worked out again)
     this._fitDone = false; this.bodyFit = null;
     this._dang = []; this.anim = null; // loose parts collected while assembling, animated by MechAnim
     if (mat.userData.dmgColor) { mat.userData.dmgColor.value.set(Theme.idx ? 0x100e12 : 0x6a3a22); mat.userData.rim.value = Theme.idx ? (this.hostile ? 1.5 : 1.0) : 0.42; mat.userData.rimColor.value.set(Theme.idx ? (this.hostile ? 0xff78dc : 0x7fd8ff) : 0xfff0d0); } // war: a held frame is rimmed in the Chorus's pink (the same colour as its control wires and lamps), the player's own in cyan
     this.stats = computeStats(lo);
-    setSkinPat((PARTS[lo.pattern] || {}).pat ?? -1);
-    setSoft(Theme.idx ? 1 : 1.7); // market frames are rounder at every edge
-    try { this._assemble(root, pal, lo, mat); } finally { setSkinPat(-1); setSoft(1); }
+    const pat = (PARTS[lo.pattern] || {}).pat ?? -1, soft = Theme.idx ? 1 : 1.7, it = this._assemble(root, pal, lo, mat); // market frames are rounder at every edge
+    for (;;) { setSkinPat(pat); setSoft(soft); let r; try { r = it.next(); } finally { setSkinPat(-1); setSoft(1); } if (r.done) return; yield; }
   }
 
   // Market hostiles are guests who never left the table: a nightcap, an apron and slippers.
@@ -274,26 +316,28 @@ export class Mech {
       for (let i = 0; i < 3; i++) hb.torus(white, r * (0.86 - i * 0.2), 0.022, 0, ty + 0.1 + i * 0.12, cz - i * 0.04, Math.PI / 2 - 0.3, 0, 0, 8);
       if (h % 3 === 0) wearOn(hb, 'scarf', { ty, cz, r, ny: box.min.y + 0.07, nr: Math.min(0.5, Math.max(0.26, (box.max.x - box.min.x) * 0.36)), col, alt: white }); // some went to bed in their scarf
       Hd.group.add(hb.build(mat)); // unnamed, so it is merged into the head it sits on
-    } catch (e) { /* decoration only */ }
+    } catch (e) { if (e !== 0) report('mech:headDress', e); /* decoration only; a capless frame leaves the block with `throw 0` */ }
     try {
       const ab = new Builder(pal), y = Math.max(0.2, C.shoulderY * 0.45), sl = sliceAt(BP, y + seat), w = Math.min(1.5, Math.max(0.6, sl.hx * 1.3)), z = sl.z1 + 0.04;
       ab.rbox(white, w, 0.7, 0.07, 0, y - 0.1, z, 0.05); ab.rbox(col, w * 0.5, 0.26, 0.09, 0, y - 0.2, z + 0.02, 0.04); ab.box(col, w + 0.1, 0.07, 0.09, 0, y + 0.26, z);
       for (let i = -2; i <= 2; i++) ab.ball(white, 0.06, 0, i * w * 0.22, y - 0.47, z + 0.01, 1, 0.8, 0.6);
       torso.add(ab.build(mat));
-    } catch (e) { /* decoration only */ }
-    try { if (L.walker) for (const leg of L.walker.legs) { const sb = new Builder(pal); sb.ball(col, 0.2, 1, 0, 0.1, 0.1, 1.1, 0.6, 1.5); sb.ball(white, 0.09, 0, 0, 0.2, 0.3); leg.foot.add(sb.build(mat)); } } catch (e) { /* decoration only */ }
+    } catch (e) { report('mech:apron', e); /* decoration only */ }
+    try { if (L.walker) for (const leg of L.walker.legs) { const sb = new Builder(pal); sb.ball(col, 0.2, 1, 0, 0.1, 0.1, 1.1, 0.6, 1.5); sb.ball(white, 0.09, 0, 0, 0.2, 0.3); leg.foot.add(sb.build(mat)); } } catch (e) { report('mech:footDress', e); /* decoration only */ }
   }
 
-  _assemble(root, pal, lo, mat) {
+  *_assemble(root, pal, lo, mat) { // (a generator: each `yield` is a place the build may pause until the next frame; none sits between a part build and the take* call that collects what it registered)
     // the body is built and measured first: the legs stand to suit it and everything else hangs from its real surface (sockets.js)
     const C = (this.core = BUILDERS[lo.core](pal, mat));
     C.head = [...C.head]; C.back = [...C.back];
+    yield; // (only head builders register sockets, eyes and mouths: none is left waiting across this pause)
     // in the market the food is the silhouette: the body is scaled up and everything hangs off the bigger shape
     const fk = (this.coreBase = (Theme.idx ? 1 : 1.28) * (1 + (this.useTiers ? tierOf(lo.core) : 0) * 0.04)); // an evolved body is bigger, and everything is fitted to the size it really is
-    if (!Theme.idx) { try { puffBody(C.group, 0.09, 0.7); C.shoulderX += 0.05; } catch (e) { /* softness only */ } } // market bodies are pillowy: fuller volumes, soft edges
+    if (!Theme.idx) { try { puffBody(C.group, 0.09, 0.7); C.shoulderX += 0.05; } catch (e) { report('mech:puffBody', e); /* softness only */ } yield; } // market bodies are pillowy: fuller volumes, soft edges
     if (fk !== 1) { C.shoulderX *= fk; C.shoulderY *= fk; C.head = C.head.map((v) => v * fk); C.back = C.back.map((v) => v * fk); C.group.scale.setScalar(fk); }
     const BP = (this.bodyProfile = profile(lo.core, C.group));
-    const L = (this.legs = BUILDERS[lo.legs](pal, mat));
+    yield;
+    const L = (this.legs = yield* partSteps(lo.legs, pal, mat));
     if (!Theme.idx) { // market frames are food first: a big body on short, stubby legs
       const k = 0.78; L.hipY *= k;
       if (L.walker) {
@@ -307,6 +351,7 @@ export class Mech {
       if (stn.sx !== 1 || stn.sz !== 1) { for (const d of L.walker.legs) { d.hip = [d.hip[0] * stn.sx, d.hip[1], d.hip[2] * stn.sz]; d.home = [d.home[0] * stn.sx, d.home[1], d.home[2] * stn.sz]; } if (L.body) { L.body.scale.x *= stn.sx; L.body.scale.z *= stn.sz; } }
       hipJoints(L, pal, mat);
     }
+    yield;
     root.add(L.group);
     // market riders: carts, wheels and saucers are ridden, with feet over the front and a tail out the back
     if (!Theme.idx && L.kind !== 'walker' && L.kind !== 'slither') {
@@ -324,6 +369,7 @@ export class Mech {
       leg.upper.parent.add(st.g);
       this.legStruts.push({ st, leg, zo: leg.L1 * 0.24 + 0.08 });
     }
+    yield;
     const torso = (this.torso = new THREE.Object3D());
     torso.position.y = L.hipY;
     root.add(torso);
@@ -332,6 +378,7 @@ export class Mech {
     C.group.position.y = -seat; C.shoulderY -= seat; C.head[1] -= seat; C.back[1] -= seat;
     const SK = (this.sockets = sockets(BP, C, seat));
     torso.add(seatCollar(BP, L, seat, pal, mat));
+    yield;
     const cb = localBox(C.group); // the body's real extents: faces, toppings, wear and trim are fitted to it
     torso.add(C.group);
     if (!Theme.idx) { // a furry torso the food sits on, so there is an animal in there
@@ -340,8 +387,9 @@ export class Mech {
       tb.flex(0.3, true); for (let i = 0; i < 3; i++) tb.cone('SL', 0.08, 0.2, 4, (i - 1) * 0.12, top * 0.9, tr * 0.8, 1.2, 0, (i - 1) * -0.3); tb.flex(0);
       const fur = tb.build(mat); fur.name = 'fur'; torso.add(fur);
     }
+    yield;
     takeEyes(); takeMouths();
-    const Hd = (this.head = BUILDERS[lo.head](pal, mat));
+    const Hd =(this.head = BUILDERS[lo.head](pal, mat));
     const hbox = localBox(Hd.group), eyeSock = takeEyes(), mSock = takeMouths();
     // every market head can chew, cheer and yelp: heads that registered no mouth get one under the eyes
     if (!Theme.idx && !mSock.length && eyeSock.length) { const e = eyeSock.reduce((a, q) => (q.x > a.x ? q : a)); mSock.push({ x: 0, y: e.y - 0.2 * (e.s || 1) - 0.03, z: e.z + 0.03, w: 0.2 }); }
@@ -353,15 +401,19 @@ export class Mech {
     const hs = (this.headK = (face ? face[3] : 1.24) * (Theme.idx ? 1 : 1.08)); // bigger heads read better; bigger still in the market
     Hd.group.scale.setScalar(hs);
     Hd.group.rotation.order = 'YXZ';
+    yield; // (the head's sockets are collected above)
     this.sensor = null;
-    if (Theme.idx) { try { const se = sensorEye(pal, mat, 0.1, this.hostile); se.position.set(hbox.max.x * 0.52, hbox.max.y + 0.04, (hbox.min.z + hbox.max.z) / 2 + 0.14); Hd.group.add(se); if (!this.hostile) this.sensor = se; } catch (e) { /* decoration only */ } } // war frames carry a hooded sensor that watches the target
+    if (Theme.idx) { try { const se = sensorEye(pal, mat, 0.1, this.hostile); se.position.set(hbox.max.x * 0.52, hbox.max.y + 0.04, (hbox.min.z + hbox.max.z) / 2 + 0.14); Hd.group.add(se); if (!this.hostile) this.sensor = se; } catch (e) { report('mech:sensorEye', e); /* decoration only */ } } // war frames carry a hooded sensor that watches the target
     // the body's real surface as points (torso frame): heads, crests, evolution pieces and wear are seated on it, not on estimates
     const bodyCloud = () => this._bc || (this._bc = bodyCloudOf(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso));
+    yield;
     try { // a neck that stops short of the body is pulled in until it meets it
-      torso.add(Hd.group); const hc = sampleCloud([Hd.group], torso, 0.11), bc = bodyCloud(), HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
-      for (let i = 0; i < HP.length; i += st) { const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.5); if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]]; }
+      torso.add(Hd.group); const hc = yield* sampleCloudSteps([Hd.group], torso, 0.11); yield;
+      if (!this._bc) this._bc = yield* bodyCloudSteps(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso); // (what bodyCloud() below returns)
+      const bc = bodyCloud(); yield; const HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
+      for (let i = 0, n = 0; i < HP.length; i += st) { if (++n % 48 === 0) yield; const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.5); if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]]; }
       if (best && best[3] > 0.025) { const k = (best[3] + 0.03) / best[3]; Hd.group.position.x += best[0] * k; Hd.group.position.y += best[1] * k; Hd.group.position.z += best[2] * k; }
-    } catch (e) { /* placement stays as estimated */ }
+    } catch (e) { report('mech:headPlace', e); /* placement stays as estimated */ }
     const th = this.useTiers ? tierOf(lo.head) : 0, tc = this.useTiers ? tierOf(lo.core) : 0;
     if (th) { Hd.group.scale.setScalar(hs * (1 + th * 0.035)); const czc = (hbox.min.z + hbox.max.z) / 2, hcl = sampleCloud([Hd.group], Hd.group, 0.05), cy = hcl.topW(0, czc + 0.02, 0.15, Math.max(0.7, hbox.max.y - 0.08)), cyl = hcl.top(0, czc + 0.02, 0.05) ?? cy; // the crest stands on the skull's real top between the ears, its pin run down to the surface under it
       const cr = tierCrest(pal, mat, th, cy - 0.02, czc - 0.24, Math.min(0.7, Math.max(0.3, (hbox.max.x - hbox.min.x) / 2 * 0.86)), Math.min(0.9, 0.34 + (cy - cyl))); cr.name = 'tierCrest'; Hd.group.add(cr); this._dang.push({ node: cr, k: 80, d: 6, gain: 0.3, amp: 0.1, idle: 0.008 }); }
@@ -382,7 +434,8 @@ export class Mech {
     });
     this.blinkT = 1 + Math.random() * 3; this.blink = 0; this.eyeOpen = 1; this.lookX = 0;
     torso.add(Hd.group);
-    this.arms = [1, -1].map((side) => {
+    yield;
+    this.arms = []; for (const side of [1, -1]) { if (side < 0) yield; this.arms.push(yield* (function* () { // (one arm, then a pause, then the other; pauses inside each, never between a part build and the take* that collects it)
       const pivot = new THREE.Object3D();
       pivot.position.set(side * C.shoulderX, C.shoulderY, 0);
       if (!Theme.idx) pivot.scale.setScalar(0.84); // stubby arms
@@ -394,8 +447,9 @@ export class Mech {
       pivot.add(A.group);
       // shoulder mount on top of the pauldron
       const shId = side > 0 ? lo.sl : lo.sr;
-      if (shId && shId !== 'sh_none' && BUILDERS[shId]) { const SH = BUILDERS[shId](pal, mat, side).group; { const mp = mountPoint(A.group); let my = mp[1]; try { const over = sampleCloud([A.group], A.group, 0.07).top(mp[0], mp[2], 0.22); if (over !== undefined && over - 0.14 > my) my = over - 0.14; } catch (e) { /* keep the estimate */ } SH.position.set(mp[0], my, mp[2]); } SH.name = 'shoulderMount'; A.group.add(SH); this._dang.push({ node: SH, k: 75, d: 6, gain: 0.7, amp: 0.26, idle: 0.01 }); } // sits on top of whatever pauldron is fitted
+      if (shId && shId !== 'sh_none' && BUILDERS[shId]) { const SH = BUILDERS[shId](pal, mat, side).group; { const mp = mountPoint(A.group); let my = mp[1]; try { const over = sampleCloud([A.group], A.group, 0.07).top(mp[0], mp[2], 0.22); if (over !== undefined && over - 0.14 > my) my = over - 0.14; } catch (e) { report('mech:shoulderPlace', e); /* keep the estimate */ } SH.position.set(mp[0], my, mp[2]); } SH.name = 'shoulderMount'; A.group.add(SH); this._dang.push({ node: SH, k: 75, d: 6, gain: 0.7, amp: 0.26, idle: 0.01 }); } // sits on top of whatever pauldron is fitted
       const limb = takeLimb();
+      yield;
       const hand = new THREE.Object3D();
       let upper = null, elbow = null, strut = null;
       if (limb) {
@@ -413,18 +467,21 @@ export class Mech {
         pivot.add(hand);
       }
       const wid = side > 0 ? lo.wl : lo.wr;
-      DETAIL.lite = !this.useTiers; let W; try { W = BUILDERS[wid](pal, mat); } finally { DETAIL.lite = false; } // hostiles (a dozen on screen) get the lighter weapon dressing
+      yield;
+      let W; { const it = partSteps(wid, pal, mat); for (;;) { let r; DETAIL.lite = !this.useTiers; try { r = it.next(); } finally { DETAIL.lite = false; } if (r.done) { W = r.value; break; } yield; } } // hostiles (a dozen on screen) get the lighter weapon dressing (set again for each step of it)
       const wk = Theme.idx ? 1.3 : 1.36; // weapons are a frame's main feature: make them read (the market arm is itself scaled down)
       W.group.scale.setScalar(wk);
       hand.add(W.group);
       if (!Theme.idx) { const hb = new Builder(pal); hb.ball('S', 0.13, 0, 0, 0.19, 0.14, 1.2, 0.7, 1.4); hb.ball('S', 0.1, 0, 0.17, 0.02, 0.16, 0.7, 1, 1.2); hb.ball('S', 0.1, 0, -0.17, 0.02, 0.16, 0.7, 1, 1.2); const hm = hb.build(mat); hm.scale.setScalar(wk * 1.22); hand.add(hm); } // fingers wrapped round the handle
       return { side, pivot, pauld: A.group, upper, elbow, limb, strut, hand, weapon: W, def: PARTS[wid], muzzle: new THREE.Vector3(...W.muzzle).multiplyScalar(wk),
         kick: 0, swing: 0, spinV: 0, baseX: side * C.shoulderX, ready: 0, pitch: 0, conv: 0, jolt: 0 };
-    });
+    }).call(this)); }
     // two back hardpoints. A lone unit sits in the middle at full size; a pair sits side by side, a little smaller and angled out.
+    yield;
     const bids = [lo.bl || 'b_none', lo.br || 'b_none'], pair = bids[0] !== 'b_none' && bids[1] !== 'b_none';
-    this.backs = bids.map((id, i) => {
+    const backOf = function* (id, i) {
       const U = (BUILDERS[id] || BUILDERS.b_none)(pal, mat), side = i ? -1 : 1;
+      yield;
       const off = pair ? side * Math.min(0.66, C.shoulderX * 0.56) : 0, sc = pair ? 0.7 : 1, yaw = pair ? side * 0.2 : 0;
       // the pack sits on the body's real back surface at its own offset from the centre line, its front face let into a mounting plate
       const fitted = id !== 'b_none' && U.group.children.length > 0, ubox = fitted ? localBox(U.group) : null;
@@ -446,8 +503,11 @@ export class Mech {
       if (fitted) { // a carrying arm from the plate into the middle of the pack, so the two are always visibly joined
         const zc = bz + ((ubox.min.z + ubox.max.z) / 2) * sc, z1 = surf + 0.1, len = z1 - zc; if (len > 0.12) { const ab = new Builder(pal); ab.cyl(Theme.idx ? 'K' : 'wood', 0.085 * sc, 0.085 * sc, len, 6, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, (z1 + zc) / 2, Math.PI / 2); ab.torus(Theme.idx ? 'L' : 'SL', 0.11 * sc, 0.03, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, z1 - 0.12, 0, 0, 0, 8); const am = ab.build(mat); am.name = 'packPlate'; torso.add(am); }
       }
-      return { unit: U, group: U.group, base: [px, C.back[1], bz], sc, yaw, kind: (PARTS[id] || {}).bk || 'none', k: 0, pop: 0, movers: backMotion(U, id, (PARTS[id] || {}).bk || 'none', pal, mat) };
-    });
+      yield;
+      const movers = yield* backMotionSteps(U, id, (PARTS[id] || {}).bk || 'none', pal, mat);
+      return { unit: U, group: U.group, base: [px, C.back[1], bz], sc, yaw, kind: (PARTS[id] || {}).bk || 'none', k: 0, pop: 0, movers };
+    };
+    this.backs = []; for (let i = 0; i < bids.length; i++) { this.backs.push(yield* backOf(bids[i], i)); yield; } // (a pack in three steps, then a pause)
     this.back = this.backs[0].kind !== 'none' || this.backs[1].kind === 'none' ? this.backs[0].unit : this.backs[1].unit;
     this.backBase = C.back; this.backKind = this.backs[0].kind;
     // light arms kick, heavy arms soak it up; light heads snap round, heavy heads follow; big bodies breathe slowly
@@ -455,27 +515,32 @@ export class Mech {
     // flair: carried on a pole behind one shoulder
     if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !(PARTS[lo.flair] || {}).wear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
     // tail and mantle: seated on the hull's own rear and upper back (tailmantle.js). A held frame wears its species' tail.
+    yield;
     this.tail = null; this.mantle = null;
     try {
       const bc2 = bodyCloud(), tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail((PARTS[lo.core] || {}).species) : null);
       if (tid) { const TL = buildTail(tid, pal, mat); if (TL) { const ty = Math.max(0.16, C.shoulderY * 0.3), rz = bc2.front(0, ty, 0.16, true); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.05); TL.k = Math.min(2.3, Math.max(1.4, C.shoulderX * 1.8)); TL.root.scale.setScalar(TL.k); torso.add(TL.root); this.tail = TL; } }
       if (lo.mantle && lo.mantle !== 'mt_none' && !L.flying && L.kind !== 'flyer') { const MT = buildMantle(lo.mantle, pal, mat); if (MT) { const sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5))); torso.add(MT.root); this.mantle = MT; } }
-    } catch (e) { console.warn('[tailmantle]', e); }
+    } catch (e) { report('mech:tailmantle', e); }
+    yield;
     // war layer: hardware that says what this hull is for
-    if (Theme.idx) { const wkit = warKit(lo.core, C, pal, mat); wkit.name = 'warKit'; torso.add(wkit); }
-    try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { /* dressing is decoration only */ }
-    if (this.sleeper) this._dressSleeper(pal, mat, torso, Hd, BP, C, seat, L);
+    if (Theme.idx) { const wkit = warKit(lo.core, C, pal, mat); wkit.name = 'warKit'; torso.add(wkit); yield; }
+    try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { report('mech:surfaceDress', e); /* dressing is decoration only */ }
+    yield;
+    if (this.sleeper) { this._dressSleeper(pal, mat, torso, Hd, BP, C, seat, L); yield; }
     // worn flair: a hat on the skull and a scarf at the neck, drawn as one piece that becomes part of the head
     { const wr = (PARTS[lo.flair] || {}).wear; if (wr) { try {
       const wb = new Builder(pal), czc = (hbox.min.z + hbox.max.z) / 2, hw = hbox.max.x - hbox.min.x;
       const ty = topAt(Hd.group, 0, czc, 0.2, Math.max(0.5, hbox.max.y - 0.08)) - 0.03, r = clamp(hw * 0.3, 0.24, 0.44);
       wearOn(wb, wr, { ty, cz: czc - 0.02, r, ny: hbox.min.y + 0.07, nr: clamp(hw * 0.36, 0.26, 0.5), col: 'B', war: !!Theme.idx });
       Hd.group.add(wb.build(mat));
-    } catch (e) { /* decoration only */ } } }
+    } catch (e) { report('mech:headWear', e); /* decoration only */ } } }
     // market paws: soft round toes on every foot
-    if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(pal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { /* decoration only */ } }
+    if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(pal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { report('mech:pawToes', e); /* decoration only */ } }
     // wear that shows with damage
+    yield;
     this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: bodyCloud() }); for (const g of this.wear) torso.add(g);
+    yield;
     // a completed set shows on the frame: parts of one species, or parts sharing a trait
     { let n = 0, key = null; const sp = (PARTS[lo.core] || {}).species;
       if (sp) { for (const k of ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br']) if ((PARTS[lo[k]] || {}).species === sp) n++; key = sp; }
@@ -501,13 +566,18 @@ export class Mech {
       root.add(fm); this.footBlobs.push(fm);
     }
     if (this.walker) this.walker.reset(root);
-    try { layerFrame(this, pal, mat); goldFrame(this, pal, mat, bodyCloud); } catch (e) { console.warn('[detail]', e); }
+    yield;
+    let layered = false; try { yield* layerSteps(this, pal, mat); layered = true; } catch (e) { report('mech:detail', e); }
+    yield;
+    if (layered) { try { yield* goldSteps(this, pal, mat, bodyCloud); } catch (e) { report('mech:detail', e); } }
     this._bc = null;
     // war layer: cable runs, joint harnesses, feeds (wires.js). The hangar's frame is rebuilt on every part swap, and wiring is nearly half
     // of a build: there the swap shows at once and the harness follows two frames later.
+    yield;
     this._wirePend = null;
-    if (this.deferWires && this._wiredOnce && Theme.idx) { try { if (this.wires) this.wires.release(); } catch (e) { /* already gone */ } this.wires = null; this.chorusWires = null; this._wirePend = { pal, mat, n: 2 }; }
-    else { try { wireFrame(this, pal, mat); } catch (e) { console.warn('[wires]', e); } this._wiredOnce = true; }
+    if (this.deferWires && this._wiredOnce && Theme.idx) { try { if (this.wires) this.wires.release(); } catch (e) { report('mech:wiresRelease', e); /* already gone */ } this.wires = null; this.chorusWires = null; this._wirePend = { pal, mat, n: 2 }; }
+    else { try { yield* wireSteps(this, pal, mat); } catch (e) { report('mech:wires', e); } this._wiredOnce = true; }
+    yield;
     this.anim = new MechAnim(this);
   }
 
@@ -519,15 +589,30 @@ export class Mech {
     this.pvx = 0; this.pvz = 0; this._ly = y; this._prevHeading = heading;
   }
 
+  _smallShadows() { this.root.traverse((o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); }
+  // For a frame made a stage at a time (game/framepool.js): the merge and the skinned copy that the next update() would make
+  // at its very start are made here first, a mesh at a time, exactly as update() would make them (it then finds them done).
+  // Call it, step it to the end, then call update(); nothing may pose the frame in between.
+  *preUpdateSteps() {
+    if (!this._baked && (this._bakeN || 0) + 1 > 3) { this._bakeN = (this._bakeN || 0) + 1; this._baked = true; try { yield* bakeSteps(this); this._smallShadows(); } catch (e) { report('mech:bake', e); } return; } // (update skins on a later call, never on the one that merged)
+    if (!this._skin && this._baked && BAKE.skin && !this.useTiers && !this._skinOff && this._skinWait - 1 < 0) {
+      --this._skinWait; try { yield* skinSteps(this); } catch (e) { report('mech:skin', e); this._skinOff = true; }
+      if (!this._skin) this._skinWait = 600; else this._skinNew = true; // the update that skins does not tick the new copy as well
+    }
+  }
   // s: { x, z, y, heading, aim, vx, vz, skate, aimDist?, alert?, look?, heat?, overheat?, venting? }
   update(dt, s) {
     // far level of detail (bake.js lodMech): the rig runs on alternate frames and takes both steps at once
-    if (this.lod > 0 && this._skin && dt > 0) { this._lodAcc = (this._lodAcc || 0) + dt; if ((this._lodN = (this._lodN || 0) + 1) % (this.lod + 1)) { this.root._hpHold = (THREE.Object3D._hpFrame || 0) + 1; return; } dt = Math.min(0.1, this._lodAcc); this._lodAcc = 0; }
+    // off screen (game/view.js, set by whoever drives this frame): the same, on one frame in six. Nothing of the game reads the rig
+    // but the muzzle, which is carried to where the frame now stands (muzzle(), below).
+    const rest = this.off ? 5 : this.lod;
+    if (rest > 0 && this._skin && dt > 0) { this._lodAcc = (this._lodAcc || 0) + dt; if ((this._lodN = (this._lodN || 0) + 1) % (rest + 1)) { this.root._hpHold = (THREE.Object3D._hpFrame || 0) + 1; this._lag = true; this._hx = s.x; this._hy = s.y || 0; this._hz = s.z; return; } dt = Math.min(0.1, this._lodAcc); this._lodAcc = 0; }
+    this._lag = false;
     // once the rig has run a few frames, merge everything it does not move into a handful of meshes
-    if (!this._baked && (this._bakeN = (this._bakeN || 0) + 1) > 3) { this._baked = true; try { bakeMech(this); this.root.traverse((o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); } catch (e) { console.warn('[bake]', e); } }
+    if (!this._baked && (this._bakeN = (this._bakeN || 0) + 1) > 3) { this._baked = true; try { bakeMech(this); this._smallShadows(); } catch (e) { report('mech:bake', e); } }
     // frames other than the player's own are drawn as one skinned mesh per material (see bake.js)
-    if (this._skin) skinTick(this); else if (this._baked && BAKE.skin && !this.useTiers && !this._skinOff && --this._skinWait < 0) { try { skinMech(this); } catch (e) { console.warn('[skin]', e); this._skinOff = true; } if (!this._skin) this._skinWait = 600; }
-    if (this._wirePend && --this._wirePend.n <= 0) { const w = this._wirePend; this._wirePend = null; try { wireFrame(this, w.pal, w.mat); } catch (e) { console.warn('[wires]', e); } }
+    if (this._skin) { if (this._skinNew) this._skinNew = false; else skinTick(this); } else if (this._baked && BAKE.skin && !this.useTiers && !this._skinOff && --this._skinWait < 0) { try { skinMech(this); } catch (e) { report('mech:skin', e); this._skinOff = true; } if (!this._skin) this._skinWait = 600; }
+    if (this._wirePend && --this._wirePend.n <= 0) { const w = this._wirePend; this._wirePend = null; try { wireFrame(this, w.pal, w.mat); } catch (e) { report('mech:wiresDeferred', e); } }
     if (this.wires) wireTick(this, dt);
     this.time += dt;
     const T = TUNE;
@@ -583,13 +668,16 @@ export class Mech {
       if (this.cozy && this.useTiers && !this.legStruts._t) { this.legStruts._t = 1; if (!this.legStruts.length) for (const leg of this.walker.legs) { if (!leg.upper.parent) continue; const st = makeStrut(this.pal, this.mat, 0.02 + leg.L1 * 0.016); leg.upper.parent.add(st.g); this.legStruts.push({ st, leg, zo: -(leg.L1 * 0.2 + 0.06) }); } }
       const W = this.walker;
       W.extraDrop = crouch + (s.skate ? 0.07 : 0);
-      W.tuck = this.stw ? this.stw.legs : 0;
+      W.tuck = this.stw ? this.stw.legs : 0; W.tuckUp = this.stw ? this.stw.up || 0 : 0;
       W.pushX = this.stX; W.pushZ = this.stZ;
       W.idleSway = Math.sin(this.time * 0.55) * 0.03 * idle * this.power * T.fidget;
       bob = W.update(dt, root, _inv, vlx, vlz, speed, !!s.skate || y > 0.05, this.onStep);
       if (L._bx === undefined) { L._bx = L.body.position.x; L._bz = L.body.position.z; L._bry = L.body.rotation.y; }
-      L.body.position.x = L._bx + W.sway + W.pushX; L.body.position.z = L._bz + W.pushZ; L.body.rotation.y = L._bry + W.stride * 0.07;
+      L.body.position.x = L._bx + W.sway + W.pushX; L.body.position.z = L._bz + W.pushZ; L.body.rotation.y = L._bry + W.stride * 0.13 * (W.def.yawK ?? 1);
       L.body.position.y = bob;
+      if (W.def.rock || W.def.flex || W.def.nod) { L.body.rotation.z = W.rock; L.body.rotation.x = W.pitch; }
+      // tentacle tips (species-build.js): each curls and uncurls on its own beat, tighter while that tentacle is off the ground
+      if (L.tips) for (const tp of L.tips) { const c = 0.5 + Math.sin(this.time * 1.7 + tp.ph) * 0.22 + (W.legs[tp.i] && W.legs[tp.i].stepping ? 0.5 : 0) + (s.skate ? 0.4 : 0); tp.k = damp(tp.k ?? c, c, 9, dt); for (let i = 0; i < tp.nodes.length; i++) tp.nodes[i].rotation.x = -tp.k * (0.5 + i * 0.16); }
       for (const ls of this.legStruts) {
         const leg = ls.leg;
         _a.set(0, -leg.L1 * 0.2, ls.zo).applyQuaternion(leg.upper.quaternion).add(leg.upper.position);
@@ -699,6 +787,7 @@ export class Mech {
     torso.rotation.y = s.aim - hd + this.yawKick * T.recoil;
     torso.rotation.x = this.lean - this.pitchKick * T.recoil + this.flP * T.flinch + off * 0.5 - emo * 0.16 + low * 0.06;
     torso.rotation.z = this.roll + this.flR * T.flinch + low * 0.07;
+    if (this.walker) { torso.rotation.z += this.walker.rock * 0.55; torso.rotation.x += this.walker.pitch * 0.4; } // the hull rides the gait: a waddle rocks it, a gallop and a stomp pitch it
     if (this.arc) { this.arc.rotation.x = -torso.rotation.x; this.arc.rotation.z = -torso.rotation.z; this.arc.position.y = -(L.hipY + bob) + 0.07; }
     { const ck = this.coreK || 1; this.core.group.scale.set(ck * (1 + br * 0.012), ck * (1 + br * 0.008), ck * (1 + br * 0.014));
       if (this.sleeper && this.cozy) { if (!this._fitDone) this._fitBody(); if (this.bodyFit) this.bodyFit.scale.setScalar(ck / (this.coreBase || 1)); } } // a guest filling up: what it wears swells with it
@@ -781,7 +870,9 @@ export class Mech {
       let yt = clamp(turn * 0.07 * T.headLead, -0.55, 0.55) + Math.sin(this.time * 0.5) * 0.05 * idle * T.fidget + (alert ? 0 : (this.lkY || 0) * idle * T.fidget);
       if (s.look !== undefined) yt += clamp(angDiff(s.aim, s.look), -0.8, 0.8) * 0.6;
       this.headYaw = damp(this.headYaw, (yt + this.headKickY) * this.power, this.feel ? this.feel.head : 10, dt);
-      if (this.sensor) aimGlint(this.sensor, this.headYaw - yt, this.headP);
+      // the eye leads the head: toward the side the head is turning to, further toward a watched threat, and down at a close target.
+      // (It was driven by the head's lag alone, a twentieth of the lens at most: the glint never visibly moved.)
+      if (this.sensor) aimGlint(this.sensor, (this.headYaw - yt) - this.headYaw * 0.8 - (s.look !== undefined ? clamp(angDiff(s.aim, s.look), -0.8, 0.8) * 0.4 : 0), this.headP - (this.arms[0].pitch || 0) * 1.5);
       this.head.group.rotation.set(this.headP + off * 0.45 - emo * 0.42 + br * 0.012 + low * 0.08, this.headYaw, -this.roll * 0.5 + this.flR * 0.4 + (this.wag || 0));
       if (this.cozy) torso.rotation.z += (this.wag || 0) * 0.7;
     }
@@ -827,9 +918,21 @@ export class Mech {
     if (this.anim) this.anim.update(dt, s, speed, hr, emo);
     if (this.useTiers && !(this.stw && (this.stw.legs > 0 || this.stw.arms[0] > 0 || this.stw.dorm)) && this.anim && (this.anim.idleT > 2.5 || (this._il && this._il.k > 0)) && this.power > 0.9) idleLife(this, dt); // the player's frame, left alone (stow.js)
     if (this.flr || this.stwRelax || this.hurt > STOW.droop || this._lost) poseExtras(this, dt); // ability flare, a dormant frame waking, damage droop
+    if ((off > 0.02 || this.hurt > 0.5) && !this.stw) this._armsOffFloor(y); // a hanging arm keeps its weapon out of the ground
     if (this.tail || this.mantle) tmTick(this, dt, s); // tail sway and counter-swing, wings, crests
     if (this.stw) stowApply(this); // packed form and unfold, laid over the finished pose
     root.updateMatrixWorld(true);
+  }
+
+  // Shut down or badly hurt, an arm hangs: a long weapon (a blade, a lance, a rail) used to go straight through the floor.
+  // The elbow gives only as far as the tip has room for (a.reach: the weapon's far end in the hand's frame, measured in anim.js).
+  _armsOffFloor(y) {
+    for (const a of this.arms) {
+      const J = a.limb ? a.elbow : a.pivot; if (!J || !a.muzzle) continue; a.hand.updateWorldMatrix(true, false);
+      _c.set(a.muzzle.x, a.muzzle.y, a.reach ?? a.muzzle.z).applyMatrix4(a.hand.matrixWorld); _a.setFromMatrixPosition(J.matrixWorld);
+      const d = _a.distanceTo(_c), room = _a.y - y - 0.12 * this.scale;
+      if (d > 1e-3 && _a.y - _c.y > room) J.rotation.x -= Math.acos(clamp(room / d, -1, 1)) - Math.acos(clamp((_a.y - _c.y) / d, -1, 1));
+    }
   }
 
   kick(side, amt = 1) {
@@ -845,7 +948,9 @@ export class Mech {
     this.svx -= Math.sin(this.aim) * amt * 0.9; this.svz -= Math.cos(this.aim) * amt * 0.9;
   }
   // 0 = pristine, then scorched/cracked below 60% and holed below 30%.
-  setDamage(frac) { this.hurt = 1 - frac; if (this.wear) { this.wear[0].visible = frac < 0.66; this.wear[1].visible = frac < 0.33; } const u = this.mat.userData.damage; if (u) u.value = frac < 0.3 ? (Theme.idx ? 1 : 0.5) : frac < 0.6 ? 0.5 : 0; } // no holes in the market: frames just look frazzled
+  setDamage(frac) { this.hurt = 1 - frac; if (this.wear) { this.wear[0].visible = frac < 0.75; this.wear[1].visible = frac < 0.4; } const u = this.mat.userData.damage; if (u) u.value = frac < 0.25 ? (Theme.idx ? 1 : 0.55) : frac < 0.5 ? (Theme.idx ? 0.66 : 0.42) : frac < 0.75 ? 0.3 : 0; if (this.hostile) stripMech(this, frac < 0.25 ? 3 : frac < 0.5 ? 2 : frac < 0.75 ? 1 : 0); } // three steps, matching the damage marks at 75 / 50 / 25% // no holes in the market: frames just look frazzled
+  // A break (enemies.js _worn): the pieces that come off at mark n are thrown as debris from where they were (bake.js showStrip does it once the frame is shown at that mark).
+  shed(n, fx) { this._shedTo = n; this._shedFx = fx; }
   // Everything fitted to the body's surface (trims, marks, apron, rank dress) and not moved by the rig goes under one node at
   // the body's centre, so it grows with the body when a market guest fills up. Must run before the frame is baked.
   _fitBody() {
@@ -885,12 +990,13 @@ export class Mech {
   play(move, dur) { if (this.anim) this.anim.play(move, dur); }
   // Market: a sleeper whose frame has stopped wakes up. A long yawn and a stretch, then it sits down where it stood.
   // Drive it with wakeTick(dt) until that returns true, then dispose.
-  wakeSit(dur = 1.9) { this._wake = { t: 0, dur }; this.sitK = 0; this.hurt = 0; if (this.anim) { this.anim.play('wakesit', dur * 1.25); this.anim.yawn = 1; this.anim.sleepy = 0.6; this.anim.grimT = 0; } }
+  wakeSit(dur = 1.9) { this._wake = { t: 0, dur }; this.sitK = 0; this.hurt = 0; this.off = false; /* (nobody tests it against the picture from here on: it runs every frame) */ if (this.anim) { this.anim.play('wakesit', dur * 1.25); this.anim.yawn = 1; this.anim.sleepy = 0.6; this.anim.grimT = 0; } }
   wakeTick(dt, s) {
     const w = this._wake; if (!w) return true;
     w.t += dt; const p = w.t / w.dur;
     this.sitK = smooth(clamp((p - 0.34) / 0.3, 0, 1));
     this.update(dt, s);
+    if (this._lag) return p >= 1; // the rig rested this frame (off screen): the lean and the shrink below are made on a fresh pose only
     if (this.sitK > 0) { // settle back onto its seat: lean back, chin up, and a soft bump as it lands
       const k = this.sitK; this.torso.rotation.x -= k * 0.26;
       if (!w.thud && k > 0.92) { w.thud = 1; this.sq = Math.min(0.24, (this.sq || 0) + 0.16); }
@@ -903,7 +1009,9 @@ export class Mech {
 
   muzzle(side, out) {
     const a = this.arms[side > 0 ? 0 : 1];
-    return a.hand.localToWorld(out.copy(a.muzzle));
+    a.hand.localToWorld(out.copy(a.muzzle));
+    if (this._lag) { const p = this.root.position; out.x += this._hx - p.x; out.y += this._hy - p.y; out.z += this._hz - p.z; } // a resting rig (far, or off screen) stands where it did a few frames ago: the shot leaves from where the frame is now
+    return out;
   }
   backPort(i, out, side = -1) {
     const u = side >= 0 && this.backs[side] && this.backs[side].unit.ports ? this.backs[side].unit : this.backs[0].unit.ports ? this.backs[0].unit : this.backs[1].unit;

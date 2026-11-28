@@ -41,7 +41,9 @@ export async function open(url, { width = 1280, height = 720, wait = true, flags
 
 // A tiny static file server for a built copy of the game (vite build output). Picks a free port.
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.map': 'application/json', '.ico': 'image/x-icon' };
+// HP_DIST=<folder> serves that build wherever a test asks for the default ./dist (a build made outside the project).
 export async function serve(dir = 'dist', port = 0) {
+  if (dir === 'dist' && process.env.HP_DIST) dir = process.env.HP_DIST;
   const root = resolve(dir);
   const server = http.createServer(async (req, res) => {
     try {

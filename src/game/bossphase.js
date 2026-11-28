@@ -3,6 +3,7 @@
 import { Theme } from '../core/theme.js';
 import { rand } from '../core/util.js';
 import { forceBoss } from './moves.js';
+import { control } from './control.js';
 
 const NAMES = [['Second helping!', 'PHASE TWO // HULL BREACH'], ['Last course!', 'PHASE THREE // CORE EXPOSED']];
 
@@ -34,24 +35,24 @@ export function bossPhase(b, g) {
   const kind = b.static ? 'chorus' : b.mech ? ((b.def && b.def.ai) === 'warden' ? 'warden' : 'elite') : 'giraffe';
   if (kind === 'giraffe') {
     // the Giraffe floods the floor: slick patches first, then it fences the fight in and starts its spokes at once
-    if (want === 1) { scatter(8, 6, 20, 3.4, 16, 'slow'); g.spawnGroup([['drone', 4]], { near: b }); forceBoss(b, 'spokes'); }
-    else { ring(19, 14, 3.2, 22); scatter(3, 5, 11, 2.6, 9); g.spawnGroup([['roller', 3], ['drone', 2]], { near: b }); forceBoss(b, 'sweep'); }
+    if (want === 1) { scatter(8, 6, 20, 3.4, 16, 'slow'); g.spawnGroup([['drone', 4]], { near: b, soft: true }); forceBoss(b, 'spokes'); }
+    else { ring(19, 14, 3.2, 22); scatter(3, 5, 11, 2.6, 9); g.spawnGroup([['roller', 3], ['drone', 2]], { near: b, soft: true }); forceBoss(b, 'sweep'); }
   } else if (kind === 'warden') {
     // the Furnace Hull vents: a ring of fire tight round its own feet (back off), and for that moment it stands still and open
-    ring(6.5, 9, 2.6, want === 1 ? 7 : 10); b.stunT = Math.max(b.stunT || 0, 1.8); b.openUntil = (g.time || 0) + 3.2;
+    ring(6.5, 9, 2.6, want === 1 ? 7 : 10); control(b, 'open', 1.8); b.openUntil = (g.time || 0) + 3.2;
     g.floatText(x, 7.4, z, war ? 'VENTING // OPEN' : 'Letting off steam!', war ? 'grim' : 'cozy');
-    if (want === 2) { ring(17, 12, 3.0, 20); g.spawnGroup([['flamer', 1], ['roller', 2]], { near: b }); } else g.spawnGroup([['roller', 3]], { near: b });
+    if (want === 2) { ring(17, 12, 3.0, 20); g.spawnGroup([['flamer', 1], ['roller', 2]], { near: b, soft: true }); } else g.spawnGroup([['roller', 3]], { near: b, soft: true });
     forceBoss(b, 'chase');
   } else if (kind === 'elite') {
     // the Lancer calls its line in and speeds up: no fire on the floor, more of the fight comes to you
-    g.spawnGroup(want === 1 ? [['grunt', 2], ['shield', 1]] : [['x_grunt', 1], ['flak', 1], ['medic', 1]], { near: b });
+    g.spawnGroup(want === 1 ? [['grunt', 2], ['shield', 1]] : [['x_grunt', 1], ['flak', 1], ['medic', 1]], { near: b, soft: true });
     b.spdK = (b.spdK || 1) * 1.14;
     if (want === 2) scatter(5, 5, 14, 2.6, 10, 'slow');
     forceBoss(b, want === 1 ? 'pincer' : 'cross');
   } else {
     // the Chorus: its own breath, not a crowd. Slow ground in patches, then a closing ring; few helpers
-    if (want === 1) { scatter(6, 7, 18, 3.2, 14, 'slow'); g.spawnGroup([['drone', 2]], { near: b }); forceBoss(b, 'inout'); }
-    else { ring(19, 14, 3.2, 22); g.spawnGroup([['grunt', 2]], { near: b }); forceBoss(b, 'inout'); }
+    if (want === 1) { scatter(6, 7, 18, 3.2, 14, 'slow'); g.spawnGroup([['drone', 2]], { near: b, soft: true }); forceBoss(b, 'inout'); }
+    else { ring(19, 14, 3.2, 22); g.spawnGroup([['grunt', 2]], { near: b, soft: true }); forceBoss(b, 'inout'); }
   }
   // and the boss itself presses harder
   if (b.dmgMul !== undefined) b.dmgMul *= 1.12;
@@ -72,7 +73,7 @@ export function trunkSevered(b, g) {
   b.openUntil = (g.time || 0) + 5; // the real payoff: five seconds in which everything that lands on it lands 60% harder
   fx.ring(b.x, b.z, 6, 1, 0.5, 0xffe08a, 2.2, 0.5);
   if (b.static && b._endAttack) { b._endAttack(); b.st += 1; return; }
-  if (b.mech && b.def) { b.stunT = Math.max(b.stunT || 0, 1.5); g.damage(b, b.maxHp * 0.03, { x: b.x, z: b.z, y: 1.5, kind: 'blast' }); return; }
+  if (b.mech && b.def) { control(b, 'open', 1.5); g.damage(b, b.maxHp * 0.03, { x: b.x, z: b.z, y: 1.5, kind: 'blast' }); return; }
   g.damage(b, b.maxHp * 0.025, { x: b.x, z: b.z, y: 3, kind: 'blast' });
 }
 

@@ -9,7 +9,7 @@ import { Walker, Mech } from '../mech/mech.js';
 
 const SIZE = 72;
 let R = null, scene, cam, holder;
-const cache = new Map();
+const cache = new Map(), _p = new THREE.Vector3();
 
 function init() {
   R = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
@@ -23,7 +23,7 @@ function init() {
 }
 
 export function thumb(id, paint = {}) {
-  const fn = BUILDERS[id];
+  const fn = BUILDERS[id] || tmBuilder(id); // tails and mantles build from tailmantle.js: the list rows were blank without this
   if (!fn || id === 'b_none') return '';
   const key = id + '|' + Theme.idx + '|' + (paint.A ?? '') + (paint.B ?? '') + (paint.G ?? '');
   if (cache.has(key)) return cache.get(key);
@@ -44,9 +44,16 @@ export function thumb(id, paint = {}) {
     // pose walking legs so the card shows them standing, not folded at the origin
     if (built.walker) { const wk = new Walker(built.walker); wk.reset(g); wk.update(0.016, g, new THREE.Matrix4(), 0, 0, 0, false, null); g.updateMatrixWorld(true); }
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-    const r = Math.max(s.x, s.y, s.z) * 0.62 + 0.05;
-    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.updateProjectionMatrix();
-    cam.position.set(c.x + 6, c.y + 5, c.z + 6); cam.lookAt(c);
+    // a pole with something small on top (flags, lanterns): picture the top, not two units of stick
+    if (/^f_/.test(id) && s.y > 2.2 * Math.max(s.x, s.z)) { box.min.y = box.max.y - Math.max(s.x, s.z, s.y * 0.34) * 1.15; box.getCenter(c); box.getSize(s); }
+    // weapons are long and thin: seen three-quarters on they were a short diagonal stick, all alike. Side on, the barrel runs the width of the card.
+    if (/^w_/.test(id)) cam.position.set(c.x + 9, c.y + 3.2, c.z + 2.8); else cam.position.set(c.x + 6, c.y + 5, c.z + 6);
+    cam.lookAt(c); cam.updateMatrixWorld(true);
+    // fit the picture to what the camera sees of the part (its box, projected), so nothing is cropped and nothing floats small in the card
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < 8; i++) { _p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse); x0 = Math.min(x0, _p.x); x1 = Math.max(x1, _p.x); y0 = Math.min(y0, _p.y); y1 = Math.max(y1, _p.y); }
+    const r = Math.max(x1 - x0, y1 - y0) * 0.53 + 0.03, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    cam.left = mx - r; cam.right = mx + r; cam.top = my + r; cam.bottom = my - r; cam.updateProjectionMatrix();
     R.render(scene, cam);
     url = R.domElement.toDataURL('image/png');
     holder.remove(g);

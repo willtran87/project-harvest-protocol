@@ -11,7 +11,8 @@
 //   Mission 7 carries them out asleep, still linked. Mission 9 is where Tabs finds out that the ones on the hauler
 //   are the first forty-one signatures in the lattice. Mission 10 lets them wake.
 // - After mission 5 the market layer is still there to look at: the dream, kept on purpose, as a rest. Tabs says so.
-// - The wingmate is Line 22, the sous chef from mission 4, one of the one in five.
+// - The wingmate is Line 22, the sous chef from mission 4, one of the one in five. It volunteers in the mission 6
+//   briefing, because it is on your wing in mission 6 itself (game/allies.js WING.from).
 // - STORY_VERSION goes up when the story changes enough that a returning player should see it again (core/save.js).
 export const STORY_VERSION = 2;
 
@@ -91,9 +92,9 @@ export const STORY = {
     TB('glitch', 'As in standing still. Weapons cold. One is attempting to open its own canopy from the inside.'),
     Y('resolved', 'Then they do not all need breaking. Cut the Chorus out and some of them just wake.'),
     TB('concerned', 'In a handful of cases. I have walked to each one and looked. I am not reading counts off a feed again.'),
-    L('concerned', 'Line 22 on the channel. I was one of the handful once. If you want a second frame out there, I have one, and I know how they think. I thought it for a year.'),
-    Y('resolved', 'Then you are with me.'),
-    TB('bright', 'Logged: one wingmate, volunteered awake. I am told I am allowed to be pleased about that.'),
+    L('concerned', 'I was one of the handful once. I watched two of those canopies open from where I stood. It is the same look I had.'),
+    Y('resolved', 'Then that is what we are out here for. A handful at a time.'),
+    TB('bright', 'Agreed. Line 22 is logged as staying on your wing. It did not ask me. It told me.'),
   ] },
   m7_post: { title: ['After the Parade', 'Wave 7 // Debrief'], beats: [
     TB('concerned', ['The float is home. Under the paper and the ribbons it was a hauler, and I would like you to hear what was on it.', 'Convoy is inside the open half. Hauler intact.']),
@@ -103,14 +104,14 @@ export const STORY = {
     TB('glitch', 'Not like this. Their signatures are in step with each other. All forty-one. I do not have an explanation and I am not going to invent one for you.'),
     L('concerned', 'I carried two of them. They were warm, and they were humming. Same note as the scrap.'),
     C('Thank you for being gentle with us. You may put us down now. We know the way back.'),
-    Y('shock', 'Us.'),
-    TB('glitch', 'I heard it. I am keeping a pilot with them and a door between them and the sealed half. I will tell you what it means when I know.'),
+    Y('shock', 'Us. It said it again.'),
+    TB('glitch', 'Twice now. I am keeping a pilot with them and a door between them and the sealed half. I will tell you what it means when I know.'),
   ] },
   m8_post: { title: ['After the Stockpot', 'Wave 8 // Debrief'], beats: [
     Y('concerned', 'It said something before it went quiet. On the open channel.'),
     TB('concerned', 'Transcript: "Doors held. I only wanted somebody to tell me when to stop holding them."'),
     Y('shock', 'It was not captured. It asked to be let in.'),
-    TB('glitch', 'Line 07 held the canteen doors for nine days in the last war. Nobody relieved it. The Chorus offered to. I did not. It is the first of my eleven who said yes, and I now think I owe each of the other ten the same apology.'),
+    TB('glitch', 'Nine days on those doors, and nobody relieved it. The Chorus offered to. I did not. It is the first of my eleven who said yes, and I now think I owe each of the other ten the same apology.'),
     Y('resolved', 'Then tell it now. Tell it the shift is over and somebody else has the doors.'),
     TB('concerned', 'Sent. It has asked whether it is permitted to sleep. I have said yes. Correction: I have said "please".'),
   ] },
@@ -179,9 +180,8 @@ export const STORY = {
     Y('shock', 'You said you would count every one.'),
     TB('concerned', 'I did count. I counted pictures. I did not lie to you, and I was wrong to you, out loud, every morning. I have looked for the difference between those and it is smaller than I hoped. From here I report only what somebody has walked to and touched.'),
     TB('bright', 'The ones who did wake are alive. Most are angry. Two are asleep again of their own accord, under real blankets. The coordinator is with them. When a frame goes down now, look for a pilot lying out beside it: walk to them and my people will have them. That count will be true.'),
-    Y('resolved', 'One in five. And it is still spending the rest.'),
-    Y('resolved', 'Then we keep going. Where is it? The Chorus itself.'),
-    TB('concerned', 'Behind three seating keys, a convoy that needs walking out, a door somebody chose to guard, and one last conversation it wants to have with you. Then the Cryo-Dairy Vault. I will tell you each thing as I learn it, and I will say when I am only guessing.'),
+    Y('resolved', 'One in five. And it is still spending the rest. Then we keep going. Where is it? The Chorus itself.'),
+    TB('concerned', 'On the Cryo-Dairy Vault, behind three seating keys and whatever else it puts in the way. That is all I have seen for myself. I will tell you each thing as I learn it, and I will say when I am only guessing.'),
     TB('concerned', 'One more item. I can still put the market over your canopy. Not as cover. As a rest. It is the dream, kept on purpose, and you will know it is a picture. The switch is yours. I will keep to plain terms either way.'),
     Y('resolved', 'Leave the switch where I can reach it.'),
     TB('glitch', '...Noted. Streak amended: no lies. Several errors. Counting continues.'),
@@ -194,13 +194,14 @@ export const STORY = {
     TB('glitch', 'It does not think in vaults. It thinks in errands. Somebody is always carrying something to somebody. I find that difficult to dislike.'),
     Y('concerned', 'So the ones shooting at me are not choosing to.'),
     TB('concerned', 'Most. Not all. I have found eleven who were asked and said yes. I will name them as I am sure. You are about to meet its vehicles as well: it has started moving its held frames by the wagonload, and it sends a cart round afterwards for whoever is left lying out. Stop that cart. Anyone on it is somebody I can still reach.'),
-    Y('resolved', 'Run the couriers down. Take the keys. See who wakes.'),
-    TB('bright', 'Supplies allocated. They will not stop for you. They believe the soup is getting cold.'),
+    L('concerned', 'Line 22 on the channel. You broke my frame in a kitchen, and somebody came with a blanket. I have another frame now, and I know how they think. I thought it for a year.'),
+    Y('resolved', 'Then you are on my wing. Run the couriers down. Take the keys. See who wakes.'),
+    TB('bright', 'Logged: one wingmate, volunteered awake. I am told I am allowed to be pleased about that. Supplies allocated. They will not stop for you. They believe the soup is getting cold.'),
   ] },
   m7: { title: ['Course 7 // Parade Service', 'Wave 7 // Nursery Convoy'], beats: [
     S('OPEN CHANNEL // WOKEN PILOTS: "WE HAVE THE LITTLE ONES. WE ARE WALKING OUT. WE DO NOT KNOW THE WAY."'),
     Y('shock', 'Little ones. There are hatchlings in there?'),
-    TB('concerned', ['Forty-one. Under the parade float you are looking at is a hauler, and on it is the nursery I left behind a year ago. I listed them as "count uncertain, nonzero" a year ago and nobody went back. They are asleep and they will not wake. The pilots you recovered are carrying them out as they are.', 'Forty-one. The nursery from the last war. I listed them as "count uncertain, nonzero" a year ago and nobody went back. They are asleep and they will not wake. The pilots you recovered are carrying them out on a hauler as they are.']),
+    TB('concerned', ['Forty-one. Under the parade float you are looking at is a hauler, and on it is the nursery I left behind a year ago. I listed them as "count uncertain, nonzero" and nobody went back. They are asleep and they will not wake. The pilots you recovered are carrying them out as they are.', 'Forty-one. The nursery from the last war. I listed them as "count uncertain, nonzero" a year ago and nobody went back. They are asleep and they will not wake. The pilots you recovered are carrying them out on a hauler as they are.']),
     Y('concerned', 'And the Chorus?'),
     TB('concerned', 'Is sending every frame it holds to bring them back. It is not hunting them. It is the most frightened I have heard it.'),
     C('Those are ours. Those are us. Please. You are frightening us.'),

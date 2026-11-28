@@ -27,7 +27,7 @@ export const MANTLE_PARTS = [
   // --- species ---
   T('mt_bat', 'mantle', ['Berry Wings', 'Little wings. Big hops.'], ['Glide Vanes', 'Dashes and jumps carry 18% further.'], 1100, { weight: 22, power: 8, mt: 'glide', mv: { dash: 1.18 }, species: 'berry_bat' }),
   T('mt_goose', 'mantle', ['Juice Wings', 'A proper wingspan. Honk.'], ['Lift Wings', 'Dashes and jumps carry 26% further. Heavier.'], 1500, { weight: 44, power: 12, mt: 'glide', mv: { dash: 1.26 }, species: 'green_juice_goose' }),
-  T('mt_plume', 'mantle', ['Dodo Plume', 'Fans out. Friends stand a little taller.'], ['Rally Plume', 'Allies near you (the wingmate, sentries, drones) deal 20% more.'], 1300, { weight: 20, power: 16, mt: 'rally', mv: { ally: 1.2, r: 16 }, species: 'donut_dodo' }),
+  T('mt_plume', 'mantle', ['Dodo Plume', 'Fans out. Friends stand a little taller.'], ['Rally Plume', 'The wingmate and any frame you call in deal 20% more while near you.'], 1300, { weight: 20, power: 16, mt: 'rally', mv: { ally: 1.2, r: 16 }, species: 'donut_dodo' }),
   T('mt_dorsal', 'mantle', ['Shark Fin', 'Cuts the air. Keeps you cool.'], ['Dorsal Sink', '+10% cooling, +4% top speed.'], 1000, { weight: 24, power: 6, mt: 'fin', mod: { cooling: 1.1, speed: 1.04 }, species: 'shakshuka_shark' }),
   T('mt_frill', 'mantle', ['Salad Frill', 'Pops open. Nobody likes being stared at.'], ['Threat Frill', 'When a hostile comes within 5 the frill snaps open: hostiles within 6 are slowed 2 s. 10 s.'], 1200, { weight: 22, power: 12, mt: 'startle', mv: { r: 6, slow: 2, cd: 10, near: 5 }, species: 'caesar_salamander' }),
   T('mt_shell', 'mantle', ['Toast Ridge', 'An extra crust along the top.'], ['Ridge Plate', '+90 armour. Heavy.'], 900, { weight: 55, power: 0, armor: 90, mt: 'plate', species: 'toast_tortoise' }),
@@ -36,7 +36,7 @@ export const MANTLE_PARTS = [
   T('mt_fin', 'mantle', ['Tea Towel', 'Flaps about and cools things down.'], ['Radiator Fin', '+14% cooling.'], 700, { weight: 20, power: 0, mt: 'fin', mod: { cooling: 1.14 } }),
   T('mt_sensor', 'mantle', ['Periscope', 'Sees over the stalls.'], ['Sensor Crest', '+40% radar. Sleeping posts and cloaked hostiles within 26 are marked.'], 950, { weight: 16, power: 22, mt: 'sense', mod: { radar: 1.4 }, mv: { r: 26 } }),
   T('mt_parasol', 'mantle', ['Parasol', 'Keeps the first splash off.'], ['Aegis Crest', 'A 70-point screen that returns 9 s after it breaks.'], 1400, { weight: 30, power: 26, mt: 'screen', mv: { amt: 70, cd: 9 } }),
-  T('mt_banner', 'mantle', ['Bunting Pole', 'A cheerful little flag for the team.'], ['Signal Mast', 'Allies near you deal 12% more; +10% radar.'], 800, { weight: 16, power: 12, mt: 'rally', mv: { ally: 1.12, r: 14 }, mod: { radar: 1.1 } }),
+  T('mt_banner', 'mantle', ['Bunting Pole', 'A cheerful little flag for the team.'], ['Signal Mast', 'The wingmate and any frame you call in deal 12% more while near you; +10% radar.'], 800, { weight: 16, power: 12, mt: 'rally', mv: { ally: 1.12, r: 14 }, mod: { radar: 1.1 } }),
 ];
 
 export const TM_PARTS = [...TAIL_PARTS, ...MANTLE_PARTS];

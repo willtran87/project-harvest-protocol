@@ -539,7 +539,8 @@ body[data-theme='horror'] .oc-h b { color: var(--accent2); font-size: 13px; }
 body[data-theme='horror'] .oc-k .sw.edge.water { background: #184e3e; } body[data-theme='horror'] .oc-k .sw.edge.town { background: #14181e; } body[data-theme='horror'] .oc-k .sw.you { background: #ff5a3c; border-color: #06100b; }
 
 /* right: the order itself, who you will meet, difficulty */
-.right.odetail { zoom: var(--uis); width: min(340px, calc(27vw / var(--uis))); max-height: calc(100vh / var(--uis) - 78px - 96px); padding: 12px 14px; }
+.right.odetail { zoom: var(--uis); width: min(340px, calc(27vw / var(--uis))); max-height: calc(100vh / var(--uis) - 78px - 96px); padding: 12px 14px; overflow-y: auto; scrollbar-width: thin; }
+/* the build card grew a toppings row: where it reaches under the detail panel, the panel stops above it and scrolls inside */
 .odetail p { margin: 6px 0; font-size: 14.5px; }
 .odetail .kv { gap: 3px 8px; margin-top: 6px; }
 .odetail .kt { display: inline-flex; align-items: center; gap: 6px; }
@@ -706,6 +707,8 @@ body[data-theme='horror'] .obuild .ochange { font-size: 13px; }
 .oc-q .qn { width: 17px; height: 17px; font-size: 13px; } .oc-k .sw.ask { width: 15px; height: 15px; font-size: 13px; }
 .mg .mgl, .oprog .pm small, .oprog .pm > b i, .odetail .lbl2 small, .obuild .ob0 { font-size: 13px; }
 .right.odetail { max-height: calc(100vh / var(--uis) - 78px - 118px); }
+@media (max-height: 700px) { .right.odetail { max-height: calc(100vh / var(--uis) - 78px - 160px); } }
+@media (min-height: 701px) and (max-height: 820px) { .right.odetail { max-height: calc(100vh / var(--uis) - 78px - 172px); } }
 /* centre, third card: the guests */
 .oguests { flex: 0 1 auto; min-height: 0; padding: 8px 12px 4px; overflow: hidden; animation: ocin 0.2s 0.1s both; }
 .og-h { font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }

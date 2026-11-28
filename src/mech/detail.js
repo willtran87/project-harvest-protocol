@@ -8,6 +8,7 @@
 //   plates      overlapping plates laid on the surface, bolted at the corners
 //   layerFrame  the standard layers for a whole frame (called at the end of assembly)
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
@@ -65,22 +66,26 @@ export class Cloud {
 }
 
 // Points over everything visible under objs, in `frame`'s coordinates, no further apart than sp.
-export function sampleCloud(objs, frame, sp = 0.07, skip) {
-  const P = [];
-  if (frame) { frame.updateMatrixWorld(true); _i.copy(frame.matrixWorld).invert(); } else _i.identity();
-  const walk = (o) => {
+export function sampleCloud(objs, frame, sp = 0.07, skip) { const it = sampleCloudSteps(objs, frame, sp, skip); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+// the same, a few hundred triangles per step, for a frame made a stage at a time (its own matrices: another cloud may be sampled
+// between its steps; nothing may move the objects meanwhile)
+export function* sampleCloudSteps(objs, frame, sp = 0.07, skip) {
+  const P = [], I = new THREE.Matrix4(), M = new THREE.Matrix4(), A = new THREE.Vector3(), B = new THREE.Vector3(), Cv = new THREE.Vector3(); let tris = 0;
+  if (frame) { frame.updateMatrixWorld(true); I.copy(frame.matrixWorld).invert(); } else I.identity();
+  const walk = function* (o) {
     if (!o || !o.visible || (skip && skip(o))) return;
     if (o.isMesh && o.geometry && o.geometry.attributes.position && o.layers.mask !== 2 && !(o.material && o.material.transparent)) {
-      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count; _m.multiplyMatrices(_i, o.matrixWorld);
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count; M.multiplyMatrices(I, o.matrixWorld);
       for (let i = 0; i + 2 < n; i += 3) {
-        _a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(_m); _b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(_m); _c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(_m);
-        const e = Math.max(_a.distanceTo(_b), _b.distanceTo(_c), _c.distanceTo(_a)), k = Math.min(24, Math.max(1, Math.ceil(e / sp)));
-        for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) { const s = u / k, t = v / k, w = 1 - s - t; P.push(_a.x * w + _b.x * s + _c.x * t, _a.y * w + _b.y * s + _c.y * t, _a.z * w + _b.z * s + _c.z * t); }
+        if (++tris % 300 === 0) yield;
+        A.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(M); B.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(M); Cv.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(M);
+        const e = Math.max(A.distanceTo(B), B.distanceTo(Cv), Cv.distanceTo(A)), k = Math.min(24, Math.max(1, Math.ceil(e / sp)));
+        for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) { const s = u / k, t = v / k, w = 1 - s - t; P.push(A.x * w + B.x * s + Cv.x * t, A.y * w + B.y * s + Cv.y * t, A.z * w + B.z * s + Cv.z * t); }
       }
     }
-    for (const c of o.children) walk(c);
+    for (const c of o.children) yield* walk(c);
   };
-  for (const o of objs) if (o) { o.updateMatrixWorld(true); walk(o); }
+  for (const o of objs) if (o) { o.updateMatrixWorld(true); yield* walk(o); }
   return new Cloud(P);
 }
 
@@ -242,12 +247,14 @@ export function plates(S, b, o = {}) {
 // The standard layers for a whole frame. Player frames get the full set; hostiles a lighter one (there are a dozen on screen).
 const H = Math.PI / 2;
 export const DETAIL = { on: true, lite: false }; // switch for measuring what the layers cost (and a quality lever)
-export function layerFrame(m, pal, mat) {
+export function layerFrame(m, pal, mat) { const it = layerSteps(m, pal, mat); while (!it.next().done) { /* all at once */ } }
+// the same, a piece of dressing per step (the pieces are made in the same order either way)
+export function* layerSteps(m, pal, mat) {
   if (!DETAIL.on) return;
   const war = !!Theme.idx, full = !!m.useTiers, N = full ? 16 : 10, lo = m.loadout;
   const strap = war ? 'K' : 'woodD', metal = war ? 'L' : 'butter', plate = war ? 'PD' : 'SL', cloth = war ? 'B' : 'tomato';
   const nb = () => { const b = new Builder(pal); b.ao = 0.12; return b; };
-  const safe = (fn) => { try { fn(); } catch (e) { /* decoration only */ } };
+  const jobs = [], safe = (fn) => { jobs.push(fn); }; // (the pieces are listed below, then made at the end, one per step)
 
   // ---- arms: a strap on the upper arm, a cuff and a joint ball at the wrist, plates on the pauldron ----
   for (const a of m.arms) {
@@ -330,6 +337,7 @@ export function layerFrame(m, pal, mat) {
       fuse(u.group, b, mat, stop);
     });
   }
+  for (const fn of jobs) { try { fn(); } catch (e) { report('detail:layer', e); /* decoration only */ } yield; }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -378,5 +386,5 @@ export function layerWeapon(id, W, b, fit = '') {
       rivets(S, b, { n: melee ? 4 : 6, seed: 'ws' + id, s: 0.03, cols: ['butter', 'tomato', 'icing', 'leaf'], keep: (p, n) => n.y > 0.4 && body(p) });
     }
     b.flex(0, false);
-  } catch (e) { /* decoration only */ }
+  } catch (e) { report('detail:bellows', e); /* decoration only */ }
 }

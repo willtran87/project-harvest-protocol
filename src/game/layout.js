@@ -102,6 +102,7 @@ export class Plan {
       if (Math.hypot(x - c[0], z - c[1]) < 15 || Math.hypot(x - sp[0], z - sp[1]) < 11) return false;
       for (const k of this.keep) if (Math.hypot(x - k.x, z - k.z) < (k.r || 4) + 5) return false;
       if (this.shape.corridor && this.shape.corridor(x, z, 1)) return false;
+      for (const s of this.steps || []) if (Math.abs(x - s.x) < s.hx + 3.6 && Math.abs(z - s.z) < s.hz + 3.6) return false; // raised ground (world.js "height"): the line goes round
       return true;
     };
     let best = null;
@@ -153,6 +154,7 @@ export class Plan {
     for (const d of (this.tram && this.tram.doors) || []) this._each(d, 0, (c) => { blk[c] = 1; });
     // a raised terrace is somewhere to climb, not a way through
     for (const d of (this.W && this.W.decks) || []) { if (d.dead || d.bridge) continue; this._each(d, 0.4, (c) => { blk[c] = 1; }); for (const r of d.ramps || []) this._each(r, 0.4, (c) => { blk[c] = 1; }); }
+    // (the stepped terraces and court banks built with the level, world.js "height", are broad steps on every side: a route may cross them)
     // distance to the nearest wall, in cells (capped)
     // (two chamfer sweeps: near enough to straight-line distance that a diagonal lane is measured like a straight one)
     { for (let i = 0; i < N * N; i++) if (blk[i]) clr[i] = 0; const D = 1.4142;
@@ -234,7 +236,7 @@ export class Plan {
     { const q = new Int32Array(N * N); let head = 0, tail = 0, s = this.cell(this.spawn[0], this.spawn[1]); if (blk[s]) for (let r = 1; r < 12 && blk[s]; r++) for (let k = 0; k < 12 && blk[s]; k++) { const c = this.cell(this.spawn[0] + Math.cos(k * 0.52) * r, this.spawn[1] + Math.sin(k * 0.52) * r); if (!blk[c]) s = c; } seen[s] = 1; q[tail++] = s;
       while (head < tail) { const c = q[head++], x = c % N; for (const k of [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, c - N, c + N]) if (k >= 0 && k < N * N && !blk[k] && !seen[k]) { seen[k] = 1; q[tail++] = k; } } }
     const walk = (x, z) => { const c = this.cell(x, z); if (seen[c]) return true; for (const d of [1, -1, N, -N, 2, -2, 2 * N, -2 * N, N + 1, N - 1, -N + 1, -N - 1]) if (seen[c + d]) return true; return false; };
-    const inOb = (x, z, min = 1.2) => obs.find((o) => !o.gate && !o.trigger && Math.max(o.hx, o.hz) > min && Math.abs(o.x - x) < o.hx - 0.2 && Math.abs(o.z - z) < o.hz - 0.2);
+    const inOb = (x, z, min = 1.2) => obs.find((o) => !o.gate && !o.trigger && !o.moving && Math.max(o.hx, o.hz) > min && Math.abs(o.x - x) < o.hx - 0.2 && Math.abs(o.z - z) < o.hz - 0.2);
     // tram
     if (T) {
       for (let u = 0; u <= T.len; u += 2) { const x = T.ax + T.dx * u, z = T.az + T.dz * u; if (sdf(x, z) < 1) { F.push(`tram: off the footprint at ${x.toFixed(0)},${z.toFixed(0)}`); break; } }

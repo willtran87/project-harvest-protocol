@@ -5,6 +5,20 @@ import { rand, angDiff, clamp } from '../core/util.js';
 import { wfx } from './weaponfx.js';
 import { speciesFx } from './speciesfx.js';
 import { MUN } from './munitions.js';
+import { tele, teleColor } from './telegraph.js';
+import { control } from './control.js';
+
+// Lobbed shells and cover. What a lob clears is a height class, not a point on its drawn arc, so the rule can be learned:
+//   low  2.6  crates, counters, kegs, low walls, lantern posts (a flat arc clears these and nothing more)
+//   over 3.7  the above, and building walls, stalls and parked vehicles (an ordinary lob)
+//   high 8    all of that and the taller structures; only towers stop it
+// Nothing comes down through a roof (`ridge`: an arc that clears this passes over a building standing in between).
+// `dud`: the share of blast and damage left when a shell bursts on the face of what stopped it. `bomblet`: a cluster
+// bomblet's share of its shell's damage.
+export const LOB = { low: 2.6, over: 3.7, high: 8, ridge: 5.2, dud: 0.6, bomblet: 0.4 };
+// How high the drawn arc of a lobbed weapon peaks for a throw of this length: weapon data sets the base (lob.h) and the rise per unit (lob.hk).
+// (Looks only: what a shell clears is its `over` class. The peaks are kept low enough that a shell never leaves the top of the screen.)
+export const lobHeight = (LB, reach) => ((LB && LB.h) || 4) + reach * ((LB && LB.hk) ?? 0.12);
 
 const _c = new THREE.Color();
 const _c2 = new THREE.Color();
@@ -72,12 +86,20 @@ export class Projectiles {
     this.lobs = [];
     this.lobPool = [];
     const geo = new THREE.IcosahedronGeometry(0.5, 0);
-    for (let i = 0; i < 22; i++) {
+    // every shell has a dark disc on the ground straight under it: at this camera that disc is what shows how high the shell is and where it is going
+    // (the night ground of the war layer swallows a plain shadow, so there the disc carries a thin lit rim: yours in your mark's colour, theirs in red)
+    const shGeo = new THREE.CircleGeometry(0.5, 14).rotateX(-Math.PI / 2), shMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: game.horror ? 0.5 : 0.36, depthWrite: false });
+    const rimGeo = new THREE.RingGeometry(0.5, 0.62, 18).rotateX(-Math.PI / 2);
+    for (let i = 0; i < 56; i++) {
       const m = new THREE.Mesh(geo, toonMat({ vertexColors: false, color: game.horror ? 0x2a2a30 : 0x9a5a34 }));
       m.visible = false; m.castShadow = true;
-      game.scene.add(m);
+      const sh = new THREE.Mesh(shGeo, shMat); sh.visible = false; sh.layers.set(1); sh.frustumCulled = false; sh.renderOrder = 5;
+      if (game.horror) { const rim = new THREE.Mesh(rimGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })); rim.layers.set(1); rim.frustumCulled = false; rim.renderOrder = 5; sh.add(rim); sh.userData.rim = rim; }
+      m.userData.sh = sh;
+      game.scene.add(m); game.scene.add(sh);
       this.lobPool.push(m);
     }
+    this.aim = null; // landing rings for the player's lobbed weapons (made on first use)
   }
 
   spawn(o) {
@@ -103,13 +125,116 @@ export class Projectiles {
     return p;
   }
 
+  // Where a lobbed shell stops. Every lob has a height it clears (`over`): it flies over anything on its line that is no
+  // taller than that (low cover for a flat arc, walls and stalls for an ordinary one, all but towers for a high one),
+  // strikes the face of anything taller, and never comes down through a roof: a building shelters whoever is inside from a
+  // shell thrown from outside, and a shell thrown from indoors hits the ceiling. Returns { k, ob, roof }: k = 1 when it lands
+  // on its mark, less when it is stopped that share of the way along. (A bridge deck is handled where it lands: `top`.)
+  lobPath(x0, z0, x1, z1, over = LOB.over) {
+    const g = this.game, W = g.world, S = g.structs, out = this._lp || (this._lp = { k: 1, ob: null, roof: false });
+    out.k = 1; out.ob = null; out.roof = false;
+    const dx = x1 - x0, dz = z1 - z0, d = Math.hypot(dx, dz);
+    if (d < 0.6 || !W || !W.obstacles) return out;
+    // the first point along the throw that is inside this footprint (0..1), or 2 when it never is
+    const enter = (cx, cz, hx, hz) => {
+      let t0 = 0, t1 = 1;
+      if (Math.abs(dx) < 1e-8) { if (Math.abs(x0 - cx) > hx) return 2; } else { let a = (cx - hx - x0) / dx, c = (cx + hx - x0) / dx; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return 2; }
+      if (Math.abs(dz) < 1e-8) { if (Math.abs(z0 - cz) > hz) return 2; } else { let a = (cz - hz - z0) / dz, c = (cz + hz - z0) / dz; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return 2; }
+      return t0;
+    };
+    let best = 2;
+    const ax = Math.min(x0, x1), bx = Math.max(x0, x1), az = Math.min(z0, z1), bz = Math.max(z0, z1);
+    for (const o of W.obstacles) {
+      if (!o.alive || !(o.h > over) || o.x + o.hx < ax || o.x - o.hx > bx || o.z + o.hz < az || o.z - o.hz > bz) continue;
+      if (Math.abs(x0 - o.x) < o.hx + 0.3 && Math.abs(z0 - o.z) < o.hz + 0.3) continue; // what the thrower is leaning on
+      const t = enter(o.x, o.z, o.hx, o.hz); if (t < best) { best = t; out.ob = o; out.roof = false; }
+    }
+    if (S && S.buildings) { // roofs: out of the room the thrower is in, or into one they are not in
+      let B0 = S.buildingAt(x0, z0), B1 = S.buildingAt(x1, z1); if (B0 && B0.roofDown) B0 = null; if (B1 && B1.roofDown) B1 = null; // (a roof that has come down stops nothing)
+      if (B0 && B0 !== B1 && best > 0.02) { best = 0.02; out.ob = null; out.roof = true; }
+      for (const B of S.buildings) { if (B.roofDown || B === B0 || (B !== B1 && over >= LOB.ridge)) continue; const t = enter(B.x, B.z, B.hx, B.hz); if (t < best) { best = t; out.ob = null; out.roof = true; } } // (a high arc passes over a building that merely stands in between)
+    }
+    if (best <= 1) out.k = Math.max(0.02, best - 0.3 / d); else out.ob = null;
+    return out;
+  }
+  // True when a shell lobbed from (x0, z0) that clears `over` comes down on (x1, z1): hostiles ask before they throw.
+  lobClear(x0, z0, x1, z1, over) { return this.lobPath(x0, z0, x1, z1, over).k >= 1; }
+
+  // o: team, x0 y0 z0 (where it leaves), x1 z1 (the mark), T (flight time), height (of the arc), dmg, aoe, color and
+  //   zone      a patch left where it lands                skip     hops on along its line that many times
+  //   cluster   bomblets thrown out where it lands        sticky   seconds it sits on what it landed on before going off
+  //   air       bursts overhead (drawn high)               tg/seek  it steers its mark onto this target, that many units a second
+  //   rider     status riders for everything in the blast  own      one of the player's own weapons: marked in the player's colour
+  //   mark      a telegraph handle that is already counting down to this landing (hostile wind-ups make their own)
+  //   hitR      the blast's own radius when it is smaller than the marked circle (a blast reaches a body's edge, a mark is read from its centre)
   lob(o) {
     const mesh = this.lobPool.find((m) => !m.visible);
-    if (!mesh) return;
-    mesh.visible = true;
-    const L = { team: 1, x0: 0, y0: 2, z0: 0, x1: 0, z1: 0, T: 1.4, t: 0, dmg: 40, aoe: 3, color: 0xff4030, height: 9, mesh, ...o };
+    if (!mesh) return null;
+    const g = this.game;
+    const L = { team: 1, x0: 0, y0: 2, z0: 0, x1: 0, z1: 0, T: 1.4, t: 0, dmg: 40, aoe: 3, color: 0xff4030, height: 9, mesh, kEnd: 1, ...o };
+    if (L.free === undefined) L.free = L.team === 0 && !L.own && o.over === undefined; // back units and level machines keep their own rule ("ignores cover"); arm weapons and everything hostile obey cover
+    if (L.over === undefined) L.over = Math.min(LOB.high, Math.max(LOB.over, L.height));
+    if (!L.free) { const p = this.lobPath(L.x0, L.z0, L.x1, L.z1, L.over); if (p.k < 1) { L.kEnd = p.k; L.blocked = true; L.roof = p.roof; L.ob = p.ob; } }
+    mesh.visible = true; mesh.userData.sh.visible = true;
+    const size = L.size || clamp(0.42 + L.aoe * 0.13, 0.4, 1.05); mesh.scale.setScalar(size); L.size = size;
+    { const F = this.food && L.team === 0 ? FOOD[L.style] : null;
+      mesh.material.color.set(F ? (Array.isArray(F[0]) ? F[0][(Math.random() * F[0].length) | 0] : F[0]) : this.food ? (L.team === 0 ? 0x9a5a34 : 0xd8442f) : 0x2a2a30);
+      if (!this.food) mesh.material.color.lerp(_c.set(L.team === 0 ? L.color : 0xff4030), L.team === 0 ? 0.7 : 0.5); // a lit shell: a dark one is lost against the night
+      const rim = mesh.userData.sh.userData.rim; if (rim) rim.material.color.set(L.team === 0 ? teleColor('own') : 0xff4030); }
     this.lobs.push(L);
-    this.game.fx.telegraph(L.x1, L.z1, L.aoe, L.T, L.team === 0 ? 0x6ff2ff : 0xff4030);
+    // the mark: where it will really come down (short of the aim when something tall is in the way), filling as it falls
+    const k = L.kEnd, mx = L.x0 + (L.x1 - L.x0) * k, mz = L.z0 + (L.z1 - L.z0) * k, mr = L.blocked ? Math.max(0.7, L.aoe * LOB.dud) : L.aoe;
+    if (L.mark) { if (L.blocked) { L.mark.x = mx; L.mark.z = mz; L.mark.r = mr; } } // the thrower marked it when the wind-up began; if something has since got in the way, the mark goes where it will burst
+    else if (L.team === 1) L.mark = tele(g).circle(mx, mz, mr, L.T * k, 'blast');
+    else if (L.own && !L.sub) L.mark = tele(g).circle(mx, mz, mr, L.T * k, 'own');
+    else if (L.own) g.fx.ring(mx, mz, mr, mr, L.T * k, teleColor('own'), 1.4, 0.08, false);
+    else g.fx.telegraph(L.x1, L.z1, L.aoe, L.T, 0x6ff2ff);
+    return L;
+  }
+
+  // One pull of the trigger on a lobbed weapon (player.js calls this with the shot it has already rolled).
+  fireLob(P, d, m, dmg, spread, ang0, crit, R = 1) {
+    const g = this.game, LB = d.lob || {}, range = d.range * R, rd = d.rider || {};
+    const dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z, dist = Math.hypot(dx, dz) || 1, k = Math.min(1, range / dist), reach = Math.min(dist, range);
+    const tx = P.x + dx * k + rand(-spread, spread), tz = P.z + dz * k + rand(-spread, spread);
+    const T = (0.5 + reach * 0.028) * (LB.tk || 1), height = lobHeight(LB, reach);
+    const n = LB.n || 1;
+    let near = null;
+    if (LB.seek) { near = []; for (const e of g.enemyTargets) if (e.alive && !e.untargetable && Math.hypot(e.x - tx, e.z - tz) < LB.seek) near.push(e); near.sort((a, b) => Math.hypot(a.x - tx, a.z - tz) - Math.hypot(b.x - tx, b.z - tz)); }
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ang0, rr = n > 1 ? LB.ring || 2 : 0, tg = near && near.length ? near[i % near.length] : null;
+      this.lob({ team: 0, own: true, sub: !!LB.seek, style: d.id, crit, x0: m.x, y0: m.y, z0: m.z, x1: tg ? tg.x : tx + Math.sin(a) * rr, z1: tg ? tg.z : tz + Math.cos(a) * rr, T: T * (1 + i * (LB.seek ? 0.04 : 0.08)), dmg, aoe: d.aoe, height: height * (LB.seek ? 1 + (i % 3) * 0.12 : 1), over: LB.over ?? LOB.over, color: d.color,
+        zone: rd.zone, rider: rd.weak || rd.slow || rd.shred || rd.spread ? rd : null, skip: LB.skip || 0, cluster: LB.cluster || 0, sticky: LB.sticky || 0, air: LB.air || 0, tg, seek: tg ? 10 : 0, size: LB.size });
+    }
+    g.fx.smoke(m.x, m.y, m.z, 3, 0.5); g.fx.shake(0.12);
+  }
+
+  // the two landing rings (hidden until used); also made by the warm-up (warmlist.js 'lob-aim') so their material compiles behind the loading screen
+  _makeAim() {
+    if (this.aim) return this.aim;
+    const g = this.game, geo = new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2), dot = new THREE.CircleGeometry(0.1, 10).rotateX(-Math.PI / 2);
+    this.aim = [0, 1].map(() => { const grp = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }); const ring = new THREE.Mesh(geo, mat), c = new THREE.Mesh(dot, mat); for (const q of [ring, c]) { q.layers.set(1); q.frustumCulled = false; q.renderOrder = 6; grp.add(q); } grp.visible = false; g.scene.add(grp); return { grp, ring, mat }; });
+    return this.aim;
+  }
+
+  // Thin rings on the ground where each lobbed weapon in the player's hands would land right now: on the cursor inside its
+  // reach, at the end of its reach beyond that, and small and blinking on the face of whatever would stop the shell.
+  _aimRings() {
+    const g = this.game, P = g.player, guns = P && P.guns;
+    if (!this.aim) {
+      if (!guns || !guns.some((q) => q.def && q.def.wk === 'lob')) return;
+      this._makeAim();
+    }
+    const on = P && P.alive && g.state === 'play' && P.control !== false && P.aimPoint;
+    for (let i = 0; i < 2; i++) {
+      const A = this.aim[i], d = guns && guns[i] && guns[i].def;
+      if (!on || !d || d.wk !== 'lob') { A.grp.visible = false; continue; }
+      const LB = d.lob || {}, range = d.range * ((P.stats && P.stats.rangeMul) || 1), dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z, dist = Math.hypot(dx, dz) || 1, k = Math.min(1, range / dist), reach = Math.min(dist, range);
+      const x1 = P.x + dx * k, z1 = P.z + dz * k, sx = P.x + (dx / dist) * 0.9, sz = P.z + (dz / dist) * 0.9, p = this.lobPath(sx, sz, x1, z1, LB.over ?? LOB.over);
+      const x = sx + (x1 - sx) * p.k, z = sz + (z1 - sz) * p.k, stop = p.k < 1, r = stop ? 0.7 : Math.max(0.8, (d.aoe || 2) + (LB.n > 1 ? LB.ring || 2 : 0));
+      A.grp.visible = true; A.grp.position.set(x, (g.world.heightAt ? g.world.heightAt(x, z, P.gy || 0) || 0 : 0) + 0.13, z); A.ring.scale.setScalar(r);
+      A.mat.color.set(teleColor('own')); A.mat.opacity = stop ? (Math.sin((g.time || 0) * 18) > 0 ? 0.95 : 0.25) : 0.72 + 0.2 * Math.sin((g.time || 0) * 5 + i * 2);
+    }
   }
 
   // Remove enemy shots inside a melee arc (blade deflect).
@@ -207,23 +332,75 @@ export class Projectiles {
     // lobs
     for (let i = this.lobs.length - 1; i >= 0; i--) {
       const L = this.lobs[i];
+      const M = L.mesh, sh = M.userData.sh, mine = L.team === 0;
+      if (L.stuck) { // a sticky charge: it rides whatever it landed on, ticking, then goes off where that has got to
+        const S = L.stuck, t = S.tg && S.tg.alive ? S.tg : null; S.t -= dt;
+        if (t) { L.x1 = t.x; L.z1 = t.z; }
+        const gy = t ? t.gy || 0 : S.gy;
+        M.position.set(L.x1, gy + (t ? 1.7 : 0.3), L.z1); M.scale.setScalar(L.size * (1 + 0.25 * Math.sin(S.t * 26))); sh.visible = false;
+        if (L.mark) { L.mark.x = L.x1; L.mark.z = L.z1; }
+        if ((S.bt -= dt) <= 0) { S.bt = Math.max(0.07, S.t * 0.22); fx.ring(L.x1, L.z1, 0.3, 1.1, 0.16, L.color, 1.8, gy + 0.2, false); if (g.audio.ctx && g.audio.vol > 0) g.audio.tone('square', 1500, 1500, 0.03, 0.05); }
+        if (S.t <= 0) { this.lobs.splice(i, 1); M.visible = false; this._lobLand(L, L.x1, L.z1); }
+        continue;
+      }
       L.t += dt;
-      const k = Math.min(1, L.t / L.T);
-      L.mesh.position.set(L.x0 + (L.x1 - L.x0) * k, L.y0 * (1 - k) + 4 * L.height * k * (1 - k), L.z0 + (L.z1 - L.z0) * k);
-      L.mesh.rotation.x += dt * 9;
-      if (Math.random() < dt * 30) { if (g.horror) fx.lit.spawn(L.mesh.position.x, L.mesh.position.y, L.mesh.position.z, 0, 0.2, 0, 0.6, 0.16, 0.4, 0x2a282e, 0x121114, 0, 1); else fx.glow.spawn(L.mesh.position.x, L.mesh.position.y, L.mesh.position.z, 0, 0.3, 0, 0.4, 0.14, 0.02, 0xffffff, 0xffc0e0, 0, 0, 0, 1.6); }
-      if (k >= 1) {
-        L.mesh.visible = false;
-        g.explode(L.x1, L.z1, L.aoe, L.dmg, L.team, { color: L.color, big: true, top: true });
-        if (L.zone) g.zones.add({ ...L.zone, x: L.x1, z: L.z1 }); // a sticky lob leaves its patch where it lands
-        this.lobs.splice(i, 1);
-        if (L.skip > 0) { // a skipping lob carries on along its line with a smaller blast each time
-          const dx = L.x1 - L.x0, dz = L.z1 - L.z0, d = Math.hypot(dx, dz) || 1, hop = Math.min(7, Math.max(3.5, d * 0.45));
-          this.lob({ team: L.team, x0: L.x1, y0: 0.4, z0: L.z1, x1: L.x1 + (dx / d) * hop, z1: L.z1 + (dz / d) * hop, T: Math.max(0.4, L.T * 0.55), dmg: L.dmg * 0.6, aoe: L.aoe * 0.85, color: L.color, height: Math.max(2, L.height * 0.5), zone: L.zone, skip: L.skip - 1 });
+      if (L.seek && L.tg && L.tg.alive && !L.blocked) { // a seeking shell drags its own mark after the target it was given
+        const sx = L.tg.x - L.x1, sz = L.tg.z - L.z1, sd = Math.hypot(sx, sz); if (sd > 0.01) { const q = Math.min(1, (L.seek * dt) / sd); L.x1 += sx * q; L.z1 += sz * q; }
+      }
+      const k = Math.min(L.kEnd, L.t / L.T);
+      const x = L.x0 + (L.x1 - L.x0) * k, y = L.y0 * (1 - k) + 4 * L.height * k * (1 - k), z = L.z0 + (L.z1 - L.z0) * k;
+      M.position.set(x, y, z);
+      M.rotation.x += dt * 9;
+      { const fy = (g.world.heightAt ? g.world.heightAt(x, z, 99) || 0 : 0), up = Math.max(0, y - fy), s = (0.45 + L.size * 0.9) * clamp(1.4 - up * 0.07, 0.6, 1.4); sh.position.set(x, fy + 0.07, z); sh.scale.setScalar(s); }
+      // the trail: a steady line of puffs so the whole arc can be read, in the weapon's own shapes when it is one of yours
+      if ((L.trT = (L.trT || 0) - dt) <= 0) {
+        L.trT = L.sub ? 0.05 : 0.025;
+        if (g.horror) { if (!L.sub) fx.lit.spawn(x, y, z, 0, 0.2, 0, 0.6, 0.16 * L.size + 0.05, 0.4 * L.size, 0x2a282e, 0x121114, 0, 1); fx.glow.spawn(x, y, z, 0, 0, 0, 0.5, 0.3 * L.size + 0.08, 0.03, 0xffffff, mine ? L.color : 0xff4030, 0, 0, 0, 2.4); }
+        else { fx.glow.spawn(x, y, z, 0, 0.1, 0, 0.5, 0.22 * L.size + 0.08, 0.03, 0xffffff, mine ? 0xffffff : 0xffc0e0, 0, 0, 0, 1.6); if (!L.sub) fx.lit.spawn(x, y, z, 0, 0.2, 0, 0.45, 0.14 * L.size + 0.05, 0.3 * L.size, 0xffffff, mine ? 0xfff0dc : 0xffd0e0, 0, 2); }
+      }
+      if (mine && L.style) { const pp = L.pp || (L.pp = { age: 0 }), dd = Math.hypot(L.x1 - L.x0, L.z1 - L.z0) || 1; pp.x = x; pp.y = y; pp.z = z; pp.age = L.t; wfx(L.style, 'flight', g, pp, (L.x1 - L.x0) / dd, (L.z1 - L.z0) / dd); }
+      if (k >= L.kEnd) {
+        if (L.blocked) { // stopped by something taller than its arc: it bursts on the face of that, short and weak, and leaves nothing
+          this.lobs.splice(i, 1); M.visible = false; sh.visible = false;
+          g.explode(x, z, Math.max(0.7, L.aoe * LOB.dud), L.dmg * LOB.dud, L.team, { color: L.color, y, gy: L.roof || y > 2.6 ? Math.max(2.4, y) : undefined, crit: L.crit });
+          if (L.ob && L.ob.colors) fx.debris(x, y, z, 4, L.ob.colors, 5);
+          if (mine && fx.feedback && L.ob) fx.feedback('cover', L.ob, { x, y, z, team: 0, dmg: L.dmg }, g);
+          continue;
         }
+        sh.visible = false;
+        if (L.sticky > 0) { // it lands and waits: on the nearest hostile within arm's reach of the mark, else on the ground
+          let best = null, bd = 2.6; if (mine) for (const t of g.enemyTargets) { if (!t.alive || t.untargetable) continue; const q = Math.hypot(t.x - L.x1, t.z - L.z1) - (t.radius || 1); if (q < bd) { bd = q; best = t; } }
+          L.stuck = { t: L.sticky, tg: best, bt: 0, gy: g.levelAt ? g.levelAt(L.x1, L.z1, true) : 0 }; L.sticky = 0;
+          if (L.mark) L.mark.cancel(); L.mark = tele(g).circle(L.x1, L.z1, L.aoe, L.stuck.t, mine ? 'own' : 'blast');
+          fx.ring(L.x1, L.z1, 0.2, 1.2, 0.2, L.color, 1.8, 0.2, false);
+          continue;
+        }
+        this.lobs.splice(i, 1); M.visible = false;
+        this._lobLand(L, L.x1, L.z1);
       }
     }
+    this._aimRings();
     this._draw();
+  }
+
+  // A lobbed shell comes down on its mark.
+  _lobLand(L, x, z) {
+    const g = this.game, fx = g.fx, mine = L.team === 0;
+    L.mesh.userData.sh.visible = false;
+    if (mine && L.style) wfx(L.style, 'impact', g, { x, y: L.air ? 2.4 : 0.6, z, aoe: L.aoe, team: 0, dmg: L.dmg });
+    if (L.rider && mine) this._aoeStatus({ team: 0, x, z, aoe: L.aoe, dmg: L.dmg, crit: L.crit, weak: L.rider.weak, slow: L.rider.slow, shred: L.rider.shred, spread: L.rider.spread });
+    g.explode(x, z, L.hitR || L.aoe, L.dmg, L.team, { color: L.color, big: true, top: true, crit: L.crit, y: L.air ? 2.6 + (g.levelAt ? g.levelAt(x, z, true) : 0) : undefined });
+    if (L.air) { fx.ring(x, z, 0.4, L.aoe, 0.28, L.color, 2, 2.4, false); fx.ring(x, z, L.aoe * 0.6, L.aoe, 0.4, L.color, 1.4, 0.1, false); }
+    if (L.zone) g.zones.add({ ...L.zone, x, z }); // a patch is left where it lands
+    if (L.skip > 0) { // a skipping lob carries on along its line with a smaller blast each time
+      const dx = L.x1 - L.x0, dz = L.z1 - L.z0, d = Math.hypot(dx, dz) || 1, hop = Math.min(7, Math.max(3.5, d * 0.45));
+      this.lob({ team: L.team, own: L.own, style: L.style, crit: L.crit, x0: x, y0: 0.4, z0: z, x1: x + (dx / d) * hop, z1: z + (dz / d) * hop, T: Math.max(0.4, L.T * 0.55), dmg: L.dmg * 0.6, aoe: L.aoe * 0.85, color: L.color, height: Math.max(2, L.height * 0.5), zone: L.zone, skip: L.skip - 1 });
+    }
+    if (L.cluster > 0) { // a cluster shell throws its bomblets out in a ring; each hops a short way and bursts
+      const n = L.cluster, a0 = Math.random() * 6.283;
+      for (let j = 0; j < n; j++) { const a = a0 + (j / n) * 6.283 + rand(-0.2, 0.2), r = L.aoe * rand(0.95, 1.5); this.lob({ team: L.team, own: L.own, sub: true, style: L.style, crit: L.crit, x0: x, y0: 0.5, z0: z, x1: x + Math.sin(a) * r, z1: z + Math.cos(a) * r, T: rand(0.4, 0.62), dmg: L.dmg * LOB.bomblet, aoe: L.aoe * 0.72, color: L.color, height: 2.1, over: LOB.low, size: 0.34 }); }
+      fx.ring(x, z, 0.4, L.aoe * 1.5, 0.3, L.color, 1.6, 0.3, false);
+    }
   }
 
   // Projectile trails: each layer has its own vocabulary.
@@ -301,14 +478,14 @@ export class Projectiles {
         if (sg.back_row && Math.hypot(t.x - pl.x, t.z - pl.z) > 15) { k *= 1 + 0.12 * sg.back_row; pl.sigFire('back_row', t.x, t.z, 0x9ae8ff); }
         if (sg.shield_breaker && (t.isBoss || (t.def && (t.def.elite || t.def.boss)) || t.maxHp >= 350)) { k *= 1 + 0.15 * sg.shield_breaker; pl.sigFire('shield_breaker', t.x, t.z, 0xffd84a); }
         if (sg.armor_break && p.crit) { t.shredT = Math.max(t.shredT || 0, 2 + sg.armor_break); pl.sigFire('armor_break', t.x, t.z, 0xd8dce4); }
-        if (sg.slow && Math.random() < 0.1 * sg.slow) { t.slowT = Math.max(t.slowT || 0, 1.5); pl.sigFire('slow', t.x, t.z, 0x7ad8ff); }
+        if (sg.slow && Math.random() < 0.1 * sg.slow) { control(t, 'slow', 1.5); pl.sigFire('slow', t.x, t.z, 0x7ad8ff); }
         if (sg.shakshuka_burn && now - (pl._shakAt ?? -9) > 1.2 && Math.random() < 0.1 * sg.shakshuka_burn) { pl._shakAt = now; this.game.zones.add({ x: t.x, z: t.z, r: 1.8, t: 3, type: 'burn', dmg: 18 }); pl.sigFire('shakshuka_burn', t.x, t.z, 0xff7a2a); }
-        if (sg.pearl_stun) { pl.pearlN = (pl.pearlN || 0) + 1; if (pl.pearlN >= 12 - sg.pearl_stun * 2 && !t.isBoss && t.def && !t.static && now - (t._pearlAt ?? -9) > 3) { pl.pearlN = 0; t._pearlAt = now; t.stunT = Math.max(t.stunT || 0, 0.8); pl.sigFire('pearl_stun', t.x, t.z, 0xffffff); } }
+        if (sg.pearl_stun) { pl.pearlN = (pl.pearlN || 0) + 1; if (pl.pearlN >= 12 - sg.pearl_stun * 2 && t.def && !t.static && now - (t._pearlAt ?? -9) > 3) { pl.pearlN = 0; t._pearlAt = now; control(t, 'stun', 0.8); pl.sigFire('pearl_stun', t.x, t.z, 0xffffff); } }
         if (k !== 1) p.dmg = p.dmg0 * k;
       }
     }
     if (p.team === 0 && this.game.player && this.game.player.onHit) this.game.player.onHit(t, p.crit, false);
-    if (p.slow) t.slowT = Math.max(t.slowT || 0, p.slow);
+    if (p.slow) control(t, 'slow', p.slow);
     if (p.shred) t.shredT = p.shred;
     if (p.weak) t.weakT = p.weak;
     if (p.lock && !t.isBoss) { t.lockT = p.lock; this.game.fx.ring(t.x, t.z, 1.4, 0.3, 0.25, 0xbfefff, 1.8, 2); }
@@ -330,7 +507,7 @@ export class Projectiles {
       if (p._rkD !== undefined && p.dmg === p._rkD) p.dmg /= p._rk; // a piercing shot keeps its own damage between targets
       p.dmg *= rk; p._rk = rk; p._rkD = p.dmg;
     }
-    if (p.stun && !t.isBoss && t.def && !t.static) { t.stunT = Math.max(t.stunT || 0, p.stun); this.game.fx.ring(t.x, t.z, 0.3, 1.6, 0.2, 0xffffff, 1.6, 1.4); }
+    if (p.stun && t.def && !t.static && control(t, 'stun', p.stun) > 0) { this.game.fx.ring(t.x, t.z, 0.3, 1.6, 0.2, 0xffffff, 1.6, 1.4); }
   }
 
   _impact(p, target, dx, dz, ob) {
@@ -419,7 +596,7 @@ export class Projectiles {
     this.mesh.instanceColor.needsUpdate = true;
   }
 
-  clear() { this.list.length = 0; for (const L of this.lobs) L.mesh.visible = false; this.lobs.length = 0; this.mesh.count = 0; this.shadow.count = 0; }
+  clear() { this.list.length = 0; for (const L of this.lobs) { L.mesh.visible = false; L.mesh.userData.sh.visible = false; if (L.mark && L.mark.cancel) L.mark.cancel(); } this.lobs.length = 0; this.mesh.count = 0; this.shadow.count = 0; if (this.aim) for (const A of this.aim) A.grp.visible = false; }
 }
 
 // Coins (cozy) / scrap (horror) that fly out of wrecks and magnetise to the player.

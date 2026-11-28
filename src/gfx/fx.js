@@ -9,6 +9,7 @@ import { Sprites, cozyCol } from './sprites.js';
 const _c = new THREE.Color();
 const _v = new THREE.Vector3();
 const CONFETTI = [0xe0527a, 0xf2c14e, 0x4fb3bf, 0x8fc9a8, 0xfaf3e4, 0xf48ab0, 0x9a6ad0];
+const CB_OWN = new Set([0x6ff2ff, 0x6fd0ff, 0xff7a2a, 0xffd84a, 0xffe9a0, 0xffb040, 0xffb060, 0xfff0c0]); // the colours the player's own strikes, mines, machines and supply drops are marked in
 const SPLATS = [0xd8442f, 0xf2c14e, 0xfff4dc, 0x8a48b0, 0xf48ab0, 0x7fc24a];
 // what each kind of ground gives up underfoot: market shape + colours, war shape + colours, the colour of the print left behind
 const FLOORS = {
@@ -322,6 +323,8 @@ export class Fx {
   }
   // Danger marker: static outer ring + closing inner ring.
   telegraph(x, z, r, T, color = 0xff4030) {
+    // colour-blind palette (comfort setting): your own marks are pale cyan; anything hostile is yellow in the war layer and navy in the market, never red
+    if (typeof document !== 'undefined' && document.body.classList.contains('cb')) color = CB_OWN.has(color) ? 0x6ff2ff : this.horror ? 0xffd21a : 0x10245a;
     if (!this.horror) color = cozyCol(color);
     this.ring(x, z, r, r, T, color, 1.5, 0.08, false);
     this.ring(x, z, 0.05, r, T, color, 2.2, 0.09, false);

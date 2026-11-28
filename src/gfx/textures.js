@@ -169,7 +169,6 @@ export function floorPattern(kind, cols, seed = 1) {
   else { for (let y = 0; y < S; y += 32) for (let x = 0; x < S; x += 32) { const o = (y / 32) % 2 ? 16 : 0, cx = (x + o) % S + 16, cy = y + 16; for (let i = -7; i <= 7; i++) { R(cx + i, cy, 1, 1, A); R(cx, cy + i, 1, 1, A); if (Math.abs(i) < 5) { R(cx + i, cy + i, 1, 1, B); R(cx + i, cy - i, 1, 1, B); } } R(cx - 12, cy - 12, 2, 2, B); } }
   return inkTexture(cv, true);
 }
-export const DECAL_KINDS = ['manhole', 'drain', 'chalk', 'cross', 'arrow', 'compass', 'stain', 'number'];
 export function decalTexture(kind, cols, seed = 1) {
   const S = 32, [cv, g] = inkCanvas(S), rng = makeRng(seed * 2221 + 9), [a, b] = cols;
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };

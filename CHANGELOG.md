@@ -6,6 +6,25 @@ Newest first. Version numbers follow `package.json`; the build id on the title s
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
 
+### Parts, weight and toughness (after `eada98f`)
+- New ways of moving: the hot chip wheel (a hoop the frame rides inside, building speed in a straight line), four flying
+  leg types, and own legs for all 43 species (serpents, a shark hull, carts, drones, sprinters, real kraken tentacles).
+  Three new dashes: roll, burrow, glide. The look-alike bipeds and spiders now differ in stance and gait.
+- A distinct hand for every arm set; weapon outlines by kind; lobbed, flame and missile weapons brought to four each.
+- Two new slots: tail (14 parts) and mantle (11 parts). A signature projectile look for each species. Toppings, drinks
+  and sides: pick up to three before a mission.
+- Weight: every leg carries about 30% more, the hard limit became a slope (up to 115% with handling cut hard past 100%),
+  and weight now matters below the limit. The starter frame sits at 65% full, down from 85%.
+- Hostiles are about twice as sturdy and show it: breaks at 75 / 50 / 25% with debris, smoke and a brief reel, and hull
+  pips over anything recently hit. Their damage and arrival rate were lowered to compensate.
+- A close look at your own frame unfolding at mission start. Still no zoom once play begins.
+- Fixes: a closed bridge could pen the player or a hostile for good; path guidance beside obstacles; the frame cap is a
+  hard limit; every slot tab on the build screen reloaded the page (never published); the parts list jittered when the
+  pointer rested on its last row.
+- Tests: a tab-click smoke and a layout-stability check for the build screen; the browser smoke no longer draws every
+  stepped frame, so it finishes on machines without a graphics card.
+- Licence: MIT.
+
 ### Robustness
 - Faults are reported, not swallowed: `report()` and `guard()` (`src/core/report.js`). A subsystem that keeps throwing
   is switched off with a notice; three thrown frames in a row stop the game with a "Something broke" panel and the save

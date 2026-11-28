@@ -1,5 +1,6 @@
 // Mission structures and the two set-piece bosses.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Walker } from '../mech/mech.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
@@ -9,6 +10,7 @@ import { bossMoves } from './moves.js';
 
 const _v = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
+const _gv = new THREE.Vector3();
 
 // ---------------------------------------------------------------------
 // Structures: relays (hostile objectives), convoy (friendly), nodes (the Chorus's place settings / choir nodes)
@@ -113,7 +115,7 @@ export class Structure {
     if (sp.solid.length || sp.glow.length) { const sm = (this.spin = sp.build(this.mat)); sm.position.set(sp._at ? sp._at[0] : 0, spinY, sp._at ? sp._at[1] : 0); this.spinRate = spinRate; this.root.add(sm); }
     this.root.position.set(x, 0, z);
     game.scene.add(this.root);
-    this.ob = game.world.addObstacle({ x, z, hx: this.radius * 0.75, hz: this.radius * 0.75, h: 1.0, alive: true });
+    this.ob = game.world.addObstacle({ x, z, hx: this.radius * 0.75, hz: this.radius * 0.75, h: 1.0, alive: true, nobreak: true }); // (it has hull of its own: the level's wrecking does not take it apart under its turning top)
     this.cd = rand(1, 3); this.smokeT = 0; this.t = rand(6);
   }
   takeDamage(d) {
@@ -235,16 +237,20 @@ export class Giraffe {
     const neck = (this.neck = new THREE.Object3D());
     neck.position.set(0, hipY + 1.2, 1.7);
     body.add(neck);
-    const nb = new Builder(pal);
-    for (let i = 0; i < 5; i++) { nb.lathe(i % 2 ? 'B' : 'A', [[0.44 - i * 0.03, 0], [0.5 - i * 0.03, 0.45], [0.42 - i * 0.03, 0.95], [0, 0.96]], 10, 0, 0.02 + i * 0.95, i * 0.16); nb.box('K', 0.5, 0.2, 0.5, 0, 0.98 + i * 0.95, i * 0.16 + 0.05); }
-    for (let i = 0; i < 5; i++) { // collars, and something running up the back of the neck
-      const y = 0.5 + i * 0.95, z = i * 0.16, r = 0.5 - i * 0.03;
+    // The neck is five sections, each its own piece: packed for its arrival they sit telescoped one inside the next, and they
+    // run up one at a time as it unpacks (unpack, below). Standing, they are exactly the one-piece neck this used to be.
+    this.neckSegs = [];
+    for (let i = 0; i < 5; i++) { // each section: the barrel, its collar, and something running up the back of the neck
+      const nb = new Builder(pal), y = 0.5, z = 0, r = 0.5 - i * 0.03;
+      nb.lathe(i % 2 ? 'B' : 'A', [[0.44 - i * 0.03, 0], [0.5 - i * 0.03, 0.45], [0.42 - i * 0.03, 0.95], [0, 0.96]], 10, 0, 0.02, 0); nb.box('K', 0.5, 0.2, 0.5, 0, 0.98, 0.05);
       if (horror) { nb.torus('L', r + 0.02, 0.03, 0, y, z); for (let k = 0; k < 6; k++) nb.ball('L', 0.035, 0, Math.cos(k * 1.047) * (r + 0.03), y + 0.3, z + Math.sin(k * 1.047) * (r + 0.03)); nb.cyl(0x1a1a1e, 0.06, 0.06, 0.96, 5, 0.14, y, z - r + 0.02, 0.17); nb.cyl(0x1a1a1e, 0.045, 0.045, 0.96, 5, -0.12, y, z - r + 0.02, 0.17); nb.gbox('G', 2.0, 0.08, 0.3, 0.03, 0, y, z + r - 0.02); }
       else { nb.torus(0x5a3220, r + 0.01, 0.035, 0, y - 0.2, z); nb.ball([0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff][i], 0.09, 0, 0, y + 0.1, z + r + 0.02); nb.ball(0xfffbe8, 0.2, 0, 0, y + 0.44, z - r + 0.05, 1, 0.6, 0.6); }
+      if (i === 0) {
+        if (!horror) { for (const s of [1, -1]) nb.ball(0x3f7fb5, 0.34, 0, s * 0.36, 0.3, 0.5, 1.2, 0.8, 0.4); nb.ball(0xfffbe8, 0.16, 0, 0, 0.3, 0.56); } // a bow tie where the neck begins
+        else { nb.torus('K', 0.6, 0.09, 0, 0.1, 0); for (let k = 0; k < 8; k++) nb.box(k % 2 ? 'B' : 'K', 0.24, 0.12, 0.04, Math.cos(k * 0.785) * 0.64, 0.1, Math.sin(k * 0.785) * 0.64, 0, -k * 0.785 + 1.5708, 0); }
+      }
+      const sg = new THREE.Object3D(); sg.position.set(0, i * 0.95, i * 0.16); sg.add(nb.build(this.mat)); neck.add(sg); this.neckSegs.push(sg);
     }
-    if (!horror) { for (const s of [1, -1]) nb.ball(0x3f7fb5, 0.34, 0, s * 0.36, 0.3, 0.5, 1.2, 0.8, 0.4); nb.ball(0xfffbe8, 0.16, 0, 0, 0.3, 0.56); } // a bow tie where the neck begins
-    else { nb.torus('K', 0.6, 0.09, 0, 0.1, 0); for (let k = 0; k < 8; k++) nb.box(k % 2 ? 'B' : 'K', 0.24, 0.12, 0.04, Math.cos(k * 0.785) * 0.64, 0.1, Math.sin(k * 0.785) * 0.64, 0, -k * 0.785 + 1.5708, 0); }
-    neck.add(nb.build(this.mat));
     const head = (this.head = new THREE.Object3D());
     head.position.set(0, 5.2, 0.9);
     neck.add(head);
@@ -265,6 +271,7 @@ export class Giraffe {
     }
     game.scene.add(root);
     this.y = 22;
+    if (!(game.app && game.app.skipCine)) { this.dropping = true; this.unpack(0); } // it comes down packed and unpacks under its name card (the card waits for it to land)
     this._pose(0);
     this.walker.reset(root);
     this.decoyAt = [0.66, 0.36];
@@ -304,6 +311,30 @@ export class Giraffe {
   }
   headPos(out) { return this.head.localToWorld(out.set(0, -0.05, 2.1)); }
 
+  // The entrance. It comes down packed: legs folded under a hull that sits on the floor, the neck telescoped, the head bowed onto
+  // the hull. Under its name card it unpacks: the legs kick out one after another, the hull is pushed up to its full height, the
+  // neck runs up a section at a time, and the head comes up and looks. u runs 0 (packed) to 1 (standing); drops.js drives it.
+  unpack(u) {
+    u = clamp(u, 0, 1);
+    const g = this.game, W = this.walker, sg = (a, b) => clamp((u - a) / (b - a), 0, 1), sn = (w) => 1 - (1 - w) ** 3, bk = (w) => { const c = 1.9, v = w - 1; return 1 + (c + 1) * v * v * v + c * v * v; };
+    const P = this.pk || (this.pk = { seg: [1, 0, 0, 0, 0], head: 0, n: 0 });
+    W.tuck = u >= 0.3 ? 0 : 1 - bk(sg(0.03, 0.28));
+    W.extraDrop = u >= 1 ? 0 : 2.3 * (1 - bk(sg(0.3, 0.48)));
+    for (let i = 1; i < 5; i++) P.seg[i] = sn(sg(0.5 + (i - 1) * 0.085, 0.57 + (i - 1) * 0.085));
+    P.head = sn(sg(0.85, 0.96));
+    const stage = u < 0.03 ? 0 : u < 0.3 ? 1 : u < 0.5 ? 2 : u < 0.585 ? 3 : u < 0.67 ? 4 : u < 0.755 ? 5 : u < 0.85 ? 6 : u < 1 ? 7 : 8;
+    if (stage > P.n && g.fx) { // one sound and one effect as each move begins
+      P.n = stage; const fx = g.fx, a = g.audio, war = Theme.idx === 1, top = this.neck.localToWorld(_gv.set(0, this.head.position.y, 0.4));
+      if (stage === 1) { a.play('vent', { vol: 0.8, pitch: 0.6 }); fx.dust(this.x, this.z, 12, 0.7, 5); }
+      else if (stage === 2) { a.play('rumble', { vol: 0.7 }); a.play('equip', { vol: 0.7, pitch: 0.5 }); fx.shake(0.25); fx.dust(this.x, this.z, 10, 0.6, 4.5); }
+      else if (stage < 7) { a.play('click', { vol: 0.9, pitch: 0.5 + stage * 0.08 }); a.play('land', { vol: 0.35, pitch: 1.2 + stage * 0.1 }); fx.shake(0.12); if (war) fx.sparks(top.x, top.y, top.z, 8, 0xffd27a, 7); else fx._confetti(top.x, top.y, top.z, 8, 5); }
+      else if (stage === 7) { a.play(war ? 'beep' : 'chime', { vol: 0.8, pitch: 0.7 }); }
+      else { fx.shake(0.4); fx.ring(this.x, this.z, 1, 10, 0.5, war ? 0x4affc8 : 0xff7ab0, 1.8); a.play('warn3', { vol: 0.5 }); this.mat.emissive.setScalar(0.5); }
+    }
+    this.packK = 1 - u;
+    if (u >= 1) { this.neckSegs.forEach((s, i) => s.position.set(0, i * 0.95, i * 0.16)); this.head.position.set(0, 5.2, 0.9); }
+  }
+
   _pose(dt) {
     const root = this.root;
     root.position.set(this.x, this.y, this.z);
@@ -319,6 +350,13 @@ export class Giraffe {
     { const sp = Math.hypot(vlx, vlz); this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
+    if (this.packK > 0 && this.pk) { // packed, or part of the way up: each neck section sits as far out of the one below as it has run
+      const P = this.pk; let y = 0;
+      for (let i = 1; i < 5; i++) { y += 0.95 * (0.15 + 0.85 * P.seg[i]); this.neckSegs[i].position.set(0, y, i * 0.16 * P.seg[i]); }
+      this.head.position.set(0, y + 1.4 * (0.3 + 0.7 * P.head), 0.9 * (0.5 + 0.5 * P.head));
+      this.head.rotation.x += 0.85 * (1 - P.head); this.neck.rotation.y *= P.head;
+      if (this.dish) this.dish.rotation.y -= dt * (1 - P.head); // the array does not turn until the head is up
+    }
     root.updateMatrixWorld(true);
   }
 
@@ -327,7 +365,8 @@ export class Giraffe {
     if (this.gone) return;
     if (!this.alive) { this.t += dt; this.neck.rotation.x = damp(this.neck.rotation.x, 1.1, 2, dt); this.body.position.y -= dt * 0.5; if (Math.random() < dt * 9) { fx.explosion(this.x + rand(-2.5, 2.5), rand(1, 7), this.z + rand(-2.5, 2.5), rand(1.5, 3)); g.audio.play('explode', { size: 1.5, vol: 0.7 }); } return; }
     this.t += dt; this.st -= dt;
-    bossMoves(this, dt, 'Giraffe'); // arena-scale attacks, marked on the ground (moves.js)
+    if (this.packK > 0 && !g.drops) this.unpack(1); // nothing to stage the entrance: it is simply there
+    if (!(this.packK > 0)) bossMoves(this, dt, 'Giraffe'); // arena-scale attacks, marked on the ground (moves.js); none while it is still packed
     const dx = pl.x - this.x, dz = pl.z - this.z, dist = Math.hypot(dx, dz) || 1;
     const toAng = Math.atan2(dx, dz);
     const rage = this.hp < this.maxHp * 0.4;
@@ -336,7 +375,8 @@ export class Giraffe {
 
     if (this.state === 'intro') {
       this.y = Math.max(0, this.y - dt * 26);
-      if (this.y <= 0 && !this.landed) { this.landed = true; fx.ring(this.x, this.z, 1, 12, 0.6, 0xffffff, 1.8); fx.dust(this.x, this.z, 30, 0.9, 9); fx.shake(0.8); g.audio.play('land'); g.audio.play('explode', { size: 2 }); this.walker.reset(this.root); }
+      if (this.y <= 0 && !this.landed) { this.landed = true; fx.ring(this.x, this.z, 1, 12, 0.6, 0xffffff, 1.8); fx.dust(this.x, this.z, 30, 0.9, 9); fx.shake(0.8); g.audio.play('land'); g.audio.play('explode', { size: 2 }); this.walker.reset(this.root); this.dropping = false; }
+      if (this.packK > 0) this.st = Math.max(this.st, 0.5); // it does not walk off until it has unpacked
       if (this.st <= 0) { this.state = 'walk'; this.st = 1.6; }
     } else if (this.state === 'walk') {
       if (dist > 9) { mx = dx / dist; mz = dz / dist; }
@@ -405,7 +445,7 @@ export class Giraffe {
     } else if (this.state === 'holo') {
       if (this.st <= 0) {
         this.state = 'walk'; this.st = 1.0;
-        g.spawnGroup([['holo', rage ? 5 : 4], ['drone', 3]], { near: this, delay: 0.3 });
+        g.spawnGroup([['holo', rage ? 5 : 4], ['drone', 3]], { near: this, delay: 0.3, soft: true });
       }
     }
 
@@ -444,24 +484,28 @@ export class Overmind {
     const root = (this.root = new THREE.Group());
     const horror = Theme.idx === 1, H = Math.PI / 2, TAU = 6.2832;
     const b = new Builder(P), bb = new Builder(P), hb = new Builder(P);
+    // The parts that move when it reveals itself are built as pieces of their own (unpack, below). War: the upper drum with the
+    // cradle (bU), the choir stacks in two sets of four (bS) and their horns (bH). Market: the table top (bT), the two rows of places (bR)
+    // and what stands down the middle (bC). Revealed, they sit exactly where the one-piece build had them.
+    const bU = new Builder(P), bS = [new Builder(P), new Builder(P)], bH = new Builder(P), bT = new Builder(P), bR = [new Builder(P), new Builder(P)], bC = new Builder(P);
     if (horror) {
       // THE CHORUS: a plinth of trunk lines, eight choir stacks that carry the voice, and the thing they sing for
-      b.cyl(P.metalD, 4.2, 4.8, 0.8, 12, 0, 0.4, 0); b.cyl(P.metal, 3.2, 3.8, 0.9, 12, 0, 1.2, 0);
+      b.cyl(P.metalD, 4.2, 4.8, 0.8, 12, 0, 0.4, 0); bU.cyl(P.metal, 3.2, 3.8, 0.9, 12, 0, 1.2, 0);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * TAU, c = Math.cos(a), s = Math.sin(a);
-        b.box(P.metalD, 0.7, 2.6, 0.7, c * 3.3, 2.2, s * 3.3, 0, -a, 0.2);
-        b.gbox(0xff3b2a, 2.4, 0.2, 0.5, 0.1, c * 3.7, 2.0, s * 3.7, 0, -a + H, 0);
+        bS[i % 2].box(P.metalD, 0.7, 2.6, 0.7, c * 3.3, 2.2, s * 3.3, 0, -a, 0.2);
+        bS[i % 2].gbox(0xff3b2a, 2.4, 0.2, 0.5, 0.1, c * 3.7, 2.0, s * 3.7, 0, -a + H, 0);
         b.cyl(0x1a1a1e, 0.16, 0.16, 5, 6, c * 5.6, 0.3, s * 5.6, H, 0, -a + H);
         for (const d of [4.2, 5.6, 7.0]) b.cbox(P.metalD, 0.5, 0.3, 0.3, c * d, 0.3, s * d, 0.04, 0, -a, 0);                         // clamps along each trunk
         b.cyl(0x1a1a1e, 0.1, 0.1, 5, 5, c * 5.6 - s * 0.3, 0.2, s * 5.6 + c * 0.3, H, 0, -a + H);
-        b.cone(P.metal, 0.5, 0.8, 8, c * 3.75, 3.5, s * 3.75, s * H, 0, -c * H); b.gcyl(0xff3b2a, 2.2, 0.26, 0.26, 0.06, 8, c * 4.1, 3.5, s * 4.1, s * H, 0, -c * H); // the horn it sings through
-        b.cbox(P.metal, 0.9, 0.3, 0.9, c * 3.3, 3.6, s * 3.3, 0.06, 0, -a, 0); for (const y of [1.3, 2.2, 3.1]) b.ball(P.metal, 0.07, 0, c * 3.68, y, s * 3.68);
-        b.box(i % 2 ? P.accent : 0x1a1a1e, 1.5, 0.22, 0.05, Math.cos(a + 0.39) * 3.66, 1.2, Math.sin(a + 0.39) * 3.66, 0, -(a + 0.39) + H, 0);  // hazard band round the drum
+        bH.cone(P.metal, 0.5, 0.8, 8, c * 3.75, 3.5, s * 3.75, s * H, 0, -c * H); bH.gcyl(0xff3b2a, 2.2, 0.26, 0.26, 0.06, 8, c * 4.1, 3.5, s * 4.1, s * H, 0, -c * H); // the horn it sings through
+        bS[i % 2].cbox(P.metal, 0.9, 0.3, 0.9, c * 3.3, 3.6, s * 3.3, 0.06, 0, -a, 0); for (const y of [1.3, 2.2, 3.1]) bS[i % 2].ball(P.metal, 0.07, 0, c * 3.68, y, s * 3.68);
+        bU.box(i % 2 ? P.accent : 0x1a1a1e, 1.5, 0.22, 0.05, Math.cos(a + 0.39) * 3.66, 1.2, Math.sin(a + 0.39) * 3.66, 0, -(a + 0.39) + H, 0);  // hazard band round the drum
         b.box(P.metalD, 2.2, 0.06, 0.24, Math.cos(a + 0.39) * 5.6, 0.04, Math.sin(a + 0.39) * 5.6, 0, -(a + 0.39), 0);                    // floor grating
       }
-      b.torus(P.metalD, 2.9, 0.22, 0, 2.9, 0, H, 0, 0, 16); b.torus(P.metal, 3.9, 0.08, 0, 0.82, 0, H, 0, 0, 16);
-      for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.39; b.cone(P.metalD, 0.3, 1.6, 5, Math.cos(a) * 2.2, 2.6, Math.sin(a) * 2.2, -Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5); b.cbox(P.metal, 0.6, 0.5, 0.6, Math.cos(a) * 2.4, 1.8, Math.sin(a) * 2.4, 0.08, 0, -a, 0); } // the cradle
-      b.cyl(0x1a1a1e, 0.5, 0.8, 1.2, 8, 0, 2.2, 0);
+      bU.torus(P.metalD, 2.9, 0.22, 0, 2.9, 0, H, 0, 0, 16); b.torus(P.metal, 3.9, 0.08, 0, 0.82, 0, H, 0, 0, 16);
+      for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.39; bU.cone(P.metalD, 0.3, 1.6, 5, Math.cos(a) * 2.2, 2.6, Math.sin(a) * 2.2, -Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5); bU.cbox(P.metal, 0.6, 0.5, 0.6, Math.cos(a) * 2.4, 1.8, Math.sin(a) * 2.4, 0.08, 0, -a, 0); } // the cradle
+      bU.cyl(0x1a1a1e, 0.5, 0.8, 1.2, 8, 0, 2.2, 0);
       bb.gball(0xff6aa0, 1.25, 2.3, 2, 0, 0, 0, 1, 0.82, 1.1);
       for (let i = -2; i <= 2; i++) bb.gball(0xffa0c4, 1.9, 0.45, 1, i * 0.8, 1.4 - Math.abs(i) * 0.25, 0.3, 1, 0.6, 2.6);
       bb.gbox(0x7a1a3a, 0.6, 0.12, 2.4, 4.2, 0, 0.6, 0);
@@ -469,29 +513,39 @@ export class Overmind {
       hb.torus(P.metalD, 3.0, 0.07, 0, 0, 0, H, 0, 0, 20); hb.torus(P.metal, 2.4, 0.04, 0, 0.3, 0, H, 0, 0, 16);
       for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, c = Math.cos(a), s = Math.sin(a); hb.cbox(P.metalD, 0.3, 0.4, 0.3, c * 3.0, 0, s * 3.0, 0.04, 0, -a, 0); hb.gball(i % 2 ? 0xff3b2a : 0x4ad8ff, 2.6, 0.12, 0, c * 3.0, -0.3, s * 3.0); hb.box(P.metal, 0.62, 0.03, 0.05, c * 2.7, 0.15, s * 2.7, 0, -a, 0.5); }
     } else {
-      // The Maitre d': the Long Table itself, laid for eight, with the pudding everybody has been kept for in the middle
-      b.cyl(0xfff4e0, 4.7, 4.9, 0.9, 20, 0, 0.45, 0); b.cyl(0xf2e2c8, 4.8, 4.8, 0.1, 20, 0, 0.95, 0); b.torus(0xffd84a, 4.8, 0.06, 0, 1.0, 0, H, 0, 0, 24);
-      for (let i = 0; i < 28; i++) { const a = (i / 28) * TAU; b.ball(i % 2 ? 0xffb0c8 : 0xfff4e0, 0.4, 0, Math.cos(a) * 4.88, 0.12, Math.sin(a) * 4.88, 1, 1, 0.5); b.box(0xffb0c8, 0.06, 0.7, 0.03, Math.cos(a) * 4.86, 0.6, Math.sin(a) * 4.86, 0, -a + H, 0); } // scalloped hem, pinstripes
-      b.cyl(0xc0c4cc, 1.7, 2.6, 0.9, 14, 0, 1.45, 0); b.torus(0xe8e8f0, 2.6, 0.07, 0, 1.04, 0, H, 0, 0, 16); b.cyl(0xe8e8f0, 2.9, 2.7, 0.12, 16, 0, 1.96, 0);
-      for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; b.ball(0xfff4e0, 0.26, 0, Math.cos(a) * 2.9, 2.0, Math.sin(a) * 2.9, 1, 0.3, 1); }
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * TAU, c = Math.cos(a), s = Math.sin(a);
-        b.cyl(0xffffff, 0.5, 0.36, 0.06, 12, c * 3.8, 1.04, s * 3.8); b.cyl(0xffd84a, 0.52, 0.52, 0.015, 12, c * 3.8, 1.05, s * 3.8); b.cyl(0xffffff, 0.34, 0.34, 0.03, 10, c * 3.8, 1.08, s * 3.8);       // a place laid
-        b.gbox(0xff8ab8, 1.4, 0.2, 0.3, 0.2, c * 3.8, 1.2, s * 3.8, 0, -a, 0.0); b.cone(0xff8ab8, 0.16, 0.34, 4, c * 3.8, 1.3, s * 3.8);                                                               // a napkin, folded to a peak
-        b.box(0xc0c4cc, 0.04, 0.015, 0.5, c * 3.8 - s * 0.62, 1.02, s * 3.8 + c * 0.62, 0, -a + H, 0); b.box(0xc0c4cc, 0.04, 0.015, 0.5, c * 3.8 + s * 0.62, 1.02, s * 3.8 - c * 0.62, 0, -a + H, 0);
-        b.cyl(0xd8f0ff, 0.1, 0.07, 0.24, 8, c * 3.2 - s * 0.5, 1.22, s * 3.2 + c * 0.5); b.cyl(0xd8f0ff, 0.09, 0.09, 0.02, 8, c * 3.2 - s * 0.5, 1.03, s * 3.2 + c * 0.5);
-        b.box(0xfffbe8, 0.5, 0.3, 0.02, c * 4.45, 1.2, s * 4.45, -0.2, -a + H, 0); b.box(0xd8442f, 0.3, 0.04, 0.03, c * 4.46, 1.24, s * 4.46, -0.2, -a + H, 0);                                         // a place card
-        // the chair that is being kept: tall back, heart cut in it, a cushion
-        b.rbox(0x9a6a3c, 1.1, 2.6, 0.16, c * 5.6, 1.9, s * 5.6, 0.08, 0, -a + H, 0); b.rbox(0x7a4e2a, 1.2, 0.2, 0.2, c * 5.6, 3.2, s * 5.6, 0.06, 0, -a + H, 0); b.ball(0xfff4e0, 0.24, 0, c * 5.54, 2.5, s * 5.54, 1, 1, 0.5);
-        b.rbox(0x9a6a3c, 1.1, 0.14, 1.0, c * 5.2, 0.9, s * 5.2, 0.06, 0, -a + H, 0); b.rbox(0xffb0c8, 0.9, 0.16, 0.8, c * 5.2, 1.02, s * 5.2, 0.08, 0, -a + H, 0);
-        for (const k of [1, -1]) b.cyl(0x7a4e2a, 0.06, 0.06, 0.9, 5, c * 4.95 - s * 0.45 * k, 0.45, s * 4.95 + c * 0.45 * k);
-        // a lamp post between places, strung with bunting
-        const a2 = a + 0.39, c2 = Math.cos(a2), s2 = Math.sin(a2);
-        b.cyl(0xffd84a, 0.07, 0.1, 2.9, 6, c2 * 3.3, 2.4, s2 * 3.3); b.gball(0xfff0c0, 1.5, 0.3, 1, c2 * 3.3, 4.0, s2 * 3.3); b.cyl(0xffd84a, 0.2, 0.3, 0.12, 8, c2 * 3.3, 3.74, s2 * 3.3); b.ball(0xffd84a, 0.09, 0, c2 * 3.3, 4.34, s2 * 3.3);
-        for (let k = 0; k < 4; k++) { const a3 = a2 + (k + 0.5) * 0.196, sag = 3.7 - Math.sin(((k + 0.5) / 4) * Math.PI) * 0.4; b.cone([0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a][(i + k) % 4], 0.2, 0.36, 3, Math.cos(a3) * 3.3, sag, Math.sin(a3) * 3.3, Math.PI, -a3, 0); }
-        b.box(0xffb0c8, 2.6, 0.02, 0.5, c * 7.0, 0.02, s * 7.0, 0, -a, 0);                                                                                                                              // ribbon runners where the trunks would be
+      // The Maitre d': the Long Table itself. One long table (13 by 3.2, along x) under a white cloth with a rose runner, laid down both
+      // sides and at both ends, a chair at every place, candles down the middle and the pudding everybody has been kept for at the centre.
+      // Nothing stands over it: it read as a dome in a cage while the table was round and ringed with lamp posts under a big cloche.
+      const TL = 13, TW = 3.2, TY = 1.0, wood = 0xc98a4a, woodD = 0x9a6a3c, rose = 0xe0527a, pink = 0xffb0c8, gold = 0xffd84a, cream = 0xfff4e0;
+      b.box(pink, TL + 4.6, 0.02, TW + 5.6, 0, 0.012, 0); b.box(cream, TL + 4.0, 0.022, TW + 5.0, 0, 0.016, 0); b.box(0xf7d4de, TL + 3.6, 0.024, TW + 4.6, 0, 0.02, 0); // the rug it stands on
+      { const b = bT; // the table top is a piece of its own: it draws out to its full length when the Maître d' is announced
+      b.rbox(cream, TL + 0.3, 0.16, TW + 0.3, 0, TY - 0.06, 0, 0.05);                                                    // the cloth
+      for (const s of [1, -1]) { b.box(0xf2e2c8, TL + 0.3, 0.5, 0.05, 0, TY - 0.36, s * (TW / 2 + 0.14)); b.box(0xf2e2c8, 0.05, 0.5, TW + 0.3, s * (TL / 2 + 0.14), TY - 0.36, 0); }
+      for (let k = 0; k < 20; k++) for (const s of [1, -1]) b.ball(k % 2 ? pink : cream, 0.2, 0, -TL / 2 + 0.32 + k * 0.65, TY - 0.6, s * (TW / 2 + 0.15), 1, 1, 0.4); // scalloped hem
+      for (const sx of [1, -1]) for (const sz of [1, -1]) for (const q of [0.3, 1]) b.cyl(woodD, 0.1, 0.12, 0.6, 6, sx * (TL / 2 - 0.5) * q, 0.3, sz * (TW / 2 - 0.3));     // legs
+      b.box(rose, TL + 0.5, 0.03, 0.9, 0, TY + 0.035, 0); for (const s of [1, -1]) { b.box(gold, TL + 0.5, 0.034, 0.07, 0, TY + 0.037, s * 0.36); b.box(rose, 0.04, 0.6, 0.9, s * (TL / 2 + 0.24), TY - 0.26, 0); b.box(gold, 0.05, 0.08, 0.9, s * (TL / 2 + 0.24), TY - 0.56, 0); } // the runner, hanging over both ends
       }
-      b.torus(0xfff4e0, 3.3, 0.03, 0, 3.72, 0, H, 0, 0, 16);
+      // a place: plate with a gold rim, a napkin folded to a peak, knife and fork, a glass, a place card; and its chair, tucked in
+      const place = (b, x, z, yaw, head) => {
+        b.at(x, 0, z, yaw);
+        b.cyl(0xffffff, 0.46, 0.34, 0.06, 12, 0, TY + 0.06, 0); b.cyl(gold, 0.48, 0.48, 0.015, 12, 0, TY + 0.065, 0); b.cyl(0xffffff, 0.32, 0.32, 0.03, 10, 0, TY + 0.1, 0);
+        b.cone(0xff8ab8, 0.17, 0.36, 4, 0, TY + 0.3, 0);
+        for (const k of [1, -1]) b.box(0xc0c4cc, 0.05, 0.02, 0.5, k * 0.62, TY + 0.04, 0);
+        b.cyl(0xd8f0ff, 0.1, 0.07, 0.26, 8, 0.5, TY + 0.16, -0.5); b.box(0xfffbe8, 0.4, 0.26, 0.02, -0.3, TY + 0.16, -0.55, -0.2); b.box(0xd8442f, 0.24, 0.04, 0.03, -0.3, TY + 0.2, -0.54, -0.2);
+        const bh = head ? 2.3 : z > 0 ? 1.05 : 1.6; // (the row on the camera's side has low backs, or they stand in front of the settings)
+        // the chair: seat, cushion, back with a top rail (the two at the ends are the tall ones, a heart on the back)
+        b.rbox(wood, 1.0, 0.14, 0.95, 0, 0.84, 1.3, 0.05); b.rbox(pink, 0.84, 0.14, 0.78, 0, 0.96, 1.28, 0.06);
+        b.rbox(wood, 1.0, bh, 0.14, 0, 0.84 + bh / 2, 1.78, 0.06); b.rbox(woodD, 1.12, 0.2, 0.2, 0, 0.84 + bh, 1.78, 0.06); if (head) b.ball(head > 0 ? rose : cream, 0.26, 0, 0, 0.84 + bh * 0.66, 1.7, 1, 1, 0.5);
+        for (const k of [1, -1]) { b.cyl(woodD, 0.06, 0.06, 0.84, 5, k * 0.42, 0.42, 0.92); b.cyl(woodD, 0.06, 0.06, 0.84, 5, k * 0.42, 0.42, 1.72); }
+      };
+      for (let k = 0; k < 6; k++) { const x = -5.4 + k * 2.16; place(bR[0], x, 0.95, 0, 0); place(bR[1], x, -0.95, Math.PI, 0); } // (the two rows are pieces of their own: each is set down in turn)
+      place(bR[0], TL / 2 - 0.75, 0, H, 1); place(bR[1], -TL / 2 + 0.75, 0, -H, -1); // the head of the table, and the seat kept warm at its foot
+      bR[0].at(0, 0, 0, 0); bR[1].at(0, 0, 0, 0);
+      { const b = bC; // what stands down the middle comes up out of the cloth last
+      for (const x of [-4.3, -2.15, 2.15, 4.3]) { b.cyl(gold, 0.16, 0.22, 0.08, 8, x, TY + 0.09, 0); b.cyl(gold, 0.05, 0.07, 0.5, 6, x, TY + 0.36, 0); b.cyl(cream, 0.07, 0.07, 0.5, 6, x, TY + 0.84, 0); b.gball(0xffd98a, 1.9, 0.11, 0, x, TY + 1.2, 0, 1, 1.6, 1); } // candles
+      for (const x of [-3.2, 3.2]) { b.cyl(0xd8f0ff, 0.2, 0.14, 0.3, 8, x, TY + 0.2, 0); for (let q = 0; q < 5; q++) b.ball([0xff5a7a, gold, 0xffffff, 0xc48aff, 0xff9a3c][q], 0.14, 0, x + Math.cos(q * 1.26) * 0.2, TY + 0.5 + (q % 2) * 0.1, Math.sin(q * 1.26) * 0.2); } // posies
+      b.cyl(0xc0c4cc, 0.5, 1.1, 0.6, 12, 0, TY + 0.34, 0); b.cyl(0xe8e8f0, 1.35, 1.2, 0.1, 16, 0, TY + 0.69, 0); // the cake stand
+      }
       // the pudding: a blancmange that wobbles, cream piped round it, fruit set inside, a cherry, all on a cake plate
       bb.gball(0xff9ac0, 1.15, 2.3, 2, 0, 0, 0, 1, 0.82, 1.1);
       for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; bb.ball(0xfffbe8, 0.42, 1, Math.cos(a) * 2.2, -1.62, Math.sin(a) * 2.42, 1, 0.8, 1); bb.cone(0xfffbe8, 0.2, 0.36, 5, Math.cos(a) * 2.2, -1.22, Math.sin(a) * 2.42); bb.gball(0xffd0e0, 1.7, 0.36, 1, Math.cos(a) * 1.7, 0.5, Math.sin(a) * 1.87, 1, 1.7, 0.6); }
@@ -499,24 +553,69 @@ export class Overmind {
       bb.ball(0xfffbe8, 0.7, 1, 0, 1.84, 0, 1, 0.6, 1); bb.cone(0xfffbe8, 0.34, 0.5, 6, 0, 2.3, 0); bb.ball(0xd8442f, 0.3, 1, 0, 2.62, 0); bb.cyl(0x2a6a2a, 0.025, 0.025, 0.44, 4, 0.1, 2.98, 0, 0, 0, -0.4);
       bb.cyl(0xe8e8f0, 2.9, 2.6, 0.1, 16, 0, -1.93, 0);
       // going round overhead: eight covered dishes on their way to the table
-      hb.torus(0xffd84a, 3.0, 0.035, 0, 0, 0, H, 0, 0, 20);
       for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, c = Math.cos(a), s = Math.sin(a); hb.cyl(0xffffff, 0.46, 0.34, 0.05, 10, c * 3.0, -0.3, s * 3.0); hb.ball(0xc0c4cc, 0.36, 1, c * 3.0, -0.26, s * 3.0, 1, 0.8, 1); hb.ball(0xffd84a, 0.07, 0, c * 3.0, 0.06, s * 3.0); hb.cyl(0xffd84a, 0.012, 0.012, 0.3, 3, c * 3.0, -0.14, s * 3.0); hb.gball(0xff8ab8, 1.6, 0.06, 0, Math.cos(a + 0.39) * 3.0, 0, Math.sin(a + 0.39) * 3.0); }
     }
     root.add(b.build(this.mat));
+    { const piece = (bd) => { const m = bd.build(this.mat); root.add(m); return m; };
+      this.parts = horror ? { drum: piece(bU), stacks: [piece(bS[0]), piece(bS[1])], horns: piece(bH) } : { table: piece(bT), rows: [piece(bR[0]), piece(bR[1])], centre: piece(bC) }; }
     // the heart of it (a brain in the war layer, a pudding in the market): turns slowly and pulses
     this.brain = bb.build(this.mat);
-    this.brain.position.y = Theme.idx ? 4.4 : 3.5; // market: the pudding sits on the table, a centrepiece and not a dome over it
+    this.brain.position.y = Theme.idx ? 4.4 : 2.6; // market: the pudding sits on its stand on the table (drawn at PUD of full size in update), a centrepiece and not a dome over it
     root.add(this.brain);
     this.halo = hb.build(this.mat); this.halo.position.y = 7.1; root.add(this.halo);
     // the shield: a wire lattice in the war layer; in the market a glass cloche set down over the table (it read as a cage)
     const sm = Theme.idx ? new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 1), new THREE.MeshBasicMaterial({ wireframe: true, toneMapped: false, transparent: true, depthWrite: false, color: 0x4ad8ff }))
-      : new THREE.Mesh(new THREE.SphereGeometry(5.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.16, depthWrite: false, color: 0xeaf6ff, side: THREE.DoubleSide }));
-    if (Theme.idx) sm.material.color.multiplyScalar(1.5); sm.layers.set(1); sm.position.y = Theme.idx ? 3.2 : 0.95;
+      : new THREE.Mesh(new THREE.SphereGeometry(1.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.13, depthWrite: false, color: 0xeaf6ff, side: THREE.DoubleSide })); // only the pudding is under glass: the table itself is open
+    if (Theme.idx) sm.material.color.multiplyScalar(1.5); sm.layers.set(1); sm.position.y = Theme.idx ? 3.2 : 1.76; if (!Theme.idx) sm.scale.y = 1.5;
     root.add(sm);
-    this.shieldMesh = sm;
+    this.shieldMesh = sm; this._shS = sm.scale.clone();
     game.scene.add(root);
-    this.ob = game.world.addObstacle({ x: 0, z: 0, hx: 3.2, hz: 3.2, h: 1.0, alive: true });
+    if (!(game.app && game.app.skipCine)) this.unpack(0); // it waits drawn down into itself, and comes up in stages under its name card
+    this.ob = game.world.addObstacle(Theme.idx ? { x: 0, z: 0, hx: 3.2, hz: 3.2, h: 1.0, alive: true, nobreak: true } : { x: 0, z: 0, hx: 7.8, hz: 3.0, h: 1.0, alive: true, nobreak: true }); // market: the long table and its chairs
     this.spawnNodes(4);
+  }
+
+  // The reveal. It waits drawn down into itself and comes up in stages under its name card. War: the upper drum rises out of the
+  // plinth, the choir stacks come up four and then four, the horns run out, the thing in the cradle rises, the ring overhead
+  // ignites and the lattice closes. Market: the table draws out to its length, each row of places is set down, the candles and
+  // the cake stand come up, the pudding rises, the dishes start round overhead and the cloche comes down.
+  // u runs 0 to 1; drops.js drives it, after this boss's own update, so what is set here is what is drawn.
+  unpack(u) {
+    u = clamp(u, 0, 1);
+    const g = this.game, Q = this.parts, war = Theme.idx === 1, sg = (a, b) => clamp((u - a) / (b - a), 0, 1), sn = (w) => 1 - (1 - w) ** 3, bk = (w) => { const c = 1.9, v = w - 1; return 1 + (c + 1) * v * v * v + c * v * v; };
+    const P = this.pk || (this.pk = { n: 0 }), by = war ? 4.4 : 2.6;
+    this.packK = 1 - u;
+    if (war) {
+      Q.drum.position.y = -2.7 * (1 - sn(sg(0.02, 0.2)));
+      Q.stacks[0].position.y = -3.3 * (1 - bk(sg(0.2, 0.36))); Q.stacks[1].position.y = -3.3 * (1 - bk(sg(0.36, 0.52)));
+      const hk = bk(sg(0.54, 0.66)); Q.horns.position.y = Q.stacks[1].position.y; Q.horns.scale.set(0.8 + 0.2 * hk, 1, 0.8 + 0.2 * hk);
+    } else {
+      Q.table.scale.x = 0.2 + 0.8 * bk(sg(0.02, 0.2));
+      Q.rows.forEach((r, i) => { const w = sg(0.2 + i * 0.16, 0.36 + i * 0.16), d = 1 - w; r.visible = w > 0; r.position.y = 7 * d * d * (w < 1 ? 1 : 0) + (w > 0.8 && w < 1 ? Math.sin((w - 0.8) * 5 * Math.PI) * 0.25 : 0); });
+      const s = bk(sg(0.52, 0.66)); Q.centre.visible = s > 0.01; Q.centre.scale.y = Math.max(0.01, s); Q.centre.position.y = 1.0 * (1 - s);
+    }
+    const kb = sn(sg(0.68, 0.82)), kh = sn(sg(0.82, 0.94)), ks = bk(sg(0.94, 1));
+    if (this.alive) { this.brain.visible = kb > 0.01; this.brain.position.y = by - (war ? 2.4 : 0.9) * (1 - kb); }
+    if (u < 1) this.brain.scale.multiplyScalar(0.2 + 0.8 * kb);
+    this.halo.visible = kh > 0.01; if (u < 1) { this.halo.position.y += 3.2 * (1 - kh); this.halo.scale.setScalar(0.25 + 0.75 * kh); } else this.halo.scale.setScalar(1);
+    this.shieldMesh.visible = this.shieldMesh.visible && ks > 0.01; this.shieldMesh.scale.copy(this._shS).multiplyScalar(u < 1 ? Math.max(0.01, ks) : 1);
+    const stage = u < 0.02 ? 0 : u < 0.2 ? 1 : u < 0.36 ? 2 : u < 0.54 ? 3 : u < 0.68 ? 4 : u < 0.82 ? 5 : u < 0.94 ? 6 : u < 1 ? 7 : 8;
+    if (stage > P.n && g.fx) { // one sound and one effect as each move begins
+      P.n = stage; const fx = g.fx, a = g.audio;
+      if (stage === 1) { a.play('rumble', { vol: 0.8 }); fx.shake(0.25); fx.dust(0, 0, 14, 0.7, 6); }
+      else if (stage === 2 || stage === 3) { a.play('click', { vol: 0.9, pitch: 0.5 + stage * 0.1 }); a.play('land', { vol: 0.5, pitch: 0.9 }); fx.shake(0.16); for (let i = 0; i < 4; i++) { const q = (i * 2 + (stage - 2)) / 8 * 6.2832; if (war) fx.sparks(Math.cos(q) * 3.3, 0.9, Math.sin(q) * 3.3, 5, 0xffd27a, 6); else fx._confetti(Math.cos(q) * 4, 2, (stage === 2 ? 1 : -1) * 1.6, 5, 4); } }
+      else if (stage === 4) { a.play('equip', { vol: 0.8, pitch: 0.6 }); fx.shake(0.1); }
+      else if (stage === 5) { a.play('vent', { vol: 0.8, pitch: 0.5 }); if (!war) fx._stars(0, 3, 0, 6, 1.5); }
+      else if (stage === 6) { a.play(war ? 'beep' : 'chime', { vol: 0.9, pitch: 0.6 }); fx._L(0, war ? 7 : 5.5, 0, war ? 0xff3b2a : 0xffd98a, 2, 16, 0.7); fx.ring(0, 0, 0.5, 3.4, 0.45, war ? 0xff3b2a : 0xffd98a, 1.6, war ? 7.1 : 5.6); }
+      else if (stage === 7) { a.play('glitch', { vol: 0.6 }); }
+      else { fx.shake(0.4); fx.ring(0, 0, 2, 12, 0.5, war ? 0x4ad8ff : 0xff8ab8, 2); this.mat.emissive.setScalar(0.5); }
+    }
+    if (u >= 1) { // exactly as built
+      if (war) { Q.drum.position.y = 0; Q.stacks[0].position.y = Q.stacks[1].position.y = 0; Q.horns.position.y = 0; Q.horns.scale.set(1, 1, 1); }
+      else { Q.table.scale.x = 1; for (const r of Q.rows) { r.visible = true; r.position.y = 0; } Q.centre.visible = true; Q.centre.scale.y = 1; Q.centre.position.y = 0; }
+      if (this.alive) { this.brain.visible = true; this.brain.position.y = by; }
+      this.halo.visible = true;
+    }
   }
 
   spawnNodes(n) {
@@ -563,12 +662,13 @@ export class Overmind {
     const g = this.game, fx = g.fx, pl = g.player;
     if (this.gone) return;
     this.t += dt;
-    if (this.alive) bossMoves(this, dt, 'Overmind');
+    if (this.packK > 0 && !g.drops) this.unpack(1); // nothing to stage the reveal: it is simply there
+    if (this.alive && !(this.packK > 0)) bossMoves(this, dt, 'Overmind');
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
     this.brain.rotation.y += dt * 0.4;
     this.brain.scale.setScalar((Theme.idx ? 1 : 0.68) * (1 + Math.sin(this.t * 3.2) * 0.04));
-    if (this.halo) { const hurt = 1 - this.hp / this.maxHp; this.halo.rotation.y -= dt * (0.5 + hurt * 1.6); this.halo.rotation.x = Math.sin(this.t * 0.7) * (0.04 + hurt * 0.08); this.halo.position.y = (this.alive ? 7.1 : Math.max(1.5, this.halo.position.y - dt * 2.5)) + (this.alive ? Math.sin(this.t * 1.4) * 0.12 : 0); if (!Theme.idx) { const w = Math.sin(this.t * 5.2) * 0.025; this.brain.scale.set(1 + w, 1 - w * 1.4, 1 + w); } } // the ring quickens as it is hurt; the pudding wobbles
+    if (this.halo) { const hurt = 1 - this.hp / this.maxHp; this.halo.rotation.y -= dt * (0.5 + hurt * 1.6); this.halo.rotation.x = Math.sin(this.t * 0.7) * (0.04 + hurt * 0.08); this.halo.position.y = (this.alive ? (Theme.idx ? 7.1 : 5.6) : Math.max(1.5, this.halo.position.y - dt * 2.5)) + (this.alive ? Math.sin(this.t * 1.4) * 0.12 : 0); if (!Theme.idx) { const w = Math.sin(this.t * 5.2) * 0.025, PUD = 0.44; this.brain.scale.set(PUD * (1 + w), PUD * (1 - w * 1.4), PUD * (1 + w)); } } // the ring quickens as it is hurt; the pudding wobbles
     if (!this.alive) { if (Math.random() < dt * 12) { fx.explosion(rand(-4, 4), rand(1, 7), rand(-4, 4), rand(1.5, 3.5)); g.audio.play('explode', { size: 1.5, vol: 0.7 }); } this.brain.position.y -= dt * 0.6; return; }
     this.blockT = (this.blockT || 0) - dt;
     // shield links
@@ -581,7 +681,7 @@ export class Overmind {
     this.shielded = this.links.length > 0;
     this.shieldMesh.visible = this.shielded;
     this.shieldMesh.rotation.y -= dt * 0.5;
-    if (was && !this.shielded) { try { const pl = g.player, c = g.world.freePoint(pl.x, pl.z, 4, 8); g.zones.orb(c.x, c.z, 'mend'); } catch (e) { /* no orb */ } // clearing the nodes earns something to mend with: the arena has no posts to clear for one
+    if (was && !this.shielded) { try { const pl = g.player, c = g.world.freePoint(pl.x, pl.z, 4, 8); g.zones.orb(c.x, c.z, 'mend'); } catch (e) { report('bosses:mendOrb', e); /* no orb */ } // clearing the nodes earns something to mend with: the arena has no posts to clear for one
       g.banner(['The table is cleared!', 'CHOIR SHIELD DOWN'], 'good', 2.2); fx.ring(0, 0, 2, 10, 0.5, 0x4ad8ff, 2); g.audio.play('glitch'); fx.shake(0.5); }
     const frac = this.hp / this.maxHp;
     const active = pl.alive && g.state === 'play';
@@ -597,7 +697,7 @@ export class Overmind {
       for (let i = 0; i < arms; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: 0, y: 1.6, z: 0, ang: this.spiral + (i / arms) * 6.283, speed: 7.5, life: 5.5, dmg: 16 * g.dmgMul, color: g.shotColor, wid: 0.5, len: 0.5, r: 0.36, k: 2.2 });
     }
     this.summonT -= dt;
-    if (this.summonT <= 0) { this.summonT = rage ? 12.5 : 15; if (g.enemies.filter((q) => q.alive).length < 8) g.spawnGroup(rage ? [['roller', 3], ['grunt', 2]] : [['drone', 3], ['grunt', 1]], {}); }
+    if (this.summonT <= 0) { this.summonT = rage ? 15 : 18; /* slower and fewer since helpers got sturdier: the fight ran 60% longer for the bot */ if (g.enemies.filter((q) => q.alive).length < 7) g.spawnGroup(rage ? [['roller', 3], ['grunt', 2]] : [['drone', 3], ['grunt', 1]], { soft: true }); }
     if (this.shielded) return;
     // attack cycle (shield down)
     this.st -= dt;

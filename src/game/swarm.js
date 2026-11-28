@@ -6,6 +6,7 @@
 // has one marked group action instead. This file also runs the surges (battle.horde), the nests, and the far level-of-detail of
 // full frames (bake.js lodMech), because all three are about how many hostiles the field can carry.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { ENEMY_DEFS } from './enemies.js';
 import { noteFallen } from './archetypes.js';
@@ -121,7 +122,7 @@ export class Swarm {
     this.horde_ = null; this.fired = new Set(); this.plan = HORDES[g.mission && g.mission.id] || [];
     this.nests = [];
     g.horde = (spec) => this.horde(spec);
-    try { this._nests(); } catch (e) { console.warn('[swarm] nests', e); }
+    try { this._nests(); } catch (e) { report('swarm:nests', e); }
   }
   is(type) { const d = ENEMY_DEFS[type]; return !!(d && d.swarm); }
   count(kind) { let n = 0; for (const u of this.units) if (u.alive && (!kind || u.kind === kind)) n++; return n; }

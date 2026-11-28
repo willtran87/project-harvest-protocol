@@ -13,7 +13,7 @@
 // Damage: at two thirds and one third health a share of the loops part and hang, sparking. That is a change of draw range
 // on the one mesh (the sections are laid out so each stage is one contiguous run), not a rebuild.
 import * as THREE from 'three';
-import { DEBUG } from '../core/report.js';
+import { DEBUG, report } from '../core/report.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
@@ -34,7 +34,7 @@ const TYPES = {
   power: { r: 0.066, rib: 0.82, c: TEAL },
   tube: { r: 0.058, rib: 1, c: OLIVE },
   bundle: { r: 0.034, strands: [DARK, 0x5c626e] },
-  chorus: { r: 0.072, rib: 1, c: PALE, glow: 3.2 }, // its plugs (1.7 r) are the pink beads that mark a held frame from across the field
+  chorus: { r: 0.084, rib: 1, c: PALE, glow: 1.3 }, // (was 3.2: three times over white, the "pink" wire rendered as a white one) // its plugs (1.7 r) are the pink beads that mark a held frame from across the field
 };
 const girth = (type) => { const T = TYPES[type]; return T.strands ? T.r * 2.05 : T.r; };
 // what feeds each kind of weapon
@@ -165,6 +165,9 @@ class Harness {
     (glow ? this.glow : this.sec[sec]).push(g);
   }
   take(glow) { return (glow ? this.b.glow : this.b.solid).splice(0); }
+  // a lit bead on a short lit stalk, riding one part: the Chorus's mark on the crown of a held frame. It is in the same lit mesh as
+  // the control wires (so it beats with them) and stands clear of the skull, where the camera always sees it whichever way the frame faces.
+  bead(node, p, r) { const b = this.b, i = this.bone(node); b.gcyl(PALE, 1.1, r * 0.34, r * 0.46, r * 2.2, 5, p.x, p.y + r * 1.1, p.z); b.gball(PALE, 1.25, r, 0, p.x, p.y + r * 2.6, p.z); for (const g of this.take(true)) this.tag(g, i, i, 0, 0, 'al', true); }
   // A, B: { node, p, n } in world space at assembly. o: { slack, sag, sway, glow, fixed (never parts) }
   link(A, B, type, o = {}) { if (!A || !B) return false; const d = A.p.distanceTo(B.p); if (d > (o.max ?? 0.85) || d < 0.05) return false; if (A.use) A.use(); if (B.use) B.use(); this.links.push({ A, B, type, o }); return true; } // a loop is short: nothing is strung across the frame
   _draw(L, sec) {
@@ -176,7 +179,7 @@ class Harness {
     const wOf = (t) => { const x = clamp((t - 0.12) / 0.76, 0, 1); return x * x * (3 - 2 * x); };
     for (const { g, tv } of cable(b, P, type, this.sides, glow)) { this.take(glow); const w = new Float32Array(tv.length), f = new Float32Array(tv.length); for (let i = 0; i < tv.length; i++) { w[i] = wOf(tv[i]); f[i] = fa * (1 - tv[i]) + fb * tv[i] + sway * Math.sin(Math.PI * tv[i]); } this.tag(g, ia, ib, w, f, sec, glow); }
     // a plug at each end
-    if (glow) { b.gball(PALE, 1.5, r * 1.7, 0, A.p.x, A.p.y, A.p.z); for (const g of this.take(true)) this.tag(g, ia, ib, 0, fa, sec, true); b.gball(PALE, 1.5, r * 1.7, 0, B.p.x, B.p.y, B.p.z); for (const g of this.take(true)) this.tag(g, ia, ib, 1, fb, sec, true); }
+    if (glow) { b.gball(PALE, 1.25, r * 1.7, 0, A.p.x, A.p.y, A.p.z); for (const g of this.take(true)) this.tag(g, ia, ib, 0, fa, sec, true); b.gball(PALE, 1.25, r * 1.7, 0, B.p.x, B.p.y, B.p.z); for (const g of this.take(true)) this.tag(g, ia, ib, 1, fb, sec, true); }
     else if (!this.lite) { b.ball(DARK, r * 1.35, 0, A.p.x + A.n.x * r, A.p.y + A.n.y * r, A.p.z + A.n.z * r); for (const g of this.take()) this.tag(g, ia, ib, 0, fa, sec); b.ball(DARK, r * 1.35, 0, B.p.x + B.n.x * r, B.p.y + B.n.y * r, B.p.z + B.n.z * r); for (const g of this.take()) this.tag(g, ia, ib, 1, fb, sec); }
     return { P, ia, ib, r };
   }
@@ -230,7 +233,7 @@ function attach(m, mat, D, bones, own) {
     root.add(sm); return sm;
   };
   const mesh = mk(D.geo, mat); let glow = null, gmat = null;
-  if (D.glowGeo) { gmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }); glow = mk(D.glowGeo, gmat); }
+  if (D.glowGeo) { gmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }); glow = mk(D.glowGeo, gmat); glow.layers.set(1); } // layer 1: drawn as a light, outside the outline pass (inked like a part, a bead a few pixels across was mostly outline and read as a white ring, not as pink)
   // whoever frees the frame's geometry (wreckage, remains, a rebuild, the end of a battle) frees the bone texture and the glow material with it
   mesh.geometry.addEventListener('dispose', () => { skeleton.dispose(); if (gmat) gmat.dispose(); });
   const live = (list) => list.map((s) => ({ bone: bones[s.bone], p: s.p }));
@@ -243,8 +246,10 @@ export const wireCacheClear = () => { for (const C of CACHE.values()) { C.D.geo.
 // ---------------------------------------------------------------------------------------------
 // Wire a whole frame. Called at the end of assembly (war layer only).
 export function wireFrame(m, pal, mat) { const t0 = typeof performance !== 'undefined' ? performance.now() : 0; try { return wireFrame0(m, pal, mat); } finally { WIRES.ms = (WIRES.ms || 0) + (typeof performance !== 'undefined' ? performance.now() - t0 : 0); WIRES.n = (WIRES.n || 0) + 1; } }
-function wireFrame0(m, pal, mat) {
-  if (m.wires) { try { m.wires.release(); } catch (e) { /* already gone */ } }
+function wireFrame0(m, pal, mat) { const it = wireSteps(m, pal, mat); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+// the same, a part of the harness per step, for a frame made a stage at a time (game/framepool.js); nothing may pose the frame between steps
+export function* wireSteps(m, pal, mat) {
+  if (m.wires) { try { m.wires.release(); } catch (e) { report('wires:release', e); /* already gone */ } }
   m.wires = null; m.chorusWires = null;
   if (!WIRES.on || !Theme.idx) return;
   // a frame that is not the player's own is one of many built from the same parts: reuse what the first one worked out
@@ -252,13 +257,13 @@ function wireFrame0(m, pal, mat) {
   if (hit) {
     const bones = hit.boneKeys.map((k) => { const d = wireNode(m, k); return d && d.node && d.node.parent ? d.node : null; });
     if (bones.every(Boolean)) {
-      for (const [k, g] of hit.parts) { const d = wireNode(m, k); if (!d || !d.node) continue; const b = new Builder(pal); b.solid = [g.clone()]; try { fuse(d.node, b, mat, d.skip); } catch (e) { /* decoration only */ } }
+      for (const [k, g] of hit.parts) { const d = wireNode(m, k); if (!d || !d.node) continue; const b = new Builder(pal); b.solid = [g.clone()]; try { fuse(d.node, b, mat, d.skip); } catch (e) { report('wires:fuseHit', e); /* decoration only */ } yield; }
       finish(m, mat, hit.D, bones, hit.ends, Math.random() * 6, false, hit.dbg); return;
     }
   }
   const full = !!m.useTiers, lite = !full, sides = full ? 6 : 4, root = m.root, lo = m.loadout, R = rng('wire' + lo.core + lo.arms + lo.legs + lo.head);
   // stand the legs first: the cables are fitted to the frame as it stands, not as its parts were built
-  if (m.walker) { try { root.updateMatrixWorld(true); m.walker.update(1 / 60, root, new THREE.Matrix4().copy(root.matrixWorld).invert(), 0, 0, 0, false, null); m.walker.reset(root); } catch (e) { /* fitted to the built pose instead */ } }
+  if (m.walker) { try { root.updateMatrixWorld(true); m.walker.update(1 / 60, root, new THREE.Matrix4().copy(root.matrixWorld).invert(), 0, 0, 0, false, null); m.walker.reset(root); } catch (e) { report('wires:walkerPose', e); /* fitted to the built pose instead */ } }
   root.updateMatrixWorld(true);
   const ends = [], parts = [], safe = (fn) => { try { return fn(); } catch (e) { if (WIRES.debug) console.warn('[wires]', e); return null; } };
   const RI0 = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -285,6 +290,7 @@ function wireFrame0(m, pal, mat) {
   // ---- the body: a spine conduit up the back, signal bundles up the flanks, a fluid line across the chest ----
   const C = m.core, body = part('core', C.group);
   if (!body) return;
+  yield;
   const y0 = body.S.min[1], bh = body.h[1];
   safe(() => { const sp = ringRun(body, 1, y0 + bh * 0.2, y0 + bh * 0.84, -HP, 'conduit', { k: full ? 6 : 4, clip: 2 });
     if (sp && !WIRES.dry) { const tx = V(1, 0, 0), p = sp.a.clone().addScaledVector(sp.na, 0.035); oriented(body.b, 'cbox', STEEL, 0.24, 0.16, 0.07, p, tx, UP, sp.na, 0.014); for (const s of [-1, 1]) oriented(body.b, 'box', DARK, 0.04, 0.04, 0.03, p.clone().addScaledVector(tx, s * 0.085).addScaledVector(sp.na, 0.04), tx, UP, sp.na); oriented(body.b, 'box', WARN, 0.05, 0.03, 0.03, p.clone().addScaledVector(sp.na, 0.04), tx, UP, sp.na); } }); // the junction box it rises from
@@ -299,9 +305,11 @@ function wireFrame0(m, pal, mat) {
     safe(() => { const tg = m.torso.children.find((o) => o.name === 'tierGrow'); if (!tg) return; tg.updateMatrixWorld(true); const c = new THREE.Box3().setFromObject(tg).getCenter(new THREE.Vector3()).applyMatrix4(RI0), dx = toL(body, c).x - (body.S.min[0] + body.S.max[0]) / 2; if (Math.abs(dx) > 0.06 * body.h[0]) s0 = dx < 0 ? -1 : 1; });
     safe(() => ringRun(body, 2, z0 + bd * 0.14, z0 + bd * 0.84, HP + s0 * 0.5, 'conduit', { k: full ? 6 : 4, drift: -s0 * 0.22, clip: 2 }));
   }
+  yield;
 
   // ---- the head: neck bundle, aerials ----
   const Hd = m.head.group, head = part('head', Hd, (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o));
+  yield;
   if (head) {
     const S = head.S, hh = head.h[1], cx = (S.min[0] + S.max[0]) / 2;
     const xs = [-0.1, 0.1];
@@ -328,20 +336,23 @@ function wireFrame0(m, pal, mat) {
 
   // ---- packs: a power line down each, a loop back into the hull, an aerial on top ----
   const chorusTo = [];
-  const packs = m.backs.map((u, i) => (u.kind !== 'none' && u.group.children.length ? part('back' + i, u.group, (o) => !!(o.userData && o.userData.moving)) : null));
-  packs.forEach((pk, i) => { if (!pk) return; const S = pk.S, side = m.backs.filter((u) => u.kind !== 'none').length > 1 ? (i ? -1 : 1) : (R() < 0.5 ? 1 : -1);
+  const packs = [];
+  for (let i = 0; i < m.backs.length; i++) { const u = m.backs[i]; packs.push(u.kind !== 'none' && u.group.children.length ? part('back' + i, u.group, (o) => !!(o.userData && o.userData.moving)) : null); yield; }
+  for (let i = 0; i < packs.length; i++) { const pk = packs[i]; if (!pk) continue; const S = pk.S, side = m.backs.filter((u) => u.kind !== 'none').length > 1 ? (i ? -1 : 1) : (R() < 0.5 ? 1 : -1);
     const run = safe(() => ringRun(pk, 1, S.min[1] + pk.h[1] * 0.22, S.min[1] + pk.h[1] * 0.8, side > 0 ? -0.35 : Math.PI + 0.35, 'power', { k: full ? 4 : 3 }));
     safe(() => { const a = run ? endOf(run, 'a') : at(pk, V((S.min[0] + S.max[0]) / 2 + side * pk.h[0], S.min[1] + pk.h[1] * 0.3, S.max[2]), 0.05); if (!a) return; const b2 = near(body, V(a.p.x + side * 0.08, a.p.y - 0.12, a.p.z + 0.3), 0.05, 0.9); if (b2) H.link(b2, a, 'conduit', { slack: 0.5 }); });
     if (!WIRES.dry) safe(() => { const base = snap(S, V((S.min[0] + S.max[0]) / 2 - side * pk.h[0] * 0.3, S.max[1] + 0.3, S.min[2] + pk.h[2] * 0.3), 1.2, UP); if (!base) return; const p = base.p, b = pk.b, len = full ? 0.5 : 0.4;
       b.cyl(DARK, 0.04, 0.05, 0.06, 6, p.x, p.y + 0.03, p.z); b.flex(0.6, true); b.cyl(BLACK, 0.012, 0.02, len, 4, p.x, p.y + 0.05 + len / 2, p.z); b.flex(0.6, false); b.ball(BRASS, 0.03, 0, p.x, p.y + 0.05 + len, p.z); b.flex(0); });
-  });
+    yield;
+  }
 
   // ---- arms: conduit down the upper arm, a line along the forearm, a loop over shoulder, elbow and wrist, and the weapon's feed ----
-  m.arms.forEach((a, i) => { const key = 'arm' + i, side = a.side, wk = (a.def && a.def.wk) || 'bullet', feed = FEED[wk] || 'bundle';
+  for (let i = 0; i < m.arms.length; i++) { yield; const a = m.arms[i], key = 'arm' + i, side = a.side, wk = (a.def && a.def.wk) || 'bullet', feed = FEED[wk] || 'bundle';
     const wp = part(key + '.weapon', a.weapon.group);
     let wristFrom = null;
     // shoulder: a trunk conduit out of the top of the hull and over onto the pauldron
     const pa = part(key + '.pauld', a.pauld, (o) => o === a.hand || o.name === 'shoulderMount');
+    yield;
     if (pa) safe(() => { const S = pa.S, s = snap(S, V((S.min[0] + S.max[0]) / 2 + side * pa.h[0] * 0.1, S.max[1] + 0.3, S.min[2] + pa.h[2] * 0.3), 1.2, UP); if (!s) return; const p1 = anchor(pa, s.p, s.n, 0.06);
       if (m.hostile) { const s2 = snap(S, V((S.min[0] + S.max[0]) / 2 - side * pa.h[0] * 0.15, S.max[1] + 0.3, S.min[2] + pa.h[2] * 0.6), 1.2, UP); if (s2) chorusTo.push(anchor(pa, s2.p, s2.n, 0.02)); }
       let b2 = null; for (const k of [0.5, 0.62, 0.38]) { const c = onTop(body, side * Math.abs(p1.p.x) * k, p1.p.z - 0.06, 0.06); if (c && c.p.distanceTo(p1.p) > 0.3 && c.p.distanceTo(p1.p) < 1.1) { b2 = c; break; } }
@@ -358,7 +369,7 @@ function wireFrame0(m, pal, mat) {
     } else {
       safe(() => { if (!pa) return; const S = pa.S; wristFrom = at(pa, V((S.min[0] + S.max[0]) / 2, S.min[1] + pa.h[1] * 0.3, S.max[2] + 0.2), 0.045); });
     }
-    if (!wp) return; const S = wp.S, cxw = (S.min[0] + S.max[0]) / 2;
+    if (!wp) continue; const S = wp.S, cxw = (S.min[0] + S.max[0]) / 2;
     // wrist: from the forearm into the top of the weapon's breech
     if (wristFrom) safe(() => { const t = feed === 'belt' ? 'bundle' : feed, w1 = at(wp, V(cxw, S.max[1] + 0.25, S.min[2] + wp.h[2] * 0.22), girth(t)); if (w1) H.link(wristFrom, w1, t, { slack: 0.55, sway: 0.16 }); });
     // feed: from the pack (or the hull) into the weapon's flank
@@ -370,10 +381,10 @@ function wireFrame0(m, pal, mat) {
       if (from && from.p.distanceTo(w2.p) > 1.25) from = null;                       // the pack is too far off: feed it from the hull beside the arm instead
       if (!from) from = near(body, V(w2.p.x - side * 0.45, w2.p.y + 0.35, w2.p.z - 0.35), r, 1.2);
       if (from) { const d = from.p.distanceTo(w2.p), belt = feed === 'belt'; H.link(from, w2, feed, { rise: belt ? 0.34 : 0.24, sag: belt ? 0.03 : 0.1 + d * 0.3, sway: 0.3, max: 1.3 }); } });
-  });
+  }
 
   // ---- legs: hydraulic lines down thigh and shin, a loop over hip, knee and ankle ----
-  if (m.walker) m.walker.legs.forEach((leg, i) => { if (!leg.upper || !leg.upper.parent) return; const key = 'leg' + i, fk = leg.fk || 1, L1 = leg.L1 / fk, L2 = leg.L2 / fk, sx = (leg.hip ? leg.hip[0] : 0) >= 0 ? 1 : -1;
+  if (m.walker) for (let i = 0; i < m.walker.legs.length; i++) { yield; const leg = m.walker.legs[i]; if (!leg.upper || !leg.upper.parent) continue; const key = 'leg' + i, fk = leg.fk || 1, L1 = leg.L1 / fk, L2 = leg.L2 / fk, sx = (leg.hip ? leg.hip[0] : 0) >= 0 ? 1 : -1;
     const stop = (o) => o === leg.lower || o === leg.foot, up = part(key + '.upper', leg.upper, stop), lw = part(key + '.lower', leg.lower, (o) => o === leg.foot || o === leg.upper), ft = part(key + '.foot', leg.foot, (o) => o === leg.lower || o === leg.upper);
     const ang = sx > 0 ? -0.75 : -Math.PI + 0.75;
     const U = up && safe(() => ringRun(up, 1, -L1 * 0.16, -L1 * 0.86, ang, 'tube', { k: full ? 4 : 3 }));
@@ -382,7 +393,7 @@ function wireFrame0(m, pal, mat) {
     if (U) safe(() => { const ua = endOf(U, 'a'), b2 = near(body, V(ua.p.x * 0.8, ua.p.y + 0.34, ua.p.z * 0.8), 0.04, 1.0); if (b2) H.link(b2, ua, 'tube', { slack: 0.4 }); });
     if (U && Lo) safe(() => H.link(endOf(U, 'b'), endOf(Lo, 'a'), 'tube', { slack: 0.65 }));
     if (Lo && ft) safe(() => { const lb = endOf(Lo, 'b'), f2 = near(ft, V(lb.p.x, lb.p.y - 0.28, lb.p.z), 0.045, 0.8); if (f2) H.link(lb, f2, 'bundle', { slack: 0.5, sway: 0.1 }); });
-  });
+  }
   else safe(() => { const ch = part('legs', chassisNode(m)); if (!ch) return; const S = ch.S; // a chassis: two trunk lines up into the hull
     const cx = (S.min[0] + S.max[0]) / 2;
     for (const s of [1, -1]) { const c1 = at(ch, V(cx + s * ch.h[0] * 0.3, S.max[1] + 0.3, S.min[2] + ch.h[2] * 0.25), 0.05); if (!c1) continue; const b2 = near(body, V(c1.p.x * 0.8, c1.p.y + 0.5, c1.p.z), 0.05, 1.2); if (b2) H.link(c1, b2, s > 0 ? 'conduit' : 'tube', { slack: 0.4 }); }
@@ -398,13 +409,17 @@ function wireFrame0(m, pal, mat) {
     for (const s of [1, -1]) { const from = anchor(body, node.p.clone().addScaledVector(V(1, 0, 0), s * 0.06), node.n, 0.02), to = at(head, V(hcx + s * head.h[0] * 0.22, hS.max[1] - head.h[1] * 0.22, hS.min[2] - 0.25), 0.02); if (to) H.link(from, to, 'chorus', { glow: true, fixed: true, rise: 0.26, sag: -0.04, sway: 0.1, max: 1.7 }); }
     const chest = at(body, V((S.min[0] + S.max[0]) / 2, y0 + bh * 0.66, S.max[2] + 0.3), 0.02, 1.5), chin = at(head, V(hcx, hS.min[1] + head.h[1] * 0.1, (hS.min[2] + hS.max[2]) / 2), 0.02);
     if (chest && chin) H.link(chest, chin, 'chorus', { glow: true, fixed: true, rise: 0.2, sag: 0.02, sway: 0.08, max: 1.5 });
-    for (const pa of chorusTo) { if (!pa) continue; const from = anchor(body, node.p.clone(), node.n, 0.02); H.link(from, pa, 'chorus', { glow: true, fixed: true, rise: 0.3, sag: 0, sway: 0.12, max: 1.6 }); } }); // and one to each shoulder: it holds the arms as well
+    for (const pa of chorusTo) { if (!pa) continue; const from = anchor(body, node.p.clone(), node.n, 0.02); H.link(from, pa, 'chorus', { glow: true, fixed: true, rise: 0.3, sag: 0, sway: 0.12, max: 1.6 }); } // and one to each shoulder: it holds the arms as well
+    // the control stud on the crown: on some hulls every pink wire ran under a pauldron or behind a pack, and nothing marked the frame as held
+    const top = snap(hS, V(hcx, hS.max[1] + 0.3, (hS.min[2] + hS.max[2]) / 2 - head.h[2] * 0.1), 1.2, UP); if (top) H.bead(Hd, toW(head, top.p), 0.17); });
 
   // sockets and runs become part of the pieces they sit on
   let store = null;
-  if (key) { store = { parts: [] }; for (const P of parts) if (P.b.solid.length) { const g = safe(() => mergeGeometries(P.b.solid, false)); if (g) store.parts.push([P.key, g]); } }
-  if (!WIRES.dry) for (const P of parts) { if (P.b.solid.length || P.b.glow.length) safe(() => fuse(P.node, P.b, mat, P.stop)); }
+  yield;
+  if (key) { store = { parts: [] }; for (const P of parts) if (P.b.solid.length) { const g = safe(() => mergeGeometries(P.b.solid, false)); if (g) store.parts.push([P.key, g]); yield; } }
+  if (!WIRES.dry) for (const P of parts) { if (P.b.solid.length || P.b.glow.length) { safe(() => fuse(P.node, P.b, mat, P.stop)); yield; } }
   const D = safe(() => H.build(m, mat, R, RI0));
+  yield;
   const endsOut = ends.map(([k, p]) => ({ key: k, x: p.x, y: p.y, z: p.z })), dbg = WIRES.debug ? H.links.map((l) => l.type + (l.o.glow ? '*' : '') + ':' + l.A.p.distanceTo(l.B.p).toFixed(2)).join(' ') : '';
   let shared = false;
   if (store && D) { const keyOf = new Map(parts.map((P) => [P.node, P.key])); store.D = D; store.boneKeys = D.bones.map((n) => keyOf.get(n)); store.ends = endsOut; store.dbg = dbg; if (store.boneKeys.every(Boolean)) { CACHE.set(key, store); shared = true; } }
@@ -443,7 +458,7 @@ export function wireTick(m, dt) {
   const frac = 1 - (m.hurt || 0), st = frac < 0.33 ? 2 : frac < 0.66 ? 1 : 0;
   if (st !== W.stage) { const was = W.stage; setStage(m, st); if (st > was && was >= 0) for (let k = Math.max(0, was); k < st; k++) for (const s of W.tips[k]) spark(s, 7, 8); }
   W.t += dt;
-  const ch = m.chorusWires; if (ch && ch.dark < 1) { const p = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(W.t * 4.4)) * (0.8 + 0.2 * Math.sin(W.t * 0.83 + 1)); /* a steady, obvious beat */ ch.material.color.setScalar(p * (1 - ch.dark) + 0.05 * ch.dark); }
+  const ch = m.chorusWires; if (ch && ch.dark < 1) { const p = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(W.t * 4.4)) * (0.8 + 0.2 * Math.sin(W.t * 0.83 + 1)); /* a steady, obvious beat that never drops to dull: at its low point the pink must still read as the lit accent */ ch.material.color.setScalar(p * (1 - ch.dark) + 0.05 * ch.dark); }
   if (!WIRES.fx) return;
   if (st > 0 && (W.sparkT -= dt) <= 0) { W.sparkT = (m.useTiers ? 0.45 : 1.3) + Math.random() * 1.6; const live = st > 1 ? W.tips[0].concat(W.tips[1]) : W.tips[0]; if (live.length) spark(live[(Math.random() * live.length) | 0], 3, 5); }
   // a hurt held frame coughs dark exhaust off its rear deck (the player's own exhaust is richer and lives in anim.js)

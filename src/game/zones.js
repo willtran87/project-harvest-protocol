@@ -1,11 +1,13 @@
 // Things left on the battlefield: ground zones (sticky, burning, mending), deployed sentries, and power-up drops.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { rand } from '../core/util.js';
 import { toonMat } from '../gfx/build.js';
 import { buildTurret, BUILDERS } from '../mech/builders.js';
 import { PARTS } from '../mech/parts.js';
 import { Builder } from '../gfx/build.js';
 import { TramService } from './tram.js';
+import { control } from './control.js';
 
 const LOOK = {
   // [market colour, war colour]
@@ -21,6 +23,35 @@ const ORBS = {
   mend: { color: 0x8dff6a, name: ['A hug from the stall!', 'FIELD REPAIR'] },
 };
 const ORB_GEO = new THREE.OctahedronGeometry(0.62, 0);
+
+// A served plate is the same for every guest of a kind: the plate and the food it was built round, in that kind's colours.
+// It used to be built again, with a material of its own, at every defeat (4 to 10 ms each); now it is built once per kind and
+// every dish on the floor is a copy that shares the geometry and the material.
+const DISH = new Map();
+function dishOf(coreId, pal) {
+  const key = coreId + '|' + (pal ? Object.keys(pal).sort().map((k) => pal[k]).join(',') : '');
+  let T = DISH.get(key); if (T) return T;
+  const mat = toonMat(), grp = new THREE.Group();
+  try {
+    const pb = new Builder(pal);
+    pb.cyl(0xfffbe8, 1.25, 1.0, 0.1, 16, 0, 0.05, 0); pb.torus(0xe8dcc8, 1.22, 0.05, 0, 0.1, 0); pb.cyl(0xf4ece0, 0.9, 0.9, 0.03, 14, 0, 0.11, 0);
+    grp.add(pb.build(mat));
+    const food = BUILDERS[coreId](pal, mat).group;
+    food.scale.setScalar(0.62); food.position.y = -0.3;
+    grp.add(food);
+  } catch (err) { report('zones:plateFood', err); /* a plate on its own is still a plate */ }
+  grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  T = { grp, mat }; DISH.set(key, T); return T;
+}
+// a copy of a built piece that shares its geometry and materials (Object3D.clone would write every node's userData out as JSON, geometry included)
+function lite(o) {
+  const c = o.isMesh ? new THREE.Mesh(o.geometry, o.material) : new THREE.Group();
+  c.name = o.name; c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale);
+  c.visible = o.visible; c.castShadow = o.castShadow; c.receiveShadow = o.receiveShadow; c.layers.mask = o.layers.mask; c.renderOrder = o.renderOrder; c.frustumCulled = o.frustumCulled;
+  for (let i = 0; i < o.children.length; i++) c.add(lite(o.children[i]));
+  return c;
+}
+function dishClear() { for (const T of DISH.values()) { T.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); T.mat.dispose(); } DISH.clear(); }
 
 export class Zones {
   constructor(game, horror) {
@@ -97,18 +128,9 @@ export class Zones {
   dish(e, value) {
     const g = this.game, fx = g.fx, m = e.mech;
     const coreId = m && m.loadout ? m.loadout.core : 'core_std';
-    const mat = toonMat(), grp = new THREE.Group();
-    try {
-      const pb = new Builder(m ? m.pal : undefined);
-      pb.cyl(0xfffbe8, 1.25, 1.0, 0.1, 16, 0, 0.05, 0); pb.torus(0xe8dcc8, 1.22, 0.05, 0, 0.1, 0); pb.cyl(0xf4ece0, 0.9, 0.9, 0.03, 14, 0, 0.11, 0);
-      grp.add(pb.build(mat));
-      const food = BUILDERS[coreId](m.pal, mat).group;
-      food.scale.setScalar(0.62); food.position.y = -0.3;
-      grp.add(food);
-    } catch (err) { /* a plate on its own is still a plate */ }
+    const T = dishOf(coreId, m ? m.pal : undefined), mat = T.mat, grp = lite(T.grp); // the plate of this kind, made once (below): this is a copy that shares its geometry
     const k = (e.def && e.def.scale ? e.def.scale : 1) * (e.isPlayer ? 1.5 : e.def && e.def.elite ? 1.7 : 1.25);
     grp.position.set(e.x, 0, e.z); grp.scale.setScalar(0.01);
-    grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     g.scene.add(grp);
     const part = PARTS[coreId] || {};
     this.dishes.push({ x: e.x, z: e.z, grp, mat, k, t: 0, value, trait: (part.traits || [])[0], keep: !!e.isPlayer });
@@ -122,7 +144,14 @@ export class Zones {
     g.audio.play('chime', { vol: 0.5 });
     if (g.audio.ctx && g.audio.vol > 0) { g.audio.tone('sine', 2200, 2600, 0.05, 0.05); g.audio.tone('sine', 2900, 3100, 0.05, 0.04, { t: 0.07 }); } // a plate set down
   }
-  _dropDish(d) { this.game.scene.remove(d.grp); d.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); d.mat.dispose(); }
+  _dropDish(d) { this.game.scene.remove(d.grp); } // (its geometry and material belong to the kind's plate, shared: freed with the mission, dishClear)
+  // Behind the loading screen (framepool.js, for each kind of guest the mission can bring on): its plate is made now and held,
+  // hidden, in the scene, so the warm-up uploads it and the first defeat of a kind builds nothing.
+  primeDish(coreId, pal) {
+    const T = dishOf(coreId, pal); if (T.grp.parent) return;
+    if (!this.dishStore) { this.dishStore = new THREE.Group(); this.dishStore.visible = false; this.dishStore.userData.dyn = true; this.game.scene.add(this.dishStore); }
+    this.dishStore.add(T.grp);
+  }
   _eat(d) {
     const g = this.game, pl = g.player, fx = g.fx;
     if (d.value > 0) g.collectScrap(d.value, d.x, d.z);
@@ -160,6 +189,7 @@ export class Zones {
 
   update(dt) {
     const g = this.game, fx = g.fx, pl = g.player, hz = this.horror;
+    if (this.dishStore && this.dishStore.parent) g.scene.remove(this.dishStore); // play has begun: the held plates were only in the scene to be warmed
     // ---- the tram: every so often something comes down the rails, and it does not stop ----
     const TL = g.world.tramLine;
     if (TL) { if (!this.tramSvc) this.tramSvc = new TramService(g); this.tramSvc.update(dt, g.state === 'play' && !g.convoy && !g.boss); this.tram = this.tramSvc.tram; }
@@ -289,9 +319,9 @@ export class Zones {
         if (!e.alive || e.untargetable || (e.def && e.def.fly && z.type !== 'pull')) continue;
         if (Math.hypot(e.x - z.x, e.z - z.z) > z.r + (e.radius || 1)) continue;
         if (!(e.def && e.def.fly) && Math.abs((e.gy || 0) - z.gy) > 2.2) continue; // on the other level
-        if (z.type === 'slow') e.slowT = 0.5;
+        if (z.type === 'slow') control(e, 'slow', 0.5);
         else if (z.type === 'burn') g.damage(e, z.dmg * 0.25, { x: e.x, z: e.z, y: 1, kind: 'flame' });
-        else if (z.type === 'pull') { const dx = z.x - e.x, dz = z.z - e.z, d = Math.hypot(dx, dz) || 1; if (e.knock && d > 0.8) e.knock((dx / d) * 5.5, (dz / d) * 5.5); e.slowT = 0.4; g.damage(e, z.dmg * 0.25, { x: e.x, z: e.z, y: 1, kind: 'plasma' }); }
+        else if (z.type === 'pull') { const dx = z.x - e.x, dz = z.z - e.z, d = Math.hypot(dx, dz) || 1; if (e.knock && d > 0.8) e.knock((dx / d) * 5.5, (dz / d) * 5.5); control(e, 'slow', 0.4); g.damage(e, z.dmg * 0.25, { x: e.x, z: e.z, y: 1, kind: 'plasma' }); }
       }
       if (pl.alive && pl.y < 0.5 && Math.abs((pl.gy || 0) - z.gy) <= 2.2 && Math.hypot(pl.x - z.x, pl.z - z.z) < z.r) {
         if (z.type === 'cool') pl.heat = Math.max(0, pl.heat - (z.dmg || 14) * 0.25);
@@ -360,6 +390,7 @@ export class Zones {
     this.props.length = 0; this.pads.length = 0; this.bits.length = 0;
     if (this.tramSvc) { this.tramSvc.dispose(); this.tramSvc = null; } this.tram = null;
     for (const d of this.dishes) this._dropDish(d);
+    if (this.dishStore) { g.scene.remove(this.dishStore); this.dishStore = null; } dishClear();
     if (this.hot && this.hot.ring) { this.hot.ring.live = false; if (this.hot.ring.mesh) this.hot.ring.mesh.visible = false; }
     this.dishes.length = 0; this.pending.length = 0; this.hot = null;
     this.list.length = 0; this.sentries.length = 0; this.orbs.length = 0;

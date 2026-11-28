@@ -3,6 +3,7 @@
 // card beside the launch button. Also the menu navigation (keyboard and gamepad) for the hub's top bar, this screen, the title
 // menu and its settings.
 import { Theme, tx, w } from '../core/theme.js';
+import { report } from '../core/report.js';
 import { MISSIONS, THREAT_NAMES } from '../data/missions.js';
 import { ARENAS } from '../game/arenas.js';
 import { ENEMY_DEFS } from '../game/enemies.js';
@@ -108,7 +109,7 @@ function optsOf(m) { // the same options a battle builds its level with (src/gam
   return { noTram: escort, keep, center: off ? [-27, -27] : [0, 0], spawn, layout: m.layout, shape: m.shape, sets: m.sets };
 }
 // the quarter names a level build would give (src/game/world.js): [market name, war name] per district of the footprint
-function quarterNames(m, n) { const names = DISTRICT_NAMES[m.arena] || DISTRICT_NAMES.patio, out = []; for (let i = 0; i < n; i++) { const nm = names[i === 0 ? 0 : 1 + ((i - 1 + m.seed) % (names.length - 1))] || names[i % names.length]; out.push([nm[0], nm[1]]); } return out; }
+function quarterNames(m, n) { const names = DISTRICT_NAMES[m.place] || DISTRICT_NAMES[m.arena] || DISTRICT_NAMES.patio, out = []; for (let i = 0; i < n; i++) { const nm = names[i === 0 ? 0 : 1 + ((i - 1 + m.seed) % (names.length - 1))] || names[i % names.length]; out.push([nm[0], nm[1]]); } return out; }
 export function levelPreview(m, sv, rec) {
   const ti = Theme.idx ? 1 : 0, key = m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
   if (mapCache.has(key)) return mapCache.get(key);
@@ -148,7 +149,7 @@ export function levelPreview(m, sv, rec) {
     { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); box(sx - 3, sz - 3, 7, 7, P.ink); box(sx - 2, sz - 2, 5, 5, P.you); box(sx - 1, sz - 1, 3, 3, ti ? P.ink : [255, 255, 255]); }
     { const want = half > 90 ? 40 : 20, len = Math.round(want / (2 * R) * N), y = N - 7; box(5, y - 2, len + 2, 6, P.ink); box(6, y - 1, len, 4, P.paper); box(6 + Math.round(len / 2), y - 1, 1, 4, P.ink); out.bar = want; } // the scale
     out = { ...out, url: cv.toDataURL(), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: quarterNames(m, D.length) };
-  } catch (e) { console.warn('[orders] preview', e); }
+  } catch (e) { report('orders:preview', e); }
   mapCache.set(key, out); return out;
 }
 const SHAPE_NAME = { trail: ['A winding lane', 'Winding trail'], islands: ['Little islands', 'Island chain'], lake: ['Round the pond', 'Lake ring'], ell: ['A corner plot', 'L-shaped block'], cross: ['A crossroads', 'Crossroads'], pier: ['The long pier', 'Pier and fingers'], crescent: ['A crescent bay', 'Crescent bay'], ringroad: ['A ring road', 'Ring road'], arena: ['An open square', 'Open arena'] };
@@ -221,7 +222,7 @@ function pumpIcons(ui) {
         const url = iconCache.get(job.key);
         if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
       }
-    } catch (e) { console.warn('[orders] picture', e); }
+    } catch (e) { report('orders:picture', e); }
     pumpIcons(ui);
   };
   (window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 180))(run);
@@ -403,8 +404,32 @@ function topsAction(ui, a, v) {
   return false;
 }
 
+// ---- a question asked inside the game, in place of the browser's own prompt and confirm boxes ----
+// ask(ui, { title, body, input (its label, when text is wanted), value, readonly, ok, cancel (false for none), danger, onOk(text) })
+// onOk may throw an Error: its message is shown in the panel, which stays open (a pasted save that cannot be read).
+export function ask(ui, o) {
+  closeAsk(ui);
+  const n = document.createElement('div'); n.id = 'askpanel'; n.className = 'overlay ask'; n.setAttribute('role', 'dialog'); n.setAttribute('aria-modal', 'true'); n.setAttribute('aria-label', o.title);
+  n.innerHTML = `<div class="panel card"><h1 class="h ${o.danger ? 'bad' : ''}">${esc(o.title)}</h1><p class="askb">${esc(o.body || '')}</p>${o.input !== undefined ? `<textarea class="askin" rows="4" spellcheck="false" autocomplete="off" aria-label="${esc(o.input)}" placeholder="${esc(o.input)}" ${o.readonly ? 'readonly' : ''}>${esc(o.value || '')}</textarea>` : ''}<div class="askerr" role="status"></div><div class="btns"><button class="btn ${o.danger ? 'danger' : ''}" data-a="askok">${esc(o.ok || 'OK')}</button>${o.cancel === false ? '' : `<button class="btn alt" data-a="askcancel">${esc(o.cancel || 'Cancel')}</button>`}</div></div>`;
+  ui.root.append(n); ui._ask = { n, o, back: document.activeElement };
+  const ta = n.querySelector('textarea'), first = ta || n.querySelector(o.danger ? '[data-a="askcancel"]' : '[data-a="askok"]') || n.querySelector('button'); // a destructive question starts on "no"
+  if (first) { first.focus({ preventScroll: true }); if (ta && o.readonly) ta.select(); }
+  n.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') { e.preventDefault(); closeAsk(ui); } else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && ta && (e.ctrlKey || !e.shiftKey) && document.activeElement === ta && !o.readonly) { e.preventDefault(); askOk(ui); }
+    else if (/^Arrow/.test(e.code) && e.target.tagName === 'BUTTON') { const bs = [...n.querySelectorAll('button')], i = bs.indexOf(e.target); bs[(i + (e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length].focus(); e.preventDefault(); } });
+  return n;
+}
+export function closeAsk(ui) { const q = ui._ask; if (!q) return false; ui._ask = null; q.n.remove(); try { if (q.back && q.back.isConnected) q.back.focus({ preventScroll: true }); } catch (e) { report('orders:focusBack', e); /* nothing to go back to */ } return true; }
+function askOk(ui) {
+  const q = ui._ask; if (!q) return;
+  const ta = q.n.querySelector('textarea'), text = ta ? ta.value : '';
+  try { if (q.o.onOk) q.o.onOk(text); if (ui._ask === q) closeAsk(ui); }
+  catch (err) { const e = q.n.querySelector('.askerr'); if (e) e.textContent = (err && err.message) || 'That did not work.'; ui.app.audio.play('error'); if (ta) ta.focus(); }
+}
+
 export function ordersAction(ui, a, v, t) {
   const app = ui.app;
+  if (a === 'askok') { app.audio.play('click'); askOk(ui); return true; }
+  if (a === 'askcancel') { app.audio.play('click'); closeAsk(ui); return true; }
   if (topsAction(ui, a, v)) return true;
   if (a === 'mission') {
     const i = MISSIONS.findIndex((m) => m.id === v);
@@ -450,22 +475,22 @@ function liveSettings(app) {
 }
 export function installNav(ui) {
   if (ui._nav) return; ui._nav = true;
-  { const fit = () => { try { fitTopbar(); } catch (e) { /* no bar on this screen */ } };
+  { const fit = () => { try { fitTopbar(); } catch (e) { report('orders:fitTopbar', e); /* no bar on this screen */ } };
     window.addEventListener('resize', fit);
     if (ui.screen && window.MutationObserver) new MutationObserver(fit).observe(ui.screen, { childList: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
     fit(); }
   const app = ui.app, root = ui.root;
   // chart each level as it is visited: once when the battle is up, again as it comes down (who was met, what the extra turned out to be)
-  { const sh = ui.showHud.bind(ui); ui.showHud = (g) => { const r = sh(g); try { chart(app, g); } catch (e) { console.warn('[orders] chart', e); } return r; };
-    if (typeof app._endBattle === 'function') { const eb = app._endBattle.bind(app); app._endBattle = (...a) => { if (app.battle) { try { chart(app, app.battle); } catch (e) { console.warn('[orders] chart', e); } } return eb(...a); }; } }
+  { const sh = ui.showHud.bind(ui); ui.showHud = (g) => { const r = sh(g); try { chart(app, g); } catch (e) { report('orders:chart', e); } return r; };
+    if (typeof app._endBattle === 'function') { const eb = app._endBattle.bind(app); app._endBattle = (...a) => { if (app.battle) { try { chart(app, app.battle); } catch (e) { report('orders:chart', e); } } return eb(...a); }; } }
   // Settings changed while a battle is up (the pause menu): difficulty, the remains setting and arrival sequences were read once when
   // the mission started, so a change did nothing until the next one. Now it reaches the running battle: the hostiles on the field hit
   // as the new setting says (their hull stays as it was built), new arrivals and the director's caps follow it, and remains and pods too.
-  { const as = app.applySettings.bind(app); app.applySettings = (...a) => { const r = as(...a); try { liveSettings(app); } catch (e) { console.warn('[orders] live settings', e); } return r; }; }
+  { const as = app.applySettings.bind(app); app.applySettings = (...a) => { const r = as(...a); try { liveSettings(app); } catch (e) { report('orders:liveSettings', e); } return r; }; }
   const live = () => !ui.dlg && !ui.rebind && !app.photo && (app.state === 'title' || (app.state === 'hub'));
   const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions') return true; const f = document.activeElement; return !!(f && f.closest && f.closest('.topbar')); };
-  const items = () => [...root.querySelectorAll(FOCUSABLE)].filter((e) => { if (e.offsetParent === null) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  const items = () => [...(ui._ask ? ui._ask.n : root).querySelectorAll(ui._ask ? 'button:not([disabled])' : FOCUSABLE)].filter(/* while a question is up, only its own buttons */(e) => { if (e.offsetParent === null) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
   window.addEventListener('mousedown', () => document.body.classList.remove('navkeys'), true);
   const move = (dx, dy) => {
     const list = items(); if (!list.length) return false;
@@ -477,6 +502,7 @@ export function installNav(ui) {
   };
   const adjust = (dir) => { const f = document.activeElement; if (!f) return false; if (f.tagName === 'SELECT') { const n = Math.max(0, Math.min(f.options.length - 1, f.selectedIndex + dir)); if (n !== f.selectedIndex) { f.selectedIndex = n; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); } return true; } if (f.tagName === 'INPUT' && f.type === 'range') { const st = +f.step || 1; f.value = String(Math.max(+f.min, Math.min(+f.max, +f.value + dir * st))); f.dispatchEvent(new Event('input', { bubbles: true })); return true; } return false; };
   const back = () => {
+    if (ui._ask) { closeAsk(ui); app.audio.play('click'); return true; }
     if (app.state === 'hub' && ui.hubState.tab === 'missions') { ui.hubState.tab = 'hangar'; app.audio.play('click'); ui.renderHub(); return true; }
     if (app.state === 'title' && ui.settingsOpen) { ui.settingsOpen = false; ui.rebind = null; app.audio.play('click'); ui.showTitle(); return true; }
     return false;

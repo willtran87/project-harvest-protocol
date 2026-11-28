@@ -8,6 +8,7 @@ import { setWireFx } from '../mech/wires.js';
 import { Projectiles, Pickups } from './combat.js';
 import { Player } from './player.js';
 import { Enemy, ENEMY_DEFS } from './enemies.js';
+import { FramePool } from './framepool.js';
 import { Structure, Giraffe, Overmind } from './bosses.js';
 import { MISSIONS } from '../data/missions.js';
 import { Theme, tx } from '../core/theme.js';
@@ -16,9 +17,11 @@ import { Mech } from '../mech/mech.js';
 import { TUNE } from '../core/tune.js';
 import { Wrecks } from './wrecks.js';
 import { Remains } from './remains.js';
+import { HpBars } from './hpbars.js';
 import { Zones } from './zones.js';
 import { sigTick } from './moves.js';
 import { Structures } from './structures.js';
+import { overlayBias } from './overlaybias.js';
 import { Trunks } from './trunks.js';
 import { FriendlyVehicles } from './vehicles-friendly.js';
 import { VehMissions } from './vehmissions.js';
@@ -40,9 +43,9 @@ import { setTheme, LOOKS } from '../core/theme.js';
 // Tabs keeps the market cheerful. The later the mission, the harder Tabs has to try.
 const TABS = [
   ['Lovely turnout. Mind whoever is inside.', 'Break the frame, not the guest!', 'It is nice in here. Remember it is not real.'],
-  ['Another one awake! I am counting.', 'Keep the plates moving. They wake faster.', 'They are not angry at you. They are defending lunch.'],
+  ['Another one awake on my feed! I am counting.', 'Keep the plates moving. They wake faster.', 'They are not angry at you. They are defending lunch.'],
   ['If a voice offers you a seat, it is not me.', 'The rain is pretend. The frames are not.', 'Still here. Still telling you the truth.'],
-  ['You are seeing the edges. Good. Keep looking.', 'Do not read the place cards.', 'The ones you sent home are awake. I checked.'],
+  ['You are seeing the edges. Good. Keep looking.', 'Do not read the place cards.', 'The ones you sent home are awake. My feed says so.'],
   ['It is asking nicely now. It is frightened.', 'You are doing well. I mean that plainly.', 'Stay with me. Do not sit down.'],
 ];
 import { Builder } from '../gfx/build.js';
@@ -51,7 +54,15 @@ const YAY = ['Pop!', 'Awake!', 'Splat!', 'Up you get!', 'Crunch!', 'Sent home!',
 const GRIM = ['SIGNAL CUT', 'HOLD BROKEN', 'SEAT EMPTIED', 'FRAME DOWN', 'LINE SEVERED', 'NO CARRIER'];
 
 export class Battle {
-  constructor(app, mission) {
+  // Set-up is a list of steps (docs/PERFORMANCE.md, rule 10). With opts.stepped the caller runs them, one a frame, behind the
+  // loading screen (main.js _loadBattle): `battle.steps.next()` until done; each value is the name of the step about to run,
+  // and 'warm' is where the caller runs the warm-up (core/warm.js) before the opening starts. Without it everything is done
+  // before the constructor returns.
+  constructor(app, mission, opts) {
+    this.steps = this._build(app, mission);
+    if (!(opts && opts.stepped)) { let r = this.steps.next(); while (!r.done) r = this.steps.next(); }
+  }
+  *_build(app, mission) {
     this.app = app; this.px = app.px; this.audio = app.audio; this.mission = mission;
     this.tier = MISSIONS.indexOf(mission);
     const horror = (this.horror = Theme.idx === 1);
@@ -74,9 +85,11 @@ export class Battle {
     this.worldOpts = { noTram: cfg.type === 'escort', keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 };
     Object.assign(this.worldOpts, { layout: mission.layout, shape: mission.shape, pal: mission.pal, bg: mission.bg, sets: mission.sets, place: mission.place });
     if (!horror) this.worldOpts.tod = ['morning', 'noon', 'evening', 'lantern', 'dusk'][this.tier];
+    yield 'world';
     this.world = buildWorld(scene, mission.arena, mission.seed, this.worldOpts || { keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 });
     this.px.applyLook(this.world.look);
     this.px.viewHeight = 20;
+    yield 'effects';
     const fx = (this.fx = new Fx(scene, { horror, px: this.px }));
     setWireFx(fx); // sparks from parted cables and struck joints (mech/wires.js)
     fx.smokeColor = this.world.theme.smoke; fx.dustColor = this.world.theme.dust;
@@ -84,13 +97,16 @@ export class Battle {
     this.ambT = rand(6, 12);
     this.wrecks = new Wrecks(scene, fx, horror); this.wrecks.world = this.world; // debris that lands in the water goes under
     this.remains = horror ? new Remains(this) : null; // war layer: what a defeated frame leaves behind
+    try { this.hpbars = new HpBars(this); } catch (e) { report('hpbars', e); this.hpbars = null; } // hull pips over frames being worked on
     this.zones = new Zones(this, horror);
     this.runners = [];
     this.proj = new Projectiles(this);
     this.pickups = new Pickups(this, horror);
     this.enemies = []; this.structures = []; this.pending = []; this.bosses = [];
+    try { this.frames = new FramePool(this); } catch (e) { report('battle:frames', e); this.frames = null; } // hostile frames, made ahead and used again (framepool.js)
     this.enemyTargets = []; this.allyTargets = []; this.blockers = [];
     this.stats = { kills: 0, dmgTaken: 0, scrap: 0, mess: 0, tidy: 100 };
+    yield 'player';
     this.player = new Player(this, app.save);
     this.flow = this.world.makeFlow(); this.flowT = 0; this.goalFlow = null;
     this.world.onDistrict = (d) => { if (this.time > 1.5 && this.floatText && this.player) this.floatText(this.player.x, 4.4, this.player.z, Theme.idx ? d.nameWar : d.name, Theme.idx ? 'grim' : 'cozy'); };
@@ -98,35 +114,50 @@ export class Battle {
     this.cam = new THREE.Vector3();
     this.failText = null;
     this.boss = null; this.convoy = null;
+    yield 'level';
     this.level = new Level(this);
     this.structs = new Structures(this); // buildings, decks and bridges, zip lines
     this.env = { speed: 1, grip: 1, gripNow: 1, dark: 1, sight: 0, fog: 0, tideGrip: 1 }; // what the level is doing to everyone: footing, light, how far you can see
     this.replayShift = (app.save.plays && app.save.plays[mission.id]) || 0; // repeat plays start the objective in a different district
+    yield 'objective';
     this._setupObjective(cfg);
     this.content = new Content(this); this.content.setup();
-    try { this.parked = new Parked(this); } catch (e) { console.warn('[parked]', e); this.parked = null; } // parked vans, food trucks and carts (parked.js)
-    try { this.cozy = new Cozy(this); } catch (e) { console.warn('[cozy]', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
+    yield 'dressing';
+    try { this.parked = new Parked(this); } catch (e) { report('battle:parked', e); this.parked = null; } // parked vans, food trucks and carts (parked.js)
+    try { this.cozy = new Cozy(this); } catch (e) { report('battle:cozy', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
     if (this.world.plan) { // with everything standing, the routes are walked again and whatever breakable crept onto them goes
       { const P0 = this.world.plan; P0.routes = []; P0.pinch = []; P0.planRoutes(this.world.obstacles, this.world.districts, this.world.stages, (o) => !(/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) || !!o.wall || !!o.xmesh); }
       let n = 0; this.world.plan.enforce(this.world.obstacles, (o) => { o.alive = false; if (o.mesh) this.scene.remove(o.mesh); n++; }, (o) => (/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) && !o.wall && !o.xmesh); if (n) this.world.rebuildNav();
       // bunting and cables are not strung through buildings, over the tram line at head height, or from something that has gone
       const PL = this.world.plan, D = this.level && this.level.destruct;
       for (const c of (D && D.cables) || []) { if (!c.live) continue; let bad = !c.a.alive || !c.b.alive; for (let k = 1; k < 48 && !bad; k++) { const x = c.a.x + (c.b.x - c.a.x) * k / 48, z = c.a.z + (c.b.z - c.a.z) * k / 48, m = PL.at(x, z); if (m & (32 | 2)) bad = true; } if (bad) { c.live = false; this.scene.remove(c.mesh); c.mesh.traverse((q) => q.geometry && q.geometry.dispose()); } } }
-    try { this.drops = new Drops(this); } catch (e) { console.warn('[drops]', e); this.drops = null; } // packed arrivals from above: the player, drop-ins, the wingmate, supplies, lift-off
-    try { this.vehFriendly = new FriendlyVehicles(this); } catch (e) { console.warn('[vehicles-friendly]', e); this.vehFriendly = null; } // supply drone, recovery skiff, boats, ferry, cable car, traffic, gun truck, scooter
-    try { this.vehMissions = new VehMissions(this); } catch (e) { console.warn('[vehmissions]', e); this.vehMissions = null; } // vehicle set-pieces: crawler centrepiece, convoy ambush, express run
-    try { this.hveh = new HostileVehicles(this); } catch (e) { console.warn('[hveh]', e); this.hveh = null; } // hostile vehicles: carrier, crawler, relay truck, harvester, outriders, gunship, ram truck, swarm van
-    try { this.swarm = new Swarm(this); } catch (e) { console.warn('[swarm]', e); this.swarm = null; } // the small hostiles that come in dozens, their surges (this.horde) and nests, and the far detail level of full frames
-    try { this.tactics = new Tactics(this); } catch (e) { console.warn('[tactics]', e); this.tactics = null; } // squads, cover and flanks, modifiers, the mission's mini-boss
-    try { this.trunks = new Trunks(this); } catch (e) { console.warn('[trunks]', e); this.trunks = null; } // war layer: the Chorus's cabling (ground lines, tap lines to frames, boss trunks)
-    try { this.director = new Director(this); this.director.setup(); } catch (e) { console.warn('[director]', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
+    yield 'vehicles';
+    try { this.drops = new Drops(this); } catch (e) { report('battle:drops', e); this.drops = null; } // packed arrivals from above: the player, drop-ins, the wingmate, supplies, lift-off
+    try { this.vehFriendly = new FriendlyVehicles(this); } catch (e) { report('battle:vehFriendly', e); this.vehFriendly = null; } // supply drone, recovery skiff, boats, ferry, cable car, traffic, gun truck, scooter
+    try { this.vehMissions = new VehMissions(this); } catch (e) { report('battle:vehMissions', e); this.vehMissions = null; } // vehicle set-pieces: crawler centrepiece, convoy ambush, express run
+    try { this.hveh = new HostileVehicles(this); } catch (e) { report('battle:hveh', e); this.hveh = null; } // hostile vehicles: carrier, crawler, relay truck, harvester, outriders, gunship, ram truck, swarm van
+    yield 'crowd';
+    try { this.swarm = new Swarm(this); } catch (e) { report('battle:swarm', e); this.swarm = null; } // the small hostiles that come in dozens, their surges (this.horde) and nests, and the far detail level of full frames
+    try { this.tactics = new Tactics(this); } catch (e) { report('battle:tactics', e); this.tactics = null; } // squads, cover and flanks, modifiers, the mission's mini-boss
+    try { this.trunks = new Trunks(this); } catch (e) { report('battle:trunks', e); this.trunks = null; } // war layer: the Chorus's cabling (ground lines, tap lines to frames, boss trunks)
+    try { this.director = new Director(this); this.director.setup(); } catch (e) { report('battle:director', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
+    if (this.vehFriendly && !this.vehFriendly.ready && this.vehFriendly._init) { try { this.vehFriendly._init(); } catch (e) { report('battle:vehFriendlyInit', e); } } // boats, the ferry, the cable car and traffic are built here, behind the loading screen; they used to be built on the first frame of the opening (34 ms)
+    if (this.frames) { yield 'frames'; try { for (const k of this.frames.prebuildSteps()) yield 'frames'; } catch (e) { report('battle:framesPrebuild', e); } } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, one per turn of the page
+    if (this.remains && this.remains.prepSteps) { try { for (const k of this.remains.prepSteps()) yield 'frames'; } catch (e) { report('battle:remainsPrep', e); } } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
     this.player.y = 36;
     this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: 36, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
     this.cam.set(this.player.x, 0, this.player.z);
     this.refreshTargets();
-    this.cine = new Cine(this); // fly-in, boss cards, finishing beats, the closer
+    if (this.drops && !this.app.skipCine) { try { this.drops.playerStart(); } catch (e) { report('battle:playerDrop', e); } } // the player's frame comes down packed and unfolds on landing (drops.js)
+    if (this.mission.breaksReality && !horror && !(app.save && app.save.broke)) { // the other layer of this arena, for the reveal: built here, not at the moment the dream breaks
+      yield 'reveal';
+      try { this._flipPre = this._flipBuild(); } catch (e) { report('battle:flipBuild', e); this._flipPre = null; }
+    }
+    yield 'flats'; // its own step: separating stacked flat tops costs a few hundred ms (overlaybias.js)
+    overlayBias(this.scene); if (this._flipPre) overlayBias(this._flipPre.sb); this._biasT = 1; // flat see-through floor layers never fight a solid at their own height: set once here and once more a second in (update)
+    yield 'warm'; // everything above exists: the caller compiles and draws it all once before the opening starts
+    this.cine = new Cine(this); // fly-in, boss cards, finishing beats, the closer (last: its name card and timers start the moment it is made)
     if (this.cine.flying) this.state = 'flyin'; else this.audio.play('drop');
-    if (this.drops && !this.app.skipCine) { try { this.drops.playerStart(); } catch (e) { console.warn('[drops]', e); } } // the player's frame comes down packed and unfolds on landing (drops.js)
   }
 
   // ------------------------------------------------------------------
@@ -184,12 +215,12 @@ export class Battle {
         } else if (cfg.boss && !O.bossSpawned) {
           O.bossSpawned = true;
           const p = O.bossAt || (g.director ? g.director.bossSpot() : g.world.spawnPoint(pl.x, pl.z, 20, 28)); // the far end of the level: go and find it
-          { const rec = { t: 1.2, type: cfg.boss, x: p.x, z: p.z, opts: { ...(cfg.bossOpts || {}) }, boss: true }; g.pending.push(rec); if (g.drops && ENEMY_DEFS[cfg.boss] && !ENEMY_DEFS[cfg.boss].fly) { try { rec.pod = !!g.drops.incoming(rec, ENEMY_DEFS[cfg.boss].radius || 1.4, 'boss', false); } catch (e) { console.warn('[drops]', e); } } } // the boss comes down in the big pod
+          { const rec = { t: 1.2, type: cfg.boss, x: p.x, z: p.z, opts: { ...(cfg.bossOpts || {}) }, boss: true }; g.pending.push(rec); if (g.drops && ENEMY_DEFS[cfg.boss] && !ENEMY_DEFS[cfg.boss].fly) { try { rec.pod = !!g.drops.incoming(rec, ENEMY_DEFS[cfg.boss].radius || 1.4, 'boss', false); } catch (e) { report('battle:bossPod', e); } } } // the boss comes down in the big pod
           g.fx.telegraph(p.x, p.z, 3, 1.2);
           if (cfg.escorts) g.spawnGroup(cfg.escorts, g.director ? { delay: 1.6, near: { x: p.x, z: p.z, radius: 3 } } : { delay: 1.6 });
           g.audio.play('warn3');
           g.banner([tx(ENEMY_DEFS[cfg.boss].name) + ' has arrived!', 'WARNING // ' + tx(ENEMY_DEFS[cfg.boss].name)], 'warn', 2.6);
-        } else if (cfg.type === 'exterminate' && g.enemies.some((e) => e.alive && !(e.def && e.def.swarm))) { /* squads still at their posts: the compass leads to them (director.goal) */ }
+        } else if (cfg.type === 'exterminate' && g.enemies.some((e) => e.alive && !e.called && !(e.def && e.def.swarm))) { /* squads still at their posts: the compass leads to them (director.goal) */ }
         else if (!cfg.boss || (g.boss && !g.boss.alive)) O.done = true;
         O.sub = cfg.boss && O.bossSpawned ? '' : `${Math.min(O.wave + 1, cfg.waves.length)}/${cfg.waves.length}`;
       };
@@ -530,7 +561,7 @@ export class Battle {
   spawnGroup(list, opts = {}) {
     const pl = this.player;
     let i = 0;
-    const ent = !opts.near && this.director && this.state !== 'intro' && this.state !== 'flyin' ? this.director.entry() : null; // out of sight, at a tram end, a doorway, the perimeter or a drop-in
+    const ent = !opts.near && this.director && this.state !== 'intro' && this.state !== 'flyin' ? this.director.entry(opts.close) : null; // out of sight, at a tram end, a doorway, the perimeter or a drop-in
     if (ent) this.director.announce(ent, opts.big);
     let room = this.director ? this.director.room() : 1e9; // the renderer's frame budget: whoever does not fit waits out of sight and follows on
     for (const [type, count] of list) {
@@ -539,13 +570,13 @@ export class Battle {
         const p = opts.near ? this.world.freePoint(opts.near.x, opts.near.z, (opts.near.radius || 0) + 2.5, (opts.near.radius || 0) + 8) : ent ? this.world.freePoint(ent.x, ent.z, 0.6, 3 + Math.sqrt(i) * 1.6) : this.world.spawnPoint(pl.x, pl.z);
         const t = (opts.delay ?? 0.9) + i * 0.13;
         const o = {};
-        if (opts.squad !== undefined) o.squad = opts.squad; if (opts.noSquad) o.noSquad = true; if (opts.mod) o.mod = opts.mod; if (opts.noMod) o.noMod = true; // tactics.js / modifiers.js read these
-        if (opts.goalShare && this.convoy && !ENEMY_DEFS[type].fly && Math.random() < opts.goalShare) o.goal = this.convoy;
+        if (opts.squad !== undefined) o.squad = opts.squad; if (opts.noSquad) o.noSquad = true; if (opts.mod) o.mod = opts.mod; if (opts.noMod) o.noMod = true; if (opts.soft) o.soft = true; if (opts.called) o.called = opts.called; // tactics.js / modifiers.js read these (called: sent for by a mini-boss, miniboss.js)
+        if (opts.goalShare && this.convoy && !ENEMY_DEFS[type].fly && Math.random() < opts.goalShare) { o.goal = this.convoy; o.soft = true; } // a raider sitting on the float holds it still: it gets only part of the extra hull (data/tough.js `soft`)
         const rec = { t, type, x: p.x, z: p.z, opts: o };
         this.pending.push(rec);
         // from above: anything not walking in through a door, a tram end or the perimeter comes down in a pod onto its marked circle
         if (ent && ent.kind !== 'drop') { rec.via = ent.kind; rec.ex = ent.x; rec.ez = ent.z; } // walks in: it climbs out of the tunnel, steps off the tram or comes through the door (drops.emerge)
-        if (this.drops && (!ent || ent.kind === 'drop') && !ENEMY_DEFS[type].fly && !ENEMY_DEFS[type].holo && !ENEMY_DEFS[type].vehicle) { const D = ENEMY_DEFS[type], small = !!D.swarm || (D.radius || 1) < 0.75 || /^(drone|roller|turret|a_spot|a_lull|a_mine)$/.test(type); try { rec.pod = !!this.drops.incoming(rec, D.radius || 1, D.swarm ? 'swarm' : D.boss ? 'boss' : /^x_|^elite$|^warden$/.test(type) ? 'elite' : 'frame', small); } catch (e) { console.warn('[drops]', e); } }
+        if (this.drops && (!ent || ent.kind === 'drop') && !ENEMY_DEFS[type].fly && !ENEMY_DEFS[type].holo && !ENEMY_DEFS[type].vehicle) { const D = ENEMY_DEFS[type], small = !!D.swarm || (D.radius || 1) < 0.75 || /^(drone|roller|turret|a_spot|a_lull|a_mine)$/.test(type); try { rec.pod = !!this.drops.incoming(rec, D.radius || 1, D.swarm ? 'swarm' : D.boss ? 'boss' : /^x_|^elite$|^warden$/.test(type) ? 'elite' : 'frame', small); } catch (e) { report('battle:spawnPod', e); } }
         this.fx.telegraph(p.x, p.z, ENEMY_DEFS[type].radius + 0.5, t, this.horror ? 0xff4030 : 0xff8ab8);
         i++;
       }
@@ -599,7 +630,7 @@ export class Battle {
     const left = this.mission.obj.count - this.obj.n;
     this.banner(left > 0 ? [`Caught it! ${left} more on the loose`, `COURIER DOWN // ${left} REMAINING`] : ['Caught the last one!', 'ALL COURIERS DOWN'], 'good', 2);
   }
-  onRunnerCall(r) { const c = this.mission.obj.calls || [['drone', 2]]; this.spawnGroup(c, { near: r, delay: 0.8 }); this.floatText(r.x, 4, r.z, this.horror ? 'CALLING ESCORT' : 'Help! Help!', this.horror ? 'grim' : 'cozy'); }
+  onRunnerCall(r) { const c = this.mission.obj.calls || [['drone', 2]]; this.spawnGroup(c, { near: r, delay: 0.8, soft: true }); this.floatText(r.x, 4, r.z, this.horror ? 'CALLING ESCORT' : 'Help! Help!', this.horror ? 'grim' : 'cozy'); }
   onStructureDeath(s) {
     if (s.kind === 'relay') {
       const left = this.structures.filter((q) => q.alive && q.kind === 'relay').length;
@@ -625,7 +656,7 @@ export class Battle {
   _lose() {
     if (this.state === 'won' || this.state === 'lost') return;
     this.state = 'lost'; this.endT = 2.6;
-    if (this.drops && !this.player.alive) { try { this.drops.eject(); } catch (e) { console.warn('[drops]', e); } } // the seat fires clear; the retry comes down in a fresh pod
+    if (this.drops && !this.player.alive) { try { this.drops.eject(); } catch (e) { report('battle:eject', e); } } // the seat fires clear; the retry comes down in a fresh pod
     this.player.control = false;
     this.audio.play('lose');
   }
@@ -635,8 +666,9 @@ export class Battle {
     this.state = 'won'; this.endT = this.remains && this.remains.setPiece ? 13 : 3.7; // war layer: a felled boss is left on screen long enough to see what comes out of it
     if (this.player.alive && !this.player.mech.victory) this.player.mech.slump(0.45);
     if (this.cine) this.cine.onWin();
-    if (this.drops && !this.app.skipCine && !(this.mission.breaksReality && !this.horror)) this.drops.extract(Math.max(1.1, this.endT - 2.6)); // the frame packs up and lifts off
-    if (this.mission.breaksReality && !this.horror) { this._flipStart(); this.endT = 10.2; }
+    const breaks = this.mission.breaksReality && !this.horror && !(this.app.save && this.app.save.broke); // the dream breaks once. After that the market is a picture kept on purpose, and winning here again is an ordinary win
+    if (this.drops && !this.app.skipCine && !breaks) this.drops.extract(Math.max(1.1, this.endT - 2.6)); // the frame packs up and lifts off
+    if (breaks) { this._flipStart(); this.endT = 10.2; }
     this.proj.clearTeam(1);
     for (const e of this.enemies) if (e.alive) { if (e.die) e.die(true); else e.alive = false; }
     this.pending.length = 0;
@@ -647,7 +679,9 @@ export class Battle {
   // ------------------------------------------------------------------
   // Reality break: the war layer of this same arena is built alongside, and a ragged
   // circle of it spreads out from where the projector fell until the illusion is gone.
-  _flipStart() {
+  // The war layer of this arena, its effects and the frame as it really is. Built behind the loading screen when the mission
+  // is one that breaks the dream (_build), so the reveal itself builds almost nothing: this took ten seconds when it ran at the win.
+  _flipBuild() {
     const keepName = Theme.name, keepIdx = Theme.idx;
     Theme.name = 'horror'; Theme.idx = 1;
     let sb, wb, fb, pm;
@@ -656,9 +690,21 @@ export class Battle {
       wb = buildWorld(sb, this.mission.arena, this.mission.seed, this.worldOpts);
       fb = new Fx(sb, { horror: true, maxLit: 600, maxGlow: 600 });
       fb.smokeColor = wb.theme.smoke; fb.dustColor = wb.theme.dust;
-      const pl = this.player;
       pm = new Mech(this.app.save.loadout, this.app.save.paint);
-      sb.add(pm.root); pm.place(pl.x, pl.z, pl.heading);
+      sb.add(pm.root); pm.place(this.player.x, this.player.z, this.player.heading);
+      if (this.px.lights && this.px.lights.twin) this.px.lights.twin(sb); // as many lights as the scene in front of it, so both draw with the same programs
+    } finally { Theme.name = keepName; Theme.idx = keepIdx; }
+    return { sb, wb, fb, pm };
+  }
+  _flipStart() {
+    const keepName = Theme.name, keepIdx = Theme.idx;
+    const fresh = !this._flipPre, pre = this._flipPre || this._flipBuild(); this._flipPre = null;
+    if (fresh) overlayBias(pre.sb);
+    Theme.name = 'horror'; Theme.idx = 1;
+    const { sb, wb, fb, pm } = pre;
+    try {
+      const pl = this.player;
+      pm.place(pl.x, pl.z, pl.heading);
       if (this.cozy && !this.cozy.war) this.cozy.mirror(sb); // every comfort has something colder standing in the same place
       // every dish on the floor was something else
       for (const d of this.zones.dishes) { const wb2 = new Builder(); for (let i = 0; i < 7; i++) wb2.box(i % 2 ? 0x2a2c32 : 0x3c4148, rand(0.4, 0.9), rand(0.2, 0.5), rand(0.4, 0.9), rand(-0.7, 0.7), rand(0.15, 0.5), rand(-0.7, 0.7), rand(0, 1), rand(0, 3), rand(0, 1)); wb2.gbox(0xff5a1a, 2, 0.2, 0.1, 0.2, 0, 0.2, 0); const wm = wb2.build(); wm.position.set(d.x, 0, d.z); sb.add(wm); }
@@ -733,9 +779,11 @@ export class Battle {
         }
         if (pl.mech.walker) pl.mech.walker.reset(pl.mech.root);
       }
+      // a close look at your own frame unfolding: only here, before control is handed over. Nothing zooms once play begins.
+      this.cine.vhMul = pl.y <= 0 && this.drops && this.drops.busy(pl) ? 0.56 : 1;
       if (this.drops && this.introT > 1.15 && input && (input.pressed.size > 0 || input.mPressed[0])) this.drops.skip(); // any key: straight to ready
-      if (this.introT > 1.5 && !(this.drops && this.drops.busy(pl))) {
-        this.state = 'play'; pl.control = true;
+      if (this.introT > 1.5 && !(this.drops && this.drops.busy(pl)) && (this.flip || px.viewHeight > 19.9 || this.introT > 8)) { // control is handed over only once the view is back at its resting height: nothing zooms during play
+        this.state = 'play'; pl.control = true; this.cine.vhMul = 1;
         this.banner(tx(this.mission.goal), 'info', 2.6);
       }
     }
@@ -749,27 +797,30 @@ export class Battle {
     pl.update(dt, input, px);
 
     this._upN = (this._upN || 0) + 1;
+    if (this.frames) guard('frames', () => this.frames.tick()); // held frames being made ahead or coming back from the field, a slice per frame (framepool.js)
     // a hostile coming down in a pod is built while the pod is still high, one every few updates, so the landing itself does not hitch
     if (this.drops && this.drops.cfg.prebuild !== false && this._upN - (this._preAt || 0) >= 5) for (const s of this.pending) {
-      if (!s.pod || s.pre || s.t > 0.7 || s.t < 0.12 || !ENEMY_DEFS[s.type] || ENEMY_DEFS[s.type].swarm) continue;
-      try { const e = new Enemy(this, s.type, s.x, s.z, s.opts), r = e.mech ? e.mech.root : e.root; if (r) r.visible = false; s.pre = e; } catch (err) { console.warn('[prebuild]', err); }
+      if (!s.pod || s.pre || s.t > 0.7 || s.t < 0.12 || !ENEMY_DEFS[s.type] || ENEMY_DEFS[s.type].swarm || (this.frames && !this.frames.ready(s.type))) continue;
+      try { const e = new Enemy(this, s.type, s.x, s.z, s.opts), r = e.mech ? e.mech.root : e.root; if (r) r.visible = false; s.pre = e; } catch (err) { report('battle:prebuild:' + s.type, err); }
       this._preAt = this._upN; this._builtF = this._upN; break;
     }
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const s = this.pending[i];
       s.t -= wdt;
+      if (this.frames && !s.pre) this.frames.hold(s, wdt); // its frame is not ready yet: the arrival waits (before its pod is in sight) rather than build one on the spot
       if (s.t > 0) continue;
       if (!s.pre && this._builtF === this._upN && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) continue; // one frame is built per update: arrivals due together land on successive frames, not in one long hitch
       if (!s.pre && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) this._builtF = this._upN;
       this.pending.splice(i, 1);
-      if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm) { const u = this.swarm && this.swarm.make(s.type, s.x, s.z, s.opts); if (u) this.enemies.push(u); if (s.pod && this.drops) this.drops.landed(s, null); continue; } // swarm tier: drawn and steered together (swarm.js)
+      if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm) { const u = this.swarm && this.swarm.make(s.type, s.x, s.z, s.opts); if (u) { if (s.opts && s.opts.called) u.called = s.opts.called; this.enemies.push(u); } if (s.pod && this.drops) this.drops.landed(s, null); continue; } // swarm tier: drawn and steered together (swarm.js)
       if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].vehicle) { if (this.hveh) this.hveh.make(s.type, s.x, s.z, s.opts); continue; } // drives in: built and steered by hvehicles.js
       if (!s.pod && !(s.via && this.drops)) fx.spawnBeam(s.x, s.z, this.horror ? 0xff4030 : 0xffc0d8);
       const e = s.pre || new Enemy(this, s.type, s.x, s.z, s.opts);
       if (s.pre) { s.pre = null; const r = e.mech ? e.mech.root : e.root; if (r) r.visible = true; } // built while its pod was still falling (prebuild)
+      if (s.opts && s.opts.called) e.called = s.opts.called; // sent for by a mini-boss: no objective waits for it (miniboss.js)
       this.enemies.push(e);
-      if (!s.pod && s.via && this.drops) { try { this.drops.emerge(e, s); } catch (err) { console.warn('[drops]', err); } }
-      if (s.pod && this.drops) { try { this.drops.landed(s, e); } catch (err) { console.warn('[drops]', err); } } // its pod has just hit: it unfolds where it stands
+      if (!s.pod && s.via && this.drops) { try { this.drops.emerge(e, s); } catch (err) { report('battle:emerge', err); } }
+      if (s.pod && this.drops) { try { this.drops.landed(s, e); } catch (err) { report('battle:podLanded', err); } } // its pod has just hit: it unfolds where it stands
       if (s.boss) { this.boss = e; this.bosses.push(e); }
     }
     if (this.tactics) guard('tactics', () => this.tactics.update(wdt));
@@ -807,8 +858,10 @@ export class Battle {
     while (this._chain.length) { const o = this._chain.pop(); if (o.alive) { o.hp = 0; this.damageObstacle(o, 1); } }
     this.pickups.update(dt);
     this.wrecks.update(dt); if (this.remains) this.remains.update(dt);
+    if (this.hpbars) guard('hpbars', () => this.hpbars.update());
     this.zones.update(dt);
     this.structs.update(dt); // ground heights, roofs, zip lines, tram ride, camera
+    if (this._biasT > 0 && (this._biasT -= rawDt) <= 0) overlayBias(this.scene); // flat see-through floor layers never fight a solid at their own height: done at load, and this once more a second in for what the opening put down (it used to walk the whole scene every second)
     sigTick(this, dt); // ground telegraphs and the strikes they announce (moves.js)
     fx.update(dt);
     if (this.flip) this._flipUpdate(rawDt);
@@ -847,7 +900,7 @@ export class Battle {
 
     // camera
     let tx_ = pl.x + pl.vx * 0.2, tz_ = pl.z + pl.vz * 0.2; // lead the camera into the run
-    if (!this.flip) this.px.viewHeight = damp(this.px.viewHeight, 20 * this.cine.vhMul, this.cine.vhMul < 1 ? 7 : 2.5, rawDt);
+    if (!this.flip) this.px.viewHeight = damp(this.px.viewHeight, 20 * this.cine.vhMul, this.cine.vhMul < 1 || this.state === 'intro' ? 7 : 2.5, rawDt);
     if (pl.alive && pl.control) {
       let ax = (pl.aimPoint.x - pl.x) * 0.24, az = (pl.aimPoint.z - pl.z) * 0.24;
       const al = Math.hypot(ax, az);
@@ -865,7 +918,12 @@ export class Battle {
     const low = pl.hp / pl.maxHp < 0.25 && pl.alive ? 0.12 + Math.sin(this.time * 6) * 0.06 : 0;
     px.fx.hurt = Math.max(low, pl.hurtFlash * 0.45);
     px.fx.flash = Math.max(0, px.fx.flash - rawDt * 2.2);
-    if (!this.horror && this.state === 'play' && !this.flip) { this.tabsT = (this.tabsT ?? rand(12, 20)) - rawDt; if (this.tabsT <= 0) { this.tabsT = rand(24, 38); const L = TABS[Math.min(4, this.tier)]; this.banner('Tabs: ' + L[(Math.random() * L.length) | 0], 'good', 2.4); } }
+    if (!this.horror && this.state === 'play' && !this.flip) { this.tabsT = (this.tabsT ?? rand(12, 20)) - rawDt; if (this.tabsT <= 0 && !this.tabsDue) { const L = TABS[Math.min(4, this.tier)]; this.tabsDue = 'Tabs: ' + L[(Math.random() * L.length) | 0]; this.tabsWait = 0; this.tabsCalm = 0; }
+      // a line that breaks the dream waits for a quiet moment: nothing hostile within 25 for a second and a half (after 40 s it is said anyway, undimmed)
+      if (this.tabsDue) { let near = false; for (const e of this.enemies) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 25) { near = true; break; }
+        this.tabsWait += rawDt; this.tabsCalm = near ? 0 : this.tabsCalm + rawDt;
+        if (this.tabsCalm > 1.5 || this.tabsWait > 40) { const calm = this.tabsCalm > 1.5; this.banner(this.tabsDue, 'good', calm ? 3.4 : 2.4); this.tabsSaid = this.tabsDue; this.tabsDue = null; this.tabsT = rand(24, 38); if (calm) { this.tabsHush = 3.4; if (this.audio._duck) this.audio._duck(0.4, 0.4); } } }
+      if (this.tabsHush > 0) { this.tabsHush -= rawDt; if (this.audio.setHush) this.audio.setHush(0.85); } } // the market holds its breath while Tabs says it
     // the other layer leaks through: war under the market before the break, market over the war near the end
     if (this.state === 'play' && !this.flip) {
       const pre = !this.horror && this.tier >= 2 && this.tier <= 4, post = this.horror && this.tier >= 7;
@@ -884,7 +942,7 @@ export class Battle {
     {
       this.lightPulse = Math.max(0, (this.lightPulse || 0) - rawDt * 3.2);
       const bossUp = this.boss && this.boss.alive && this.state === 'play';
-      this.dimK = damp(this.dimK ?? 1, this.cine.dim ?? (bossUp ? 0.72 : 1), this.cine.dim ? 5 : 1.4, rawDt);
+      this.dimK = damp(this.dimK ?? 1, (this.cine.dim ?? (bossUp ? 0.72 : 1)) * (this.tabsHush > 0 && this.state === 'play' ? 0.66 : 1), this.cine.dim || this.tabsHush > 0 ? 5 : 1.4, rawDt);
       const L = this.world.lights;
       const dk = this.env.dark ?? 1; // a blackout takes most of the light with it
       L.sun.intensity = L.sun.userData.base * this.dimK * dk * (1 + this.lightPulse * 0.5);
@@ -912,14 +970,17 @@ export class Battle {
 
   dispose() {
     this.audio.stopLoops();
+    if (this.frames) { try { this.frames.dispose(); } catch (e) { report('battle:framesDispose', e); } } // the pool lets go of everything it holds; frames on the field are freed below with their hostiles
     // free everything still in the scene first: the sub-systems below detach their objects without freeing them, and a detached object is missed by the final sweep
     const free = (sc) => sc && sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); });
+    if (this._flipPre && !this.flip) { const p = this._flipPre; this.flip = { scene: p.sb, world: p.wb, fx: p.fb, mech: p.pm }; } // built for a reveal that never came: freed the same way
+    this._flipPre = null;
     free(this.scene); if (this.flip) free(this.flip.scene);
     if (this.decoy) this._endDecoy();
     this.player.dispose();
     for (const e of this.enemies) if (e.dispose) e.dispose();
     for (const s of this.structures) s.dispose();
-    this.wrecks.dispose(); if (this.remains) this.remains.dispose();
+    this.wrecks.dispose(); if (this.remains) this.remains.dispose(); if (this.hpbars) this.hpbars.dispose();
     for (const r of this.runners) r.dispose();
     if (this.content) this.content.dispose();
     if (this.cozy) this.cozy.dispose();

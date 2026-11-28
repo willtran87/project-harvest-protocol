@@ -14,12 +14,19 @@ const PAL = [
   { rush: 0xff7a1a, blast: 0xff2a20, sweep: 0xffc21a, wall: 0xff3ad0, heal: 0x3aff8a, edge: 0 },
 ];
 // Colour-blind safe set (comfort setting): yellow, blue and white read apart under red-green deficiency, and the edge blinks.
+// The market's floors are pale, so its third colour is navy instead of white (white on cream or ice is no mark at all).
 const PAL_CB = [
-  { rush: 0xffd24a, blast: 0x4aa8ff, sweep: 0xffffff, wall: 0x9a6aff, heal: 0x9ae8b0, edge: 0x1a2a4a },
-  { rush: 0xffd21a, blast: 0x2aa0ff, sweep: 0xffffff, wall: 0xb07aff, heal: 0x3aff8a, edge: 0xffffff },
+  { rush: 0xffc81a, blast: 0x3a90f0, sweep: 0x1c3a8c, wall: 0x9a6aff, heal: 0x0e8c84, edge: 0x10245a }, // (heal is teal, not green: green and the lane's yellow are one colour to a red-green eye)
+  { rush: 0xffd21a, blast: 0x2aa0ff, sweep: 0xffffff, wall: 0xb07aff, heal: 0x20d8c8, edge: 0xffffff },
 ];
+// `own`: where one of the PLAYER's lobbed shells will land. Drawn hollow (an outline and a faint timing fill), so a mark of
+// your own is never read as danger: market blue, war cyan, and pale cyan in the colour-blind set (the same as your other marks).
+PAL[0].own = 0x1e8fd8; PAL[1].own = 0x6ff2ff; PAL_CB[0].own = 0x0a6a9a; PAL_CB[1].own = 0x6ff2ff;
+// The colour a mark of this kind is drawn in right now (layer and comfort setting), for effects that belong with it.
+export function teleColor(kind = 'blast') { const cb = typeof document !== 'undefined' && document.body.classList.contains('cb'); const P = (cb ? PAL_CB : PAL)[Theme.idx === 1 ? 1 : 0]; return P[kind] || P.blast; }
 const MAX = 72;
-const mat = (o) => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+// forceSinglePass: these are flat, so one pass is exact; without it three draws a new shape back-then-front (two more programs) until the renderer's sweep notices it is flat
+const mat = (o) => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true });
 const DISC = new THREE.CircleGeometry(1, 36).rotateX(-Math.PI / 2);
 const RING = new THREE.RingGeometry(0.93, 1, 36).rotateX(-Math.PI / 2);
 // market: a doily's scalloped edge, and a gingham cloth under the timing fill
@@ -30,9 +37,10 @@ const RECT_E = new THREE.EdgesGeometry(RECT);
 const coneGeo = (half) => new THREE.CircleGeometry(1, 18, -Math.PI / 2 - half, half * 2).rotateX(-Math.PI / 2);
 
 class Shape {
-  constructor(scene) {
+  constructor(scene, war) {
     const g = (this.group = new THREE.Group());
     this.base = new THREE.Mesh(DISC, mat(0.18)); this.fill = new THREE.Mesh(DISC, mat(0.42));
+    if (!war && GINGHAM) this.base.material.map = GINGHAM; // set before it is ever drawn: a map added later is a different shader program, compiled at that moment (docs/PERFORMANCE.md, rule 3)
     this.edge = new THREE.Mesh(RING, mat(0.9));
     this.line = new THREE.LineSegments(RECT_E, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
     this.fill.position.y = 0.012; this.edge.position.y = 0.02; this.line.position.y = 0.02;
@@ -54,9 +62,15 @@ class Shape {
 
 export class Telegraphs {
   constructor(game) { this.game = game; this.pool = []; this.live = []; this.time = 0; }
+  // Behind the loading screen (game/warmlist.js): a few shapes exist, hidden, in each of the three outlines, so the warm-up
+  // compiles their programs and uploads their geometry and the first mark of a mission costs nothing.
+  prewarm(n = 9) {
+    const war = Theme.idx === 1;
+    while (this.pool.length < Math.min(n, MAX)) { const s = new Shape(this.game.scene, war), i = this.pool.length % 3; s.shape(i === 0 ? 'c' : i === 1 ? 'r' : 'k', 0.6, war ? 1 : 0); this.pool.push(s); }
+  }
   _add(h) {
     let s = this.pool.find((q) => !q.h);
-    if (!s) { if (this.pool.length < MAX) { s = new Shape(this.game.scene); this.pool.push(s); } else { s = this.live[0].s; this.live[0].dead = true; this.live.shift(); } }
+    if (!s) { if (this.pool.length < MAX) { s = new Shape(this.game.scene, Theme.idx === 1); this.pool.push(s); } else { s = this.live[0].s; this.live[0].dead = true; this.live.shift(); } }
     h.s = s; s.h = h; h.t = 0; h.dead = false; h.war = Theme.idx === 1 ? 1 : 0;
     s.shape(h.k, h.half, h.war);
     s.group.visible = true;
@@ -79,9 +93,10 @@ export class Telegraphs {
     else { s.base.scale.setScalar(h.r); s.line.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
     const left = h.T - h.t, blink = !h.full && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 9 + h.x);
-    s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.1 : 0.2) + pulse * 0.05; // light fills and a strong outline: overlapping marks no longer hide the floor
-    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2;
-    const ec = P.edge || c; s.edge.material.color.set(ec); s.line.material.color.set(ec);
+    s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.1 : 0.2) + (this.cb ? 0.1 : 0) + pulse * 0.05; // light fills and a strong outline: overlapping marks no longer hide the floor
+    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : (h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2) + (this.cb ? 0.14 : 0); // the colour-blind set is laid on thicker: it has to carry on lightness alone
+    const ec = h.kind === 'own' ? c : P.edge || c; s.edge.material.color.set(ec); s.line.material.color.set(ec);
+    if (h.kind === 'own') { s.base.material.opacity = 0.05; s.fill.material.color.set(c); s.fill.material.opacity = 0.1 + f * 0.14; } // your own mark: an outline and a faint fill
     if (h.t > h.T) { const k = Math.max(0, 1 - (h.t - h.T) / 0.14); s.base.material.opacity *= k; s.fill.material.opacity = 0.8 * k; s.fill.material.color.set(0xffffff); s.edge.material.opacity = 0.9 * k; s.line.material.opacity = 0.9 * k; }
     else { const eo = this.cb && Math.sin(this.time * 16) < -0.2 ? 0.45 : 1; s.edge.material.opacity = eo; s.line.material.opacity = eo; }
   }

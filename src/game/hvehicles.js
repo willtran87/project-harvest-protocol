@@ -12,14 +12,17 @@
 // They have no `mech`, so squads (tactics.js) and modifiers leave them alone.
 // Models come from buildVehicle() below, which follows the shared vehicle-kit contract ({ group, body, wheels, lights, parts, footprint }).
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand } from '../core/util.js';
 import { tele } from './telegraph.js';
 import { mvKit as K, MOVE } from './moves.js';
-import { buildVehicle as buildKit } from './vehkit.js';
+import { buildVehicle as buildKit, Solid } from './vehkit.js';
 import { detail, buildGunship, lift } from './hvehicle-models.js';
 import { warSurface } from '../mech/warsurf.js';
+import { TOUGH, toughOf } from '../data/tough.js';
+import { control, shoveK, slowMul } from './control.js';
 import { claimSurvivor, releaseSurvivor } from './vehicles-friendly.js'; // a survivor goes to whichever of the harvester and the recovery skiff reaches them first
 
 const war = () => Theme.idx === 1;
@@ -60,6 +63,13 @@ export const HVEH = {
   gunship: { lane: 34, wid: 3.4, dmg: 22, every: [7, 10], crash: 40 },
   ram: { len: 24, wid: 3.0, dmg: 30, crush: 70, stun: 2.4, exposed: 1.8 },
   van: { every: [7, 9], batch: 4, charge: 1.5, interrupt: 0.12 },
+  // The solid hull of each ground vehicle, on top of its kit footprint (half the spec's wid and len): how far the bold pieces reach
+  // past it at the front (glacis, plough, scoop) and rear (exhausts), and how much wider they make it. Weights are VEH.mass (vehkit.js).
+  // A pair is [market, war] where the two layers' models differ (the Banquet Roller's rolling pin, the Ram Truck's plough). Measured off the models.
+  hull: {
+    carrier: { front: [0.05, 0.2], rear: 0.2, side: [1.18, 1.2] }, crawler: { front: [1.8, 1.2], rear: 0.85, side: 1.07 }, relay: { front: 0.1, rear: 0.1, side: [1.12, 1.25] },
+    harvest: { front: 1.5, rear: 0.1, side: 1.07 }, bike: { front: 0.15, rear: 0.3, side: [1.5, 1.9] }, ram: { front: [1.1, 1.5], rear: 0.1, side: 1.24 }, van: { front: 0.1, rear: 0.15, side: [1.3, 1.1] },
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -124,7 +134,8 @@ class HVeh {
     this.game = g; this.sys = sys; this.def = def; this.type = type; this.rtype = type; this.kind = def.vehicle; this.team = 1; this.isVehicle = true;
     this.name = def.name[Theme.idx]; this.pal = def.pal[Theme.idx];
     this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0; this.spd = 0;
-    this.radius = def.radius; this.maxHp = this.hp = def.hp * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.035) * (opts.dmgMul || 1);
+    this.radius = def.radius; const tk = opts.hpMul ? 1 : toughOf(type, def); // a tuned set-piece (the crawler boss) keeps its own numbers
+    this.maxHp = this.hp = def.hp * tk * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.035) * (opts.dmgMul || 1) * (tk > 1 ? TOUGH.dmg : 1);
     this.alive = true; this.isBoss = false; this.los = true; this.stunT = 0; this.slowT = 0; this.weakT = 0; this.shredT = 0; this.tellT = 0;
     const pl = g.player; this.heading = this.aim = Math.atan2((pl ? pl.x : 0) - x, (pl ? pl.z : 0) - z);
     this.t = rand(6); this.cd = rand(3, 5); this.st = 'go'; this.mv = null; this.M = null; this.pop = 0; this.stage = 0; this.smokeT = 0; this.lean = 0; this.opts = opts;
@@ -139,9 +150,17 @@ class HVeh {
     if (this.kind === 'bike') { this.orb = pl ? Math.atan2(x - pl.x, z - pl.z) : rand(6.28); this.dir = Math.random() < 0.5 ? 1 : -1; this.cd = rand(...HVEH.bike.mine); this.cd2 = rand(...HVEH.bike.lasso); }
     if (this.kind === 'van') { this.cd = rand(3, 5); }
     if (this.kind === 'carrier') { this.cargo = opts.cargo || [['grunt', 3]]; this.cargoOpts = opts.cargoOpts || {}; this.life = 0; }
+    // A solid hull, turned as the vehicle is: frames cannot walk or dash through it and it shoves what it drives into (vehkit.js Solid).
+    // It lasts as long as the hull is there to see: alive, then as a wreck until it sinks or is wheeled away. Nothing that flies has one.
+    if (!def.fly) { const fp = this.built.footprint, hl = HVEH.hull[this.kind] || {}, pick = (v, d) => (Array.isArray(v) ? v[Theme.idx] : v) ?? d, fr = pick(hl.front, 0), re = pick(hl.rear, 0);
+      this.solid = new Solid(g, { kind: this.kind, owner: this, x, z, yaw: this.heading, hx: fp.hx * pick(hl.side, 1), hz: fp.hz + (fr + re) / 2, oz: (fr - re) / 2, h: fp.h,
+        live: () => !!this.root && !this.sunk && (this.alive || !!this.hulk), onNudge: (dx, dz) => { this.x += dx; this.z += dz; } }); }
   }
+  _nose() { const s = this.solid; return s ? s.hz + s.oz : this.radius; } // how far ahead of its centre the hull reaches
+  // is this point (with r to spare) inside the hull?
+  _inHull(x, z, r = 1) { const s = this.solid; if (!s) return false; const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), dx = x - (s.x + fx * s.oz), dz = z - (s.z + fz * s.oz); return Math.abs(dx * fx + dz * fz) < s.hz + r && Math.abs(dx * fz - dz * fx) < s.hx + r; }
   dispose() { if (!this.root) return; this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.mat.dispose(); if (this.root.parent) this.root.parent.remove(this.root); if (this.tap) this.tap.ob.alive = false; this.root = null; }
-  knock(vx, vz) { const k = this.kind === 'bike' ? 0.8 : this.kind === 'crawler' || this.kind === 'harvest' ? 0.04 : 0.25; this.kx += vx * k; this.kz += vz * k; }
+  knock(vx, vz) { const k = this.kind === 'bike' ? 0.8 : this.kind === 'crawler' || this.kind === 'harvest' ? 0.04 : 0.25; const s = k * shoveK(this); this.kx += vx * s; this.kz += vz * s; }
 
   // ---- damage ----------------------------------------------------------------------------------------------
   takeDamage(d, info = {}) {
@@ -178,7 +197,7 @@ class HVeh {
     else if (g.horror) { fx.explosion(this.x, this.y + 1.2, this.z, 1.2 + r, { debris: [this.pal.A, this.pal.M, this.pal.B] }); fx.wreck(this.x, this.z, r); g.audio.play('explode', { size: r, vol: silent ? 0.4 : 1 }); if (r > 1.6) g.hitstop(0.05); this.sys.wreck(this); }
     else { fx.smoke(this.x, 2, this.z, 8, 0.9, 0xffffff); if (fx._stars) fx._stars(this.x, 2.4, this.z, 5, 1.2); g.audio.play('death', { vol: 0.5, pitch: 0.8 }); if (!silent) g.floatText(this.x, 3.6, this.z, 'Out of puff', 'cozy'); this.sys.park(this); } // market: it rolls to a stop and is wheeled away
     if (this.left || silent) return;
-    if (this.kind === 'carrier' && this.st !== 'away' && this.st !== 'done') { g.floatText(this.x, 4.4, this.z, ['Nobody got out!', 'SQUAD LOST WITH CARRIER'][Theme.idx], 'warn'); if (g.remains) { try { g.remains.addHeap({ x: this.x - Math.sin(this.heading) * 3, z: this.z - Math.cos(this.heading) * 3, r: 1.5, wires: 4 }); g.remains.setPiece = false; } catch (e) { /* the wreck alone will do */ } } }
+    if (this.kind === 'carrier' && this.st !== 'away' && this.st !== 'done') { g.floatText(this.x, 4.4, this.z, ['Nobody got out!', 'SQUAD LOST WITH CARRIER'][Theme.idx], 'warn'); if (g.remains) { try { g.remains.addHeap({ x: this.x - Math.sin(this.heading) * 3, z: this.z - Math.cos(this.heading) * 3, r: 1.5, wires: 4 }); g.remains.setPiece = false; } catch (e) { report('hvehicles:carrierHeap', e); /* the wreck alone will do */ } } }
     if (this.kind === 'harvest') { if (g.horror && this.hold > 0) { g.stats.recovered = (g.stats.recovered || 0) + this.hold; g.floatText(this.x, 4.4, this.z, `${this.hold} RECOVERED FROM HARVESTER`, 'grim'); } else if (!g.horror) { for (let i = 0; i < HVEH.harvest.bonus; i++) g.dropScrap(this.x + rand(-2, 2), this.z + rand(-2, 2), this.def.scrap * 0.5); } }
     if (g.player && g.player.onKill) g.player.onKill(this);
     g.stats.kills++; g.dropScrap(this.x, this.z, this.def.scrap * (1 + g.tier * 0.06));
@@ -190,9 +209,10 @@ class HVeh {
   // ---- driving -----------------------------------------------------------------------------------------------
   _drive(dt, mx, mz, k = 1, turnK = 1) {
     const g = this.game, def = this.def, l = hyp(mx, mz);
-    const sp = def.speed * k * (this.slowT > 0 ? 0.5 : 1) * (this.trackT > 0 ? 0.3 : 1) * (this.kind === 'gunship' && this.eng < 2 ? 0.6 : 1);
+    const sp = def.speed * k * (this.slowT > 0 ? slowMul(this, 0.5) : 1) * (this.trackT > 0 ? 0.3 : 1) * (this.kind === 'gunship' && this.eng < 2 ? 0.6 : 1);
     let tr = 0;
     if (l > 0.05) { const want = Math.atan2(mx, mz), dA = angDiff(this.heading, want), lim = def.turn * turnK * (this.trackT > 0 ? 0.25 : 1) * dt; tr = clamp(dA, -lim, lim); this.heading += tr; this.spdT = sp * Math.max(def.fly ? 0.6 : 0.15, Math.cos(dA)) * Math.min(1, l); } else this.spdT = 0;
+    if (this.solid && this.solid.blocked) this.spdT = 0; // it has someone pinned against a wall: it stops rather than grind them in
     this.spd += (this.spdT - this.spd) * (1 - Math.exp(-(this.kind === 'bike' ? 5 : 2.4) * dt));
     this.vx = Math.sin(this.heading) * this.spd; this.vz = Math.cos(this.heading) * this.spd;
     const e = Math.exp(-5 * dt); this.kx *= e; this.kz *= e;
@@ -231,6 +251,7 @@ class HVeh {
   _pose(dt) {
     const r = this.root, W = this.game.world; if (!r) return;
     this.gy = this.def.fly ? 0 : (W.heightAt ? W.heightAt(this.x, this.z) || 0 : 0);
+    if (this.solid) this.solid.set(this.x, this.z, this.heading, dt, this.gy);
     this.pop = Math.max(0, this.pop - dt * 2); if (this.mat.emissive && this.mat.emissive.r > 0) this.mat.emissive.setScalar(Math.max(0, this.mat.emissive.r - dt * 5));
     r.position.set(this.x, this.gy + this.y + (this.def.fly ? Math.sin(this.t * 1.7) * 0.25 : 0), this.z); r.rotation.y = this.heading;
     const b = this.built.body; b.rotation.z = -this.lean * (this.kind === 'bike' ? 5 : 1); b.rotation.x = (this.spdT - this.spd) * -0.012 + (this.kind === 'gunship' ? 0.12 : 0); b.position.y = Math.sin(this.t * 9) * 0.02 * Math.min(1, this.spd / 3); const s = 1 + this.pop * 0.12; b.scale.set(s, 1 - this.pop * 0.08, s);
@@ -254,7 +275,7 @@ class HVeh {
         let i = 0; const key = 'car' + ((g._carN = (g._carN || 0) + 1));
         for (const [type, n] of this.cargo) for (let k = 0; k < n; k++) {
           const D = g.director; if (D && D.room() - i < D.weight(type)) { D.hold(type, this.cargoOpts); continue; }
-          const p = g.world.freePoint(M.x, M.z, 0.4, 2.6 + i * 0.5); g.pending.push({ t: 0.15 + i * 0.3, type, x: p.x, z: p.z, opts: { squad: key, ...(this.cargoOpts.goal ? { goal: this.cargoOpts.goal } : {}) }, via: 'door', ex: M.x, ez: M.z }); i++;
+          let p = g.world.freePoint(M.x, M.z, 0.4, 2.6 + i * 0.5); for (let q = 0; q < 8 && this._inHull(p.x, p.z); q++) p = g.world.freePoint(M.x, M.z, 0.8, 3 + i * 0.5); /* out of the back, never inside the hull */ g.pending.push({ t: 0.15 + i * 0.3, type, x: p.x, z: p.z, opts: { squad: key, ...(this.cargoOpts.goal ? { goal: this.cargoOpts.goal } : {}) }, via: 'door', ex: M.x, ez: M.z }); i++;
         }
         this._end(); this.st = 'away'; this.life = 0; this.cargo = [];
       }
@@ -283,7 +304,7 @@ class HVeh {
       if (M.t < 1.1) { this._hold(dt); return; }
       if (!M.go) { M.go = 1; M.h = tele(g).lane(this.x, this.z, M.a, M.len + 2.5, 5.2, M.len / 22 + 0.1, 'rush', this); M.h.full = true; } // the lane stays marked while it is being run
       const st = 22 * dt; M.d += st; this.x += Math.sin(M.a) * st; this.z += Math.cos(M.a) * st; g.world.collide(this); this.spd = 22; g.fx.dust(this.x, this.z, 2, 0.7, 2);
-      K.strike(g, this, C.ram, K.inCircle(this.x + Math.sin(M.a) * 2, this.z + Math.cos(M.a) * 2, 2.5), 12, undefined, undefined, M.hit); if (g.wreckArea) g.wreckArea(this.x + Math.sin(M.a) * 3, this.z + Math.cos(M.a) * 3, 2.6, 300, this);
+      K.strike(g, this, C.ram, K.inLane(this.x, this.z, M.a, this._nose() + 1.6, 5.2), 12, undefined, undefined, M.hit); /* the marked lane's width, from the hull to just past its nose: it lands as the glacis arrives, before the solid hull shoves them clear */ if (g.wreckArea) g.wreckArea(this.x + Math.sin(M.a) * 3, this.z + Math.cos(M.a) * 3, 2.6, 300, this);
       if (M.d >= M.len) { this.spd = 0; g.fx.shake(0.35); this._end(); this.cd = Math.max(this.cd, 2.5); }
     } else { // mortar: three rounds, each where you are; keep moving
       this._hold(dt); this.tAim = this.aim; M.nt -= dt;
@@ -311,7 +332,7 @@ class HVeh {
     }
   }
   _unbuff(e) { if (!this.buffed.delete(e)) return; if (e._relay === this) { e.dmgMul = (e.dmgMul || 1) / HVEH.relay.buff; e._relay = null; } }
-  _drop(stun) { const g = this.game; for (const e of [...this.buffed]) { this._unbuff(e); if (stun && e.alive) { e.stunT = Math.max(e.stunT || 0, HVEH.relay.stun); g.fx.sparks(e.x, 2, e.z, 6, 0x9ae8ff, 7); } } if (this.tap) { this.tap.ob.alive = false; this.tap = null; } this.mast = 0; if (this.P.mast) this.P.mast.scale.y = 0.25; }
+  _drop(stun) { const g = this.game; for (const e of [...this.buffed]) { this._unbuff(e); if (stun && e.alive) { control(e, 'stun', HVEH.relay.stun); g.fx.sparks(e.x, 2, e.z, 6, 0x9ae8ff, 7); } } if (this.tap) { this.tap.ob.alive = false; this.tap = null; } this.mast = 0; if (this.P.mast) this.P.mast.scale.y = 0.25; }
   _mastDown(quiet) {
     if (this.st === 'run') return; const g = this.game, n = this.buffed.size; this._drop(true); this.st = 'run'; this.mastHp = 0;
     if (this.P.mast) this.P.mast.visible = false; g.fx.debris(this.x, 4, this.z, 6, [0x24272d, this.pal.B], 8); g.fx.sparks(this.x, 4, this.z, 12, 0x9ae8ff, 9);
@@ -395,12 +416,13 @@ class HVeh {
     if (M.t < 0.9) { this._hold(dt); if (M.t < 0.5) { M.a += clamp(angDiff(M.a, this.aim), -1.8 * dt, 1.8 * dt); M.h.a = M.a; } M.h.x = this.x; M.h.z = this.z; this.heading += clamp(angDiff(this.heading, M.a), -5 * dt, 5 * dt); if (M.t + dt >= 0.9) { M.h.cancel(); M.h = tele(g).lane(this.x, this.z, M.a, R.len, R.wid, R.len / 27 + 0.1, 'rush', this); M.h.full = true; M.wall = g.world.rayHit(this.x, this.z, Math.sin(M.a), Math.cos(M.a), R.len + 1); } return; }
     const sx = Math.sin(M.a), sz = Math.cos(M.a), st = 27 * dt; M.d += st; this.heading = M.a; this.spd = 27; this.x += sx * st; this.z += sz * st; g.world.collide(this);
     g.fx.dust(this.x - sx, this.z - sz, 2, 0.5, 1.2);
-    K.strike(g, this, R.dmg, K.inCircle(this.x + sx * 1.2, this.z + sz * 1.2, R.wid / 2), 12, sx, sz, M.hit); // no wider than the lane that was marked
-    for (const e of g.enemies) if (e !== this && e.alive && !M.hitE.has(e) && !e.isBoss && hyp(e.x - this.x - sx * 1.4, e.z - this.z - sz * 1.4) < 1.7 + e.radius * 0.5) { M.hitE.add(e); e.takeDamage(R.crush, { x: e.x, z: e.z, dx: sx, dz: sz, kind: 'ram' }); if (e.alive) e.stunT = Math.max(e.stunT || 0, 0.8); }
+    const nose = K.inLane(this.x, this.z, M.a, this._nose() + 1.6, R.wid), noseE = K.inLane(this.x, this.z, M.a, this._nose() + 1.6, 3.4); // from the hull to just past the plough: the hit lands as the plough arrives, before the solid hull shoves them clear
+    K.strike(g, this, R.dmg, nose, 12, sx, sz, M.hit); // no wider than the lane that was marked
+    for (const e of g.enemies) if (e !== this && e.alive && !M.hitE.has(e) && !e.isBoss && noseE(e)) { M.hitE.add(e); e.takeDamage(R.crush, { x: e.x, z: e.z, dx: sx, dz: sz, kind: 'ram' }); if (e.alive) control(e, 'stun', 0.8); }
     const wall = M.wall < R.len && M.d >= M.wall - this.radius - 0.4;
     if (wall || M.d >= R.len) {
       this.spd = 0; this._end(); this.cd = rand(4, 6);
-      if (wall) { this.stunT = R.stun; this.exposedT = R.stun + 0.6; g.fx.shake(0.4); g.fx.sparks(this.x + sx * 1.6, 1.2, this.z + sz * 1.6, 16, 0xffd27a, 11); g.fx.dust(this.x + sx * 1.6, this.z + sz * 1.6, 8, 0.8, 2); g.floatText(this.x, 3.8, this.z, ['Bonk!', 'STUNNED // EXPOSED'][Theme.idx], 'warn'); g.audio.play('clank', { vol: 0.8 }); if (g.wreckArea) g.wreckArea(this.x + sx * 2.2, this.z + sz * 2.2, 2, 500, this); }
+      if (wall) { control(this, 'hold', R.stun); this.exposedT = R.stun + 0.6; g.fx.shake(0.4); g.fx.sparks(this.x + sx * 1.6, 1.2, this.z + sz * 1.6, 16, 0xffd27a, 11); g.fx.dust(this.x + sx * 1.6, this.z + sz * 1.6, 8, 0.8, 2); g.floatText(this.x, 3.8, this.z, ['Bonk!', 'STUNNED // EXPOSED'][Theme.idx], 'warn'); g.audio.play('clank', { vol: 0.8 }); if (g.wreckArea) g.wreckArea(this.x + sx * 2.2, this.z + sz * 2.2, 2, 500, this); }
     }
   }
 
@@ -446,9 +468,9 @@ export class HostileVehicles {
     return true;
   }
   // war: the hull stays a while, burnt out and listing, then sinks
-  wreck(v) { if (!v.root) return; v.root.rotation.z = rand(-0.14, 0.14); v.root.rotation.x = rand(-0.08, 0.08); v.root.scale.y = 0.82; if (v.P.mast) v.P.mast.visible = false; if (v.P.turret) v.P.turret.rotation.x = 0.2; this.wrecks.push({ v, t: 0, T: 26, smoke: 0 }); }
+  wreck(v) { if (!v.root) return; v.root.rotation.z = rand(-0.14, 0.14); v.root.rotation.x = rand(-0.08, 0.08); v.root.scale.y = 0.82; if (v.P.mast) v.P.mast.visible = false; if (v.P.turret) v.P.turret.rotation.x = 0.2; v.hulk = true; this.wrecks.push({ v, t: 0, T: 26, smoke: 0 }); }
   // market: it is wheeled off
-  park(v) { if (!v.root) return; this.wrecks.push({ v, t: 0, T: 2.4, shrink: true }); }
+  park(v) { if (!v.root) return; v.hulk = true; this.wrecks.push({ v, t: 0, T: 2.4, shrink: true }); }
   // a gunship without engines: it comes down ahead of itself onto a marked circle, and stays as cover where the level allows
   crash(v) {
     const g = this.g, W = g.world, G = HVEH.gunship; let x = v.x + Math.sin(v.heading) * 6, z = v.z + Math.cos(v.heading) * 6;
@@ -475,6 +497,7 @@ export class HostileVehicles {
         }
         continue;
       }
+      if ((w.shrink ? w.t > 1.2 : w.t > w.T - 3) && !v.sunk) v.sunk = true; // going: no longer in anyone's way
       if (w.shrink) { const k = Math.max(0, 1 - Math.max(0, w.t - 1.2) / 1.2); v.root.scale.setScalar(Math.max(0.01, k)); if (w.t < 1.2 && Math.random() < dt * 8) fx.smoke(v.x, 2.2, v.z, 1, 0.5, 0xffffff); }
       else { if ((w.smoke -= dt) <= 0 && w.t < 14) { w.smoke = 0.35; fx.smoke(v.x, 1.8, v.z, 1, 0.6, 0x1a1a1e); } if (w.t > w.T - 3) v.root.position.y -= dt * 0.9; }
       if (w.t >= w.T) { v.dispose(); this.wrecks.splice(i, 1); }

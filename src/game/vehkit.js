@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { tele } from './telegraph.js';
+import { impact } from './drops.js';
 import { rand, clamp } from '../core/util.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
@@ -26,6 +27,25 @@ export const VEH = {
   push: { kick: 13, drag: 2.6, hit: 55 },   // a kicked cart: launch speed, slow-down, what it does to a hostile it reaches
   alarm: { reach: 34, t: 6 },               // a parked vehicle's alarm: how far it carries, how long it sounds
   wreckHp: 420,
+  // How heavy each kind is, in tonnes near enough (a frame, the player's or a hostile's, counts as body.frame). A kind is looked up
+  // without its owner's prefix ('parked-van' and 'chorus-van' are both 'van'). Anything under body.light that is free to roll
+  // can be nudged along by walking into it; everything else stands where it is and shoves what it drives into.
+  mass: {
+    tram: 40, crawler: 34, harvest: 22, float: 16, carrier: 14, truck: 12, guntruck: 12, lead: 11, guard: 10, wreck: 10, relay: 9, ram: 9,
+    foodtruck: 8, icevan: 8, hauler: 8, van: 8, wagon: 7,
+    sled: 2.8, milkfloat: 2.6, trike: 2.4, cart: 2.2, tow: 2.0, trolley: 1.8, bike: 1.4, hoverpod: 1.2, board: 1.0, scooter: 0.9, courier: 0.9,
+  },
+  body: {
+    frame: 4, light: 3,                     // a frame's weight; below `light` a vehicle is a light one
+    trim: [0.06, 0.11],                     // a kit vehicle's hull past its footprint: the tyres at the sides, the bumpers at the ends
+    shoveMin: 1.2,                          // units/s: slower than this a vehicle only eases things out of its way
+    knock: [3.5, 11], knockK: 0.55, carry: 0.25, // sideways speed given to what a heavy vehicle shoves (floor, ceiling, share of its own speed), and the share carried forward
+    thudGap: 0.6,                           // seconds between thuds on one body
+    bonk: 6, bounce: 3.5,                   // closing speed at which a dash into a heavy vehicle stops dead, and the speed it rebounds at
+    share: [0.62, 0.12, 0.2, 0.55], slideV: 7, slideDrag: 4.5, // a light vehicle's share of a push (base, less this per tonne, floor, ceiling: you walk at that share of your pace while you lean on it), the speed a dash sends it off at, and how fast it slows
+    steer: 0.9, charge: 12,                 // hostiles slide along a hull at this share of their pace; faster than `charge` they hit it instead
+    step: 0.45, ring: [1.2, 2.2, 3.4, 5, 7], // a shove is applied in steps this long (never through a wall); where free ground is looked for when something is pinned
+  },
 };
 
 const fleets = new WeakMap();
@@ -37,6 +57,204 @@ export function vehiclesOf(game) { return fleet(game); }
 export function blastVehicles(game, x, z, r, dmg) { const s = fleets.get(game); if (s) for (const v of s) if (v.blast) v.blast(x, z, r, dmg); }
 
 const shade = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
+
+// ---------------------------------------------------------------------
+// solid bodies
+// ---------------------------------------------------------------------
+// Every vehicle that stands on the ground has a Solid: an oriented box (half-width hx, half-length hz, turned to `yaw`, its centre
+// `oz` ahead of the owner's position) that frames cannot walk, dash or charge through.
+//
+//   const body = new Solid(game, { kind, hx, hz, h, owner, ... });   body.set(x, z, yaw, dt);   body.remove();
+//
+// Two halves do the work. Whoever calls world.collide() (the player, hostiles, allies, hostile vehicles, the tow cart) is put
+// outside every body after the level's own obstacles: the first Solid of a battle wraps world.collide once. And a body that moves
+// (set() with a dt) pushes whatever it now overlaps: a heavy one shoves it out to the side with a knock and a thud, a light or
+// gentle one only eases it clear. A push is applied in short steps with the level's own collision after each, so nothing is ever
+// pushed through a wall, off the level or into the water; if that leaves a frame pinned, the body reports `blocked` (drivers
+// brake on it) and the frame is put on the nearest free ground it can walk back from.
+// The level's obstacle for a kit vehicle (cover, shots, blasts) is marked `obb`, so world.collide leaves it to the body, and
+// `nonav` while it drives, so the flow fields are not rebuilt round something that will be gone in a second: hostiles slide
+// along a moving hull instead (body.steer).
+const regs = new WeakMap();
+function reg(game) {
+  let R = regs.get(game); if (!R) { regs.set(game, (R = { list: [], dt: 1 / 60, safe: null, probe: { x: 0, z: 0, radius: 1 }, n: { shove: 0, bonk: 0, unstick: 0, stuck: 0 } })); game.solids = R; } // game.solids: the bodies and what they have done, for tests and the tuning console
+  const W = game.world;
+  if (W && W.collide && !W.collide.base) { const base = W.collide, f = (e, r = e.radius) => resolve(game, R, base, e, r); f.base = base; W.collide = f; }
+  return R;
+}
+export function solidsOf(game) { const R = regs.get(game); return R ? R.list : []; }
+export function massOf(kind, hx = 1, hz = 2) { const k = String(kind || '').toLowerCase().replace(/^(parked|convoy|chorus|h)[-_]/, ''); return VEH.mass[k] ?? Math.max(1, hx * hz * 3.4); }
+
+const Q = { nx: 0, nz: 0, pen: 0, al: 0, la: 0, nl: 0, na: 0 };
+// Circle (ex, ez, R) against a body's box. Fills Q with the way out (world normal nx, nz and depth pen) and where the circle is
+// in the body's own frame (al along, la across; nl, na the normal there).
+function sep(b, ex, ez, R) {
+  const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), dx = ex - (b.x + fx * b.oz), dz = ez - (b.z + fz * b.oz);
+  const al = dx * fx + dz * fz, la = dx * fz - dz * fx, ax = Math.abs(la) - b.hx, az = Math.abs(al) - b.hz;
+  if (ax >= R || az >= R) return false;
+  const sl = la >= 0 ? 1 : -1, sa = al >= 0 ? 1 : -1; let nl, na, pen;
+  if (ax <= 0 && az <= 0) { if (ax > az) { nl = sl; na = 0; pen = R - ax; } else { nl = 0; na = sa; pen = R - az; } }
+  else if (ax > 0 && az > 0) { const d = Math.hypot(ax, az); if (d >= R) return false; nl = (sl * ax) / d; na = (sa * az) / d; pen = R - d; }
+  else if (ax > 0) { nl = sl; na = 0; pen = R - ax; } else { nl = 0; na = sa; pen = R - az; }
+  Q.nx = nl * fz + na * fx; Q.nz = -nl * fx + na * fz; Q.pen = pen; Q.al = al; Q.la = la; Q.nl = nl; Q.na = na;
+  return true;
+}
+const offGround = (e) => (e.y || 0) >= 1.2 || (e.y || 0) < -0.3 || !!(e.def && e.def.fly);
+const clearOf = (e, b) => { const dy = (e.gy || 0) + Math.max(0, e.y || 0) - (b.y || 0); return dy > b.h + 0.3 || dy < -2.2; }; // on a bridge over it, or down below the deck it stands on (a terrace beside it is not clear of it: stepping down onto a roof is no way in. Whoever rides one is passed over by its skip())
+const weigh = (g, e) => (e.solid ? e.solid.mass : e.isBoss ? 60 : (e.radius || 1) < 0.6 && e !== g.player ? 0.5 : VEH.body.frame);
+// Move a frame by (dx, dz) in short steps, the level's own collision after each: it stops at a wall rather than passing it.
+function shift(base, e, r, dx, dz) { const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / VEH.body.step)); for (let i = 0; i < n; i++) { e.x += dx / n; e.z += dz / n; base(e, r); } }
+function freeAt(g, R, base, e, r, x, z) {
+  const W = g.world, P = R.probe; if (W.inside && !W.inside(x, z)) return false;
+  P.x = x; P.z = z; P.radius = r; base(P, r); if (Math.abs(P.x - x) + Math.abs(P.z - z) > 0.04) return false;
+  for (const o of R.list) if (o.on && o.owner !== e && sep(o, x, z, r) && Q.pen > 0.02) return false;
+  return true;
+}
+// Pinned between a body and something else: the body's driver is told (blocked), and the frame goes to the nearest free ground
+// it can walk back from (the player: from where it last stood clear; a hostile: from the player).
+function unstick(g, R, base, e, r, b) {
+  b.blockT = g.time || 0;
+  const W = g.world, ref = e === g.player ? R.safe : g.player; let best = null;
+  for (const rr of VEH.body.ring) {
+    let bd = -1;
+    for (let k = 0; k < 12; k++) {
+      const a = k * 0.5236 + rr, x = e.x + Math.cos(a) * rr, z = e.z + Math.sin(a) * rr; if (!freeAt(g, R, base, e, r, x, z)) continue;
+      if (ref && W.reachable && !W.reachable(ref.x, ref.z, x, z)) continue;
+      const d = Math.hypot(x - b.x, z - b.z); if (d > bd) { bd = d; best = { x, z }; } // of the spots this near, the one most out of its way
+    }
+    if (best) break;
+  }
+  if (!best && e === g.player && R.safe && freeAt(g, R, base, e, r, R.safe.x, R.safe.z)) best = R.safe;
+  if (!best) { R.n.stuck++; return false; }
+  e.x = best.x; e.z = best.z; R.n.unstick++; if (g.fx && g.fx.dust) g.fx.dust(e.x, e.z, 4, 0.4, 1.4);
+  return true;
+}
+function thud(g, b, x, z, k = 1) {
+  const t = g.time || 0; if (t - b._thud < VEH.body.thudGap) return; b._thud = t; b.hitT = t;
+  const pl = g.player, near = pl && Math.hypot(pl.x - x, pl.z - z) < 12;
+  try { impact(g, x, z, 0.3 + 0.45 * k, { noScorch: true, heavy: false, noShake: !near }); } catch (e) { /* no effects layer (a bare test world) */ }
+}
+// A dash that ends on a hull: the frame stops dead and rebounds a step, with the dust and the thump of anything heavy landing.
+function bonk(g, e, b, nx, nz) {
+  e.dashT = 0; e.afterDashT = Math.max(e.afterDashT || 0, 0.7); if (e.ramHit && e.ramHit.clear) e.ramHit.clear();
+  e.vx = nx * VEH.body.bounce; e.vz = nz * VEH.body.bounce; e.dashCd = Math.max(e.dashCd || 0, 0.35);
+  b._thud = -9; thud(g, b, e.x - nx * (e.radius || 1), e.z - nz * (e.radius || 1), 1.1); if (g.solids) g.solids.n.bonk++;
+}
+// world.collide, with the bodies added.
+function resolve(g, R, base, e, r) {
+  let hit = base(e, r); const L = R.list;
+  if (!L.length || e === R.probe || !e || offGround(e)) return hit;
+  const pl = g.player; let touched = false;
+  for (let i = L.length - 1; i >= 0; i--) {
+    const b = L[i]; if (!b || !b.on || b.owner === e) continue;
+    const qx = e.x - b.x, qz = e.z - b.z, rr = b.rad + r; if (qx * qx + qz * qz > rr * rr) continue;
+    if (b.live && !b.live()) { b.remove(); continue; }
+    if (clearOf(e, b) || (b.skip && b.skip(e)) || !sep(b, e.x, e.z, r) || Q.pen < 1e-4) continue;
+    if (e.solid && !b.anchor && b.mass < e.solid.mass * 0.6) continue; // a heavy vehicle is not held up by a much lighter one: that one is moved out of its way instead
+    touched = true; hit = true;
+    const nx = Q.nx, nz = Q.nz, al = Q.al, la = Q.la, nl = Q.nl, na = Q.na; let pen = Q.pen;
+    const vx = e.vx || 0, vz = e.vz || 0, closing = -(vx * nx + vz * nz);
+    if (e === pl && e.dashT > 0 && closing > VEH.body.bonk) {
+      const type = e.stats && e.stats.dash && e.stats.dash.type;
+      if (b.onDash && b.onDash(e, b)) { /* its owner had a use for the dash (a trolley is kicked off, the tram is boarded) */ }
+      else if (b.light) { const l = Math.hypot(e.dashX || 0, e.dashZ || 0) || 1; b.sx = ((e.dashX || -nx) / l) * VEH.body.slideV; b.sz = ((e.dashZ || -nz) / l) * VEH.body.slideV; thud(g, b, b.x, b.z, 0.5); }
+      else if (b.mass >= VEH.body.light && type !== 'jump' && type !== 'glide' && type !== 'burrow' && !(e.legK && e.legK('bounce'))) bonk(g, e, b, nx, nz);
+    }
+    if (b.light && weigh(g, e) >= VEH.body.frame) { const S = VEH.body.share, k = clamp(S[0] - b.mass * S[1], S[2], S[3]); if (b.nudge(-nx * pen * k, -nz * pen * k)) pen *= 1 - k; } // it rolls ahead of whoever leans on it
+    shift(base, e, r, nx * pen, nz * pen);
+    if (e !== pl && closing > 0.4 && closing < VEH.body.charge) { // a hostile walking into a hull goes round it: along the face, the way it was heading or to the nearer end
+      const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), tl = -na, ta = nl, tx = tl * fz + ta * fx, tz = -tl * fx + ta * fz;
+      let vt = vx * tx + vz * tz; if (Math.abs(vt) < 0.3 * Math.hypot(vx, vz)) vt = la * tl + al * ta >= 0 ? 1 : -1;
+      const st = Math.min(closing, 6) * VEH.body.steer * R.dt * (vt >= 0 ? 1 : -1); shift(base, e, r, tx * st, tz * st);
+    }
+    if (sep(b, e.x, e.z, r) && Q.pen > 0.06) unstick(g, R, base, e, r, b);
+  }
+  if (e === pl && !touched) { const s = R.safe || (R.safe = { x: 0, z: 0 }); s.x = e.x; s.z = e.z; }
+  return hit;
+}
+// A body has moved: whatever it now overlaps is pushed.
+function sweep(b, R) {
+  const g = b.game, W = g.world, base = W && W.collide && W.collide.base; if (!base) return;
+  const sp = Math.hypot(b.vx, b.vz); if (sp < 0.05) return; // standing still: whoever walks into it is put outside by its own collision
+  const pl = g.player, heavy = !b.gentle && sp >= VEH.body.shoveMin && b.mass >= VEH.body.light, t = g.time || 0;
+  const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), cx = b.x + fx * b.oz, cz = b.z + fz * b.oz, ux = b.vx / sp, uz = b.vz / sp;
+  const each = (e) => {
+    if (!e || e === b.owner || e.alive === false || e.static || e.isBoss || e.state === 'drop' || offGround(e)) return;
+    const r = e.radius || 1, qx = e.x - b.x, qz = e.z - b.z, rr = b.rad + r; if (qx * qx + qz * qz > rr * rr) return;
+    if (clearOf(e, b) || (b.skip && b.skip(e)) || !sep(b, e.x, e.z, r) || Q.pen < 1e-3) return;
+    if (e.solid && e.solid.mass >= b.mass * 0.6) return; // another vehicle of its own weight: neither gives
+    const nx = Q.nx, nz = Q.nz, pen = Q.pen;
+    if (!heavy) { if (!(b.light && b.nudge(-nx * pen, -nz * pen))) shift(base, e, r, nx * pen, nz * pen); } // a light thing gives way itself where it can
+    else {
+      let kx = nx, kz = nz;
+      if (nx * ux + nz * uz > 0.55) { // it is being run down: out to the side, not carried along in front
+        const lx = uz, lz = -ux, off = (e.x - cx) * lx + (e.z - cz) * lz, a = Math.abs(ux * fx + uz * fz), half = a > 0.7 ? b.hx : a < 0.3 ? b.hz : b.rad;
+        let s = e._vsB === b && t - (e._vsT || -9) < 1.5 ? e._vs : off >= 0 ? 1 : -1;
+        for (let n = 0; n < 2; n++) {
+          const need = half + r + 0.05 - off * s, step = sp >= 8 ? need : Math.min(need, sp * R.dt * 1.5 + 0.01), x0 = e.x, z0 = e.z;
+          shift(base, e, r, lx * s * step, lz * s * step);
+          if (((e.x - x0) * lx + (e.z - z0) * lz) * s > step * 0.3) break; // it went
+          e.x = x0; e.z = z0; s = -s; // a wall on that side: the other
+        }
+        e._vsB = b; e._vs = s; e._vsT = t; kx = lx * s; kz = lz * s;
+        if (sep(b, e.x, e.z, r) && Q.pen > 1e-3) shift(base, e, r, Q.nx * Q.pen, Q.nz * Q.pen);
+      } else shift(base, e, r, nx * pen, nz * pen);
+      if (t - (e._vkT ?? -9) > 0.35) { // the knock and the thud
+        e._vkT = t; R.n.shove++; const kv = clamp(sp * VEH.body.knockK, VEH.body.knock[0], VEH.body.knock[1]), c = sp * VEH.body.carry, jx = kx * kv + ux * c, jz = kz * kv + uz * c;
+        if (e === pl) { pl.vx = (pl.vx || 0) + jx; pl.vz = (pl.vz || 0) + jz; } else if (e.knock) e.knock(jx, jz);
+        thud(g, b, e.x - kx * r, e.z - kz * r, clamp(sp / 10, 0.4, 1.3));
+      }
+    }
+    if (sep(b, e.x, e.z, r) && Q.pen > 0.06) unstick(g, R, base, e, r, b);
+  };
+  each(pl); for (const e of g.enemies || []) each(e); for (const e of g.allyTargets || []) if (e !== pl) each(e);
+  if (heavy) for (const o of R.list) if (o !== b && o.on && o.light && sep(b, o.x, o.z, Math.min(o.hx, o.hz))) o.nudge(Q.nx * Q.pen, Q.nz * Q.pen); // carts in its road roll aside
+}
+
+export class Solid {
+  // o: { kind, x, z, yaw, hx, hz, h, oz, mass (default: VEH.mass by kind), owner (never collides with its own body),
+  //      fixed (on rails or guided: never nudged), gentle (never shoves), anchor (parked: holds even a heavier vehicle),
+  //      live() -> false once it is gone, skip(e) -> true for whoever is riding it,
+  //      onNudge(dx, dz) (it may be rolled this far: move the owner), onDash(e, body) -> true when the owner used the dash }
+  constructor(game, o = {}) {
+    this.game = game; this.kind = o.kind || 'vehicle'; this.owner = o.owner || null;
+    this.x = o.x || 0; this.z = o.z || 0; this.yaw = o.yaw || 0; this.y = o.y || 0;
+    this.hx = o.hx ?? 1; this.hz = o.hz ?? 2; this.h = o.h ?? 2; this.oz = o.oz || 0; this.rad = Math.hypot(this.hx, this.hz) + Math.abs(this.oz);
+    this.mass = o.mass ?? massOf(this.kind, this.hx, this.hz);
+    this.fixed = !!o.fixed; this.gentle = !!o.gentle; this.anchor = !!o.anchor; this.live = o.live || null; this.skip = o.skip || null;
+    this.onNudge = o.onNudge || null; this.onDash = o.onDash || null;
+    this.on = o.on !== false; this.alive = true; this.vx = 0; this.vz = 0; this.sx = 0; this.sz = 0; this.blockT = -9; this._thud = -9; this.hitT = -9;
+    if (o.y === undefined) this._ground();
+    reg(game).list.push(this);
+  }
+  get light() { return !!this.onNudge && !this.fixed && this.mass < VEH.body.light; }
+  get blocked() { return (this.game.time || 0) - this.blockT < 0.3; } // it has someone pinned: stop
+  get speed() { return Math.hypot(this.vx, this.vz); }
+  // Where it is now. With a dt it has driven there (what it overlaps is pushed); without, it has been put there.
+  set(x, z, yaw, dt = 0, y) {
+    if (!this.alive) return;
+    if (this.live && !this.live()) { this.remove(); return; }
+    const R = reg(this.game), ox = this.x, oz = this.z;
+    this.x = x; this.z = z; if (yaw !== undefined) this.yaw = yaw;
+    if (y !== undefined) this.y = y; else this._ground(); // the height of the ground it stands on: what is up on a deck above it, or down below its terrace, is not in its way
+    if (!(dt > 0)) { this.vx = this.vz = 0; return; }
+    R.dt = dt; const vx = (x - ox) / dt, vz = (z - oz) / dt; if (Math.hypot(vx, vz) < 70) { this.vx = vx; this.vz = vz; } else this.vx = this.vz = 0; // further than anything drives in a frame: it was placed
+    if (this.sx || this.sz) { if (Math.hypot(this.sx, this.sz) < 0.4 || !this.nudge(this.sx * dt, this.sz * dt)) this.sx = this.sz = 0; else { const k = Math.exp(-VEH.body.slideDrag * dt); this.sx *= k; this.sz *= k; } } // sent rolling by a dash
+    if (this.on) sweep(this, R);
+  }
+  _ground() { const W = this.game.world; if (!W || !W.heightAt || (this._gx !== undefined && Math.abs(this.x - this._gx) + Math.abs(this.z - this._gz) < 0.5)) return; this._gx = this.x; this._gz = this.z; this.y = W.heightAt(this.x, this.z) || 0; }
+  // Roll it (dx, dz) if there is room: inside the level, clear of cover and of other vehicles.
+  nudge(dx, dz) {
+    if (!this.onNudge || this.fixed || !this.alive) return false;
+    const g = this.game, R = reg(g), W = g.world, base = W.collide.base || W.collide, x = this.x + dx, z = this.z + dz, r = Math.max(0.5, Math.min(this.hx, this.hz)), P = R.probe;
+    if (W.inside && !W.inside(x, z)) return false;
+    P.x = x; P.z = z; P.radius = r; base(P, r); if (Math.abs(P.x - x) + Math.abs(P.z - z) > 0.04) return false;
+    const n = Q.nx, m = Q.nz, p = Q.pen; let ok = true; for (const o of R.list) if (o !== this && o.on && sep(o, x, z, r) && Q.pen > 0.05) { ok = false; break; } Q.nx = n; Q.nz = m; Q.pen = p;
+    if (!ok) return false;
+    this.onNudge(dx, dz); this.x = x; this.z = z; return true;
+  }
+  remove() { if (!this.alive) return; this.alive = false; this.on = false; const L = reg(this.game).list, i = L.indexOf(this); if (i >= 0) L.splice(i, 1); }
+}
 
 // ---------------------------------------------------------------------
 // model
@@ -148,6 +366,9 @@ export function courierTick(r, dt, sp, near) {
   if (k === 0) { const o = Math.sin(r.t * COURIER.weaveHz) * COURIER.weave; r.x += px * o; r.z += pz * o; lean = -Math.cos(r.t * COURIER.weaveHz) * 0.32; }
   else if (k === 2) { r._hop = (r._hop ?? COURIER.hopEvery) - dt; if (r._hop <= 0) { r._hop = COURIER.hopEvery; r._hopT = COURIER.hopT; if (fx) fx.ring(r.x, r.z, 0.3, 2.4, 0.3, g.horror ? 0x2ee6ff : 0xffffff, 1.6, 0.1); } if (r._hopT > 0) { r._hopT -= dt; r.u += r.dir * COURIER.hopBoost * dt; lift = Math.sin((1 - r._hopT / COURIER.hopT) * Math.PI) * 1.4; } else lift = 0.12 + Math.sin(r.t * 3) * 0.06; }
   r.root.position.set(r.x, lift, r.z); r.root.rotation.z = lean; B.body.rotation.x = -0.04;
+  // it is solid: on its own line, so it is never pushed off it, and too light to shove anyone (the hover-pod is clear of the ground in a hop)
+  if (!r._solid && g.world) r._solid = new Solid(g, { kind: B.spec.kind, hx: B.footprint.hx, hz: B.footprint.hz, h: B.footprint.h + 0.9, owner: r, fixed: true, live: () => r.alive });
+  if (r._solid) { r._solid.on = !(r._hopT > 0); r._solid.set(r.x, r.z, r.root.rotation.y, dt, r.gy || 0); }
   // exhaust, and a trail of what it is dropping
   r._ex = (r._ex || 0) - dt; if (r._ex <= 0 && fx) { r._ex = 0.14; if (k === 2) fx.sparks(r.x, 0.3, r.z, 1, g.horror ? 0x2ee6ff : 0x9ae8ff, 3); else fx.smoke(r.x - lp.dx * r.dir * 1.1, 0.5, r.z - lp.dz * r.dir * 1.1, 1, 0.3, g.horror ? 0x3a3a40 : 0xe8e0d4); }
   r._cr = (r._cr ?? 1.5) - dt; if (r._cr <= 0 && near < 30) { r._cr = COURIER.crumbEvery * (k === 1 ? 0.6 : 1); if (g.dropScrap) g.dropScrap(r.x - lp.dx * r.dir * 1.5, r.z - lp.dz * r.dir * 1.5, COURIER.crumb); }
@@ -159,7 +380,10 @@ export function courierTick(r, dt, sp, near) {
 // ---------------------------------------------------------------------
 export class Vehicle {
   // opts: { x, z, yaw, hp, cost, team (0 friendly, 1 hostile, -1 neutral), solid (default true), crush (default true), kind,
-  //         onStage(stage, v), onWreck(v), onArrive(v), sound: 'engine' | 'electric' | 'putter' | null, noTracks, friendly (repairable) }
+  //         onStage(stage, v), onWreck(v), onArrive(v), sound: 'engine' | 'electric' | 'putter' | null, noTracks, friendly (repairable),
+  //         obstacle (default true; false: a body frames run into, but no cover and nothing for shots to hit), static (parked for good),
+  //         scale (drawn this much larger than built), mass, fixed, gentle, skip(e), onNudge(dx, dz), onDash(e, body) (see Solid),
+  //         yield: true (brake for cover, vehicles and frames ahead) | 'bodies' (vehicles and frames only) }
   constructor(game, built, opts = {}) {
     this.game = game; this.built = built; this.group = built.group; this.opts = opts;
     this.x = opts.x || 0; this.z = opts.z || 0; this.yaw = opts.yaw || 0; this.speed = 0; this.want = 0; this.top = opts.speed || 8;
@@ -167,10 +391,16 @@ export class Vehicle {
     this.cost = opts.cost ?? VEH.budget.cost; this.kind = opts.kind || built.spec.kind;
     this.path = null; this.pi = 0; this.loop = false; this.steer = 0; this.roll = 0; this.pitch = 0; this.rock = 0; this.braking = false; this.t = 0;
     this._hit = new Map(); this._lane = null; this._trk = 0; this._snd = 0; this._fxT = 0; this.vx = 0; this.vz = 0; this.pushV = 0; this.pushA = 0;
-    this.radius = Math.max(built.footprint.hx, built.footprint.hz);
+    const f = built.footprint, sc = opts.scale || 1; if (sc !== 1) { f.hx *= sc; f.hz *= sc; f.h *= sc; } // drawn larger than it was built (the gun truck): the footprint follows
+    this.radius = Math.max(f.hx, f.hz);
+    this.static = opts.static ?? /^parked|^guntruck/.test(this.kind || ''); // parked for good: part of the level's navigation. Anything that drives is steered round instead
     game.scene.add(this.group);
-    if (opts.solid !== false && game.world && game.world.addObstacle) {
-      this.ob = game.world.addObstacle({ x: this.x, z: this.z, hx: built.footprint.hx, hz: built.footprint.hz, h: built.footprint.h, alive: true, hp: 1e9, kind: 'vehicle', moving: !/^parked|^guntruck/.test(this.kind || '') /* the level plan's route check passes over things that drive (trolleys, convoys); parked ones are held to it */, vehicle: this, colors: [0x55555c, 0x8a8a92] });
+    if (opts.solid !== false && game.world) {
+      // the level's obstacle is what shots, blasts and cover see; the body is what frames run into (obb), turned as the vehicle is drawn
+      if (opts.obstacle !== false && game.world.addObstacle) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)); this.ob = game.world.addObstacle({ x: this.x, z: this.z, hx: f.hx * c + f.hz * s, hz: f.hz * c + f.hx * s, h: f.h, alive: true, hp: 1e9, kind: 'vehicle', obb: true, nonav: !this.static, moving: !this.static /* the level plan's route check passes over things that drive (trolleys, convoys); parked ones are held to it */, vehicle: this, colors: [0x55555c, 0x8a8a92] }); }
+      this.body = new Solid(game, { kind: this.kind, x: this.x, z: this.z, yaw: this.yaw, hx: f.hx + VEH.body.trim[0] * sc, hz: f.hz + VEH.body.trim[1] * sc, h: f.h, mass: opts.mass, fixed: opts.fixed, gentle: opts.gentle, owner: this, skip: opts.skip, onDash: opts.onDash,
+        onNudge: opts.onNudge || ((dx, dz) => { this.x += dx; this.z += dz; this._moved = true; }) });
+      this.body.anchor = this.static && !this.body.light;
     }
     fleet(game).add(this); this._place(0);
   }
@@ -228,7 +458,10 @@ export class Vehicle {
     for (const w of B.wheels) if (Math.random() < 0.5) w.node.visible = false;
     for (const t of B.lights.tail) t.visible = false;
     if (B.cargo && this.opts.spill !== false) B.cargo.visible = false;
-    if (this.ob) { this.ob.kind = 'wreck'; this.ob.hp = VEH.wreckHp; this.ob.vehicle = null; this.ob.mesh = this.group; this.group = null; this._gave = true; } // from here it is ordinary rubble the level owns
+    if (this.ob) { const ob = this.ob, c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)); ob.kind = 'wreck'; ob.hp = VEH.wreckHp; ob.vehicle = null; ob.mesh = this.group; this.group = null; this._gave = true; // from here it is ordinary rubble the level owns
+      ob.hx = f.hx * c + f.hz * s; ob.hz = f.hz * c + f.hx * s; if (ob.nonav) { ob.nonav = false; if (g.world.rebuildNav) g.world.rebuildNav(); } // it is not going anywhere now: hostiles path round it
+      if (this.body) { this.body.vx = this.body.vz = 0; this.body.anchor = true; this.body.fixed = true; this.body.live = () => ob.alive; } } // and it stays as solid as it was until the rubble is cleared
+    else if (this.body) { const b = this.body; b.vx = b.vz = 0; b.anchor = true; b.fixed = true; b.live = () => !!this.group && !!this.group.parent; }
     if (this.opts.onWreck) this.opts.onWreck(this);
   }
 
@@ -255,7 +488,9 @@ export class Vehicle {
         const rate = VEH.turn * clamp(Math.abs(this.speed) / 4, 0.25, 1.4); turn = clamp(da, -rate * dt, rate * dt); this.yaw += turn;
         // slow into corners, and brake for something solid in the way
         const corner = Math.abs(da) > 0.7 ? 0.45 : 1; let cap = this.top * corner;
-        if (this.opts.yield) { const fx_ = Math.sin(this.yaw), fz_ = Math.cos(this.yaw); for (const o of W.obstacles || []) if (o.alive && o !== this.ob && !o.trigger) { const rx = o.x - this.x, rz = o.z - this.z, al = rx * fx_ + rz * fz_, la = Math.abs(rx * fz_ - rz * fx_); if (al > 0 && al < f.hz + 3 + this.speed * 0.5 && la < f.hx + Math.min(o.hx, o.hz) + 0.2) { cap = 0; break; } } }
+        if (this.opts.yield === true) { const fx_ = Math.sin(this.yaw), fz_ = Math.cos(this.yaw); for (const o of W.obstacles || []) if (o.alive && o !== this.ob && !o.trigger) { const rx = o.x - this.x, rz = o.z - this.z, al = rx * fx_ + rz * fz_, la = Math.abs(rx * fz_ - rz * fx_); if (al > 0 && al < f.hz + 3 + this.speed * 0.5 && la < f.hx + Math.min(o.hx, o.hz) + 0.2) { cap = 0; break; } } }
+        if (this.opts.yield && cap > 0 && this._ahead(dt)) cap = 0; // a frame or another vehicle in the road: wait for it
+        if (this.body && this.body.blocked) cap = 0;                // it has someone pinned against something: stop
         this.want = this.braking ? 0 : cap;
       }
     }
@@ -270,7 +505,7 @@ export class Vehicle {
     this.rock = Math.sin(this.t * 9 + this.x) * 0.012 * clamp(Math.abs(this.speed) / 8, 0, 1);
     for (const w of B.wheels) { w.spin += (this.speed * dt) / w.r; w.node.rotation.x = w.spin; if (w.steer) w.node.rotation.y = this.steer * 1.2; }
     const brakingNow = acc < -2 || (this.braking && this.speed > 0.3); for (const t of B.lights.tail) t.visible = brakingNow;
-    this._place(dt); this._ground(dt, brakingNow); this._crush(dt); this._sound(dt); this._smoke(dt);
+    this._crush(dt); this._place(dt); this._ground(dt, brakingNow); this._sound(dt); this._smoke(dt); // the marked hit first, then the hull shoves whatever is left in the road
     // --- repair by standing beside a friendly vehicle
     if (this.opts.friendly && this.hp < this.maxHp && g.player && g.player.alive && Math.hypot(g.player.x - this.x, g.player.z - this.z) < this.radius + VEH.repair.reach) { this.repair(VEH.repair.rate * dt); this.mending = true; if (g.fx && Math.random() < dt * 6) g.fx.sparks(this.x + rand(-1, 1), 1.2, this.z + rand(-1, 1), 2, g.horror ? 0x2ee6ff : 0xffd84a, 3); } else this.mending = false;
     return true;
@@ -281,9 +516,24 @@ export class Vehicle {
     if (hover) y += Math.sin(this.t * 2.6) * 0.06;
     const G = this.group; if (!G) return;
     G.position.set(this.x, y, this.z); G.rotation.y = this.yaw; this.y = y;
-    B.body.rotation.z = this.roll + this.rock + (this.stage >= 1 ? 0.03 : 0) + (hull ? Math.sin(this.t * 1.1) * 0.03 : 0); B.body.rotation.x = this.pitch;
-    if (this.ob) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)), f = B.footprint; this.ob.x = this.x; this.ob.z = this.z; this.ob.hx = f.hx * c + f.hz * s; this.ob.hz = f.hz * c + f.hx * s; }
-    if (this.ob && this.moving && W.rebuildNav) { this._nav = (this._nav || 0) - (dt || 0); if (this._nav <= 0) { this._nav = 0.6; W.rebuildNav(); } }
+    const hb = this.body, jt = hb ? (this.game.time || 0) - hb.hitT : 9, jolt = jt >= 0 && jt < 0.4 ? Math.sin(jt * 34) * 0.03 * (1 - jt / 0.4) * clamp(8 / hb.mass, 0.35, 2) : 0; // something ran into it: it rocks on its springs, a heavy one barely
+    B.body.rotation.z = this.roll + this.rock + jolt + (this.stage >= 1 ? 0.03 : 0) + (hull ? Math.sin(this.t * 1.1) * 0.03 : 0); B.body.rotation.x = this.pitch;
+    // the obstacle shots and blasts see: the box round the turned hull, drawn in a little on a diagonal so that it is not a square twice the size
+    if (this.ob) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)), f = B.footprint, k = this.static ? 1 : 1 - 0.3 * Math.abs(Math.sin(2 * this.yaw)); this.ob.x = this.x; this.ob.z = this.z; this.ob.hx = (f.hx * c + f.hz * s) * k; this.ob.hz = (f.hz * c + f.hx * s) * k; }
+    if (hb) hb.set(this.x, this.z, this.yaw, dt || 0, y);
+    if (this._moved && this.static && this.ob && W.rebuildNav) { this._nav = (this._nav || 0) - (dt || 0); if (this._nav <= 0) { this._nav = 1.2; this._moved = false; W.rebuildNav(); } } // a parked cart that has been rolled somewhere else: the routes round it follow, once it settles
+  }
+  // Is a frame or another vehicle in the road just ahead? (what a vehicle that yields brakes for)
+  _ahead(dt) {
+    const g = this.game, f = this.built.footprint, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), reach = f.hz + 2.6 + Math.abs(this.speed) * 0.6;
+    const inRoad = (x, z, r) => { const rx = x - this.x, rz = z - this.z, al = rx * fx + rz * fz; return al > 0 && al < reach + r && Math.abs(rx * fz - rz * fx) < f.hx + r + 0.3; };
+    const pl = g.player; if (pl && pl.alive && (pl.y || 0) < 1.2 && inRoad(pl.x, pl.z, pl.radius || 1)) return true;
+    for (const e of g.enemies || []) if (e.alive && !(e.def && e.def.fly) && e.state !== 'drop' && inRoad(e.x, e.z, e.radius || 1)) return true;
+    for (const e of g.allyTargets || []) if (e !== pl && e.alive !== false && (e.y || 0) < 1.2 && inRoad(e.x, e.z, e.radius || 1)) return true;
+    // another vehicle: waited for, but not for ever (two that meet nose to nose would stand there all day)
+    let veh = false; if (!(this._passT > 0)) for (const o of solidsOf(g)) if (o !== this.body && o.on && inRoad(o.x, o.z, Math.min(o.hx, o.hz))) { veh = true; break; }
+    if (this._passT > 0) this._passT -= dt; this._waitT = veh ? (this._waitT || 0) + dt : 0; if (this._waitT > 4) { this._waitT = 0; this._passT = 3; }
+    return veh;
   }
   _ground(dt, braking) {
     const g = this.game, fx = g.fx, B = this.built, sp = Math.abs(this.speed); if (!fx || sp < 1 || this.opts.noTracks) return;
@@ -306,7 +556,8 @@ export class Vehicle {
     const hit = (t, mul) => {
       if (!t.alive || t.untargetable || t.static || (t.gy || 0) > f.h || (t.def && t.def.fly)) return;
       const rx = t.x - this.x, rz = t.z - this.z, al = rx * fxx + rz * fzz, la = rx * fzz - rz * fxx;
-      if (Math.abs(al) > f.hz + (t.radius || 1) * 0.6 || Math.abs(la) > f.hx + (t.radius || 1) * 0.6) return;
+      const tr = t.radius || 1, fa = al * (this.speed < 0 ? -1 : 1); // fa: how far ahead of it, the way it is going
+      if (fa > f.hz + tr + 0.3 || fa < -(f.hz + tr * 0.6) || Math.abs(la) > f.hx + tr * 0.6) return; // (a solid hull never lets anyone further in than its bumper: the hit lands there)
       const last = this._hit.get(t) ?? -9; if (g.time - last < VEH.crushGap) return; this._hit.set(t, g.time);
       const s = la >= 0 ? 1 : -1, d = (this.opts.crushDmg ?? VEH.crush) * clamp(sp / 12, 0.4, 2) * mul;
       if (t === pl) { pl.takeDamage(d, { dx: s * fzz, dz: -s * fxx }); pl.vx = (pl.vx || 0) + s * fzz * 12; if (pl.vz !== undefined) pl.vz += -s * fxx * 12; }
@@ -337,7 +588,8 @@ export class Vehicle {
   dispose() {
     const g = this.game; this.alive = false; this.active = false; fleet(g).delete(this);
     if (this._lane) { this._lane.cancel(); this._lane = null; }
-    if (this.ob && !this._gave) { this.ob.alive = false; this.ob.vehicle = null; if (g.world.rebuildNav) g.world.rebuildNav(); }
+    if (this.ob && !this._gave) { this.ob.alive = false; this.ob.vehicle = null; if (!this.ob.nonav && g.world.navDirty) g.world.navDirty(this.ob); else if (!this.ob.nonav && g.world.rebuildNav) g.world.rebuildNav(); }
+    if (this.body && !this._gave) this.body.remove(); // (a wreck the level owns keeps its body until the rubble is cleared)
     if (this.group) { this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (this.group.parent) this.group.parent.remove(this.group); }
   }
 }

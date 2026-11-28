@@ -9,6 +9,7 @@
 //   * everything is static and merged per 80-unit chunk: a chunk is four scene nodes, and nothing casts a shadow.
 // Per-level looks are data in data/borders.js. Switch: world.lookFlags.skyline = false.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, SHARED_TOON, SHARED_GLOW } from '../gfx/build.js';
 import { borderFor } from '../data/borders.js';
 
@@ -364,16 +365,16 @@ export function buildSkyline(scene, W, C, X) {
       else if (kind === 'horn') { a.tone('sawtooth', 146, 146, 1.1, v * 0.5, { attack: 0.08, lp: 600 }); a.tone('sawtooth', 185, 185, 1.1, v * 0.4, { attack: 0.08, lp: 600 }); }
       else if (kind === 'wind') a.noise(3, v, { type: 'bandpass', f0: 380, f1: 760, q: 1.4, attack: 1.2 });
       else { a.tone('sine', 70, 38, 0.5, v * 1.6, { attack: 0.02 }); a.noise(0.5, v * 0.7, { type: 'lowpass', f0: 500, f1: 120, attack: 0.02 }); if (Math.random() < 0.5) for (let i = 0; i < 4; i++) a.noise(0.05, v * 0.5, { t: 0.5 + i * 0.09, type: 'bandpass', f0: 1400, q: 2 }); }
-    } catch (e) { /* sound is optional */ }
+    } catch (e) { report('skyline:sound', e); /* sound is optional */ }
   };
 
   function collapse(B, game) {
     if (B.state) return; B.state = 1; B.t = 0; api.stats.collapsed++;
     const L = B.L, [gx, gz] = grad(B.x, B.z); let tx = B.x, tz = B.z, ok = false;
-    for (let t = 2; t < 40 && !ok; t += 1) { const x = B.x + gx * t, z = B.z + gz * t; if (sdf(x, z) > 3) { for (const off of [0, 3.5, -3.5, 7, -7]) { const cx2 = x - gz * off, cz2 = z + gx * off; if (sdf(cx2, cz2) < 2.6 || !W.inside(cx2, cz2)) continue; const LAY = W.layout; if (LAY && LAY.blocks && LAY.blocks(cx2, cz2, 2.4)) continue; if (LAY && LAY.overlapsObstacle && LAY.overlapsObstacle({ x: cx2, z: cz2, r: 2.2 }, 0.4)) continue; tx = cx2; tz = cz2; ok = true; break; } if (!ok && t > 12) break; } }
+    for (let t = 2; t < 40 && !ok; t += 1) { const x = B.x + gx * t, z = B.z + gz * t; if (sdf(x, z) > 3) { for (const off of [0, 3.5, -3.5, 7, -7]) { const cx2 = x - gz * off, cz2 = z + gx * off; if (sdf(cx2, cz2) < 2.6 || !W.inside(cx2, cz2)) continue; const LAY = W.plan; /* (the reservation map: this read W.layout, which is the layout's NAME, so the test never ran and rubble came down on routes) */ if (LAY && LAY.blocks && LAY.blocks(cx2, cz2, 2.6)) continue; if (LAY && LAY.overlapsObstacle && LAY.overlapsObstacle({ x: cx2, z: cz2, r: 2.2 }, 0.4)) continue; tx = cx2; tz = cz2; ok = true; break; } if (!ok && t > 12) break; } }
     B.to = ok ? { x: tx, z: tz } : null; B.m.traverse((n) => { n.matrixAutoUpdate = true; });
     breakWin(L, 6);
-    try { game.fx.shake(0.55); game.audio.play('explode', { vol: 0.55, size: 1.5 }); if (game.fx.wreck) game.fx.wreck(B.x + gx * 3, B.z + gz * 3, 3); } catch (e) { /* effects are optional */ }
+    try { game.fx.shake(0.55); game.audio.play('explode', { vol: 0.55, size: 1.5 }); if (game.fx.wreck) game.fx.wreck(B.x + gx * 3, B.z + gz * 3, 3); } catch (e) { report('skyline:fallFx', e); /* effects are optional */ }
   }
   function settle(B, game) {
     B.state = 2; if (B.m.parent) B.m.parent.remove(B.m); B.m.traverse((n) => { if (n.geometry) n.geometry.dispose(); });
@@ -381,7 +382,7 @@ export function buildSkyline(scene, W, C, X) {
     const rb = new Builder(P), wc = B.wall, dk = horror ? 0x1c1d22 : mixHex(wc, 0x6a6058, 0.5);
     rb.box(wc, 3, 0.9, 1.9, 0, 0.45, 0, 0.1, 0.3, 0.06); rb.box(dk, 2.2, 0.8, 1.6, 0.3, 1.05, -0.1, -0.2, -0.4, 0.14); rb.box(wc, 1.3, 0.6, 1, -0.9, 1.3, 0.3, 0.3, 0.9, -0.2); rb.box(dk, 0.9, 0.5, 0.8, 1.3, 0.3, 0.9, 0, 0.5, 0.3); rb.box(horror ? 0x3a3c46 : 0xfff4e4, 1.6, 0.2, 0.4, -0.2, 1.62, -0.3, 0.2, 0.2, 0.5);
     const m = rb.build(); m.position.set(B.to.x, 0, B.to.z); m.rotation.y = Math.random() * 6.28; scene.add(m);
-    try { W.addObstacle({ x: B.to.x, z: B.to.z, hx: 1.7, hz: 1.3, h: 1.6, alive: true, hp: SKY.rubbleHp, kind: 'rubble', mesh: m, colors: [wc, dk] }); api.stats.cover++; game.fx.shake(0.4); game.audio.play('land', { vol: 0.7 }); if (game.fx.wreck) game.fx.wreck(B.to.x, B.to.z, 2.4); } catch (e) { console.warn('[skyline] rubble', e); }
+    try { W.addObstacle({ x: B.to.x, z: B.to.z, hx: 1.7, hz: 1.3, h: 1.6, alive: true, hp: SKY.rubbleHp, kind: 'rubble', mesh: m, colors: [wc, dk] }); api.stats.cover++; game.fx.shake(0.4); game.audio.play('land', { vol: 0.7 }); if (game.fx.wreck) game.fx.wreck(B.to.x, B.to.z, 2.4); } catch (e) { report('skyline:rubble', e); }
   }
 
   const api = {
@@ -397,7 +398,8 @@ export function buildSkyline(scene, W, C, X) {
     // an enterable building that stands at the far edge gets storeys above it; they lift away with its roof
     annex(structs, game) {
       let best = null, bd = 13;
-      for (const B of structs.buildings || []) { if (!B.roof || B.annex) continue; let t = 0; for (; t < 14; t += 1) if (sdf(B.x - CX * (B.hx + t), B.z - CZ * (B.hz + t)) < 0.5) break; if (t < bd) { bd = t; best = B; } }
+      for (const B of structs.buildings || []) { if (!B.roof || B.annex || B.noAnnex) continue; let t = 0; for (; t < 14; t += 1) if (sdf(B.x - CX * (B.hx + t), B.z - CZ * (B.hz + t)) < 0.5) break; if (t < bd) { bd = t; best = B; } }
+      { const Q = structs.border; if (Q && Q.roof && !Q.annex && !Q.noAnnex) { best = Q; bd = Math.min(bd, 12, Q.bd ?? 12); } } // the building placed at the far edge on purpose (structures.js) is always the one
       if (!best) return null;
       const B = best, tb = { b: new Builder(P), wp: [], wc: [], attr: null }, L = { x: 0, z: 0, hx: B.hx * 0.92, hz: B.hz * 0.92, row: 'B', fogK: 0, wins: [], noLive: true }, H = Math.max(7, 15 - bd);
       const wall = pick(T.walls[ti], hash(B.x, B.z));
@@ -406,7 +408,7 @@ export function buildSkyline(scene, W, C, X) {
       B.roof.add(m); B.annex = true; api.annexed = B; return B;
     },
     enterAnnex(B, game) {
-      try { game.banner(['Back office: the petty cash is yours', 'RECORDS FLOOR // SALVAGE RECOVERED'], 'good', 1.8); for (let i = 0; i < 3; i++) game.pickups.drop(B.x + (i - 1) * 1.2, B.z + (i % 2) * 0.8, 40 + (game.tier || 0) * 6); game.audio.play('chime'); } catch (e) { /* reward is optional */ }
+      try { game.banner(['Back office: the petty cash is yours', 'RECORDS FLOOR // SALVAGE RECOVERED'], 'good', 1.8); for (let i = 0; i < 3; i++) game.pickups.drop(B.x + (i - 1) * 1.2, B.z + (i % 2) * 0.8, 40 + (game.tier || 0) * 6); game.audio.play('chime'); } catch (e) { report('skyline:reward', e); /* reward is optional */ }
     },
     update(dt, time, focus, fx, game, q, reduce) {
       time0 = time; const fx0 = focus ? focus.x : 0, fz0 = focus ? focus.z : 0;
@@ -452,7 +454,7 @@ export function buildSkyline(scene, W, C, X) {
           const sp = Math.hypot(p.vx || 0, p.vz || 0); if (sp < 1) continue; const dx = p.vx / sp, dz = p.vz / sp;
           if (sdf(p.x + dx * 2, p.z + dz * 2) > sdf(p.x, p.z)) continue; // heading back in
           p._skT = time;
-          for (let t = 8; t < 60; t += 1.5) { const L = lotAt(p.x + dx * t, p.z + dz * t); if (!L) continue; if (L.row === 'A' && breakWin(L, 1)) { strayT = 0.2; try { const hx2 = p.x + dx * (t - 1), hz2 = p.z + dz * (t - 1); for (let i = 0; i < 4; i++) fx.glow.spawn(hx2, 1.5 + Math.random() * 4, hz2, (Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.4, 0.14, 0.03, 0xffffff, horror ? 0xff78dc : 0xbfe8ff, 9, 0, 0, 1.4); if (game.audio.tone) game.audio.tone('triangle', 2600 + Math.random() * 900, 3900, 0.05, 0.03); } catch (e) { /* optional */ } } break; }
+          for (let t = 8; t < 60; t += 1.5) { const L = lotAt(p.x + dx * t, p.z + dz * t); if (!L) continue; if (L.row === 'A' && breakWin(L, 1)) { strayT = 0.2; try { const hx2 = p.x + dx * (t - 1), hz2 = p.z + dz * (t - 1); for (let i = 0; i < 4; i++) fx.glow.spawn(hx2, 1.5 + Math.random() * 4, hz2, (Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.4, 0.14, 0.03, 0xffffff, horror ? 0xff78dc : 0xbfe8ff, 9, 0, 0, 1.4); if (game.audio.tone) game.audio.tone('triangle', 2600 + Math.random() * 900, 3900, 0.05, 0.03); } catch (e) { report('skyline:tone', e); /* optional */ } } break; }
           if (strayT > 0) break;
         }
       }

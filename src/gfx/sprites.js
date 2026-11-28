@@ -5,8 +5,8 @@
 //     art pixels and frames step, so effects sit on the same grid as the models.
 //   polygons (fallback): one instanced mesh per outline, used when the sheet cannot be built or `usePix` is off.
 import * as THREE from 'three';
+import { TAU } from '../core/util.js';
 
-const TAU = Math.PI * 2;
 const poly = (pts, hole) => {
   const sh = new THREE.Shape(); pts.forEach((p, i) => (i ? sh.lineTo(p[0], p[1]) : sh.moveTo(p[0], p[1]))); sh.closePath();
   if (hole) { const h = new THREE.Path(); hole.forEach((p, i) => (i ? h.lineTo(p[0], p[1]) : h.moveTo(p[0], p[1]))); h.closePath(); sh.holes.push(h); }

@@ -1,5 +1,6 @@
 // Arena construction, collision, line of sight, and flow-field navigation.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { ARENAS } from './arenas.js';
@@ -11,7 +12,7 @@ import { makeRng, rand } from '../core/util.js';
 import { buildScenery } from './scenery.js';
 import { Plan, R } from './layout.js';
 import { PLACES, PLACE_KIND, PLACE_CENTER, buildSignature, signpost } from './places.js';
-import { cellQuads, uvQuadMesh, buildEdge, buildGateways, hidesFloor } from './edge.js';
+import { cellQuads, uvQuadMesh, buildEdge, buildGateways, hidesFloor, contours, Strip } from './edge.js';
 import { planBridges } from './bridges.js';
 import { WATER_FS, WATER_LEVEL, waterExtraU, waterLife } from './water.js';
 
@@ -69,8 +70,8 @@ function texturedPlane(size, tex, y) {
 export const SHAPE_OF = { cross: 'trail', piers: 'islands', ring: 'lake', line: 'ell', open: 'arena', maze: 'ringroad', parade: 'pier', halls: 'cross', gauntlet: 'crescent' };
 const CHOKE = 4.9, STREET = 6.6; // half-widths: the narrowest lane still leaves a route its 6 clear after the edge wobble
 export function makeShape(kind, h, seed, opts) { // (exported for the mission list's level preview: pure maths, no scene)
-  const P = [], D = [], ST = [], GT = [];
-  const disc = (u, v, r) => P.push([0, u * h, v * h, r * h]);
+  const P = [], D = [], ST = [], GT = [], HT = []; // HT: raised ground this shape asks for, [kind, district index, top half-size x, z, tiers] (placed by buildWorld, see "height")
+  const disc =(u, v, r) => P.push([0, u * h, v * h, r * h]);
   const lane = (u0, v0, u1, v1, w) => P.push([1, u0 * h, v0 * h, u1 * h, v1 * h, w]);
   const room = (u, v, hu, hv) => P.push([4, u * h, v * h, hu * h, hv * h]);
   const dist = (u, v, r) => D.push({ x: u * h, z: v * h, r: r * h });
@@ -80,56 +81,89 @@ export function makeShape(kind, h, seed, opts) { // (exported for the mission li
   let edge = 'town';
   switch (kind) {
     case 'islands': edge = 'water';
-      disc(0, 0, 0.36); dist(0, 0, 0.34);
-      for (const [su, sv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { disc(su * 0.63, sv * 0.63, 0.345); lane(0, 0, su * 0.63, sv * 0.63, CHOKE); dist(su * 0.63, sv * 0.63, 0.34); }
+      // six districts of five sizes: a small hub, four islands that are not alike (the far one a big lumpy island), and a landing half way along a boardwalk
+      disc(0, 0, 0.3); dist(0, 0, 0.3);
+      for (const [su, sv, r] of [[1, 1, 0.345], [-1, 1, 0.28], [1, -1, 0.31], [-1, -1, 0.33]]) { disc(su * 0.63, sv * 0.63, r); lane(0, 0, su * 0.63, sv * 0.63, CHOKE); if (su > 0 || sv > 0) dist(su * 0.63, sv * 0.63, r); }
+      disc(-0.8, -0.36, 0.16); disc(-0.36, -0.82, 0.15); dist(-0.66, -0.64, 0.42); // the big island: three lobes
       lane(0.63, 0.63, -0.63, 0.63, CHOKE); lane(0.63, -0.63, -0.63, -0.63, CHOKE); // outer boardwalks, so the islands make a loop
+      disc(0, 0.63, 0.17); dist(0, 0.63, 0.17);
+      HT.push(['tiers', 4, 8, 6, 3], ['court', 1, 8, 6, 2]);
       break;
     case 'lake': edge = 'water';
+      // seven: the isle, and six unequal quarters round the ring; the far quarter swells into the lake
       P.push([2, 0, 0, 0.56 * h, 0.93 * h]); disc(0, 0, 0.24); dist(0, 0, 0.3);
-      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { lane(0, 0, u * 0.62, v * 0.62, CHOKE); dist(u * 0.75, v * 0.75, 0.42); }
+      disc(-0.47, -0.47, 0.24); dist(-0.5, -0.5, 0.44);
+      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) lane(0, 0, u * 0.62, v * 0.62, CHOKE);
+      dist(0, -0.75, 0.3); dist(0.75, 0, 0.36); dist(0, 0.75, 0.3); dist(-0.75, 0, 0.26); dist(0.53, 0.53, 0.3);
+      HT.push(['tiers', 1, 9, 7, 4], ['court', 3, 8, 6, 2]);
       break;
     case 'ringroad': edge = 'water';
-      P.push([3, 0.5 * h, 0.9 * h]); disc(0, 0, 0.27); dist(0, 0, 0.32);
-      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { lane(0, 0, u * 0.56, v * 0.56, 5); dist(u * 0.7 + v * 0.35, v * 0.7 - u * 0.35, 0.46); }
+      // five: the island, and four unequal quarters of the ring road; the far corner is filled in to a broad irregular square
+      P.push([3, 0.5 * h, 0.9 * h]); disc(0, 0, 0.27); dist(0, 0, 0.3);
+      disc(-0.52, -0.52, 0.26); dist(-0.64, -0.64, 0.46);
+      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) lane(0, 0, u * 0.56, v * 0.56, 5);
+      dist(0.66, -0.5, 0.36); dist(0.5, 0.68, 0.4); dist(-0.7, 0.3, 0.3);
+      HT.push(['tiers', 1, 9, 7, 3], ['court', 3, 8, 6, 2]);
       break;
     case 'ell':
+      // six: the far hall is one big room of a disc, a square bay and an alcove; the side rooms differ in size
       disc(0, 0, 0.3); room(0, 0.67, 0.37, 0.28); room(0.67, 0, 0.28, 0.37); lane(0, 0, 0, 0.6, CHOKE); lane(0, 0, 0.6, 0, CHOKE);
-      disc(-0.56, -0.56, 0.39); lane(0, 0, -0.56, -0.56, STREET); disc(-0.7, 0.2, 0.27); lane(-0.56, -0.56, -0.7, 0.2, CHOKE); disc(0.2, -0.7, 0.27); lane(-0.56, -0.56, 0.2, -0.7, CHOKE);
-      dist(0, 0, 0.3); dist(0, 0.67, 0.36); dist(0.67, 0, 0.36); dist(-0.56, -0.56, 0.4); dist(-0.7, 0.2, 0.28);
+      disc(-0.56, -0.56, 0.39); room(-0.66, -0.52, 0.3, 0.24); disc(-0.3, -0.82, 0.15); lane(0, 0, -0.56, -0.56, STREET); disc(-0.7, 0.2, 0.22); lane(-0.56, -0.56, -0.7, 0.2, CHOKE); disc(0.2, -0.7, 0.27); lane(-0.56, -0.56, 0.2, -0.7, CHOKE);
+      dist(0, 0, 0.3); dist(0, 0.67, 0.36); dist(0.67, 0, 0.36); dist(-0.6, -0.56, 0.46); dist(-0.7, 0.2, 0.24); dist(0.2, -0.7, 0.27);
       stage(0, 0, 0.3); stage(0, 0.67, 0.27); stage(0.67, 0, 0.27);
       gate(0, 0, 0.3, 0, 0.67, 0.27, CHOKE); gate(0, 0, 0.3, 0.67, 0, 0.27, CHOKE);
+      HT.push(['tiers', 3, 10, 7, 3], ['court', 1, 9, 6, 2]);
       break;
     case 'cross':
-      disc(0, 0, 0.3); dist(0, 0, 0.3);
-      for (const [u, v] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) { disc(u * 0.68, v * 0.68, 0.3); lane(0, 0, u * 0.68, v * 0.68, CHOKE); dist(u * 0.68, v * 0.68, 0.3); }
-      disc(-0.5, 0.5, 0.31); lane(-0.68, 0, -0.5, 0.5, CHOKE); lane(0, 0.68, -0.5, 0.5, CHOKE); // a back court between the two open streets
+      // six: a small hub, four arms of two sizes, and the back court grown into one big irregular hall
+      // (the far yard is not a quarter of its own: its nearest neighbour but one is across the hub, and a route drawn between them crowds the middle)
+      disc(0, 0, 0.3); dist(0, 0, 0.26);
+      for (const [u, v, r] of [[0, -1, 0.3], [1, 0, 0.3], [0, 1, 0.26], [-1, 0, 0.26]]) { disc(u * 0.68, v * 0.68, 0.3); lane(0, 0, u * 0.68, v * 0.68, CHOKE); dist(u * 0.68, v * 0.68, r); }
+      disc(-0.5, 0.5, 0.34); room(-0.58, 0.58, 0.26, 0.2); lane(-0.68, 0, -0.5, 0.5, CHOKE); lane(0, 0.68, -0.5, 0.5, CHOKE); dist(-0.52, 0.52, 0.42); // the back court between the two open streets
       disc(0.45, 0.63, 0.22); lane(0, 0.68, 0.45, 0.63, CHOKE); disc(-0.63, -0.45, 0.22); lane(-0.68, 0, -0.63, -0.45, CHOKE); // yards off the open streets (kept clear of the gated ones)
       stage(0, 0, 0.3); stage(0.68, 0, 0.3); stage(0, -0.68, 0.3);
       gate(0, 0, 0.3, 0.68, 0, 0.3, CHOKE); gate(0, 0, 0.3, 0, -0.68, 0.3, CHOKE);
+      HT.push(['tiers', 5, 9, 7, 3], ['court', 1, 8, 6, 2]);
       break;
     case 'pier': edge = 'water';
+      // seven: three squares down the pier and four arms that differ; the far arm's two platforms run together into one long irregular quay
       lane(0, -0.95, 0, 0.95, 9); disc(0, 0, 0.32); disc(0, 0.71, 0.27); disc(0, -0.71, 0.27);
-      for (const [su, sv] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { lane(0, sv * 0.36, su * 0.65, sv * 0.36, CHOKE); disc(su * 0.65, sv * 0.36, 0.27); lane(su * 0.65, sv * 0.36, su * 0.65, sv * 0.76, CHOKE); disc(su * 0.65, sv * 0.76, 0.2); }
-      dist(0, 0, 0.26); dist(0, 0.72, 0.26); dist(0, -0.72, 0.26); dist(0.65, 0.36, 0.27); dist(-0.65, -0.36, 0.27);
+      for (const [su, sv, r, r2] of [[1, 1, 0.24, 0.2], [-1, 1, 0.25, 0.22], [1, -1, 0.27, 0.18], [-1, -1, 0.3, 0.24]]) { lane(0, sv * 0.36, su * 0.65, sv * 0.36, CHOKE); disc(su * 0.65, sv * 0.36, r); lane(su * 0.65, sv * 0.36, su * 0.65, sv * 0.76, CHOKE); disc(su * 0.65, sv * 0.76, r2); }
+      disc(-0.8, -0.56, 0.15);
+      dist(0, 0, 0.26); dist(0, 0.72, 0.26); dist(0, -0.72, 0.26); dist(0.65, 0.36, 0.24); dist(0.65, -0.36, 0.27); dist(-0.65, 0.36, 0.25); dist(-0.66, -0.54, 0.42);
+      HT.push(['tiers', 6, 8, 6, 3], ['tiers', 4, 5, 4, 2]);
       break;
     case 'crescent': edge = 'water';
+      // five, of four sizes: the crescent is one broad irregular bank with a small hub, two horns and the islet
       P.push([5, 0.94 * h, 0.7 * h, 0.52 * h]); disc(0.74, 0, 0.14); lane(0.1, 0, 0.74, 0, CHOKE);
-      dist(0, 0, 0.26); dist(-0.55, 0, 0.36); dist(0.34, -0.72, 0.3); dist(0.34, 0.72, 0.3); dist(0.74, 0, 0.16);
+      dist(0, 0, 0.22); dist(-0.58, 0, 0.46); dist(0.38, -0.74, 0.26); dist(0.38, 0.74, 0.3); dist(0.74, 0, 0.16);
+      HT.push(['tiers', 1, 10, 8, 4], ['court', 1, 9, 7, 2]);
       break;
     case 'arena': { edge = 'cliff';
-      disc(0, 0, 0.79); dist(0, 0, 0.4);
+      // four: a hub and three unequal bays; the bowl is lumpy, not round
+      disc(0, 0, 0.7); dist(0, 0, 0.4);
       const a0 = (seed % 7) * 0.9;
-      for (let k = 0; k < 3; k++) { const a = a0 + k * 2.094, u = Math.cos(a) * 0.62, v = Math.sin(a) * 0.62; dist(u, v, 0.24); }
-      dist(Math.cos(a0 + 1.05) * 0.5, Math.sin(a0 + 1.05) * 0.5, 0.24);
+      for (const [da, q, r] of [[0.4, 0.62, 0.32], [2.6, 0.66, 0.27], [4.4, 0.7, 0.22]]) { const u = Math.cos(a0 + da) * q, v = Math.sin(a0 + da) * q; disc(u, v, r); dist(u, v, r - 0.02); }
+      HT.push(['tiers', 1, 9, 7, 4], ['court', 2, 8, 6, 2]);
+      break; }
+    case 'bowl': { edge = 'cliff';
+      // six: the hub, four bays of four sizes round a smaller floor, and an inner ring
+      disc(0, 0, 0.66); dist(0, 0, 0.36);
+      const a0 = (seed % 7) * 0.9;
+      for (const [da, q, r] of [[0.3, 0.64, 0.3], [1.7, 0.7, 0.22], [3.3, 0.66, 0.28], [4.9, 0.72, 0.2]]) { const u = Math.cos(a0 + da) * q, v = Math.sin(a0 + da) * q; disc(u, v, r); dist(u, v, r); }
+      dist(Math.cos(a0 + 2.5) * 0.42, Math.sin(a0 + 2.5) * 0.42, 0.2);
+      HT.push(['tiers', 1, 8, 6, 3], ['tiers', 3, 6, 5, 2], ['court', 5, 7, 6, 2]);
       break; }
     default: // 'trail': street, then plaza, then dock, with a garden off to one side
+      // six: the west side is one big kidney-shaped green of three courts run together
       disc(0, 0, 0.32); disc(0.63, -0.36, 0.31); disc(0.04, -0.76, 0.23); disc(-0.62, 0.46, 0.35); disc(0.02, 0.71, 0.25);
       lane(0, 0, 0.63, -0.36, CHOKE); lane(0.63, -0.36, 0.04, -0.76, CHOKE); lane(0, 0, -0.62, 0.46, STREET); lane(0, 0, 0.02, 0.71, STREET);
-      disc(-0.65, -0.33, 0.3); lane(0, 0, -0.65, -0.33, CHOKE); lane(-0.62, 0.46, -0.65, -0.33, CHOKE); disc(0.64, 0.54, 0.31); lane(0.02, 0.71, 0.64, 0.54, CHOKE); // side courts, joined in a loop
+      disc(-0.65, -0.33, 0.3); disc(-0.72, 0.07, 0.24); lane(0, 0, -0.65, -0.33, CHOKE); lane(-0.62, 0.46, -0.65, -0.33, CHOKE); disc(0.64, 0.54, 0.31); lane(0.02, 0.71, 0.64, 0.54, CHOKE); // side courts, joined in a loop
       disc(-0.22, -0.74, 0.2); // the dock runs on round the corner
-      dist(0, 0, 0.32); dist(0.63, -0.36, 0.31); dist(0.04, -0.76, 0.25); dist(-0.62, 0.46, 0.35); dist(0.02, 0.71, 0.25);
+      dist(0, 0, 0.3); dist(0.63, -0.36, 0.31); dist(0.04, -0.76, 0.24); dist(-0.67, 0.08, 0.5); dist(0.02, 0.71, 0.25); dist(0.64, 0.54, 0.3);
       stage(0, 0, 0.32); stage(0.63, -0.36, 0.31); stage(0.04, -0.76, 0.23);
       gate(0, 0, 0.32, 0.63, -0.36, 0.31, CHOKE); gate(0.63, -0.36, 0.31, 0.04, -0.76, 0.23, CHOKE);
+      HT.push(['tiers', 3, 10, 7, 3], ['court', 5, 9, 7, 2]);
   }
   // whatever the mission needs to stand on is always part of the shape
   const need = (x, z, r) => { P.push([0, x, z, r]); if (Math.hypot(x, z) > 8) P.push([1, 0, 0, x, z, 5]); };
@@ -176,17 +210,19 @@ export function makeShape(kind, h, seed, opts) { // (exported for the mission li
     return true;
   };
   function sdPrim(p, x, z) { if (p[0] === 2) { const d = Math.hypot(x - p[1], z - p[2]); return Math.min(d - p[3], p[4] - d); } if (p[0] === 3) { const d = Math.max(Math.abs(x), Math.abs(z)); return Math.min(d - p[1], p[2] - d); } return Math.min(p[1] - Math.hypot(x, z), Math.hypot(x - p[2], z) - p[3]); }
-  return { kind, edge, sd, sdLand: spans.length ? (x, z) => sdx(x, z, 2) : sd, spans, corridor, prims: P, districts: D, stages: ST, gates: GT, travel: ST.length > 0 };
+  return { kind, edge, sd, sdLand: spans.length ? (x, z) => sdx(x, z, 2) : sd, spans, corridor, prims: P, districts: D, stages: ST, gates: GT, heights: HT, travel: ST.length > 0 };
 }
-// Five named quarters per arena: [market name, war name, kind].
+// Named quarters per arena: [market name, war name, kind]. The first is the hub; a level takes as many of the rest as its shape has
+// districts (four to seven), starting from its seed. Missions with a place of their own (places.js) are listed under the place's name.
 export const DISTRICT_NAMES = {
-  patio: [['Bandstand Square', 'PARADE GROUND', 'plaza'], ['Food Court', 'MESS HALL', 'court'], ['Tea Garden', 'GRID T-1', 'garden'], ['Bakers Row', 'SUPPLY ROW', 'kitchen'], ['Picnic Green', 'DROP ZONE', 'garden']],
-  docks: [['Chowder Court', 'CANTEEN', 'court'], ['Fish Dock', 'PIER 9', 'dock'], ['Net Yard', 'CONTAINER YARD', 'yard'], ['Crab Shack Pier', 'FUEL PIER', 'dock'], ['Lighthouse Point', 'WATCH POINT', 'plaza']],
-  festival: [['Lantern Lane', 'SEARCHLIGHT LANE', 'plaza'], ['Game Booths', 'CHECKPOINT ROW', 'bazaar'], ['Candy Corner', 'MUNITIONS CORNER', 'court'], ['Ferris Green', 'ANTENNA FIELD', 'garden'], ['Fireworks Dock', 'LAUNCH PAD', 'dock']],
-  kitchen: [['Back Kitchen', 'BOILER ROOM', 'kitchen'], ['Cold Store', 'CRYO STORE', 'ice'], ['Pantry', 'ARMOURY', 'yard'], ['Dish Pit', 'COOLANT PIT', 'kitchen'], ['Loading Bay', 'LOADING BAY', 'yard']],
+  patio: [['Bandstand Square', 'PARADE GROUND', 'plaza'], ['Food Court', 'MESS HALL', 'court'], ['Tea Garden', 'GRID T-1', 'garden'], ['Bakers Row', 'SUPPLY ROW', 'kitchen'], ['Picnic Green', 'DROP ZONE', 'garden'], ['Honey Steps', 'SIGNAL STEPS', 'court'], ['Kite Lawn', 'MORTAR LAWN', 'garden']],
+  docks: [['Chowder Court', 'CANTEEN', 'court'], ['Fish Dock', 'PIER 9', 'dock'], ['Net Yard', 'CONTAINER YARD', 'yard'], ['Crab Shack Pier', 'FUEL PIER', 'dock'], ['Lighthouse Point', 'WATCH POINT', 'plaza'], ['Rope Walk', 'CABLE WALK', 'yard'], ['Oyster Landing', 'RELAY LANDING', 'dock']],
+  festival: [['Lantern Lane', 'SEARCHLIGHT LANE', 'plaza'], ['Game Booths', 'CHECKPOINT ROW', 'bazaar'], ['Candy Corner', 'MUNITIONS CORNER', 'court'], ['Ferris Green', 'ANTENNA FIELD', 'garden'], ['Fireworks Dock', 'LAUNCH PAD', 'dock'], ['Toffee Steps', 'RELAY STEPS', 'court'], ['Puppet Green', 'DECOY GREEN', 'garden']],
+  kitchen: [['Back Kitchen', 'BOILER ROOM', 'kitchen'], ['Cold Store', 'CRYO STORE', 'ice'], ['Pantry', 'ARMOURY', 'yard'], ['Dish Pit', 'COOLANT PIT', 'kitchen'], ['Loading Bay', 'LOADING BAY', 'yard'], ['Still Room', 'PUMP ROOM', 'ice'], ['Bread Oven Hall', 'KILN HALL', 'kitchen']],
   peak: [['Sundae Summit', 'SUMMIT RELAY', 'ice'], ['Sprinkle Slope', 'SHARD SLOPE', 'ice'], ['Wafer Ridge', 'RIDGE BATTERY', 'plaza'], ['Cherry Top', 'BEACON TOP', 'garden'], ['Cream Hollow', 'CRATER HOLLOW', 'court']],
   bazaar: [['Tea House Square', 'COMMAND SQUARE', 'plaza'], ['Spice Row', 'FUEL ROW', 'bazaar'], ['Carpet Court', 'SCRAP COURT', 'court'], ['Rooftop Garden', 'ROOFTOP NEST', 'garden'], ['Caravan Yard', 'MOTOR POOL', 'yard']],
 };
+for (const k in PLACES) if (PLACES[k].names) DISTRICT_NAMES[k] = PLACES[k].names;
 const DISTRICT_KIND = { // props that dress it, floor tint in the market, floor tint in the war layer
   garden: [['planter', 'pine', 'lamp', 'balloons'], 0x8fd070, 0x2f6a3a], court: [['umbrella', 'stall', 'counter'], 0xffc070, 0x7a4a20], plaza: [['pillar', 'lamp', 'barrier'], 0xe0c8ff, 0x4a4a7a],
   kitchen: [['wok', 'steamer', 'vat', 'counter'], 0xff9a7a, 0x6a2a22], dock: [['fishcrate', 'barrel', 'crates'], 0x7ad0e8, 0x1f5a66], yard: [['container', 'crates', 'barrel'], 0xc8a878, 0x4a4030],
@@ -314,6 +350,62 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const SKIP = { maze: 0.08, open: 0.5, piers: 0.1, ring: 0.1, line: 0.12 }[LAY] ?? 0.26;
   const hasRing = !['piers', 'ring', 'line', 'open'].includes(LAY);
   const lanes = [], spots = { interactive: [], vendors: [], walkers: [] };
+  // ---------- height: stepped terraces and ringed courts (the shape asks for them by district: makeShape HT) ----------
+  // Each is a stack of plain rectangles, every one a step higher than the one round it: broad steps on all sides, so anything on
+  // legs walks up from anywhere and the flat navigation grid needs no ramps or rails. They are found here, before anything is put
+  // down: props stand on a level part or off it (never across a riser), the tram and the routes go round, and the ground is
+  // claimed so nothing is planned onto it later. world.steps holds the rectangles; world.heightAt (and structures.js) read them.
+  const steps = [], feats = [], TREAD = 1.8;
+  const hAt = (x, z) => { let y = 0; for (let i = 0; i < feats.length; i++) { const f = feats[i]; if (Math.abs(x - f.x) > f.ox || Math.abs(z - f.z) > f.oz) continue; for (const s of f.rects) if (s.y > y && Math.abs(x - s.x) <= s.hx && Math.abs(z - s.z) <= s.hz) y = s.y; } return y; };
+  const flat = (x, z, rad) => { if (!feats.length) return true; const y = hAt(x, z), q = rad + 0.4; for (const [a, c] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (hAt(x + a * q, z + c * q) !== y) return false; return true; };
+  {
+    const c0 = opts.center === undefined ? [0, 0] : opts.center, sp = opts.spawn || [0, 12.5], land = CUT ? sdL : sdf, hubs = SHP.districts.concat(SHP.stages);
+    const room = (x, z, ox, oz) => { // how much open ground the rectangle has round it, or -1 if it may not stand here
+      const m = Math.max(ox, oz); let s = 99;
+      for (const [a, c] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const px = x + a * (ox + 3), pz = z + c * (oz + 3), q = land(px, pz); if (q < 3.5 || SHP.corridor(px, pz, 1)) return -1; if (q < s) s = q; }
+      if (c0 && Math.hypot(x - c0[0], z - c0[1]) < 26 + m) return -1;
+      if (Math.hypot(x - sp[0], z - sp[1]) < 18 + m) return -1;
+      for (const k of keep) if (Math.hypot(x - k.x, z - k.z) < k.r + m + 6) return -1;
+      for (const d of hubs) if (Math.abs(x - d.x) < ox + 6 && Math.abs(z - d.z) < oz + 6) return -1; // the middle of a quarter is where its routes arrive
+      for (const f of feats) if (Math.abs(x - f.x) < f.ox + ox + 14 && Math.abs(z - f.z) < f.oz + oz + 14) return -1;
+      if (PLAN.hit({ x, z, hx: ox + 2.5, hz: oz + 2.5 }, 0, R.ROUTE | R.GATE | R.SPAWN)) return -1;
+      return s;
+    };
+    for (const [kind, di, tx, tz, n0] of SHP.heights) {
+      const court = kind === 'court', rise = 0.6, D0 = SHP.districts[di] || SHP.districts[0];
+      // the size asked for, then smaller ones: first in the quarter asked for, then anywhere on the level that has the room
+      const sizes = court ? [[tx, tz, 2], [tx - 1, tz - 1, 2], [6, 5, 2]] : [[tx, tz, n0], [Math.max(5, tx - 2), Math.max(4, tz - 1), n0], [Math.max(5, tx - 3), Math.max(4, tz - 2), Math.max(2, n0 - 1)], [5, 4, 2]];
+      let best = null, n = n0;
+      for (let pass = 0; pass < 2 && !best; pass++) for (const [sx, sz, sn] of sizes) {
+        if (best) break;
+        const ring = court ? TREAD * 2 + 2.4 : sn * TREAD, R0 = Math.floor(pass ? half - 6 : D0.r), cx = pass ? 0 : Math.round(D0.x), cz = pass ? 0 : Math.round(D0.z);
+        for (const [hx, hz] of [[sx, sz], [sz, sx]]) { const ox = hx + ring, oz = hz + ring;
+          for (let z = cz - R0; z <= cz + R0; z += 3) for (let x = cx - R0; x <= cx + R0; x += 3) {
+            if (!pass && Math.hypot(x - D0.x, z - D0.z) > D0.r) continue;
+            const s = room(x, z, ox, oz); if (s < 0) continue;
+            const score = Math.min(s, 24) - (x + z) * 0.012; // room round it; of equals, the one further from the camera
+            if (!best || score > best.score) { best = { x, z, hx, hz, ox, oz, score }; n = sn; }
+          } }
+      }
+      if (!best) continue;
+      const { x, z, hx, hz, ox, oz } = best, rects = [], put = (x0, x1, z0, z1, y) => rects.push({ x: x + (x0 + x1) / 2, z: z + (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y, rise, ramps: [], step: true });
+      if (court) { // a yard at ground level inside a low stepped bank, open at two ends
+        const G = 4.6, T = TREAD;
+        for (const s of [1, -1]) {
+          const a = Math.min(s * hz, s * oz), c = Math.max(s * hz, s * oz); put(-ox, -G, a, c, rise); put(G, ox, a, c, rise);
+          put(Math.min(s * hx, s * ox), Math.max(s * hx, s * ox), -hz, hz, rise);
+          const a2 = Math.min(s * (hz + T), s * (oz - T)), c2 = Math.max(s * (hz + T), s * (oz - T)); put(-ox + T, -G - 1.4, a2, c2, rise * 2); put(G + 1.4, ox - T, a2, c2, rise * 2);
+          put(Math.min(s * (hx + T), s * (ox - T)), Math.max(s * (hx + T), s * (ox - T)), -oz + T, oz - T, rise * 2);
+        }
+        for (const q of rects) if (q.y === rise) PLAN.claim('BIG', { x: q.x, z: q.z, hx: q.hx, hz: q.hz }, 0, 'steps');
+      } else {
+        for (let k = 1; k <= n; k++) put(-hx - (n - k) * TREAD, hx + (n - k) * TREAD, -hz - (n - k) * TREAD, hz + (n - k) * TREAD, k * rise);
+        PLAN.claim('BIG', { x, z, hx: ox, hz: oz }, 0, 'steps');
+      }
+      feats.push({ kind, x, z, hx, hz, ox, oz, y: court ? rise * 2 : n * rise, rects, di }); steps.push(...rects);
+    }
+    PLAN.steps = steps;
+  }
   // A pool of light on the ground under a landmark (additive, fades to nothing at the rim).
   const lightPool = (x, z, r, color, k) => {
     const g = new THREE.CircleGeometry(r, 28);
@@ -323,13 +415,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     col[0] = c.r; col[1] = c.g; col[2] = c.b;
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    m.position.set(x, 0.05, z); m.layers.set(1);
+    m.position.set(x, 0.05 + hAt(x, z), z); m.layers.set(1);
     scene.add(m);
   };
   const HP2 = Math.PI / 2;
   const fits = (x, z, rad) => {
     if (Math.abs(x) > half - 2 - rad || Math.abs(z) > half - 2 - rad) return false;
-    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad)) return false;
+    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad) || !flat(x, z, rad)) return false;
     for (const k of keep) if (Math.hypot(x - k.x, z - k.z) < k.r + rad) return false;
     for (const p of placed) if (Math.hypot(x - p.x, z - p.z) < p.r + rad + 2.6) return false;
     if (PLAN.blocks(x, z, Math.max(1, rad * 0.8), R.ROUTE | R.GATE | R.SPAWN)) return false;
@@ -343,22 +435,22 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (fp.emit) {
       const [kind, ex, ey, ez, rate] = fp.emit;
       const c = Math.cos(yaw), sn = Math.sin(yaw);
-      emitters.push({ kind, x: x + ex * c + ez * sn, y: ey, z: z - ex * sn + ez * c, rate, acc: Math.random() });
+      emitters.push({ kind, x: x + ex * c + ez * sn, y: ey + hAt(x, z), z: z - ex * sn + ez * c, rate, acc: Math.random() });
     }
   };
   const addProp = (name, x, z, yawI) => {
-    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.3, R.ROUTE | R.GATE | R.SPAWN)) return;
-    b.at(x, 0, z, yawI * HP2);
+    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.3, R.ROUTE | R.GATE | R.SPAWN) || !flat(x, z, 1)) return;
+    b.at(x, hAt(x, z), z, yawI * HP2);
     const fp = PROPS[name](b, P, rng, horror);
     propDetail(name, b, P, rng, horror);
     addStatic(fp, x, z, yawI);
   };
   const addBreakable = (kind, x, z, yawI = 0) => {
-    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.2, R.ROUTE | R.GATE | R.SPAWN)) return;
+    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.2, R.ROUTE | R.GATE | R.SPAWN) || !flat(x, z, 0.3)) return;
     const bb = new Builder(P);
     const fp = BREAKABLES[kind](bb, P, rng, horror);
     const mesh = bb.build(WMAT);
-    mesh.position.set(x, 0, z); mesh.rotation.y = yawI * HP2;
+    mesh.position.set(x, hAt(x, z), z); mesh.rotation.y = yawI * HP2;
     scene.add(mesh);
     const hx = yawI % 2 ? fp.hz : fp.hx, hz = yawI % 2 ? fp.hx : fp.hz;
     obstacles.push({ ...fp, x, z, hx, hz, alive: true, mesh, kind });
@@ -450,7 +542,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     centerpiece = PLACE && PLACE.center && PLACE_CENTER[PLACE.center] ? PLACE_CENTER[PLACE.center](P, horror) : buildCenterpiece(arenaId, P, horror);
     centerpiece.group.position.set(cpos[0], 0, cpos[1]);
     centerpiece.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    scene.add(centerpiece.group);
+    scene.add(centerpiece.group); centerpiece.group.userData.turns = true; // (parts of it move by themselves: tests/supports.browser.mjs)
     for (const bx of centerpiece.boxes) obstacles.push({ x: cpos[0] + bx.x, z: cpos[1] + bx.z, hx: bx.hx, hz: bx.hz, h: bx.h, alive: true });
     placed.push({ x: cpos[0], z: cpos[1], r: 5.5 });
     keep.push({ x: cpos[0], z: cpos[1], r: 8.5 });
@@ -478,7 +570,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (!fits(x, z, 3.2)) return;
     if (LAY === 'open' && i < 4) return;
     const name = opts.sets ? opts.sets[i % opts.sets.length] : sp[(i + (seed % 4)) % sp.length], yawI = rng.int(0, 3);
-    b.at(x, 0, z, yawI * HP2);
+    b.at(x, hAt(x, z), z, yawI * HP2);
     addStatic(SETPIECES[name](b, P, rng, horror), x, z, yawI);
     lightPool(x, z, 8.5, horror ? P.glow2 : 0xfff0c8, horror ? 0.2 : 0.2);
     for (let j = 0; j < 12; j++) { const a = (j / 12) * Math.PI * 2; b.at(); b.box(mk, 0.8, 0.03, 0.2, x + Math.cos(a) * 5.4, 0.018, z + Math.sin(a) * 5.4, 0, -a + HP2, 0); }
@@ -512,7 +604,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const lr = makeRng(seed * 23 + 9);
     const freeN = (x, z, rad, n0) => {
       if (Math.abs(x) > half - 2 - rad || Math.abs(z) > half - 2 - rad) return false;
-    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad)) return false;
+    if (sdf(x, z) < rad + 1.2 || SHP.corridor(x, z, rad) || hAt(x, z) > 0 || !flat(x, z, rad + 1)) return false;
       // solid cover never stands on the line of a lane, plaza or not: that line is where the route to the next quarter runs
       for (const p of SHP.prims) { if (p[0] !== 1) continue; const bx = p[3] - p[1], bz = p[4] - p[2]; let t = ((x - p[1]) * bx + (z - p[2]) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; if (Math.hypot(x - p[1] - bx * t, z - p[2] - bz * t) < rad + 4.2) return false; }
       for (const k of keep) if (Math.hypot(x - k.x, z - k.z) < k.r + rad) return false;
@@ -630,7 +722,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const bb = new Builder(P);
     explosiveBarrel(bb, P, horror);
     const mesh = bb.build();
-    mesh.position.set(x, 0, z);
+    mesh.position.set(x, hAt(x, z), z);
     scene.add(mesh);
     obstacles.push({ x, z, hx: 0.46, hz: 0.46, h: 1.25, alive: true, hp: 22, explosive: true, mesh, colors: horror ? [0xd8442f, 0x4a5160] : [0xd8442f, 0xfffbe8, 0xff8ab0], jam: !horror });
     placed.push({ x, z, r: 0.5 });
@@ -663,7 +755,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   for (let i = 0; i < 380; i++) {
     const x = rng.range(-half + 1, half - 1), z = rng.range(-half + 1, half - 1);
     if (Math.abs(x) < AV + 0.6 || Math.abs(z) < AV + 0.6 || i % 3 === 0) continue; // keep the avenues clear
-    b.at(x, 0, z, rng.range(0, 6.28));
+    b.at(x, hAt(x, z), z, rng.range(0, 6.28));
     const k = rng.int(0, 6);
     if (horror) {
       if (k === 0) { b.box(P.stoneD, 0.5, 0.16, 0.36, 0, 0.08, 0); b.box(P.stone, 0.3, 0.12, 0.24, 0.3, 0.06, 0.2, 0, 0.6, 0); b.box(P.stoneD, 0.14, 0.08, 0.14, -0.3, 0.04, 0.26); }
@@ -671,12 +763,12 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       else if (k === 2) b.cyl(0x0c0a0c, rng.range(0.5, 1.1), rng.range(0.5, 1.1), 0.02, 9, 0, 0.012, 0);
       else if (k === 3) { b.cyl(P.metalD, 0.05, 0.05, rng.range(1.2, 2.6), 5, 0, 0.05, 0, HP, 0, 0); b.cyl(P.metalD, 0.08, 0.08, 0.12, 6, 0, 0.05, 0.4, HP); }
       else if (k === 4) { b.box(P.metal, 0.5, 0.1, 0.3, 0, 0.05, 0, 0, 0, 0.1); b.box(P.metalD, 0.1, 0.34, 0.1, 0.2, 0.16, 0, 0, 0, 0.5); if (rng.chance(0.5)) b.gbox(P.glow, 1.5, 0.06, 0.06, 0.06, -0.15, 0.13, 0); }
-      else if (k === 5) { b.box(P.cloth1, 0.7, 0.02, 0.5, 0, 0.012, 0); b.box(P.cloth2, 0.2, 0.022, 0.5, 0.1, 0.013, 0); }
+      else if (k === 5) { b.box(P.cloth1, 0.7, 0.02, 0.5, 0, 0.014, 0); b.box(P.cloth2, 0.2, 0.022, 0.5, 0.1, 0.015, 0); }
       else { b.cyl(P.metal, 0.14, 0.14, 0.2, 7, 0, 0.1, 0, HP * rng.int(0, 1)); b.cyl(P.accent, 0.145, 0.145, 0.05, 7, 0, 0.1, 0, 0); }
     } else {
       if (k === 0) { const c = [P.food1, P.cloth3, P.cloth2, P.accent][rng.int(0, 3)]; for (let j = 0; j < 3; j++) { const fx_ = (j - 1) * 0.2, fz = (j % 2) * 0.16; b.cyl(P.plant, 0.025, 0.025, 0.3, 4, fx_, 0.15, fz); b.ball(c, 0.09, 0, fx_, 0.33, fz); b.ball(P.glow, 0.04, 0, fx_, 0.37, fz); } }
       else if (k === 1) { b.ball(P.food1, 0.14, 0, 0, 0.13, 0); b.ball(P.food2, 0.12, 0, 0.26, 0.11, 0.1); b.cyl(P.plantD, 0.02, 0.02, 0.08, 4, 0, 0.28, 0); }
-      else if (k === 2) { b.box(P.cloth2, 0.4, 0.02, 0.4, 0, 0.012, 0); b.box(P.cloth1, 0.4, 0.022, 0.07, 0, 0.013, 0.1); b.box(P.cloth1, 0.07, 0.022, 0.4, 0.1, 0.013, 0); }
+      else if (k === 2) { b.box(P.cloth2, 0.4, 0.02, 0.4, 0, 0.014, 0); b.box(P.cloth1, 0.4, 0.022, 0.07, 0, 0.015, 0.1); b.box(P.cloth1, 0.07, 0.022, 0.4, 0.1, 0.015, 0); }
       else if (k === 3) { for (let j = 0; j < 4; j++) b.cone(j % 2 ? P.plant : P.plantD, 0.05, 0.26, 4, (j - 1.5) * 0.09, 0.13, (j % 2) * 0.08, 0, 0, (j - 1.5) * 0.2); }
       else if (k === 4) { for (let j = 0; j < 5; j++) b.box(j % 2 ? P.wood : P.cloth3, 0.06, 0.04, 0.06, rng.range(-0.3, 0.3), 0.02, rng.range(-0.3, 0.3)); }
       else if (k === 5) b.cyl([P.food1, P.food2, P.food3][rng.int(0, 2)], rng.range(0.3, 0.6), rng.range(0.3, 0.6), 0.02, 9, 0, 0.012, 0);
@@ -688,9 +780,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   {
     const dr = makeRng(seed * 9 + 2), flag = horror ? [P.cloth2, P.metalD, P.accent, P.cloth1, P.metal] : [P.cloth2, P.cloth3, P.accent, 0xffd84a, 0x6fd0ff];
     const bunting = (ax, az, bx, bz, hgt) => {
+      if (hAt(ax, az) > 0 || hAt(bx, bz) > 0 || hAt((ax + bx) / 2, (az + bz) / 2) > 0) return; // (raised ground has its own dressing)
       for (const [px, pz] of [[ax, az], [bx, bz]]) { b.cyl(horror ? P.metalD : P.woodD, 0.07, 0.09, hgt, 6, px, hgt / 2, pz, 0, 0, horror ? dr.range(-0.08, 0.08) : 0); if (horror) b.gbox(P.glow, 1.8, 0.14, 0.14, 0.14, px, hgt + 0.08, pz); else b.ball(0xffd84a, 0.12, 0, px, hgt + 0.08, pz); }
       const n = 11, yaw = Math.atan2(bx - ax, bz - az);
       for (let i = 1; i < n; i++) { const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = hgt - Math.sin(t * Math.PI) * 0.9; if (horror) { if (dr.chance(0.3)) continue; b.box(flag[i % flag.length], 0.3, 0.5 + (i % 3) * 0.16, 0.03, x, y - 0.3 - (i % 3) * 0.08, z, 0, yaw + HP2, dr.range(-0.2, 0.2)); b.box(0x101114, 0.5, 0.03, 0.03, x, y, z, 0, yaw + HP2, 0); if (i % 3 === 0) b.gball(P.glow, 2, 0.06, 0, x, y - 0.04, z); } else { b.cone(flag[i % flag.length], 0.2, 0.42, 3, x, y - 0.2, z, Math.PI, yaw, 0); if (i % 2) b.gball(0xffe6a0, 1.5, 0.07, 0, x, y + 0.04, z); } }
+      // the line itself, pole top to pole top, so the flags hang from something (and come down with it: supports.js)
+      const L = Math.hypot(bx - ax, bz - az) / n;
+      for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n, y0 = hgt - Math.sin(t0 * Math.PI) * 0.9, y1 = hgt - Math.sin(t1 * Math.PI) * 0.9, tm = (t0 + t1) / 2; b.box(horror ? 0x101114 : 0xf4e8d0, Math.hypot(L, y1 - y0) + 0.02, 0.025, 0.025, ax + (bx - ax) * tm, (y0 + y1) / 2, az + (bz - az) * tm, 0, yaw + HP2, Math.atan2(y0 - y1, L)); }
     };
     for (let d = 12; d < half - 5; d += 13) for (const s of [1, -1]) { bunting(-AV - 0.5, s * d, AV + 0.5, s * d, 3.6); bunting(s * d, -AV - 0.5, s * d, AV + 0.5, 3.6); }
     if (hasRing) for (let d = -RING + 9; d < RING - 6; d += 17) for (const s of [1, -1]) { if (Math.abs(d) < AV + 4) continue; bunting(s * RING - 2.7, d, s * RING + 2.7, d, 3.2); bunting(d, s * RING - 2.7, d, s * RING + 2.7, 3.2); }
@@ -699,6 +795,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     for (let i = 0; i < 150; i++) {
       const side = dr.int(0, 3), along = dr.range(AV + 2, half - 4) * dr.sign(), off = (AV + 1.0) * dr.sign();
       const x = side < 2 ? off : along, z = side < 2 ? along : off;
+      if (hAt(x, z) > 0) continue;
       if (horror) { b.torus(P.metalD, 0.28, 0.025, x, 0.28, z, 0, side < 2 ? 0 : HP2, 0, 7); b.torus(P.metal, 0.28, 0.025, x + (side < 2 ? 0 : 0.3), 0.28, z + (side < 2 ? 0.3 : 0), 0, side < 2 ? 0 : HP2, 0, 7); for (let k = 0; k < 2; k++) b.cyl(P.metalD, 0.02, 0.02, dr.range(0.4, 0.8), 4, x + dr.range(-0.3, 0.3), 0.3, z + dr.range(-0.3, 0.3), dr.range(-0.3, 0.3), 0, dr.range(-0.3, 0.3)); if (dr.chance(0.2)) b.gbox(P.glow, 1.6, 0.06, 0.06, 0.06, x, 0.1, z); continue; }
       b.ball(P.plant, 0.3, 0, x, 0.1, z, 1.4, 0.5, 1.2);
       for (let k = 0; k < 3; k++) { const fx_ = x + dr.range(-0.3, 0.3), fz = z + dr.range(-0.3, 0.3), fh = dr.range(0.3, 0.55); b.cyl(P.plant, 0.02, 0.02, fh, 4, fx_, fh / 2, fz); b.ball(dr.pick(fl), 0.1, 0, fx_, fh + 0.04, fz); b.ball(0xffd84a, 0.04, 0, fx_, fh + 0.1, fz); }
@@ -710,14 +807,14 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       let clear = true; for (const p of placed) if (Math.hypot(x - p.x, z - p.z) < p.r + 1.6) { clear = false; break; }
       if (!clear) continue;
       const c1 = dr.pick([0xd8442f, 0x6fb0e0, 0x7fc24a]), yaw = dr.range(0, 1.5);
-      b.at(x, 0, z, yaw);
-      if (horror) { b.box(P.cloth2, 2.4, 0.02, 2.4, 0, 0.012, 0); b.box(P.cloth1, 2.4, 0.022, 0.3, 0, 0.014, 0.6); b.cbox(P.metalD, 0.7, 0.36, 0.44, 0.5, 0.2, 0.3, 0.04); b.box(P.accent, 0.3, 0.1, 0.02, 0.5, 0.24, 0.53); for (let u = 0; u < 4; u++) b.cyl(P.accent, 0.04, 0.04, 0.18, 5, -0.5 + u * 0.14, 0.05, -0.3, HP2, u, 0); b.cyl(P.metal, 0.16, 0.16, 0.3, 7, -0.5, 0.15, 0.5); b.at(); i++; continue; }
-      b.box(0xfffbe8, 2.4, 0.02, 2.4, 0, 0.012, 0); for (let u = -2; u <= 2; u++) for (let v = -2; v <= 2; v++) if ((u + v) % 2 === 0) b.box(c1, 0.48, 0.022, 0.48, u * 0.48, 0.014, v * 0.48);
+      b.at(x, hAt(x, z), z, yaw);
+      if (horror) { b.box(P.cloth2, 2.4, 0.02, 2.4, 0, 0.014, 0); b.box(P.cloth1, 2.4, 0.022, 0.3, 0, 0.016, 0.6); b.cbox(P.metalD, 0.7, 0.36, 0.44, 0.5, 0.2, 0.3, 0.04); b.box(P.accent, 0.3, 0.1, 0.02, 0.5, 0.24, 0.53); for (let u = 0; u < 4; u++) b.cyl(P.accent, 0.04, 0.04, 0.18, 5, -0.5 + u * 0.14, 0.05, -0.3, HP2, u, 0); b.cyl(P.metal, 0.16, 0.16, 0.3, 7, -0.5, 0.15, 0.5); b.at(); i++; continue; }
+      b.box(0xfffbe8, 2.4, 0.02, 2.4, 0, 0.014, 0); for (let u = -2; u <= 2; u++) for (let v = -2; v <= 2; v++) if ((u + v) % 2 === 0) b.box(c1, 0.48, 0.022, 0.48, u * 0.48, 0.016, v * 0.48);
       b.cbox(P.wood, 0.6, 0.36, 0.44, 0.5, 0.2, 0.3, 0.05); b.torus(P.woodD, 0.24, 0.03, 0.5, 0.42, 0.3, 0, 0, 0, 8); b.cyl(0xfffbe8, 0.3, 0.3, 0.03, 10, -0.4, 0.04, -0.3); b.ball(dr.pick(fl), 0.14, 0, -0.4, 0.14, -0.3); b.ball(0xe6ac62, 0.16, 0, -0.5, 0.14, 0.5, 1.4, 0.7, 1);
       b.at(); i++;
     }
     // hot-air balloons hanging in the sky beyond the walls
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < (PLACE && PLACE.indoor ? 0 : 9); i++) { // (none indoors: there is no sky over a kitchen)
       const bb = new Builder(P), a = (i / 9) * 6.283 + dr.range(0, 0.5), d = half + dr.range(9, 20), c1 = dr.pick(fl), c2 = dr.pick([0xfffbe8, 0x6fd0ff, 0xffd84a]);
       if (horror) { bb.ball(P.metalD, 1.7, 1, 0, 2.4, 0, 2.2, 1, 1); bb.cbox(P.metal, 1.2, 0.08, 1.6, -3.2, 2.4, 0, 0.02); bb.cbox(P.metal, 1.2, 1.4, 0.08, -3.2, 2.9, 0, 0.02); bb.gbox(P.glow, 2.2, 0.3, 0.2, 0.3, 3.4, 2.2, 0); bb.cbox(P.metalD, 1.2, 0.5, 0.7, 0, 0.5, 0, 0.04); bb.cyl(0x101114, 0.02, 0.02, 9, 3, 0, -4.5, 0); } else { bb.lathe(c1, [[0.6, 0], [1.9, 1.4], [2.3, 2.8], [1.7, 4.0], [0, 4.5]], 12, 0, 0, 0); } if (!horror) for (let k = 0; k < 6; k++) { const an = (k / 6) * 6.283; bb.box(c2, 0.5, 3.6, 0.08, Math.cos(an) * 2.0, 2.4, Math.sin(an) * 2.0, 0, -an + Math.PI / 2, 0); }
       if (!horror) bb.cbox(P.wood, 0.8, 0.6, 0.8, 0, -1.2, 0, 0.05); if (!horror) for (const [x, z] of [[0.36, 0.36], [-0.36, 0.36], [0.36, -0.36], [-0.36, -0.36]]) bb.cyl(P.woodD, 0.015, 0.015, 1.2, 3, x, -0.5, z);
@@ -730,7 +827,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // onlookers round the edge of the market: they bounce along and jump when something goes well
   {
     const cr = makeRng(seed * 5 + 11);
-    for (let side = 0; side < 4; side++) for (let g2 = 0; g2 < 7; g2++) {
+    for (let side = 0; side < (PLACE && PLACE.indoor ? 0 : 4); side++) for (let g2 = 0; g2 < 7; g2++) { // (no crowd beyond the walls indoors)
       const cb = new Builder(P);
       for (let i = 0; i < 9; i++) {
         const x = (i - 4) * 1.5 + cr.range(-0.3, 0.3), z = cr.range(-0.6, 0.6), c = cr.pick([0xe8b06a, 0xf2d6a0, 0xc88a5a, 0xf7b0b8, 0xbfe0a0, 0xd8c0f0, 0xfff0d0]), s = cr.range(0.8, 1.15), ek = cr.int(0, 2);
@@ -751,7 +848,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   }
   // distant fires beyond the walls (war layer)
-  if (horror) for (let i = 0; i < 9; i++) { const side = i % 4, along = rng.range(-half, half), d = half + rng.range(7, 15); const fx_ = side === 0 ? along : side === 1 ? along : side === 2 ? d : -d, fz = side === 0 ? d : side === 1 ? -d : along; b.gbox(0xff5a1a, 2.4, 1.6, 0.5, 1.6, fx_, 0.3, fz); b.gbox(0xffc060, 2.6, 0.7, 0.3, 0.7, fx_, 0.5, fz); emitters.push({ kind: 'bigfire', x: fx_, y: 0.6, z: fz, rate: 14, acc: 0 }); }
+  if (horror && !(PLACE && PLACE.indoor)) for (let i = 0; i < 9; i++) { const side = i % 4, along = rng.range(-half, half), d = half + rng.range(7, 15); const fx_ = side === 0 ? along : side === 1 ? along : side === 2 ? d : -d, fz = side === 0 ? d : side === 1 ? -d : along; b.gbox(0xff5a1a, 2.4, 1.6, 0.5, 1.6, fx_, 0.3, fz); b.gbox(0xffc060, 2.6, 0.7, 0.3, 0.7, fx_, 0.5, fz); emitters.push({ kind: 'bigfire', x: fx_, y: 0.6, z: fz, rate: 14, acc: 0 }); }
   // ---------- districts: named quarters with their own floor, dressing and light ----------
   const districts = [];
   {
@@ -767,16 +864,44 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     for (const d of districts) { const q = Math.hypot(x - d.x, z - d.z) / d.r; if (q < bd) { bd = q; best = d; } }
     return best;
   };
+  const mixc = (a, c, t) => new THREE.Color(a).lerp(new THREE.Color(c), t).getHex();
+  // the raised ground itself (see "height" above): one merged, static mesh for every terrace and court on the level. Each step is a
+  // slab in the riser colour with a lighter plate set into its top, so the treads read as steps from the play camera; the top level
+  // takes the tint of the quarter it stands in. A lit post marks each corner of a terrace and each end of a court's bank.
+  if (feats.length) {
+    // (war layer: the floor is near black, so the steps are mid-grey plate with a lit line in the quarter's colour along every edge)
+    const hb = new Builder(P), lr = makeRng(seed * 41 + 5), side = horror ? 0x2c3442 : P.stoneD, tread = horror ? 0x4a556c : P.stone;
+    for (const f of feats) {
+      const D = districtAt(f.x, f.z) || districts[0], tint = D.tint, topc = mixc(horror ? 0x5a6684 : P.stone, tint, horror ? 0.3 : 0.34), court = f.kind === 'court', line = mixc(tint, 0xffffff, 0.25);
+      for (const s of f.rects) {
+        hb.box(side, s.hx * 2, s.rise, s.hz * 2, s.x, s.y - s.rise / 2, s.z); hb.box(s.y === f.y ? topc : tread, s.hx * 2 - 0.5, 0.06, s.hz * 2 - 0.5, s.x, s.y - 0.018, s.z);
+        if (horror) for (const q of [1, -1]) { hb.gbox(line, 1.5, s.hx * 2 - 0.3, 0.05, 0.1, s.x, s.y + 0.03, s.z + q * (s.hz - 0.12)); hb.gbox(line, 1.5, 0.1, 0.05, s.hz * 2 - 0.3, s.x + q * (s.hx - 0.12), s.y + 0.03, s.z); }
+      }
+      const pts = court ? [[-6.4, f.hz + 3], [6.4, f.hz + 3], [-6.4, -f.hz - 3], [6.4, -f.hz - 3]] : [[f.hx - 0.5, f.hz - 0.5], [-f.hx + 0.5, f.hz - 0.5], [f.hx - 0.5, -f.hz + 0.5], [-f.hx + 0.5, -f.hz + 0.5]];
+      for (const [ox, oz] of pts) {
+        const x = f.x + ox, z = f.z + oz;
+        hb.box(side, 0.5, 1.0, 0.5, x, f.y + 0.5, z); hb.box(horror ? P.accent : P.cloth2, 0.64, 0.12, 0.64, x, f.y + 1.03, z);
+        if (horror) hb.gbox(tint, 2.2, 0.3, 0.3, 0.3, x, f.y + 1.26, z); else hb.gball(mixc(0xffe6a0, tint, 0.4), 1.5, 0.22, 0, x, f.y + 1.3, z);
+        obstacles.push({ x, z, hx: 0.3, hz: 0.3, h: 1.1, alive: true, nobreak: true, sturdy: true, kind: 'steppost' }); placed.push({ x, z, r: 0.4 }); // (part of the steps: it stays in their mesh)
+      }
+      if (!court) { // on top: a mast with the quarter's pennant, and a corner of low wall to fight from
+        hb.box(horror ? P.metalD : P.woodD, 0.18, 4.6, 0.18, f.x, f.y + 2.3, f.z); hb.box(tint, 1.6, 0.9, 0.06, f.x + 0.9, f.y + 4.0, f.z); if (horror) hb.gbox(tint, 2, 0.26, 0.26, 0.26, f.x, f.y + 4.7, f.z); else hb.ball(tint, 0.24, 0, f.x, f.y + 4.75, f.z);
+        const wx = f.x - Math.min(2.5, f.hx - 3.6), wz = f.z - f.hz + 2.2;
+        if (flat(wx, wz, 3.2)) { b.at(wx, f.y, wz, 0); addStatic(lowWall(b, P, lr, horror), wx, wz, 0); b.at(wx + 1.9, f.y, wz + 1.1, HP2); addStatic(lowWall(b, P, lr, horror), wx + 1.9, wz + 1.1, 1); b.at(0, 0, 0, 0); }
+      }
+    }
+    const sm = hb.build(WMAT); sm.userData.dyn = true; /* never cut up for the breakable props that stand on it (destruct.js) */ sm.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(sm);
+  }
   for (const d of districts) {
     const dr = makeRng(seed * 131 + d.id * 977 + 3);
     // floor tint
     const quads = [];
     const x0 = Math.floor(d.x - d.r * 1.6), x1 = Math.ceil(d.x + d.r * 1.6), z0 = Math.floor(d.z - d.r * 1.6), z1 = Math.ceil(d.z + d.r * 1.6);
     for (let z = z0; z < z1; z += 2) { let run = null; for (let x = x0; x <= x1; x += 2) { const on = x < x1 && (CUT ? sdL(x + 1, z + 1) > 1.7 : sdf(x + 1, z + 1) > -0.2) && districtAt(x + 1, z + 1) === d; if (on && run === null) run = x; else if (!on && run !== null) { quads.push([run, x, z, z + 2]); run = null; } } }
-    if (quads.length) { const fm = quadMesh(quads, 0.022, new THREE.MeshBasicMaterial({ color: d.tint, transparent: true, opacity: horror ? 0.3 : 0.2, depthWrite: false })); fm.layers.set(1); fm.renderOrder = -1; scene.add(fm); }
+    if (quads.length) { const fm = quadMesh(quads, 0.006, new THREE.MeshBasicMaterial({ color: d.tint, transparent: true, opacity: horror ? 0.3 : 0.2, depthWrite: false })); fm.layers.set(1); fm.renderOrder = -1; scene.add(fm); }
     // a banner pole and a pool of the quarter's own light
     { const a = dr.range(0, 6.283), px = d.x + Math.cos(a) * d.r * 0.5, pz = d.z + Math.sin(a) * d.r * 0.5;
-      if (sdf(px, pz) > 2) { b.at(px, 0, pz, 0); b.box(horror ? P.metalD : P.cloth2, 0.22, 5.2, 0.22, 0, 2.6, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 4.5, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 3.3, 0); if (horror) b.gbox(d.tint, 2, 0.3, 0.3, 0.3, 0, 5.3, 0); else b.ball(d.tint, 0.26, 0, 0, 5.4, 0); b.at(0, 0, 0, 0); }
+      if (sdf(px, pz) > 2) { b.at(px, hAt(px, pz), pz, 0); b.box(horror ? P.metalD : P.cloth2, 0.22, 5.2, 0.22, 0, 2.6, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 4.5, 0); b.box(d.tint, 1.7, 1.0, 0.08, 0.95, 3.3, 0); if (horror) b.gbox(d.tint, 2, 0.3, 0.3, 0.3, 0, 5.3, 0); else b.ball(d.tint, 0.26, 0, 0, 5.4, 0); b.at(0, 0, 0, 0); }
       lightPool(d.x, d.z, Math.min(16, d.r * 0.6), d.tint, horror ? 0.34 : 0.16); }
     // the quarter's signature piece: one tall thing that matches its name and can be picked out from the hub (places.js).
     // It stands on the far side of the quarter from the centre of the level, so the way in never runs into it.
@@ -785,22 +910,24 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       for (let t = 0; t < 60; t++) {
         const a = t < 14 ? base + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 0.42 : dr.range(0, 6.283), q = d.r * (t < 8 ? 0.5 : t < 14 ? 0.32 : dr.range(0.2, 0.8)), x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
         if (!fits(x, z, t < 30 ? 3.4 : 2.4) || sdf(x, z) < (t < 30 ? 6 : 4.5) || districtAt(x, z) !== d) continue;
-        b.at(x, 0, z, 0); const sg = buildSignature(b, P, dr, horror, d); b.at(0, 0, 0, 0);
+        b.at(x, hAt(x, z), z, 0); const sg = buildSignature(b, P, dr, horror, d); b.at(0, 0, 0, 0);
         addStatic(sg.fp, x, z, 0); d.sig = { x, z, kind: sg.kind, h: sg.fp.h }; lightPool(x, z, 7, d.tint, horror ? 0.4 : 0.2);
         break;
       }
     }
     // cover where fights now happen: two corners of low wall in every outer quarter (squads step behind them between attacks).
     // Each is an L of two pieces, off the lanes and well clear of the quarter's centre, where the routes arrive.
-    if (d.id > 0) for (let c = 0, t = 0; c < 2 && t < 40; t++) {
+    // (a level with six or seven quarters gives its small ones one corner, and every quarter a little less dressing, so the level as a
+    // whole carries about what five quarters did: each standing prop and breakable is a scene node of its own once the battle starts)
+    if (d.id > 0) for (let c = 0, t = 0; c < (districts.length > 5 && d.r < 34 ? 1 : 2) && t < 40; t++) {
       const a = dr.range(0, 6.283), q = d.r * dr.range(0.42, 0.8), x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
       if (!fits(x, z, 3.2) || sdf(x, z) < 5 || districtAt(x, z) !== d || Math.hypot(x - d.x, z - d.z) < 9) continue;
       const cpx = (cpos || [0, 0])[0], cpz = (cpos || [0, 0])[1]; if (Math.hypot(x - cpx, z - cpz) < 24 || (opts.spawn && Math.hypot(x - opts.spawn[0], z - opts.spawn[1]) < 15)) continue;
-      b.at(x, 0, z, 0); addStatic(lowWall(b, P, dr, horror), x, z, 0); b.at(x + 1.9, 0, z + 1.1, HP2); addStatic(lowWall(b, P, dr, horror), x + 1.9, z + 1.1, 1); b.at(0, 0, 0, 0); c++;
+      { const y = hAt(x, z); b.at(x, y, z, 0); addStatic(lowWall(b, P, dr, horror), x, z, 0); b.at(x + 1.9, y, z + 1.1, HP2); addStatic(lowWall(b, P, dr, horror), x + 1.9, z + 1.1, 1); b.at(0, 0, 0, 0); c++; }
     }
     // dressing that belongs to this quarter
     const brk = ['dcrate', 'dkeg', 'dtable', 'dchair', 'dbin', 'dplanter', 'dlantern', 'dsign', 'dcart', 'dpot'].filter((k) => BREAKABLES[k]);
-    let made = 0; const want = Math.round(6 + d.r * 0.35);
+    let made = 0; const want = Math.round((6 + d.r * 0.35) * Math.min(1, 5.2 / districts.length));
     for (let t = 0; t < 120 && made < want; t++) {
       const a = dr.range(0, 6.283), q = Math.sqrt(dr.range(0.05, 1)) * d.r * 0.85, x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
       if (!fits(x, z, 1.8) || districtAt(x, z) !== d) continue;
@@ -809,6 +936,52 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       addProp(name, x, z, dr.int(0, 3)); made++;
     }
     b.at(0, 0, 0, 0);
+    // the quarter's own street furniture: lamps of one design (four designs, by quarter), bunting in its colours strung between
+    // them, its own pattern of drain cover, and a dashed ring in its colour round its middle: a quarter is told from the next by
+    // more than the tint of its floor. All of it goes into the level's merged static mesh.
+    {
+      const st = d.id % 4, lit = horror ? d.tint : mixc(0xffe6a0, d.tint, 0.45), post = horror ? P.metalD : [P.woodD, 0xfaf3e4, P.metalD, P.stoneD][st], lamps = [];
+      const cols = [d.tint, mixc(d.tint, 0xffffff, 0.6), mixc(d.tint, horror ? 0x000000 : 0xff5a7a, 0.45)], land = CUT ? sdL : sdf;
+      const lamp = (x, y, z) => {
+        b.at(x, y, z, 0);
+        if (horror) b.gcyl(lit, 0.42, 2.1, 2.1, 0.02, 14, 0, 0.036, 0); // war layer: its light lies on the dark floor as a dim disc of the quarter's colour
+        if (st === 0) { b.cyl(post, 0.08, 0.11, 3.2, 6, 0, 1.6, 0); b.cyl(post, 0.2, 0.26, 0.2, 8, 0, 0.1, 0); if (horror) b.gbox(lit, 2.2, 0.34, 0.34, 0.34, 0, 3.35, 0); else b.gball(lit, 1.6, 0.3, 0, 0, 3.4, 0); }
+        else if (st === 1) { b.cyl(post, 0.08, 0.1, 3.6, 6, 0, 1.8, 0); b.box(post, 1.7, 0.1, 0.1, 0, 3.5, 0); for (const s of [1, -1]) { b.box(post, 0.04, 0.4, 0.04, s * 0.75, 3.26, 0); b.gbox(lit, horror ? 2.2 : 1.5, 0.3, 0.4, 0.3, s * 0.75, 2.9, 0); } }
+        else if (st === 2) { b.cyl(post, 0.07, 0.09, 3.0, 6, 0, 1.5, 0); b.box(post, 0.9, 0.08, 0.08, 0.45, 2.96, 0); b.cone(horror ? P.metal : P.cloth2, 0.34, 0.3, 6, 0.85, 2.82, 0); if (horror) b.gbox(lit, 2.2, 0.22, 0.3, 0.22, 0.85, 2.52, 0); else b.gball(lit, 1.6, 0.2, 0, 0.85, 2.56, 0); }
+        else { b.cyl(post, 0.2, 0.24, 1.0, 8, 0, 0.5, 0); b.gbox(lit, horror ? 2.2 : 1.5, 0.46, 0.16, 0.46, 0, 0.86, 0); b.cyl(post, 0.24, 0.2, 0.14, 8, 0, 1.07, 0); }
+        b.at(0, 0, 0, 0);
+      };
+      const nL = st === 3 ? 7 : 5, a0 = dr.range(0, 6.283);
+      for (let k = 0, t = 0; k < nL && t < nL * 4; t++) {
+        const lap = Math.floor(t / nL), a = a0 + (t / nL) * 6.283 + lap * 0.3, q = d.r * (0.5 - lap * 0.09), x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
+        if (!fits(x, z, 0.7) || sdf(x, z) < 3 || districtAt(x, z) !== d) continue;
+        const y = hAt(x, z); lamp(x, y, z); placed.push({ x, z, r: 0.5 }); lamps.push([x, y, z]); k++; // (a slim post, like the bunting poles: nothing to walk into, and it stays in the merged mesh)
+      }
+      if (st !== 3) for (let k = 0; k + 1 < lamps.length; k++) {
+        const [ax, ay, az] = lamps[k], [bx, by, bz] = lamps[k + 1], L = Math.hypot(bx - ax, bz - az); if (L > 22 || L < 4 || ay !== by) continue;
+        const n = Math.max(5, Math.round(L / 1.3)), yaw = Math.atan2(bx - ax, bz - az), top = (st === 1 ? 3.45 : st === 0 ? 3.1 : 2.9) + ay;
+        for (let i = 1; i < n; i++) {
+          const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = top - Math.sin(t * Math.PI) * Math.min(0.9, L * 0.05), c = cols[i % 3];
+          if (st === 0) b.cone(c, 0.22, 0.46, 3, x, y - 0.24, z, Math.PI, yaw, 0); else if (st === 1) b.box(c, 0.5, 0.5, 0.04, x, y - 0.27, z, 0, yaw + HP2, 0); else if (horror) b.gbox(c, 1.6, 0.18, 0.18, 0.18, x, y - 0.1, z); else b.ball(c, 0.17, 0, x, y - 0.13, z);
+        }
+        // the line, lamp to lamp in one piece, so what hangs on it hangs from the lamps (supports.js)
+        const sag = Math.min(0.9, L * 0.05), Ls = L / n;
+        for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n, y0 = top - Math.sin(t0 * Math.PI) * sag, y1 = top - Math.sin(t1 * Math.PI) * sag, tm = (t0 + t1) / 2; b.box(horror ? 0x101114 : P.woodD, Math.hypot(Ls, y1 - y0) + 0.03, 0.03, 0.03, ax + (bx - ax) * tm, (y0 + y1) / 2, az + (bz - az) * tm, 0, yaw + HP2, Math.atan2(y0 - y1, Ls)); }
+      }
+      const dk = horror ? 0x0b0b0e : 0x4a4f52, rim = horror ? P.metal : 0x8a8f98;
+      for (let k = 0, t = 0; k < 7 && t < 50; t++) {
+        const a = dr.range(0, 6.283), q = d.r * dr.range(0.15, 0.8), x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q, yaw = dr.int(0, 3) * HP2;
+        if (land(x, z) < 3 || hAt(x, z) > 0 || !flat(x, z, 1.6) || districtAt(x, z) !== d || (PLAN.at(x, z) & (R.GATE | R.SPAWN))) continue;
+        b.at(x, 0, z, yaw);
+        if (st === 0) { b.cyl(rim, 0.8, 0.8, 0.02, 12, 0, 0.022, 0); b.cyl(dk, 0.66, 0.66, 0.02, 12, 0, 0.026, 0); b.box(rim, 1.2, 0.02, 0.1, 0, 0.03, 0); b.box(rim, 0.1, 0.02, 1.2, 0, 0.03, 0); }
+        else if (st === 1) { b.box(rim, 3.2, 0.02, 0.56, 0, 0.022, 0); for (let j = -3; j <= 3; j++) b.box(dk, 0.3, 0.02, 0.4, j * 0.44, 0.026, 0); }
+        else if (st === 2) { b.box(rim, 1.3, 0.02, 1.3, 0, 0.022, 0); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) b.box(dk, 0.3, 0.02, 0.3, i * 0.38, 0.026, j * 0.38); }
+        else { b.box(d.tint, 1.5, 0.02, 1.5, 0, 0.022, 0, 0, Math.PI / 4, 0); b.box(horror ? 0x15171b : 0xfffbe8, 1.0, 0.02, 1.0, 0, 0.026, 0, 0, Math.PI / 4, 0); b.box(d.tint, 0.5, 0.02, 0.5, 0, 0.03, 0, 0, Math.PI / 4, 0); }
+        b.at(0, 0, 0, 0); k++;
+      }
+      if (d.id > 0) { const rr = Math.min(9, d.r * 0.3); for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283, x = d.x + Math.cos(a) * rr, z = d.z + Math.sin(a) * rr; if (land(x, z) < 1.5 || hAt(x, z) > 0) continue; b.box(i % 2 ? d.tint : (horror ? P.metalD : 0xfffbe8), 1.4, 0.02, 0.34, x, 0.024, z, 0, -a + HP2, 0); } }
+      d.lamp = st;
+    }
   }
 
   // ---------- travelling levels: gates between one space and the next ----------
@@ -840,7 +1013,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const EDGE = SHP.edge, quads = [];
     // the edge at ground level: banks down to lowered water, a retaining wall under the town, or a drop (edge.js); spans over water (bridges.js)
     const mkWater = () => { const wm = new THREE.ShaderMaterial({ vertexShader: WATER_VERT, fragmentShader: WATER_FS, uniforms: { ...WXU, time: { value: 0 }, c1: { value: new THREE.Color(horror ? 0x10221f : 0x4fa8c0) }, c2: { value: new THREE.Color(horror ? 0x1c3a34 : 0x86d4e0) }, c3: { value: new THREE.Color(horror ? 0x4affc0 : 0xeafcff) } } }); waterMats.push(wm); return wm; };
-    edgeInfo = buildEdge({ scene, eb, P, horror, sdf, sdL, half, EDGE, WL, rimWater: !!water, mkWater, kind: SHP.kind, seed, TU: TEX_UNITS, bg: scene.background, BR });
+    edgeInfo = buildEdge({ scene, eb, P, horror, sdf, sdL, half, EDGE, WL, rimWater: !!water, mkWater, kind: SHP.kind, seed, TU: TEX_UNITS, bg: scene.background, BR, indoor: !!(PLACE && PLACE.indoor) });
     BR.build(eb, P, scene, { obstacles, plan: PLAN });
     if (EDGE === '-') {
       let wm = water ? water.material : null;
@@ -880,6 +1053,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
           continue;
         }
         if (camSide && type === 3) { const c = horror ? [P.stoneD, 0x2a2c36][hsh % 2] : [P.stone, P.stoneD, 0xdfe9f2][hsh % 3]; eb.box(c, 1.5 + (hsh % 3) * 0.4, 0.5 + (hsh % 3) * 0.14, 1.4 + (hsh % 4) * 0.3, 0, 0.1, 0.5, 0, (hsh % 6) * 0.5, 0); continue; }
+        if (PLACE && PLACE.indoor) continue; // indoors the far sides are the kitchen wall (below): no house fronts, hedges or trucks behind it
         if (type === 0) { // shop and house fronts
           const H = 2.3 + (hsh % 5) * 0.45, wall = horror ? [P.stoneD, P.metalD, 0x22242c][hsh % 3] : [0xf4e2c4, 0xe8c8b0, 0xd8e4c8, 0xf0d0d8][hsh % 4];
           eb.box(wall, 3.3, H, 3.2, 0, H / 2, 0.6); eb.box(horror ? 0x0c0d10 : [0xb85a3a, 0x8a5a4a, 0x5a7a8a][hsh % 3], 3.6, 0.34, 3.5, 0, H + 0.17, 0.6);
@@ -910,6 +1084,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       const mx = Math.max(Math.abs(c.x), Math.abs(c.z)), big = Math.max(sz.x, sz.z) > 30;
       // where the floor is cut to the land (water and cliff levels), flat paving must lie wholly on it: nothing may hang out over the drop
       if (filter && CUT && g.boundingBox.max.y < 0.15) { const bb = g.boundingBox, q = big ? 9 : Math.max(sz.x, sz.z) > 6 ? 4 : 2; let off = false; for (let i = 0; i <= q && !off; i++) for (let j = 0; j <= q; j++) if (sdL(bb.min.x + (sz.x * i) / q, bb.min.z + (sz.z * j) / q) < 0.3) { off = true; break; } if (off) { g.dispose(); continue; } }
+      if (filter && feats.length && !big) { const hy = hAt(c.x, c.z); if (hy > 0 && g.boundingBox.min.y < hy - 0.3) { g.dispose(); continue; } } // whatever was laid on the flat plan under raised ground (kerbs, paint, a bed of flowers) is not built
       if (filter && mx <= half + 1.3 && ((sdf(c.x, c.z) < -0.4 && !big) || mx > half - 0.4 || (!big && g.boundingBox.max.y > 0.35 && SHP.corridor(c.x, c.z, 0)))) { g.dispose(); continue; }
       const k = big || mx > half + 2 ? 'all' : Math.floor((c.x + 440) / CH) + ',' + Math.floor((c.z + 440) / CH);
       let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: k === 'all' }));
@@ -922,26 +1097,47 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // ones, where a wall would hide the floor) stands a tiled wall with ranges, counters and shelves against it. It is all just
   // outside the footprint, so there is nothing to walk into and no route to keep clear (it goes in the edge builder: the level's own
   // builder throws away anything standing off the footprint).
-  if (PLACE && PLACE.indoor) {
-    const seen = [], tile = horror ? P.metalD : 0xf4efe2, band = horror ? P.accent : 0x3f8f7a, top = horror ? P.metal : 0xd8e4e0, steel = horror ? P.metal : 0xc8d0d8, wood = horror ? P.metalD : P.wood;
-    for (let z = -half - 2; z <= half + 2; z += 1.6) for (let x = -half - 2; x <= half + 2; x += 1.6) {
-      const s0 = sdf(x, z); if (s0 > -1.6 || s0 < -2.9) continue;
-      const gx = sdf(x + 1, z) - sdf(x - 1, z), gz = sdf(x, z + 1) - sdf(x, z - 1), gl = Math.hypot(gx, gz);
-      if (gl < 0.5 || (gx + gz) / gl < 0.35 || seen.some((q) => Math.hypot(q[0] - x, q[1] - z) < 3.1)) continue;
-      // where the footprint turns a corner there can be floor behind a far wall as well: no panel stands where it (or the counter in front of it) would hide any
-      { let hid = false; for (const [ox, oz] of [[0, 0], [1.9, 0], [-1.9, 0], [0, 1.9], [0, -1.9], [1.4, 1.4], [-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4]]) if (hidesFloor(sdf, x + ox, z + oz, 6.2, 0.2, 0.2)) { hid = true; break; } if (hid) continue; }
-      seen.push([x, z]); const n = seen.length;
-      eb.at(x, 0, z, Math.atan2(gx, gz));
-      eb.box(tile, 3.4, 5.6, 0.5, 0, 2.8, 0); eb.box(band, 3.4, 0.3, 0.56, 0, 3.3, 0); eb.box(top, 3.4, 0.26, 0.6, 0, 5.6, 0);
-      for (let k = -1; k <= 1; k++) eb.box(top, 0.05, 2.9, 0.52, k * 1.1, 1.6, 0.02);
-      if (n % 3 === 0) { eb.cbox(steel, 2.6, 1.15, 1.0, 0, 0.58, 0.8, 0.05); eb.gbox(horror ? P.glow : 0xffa040, horror ? 2.4 : 1.7, 1.6, 0.5, 0.06, 0, 0.55, 1.31); eb.cbox(steel, 2.8, 0.5, 1.2, 0, 3.9, 0.7, 0.05); eb.box(steel, 0.5, 1.4, 0.5, 0, 4.8, 0.5); for (let k = -1; k <= 1; k++) eb.cyl(horror ? P.metalD : 0x3a3a44, 0.28, 0.24, 0.3, 8, k * 0.8, 1.3, 0.8); }
-      else if (n % 3 === 1) { eb.cbox(wood, 3.0, 1.0, 0.9, 0, 0.5, 0.78, 0.05); eb.box(top, 3.1, 0.08, 1.0, 0, 1.03, 0.78); eb.cyl(horror ? P.metalD : 0x3a3a44, 0.36, 0.3, 0.44, 9, -0.8, 1.28, 0.8); if (horror) eb.gbox(P.glow2 || P.glow, 2.0, 0.9, 0.3, 0.06, 0.6, 1.2, 0.8); else { eb.cyl(0xffffff, 0.3, 0.3, 0.05, 9, 0.5, 1.1, 0.8); eb.ball(P.food1, 0.18, 0, 0.5, 1.24, 0.8); } for (let k = 0; k < 4; k++) eb.cyl(steel, 0.02, 0.02, 0.6, 4, -1.1 + k * 0.7, 4.1, 0.34); for (let k = 0; k < 4; k++) eb.cyl(horror ? P.metalD : [0xc8704a, 0x3a3a44][k % 2], 0.22, 0.22, 0.05, 8, -1.1 + k * 0.7, 3.8, 0.36, HP2, 0, 0); }
+  // The wall is one unbroken run drawn along a contour of the footprint (it used to be separate panels with gaps, sunk into the
+  // terrace), standing on the terrace step 1.3 beyond the kerb, checker-tiled below a coloured band, with a lintel over every
+  // gateway and tram mouth. It is built with the gateways, once the tram line is known. Beyond it there is no town: see W.indoor.
+  const INDOOR = !!(PLACE && PLACE.indoor);
+  const indoorWalls = !INDOOR ? null : (eb) => {
+    const TH = edgeInfo.TH || 0, H = TH + 6.4, steel = horror ? P.metal : 0xc8d0d8, wood = horror ? P.metalD : P.wood, top = horror ? P.metal : 0xd8e4e0;
+    const S = { skirt: new Strip(eb), tA: new Strip(eb), tB: new Strip(eb), band: new Strip(eb), up: new Strip(eb), corn: new Strip(eb), cap: new Strip(eb) };
+    const COL = horror ? { skirt: 0x15171b, tA: 0x4a5362, tB: 0x394150, band: P.accent, up: 0x2f3540, corn: 0x1c1f25, cap: 0x596270 } : { skirt: 0x2f6f60, tA: 0xffffff, tB: 0xcfe8de, band: 0x3f8f7a, up: 0xf7ecd6, corn: 0xa9743f, cap: 0xc99a5c };
+    const T = tramLine, G = edgeInfo.gateways || [];
+    // an opening: where the tram line runs out through the wall, and at each gate or loading bay
+    const opening = (x, z) => { if (T) { const rx = x - T.ax, rz = z - T.az, u = rx * T.dx + rz * T.dz; if ((u < 3 || u > T.len - 3) && Math.abs(rx * T.dz - rz * T.dx) < 3.3) return true; } for (const g of G) if ((g.kind === 'gate' || g.kind === 'bay') && Math.hypot(x - g.x - g.nx * 3.8, z - g.z - g.nz * 3.8) < 3.7) return true; return false; };
+    let n = 0, run = 0;
+    for (const L of contours(sdf, half, -1.3, 2)) {
+      const N = L.length, segs = L.closed ? N : N - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = L[i], b = L[(i + 1) % N], ux = (a.nx + b.nx) / 2, uz = (a.nz + b.nz) / 2, ul = Math.hypot(ux, uz) || 1;
+        // only walls whose inner face looks at the camera; and where the footprint turns a corner there can be floor behind a far wall as well: none stands where it would hide any
+        if (-(ux + uz) / ul < 0.35 || hidesFloor(sdf, a.x, a.z, H, 0.2, 0.2) || hidesFloor(sdf, b.x, b.z, H, 0.2, 0.2)) { run = 0; continue; }
+        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, open = opening(mx, mz);
+        const face = (st, y0, y1) => st.quad([a.x, y0, a.z], [b.x, y0, b.z], [b.x, y1, b.z], [a.x, y1, a.z], -ux, 0, -uz);
+        if (!open) { face(S.skirt, TH, TH + 0.4); face(n % 2 ? S.tA : S.tB, TH + 0.4, TH + 1.7); face(n % 2 ? S.tB : S.tA, TH + 1.7, TH + 3.0); face(S.band, TH + 3.0, TH + 3.4); }
+        face(S.up, open ? TH + 4.3 : TH + 3.4, H - 0.5); face(S.corn, H - 0.5, H);
+        S.cap.quad([a.x, H, a.z], [b.x, H, b.z], [b.x + b.nx * 0.7, H, b.z + b.nz * 0.7], [a.x + a.nx * 0.7, H, a.z + a.nz * 0.7], 0, 1, 0);
+        n++; run = open ? 0 : run + 1;
+        // something against the wall every third length, where the wall runs straight and nothing would reach in over the floor
+        if (open || run % 3 !== 2 || a.nx * b.nx + a.nz * b.nz < 0.96 || sdf(mx - (ux / ul) * 1.7, mz - (uz / ul) * 1.7) > 0.7 || opening(mx - (uz / ul) * 2.4, mz + (ux / ul) * 2.4) || opening(mx + (uz / ul) * 2.4, mz - (ux / ul) * 2.4)) continue;
+        const fk = (run - 2) / 3 % 4;
+        eb.at(mx, TH, mz, Math.atan2(-ux, -uz));
+        if (fk === 3) { // the pass: a lit hatch with a shelf under it
+          eb.box(horror ? 0x08090c : 0x3a2a22, 2.7, 1.6, 0.12, 0, 2.2, 0.08); eb.gbox(horror ? P.glow : 0xffc070, horror ? 2.2 : 1.5, 2.3, 1.2, 0.06, 0, 2.2, 0.16); eb.box(wood, 3.0, 0.14, 0.7, 0, 1.36, 0.35); eb.box(steel, 2.9, 0.12, 0.5, 0, 3.1, 0.3); for (let k = -1; k <= 1; k++) { eb.cyl(0xffffff, 0.24, 0.24, 0.05, 8, k * 0.9, 1.46, 0.4); if (!horror) eb.ball([P.food1, P.food2, P.food3][k + 1], 0.15, 0, k * 0.9, 1.58, 0.4); }
+        } else
+        if (fk === 0) { eb.cbox(steel, 2.6, 1.15, 1.0, 0, 0.58, 0.8, 0.05); eb.gbox(horror ? P.glow : 0xffa040, horror ? 2.4 : 1.7, 1.6, 0.5, 0.06, 0, 0.55, 1.31); eb.cbox(steel, 2.8, 0.5, 1.2, 0, 3.9, 0.7, 0.05); eb.box(steel, 0.5, 1.4, 0.5, 0, 4.8, 0.5); for (let k = -1; k <= 1; k++) eb.cyl(horror ? P.metalD : 0x3a3a44, 0.28, 0.24, 0.3, 8, k * 0.8, 1.3, 0.8); }
+      else if (fk === 1) { eb.cbox(wood, 3.0, 1.0, 0.9, 0, 0.5, 0.78, 0.05); eb.box(top, 3.1, 0.08, 1.0, 0, 1.03, 0.78); eb.cyl(horror ? P.metalD : 0x3a3a44, 0.36, 0.3, 0.44, 9, -0.8, 1.28, 0.8); if (horror) eb.gbox(P.glow2 || P.glow, 2.0, 0.9, 0.3, 0.06, 0.6, 1.2, 0.8); else { eb.cyl(0xffffff, 0.3, 0.3, 0.05, 9, 0.5, 1.1, 0.8); eb.ball(P.food1, 0.18, 0, 0.5, 1.24, 0.8); } for (let k = 0; k < 4; k++) eb.cyl(steel, 0.02, 0.02, 0.6, 4, -1.1 + k * 0.7, 4.1, 0.34); for (let k = 0; k < 4; k++) eb.cyl(horror ? P.metalD : [0xc8704a, 0x3a3a44][k % 2], 0.22, 0.22, 0.05, 8, -1.1 + k * 0.7, 3.8, 0.36, HP2, 0, 0); }
       else { for (let r = 0; r < 3; r++) { eb.box(wood, 3.0, 0.1, 0.6, 0, 1.2 + r * 1.2, 0.5); for (let q = 0; q < 5; q++) { if (horror) eb.cbox(q % 2 ? P.metalD : P.accent, 0.44, 0.6, 0.44, -1.2 + q * 0.6, 1.56 + r * 1.2, 0.5, 0.03); else eb.cyl([P.food1, P.food2, P.food3, 0xfaf3e4, P.cloth3][(q + r) % 5], 0.2, 0.2, 0.6, 7, -1.2 + q * 0.6, 1.56 + r * 1.2, 0.5); } } eb.cbox(wood, 2.4, 0.8, 0.8, 0, 0.4, 0.75, 0.05); }
       eb.at(0, 0, 0, 0);
+      }
+      for (const k in S) S[k].flush(COL[k], k === 'cap' ? 0 : horror ? 0.9 : 0.84); // the faces are unlit: every far wall faces away from the sun
     }
-    scene.userData.indoorWalls = seen.length;
-  }
-  rimDecor(b, P, rng, arenaId, horror, half, SHP.edge === 'town' ? 0.85 : 0); // town levels: the streets beyond sit on the terrace (edge.js TH)
+    scene.userData.indoorWalls = n;
+  };
+  rimDecor(INDOOR ? new Builder(P) : b, P, rng, arenaId, horror, half, SHP.edge === 'town' ? 0.85 : 0); // (indoors it is built and dropped: nothing lies out in the dark beyond a kitchen's walls, and the random sequence stays as it was) // town levels: the streets beyond sit on the terrace (edge.js TH)
   const staticMesh = buildChunked(b, true);
   scene.add(staticMesh);
   { const em = buildChunked(eb, false); em.userData.border = true; scene.add(em); } // edge dressing: tagged for the sightline check (tests/layout.test.mjs)
@@ -950,7 +1146,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const toCome = spots.interactive.map((s) => ({ x: s.x, z: s.z, hx: 1.7, hz: 1.7, alive: true })); // bells, signs and carts are stood on these later
   const tramLine = opts.noTram ? null : PLAN.planTram(obstacles.concat(toCome));
   // gateways on the border (docks, gates, tunnel mouths) and the rails carrying on beyond both ends of the tram line
-  { const gb = new Builder(P); buildGateways({ eb: gb, P, horror, sdf, sdL, half, EDGE: SHP.edge, WL, seed, tramLine }, edgeInfo); const gm = buildChunked(gb, false); gm.userData.border = true; scene.add(gm); }
+  { const gb = new Builder(P); buildGateways({ eb: gb, P, horror, sdf, sdL, half, EDGE: SHP.edge, WL, seed, tramLine }, edgeInfo); if (indoorWalls) indoorWalls(gb); const gm = buildChunked(gb, false); gm.userData.border = true; scene.add(gm); }
   PLAN.planRoutes(obstacles.concat(toCome), districts, stages);
   PLAN.enforce(obstacles, (o) => { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } });
   // ---------- ways between the quarters: stepping stones along every route, and a signpost near each end pointing where it leads ----------
@@ -959,11 +1155,11 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const stone = horror ? [P.metal, P.stone] : [0xf6ead0, 0xead8b4];
     for (const r of PLAN.routes) {
       const n = r.pts.length; if (n < 8) continue;
-      for (let k = 2; k + 2 < n; k++) { const [x, z] = r.pts[k], [x1, z1] = r.pts[k + 1]; if (sdL(x, z) < 1.2 || (PLAN.at(x, z) & (R.TRAM | R.GATE))) continue; pb.box(stone[k % 2], 1.5, 0.02, 0.86, x + ((k * 7) % 3 - 1) * 0.18, 0.031, z + ((k * 5) % 3 - 1) * 0.18, 0, Math.atan2(x1 - x, z1 - z) - HP2, 0); }
+      for (let k = 2; k + 2 < n; k++) { const [x, z] = r.pts[k], [x1, z1] = r.pts[k + 1]; if (sdL(x, z) < 1.2 || (PLAN.at(x, z) & (R.TRAM | R.GATE)) || !flat(x, z, 0.6)) continue; pb.box(stone[k % 2], 1.5, 0.02, 0.86, x + ((k * 7) % 3 - 1) * 0.18, 0.031 + hAt(x, z), z + ((k * 5) % 3 - 1) * 0.18, 0, Math.atan2(x1 - x, z1 - z) - HP2, 0); }
       for (const [i0, i1, from, to] of [[5, 7, r.a, r.b], [n - 6, n - 8, r.b, r.a]]) {
         if (!r.pts[i0] || !r.pts[i1]) continue;
         const [x, z] = r.pts[i0], dx = r.pts[i1][0] - x, dz = r.pts[i1][1] - z, l = Math.hypot(dx, dz) || 1, px = x - (dz / l) * 4.3, pz = z + (dx / l) * 4.3;
-        if (sdL(px, pz) < 1.6 || PLAN.overlapsObstacle({ x: px, z: pz, r: 0.6 }, 0.3) || (PLAN.at(px, pz) & (R.TRAM | R.GATE | R.CORE))) continue;
+        if (sdL(px, pz) < 1.6 || hAt(px, pz) > 0 || PLAN.overlapsObstacle({ x: px, z: pz, r: 0.6 }, 0.3) || (PLAN.at(px, pz) & (R.TRAM | R.GATE | R.CORE))) continue;
         pb.at(px, 0, pz, 0); signpost(pb, P, horror, [{ ang: Math.atan2(dx, dz), tint: tintOf(to) }, { ang: Math.atan2(-dx, -dz), tint: tintOf(from) }]); pb.at(0, 0, 0, 0);
       }
     }
@@ -1039,7 +1235,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const rebuildNav = () => {
     for (let i = 0; i < blocked.length; i++) blocked[i] = maskG[i] ? 0 : 1;
     for (const o of obstacles) {
-      if (!o.alive) continue;
+      if (!o.alive || o.nonav) continue; // nonav: a vehicle that is driving (vehkit.js): hostiles are steered round its hull, not routed round where it was
       const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.9 + half));
       const z0 = Math.max(0, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.9 + half));
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * N + x] = 1;
@@ -1056,6 +1252,21 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         if (z < N - 1 && !blocked[c + N] && !comp[c + N]) { comp[c + N] = label; queue[tail++] = c + N; } }
     }
     navVer++;
+  };
+  // The cells round one obstacle (or an area { x, z, hx, hz }) worked out again at once, from what stands there now: cheap,
+  // so a wall that just appeared is never walked into and a gap that just opened is open to new routes straight away. The
+  // connected regions and the cached routes wait for the next full rebuild (navDirty: at most every 0.15 s).
+  const navPatch = (o) => {
+    const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.9 + half));
+    const z0 = Math.max(0, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.9 + half));
+    if (x1 < x0 || z1 < z0) return;
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * N + x] = maskG[z * N + x] ? 0 : 1;
+    for (const q of obstacles) {
+      if (!q.alive || q.nonav) continue;
+      const a0 = Math.max(x0, Math.floor(q.x - q.hx - 0.9 + half)), a1 = Math.min(x1, Math.floor(q.x + q.hx + 0.9 + half)); if (a1 < a0) continue;
+      const b0 = Math.max(z0, Math.floor(q.z - q.hz - 0.9 + half)), b1 = Math.min(z1, Math.floor(q.z + q.hz + 0.9 + half)); if (b1 < b0) continue;
+      for (let z = b0; z <= b1; z++) for (let x = a0; x <= a1; x++) blocked[z * N + x] = 1;
+    }
   };
   rebuildNav();
   const cellOf = (x, z) => Math.min(N - 1, Math.max(0, Math.floor(z + half))) * N + Math.min(N - 1, Math.max(0, Math.floor(x + half)));
@@ -1122,7 +1333,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (!overWater) { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
       for (let it = 0; it < 3 && s < m; it++) { let gx = sdf(e.x + 0.4, e.z) - sdf(e.x - 0.4, e.z), gz = sdf(e.x, e.z + 0.4) - sdf(e.x, e.z - 0.4); const gl = Math.hypot(gx, gz) || 1, push = Math.min(m - s, 3) + 0.01; e.x += (gx / gl) * push; e.z += (gz / gl) * push; s = sdf(e.x, e.z); hit = true; } }
     for (const o of obstacles) {
-      if (!o.alive) continue;
+      if (!o.alive || o.obb) continue; // obb: a vehicle's obstacle. Its turned hull is collided with by vehkit.js (Solid), which wraps this function
       const dx = e.x - o.x, dz = e.z - o.z;
       const ax = Math.abs(dx) - o.hx, az = Math.abs(dz) - o.hz;
       if (ax > r || az > r) continue;
@@ -1229,6 +1440,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const decks = [];
   const heightAt = (x, z) => {
     let y = BR.heightAt(x, z); // bridge decks (a pontoon rides below the bank, so this can be negative)
+    if (feats.length) { const hs = hAt(x, z); if (hs > y) y = hs; } // stepped terraces and courts
     for (const d of decks) {
       if (Math.abs(x - d.x) <= d.hx && Math.abs(z - d.z) <= d.hz) { if (d.y > y) y = d.y; continue; }
       if (d.ramps) for (const r of d.ramps) { if (Math.abs(x - r.x) > r.hx || Math.abs(z - r.z) > r.hz) continue; const t = r.axis === 'x' ? (x - r.x) / (r.hx || 1) : (z - r.z) / (r.hz || 1), k = Math.min(1, Math.max(0, 0.5 + 0.5 * t * (r.dir || 1))); if (d.y * k > y) y = d.y * k; }
@@ -1265,8 +1477,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     kitchen: [[['vent', 5], ['bubbles', 2], ['crumbs', 2]], [['vent', 4], ['drip', 3], ['sparks', 1.5], ['static', 2]]],
   }[arenaId][ti];
   const ambAcc = AMBIENT.map(() => 0);
+  // navDirty(): a collapse or a pile of rubble asks for the routes to be worked out again; that is done here, at most once
+  // every 0.15 s however many asked (docs/PERFORMANCE.md rule 9), never inside the damage call itself (while the level is
+  // still being built, before the first frame, it is done at once)
+  let navWant = false, navGap = 0;
   const update = (dt, focus, fx, hot, game) => {
     time += dt;
+    navGap -= dt; if (navWant && navGap <= 0) { navWant = false; navGap = 0.15; rebuildNav(); navCache.clear(); }
     if (W.scenery) W.scenery.update(dt, time, focus, fx, game);
     if (water) water.material.uniforms.time.value = time;
     for (const wm of waterMats) wm.uniforms.time.value = time;
@@ -1362,23 +1579,24 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     shape: { kind: SHP.kind, edge: SHP.edge, travel: SHP.travel, bounds: { minX: -half, maxX: half, minZ: -half, maxZ: half } }, inside, sdf, maskGrid: { N, half, data: maskG },
     districts, districtAt, district: null, onDistrict: null, randomSpot, snap, reachable,
     stages, stage: 0, stageLock: false, onStage: null, openGate(i) { const ok = openGate(i); if (ok) W.stage = Math.max(W.stage, i + 1); return ok; },
-    decks, heightAt, navDir, navDirty() { rebuildNav(); navCache.clear(); }, cull,
+    decks, steps, heights: feats, stepAt: hAt, heightAt, navDir, navDirty(o) { if (time > 0) { navWant = true; if (o) navPatch(o); } else { rebuildNav(); navCache.clear(); } }, cull,
     arena: A, theme: T, pal: P, half, obstacles, lights, look, horror,
     layout: LAY, plan: PLAN, tramLine, corridor: SHP.corridor, layoutCheck(game) { return PLAN.check(game); }, lanes, spots, AV, RING, hasRing, inLane(x, z) { for (const l of lanes) if (Math.abs(x - l.x) < l.hx && Math.abs(z - l.z) < l.hz) return true; return false; },
     collide, rayHit, ray, los, edgePoint, freePoint, spawnPoint, center: cpos, makeFlow, computeFlow, flowDir, rebuildNav, update,
-    removeObstacle(o) { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } rebuildNav(); },
-    addObstacle(o) { obstacles.push(o); rebuildNav(); return o; },
+    removeObstacle(o) { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } W.navDirty(o); }, // (the routes: at once round it, in full within 0.15 s)
+    addObstacle(o) { obstacles.push(o); W.navDirty(o); return o; },
     dispose() { for (const d of disposables) d.dispose(); for (const wm of waterMats) wm.dispose(); BR.dispose(); if (W.waterLife) W.waterLife.dispose(); },
     // the border: water level, the land as drawn, bridges and the boat lanes under them, and the places things come in by
     rimWater: rimIsWater, waterY: SHP.edge === 'water' ? WL : null, waterAt(x, z) { return SHP.edge === 'water' && sdL(x, z) < 0 && (rimIsWater || Math.max(Math.abs(x), Math.abs(z)) < half + 1.3) ? WL : null; }, sdLand: sdL, bridges: BR, boatLanes: BR.lanes, gateways: edgeInfo.gateways, edgeInfo, camLimit: half - 9,
   };
   BR.attach(W);
-  if (SHP.edge === 'water') { try { W.waterLife = waterLife(scene, W, { P, horror, half, sdL, seed, lanes: BR.lanes, rimWater: rimIsWater }); } catch (e) { console.warn('[water]', e); } }
+  if (SHP.edge === 'water') { try { W.waterLife = waterLife(scene, W, { P, horror, half, sdL, seed, lanes: BR.lanes, rimWater: rimIsWater }); } catch (e) { report('world:waterLife', e); } }
   // the look of the place: water, weather, floor art, the world beyond and the sky (each can be switched off)
   PLAN.W = W;
+  W.indoor = INDOOR; // a kitchen: walled on the far sides, with a dark void beyond instead of town and sky (edge.js, scenery.js)
   W.lookFlags = { water: true, weather: true, backdrop: true, sky: true, tufts: true, floor: true, grade: true, ...(opts.lookFlags || {}) };
   W.waterU = WXU;
-  try { W.scenery = buildScenery(scene, W, { arenaId, seed, opts, P, horror, sdf, half, disposables }); } catch (e) { console.warn('[scenery]', e); W.scenery = null; }
+  try { W.scenery = buildScenery(scene, W, { arenaId, seed, opts, P, horror, sdf, half, disposables }); } catch (e) { report('world:scenery', e); W.scenery = null; }
   W.script = W.scenery ? W.scenery.script : null;
   W.splash = (x, z, size = 1) => { if (W.scenery) W.scenery.splash(x, z, size); if (W.waterLife) W.waterLife.splash(x, z, size); };
   W.litter = (x, z, n, spread, up) => { if (W.scenery) W.scenery.litter(x, z, n, spread, up); };

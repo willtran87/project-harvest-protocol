@@ -3,6 +3,7 @@
 //   first-steps prompts are scoped and time out, newcomers come with a tip and a marker, and the pause menu holds a field guide.
 // ui.js owns the bars and the map; this module is called from a handful of hooks there.
 import './hud.css';
+import { report } from '../core/report.js';
 import { Theme, tx } from '../core/theme.js';
 import { tele } from '../game/telegraph.js';
 import { ENEMY_DEFS } from '../game/enemies.js';
@@ -64,7 +65,7 @@ export class HudX {
     this.padGlyph = false; this.t = 0;
     this.app.input.onDevice = () => { this.devDirty = true; };
     // sound cues that carry information also raise a caption (when captions are on); the audio module can call captions.show itself too
-    try { const au = this.app.audio; if (au && au.play && !au._capWrap) { const play = au.play.bind(au); au._capWrap = true; au.play = (k, o) => { if (captions.on && CAPTIONS[k]) captions.show(k); return play(k, o); }; } } catch (e) { /* no audio */ }
+    try { const au = this.app.audio; if (au && au.play && !au._capWrap) { const play = au.play.bind(au); au._capWrap = true; au.play = (k, o) => { if (captions.on && CAPTIONS[k]) captions.show(k); return play(k, o); }; } } catch (e) { report('hudx:captionWrap', e); /* no audio */ }
   }
   get st() { return this.app.save.settings; }
   pad() { return this.app.input.lastDev === 'pad'; }
@@ -93,7 +94,7 @@ export class HudX {
     if ((this.cur && this.cur.text === text) || this.q.some((b) => b.text === text)) return;
     const b = { text, kind, dur };
     if (kind === 'warn' || kind === 'bad') { const i = this.q.findIndex((x) => x.kind !== 'warn' && x.kind !== 'bad'); if (i < 0) this.q.push(b); else this.q.splice(i, 0, b); } else this.q.push(b);
-    while (this.q.length > HUDX.bannerMax) { const i = this.q.findIndex((x) => x.kind === 'info'); this.q.splice(i < 0 ? 0 : i, 1); }
+    while (this.q.length > HUDX.bannerMax) { let i = this.q.findIndex((x) => x.kind === 'info' && !x.keep); if (i < 0) i = this.q.findIndex((x) => !x.keep); this.q.splice(i < 0 ? 0 : i, 1); }
     if (!this.cur && this.gapT <= 0) this._nextBanner();
   }
   _nextBanner() {
@@ -101,7 +102,7 @@ export class HudX {
     const ui = this.ui, d = document.createElement('div'); d.className = 'panel bn ' + b.kind; d.textContent = b.text;
     if (!Theme.idx && /^Tabs\b/.test(b.text)) this.app.audio.play('tabs', { mood: b.kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     ui.bannerEl.innerHTML = ''; ui.bannerEl.append(d);
-    this.cur = { ...b, d }; this.curT = Math.max(1.1, b.dur * (this.q.length > 1 ? 0.6 : this.q.length ? 0.8 : 1));
+    this.cur = { ...b, d }; this.curT = b.keep ? b.dur : Math.max(1.1, b.dur * (this.q.length > 1 ? 0.6 : this.q.length ? 0.8 : 1)); // (an introduction is never hurried along by what is queued behind it)
   }
   _bannerTick(dt) {
     if (this.cur) { this.curT -= dt; if (this.curT <= 0) { const d = this.cur.d; d.classList.add('out'); setTimeout(() => d.remove(), 320); this.cur = null; this.gapT = HUDX.bannerGap; } }
@@ -158,7 +159,7 @@ export class HudX {
     this.tri = hud.querySelector('.vitals');
     this.devDirty = true; this.applySettings();
   }
-  hide() { captions.el = null; this.game = null; this.q.length = 0; this.cur = null; if (this.tut && this.tut.tele) { this.tut.tele.cancel(); } this.app.input.autoFire(false); }
+  hide() { captions.el = null; this.game = null; this.bnY = null; if (this.ui.bannerEl) this.ui.bannerEl.style.top = ''; this.q.length = 0; this.cur = null; if (this.tut && this.tut.tele) { this.tut.tele.cancel(); } this.app.input.autoFire(false); }
 
   // labels on the ability bar follow the device in hand
   _glyphs() {
@@ -180,6 +181,8 @@ export class HudX {
     // toppings, drinks and sides taken on this order: small dots by the vitals, named on hover (data/toppings.js)
     if (p.top && this._topFor !== p) { this._topFor = p; let el = this.tri && this.tri.querySelector('.tops'); if (this.tri && !el) { el = document.createElement('div'); el.className = 'tops'; this.tri.appendChild(el); } if (el) el.innerHTML = p.top.ids.map((id) => { const t = TOP_BY[id]; return t ? `<span title="${esc(t.name[Theme.idx] + ': ' + t.desc[Theme.idx])}"><i style="background:#${t.ic.toString(16).padStart(6, '0')}"></i>${esc(t.name[Theme.idx])}</span>` : ''; }).join(''); }
     this._bannerTick(dt);
+    // the banner strip sits just under the objective panel, however tall that has grown (a side goal on two lines used to push the panel into it)
+    this.bnT = (this.bnT || 0) - dt; if (this.bnT <= 0) { this.bnT = 0.3; const ob = ui.hudEl.querySelector('.obj'); if (ob && ob.offsetHeight) { const y = ob.offsetTop + ob.offsetHeight + 8; if (y !== this.bnY) { this.bnY = y; ui.bannerEl.style.top = y + 'px'; } } }
     // low health: a red edge that breathes, a pulsing bar and a slow repeating cue
     const f = p.hp / p.maxHp, low = p.alive && f < HUDX.lowHp && game.state === 'play';
     this.vig.classList.toggle('on', low); if (low) this.vig.style.setProperty('--k', String(1 - f / HUDX.lowHp));
@@ -191,6 +194,7 @@ export class HudX {
     // interact slot: whatever can be used right now, else the resupply call with its uses and cooldown
     if (this.useEl) {
       const V = game.vehFriendly; let nm = '', cd = '', ready = false, k = 0;
+      { const cp = game.content && game.content.promptText; if (cp && /^\[G\]/.test(cp)) this.prompt(cp.replace(/^\[G\]\s*/, ''), 0.35); } // machines, rides and stalls announce themselves in the objective panel: they belong in this slot too
       if (this.pT > 0) { this.pT -= dt; nm = this.pText; ready = true; k = 1; }
       else if (V && V.supplyLeft !== undefined && !V.ride) { nm = tx(['Hamper', 'Resupply']) + ' ×' + V.supplyLeft; if (V.supplyLeft > 0) { ready = V.supplyCd <= 0; cd = ready ? '' : Math.ceil(V.supplyCd) + 's'; k = ready ? 1 : 1 - Math.min(1, V.supplyCd / 70); } }
       else if (V && V.ride) { nm = tx(['Hop off', 'Dismount']); ready = true; k = 1; }
@@ -232,16 +236,26 @@ export class HudX {
   newcomer(I) {
     const tip = I && GUIDE[I.type]; if (!tip) return;
     const d = ENEMY_DEFS[I.type], nm = d && d.name ? tx(d.name) : '';
-    this.banner((nm ? nm + ': ' : '') + tx(tip), 'info', 5.5);
-    this.mark = { I, t: 9, name: nm };
+    const tipText = (nm ? nm + ': ' : '') + tx(tip), say = I.say ? String(Array.isArray(I.say) ? tx(I.say) : I.say) : null;
+    this.banner(tipText, 'info', 5.5);
+    // the introduction jumps the queue (Tabs's line, then the tip) and whatever small news is showing makes way: on a busy
+    // opening the pair used to arrive after the newcomer had already come and gone
+    const front = [];
+    for (const t of [say, tipText]) { const i = t ? this.q.findIndex((b) => b.text === t) : -1; if (i >= 0) { const b = this.q.splice(i, 1)[0]; b.keep = true; front.push(b); } }
+    this.q.unshift(...front);
+    if (this.cur && this.cur.text !== say && this.cur.text !== tipText && this.cur.kind !== 'warn' && this.cur.kind !== 'bad') this.curT = Math.min(this.curT, 0.3);
+    this.mark = { I, t: 9, life: 50, name: nm };
   }
   _marker(game, dt) {
     const m = this.mark, el = this.markEl; if (!el) return;
-    const e = m && m.I && m.I.e;
-    if (!m || (m.t -= dt) <= 0 || (e && e.alive === false)) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); this.mark = null; return; }
+    const e = m && m.I && m.I.e, hide = () => { if (!el.classList.contains('hidden')) el.classList.add('hidden'); };
+    if (!m || m.t <= 0 || (m.life -= dt) <= 0 || (e && e.alive === false)) { hide(); this.mark = null; return; }
     if (!e || !this.ui._tmpV) return;
-    const V3 = this.ui._tmpV, S3 = this.ui._tmpS; V3.set(e.x, 4.6 + (e.gy || 0), e.z); this.app.px.worldToScreen(V3, S3);
-    el.classList.remove('hidden'); el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
+    const V3 = this.ui._tmpV, S3 = this.ui._tmpS; V3.set(e.x, 3.7 + (e.radius || 1) * 1.5 + (e.gy || 0) + (e.y || 0), e.z); this.app.px.worldToScreen(V3, S3); // just above its hull pips
+    // a newcomer walks in from out of sight: its nine seconds are counted only while it is on the screen, so the marker is actually seen
+    if (!(S3.x > 40 && S3.x < window.innerWidth - 40 && S3.y > 90 && S3.y < window.innerHeight - 120)) { hide(); return; }
+    m.t -= dt;
+    el.classList.remove('hidden'); if (el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
   }
 
   // ---- first steps and one-time moments ----
@@ -272,7 +286,7 @@ export class HudX {
       ['special', 1, () => p.specCd <= 0 && near(() => true, 40), () => p.specCd > 0, K('special'), [`Your driver's trick: ${p.pilot.special[0]}. ${p.pilot.desc[0]}`, `PILOT SPECIAL: ${p.pilot.special[1]}. ${p.pilot.desc[1]}`]],
       ['packL', 1, () => (packs === 1 ? usable(one) : usable(0)), () => p.backCds[packs === 1 ? one : 0] > 0, K('packL'), [`The pack on your back: ${p.backs[packs === 1 ? one : 0].name[0]}.`, `BACK UNIT: ${p.backs[packs === 1 ? one : 0].name[1]}.`]],
       ['packR', 1, () => packs === 2 && usable(1), () => p.backCds[1] > 0, K('packR'), [`And the other one: ${p.backs[1].name[0]}.`, `SECOND BACK UNIT: ${p.backs[1].name[1]}.`]],
-      ['interact', 0, () => this.pT > 0, () => inp.hit('KeyG'), K('interact'), [MOMENTS.interact[0] + ' ' + (this.pText || ''), MOMENTS.interact[1] + ' ' + (this.pText || '')]],
+      ['interact', 0, () => this.pT > 0 && !/hamper|resupply/i.test(this.pText || ''), () => inp.hit('KeyG'), K('interact'), [MOMENTS.interact[0] + ' ' + (this.pText || ''), MOMENTS.interact[1] + ' ' + (this.pText || '')]],
       ['supply', 0, () => V && V.supplyLeft > 0 && V.supplyCd <= 0 && p.hp < p.maxHp * 0.55 && !V.ride, () => V.supplyCd > 0, K('interact'), MOMENTS.supply],
       ['pods', 0, () => !!(game.drops && game.drops.busy) && near((e) => (e.stunT || 0) > 0.2 && game.drops.busy(e), 30), () => false, '!', MOMENTS.pods],
       ['mods', 0, () => near((e) => e.mod && e.mod.k, 26), () => false, K('pause'), MOMENTS.mods],
@@ -293,7 +307,7 @@ export class HudX {
     T.id = next[0]; T.hold = 0; T.moved = 0; T.t = 0;
     if (next[0] === 'tele') { try { T.tele = tele(game).circle(p.x, p.z, 4.2, 3.4, 'blast'); } catch (e) { T.tele = null; T.teleN = 3; } }
     node.className = 'panel tut' + (next[1] ? '' : ' moment'); node.innerHTML = `<span class="kcap">${esc(next[4])}</span><span>${esc(next[5][ti])}</span>`;
-    this.ui.helpT = Math.min(this.ui.helpT, 0.5);
+    if (!next[1] || save.tut.fire) this.ui.helpT = Math.min(this.ui.helpT, 0.5); // the controls card stays beside the first two prompts (move, marked ground, fire), then makes way
   }
 
   // ---- the field guide (pause menu) ----

@@ -1,5 +1,6 @@
 // Fully synthesised audio: SFX and generative music. No asset files.
 import { Theme } from './theme.js';
+import { DEBUG, report } from './report.js';
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -110,7 +111,7 @@ export class AudioSys {
   // Rate limits, same-frame merging and the unknown-name check. True when the cue may sound.
   _gate(name, o) {
     const M = CUES[name];
-    if (!M) { if (!this._warned[name]) { this._warned[name] = 1; console.warn('[audio] unknown cue "' + name + '"'); } return false; }
+    if (!M) { if (!this._warned[name]) { this._warned[name] = 1; if (DEBUG) console.warn('[audio] unknown cue "' + name + '"'); } return false; }
     const now = performance.now(); let gap = Math.max(M[2], 18); // nothing repeats inside one frame
     if (name === 'glitch') gap = (o.vol ?? 1) < 0.45 ? 4000 : 1500; // it means "the signal slipped": heard too often it means nothing, and the faint ones are only colour
     if (name === 'beep') gap = 300;
@@ -123,7 +124,7 @@ export class AudioSys {
     while (W.length && W[0] < cut) W.shift(); while (this._all.length && this._all[0] < cut) this._all.shift();
     if (W.length >= (CAT_CAP[M[0]] || 10) || (M[1] < 3 && this._all.length >= ALL_CAP)) { this.stats.gated++; return false; }
     W.push(now); this._all.push(now); this.last[name] = now; this.stats.cues++;
-    if (this.caption) { try { const c = CAPTION[name]; this.caption(c ? (Theme.idx ? c[1].toUpperCase() : c[0]) : null, name); } catch { /* the strip is optional */ } }
+    if (this.caption) { try { const c = CAPTION[name]; this.caption(c ? (Theme.idx ? c[1].toUpperCase() : c[0]) : null, name); } catch (e) { report('audio:caption', e); /* the strip is optional */ } }
     return true;
   }
   // Pause and a hidden tab stop the clock for sound as well; resume picks the music up where it was.

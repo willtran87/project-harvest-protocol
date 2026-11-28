@@ -119,49 +119,76 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
     for (let i = 0; i < 3; i++) b.box(P.cloth2, 0.6, 0.12, 1.84, -8.3 + i * 1.2 * 0.95, 3.6 - i * 0.36, -3.0, 0, 0, -0.3);
   }
   // the room keeps count: round the back of the turntable, a little flag for every order served (market), a lit marker for every sortie (war)
+  // Where things stand: the build screen's camera is fixed (it looks in from +x,+z), and its two side panels leave a gap in the
+  // middle with the frame in it. `at(u, d)` places a thing by where it lands in that gap: u is across the screen (the gap runs
+  // from about -5.5 to 5.5), d is depth (negative is behind the frame, so higher up the screen; a thing at depth d shows whole
+  // up to a height of about 6 + 0.4 d). The back walls above head height are out of the picture, so the room's keepsakes stand
+  // on the floor: behind the turntable and down either side of it.
+  const at = (u, d) => [(u + d) / 2, (d - u) / 2], FACE = Math.PI / 4; // FACE: turned square-on to the camera
   if (progress > 0) {
     const n = Math.min(10, progress);
-    for (let i = 0; i < n; i++) {
-      const a = Math.PI * 0.75 + (i + 0.5) * (Math.PI / 10), x = Math.cos(a) * 4.0, z = Math.sin(a) * 4.0;
+    for (let i = 0; i < n; i++) { // down the two sides of the turntable, alternating right and left, back to front
+      const b0 = ((i >> 1) * 15 - 40) * Math.PI / 180, a = (i % 2 ? Math.PI - b0 : b0) - Math.PI / 4, x = Math.cos(a) * 3.85, z = Math.sin(a) * 3.85;
       if (horror) { b.box(0x15171b, 0.2, 0.56, 0.2, x, 0.28, z); b.gbox(i % 5 === 4 ? P.plateRim : P.glow2, 1.8, 0.24, 0.12, 0.24, x, 0.62, z); }
       else { b.cyl(0x8a6558, 0.035, 0.035, 0.9, 5, x, 0.45, z); b.box([P.trim, 0xf2a02e, 0x4fb3bf, 0xfaf3e4][i % 4], 0.36, 0.22, 0.04, x + 0.17, 0.78, z, 0, 0.6, 0); b.cyl(P.wood, 0.1, 0.12, 0.08, 6, x, 0.04, z); }
     }
   }
   // the room changes as the story goes on (all merged into the room's one mesh): four stages across the ten orders
   if (progress >= 2) {
-    if (horror) { // the Chorus map on the back wall: one pin per sortie, pink where a node was found
-      b.box(0x101418, 4.6, 2.6, 0.12, 0, 3.1, -8.5); b.box(0x2c3036, 4.8, 0.14, 0.2, 0, 4.45, -8.48); b.box(0x2c3036, 4.8, 0.14, 0.2, 0, 1.75, -8.48);
-      for (let i = 0; i < Math.min(10, progress); i++) { const px = -1.9 + (i % 5) * 0.95, py = 3.6 - Math.floor(i / 5) * 1.0; b.gbox(0xff78dc, 2.2, 0.16, 0.16, 0.08, px, py, -8.4); if (i) b.box(0x3a4a52, 0.95, 0.04, 0.04, px - 0.47, py + (i % 5 ? 0 : 0.5), -8.42, 0, 0, i % 5 ? 0 : 0.9); }
-    } else { // bunting along the back wall, one pennant per order
-      b.box(0x8a6558, 9.5, 0.04, 0.04, 0, 4.9, -8.4);
-      for (let i = 0; i < 12; i++) b.box([P.trim, 0xf2a02e, 0x4fb3bf, 0xfaf3e4][i % 4], 0.5, 0.5, 0.04, -4.4 + i * 0.8, 4.6, -8.38, 0, 0, Math.PI / 4);
+    // a board on two legs, behind the turntable to the left, turned a little towards the light so its face is not in its own shade
+    const BF = Math.PI / 8, bc = Math.cos(BF), bs = Math.sin(BF), [bx, bz] = at(-2.6, -8.3), along = (k, fwd = 0) => [bx + k * bc + fwd * bs, bz - k * bs + fwd * bc]; // k: along the board, fwd: out from its face
+    if (horror) { // the Chorus map, on a stand: one pin per sortie, joined in the order they were flown
+      for (const k of [-1.0, 1.0]) { const [x, z] = along(k, -0.06); b.box(0x2c3036, 0.12, 2.0, 0.12, x, 1.0, z, 0, BF, 0); }
+      b.box(0x101418, 2.4, 1.5, 0.1, bx, 1.22, bz, 0, BF, 0); { const [x, z] = along(0, 0.01); b.box(0x3a4048, 2.56, 0.1, 0.16, x, 2.0, z, 0, BF, 0); b.box(0x3a4048, 2.56, 0.1, 0.16, x, 0.44, z, 0, BF, 0); }
+      for (let i = 0; i < Math.min(10, progress); i++) { const k = -0.88 + (i % 5) * 0.44, py = 1.57 - Math.floor(i / 5) * 0.62 + ((i * 7) % 3 - 1) * 0.07, [x, z] = along(k, 0.09);
+        b.gbox(0xff78dc, 2.4, 0.15, 0.15, 0.06, x, py, z, 0, BF, 0); if (i % 5) { const [lx, lz] = along(k - 0.22, 0.07); b.box(0x4a6a72, 0.3, 0.035, 0.03, lx, py, lz, 0, BF, 0); } }
+    } else { // bunting strung between two posts behind the turntable, one pennant per order (up to fourteen)
+      const [lx, lz] = at(-5.4, -8.8), [rx, rz] = at(5.2, -8.8), nP = Math.min(14, Math.max(4, progress + 2));
+      for (const [x, z] of [[lx, lz], [rx, rz]]) { b.cyl(0x8a6558, 0.07, 0.09, 2.45, 6, x, 1.22, z); b.cyl(P.wood, 0.22, 0.26, 0.12, 8, x, 0.06, z); b.ball(P.trim, 0.12, 0, x, 2.5, z); }
+      for (let i = 0; i < 28; i++) { const t = (i + 0.5) / 28; b.box(0x8a6558, 0.4, 0.03, 0.03, lx + (rx - lx) * t, 2.36 - Math.sin(t * Math.PI) * 0.42, lz + (rz - lz) * t, 0, FACE, -Math.cos(t * Math.PI) * 0.12); } // the string, sagging
+      for (let i = 0; i < nP; i++) { const t = (i + 0.75) / (nP + 0.5); b.box([P.trim, 0xf2a02e, 0x4fb3bf, 0xfaf3e4][i % 4], 0.34, 0.34, 0.04, lx + (rx - lx) * t, 2.36 - Math.sin(t * Math.PI) * 0.42 - 0.2, lz + (rz - lz) * t, 0, FACE, Math.PI / 4); }
+    }
+    if (progress >= 8 && !horror) { // framed pictures of the places visited, pinned to a board on two legs, with flowers at its foot
+      for (const k of [-1.0, 1.0]) { const [x, z] = along(k, -0.06); b.box(P.wood, 0.12, 2.0, 0.12, x, 1.0, z, 0, BF, 0); }
+      b.box(0xe8cfa0, 2.4, 1.5, 0.1, bx, 1.22, bz, 0, BF, 0); { const [x, z] = along(0, 0.01); b.box(P.wood, 2.56, 0.1, 0.16, x, 2.0, z, 0, BF, 0); b.box(P.wood, 2.56, 0.1, 0.16, x, 0.44, z, 0, BF, 0); }
+      for (let i = 0; i < 4; i++) { const k = -0.84 + i * 0.56, py = 1.24 + (i % 2 ? -0.1 : 0.12), tilt = (i % 2 ? 1 : -1) * 0.05, [x, z] = along(k, 0.07), [x2, z2] = along(k, 0.1), [x3, z3] = along(k, 0.12), [x4, z4] = along(k + 0.08, 0.12);
+        b.box(0xfaf3e4, 0.48, 0.62, 0.05, x, py, z, 0, BF, tilt); b.box([0xa8d8f0, 0xf7c8d8, 0xbfe6c8, 0xfbe0a0][i], 0.38, 0.5, 0.04, x2, py, z2, 0, BF, tilt);
+        b.box([0xf2a02e, 0x4fb3bf, 0x7ac27a, 0xd9534f][i], 0.38, 0.2, 0.04, x3, py - 0.15, z3, 0, BF, tilt); b.box(0xfff0b0, 0.1, 0.1, 0.04, x4, py + 0.12, z4, 0, BF, 0); } // a strip of ground and a sun in each
+      for (let i = 0; i < 3; i++) { const [x, z] = along(-0.7 + i * 0.7, 0.62); b.cyl(0xd9d2c0, 0.18, 0.13, 0.36, 8, x, 0.18, z); b.cyl(0x5aa05a, 0.035, 0.035, 0.5, 5, x, 0.58, z); b.ball([0xf07aa0, 0xf2c02e, 0xfaf3e4][i], 0.17, 0, x, 0.9, z, 1, 0.7, 1); }
     }
   }
   if (progress >= 5) {
-    if (horror) { // cots for the pilots brought back, under the map on the back wall where they can be seen between the panels:
+    if (horror) { // cots for the pilots brought back, in a row along the back wall to the right of the turntable:
       // one cot per two pilots recovered alive (three to five cots), and a blanketed shape with a lit monitor on each one in use
       const cots = Math.max(3, Math.min(5, Math.ceil(recovered / 2))), used = Math.min(cots, recovered);
-      for (let i = 0; i < cots; i++) { const x = -3.4 + i * 1.7, z = -7.2; b.box(0x3a4048, 1.5, 0.3, 0.9, x, 0.3, z); b.box(0x6a7a6a, 1.2, 0.12, 0.86, x + 0.1, 0.5, z); b.box(0xd8d2c0, 0.34, 0.14, 0.6, x - 0.5, 0.56, z);
-        if (i < used) { b.box(0x8a9a8a, 0.9, 0.26, 0.6, x + 0.15, 0.66, z); b.gbox(0x7dffb0, 2.4, 0.16, 0.16, 0.1, x - 0.62, 1.15, z - 0.5); } else b.gbox(P.glow2, 0.8, 0.1, 0.1, 0.1, x - 0.62, 1.15, z - 0.5); }
-    } else { // a keepsake shelf: jars and a small cup from the orders served
-      b.box(P.wood, 0.5, 0.1, 4.2, -8.1, 2.9, 1.6); b.box(P.woodD || 0x7a5a48, 0.4, 0.5, 0.1, -8.15, 2.6, -0.3); b.box(P.woodD || 0x7a5a48, 0.4, 0.5, 0.1, -8.15, 2.6, 3.5);
-      for (let i = 0; i < 6; i++) b.cyl([0xf2a02e, 0xd9534f, 0x7ac27a, 0x4fb3bf, 0xfaf3e4, 0xb07ad0][i], 0.17, 0.17, 0.4 + (i % 2) * 0.12, 8, -8.1, 3.16 + (i % 2) * 0.06, 0 + i * 0.62);
+      for (let i = 0; i < cots; i++) { const x = -3.5 - i * 1.12, z = -7.2; b.box(0x3a4048, 1.0, 0.3, 0.9, x, 0.3, z); b.box(0x6a7a6a, 0.84, 0.12, 0.86, x + 0.06, 0.5, z); b.box(0xd8d2c0, 0.26, 0.14, 0.6, x - 0.33, 0.56, z);
+        if (i < used) { b.box(0x8a9a8a, 0.6, 0.26, 0.6, x + 0.12, 0.66, z); b.box(0x2c3036, 0.06, 1.0, 0.06, x - 0.42, 0.5, z - 0.52); b.gbox(0x7dffb0, 2.6, 0.2, 0.2, 0.1, x - 0.42, 1.08, z - 0.5); } else b.gbox(P.glow2, 0.7, 0.1, 0.1, 0.1, x - 0.42, 0.72, z - 0.5); }
+    } else { // a keepsake bench in front of the counter: jars and a small cup from the orders served
+      const x0 = -3.5, z0 = -6.6;
+      b.box(P.wood, 1.9, 0.1, 0.55, x0, 0.95, z0); b.box(P.wood, 1.8, 0.08, 0.5, x0, 0.45, z0); for (const sx of [-0.88, 0.88]) for (const sz of [-0.2, 0.2]) b.box(0x7a5a48, 0.09, 0.95, 0.09, x0 + sx, 0.475, z0 + sz);
+      for (let i = 0; i < 6; i++) b.cyl([0xf2a02e, 0xd9534f, 0x7ac27a, 0x4fb3bf, 0xfaf3e4, 0xb07ad0][i], 0.14, 0.14, 0.34 + (i % 2) * 0.12, 8, x0 - 0.75 + i * 0.3, 1.17 + (i % 2) * 0.06, z0);
+      for (let i = 0; i < 6; i++) b.cyl(P.wood, 0.11, 0.11, 0.05, 8, x0 - 0.75 + i * 0.3, 1.37 + (i % 2) * 0.12, z0); // lids
+      b.cyl(0xe9b22a, 0.16, 0.1, 0.3, 8, x0 - 0.45, 0.64, z0); b.cyl(0xe9b22a, 0.14, 0.14, 0.04, 8, x0 - 0.45, 0.5, z0); b.ball(0xfaf3e4, 0.2, 0, x0 + 0.3, 0.66, z0, 1, 0.8, 1); // the little cup, and a ball of dough that never got used
     }
   }
-  if (progress >= 8) {
-    if (horror) { // a Chorus relay mast taken as a trophy, its lamp dead
-      b.cyl(0x2c3036, 0.5, 0.6, 0.4, 8, 6.2, 0.2, 5.6); b.cyl(0x4a5058, 0.12, 0.14, 3.4, 6, 6.2, 2.0, 5.6); b.box(0x4a5058, 1.4, 0.1, 0.1, 6.2, 3.3, 5.6); b.box(0x4a5058, 0.9, 0.1, 0.1, 6.2, 2.8, 5.6); b.box(0x2a1a22, 0.22, 0.22, 0.22, 6.2, 3.8, 5.6);
-    } else { // flowers on the sill and framed pictures of the places visited
-      for (let i = 0; i < 4; i++) { b.box(0xfaf3e4, 0.8, 0.6, 0.06, -3.2 + i * 1.5, 3.4, -8.42); b.box([0xf2a02e, 0x4fb3bf, 0x7ac27a, 0xd9534f][i], 0.6, 0.4, 0.04, -3.2 + i * 1.5, 3.4, -8.38); }
-      for (let i = 0; i < 3; i++) { b.cyl(0xd9d2c0, 0.16, 0.12, 0.34, 8, 5.0 + i * 0.9, 0.17, 5.4); b.cyl(0x5aa05a, 0.03, 0.03, 0.5, 5, 5.0 + i * 0.9, 0.55, 5.4); b.cyl([0xf07aa0, 0xf2c02e, 0xfaf3e4][i], 0.14, 0.14, 0.1, 8, 5.0 + i * 0.9, 0.84, 5.4); }
-    }
+  if (progress >= 8 && horror) { // a Chorus relay mast taken as a trophy, its lamp dead: to the left of the turntable
+    const [x, z] = at(-5.1, -5.0);
+    b.cyl(0x3a4048, 0.45, 0.55, 0.36, 8, x, 0.18, z); b.cyl(0x7a848e, 0.1, 0.13, 3.0, 6, x, 1.8, z); b.box(0x7a848e, 1.1, 0.1, 0.1, x, 2.95, z, 0, FACE, 0); b.box(0x7a848e, 0.7, 0.1, 0.1, x, 2.5, z, 0, FACE, 0); b.box(0x4a2a36, 0.26, 0.26, 0.26, x, 3.4, z, 0, FACE, 0);
+    for (const k of [-0.5, 0.5]) b.box(0xb8aa8a, 0.1, 0.22, 0.1, x + k * 0.7071, 2.82, z - k * 0.7071); // dead insulators
+    b.box(P.plateRim, 0.5, 0.06, 0.5, x, 0.39, z, 0, FACE, 0); // a hazard plate round its foot
   }
   if (progress >= 10) {
-    if (horror) { for (let i = 0; i < 5; i++) b.cyl(0x15171b, 0.7 - i * 0.02, 0.7 - i * 0.02, 0.14, 12, 4.6, 0.08 + i * 0.14, 6.4); b.box(0x2a1a22, 0.3, 0.3, 0.3, 4.6, 0.95, 6.4); } // the Chorus's trunk cable, coiled and dark
-    else { b.cyl(0xfaf3e4, 0.8, 0.9, 0.5, 14, 4.6, 0.3, 6.4); b.cyl(0xf7c8d8, 0.62, 0.7, 0.4, 14, 4.6, 0.75, 6.4); b.cyl(0xfaf3e4, 0.44, 0.5, 0.34, 14, 4.6, 1.12, 6.4); b.cyl(0xd9534f, 0.12, 0.12, 0.12, 8, 4.6, 1.36, 6.4); } // the cake for the Long Table's last sitting
+    if (horror) { const [x, z] = at(-3.7, -6.6); for (let i = 0; i < 5; i++) b.cyl(i % 2 ? 0x2a2f36 : 0x4a5058, 0.6 - i * 0.02, 0.6 - i * 0.02, 0.14, 12, x, 0.08 + i * 0.14, z); b.cyl(0x15171b, 0.26, 0.26, 0.76, 8, x, 0.4, z); b.box(0x4a5058, 0.3, 0.3, 0.3, x + 0.42, 0.86, z + 0.3, 0.3, 0.6, 0.2); b.box(0xc8803a, 0.2, 0.2, 0.08, x + 0.52, 0.9, z + 0.42, 0.3, 0.6, 0.2); } // the Chorus's trunk cable, coiled and dark, its cut end on top
+    else { const [x, z] = at(-4.8, -7.0); // the cake for the Long Table's last sitting, on its own little table to the left of the turntable
+      b.cyl(P.wood, 0.08, 0.1, 0.8, 6, x, 0.4, z); b.cyl(P.wood, 0.34, 0.4, 0.08, 10, x, 0.04, z); b.cyl(P.cloth2, 0.72, 0.72, 0.08, 14, x, 0.84, z); b.cyl(P.cloth1, 0.74, 0.74, 0.03, 14, x, 0.8, z);
+      b.cyl(0xfaf3e4, 0.56, 0.62, 0.36, 14, x, 1.06, z); b.cyl(0xf7c8d8, 0.43, 0.48, 0.3, 14, x, 1.39, z); b.cyl(0xfaf3e4, 0.3, 0.34, 0.26, 14, x, 1.67, z); b.ball(0xd9534f, 0.11, 0, x, 1.88, z);
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; b.ball(0xd9534f, 0.07, 0, x + Math.cos(a) * 0.5, 1.26, z + Math.sin(a) * 0.5); } }
   }
-  // war bay: T.A.B.S. has a terminal on a post behind the turntable; its lamp (tabsLamp, below) flares when a part is fitted
-  if (horror) { b.box(0x2c3036, 0.24, 1.9, 0.24, -5.6, 0.95, -5.6); b.box(0x15171b, 1.3, 0.9, 0.2, -5.6, 2.2, -5.6, 0, Math.PI / 4, 0); b.gbox(0x49ff8a, 1.8, 1.1, 0.7, 0.06, -5.52, 2.2, -5.52, 0, Math.PI / 4, 0); b.box(0x4a5058, 0.5, 0.08, 0.3, -5.5, 1.5, -5.5, 0, Math.PI / 4, 0); }
+  // war bay: T.A.B.S. has a terminal on a post to the right of the turntable; its lamp (tabsLamp, below) flares when a part is fitted
+  if (horror) { const [x, z] = at(5.1, -5.0), f = 0.06;
+    b.box(0x2c3036, 0.2, 1.4, 0.2, x, 0.7, z); b.cyl(0x2c3036, 0.34, 0.4, 0.12, 8, x, 0.06, z); b.box(0x15171b, 1.0, 0.8, 0.18, x, 1.75, z, 0, FACE, 0); b.gbox(0x49ff8a, 1.8, 0.84, 0.62, 0.06, x + f, 1.75, z + f, 0, FACE, 0);
+    for (let i = 0; i < 3; i++) b.box(0x0b2a18, 0.6 - i * 0.14, 0.05, 0.02, x + f + 0.03 - (0.07 + i * 0.05) * 0.7071, 1.9 - i * 0.14, z + f + 0.03 + (0.07 + i * 0.05) * 0.7071, 0, FACE, 0); // lines of text on the screen
+    b.box(0x4a5058, 0.5, 0.08, 0.3, x + 0.14, 1.26, z + 0.14, 0.4, FACE, 0); }
   // service arms beside the turntable
   for (const s of [1, -1]) {
     const col = horror ? 0x3a3f45 : 0xd9d2c0;
@@ -187,7 +214,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
   const rimA = new THREE.PointLight(horror ? 0x2ee6ff : 0xff9ab8, horror ? 16 : 3.6, 13, 1.6), rimB = new THREE.PointLight(horror ? 0xff5a1a : 0x8fd8ff, horror ? 14 : 3.2, 13, 1.6);
   const key = new THREE.PointLight(horror ? 0xcfe6d8 : 0xfff2c8, horror ? 10 : 2.6, 16, 1.5); key.position.set(1.5, 7.5, 1.5);
   scene.add(rimA, rimB, key);
-  const tabsLamp = horror ? new THREE.PointLight(0x49ff8a, 1.5, 7, 1.6) : null; if (tabsLamp) { tabsLamp.position.set(-5.0, 2.3, -5.0); scene.add(tabsLamp); }
+  const tabsLamp = horror ? new THREE.PointLight(0x49ff8a, 1.5, 7, 1.6) : null; if (tabsLamp) { tabsLamp.position.set(0.7, 1.9, -4.4); scene.add(tabsLamp); } // just in front of the terminal's screen
   const back = buildBackdrop(scene, horror);
   const kitchen = horror ? null : buildKitchen(scene, P);
   let t = 0, pop = 0;
@@ -296,7 +323,7 @@ export function buildDiorama() {
 }
 
 // The market hangar is a working kitchen: spare parts on hooks, a counter under the window, a kettle on the hob,
-// and Tabs asleep by the bread bin. Tabs stirs when you fit a part, then goes back to sleep.
+// and Tabs asleep on a stool beside the turntable. Tabs hops awake when you fit a part, then goes back to sleep.
 function buildKitchen(scene, P) {
   const g = new THREE.Group(); scene.add(g);
   let b = new Builder();
@@ -329,8 +356,12 @@ function buildKitchen(scene, P) {
   b.cyl(P.wood, 0.5, 0.5, 0.1, 10, 6.6, 1.0, -5.6); for (const [dx, dz] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) b.cyl(P.wood, 0.05, 0.07, 1.0, 5, 6.6 + dx, 0.5, -5.6 + dz);
   const st = b.build(); st.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(st);
 
-  // Tabs, loafing on the counter
-  const cat = new THREE.Group(); cat.position.set(4.6 + KX, 1.66, -7.75); g.add(cat);
+  // Tabs, loafing on a cushioned stool to the right of the turntable, where the build screen's panels leave it in view
+  const CX = 0.05, CZ = -5.05, CY = 1.02;
+  { const sb = new Builder(); sb.cyl(P.wood, 0.62, 0.62, 0.1, 12, CX, 0.86, CZ); for (const [dx, dz] of [[0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]]) sb.cyl(P.wood, 0.05, 0.07, 0.84, 5, CX + dx, 0.42, CZ + dz);
+    sb.cyl(P.cloth1, 0.6, 0.64, 0.14, 12, CX, 0.96, CZ); sb.cyl(P.cloth2, 0.42, 0.42, 0.03, 12, CX, 1.035, CZ);
+    const sm = sb.build(); sm.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(sm); }
+  const cat = new THREE.Group(); cat.position.set(CX, CY, CZ); cat.rotation.y = -Math.PI / 2 + 0.25; cat.scale.setScalar(1.25); g.add(cat); // nose towards the frame and the camera
   const cb = new Builder(); cb.ball(0xf2a65a, 0.5, 1, 0, 0.3, 0, 1.35, 0.72, 0.95); cb.ball(0xfaf3e4, 0.3, 0, 0.3, 0.22, 0.3, 1, 0.6, 0.6);
   for (const x of [-0.3, 0, 0.3]) cb.box(0xd98a3a, 0.09, 0.02, 0.5, x - 0.1, 0.65, 0, 0, 0, 0);
   const body = cb.build(); cat.add(body);
@@ -352,10 +383,12 @@ function buildKitchen(scene, P) {
     update(dt, t) {
       wake = Math.max(0, wake - dt);
       const up = Math.min(1, wake / 0.7) * Math.min(1, (2.6 - wake) / 0.25); // lifts quickly, settles slowly
-      body.scale.y = 1 + Math.sin(t * 1.3) * 0.035; // breathing
-      head.position.y = 0.42 + up * 0.2 + Math.sin(t * 1.3) * 0.012; head.rotation.z = -0.5 + up * 0.5; head.rotation.y = up * Math.sin(t * 3) * 0.3;
-      for (const e of eyes) e.scale.y = 1 + up * 3.2; // closed slits open when it looks up
-      tail.rotation.y = Math.sin(t * (1 + up * 5)) * (0.12 + up * 0.5);
+      const hop = wake > 0 ? Math.max(0, Math.sin(Math.min(1, (2.6 - wake) / 0.42) * Math.PI)) : 0; // one small startled hop as the part goes on
+      cat.position.y = CY + hop * 0.34;
+      body.scale.y = 1 + Math.sin(t * 1.3) * 0.035 + up * 0.16; // breathing; sits up a little when awake
+      head.position.y = 0.42 + up * 0.26 + Math.sin(t * 1.3) * 0.012; head.rotation.z = -0.5 + up * 0.62; head.rotation.y = up * Math.sin(t * 3) * 0.3;
+      for (const e of eyes) e.scale.y = 1 + up * 4.2; // closed slits open when it looks up
+      tail.rotation.y = Math.sin(t * (1 + up * 6)) * (0.12 + up * 0.6); tail.rotation.z = up * 0.7; // the tail comes up and flicks
       for (const p of puffs) { const k = (p.userData.k + t * 0.22) % 1; p.position.set(2.42 + KX + k * 0.25 + Math.sin(t * 1.7 + p.userData.k * 9) * 0.06 * k, 2.52 + k * 1.5, -7.9); p.scale.setScalar(0.5 + k * 1.9); p.material.opacity = Math.sin(k * Math.PI) * 0.5; }
     },
   };

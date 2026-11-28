@@ -14,6 +14,7 @@
     "test": "node tests/run.mjs fast",
     "test:quick": "node tests/run.mjs fast --no-browser",
     "test:long": "node tests/run.mjs long",
+    "test:perf": "node tests/run.mjs perf",
     "test:smoke": "node tests/smoke.browser.mjs"
   },
   "dependencies": {

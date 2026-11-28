@@ -33,6 +33,8 @@ const MOVES = {
   shiver: (p, w, o, E) => { o.roll += Math.sin(p * TAU * 12) * 0.035 * w * E; o.sy -= w * 0.04; o.arm += w * 0.15; },
   // a sleeper waking: one long yawn with both arms up, then down onto its seat, a nod, and a look round
   wakesit: (p, w, o, E) => { const q = p * 1.25, up = Math.sin(clamp(q / 0.42, 0, 1) * PI), s = ease(clamp((q - 0.34) / 0.3, 0, 1)), look = clamp((q - 0.68) / 0.2, 0, 1); o.arm -= up * 1.25 - s * 0.25; o.headP += -up * 0.34 + s * 0.26 - look * 0.2; o.headY += Math.sin(look * PI) * 0.35; o.sy += up * 0.1 * E - s * 0.05; o.sx += s * 0.04; o.mouth += up * 0.8; o.pitch -= up * 0.1 + s * 0.12; o.y -= s * 0.1; o.roll += Math.sin(q * TAU * 1.5) * 0.03 * s; },
+  // a look round: left, right, and back to the front (the hangar plays it when a head is pointed at; it used to fall through to a nod)
+  scan: (p, w, o) => { o.headY += Math.sin(p * TAU) * 0.7 * w; o.headP -= w * 0.08; o.yaw += Math.sin(p * TAU) * 0.12 * w; },
   cheer: (p, w, o, E) => { const j = Math.abs(Math.sin(p * TAU * 1.5)); o.y += j * 0.4 * E * w; o.arm -= w * 1.35; o.headP -= w * 0.2; o.mouth += w; o.sy += (j - 0.4) * 0.1 * E * w; },
 };
 // [idle flourish, victory] for each head; anything not listed is dealt a pair by its name
@@ -104,6 +106,8 @@ export class MechAnim {
     for (const a of m.arms) {
       a.hot = 0; a.shotsW = 0; a.fumeT = 0;
       const mz = a.muzzle; // already in hand space
+      // the weapon's far end in the hand's frame (a blade's tip is well past its "muzzle"): the rig keeps it off the floor when the arm hangs
+      try { a.hand.updateWorldMatrix(true, true); const bb = new THREE.Box3().setFromObject(a.weapon.group); a.reach = bb.isEmpty() ? mz.z : Math.max(mz.z, bb.applyMatrix4(_m4.copy(a.hand.matrixWorld).invert()).max.z); } catch (e) { a.reach = mz.z; }
       const glow = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: this.war ? 0xff5a1a : 0xffb04a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
       glow.layers.set(1); glow.position.set(mz.x, mz.y, mz.z - 0.34); glow.scale.set(0.15, 0.15, 0.46); glow.visible = false;
       a.hand.add(glow); a.glow = glow;
@@ -132,6 +136,8 @@ export class MechAnim {
   // puffs from hot barrels; called by whoever owns an effects system
   fume(fx, dt) {
     const m = this.m;
+    { // idle life (stow.js idleLife): as the shoulder plates lift, the frame lets off a puff from under each
+      const I = m._il; if (I && I.k > 0 && I.k < 0.9 && !I.puffed) { I.puffed = true; for (const a of m.arms) { if (!a.pauld || !a.pauld.visible) continue; a.pauld.getWorldPosition(_v); fx.smoke(_v.x, _v.y + 0.25 * m.scale, _v.z, 2, this.war ? 0.2 : 0.26, this.war ? 0x8a9098 : 0xfffaf0); } } else if (I && I.k <= 0) I.puffed = false; }
     if (this.war && m.torso && m.power > 0.5) { // exhaust: a thin trail off the rear deck, thicker and darker as the frame is hurt; a shimmer over a hot one
       this.exT = (this.exT || 0) - dt;
       if (this.exT <= 0) {
@@ -255,4 +261,4 @@ export class MechAnim {
     }
   }
 }
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _m4 = new THREE.Matrix4();

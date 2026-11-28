@@ -4,9 +4,11 @@
 // weapons lock, the head comes up, back units open. Used for the player's own drop at the start of a mission, hostile
 // drop-ins, the wingmate, supply drops, and the lift-off after a win. Nothing here moves the camera.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp } from '../core/util.js';
+import { control } from './control.js';
 import { stowState, stowClear, Unfold, STOW } from '../mech/stow.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -19,7 +21,7 @@ export function impact(g, x, z, mass = 1, o = {}) {
   if (!o.noDust) fx.dust(x, z, Math.round(4 + mass * 3), 0.5, 1.6 + mass * 1.6);
   if (!o.noScorch) { fx.decal(x, z, mass * (heavy ? 1.6 : 1.1)); if (heavy) for (let i = 0; i < 5; i++) { const a = i * 1.26 + 0.3; fx.decal(x + Math.cos(a) * mass * 1.3, z + Math.sin(a) * mass * 1.3, mass * 0.42); } } // cracked paving under a heavy frame
   if (!o.quiet) { g.audio.playAt('land', x, z, { vol: Math.min(1, 0.45 + mass * 0.3), pitch: Math.max(0.6, 1.5 - mass * 0.4) }); if (heavy) g.audio.play('rumble', { vol: 0.6 }); }
-  if (o.wreck) { try { g.wreckArea(x, z, mass + 0.8, o.wreck, 'drop'); } catch (e) { /* nothing to knock over */ } }
+  if (o.wreck) { try { g.wreckArea(x, z, mass + 0.8, o.wreck, 'drop'); } catch (e) { report('drops:wreckArea', e); /* nothing to knock over */ } }
 }
 
 // A packed frame as one static piece, kept per hostile kind: the next pod of that kind shows what is inside while it falls.
@@ -42,7 +44,7 @@ function packedSnapshot(type, mech) {
     if (geos.length < 2) { for (const g of geos) g.dispose(); return; }
     const merged = mergeGeometries(geos, false); for (const g of geos) g.dispose();
     if (merged) PACKED.set(type, { geo: merged, mat: new THREE.MeshLambertMaterial({ vertexColors: true }), sc: root.scale.x || 1 });
-  } catch (e) { /* no snapshot: the pod falls empty, as before */ }
+  } catch (e) { report('drops:snapshot', e); /* no snapshot: the pod falls empty, as before */ }
 }
 
 // A packed frame in outline: hull block, folded legs at the corners, arms raised either side of a sunk head.
@@ -61,8 +63,11 @@ function proxy(war) {
 // and a pair of jacks that push the hull up off the ground. They live in the scene, so the rig and its bake never see them.
 const REVEAL = [0.34, 0.56, 0.8, 1, 1]; // a folded boss's height at each step of its reveal
 const COLLAR_GEO =new THREE.TorusGeometry(1, 0.2, 5, 10);
-const JACK_GEO = new THREE.CylinderGeometry(0.07, 0.1, 1, 6).translate(0, 0.5, 0);
-const JACK_MAT = new THREE.MeshLambertMaterial({ color: 0xb8bcc4 });
+// the hoist: four jack rods on a unit square (one piece, so they run out together), and the sleeves they run out of
+const JACK_GEO = mergeGeometries([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => new THREE.CylinderGeometry(0.1, 0.1, 1, 6).translate(x * 0.707, 0.5, z * 0.707)), false);
+const SLEEVE_GEO = mergeGeometries([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => new THREE.CylinderGeometry(0.16, 0.2, 1, 6).translate(x * 0.707, 0.5, z * 0.707)), false);
+const JACK_MAT = new THREE.MeshLambertMaterial({ color: 0xd6dde6, emissive: 0x50565e }), JACK_MAT_COZY = new THREE.MeshLambertMaterial({ color: 0xfff3d6, emissive: 0x4a3c26 });
+const SLEEVE_MAT = new THREE.MeshLambertMaterial({ color: 0x2c3036, emissive: 0x0c0d0f }), SLEEVE_MAT_COZY = new THREE.MeshLambertMaterial({ color: 0xc48a52, emissive: 0x2a1a08 });
 const WARM_BASIC = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false }), WARM_PACKED = new THREE.MeshLambertMaterial({ vertexColors: true }); // stand-ins with the same shader as the lamp and the packed-frame snapshot
 
 export const DROPS = {
@@ -73,7 +78,9 @@ export const DROPS = {
   stagger: 0.7,       // hostiles near a landing lose their footing this long
   debris: 9,          // seconds the fallen panels lie about before they sink
   swarmPods: 3,       // one small pod for every this many swarm arrivals
-  T: { player: 1.7, frame: 1.2, elite: 1.9, boss: 2.8, ally: 1.0 }, // unfold, landing to ready
+  T: { player: 2.2, frame: 1.2, elite: 1.9, boss: 2.8, ally: 1.0 }, // unfold, landing to ready
+  hoist: { player: 0.85, frame: 0.6, elite: 0.6, boss: 0.5, ally: 0.6 }, // how far the pod's jacks lift a frame clear of the floor while its legs come out (frame units)
+  worklight: true,    // war layer: a work-light and a lift in the frame's own brightness while it unfolds, so the dark can be followed
   short: 0.45,        // the same, with arrival sequences set to short (or reduced motion)
   prebuild: true,     // build a pod's hostile while the pod is still falling (battle.js), so the landing does not hitch
   gear: true,         // shoulder collars and hull jacks on an unfolding frame
@@ -150,7 +157,9 @@ function flatFrame(b, hx, hy, hz, phi) {
 }
 // Shell pieces are built once per size and shared: a wave of pods costs one build.
 const CACHE = new Map();
-function piece(key, make) { let o = CACHE.get(key); if (!o) { const b = new Builder(); make(b); o = b.build(); noShadow(o); CACHE.set(key, o); } return o.clone(); }
+// (the kept piece carries no userData: a part build tags its group with its own meshes, and Object3D.clone copies userData by
+// writing it out as JSON, which wrote out the whole geometry on every clone: 3 ms a piece, eight pieces a pod)
+function piece(key, make) { let o = CACHE.get(key); if (!o) { const b = new Builder(); make(b); o = b.build(); noShadow(o); o.traverse((n) => { n.userData = {}; }); CACHE.set(key, o); } return o.clone(); }
 function clearCache() { for (const o of CACHE.values()) o.traverse((m) => { if (m.isMesh && m.geometry) m.geometry.dispose(); }); CACHE.clear(); for (const P of PACKED.values()) { P.geo.dispose(); P.mat.dispose(); } PACKED.clear(); }
 
 // The shell: one merged piece while closed; a base, hinged panels and a cap while it opens; one flat piece once it is down.
@@ -204,7 +213,8 @@ class Shell {
     this.flat = piece('f' + this.key, (b) => { baseParts(b, R, war, n >= 6); for (let i = 0; i < n; i++) { const a = (i + 0.5) / n * Math.PI * 2; panelParts(flatFrame(b, Math.cos(a) * R, 0.3, Math.sin(a) * R, Math.PI / 2 - a), this.w, h, war, tone); } });
     this.g.add(this.flat);
   }
-  popCap() { this._split(); if (this.cap && !this.capV) { const a = Math.random() * 6.28; this.capV = [Math.cos(a) * 3.2, 11 + this.R * 1.5, Math.sin(a) * 3.2, (Math.random() - 0.5) * 9]; } }
+  // (dx, dz: which way the cap is thrown; the unfold throws it away from the camera, so it does not fall back across the frame)
+  popCap(dx, dz) { this._split(); if (this.cap && !this.capV) { const a = Math.random() * 6.28, aim = dx !== undefined; this.capV = [aim ? dx * 7.5 : Math.cos(a) * 3.2, 11 + this.R * 1.5, aim ? dz * 7.5 : Math.sin(a) * 3.2, (Math.random() - 0.5) * 9]; } }
   openUp(T = 0.34) { this._split(); if (this.state !== 'open' && this.state !== 'opening') { this.state = 'opening'; this.t = 0; this.T = T; } }
   closeUp(T = 0.5) { this._split(); this.state = 'closing'; this.t = 0; this.T = T; }
   // onSlap gets a panel's ground point the moment it lands, for dust
@@ -248,6 +258,34 @@ export class Drops {
   busy(who) { return this.items.some((it) => it.who === who && !it.done); }
   gy(x, z) { const w = this.g.world; return (w && w.heightAt ? w.heightAt(x, z) || 0 : 0); }
 
+  // ---- made ahead, behind the loading screen (framepool.js asks for each kind of hostile the mission can bring on) ----
+  // A pod's pieces are built once per size and shared, but the first pod of a size used to build them as it fell, split and
+  // lay flat (14 to 28 ms each time), and the first of a kind built its packed stand-in as its clamps blew. prime() builds a
+  // size's pieces in all three states now; primePacked() takes the packed stand-in from a frame of that kind. One speck of
+  // each goes under the warm-up node, so its geometry is uploaded with everything else.
+  _inSize(radius = 1, rank = 'frame', small = false) { return { R: small ? Math.max(0.7, radius * 1.3) : Math.max(1.25, radius * 1.45), h: small ? Math.max(1.1, radius * 2) : Math.max(2.3, radius * 2.5 + 1.1) * (rank === 'boss' ? 1.25 : rank === 'elite' ? 1.12 : 1) }; }
+  prime(R, h, tone = 'chorus', n = 4) {
+    try {
+      const s = new Shell(this.g.scene, R, h, this.war, tone, n), key = 'c' + s.key; if (this._primed && this._primed.has(key)) { s.dispose(); return; }
+      (this._primed || (this._primed = new Set())).add(key);
+      s._split(); s._flatten(); s.dispose();
+      if (this.warm) for (const pre of ['c', 'b', 'p', 'k', 'f']) { const o = CACHE.get(pre + s.key); if (o) { const c = o.clone(); c.scale.setScalar(0.002); this.warm.add(c); } }
+    } catch (e) { report('drops:prime', e); }
+  }
+  primeIn(radius, rank, small) { const { R, h } = this._inSize(radius, rank, small); this.prime(R, h, 'chorus', rank === 'boss' ? 6 : 4); }
+  primeBerth(mech, radius) { const { R, h } = this._sizeOf(mech, radius); this.prime(R, h, 'chorus', 6); }
+  primeAlly(mech, radius) { const { R, h } = this._sizeOf(mech, radius); this.prime(R, h, 'player', 4); }
+  // (mech: a frame of this kind standing unpacked; it is packed, read, and unpacked again. The caller puts its pose back.)
+  primePacked(type, mech, rest) {
+    if (PACKED.has(type) || !mech || !mech.root) return;
+    try {
+      stowState(mech, 1); mech.update(1 / 60, rest); mech.update(1 / 60, rest);
+      packedSnapshot(type, mech);
+      stowClear(mech);
+      const P = PACKED.get(type); if (P && this.warm) { const m = new THREE.Mesh(P.geo, P.mat); m.scale.setScalar(0.002); m.frustumCulled = false; m.castShadow = false; this.warm.add(m); }
+    } catch (e) { report('drops:primePacked', e); }
+  }
+
   // ---- shared pieces --------------------------------------------------------------------------------
   _shell(R, h, tone, n) { const s = new Shell(this.g.scene, R, h, this.war, tone, n); this.shells.push(s); return s; }
   _sizeOf(mech, radius) { const sc = mech.scale || 1; return { R: Math.max(1.25, (radius || 1) * 1.45 * Math.max(1, sc * 0.9)), h: Math.max(2.2, (mech.height || 2.6) * sc * 0.92 + 0.5) }; }
@@ -267,7 +305,8 @@ export class Drops {
   }
   _untrail(it) { if (it.streak) { this.g.scene.remove(it.streak); it.streak = null; } if (it.shadow) { this.g.scene.remove(it.shadow); it.shadow = null; } }
   _impact(x, z, R, heavy) { // shockwave, dust, a scorch that stays, small props knocked, and the thump
-    impact(this.g, x, z, R, { heavy, wreck: heavy ? 60 : 24 });
+    impact(this.g, x, z, R, { heavy, wreck: heavy ? 60 : 24, noDust: true });
+    for (let i = 0; i < 8; i++) { const a = i * 0.785 + 0.3; this.g.fx.dust(x + Math.cos(a) * R * 1.7, z + Math.sin(a) * R * 1.7, 1, 0.5, 0.9); } // the dust goes up round the pod, not inside it where the frame is about to unfold
   }
   // ---- walking in: out of a tunnel mouth, off the tram, through a door. A short staged entrance instead of appearing. ----
   emerge(e, rec) {
@@ -284,7 +323,7 @@ export class Drops {
     else { S.legs = 0.3; S.head = 0.5; S.arms[0] = S.arms[1] = 0.6; S.weap[0] = S.weap[1] = 1; S.back = 1; }
     m.stwRelax = 1;
     const push = via === 'door' ? 11 : via === 'tram' ? 6 : 3; e.kx = (e.kx || 0) + dx * push; e.kz = (e.kz || 0) + dz * push; // it comes out moving
-    e.stunT = Math.max(e.stunT || 0, via === 'tunnel' ? 0.5 : 0.3);
+    control(e, 'hold', via === 'tunnel' ? 0.5 : 0.3);
   }
   // ---- the player's frame is lost: the pilot's seat fires clear before the result (the retry comes down in a fresh pod) ----
   eject() {
@@ -302,7 +341,7 @@ export class Drops {
     if (!e || !e.mech) return null;
     const { R, h } = this._sizeOf(e.mech, e.radius), shell = this._shell(R, h, 'chorus', 6);
     shell.setPos(e.x, this.gy(e.x, e.z), e.z); stowState(e.mech, 1);
-    if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { /* no wires */ } }
+    if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { report('drops:wiresDimBerth', err); /* no wires */ } }
     const it = { kind: 'berth', who: e, mech: e.mech, shell, tone: 'chorus', rank, x: e.x, z: e.z, gy: this.gy(e.x, e.z), landed: true, R, h };
     this.items.push(it); return it;
   }
@@ -310,64 +349,79 @@ export class Drops {
     const it = this.items.find((q) => q.kind === 'berth' && q.who === e && !q.unfold); if (!it) return false;
     const T = this.T(it.rank === 'boss' ? 'boss' : 'elite');
     it.x = e.x; it.z = e.z; it.shell.setPos(it.x, it.gy, it.z);
-    e.stunT = Math.max(e.stunT || 0, T + 0.1); e.unfoldMul = STOW.vulnerable; e.dropping = true;
+    control(e, 'hold', T + 0.1); e.unfoldMul = STOW.vulnerable; e.dropping = true;
     if (this.war) this._cables(it);
-    it.unfold = new Unfold(e.mech, T, (n) => { this._stage(it, n); if (n === 'lock') e.dropping = false; });
+    it.unfold = this._unfold(it, T, it.rank === 'boss' ? 'boss' : 'elite', (n) => { this._stage(it, n); if (n === 'lock') e.dropping = false; });
     return true;
   }
   // A boss that is a structure or a creature of its own (the Giraffe, the Chorus) powers up in stages when its card comes up.
   reveal(boss, T = 2.4) {
     if (!boss || this.items.some((q) => q.kind === 'reveal' && q.who === boss)) return;
-    this.items.push({ kind: 'reveal', who: boss, t: 0, T: this.short ? 0.8 : T, n: 0, x: boss.x, z: boss.z, R: Math.max(2.5, boss.radius || 3) });
+    // (a boss with an entrance of its own starts a moment late: the view is still on its way across to it when the card comes up)
+    this.items.push({ kind: 'reveal', who: boss, t: boss.unpack ? (this.short ? -0.25 : -0.45) : 0, T: this.short ? 0.8 : T, n: 0, x: boss.x, z: boss.z, R: Math.max(2.5, boss.radius || 3) });
   }
   _lamp(it, hex) { if (it.shell && it.shell.lamp) it.shell.lamp(hex); it.gearHex = hex; }
   _gearOn(it) {
     if (it.gear || DROPS.gear === false || !it.mech || !it.mech.arms || !it.mech.torso) return;
     if (!this.gears) this.gears = [];
-    const sc = this.g.scene, mat = new THREE.MeshBasicMaterial({ color: 0xff3020, toneMapped: false }), G = { it, mat, collars: [], jacks: [], t: 0, off: 0, len: 0 };
-    for (const a of it.mech.arms) { const c = new THREE.Mesh(COLLAR_GEO, mat); c.castShadow = false; sc.add(c); G.collars.push({ m: c, a }); }
-    for (const s of [1, -1]) { const j = new THREE.Mesh(JACK_GEO, JACK_MAT); j.castShadow = false; j.visible = false; sc.add(j); G.jacks.push({ m: j, s }); }
+    // (the collars, pistons, rams, slide beds and shutters ride on the frame itself: mech/stow.js. What stands on the ground is here.)
+    const sc = this.g.scene, G = { it, t: 0, off: 0, len: 0, lt: 0 };
+    G.jacks = new THREE.Mesh(JACK_GEO, this.war ? JACK_MAT : JACK_MAT_COZY); G.sleeves = new THREE.Mesh(SLEEVE_GEO, this.war ? SLEEVE_MAT : SLEEVE_MAT_COZY);
+    for (const j of [G.jacks, G.sleeves]) { j.castShadow = false; j.visible = false; sc.add(j); }
     it.gear = G; this.gears.push(G);
   }
-  _gearOff(G, i) { const sc = this.g.scene; for (const c of G.collars) sc.remove(c.m); for (const j of G.jacks) sc.remove(j.m); G.mat.dispose(); G.it.gear = null; this.gears.splice(i, 1); }
+  _gearOff(G, i) { const sc = this.g.scene; sc.remove(G.jacks); sc.remove(G.sleeves); G.it.gear = null; this.gears.splice(i, 1); }
   _gearTick(dt) {
     if (!this.gears) return;
     for (let i = this.gears.length - 1; i >= 0; i--) {
       const G = this.gears[i], it = G.it, m = it.mech, S = m && m.stw, live = !!(it.unfold && !it.unfold.done && S && (!it.who || it.who.alive !== false));
       G.t += dt; if (!live) G.off += dt;
       if (G.off > 0.5 || !m || !m.root || !m.root.parent) { this._gearOff(G, i); continue; }
-      G.mat.color.setHex(it.gearHex || 0xff3020);
-      const sc = m.root.scale.x || 1, yaw = m.root.rotation.y, ak = S ? clamp((S.arms[0] + S.arms[1]) * 0.5, 0, 1) : 0, fade = 1 - Math.min(1, G.off / 0.5);
-      // collars: wide and spinning while the arm is folded, closing down onto the shoulder and stopping as it locks
-      for (const c of G.collars) { c.a.pivot.getWorldPosition(c.m.position); c.m.scale.setScalar((0.2 + 0.16 * ak) * sc * (0.4 + 0.6 * fade)); c.m.rotation.set(0, yaw + Math.PI / 2, G.t * 11 * (0.15 + ak)); }
-      // jacks: out as the legs plant, pushing the hull up through the rise, dropped away as the arms start
-      const want = !!(S && S.legs <= 0.08 && S.arms[0] > 0.9), gy = it.gy || 0, R = (it.shell ? it.shell.R : 1.2) * 0.5;
-      m.torso.getWorldPosition(_v); const top = Math.max(0.1, _v.y - gy - 0.15 * sc);
-      G.len += ((want ? top : 0) - G.len) * Math.min(1, dt * (want ? 30 : 16));
-      for (const j of G.jacks) { j.m.visible = G.len > 0.06; j.m.position.set(_v.x + Math.cos(yaw) * R * j.s, gy, _v.z - Math.sin(yaw) * R * j.s); j.m.scale.set(sc, G.len, sc); }
+      const sc = m.scale || 1, yaw = m.root.rotation.y, gy = it.gy || 0, R = (it.shell ? it.shell.R : 1.2) * 0.72;
+      // jacks: four rods run up out of their sleeves, lifting the hull to its full height and on clear of the floor, and hold it
+      // there while the legs come out under it; they let go at the drop and are gone before the feet hit
+      m.torso.getWorldPosition(_v); const top = Math.max(0.1, _v.y - gy - 0.12 * sc), want = !!(live && S.up > 0);
+      G.len = want ? top : Math.max(0, G.len - dt * 14 * sc);
+      const on = G.len > 0.08;
+      G.jacks.visible = on; G.sleeves.visible = on;
+      if (on) { G.jacks.position.set(m.root.position.x, gy + 0.2, m.root.position.z); G.jacks.rotation.y = yaw; G.jacks.scale.set(R, G.len - 0.2, R); G.sleeves.position.copy(G.jacks.position); G.sleeves.rotation.y = yaw; G.sleeves.scale.set(R, Math.min(0.5 * sc, G.len * 0.6), R); }
+      // war layer: a work-light over the frame and a lift in its own brightness, so each move can be followed in the dark
+      if (live && this.war && DROPS.worklight) {
+        m.flash = Math.max(m.flash || 0, it.kind === 'player' ? 0.26 : 0.12); // (hostile paint is paler: it needs less)
+        G.lt -= dt; if (G.lt <= 0) { G.lt = 0.2; this.g.fx._L(m.root.position.x, gy + 2.6 * sc, m.root.position.z, 0xffe9c8, 1.1, 5 + R * 2, 0.34); }
+      }
     }
+  }
+  // start a frame unfolding: how far the jacks lift it, and whose colour its lamps end on
+  _unfold(it, T, rank, on) {
+    const u = new Unfold(it.mech, T, on || ((n) => this._stage(it, n))), S = it.mech.stw;
+    if (S) { S.hoist = (it.mech.legs && it.mech.legs.kind === 'hover' ? 0.5 : 1) * (DROPS.hoist[rank] || DROPS.hoist.frame); S.accent = ACCENT[it.tone] || 0x4ad8ff; }
+    return u;
   }
   _stage(it, name) { // one sound and one effect for each stage of the unfold
     const g = this.g, fx = g.fx, a = g.audio, m = it.mech, x = it.x, z = it.z, y = it.gy, R = it.shell ? it.shell.R : 1.4, war = this.war;
-    const steam = (n, hgt) => { if (war) n = Math.ceil(n / 3); /* war smoke draws dark and heavy: a wisp is enough */ for (let i = 0; i < n; i++) { const q = i / n * 6.283 + 0.4; fx.smoke(x + Math.cos(q) * R * 0.9, y + hgt, z + Math.sin(q) * R * 0.9, 1, 0.45, war ? 0xc8ccd2 : 0xffffff); } };
+    const steam = (n, hgt) => { if (war) { fx.sparks(x, y + hgt, z, n + 2, 0xffd27a, 5); return; } /* war smoke draws as black blots that hide the frame: sparks there instead */ for (let i = 0; i < n; i++) { const q = i / n * 6.283 + 0.4; fx.smoke(x + Math.cos(q) * R * 0.9, y + hgt, z + Math.sin(q) * R * 0.9, 1, 0.45, war ? 0xc8ccd2 : 0xffffff); } };
     if (name === 'clamps' && it.rec && it.who) packedSnapshot(it.rec.type, m); // still fully packed here: keep its shape for the next pod of this kind
-    if (name === 'clamps') { this._gearOn(it); this._lamp(it, 0xff3020); } else if (name === 'legs') this._lamp(it, 0xffb02e); else if (name === 'ready') { this._lamp(it, ACCENT[it.tone] || 0x4ad8ff); a.playAt('podReady', x, z, { vol: 0.7 }); }
-    // the beats between the moves: feet bite, the hull comes up on its jacks and settles on the suspension, the weapons lock
-    if (name === 'plant') { fx.dust(x, z, 6, 0.45, R * 1.8); fx.shake(0.06); a.play('step', { vol: 0.8, pitch: 0.7 }); a.play('click', { vol: 0.6, pitch: 0.8 }); m.sq = Math.min(0.2, (m.sq || 0) + 0.05); return; }
+    if (name === 'clamps') { this._gearOn(it); this._lamp(it, 0xff3020); } else if (name === 'hoist') this._lamp(it, 0xffb02e); else if (name === 'ready') { this._lamp(it, ACCENT[it.tone] || 0x4ad8ff); a.playAt('podReady', x, z, { vol: 0.7 }); }
+    // the beats between the moves: up on the jacks, let go, feet bite, the hull settles on the suspension, the weapons lock
+    if (name === 'hoist') { a.play('vent', { vol: 0.7, pitch: 0.55 }); a.play('equip', { vol: 0.4, pitch: 0.5 }); fx.shake(0.05); if (war) fx.sparks(x, y + 0.4, z, 5, 0xffd27a, 5); return; } // (no steam here: it hid the legs coming out)
+    if (name === 'drop') { a.play('click', { vol: 0.8, pitch: 0.6 }); return; }
+    if (name === 'tail') { if (m.tail || m.mantle) { a.play('equip', { vol: 0.5, pitch: 1.3 }); if (!war) fx._stars(x, y + 2, z, 2, 1); } return; }
+    if (name === 'plant') { impact(g, x, z, R * 0.5, { noScorch: true, quiet: true, heavy: false, noDust: true }); for (let i = 0; i < 6; i++) { const q = i * 1.047; fx.dust(x + Math.cos(q) * R * 1.25, z + Math.sin(q) * R * 1.25, 1, 0.4, 0.6); } fx.shake(0.1); a.playAt('land', x, z, { vol: 0.6, pitch: 1.1 }); a.play('step', { vol: 0.8, pitch: 0.7 }); a.play('click', { vol: 0.6, pitch: 0.8 }); m.sq = Math.min(0.2, (m.sq || 0) + 0.07); m.headV = (m.headV || 0) + 2.5; if (war) fx.sparks(x, y + 0.3, z, 6, 0xffd27a, 6); return; }
     if (name === 'rise') { a.play('vent', { vol: 0.6, pitch: 0.7 }); steam(3, 0.3); return; }
     if (name === 'stand') { m.dipV = (m.dipV || 0) + 2.4; m.headV = (m.headV || 0) + 2; fx.shake(0.09); a.play('land', { vol: 0.35, pitch: 1.4 }); if (war) fx.sparks(x, y + 0.6, z, 5, 0xffd27a, 5); else fx._stars(x, y + 1, z, 2, 0.8); return; }
-    if (name === 'locked') { fx.shake(0.08); a.playAt('podLock', x, z, { vol: 1 }); m.sq = Math.min(0.2, (m.sq || 0) + 0.04); for (const s of [1, -1]) { try { const p = m.muzzle(s, _v); if (war) fx.sparks(p.x, p.y, p.z, 5, 0xffd27a, 5); else fx._stars(p.x, p.y, p.z, 2, 0.6); } catch (e) { /* no muzzle */ } } return; }
-    if (name === 'panels') steam(4, 0.5); else if (name === 'arms') steam(2, 1.6); else if (name === 'lock') { fx.shake(0.07); a.playAt('podLock', x, z, { vol: 0.7, pitch: 0.9 }); }
-    if (name === 'clamps') { if (it.shell) it.shell.popCap(); a.playAt('podClamp', x, z, { vol: 0.9 }); if (war) { fx.sparks(x, y + (it.shell ? it.shell.h : 2.5), z, 8, 0xffd27a, 8); fx._L(x, y + 2, z, 0xff4030, 1.2, 6, 0.25); } else { fx._confetti(x, y + 2.6, z, 10, 6); a.play('chime', { vol: 0.4, pitch: 1.2 }); } }
+    if (name === 'locked') { fx.shake(0.08); a.playAt('podLock', x, z, { vol: 1 }); m.sq = Math.min(0.2, (m.sq || 0) + 0.04); for (const s of [1, -1]) { try { const p = m.muzzle(s, _v); if (war) fx.sparks(p.x, p.y, p.z, 5, 0xffd27a, 5); else fx._stars(p.x, p.y, p.z, 2, 0.6); } catch (e) { report('drops:lockedMuzzle', e); /* no muzzle */ } } return; }
+    if (name === 'arms') steam(2, 1.6); else if (name === 'lock') { fx.shake(0.07); a.playAt('podLock', x, z, { vol: 0.7, pitch: 0.9 }); }
+    if (name === 'clamps') { if (it.shell) { const vd = g.px && g.px.viewDir, vl = vd ? Math.hypot(vd.x, vd.z) || 1 : 1, sd = Math.random() < 0.5 ? 0.8 : -0.8; if (vd) it.shell.popCap((-vd.x + vd.z * sd) / vl * 0.8, (-vd.z - vd.x * sd) / vl * 0.8); else it.shell.popCap(); } a.playAt('podClamp', x, z, { vol: 0.9 }); if (war) { fx.sparks(x, y + (it.shell ? it.shell.h : 2.5), z, 8, 0xffd27a, 8); fx._L(x, y + 2, z, 0xff4030, 1.2, 6, 0.25); } else { fx._confetti(x, y + 2.6, z, 10, 6); a.play('chime', { vol: 0.4, pitch: 1.2 }); } }
     else if (name === 'panels') { if (it.shell) it.shell.openUp(this.short ? 0.2 : 0.34); a.playAt('podPanel', x, z, { vol: 0.8 }); }
-    else if (name === 'legs') { a.play('vent', { vol: 0.45, pitch: 1.1 }); for (let i = 0; i < 3; i++) fx.smoke(x + (Math.random() - 0.5) * R, y + 0.3, z + (Math.random() - 0.5) * R, 1, 0.5, war ? undefined : 0xffffff); m.sq = Math.min(0.2, (m.sq || 0) + 0.06); }
+    else if (name === 'legs') { a.play('vent', { vol: 0.45, pitch: 1.1 }); m.sq = Math.min(0.2, (m.sq || 0) + 0.06); }
     else if (name === 'arms') { a.play('equip', { vol: 0.6, pitch: 0.75 }); if (war) fx._L(x, y + 2, z, 0xffb02e, 1, 6, 0.3); }
-    else if (name === 'lock') { a.play('click', { vol: 0.9, pitch: 1.5 }); for (const s of [1, -1]) { try { const p = m.muzzle(s, _v); if (war) fx.sparks(p.x, p.y, p.z, 3, 0xffd27a, 4); else fx._stars(p.x, p.y, p.z, 1, 0.5); } catch (e) { /* no muzzle */ } } m.sq = Math.min(0.2, (m.sq || 0) + 0.03); }
-    else if (name === 'head') { a.play('beep', { vol: 0.5, pitch: it.tone === 'chorus' ? 0.7 : 1.2 }); if (it.cables) it.pulse = 1; if (m.chorusWires) { try { m.chorusWires.dim(0); } catch (e) { /* no wires */ } } }
-    else if (name === 'back') { try { m.backAct(0); m.backAct(1); } catch (e) { /* no pack */ } }
+    else if (name === 'lock') { a.play('click', { vol: 0.9, pitch: 1.5 }); for (const s of [1, -1]) { try { const p = m.muzzle(s, _v); if (war) fx.sparks(p.x, p.y, p.z, 3, 0xffd27a, 4); else fx._stars(p.x, p.y, p.z, 1, 0.5); } catch (e) { report('drops:lockMuzzle', e); /* no muzzle */ } } m.sq = Math.min(0.2, (m.sq || 0) + 0.03); }
+    else if (name === 'head') { a.play('beep', { vol: 0.5, pitch: it.tone === 'chorus' ? 0.7 : 1.2 }); if (it.cables) it.pulse = 1; if (m.chorusWires) { try { m.chorusWires.dim(0); } catch (e) { report('drops:wiresLight', e); /* no wires */ } } }
+    else if (name === 'back') { try { m.backAct(0); m.backAct(1); } catch (e) { report('drops:backAct', e); /* no pack */ } }
     else if (name === 'ready') {
       if (war) { fx._L(x, y + 2, z, it.tone === 'chorus' ? 0xff78dc : 0x4ad8ff, 1.3, 7, 0.35); fx.dust(x, z, 6, 0.5, R * 2); } else { a.play('chime', { vol: 0.6, pitch: 1.5 }); fx._stars(x, y + 2.4, z, 5, 1.4); }
-      try { m.emote('roar', 0.5); if (m.idleFlourish) m.idleFlourish(0.9); } catch (e) { /* no flourish */ }
+      try { m.emote('roar', 0.5); if (m.idleFlourish) m.idleFlourish(0.9); } catch (e) { report('drops:flourish', e); /* no flourish */ }
       m.sq = Math.min(0.2, (m.sq || 0) + 0.08); fx.shake(0.12);
     }
   }
@@ -388,18 +442,18 @@ export class Drops {
     const g = this.g, pl = g.player;
     it.landed = true; it.x = pl.x; it.z = pl.z; this._untrail(it); it.shell.thump();
     this._impact(it.x, it.z, it.shell.R, pl.radius > 1.1);
-    try { g.explode(it.x, it.z, it.shell.R + 2.2, DROPS.playerLandDmg, 0, { noFx: true }); } catch (e) { /* nobody under us */ }
+    try { g.explode(it.x, it.z, it.shell.R + 2.2, DROPS.playerLandDmg, 0, { noFx: true }); } catch (e) { report('drops:playerLandBlast', e); /* nobody under us */ }
     this._staggerNear(it.x, it.z, it.shell.R + 5);
-    it.unfold = new Unfold(it.mech, this.T('player'), (n) => this._stage(it, n));
+    it.unfold = this._unfold(it, this.T('player'), 'player');
   }
   skip() { for (const it of this.items) if (it.kind === 'player' && it.unfold && !it.done) { it.unfold.finish(); if (it.shell) it.shell.openUp(0.05); } }
-  _staggerNear(x, z, r) { for (const e of this.g.enemies) if (e.alive && !e.isBoss && !(e.def && e.def.boss) && Math.hypot(e.x - x, e.z - z) < r) e.stunT = Math.max(e.stunT || 0, DROPS.stagger); }
+  _staggerNear(x, z, r) { for (const e of this.g.enemies) if (e.alive && !e.isBoss && !(e.def && e.def.boss) && Math.hypot(e.x - x, e.z - z) < r) control(e, 'stun', DROPS.stagger); }
 
   // ---- hostile drop-ins: the pod is in the air for the tail of the marked landing time; the frame is inside when it lands ----
   // rec is the battle's pending-spawn record ({ t, type, x, z }); radius and rank come from the hostile's definition.
   incoming(rec, radius = 1, rank = 'frame', small = false) {
     if (small && rank === 'swarm') { if (this.swarmN++ % DROPS.swarmPods) return null; }
-    const R = small ? Math.max(0.7, radius * 1.3) : Math.max(1.25, radius * 1.45), h = small ? Math.max(1.1, radius * 2) : Math.max(2.3, radius * 2.5 + 1.1) * (rank === 'boss' ? 1.25 : rank === 'elite' ? 1.12 : 1);
+    const { R, h } = this._inSize(radius, rank, small);
     const it = { kind: 'in', rec, rank, small, tone: 'chorus', x: rec.x, z: rec.z, gy: this.gy(rec.x, rec.z), shell: null, R, h, y: DROPS.height, landed: false, mark: radius + 0.5 /* the circle battle.js draws for this spawn: the landing hurts only inside it */ };
     this.items.push(it); return it;
   }
@@ -411,17 +465,19 @@ export class Drops {
     if (!it.shell) it.shell = this._shell(it.R, it.h, 'chorus', it.rank === 'boss' ? 6 : 4);
     it.shell.setPos(it.x, it.gy, it.z); it.shell.uncarry(); it.shell.thump();
     this._impact(it.x, it.z, it.R, it.rank === 'boss' || it.rank === 'elite');
-    if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < (it.mark || it.R)) { try { pl.takeDamage(DROPS.landDmg * (it.rank === 'boss' ? 2 : 1), { x: it.x, z: it.z }); } catch (err) { /* shielded */ } } // only inside the marked circle
+    if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < (it.mark || it.R)) { try { pl.takeDamage(DROPS.landDmg * (it.rank === 'boss' ? 2 : 1), { x: it.x, z: it.z }); } catch (err) { report('drops:landDamage', err); /* shielded */ } } // only inside the marked circle
     if (e && e.mech && !it.small) {
       const T = this.T(it.rank === 'boss' ? 'boss' : it.rank === 'elite' ? 'elite' : 'frame');
       it.who = e; it.mech = e.mech; stowState(e.mech, 1);
       if (e.dropT > 0) { e.dropT = 1e-4; e.y = 0; } // it came down inside the pod: no second fall of its own (it used to hang above the open pod for half a second)
-      e.stunT = Math.max(e.stunT || 0, T + 0.15); e.unfoldMul = STOW.vulnerable; // caught unfolding: it cannot act and takes more
-      if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { /* no wires */ } }
+      control(e, 'hold', T + 0.15); e.unfoldMul = STOW.vulnerable; // caught unfolding: it cannot act and takes more
+      if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { report('drops:wiresDimLanded', err); /* no wires */ } }
       if (this.war) this._cables(it);
-      it.unfold = new Unfold(e.mech, T, (n) => { this._stage(it, n); if (n === 'lock') e.dropping = false; });
+      it.unfold = this._unfold(it, T, it.rank, (n) => { this._stage(it, n); if (n === 'lock') e.dropping = false; });
       if (it.rank === 'boss') e.dropping = true; // the name card waits for the final lock (cine.js)
-    } else { it.shell.popCap(); it.shell.openUp(0.2); it.done = true; this._retire(it.shell); it.shell = null; g.audio.play('break', { vol: 0.4, pitch: 1.6 }); }
+    } else {
+      if (e && e.dropT > 0) { e.dropT = 1e-4; e.y = 0; } // a small machine is inside its pod too: it used to fall from the sky on its own after the pod had opened empty
+      it.shell.popCap(); it.shell.openUp(0.2); it.done = true; this._retire(it.shell); it.shell = null; g.audio.play('break', { vol: 0.4, pitch: 1.6 }); }
   }
   // the Chorus's hold: control cables trail up from a hostile pod, slack as it falls, taut and pulsing as the frame wakes
   _cables(it) {
@@ -458,8 +514,12 @@ export class Drops {
       const B = g.boss;
       if (B && B.root && !B.mech && !B._rv && B.isBoss !== false && !(g.runners || []).includes(B) && !(g.mission && g.mission.obj && g.mission.obj.type === 'escort')) {
         const rv = this.items.find((q) => q.kind === 'reveal' && q.who === B);
-        if (g.app && g.app.skipCine && !rv) B._rv = true;
-        else {
+        if (g.app && g.app.skipCine && !rv) { B._rv = true; if (B.unpack && B.packK > 0) B.unpack(1); }
+        else if (B.unpack) { // it has an entrance of its own (bosses.js): the Giraffe unpacks, the Chorus comes up in stages
+          if (!rv && B.maxHp && B.hp < B.maxHp && !B.dropping) this.reveal(B); // struck before its card: it comes up now
+          const u = rv ? Math.max(0, Math.min(1, (rv.t + (rawDt || dt)) / rv.T)) : 0;
+          if (u >= 1 || !(B.packK > 0)) { B._rv = true; B.unpack(1); } else B.unpack(u);
+        } else {
           if (!B._rs) B._rs = B.root.scale.clone();
           if (!rv && B.maxHp && B.hp < B.maxHp) this.reveal(B); // struck before its card: it comes up now
           let h = REVEAL[0];
@@ -476,7 +536,7 @@ export class Drops {
         if (!it.landed) {
           it.x = w.x; it.z = w.z; it.shell.setPos(w.x, y + (w.gy || 0), w.z);
           this._trail(it, w.x, y, w.z, Math.abs(y - it.py) / Math.max(dt, 1e-3)); it.py = y;
-          if (it.kind === 'ally' && y <= 0.05) { it.landed = true; it.gy = w.gy || 0; this._untrail(it); this._impact(w.x, w.z, it.shell.R, false); this._staggerNear(w.x, w.z, it.shell.R + 3); it.unfold = new Unfold(it.mech, this.T('ally'), (n) => this._stage(it, n)); }
+          if (it.kind === 'ally' && y <= 0.05) { it.landed = true; it.gy = w.gy || 0; this._untrail(it); this._impact(w.x, w.z, it.shell.R, false); this._staggerNear(w.x, w.z, it.shell.R + 3); it.unfold = this._unfold(it, this.T('ally'), 'ally'); }
           if (!w.alive && it.kind === 'ally') { this._drop(it, i); continue; }
         } else {
           it.shell && it.shell.setPos(it.x, it.gy, it.z);
@@ -486,7 +546,7 @@ export class Drops {
       }
       if (it.kind === 'in') {
         if (!it.landed) {
-          if (!g.pending.includes(it.rec)) { if (it.rec.pre) { try { it.rec.pre.dispose(); } catch (e) { /* already gone */ } it.rec.pre = null; } this._drop(it, i); continue; } // the fight ended first
+          if (!g.pending.includes(it.rec)) { if (it.rec.pre) { try { it.rec.pre.dispose(); } catch (e) { report('drops:prebuiltDispose', e); /* already gone */ } it.rec.pre = null; } this._drop(it, i); continue; } // the fight ended first
           const u = Math.min(1, Math.max(0, it.rec.t / DROPS.fall));
           if (u < 1) {
             if (!it.shell) { it.shell = this._shell(it.R, it.h, 'chorus', it.rank === 'boss' ? 6 : 4); g.audio.playAt('podFall', it.x, it.z, { vol: 0.5, pitch: it.small ? 1.5 : 0.8 }); if (g.pings && !it.small) g.pings.push({ x: it.x, z: it.z, t: 0, T: 2.5, big: it.rank === 'boss' }); if (!it.small) it.shell.carry(it.rec.type); }
@@ -520,9 +580,9 @@ export class Drops {
         continue;
       }
       if (it.kind === 'reveal') { // power-up in stages round a boss that was here all along: lamps, steam, a ring, then the lock
-        if (it.t === 0 && it.who && g.player && Math.hypot(g.player.x - it.who.x, g.player.z - it.who.z) > 38 && !(it.who.maxHp && it.who.hp < it.who.maxHp)) continue; // it waits folded until the player is close enough to watch it come up
+        // (it used to wait here until the player was within 38: but the name card takes the view to it wherever it is, so the card showed a boss that had not moved)
         it.x = it.who ? it.who.x : it.x; it.z = it.who ? it.who.z : it.z;
-        it.t += rawDt; const want = Math.min(5, Math.floor(it.t / it.T * 5) + 1);
+        it.t += rawDt; const want = it.t < 0 ? 0 : it.who && it.who.unpack ? 0 : Math.min(5, Math.floor(it.t / it.T * 5) + 1); // (a boss with its own entrance makes its own sounds and sparks)
         while (it.n < want) {
           const k = it.n++, a = k * 1.257, x = it.x + Math.cos(a) * it.R, z = it.z + Math.sin(a) * it.R, y = this.gy(it.x, it.z);
           if (k < 4) { fx._L(x, y + 1.4, z, k < 2 ? 0xff3020 : 0xffb02e, 1.1, 7, 0.5); fx.smoke(x, y + 0.4, z, 2, 0.6, this.war ? 0xc8ccd2 : 0xffffff); g.audio.play(k < 2 ? 'click' : 'vent', { vol: 0.6, pitch: 0.7 + k * 0.15 }); if (this.war) fx.sparks(x, y + 1, z, 4, 0xffd27a, 5); else fx._confetti(x, y + 1.6, z, 4, 4); }
@@ -536,12 +596,25 @@ export class Drops {
         if (!it.landed) {
           const u = 1 - Math.min(1, it.t / it.T), y = 30 * Math.pow(u, 1.7); it.shell.setPos(it.x, it.gy + y, it.z); this._trail(it, it.x, y, it.z, 30);
           if (u <= 0) { it.landed = true; it.t = 0; this._untrail(it); fx.land(it.x, it.z, 0.6); fx.shake(0.1); g.audio.playAt('podLand', it.x, it.z, { vol: 0.5 }); }
-        } else if (it.t > 0.18 && !it.done) { it.done = true; it.shell.popCap(); it.shell.openUp(0.22); g.audio.play(this.war ? 'beep' : 'chime', { vol: 0.5, pitch: 1.4 }); if (it.onOpen) { try { it.onOpen(); } catch (e) { console.warn('[drops] supply', e); } } this._retire(it.shell); it.shell = null; this.items.splice(i, 1); continue; }
+        } else if (it.t > 0.18 && !it.done) { it.done = true; it.shell.popCap(); it.shell.openUp(0.22); g.audio.play(this.war ? 'beep' : 'chime', { vol: 0.5, pitch: 1.4 }); if (it.onOpen) { try { it.onOpen(); } catch (e) { report('drops:supplyOpen', e); } } this._retire(it.shell); it.shell = null; this.items.splice(i, 1); continue; }
         this._shellUpdate(it, dt); continue;
       }
       if (it.kind === 'out') {
         const pl = it.who, T = this.short ? 0.4 : 0.8; it.t += rawDt;
         if (it.t < 0) continue;
+        // The crate is laid where the frame stands, so the frame has to be standing: take control away, cancel anything that is
+        // carrying it (a dash, a zip line, a slide, a knock-back), bring it to rest on the ground, and only then lay the crate.
+        // Once it is down the frame is held on that spot, so nothing can slide it off before the lid closes.
+        pl.control = false;
+        if (!it.shell) {
+          it.wait = (it.wait || 0) + rawDt;
+          if (pl.zip) pl.zip = null; if (pl.dashT > 0) pl.dashT = 0;
+          const brake = Math.max(0, 1 - rawDt * 14); pl.vx = (pl.vx || 0) * brake; pl.vz = (pl.vz || 0) * brake; if (pl.kx !== undefined) { pl.kx *= brake; pl.kz *= brake; }
+          const still = Math.hypot(pl.vx, pl.vz) < 0.08 && (pl.y || 0) < 0.03 && !pl.riding && Math.hypot(pl.x - (it.lx ?? pl.x), pl.z - (it.lz ?? pl.z)) < 0.004;
+          it.lx = pl.x; it.lz = pl.z;
+          if (!still && it.wait < 0.9) continue; // not at rest yet (after 0.9 s it is pinned where it is, so the lift-off still fits before the mission closes)
+          pl.vx = 0; pl.vz = 0;
+        } else { pl.x = it.x; pl.z = it.z; pl.vx = 0; pl.vz = 0; }
         if (!it.shell) { const { R, h } = this._sizeOf(it.mech, pl.radius); it.x = pl.x; it.z = pl.z; it.gy = this.gy(pl.x, pl.z); it.shell = this._shell(R, h, 'player', 4); it.shell.setPos(it.x, it.gy, it.z); it.shell._split(); for (const p of it.shell.parts) p.g.rotation.x = Math.PI / 2 + 0.06; if (it.shell.cap) { it.shell.g.remove(it.shell.cap); it.shell.cap = null; } it.shell.state = 'laid'; it.unfold = new Unfold(it.mech, T, (n) => { if (n === 'arms') g.audio.play('equip', { vol: 0.5, pitch: 0.7 }); else if (n === 'legs') g.audio.play('vent', { vol: 0.4 }); }, -1); fx.dust(it.x, it.z, 6, 0.5, R * 2); }
         if (it.unfold && !it.unfold.done) { it.unfold.update(rawDt); if (it.unfold.done) { it.shell.closeUp(this.short ? 0.25 : 0.45); g.audio.play('click', { vol: 0.8, pitch: 0.7 }); } }
         else if (it.shell.state === 'shut') { // retro burn, then up
@@ -559,7 +632,7 @@ export class Drops {
   _forget(shell) { const k = this.shells.indexOf(shell); if (k >= 0) this.shells.splice(k, 1); }
   _drop(it, i) { this._untrail(it); this._uncable(it); if (it.mech && it.mech.stw) stowClear(it.mech); if (it.shell) { it.shell.dispose(); this._forget(it.shell); } this.items.splice(i, 1); }
   dispose() {
-    for (const it of this.items) { this._untrail(it); this._uncable(it); if (it.seat) { this.g.scene.remove(it.seat); it.seat.material.dispose(); } if (it.mech && it.mech.stw) { try { stowClear(it.mech); } catch (e) { /* frame already gone */ } } }
+    for (const it of this.items) { this._untrail(it); this._uncable(it); if (it.seat) { this.g.scene.remove(it.seat); it.seat.material.dispose(); } if (it.mech && it.mech.stw) { try { stowClear(it.mech); } catch (e) { report('drops:stowClear', e); /* frame already gone */ } } }
     for (const s of this.shells) s.dispose();
     if (this.gears) for (let i = this.gears.length - 1; i >= 0; i--) this._gearOff(this.gears[i], i);
     this.items.length = 0; this.shells.length = 0;

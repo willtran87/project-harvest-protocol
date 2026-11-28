@@ -2,6 +2,7 @@
 // You own them once bought or earned (they are not used up) and take up to three along; each does one modest thing
 // for that mission. A curated two dozen from the first game's eighty-three. Pure data plus the code that applies them.
 //   kind: 'top' | 'drink' | 'side'   fx: [key, value]   price: coins
+import { report } from '../core/report.js';
 export const TOP_MAX = 3;
 const T = (id, kind, cozy, horror, price, fx, ic) => ({ id, kind, name: [cozy[0], horror[0]], desc: [cozy[1], horror[1]], price, fx, ic });
 
@@ -27,10 +28,10 @@ export const TOPPINGS = [
   // --- sides: for the kitchen as a whole ---
   T('sd_cracker', 'side', ['Cracker Plate', 'Something to hide behind.'], ['Spall Plate', '+8% hull.'], 0, ['hull', 1.08], 0xe6c27a),
   T('sd_bread', 'side', ['Breadstick Guard', 'Two breadsticks, crossed. Surprisingly firm.'], ['Brace Sticks', 'Marked hits (circles, lanes, cones) hurt 10% less.'], 360, ['brace', 0.9], 0xd8a860),
-  T('sd_fortune', 'side', ['Fortune Cookie', 'Reads: you will find something nice.'], ['Scout Slip', '+25% radar; the extra on this order is marked from the start.'], 240, ['radar', 1.25], 0xf0d890),
+  T('sd_fortune', 'side', ['Fortune Cookie', 'Reads: you will find something nice.'], ['Scout Slip', '+25% radar range.'], 240, ['radar', 1.25], 0xf0d890),
   T('sd_soup', 'side', ['Soup Spoonful', 'One for the road.'], ['Field Ration', 'Start with a mend orb waiting at the drop point.'], 200, ['orb', 1], 0xf2902a),
   T('sd_popcorn', 'side', ['Popcorn Kernel', 'Pop! Your back units are ready that bit sooner.'], ['Primer Kernel', 'Back units recharge 10% faster.'], 300, ['backcd', 0.9], 0xfff0c0),
-  T('sd_mint', 'side', ['Mint Leaf', 'A clear head.'], ['Purge Leaf', 'Slows and stuck feet wear off 40% sooner.'], 220, ['cleanse', 0.6], 0x8ae0a0),
+  T('sd_mint', 'side', ['Mint Leaf', 'A clear head.'], ['Purge Leaf', 'Slows and burns wear off 40% sooner.'], 220, ['cleanse', 0.6], 0x8ae0a0),
   T('sd_rice', 'side', ['Rice Ball', 'For your friend.'], ['Wing Ration', 'The wingmate has 25% more hull and deals 10% more.'], 320, ['wing', 1.1], 0xf8f2e4),
   T('sd_honey', 'side', ['Honey Drizzle', 'Sticky fingers. The driver special comes round sooner.'], ['Relay Syrup', 'Pilot special recharges 10% faster.'], 360, ['special', 0.9], 0xf5b82e),
 ];
@@ -93,7 +94,7 @@ export function topTick(p, dt, g) {
   p.topDmg = (top.dmgT > 0 ? top.dmgK : 1) * (top.rage > 1 && p.hp < p.maxHp * 0.3 ? top.rage : 1);
   if (top.mend && p.sinceHit > 5 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * top.mend * dt);
   if (top.repel) { top.repelT -= dt; if (top.repelT <= 0) { let hit = false; for (const e of g.enemies) { if (!e.alive || e.isBoss || (e.def && (e.def.boss || e.def.fly)) || e.untargetable) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < (e.radius || 1) + (p.radius || 1) + 0.5) { hit = true; const k = 9 / (d || 1); e.vx = (e.vx || 0) + (e.x - p.x) * k; e.vz = (e.vz || 0) + (e.z - p.z) * k; e.slowT = Math.max(e.slowT || 0, 1); } } if (hit) { top.repelT = top.repel; g.fx.ring(p.x, p.z, 0.4, 3, 0.25, 0xfff6e0, 2); } } }
-  if (top.cleanse < 1) { for (const k of ['slowT', 'stickyT']) if (p[k] > 0) p[k] -= dt * (1 / top.cleanse - 1); }
-  if (top.orb && !top.orbDone && g.zones && g.state === 'play') { top.orbDone = true; try { g.zones.orb(p.x + 2.4, p.z + 1.2); } catch (e) { /* nowhere to put it */ } }
+  if (top.cleanse < 1) { for (const k of ['slowT', 'burnT']) if (p[k] > 0) p[k] -= dt * (1 / top.cleanse - 1); } // slows and burns (stickyT was the player's own trail timer, not a status)
+  if (top.orb && !top.orbDone && g.zones && g.state === 'play') { top.orbDone = true; try { g.zones.orb(p.x + 2.4, p.z + 1.2); } catch (e) { report('toppings:orb', e); /* nowhere to put it */ } }
   if (top.wing && !top.wingDone && g.allies && g.allies.list) for (const a of g.allies.list) if (a.alive && !a._top) { a._top = true; a.maxHp = Math.round(a.maxHp * 1.25); a.hp = Math.round(a.hp * 1.25); a.dmg *= top.wing; if (a._tmBase !== undefined) a._tmBase *= top.wing; }
 }

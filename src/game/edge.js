@@ -81,12 +81,12 @@ export class Strip {
     for (const p of order) { this.pos.push(p[0], p[1], p[2]); this.nor.push(nx, ny, nz); }
     this.n++;
   }
-  flush(color) {
+  flush(color, glow = 0) { // glow > 0: unlit at that brightness (a wall that faces away from the sun would otherwise be one flat shade, striped with shadow acne)
     if (!this.n) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nor), 3));
     const e = this.eb, ox = e.ox, oy = e.oy, oz = e.oz, oyaw = e.oyaw; e.at(0, 0, 0, 0);
-    e._push(g, color, 0, 0, 0, 0, 0, 0, 0);
+    e._push(g, color, glow, 0, 0, 0, 0, 0, 0);
     e.at(ox, oy, oz, oyaw);
     this.pos = []; this.nor = []; this.n = 0;
   }
@@ -200,7 +200,7 @@ export function buildEdge(o) {
     const TH = 0.85; out.TH = TH; out.off = 2.5;
     const loops = contours(sdf, half, 0.25, 2); out.loops = loops.length;
     const face = new Strip(eb), cap = new Strip(eb);
-    const sheetCol = horror ? 0x2c2f3a : 0xa8927a; // war: a readable dark slate, not black (it fills the camera-side third of the view)
+    const sheetCol = o.indoor ? (horror ? 0x101217 : 0x3b2e2a) : horror ? 0x2c2f3a : 0xa8927a; // war: a readable dark slate, not black (it fills the camera-side third of the view); indoors: the dark beyond the kitchen's walls
     const sm = uvQuadMesh(cellQuads(half, (x, z) => sdf(x, z) < -0.9).concat([[-170, 170, -170, -half - 1], [-170, 170, half + 1, 170], [-170, -half - 1, -half - 1, half + 1], [half + 1, 170, -half - 1, half + 1]]), TH, toon ? toon({ vertexColors: false, color: sheetCol }) : new THREE.MeshLambertMaterial({ color: sheetCol }), 0, 1);
     sm.receiveShadow = true; scene.add(sm);
     let li = 0;
@@ -226,11 +226,21 @@ export function buildGateways(o, ED) {
   const stone = horror ? P.metalD : P.stoneD, dark = horror ? 0x050607 : 0x2a2420, trim = horror ? P.accent : P.cloth1;
   // walk outward from the middle in eight directions to where the footprint ends
   for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2 + (seed % 5) * 0.13, dx = Math.sin(a), dz = Math.cos(a);
-    let t = 6, last = -1; for (; t < half * 1.5; t += 1) { if (sdf(dx * t, dz * t) > 0.6) last = t; }
-    if (last < 20) continue;
-    let x = dx * (last + 0.6), z = dz * (last + 0.6);
-    let gx = sdf(x + 0.8, z) - sdf(x - 0.8, z), gz = sdf(x, z + 0.8) - sdf(x, z - 0.8); const gl = Math.hypot(gx, gz) || 1; const nx = -gx / gl, nz = -gz / gl;
+    // On a town edge the gate is 8 wide and square to the wall: in the crease between two lobes of the footprint, or where the wall
+    // curves hard, a post (or the road beyond) would stand inside the level. A bearing a little to either side is tried, else no gate here.
+    let x = 0, z = 0, nx = 0, nz = 0, found = false;
+    for (const da of EDGE !== 'water' ? [0, 0.14, -0.14, 0.28, -0.28] : [0]) {
+      const a = (k / 8) * Math.PI * 2 + (seed % 5) * 0.13 + da, dx = Math.sin(a), dz = Math.cos(a);
+      let t = 6, last = -1; for (; t < half * 1.5; t += 1) { if (sdf(dx * t, dz * t) > 0.6) last = t; }
+      if (last < 20) continue;
+      x = dx * (last + 0.6); z = dz * (last + 0.6);
+      const gx = sdf(x + 0.8, z) - sdf(x - 0.8, z), gz = sdf(x, z + 0.8) - sdf(x, z - 0.8), gl = Math.hypot(gx, gz) || 1; nx = -gx / gl; nz = -gz / gl;
+      if (EDGE === 'town' && [-4.2, -2.1, 0, 2.1, 4.2].some((l) => [0.6, 2, 4].some((d) => sdf(x - nz * l + nx * d, z + nx * l + nz * d) > 0.8))) continue;
+      // a cliff tunnel mouth is rock 17 wide: where the lip turns inward (the bowl is lumpy, with bays) its ends would stand on the floor
+      if (EDGE === 'cliff' && [-8.6, -5.5, 5.5, 8.6].some((l) => [-1, 1, 3].some((d) => sdf(x - nz * l + nx * d, z + nx * l + nz * d) > 2.4))) continue;
+      found = true; break;
+    }
+    if (!found) continue;
     if (G.some((g) => Math.hypot(g.x - x, g.z - z) < 30)) continue;
     if (tramLine && (Math.hypot(tramLine.ax - x, tramLine.az - z) < 14 || Math.hypot(tramLine.bx - x, tramLine.bz - z) < 14)) continue;
     const yaw = Math.atan2(nx, nz), kind = EDGE === 'water' ? 'dock' : EDGE === 'cliff' ? 'tunnel' : (k % 2 ? 'bay' : 'gate');
@@ -240,13 +250,13 @@ export function buildGateways(o, ED) {
       eb.box(horror ? P.metalD : 0x9a6a42, 5.0, 0.22, 7.0, 0, -0.06, 3.2); for (const s of [-2.3, 2.3]) for (const zz of [0.8, 3.4, 6.2]) eb.box(horror ? 0x1a1c22 : 0x6f4a2c, 0.3, -WL + 1.3, 0.3, s, WL / 2 + 0.1, zz);
       eb.box(stone, 0.3, 1.1, 0.3, -2.3, 0.6, 6.4); eb.box(stone, 0.3, 1.1, 0.3, 2.3, 0.6, 6.4); eb.box(trim, 4.6, 0.1, 0.1, 0, 1.0, 6.4);
       if (horror) eb.gbox(P.glow, 2.2, 0.2, 0.2, 0.2, 2.3, 1.3, 6.4); else eb.gball(0xffe6a0, 1.4, 0.2, 0, 2.3, 1.35, 6.4);
-    } else if (EDGE === 'cliff' && hidesFloor(sdf, x, z, 5.4)) {
+    } else if (EDGE === 'cliff' && [-8.6, -5, 0, 5, 8.6].some((l) => hidesFloor(sdf, x - nz * l, z + nx * l, 5.4, 1.2, l ? 0.2 : 0.6))) { // (tested across the whole 17 of rock, not at the middle only: beside a bay of a lumpy bowl one end can stand in front of floor)
       // on the camera's side a tunnel mouth would stand in front of the floor: here the way in is a cutting that climbs up over the lip
       eb.at(x, 0, z, yaw);
       eb.box(horror ? 0x1c1d22 : 0x8a7a68, 5.0, 0.3, 9.0, 0, -1.6, 4.2, 0.36, 0, 0); for (const s of [-2.9, 2.9]) { eb.box(horror ? 0x1a1c24 : 0x9aa4ae, 0.9, 1.3, 2.4, s, 0.3, 0.6, 0, s * 0.2, 0); eb.box(stone, 0.4, 1.2, 0.4, s, 0.6, -0.6); if (horror) eb.gbox(P.glow, 2.2, 0.22, 0.22, 0.22, s, 1.3, -0.6); else eb.gball(0xffe6a0, 1.4, 0.2, 0, s, 1.35, -0.6); }
       for (let i = 0; i < 4; i++) eb.box(i % 2 ? 0xf2c14e : 0x2a2a30, 1.1, 0.16, 0.16, -1.65 + i * 1.1, 0.12, 0.2);
     } else if (EDGE === 'cliff') {
-      eb.at(x - nx * 1.4, 0, z - nz * 1.4, yaw);
+      eb.at(x, 0, z, yaw); // (it stood 1.4 further in, and its rock reached 4 units in over the play floor)
       eb.box(horror ? 0x1a1c24 : 0x9aa4ae, 9, 5.2, 4.5, 0, 2.2, 1.0, 0, 0, 0.04); eb.box(horror ? 0x14161c : 0x86929c, 6, 3.2, 3.6, 5.6, 1.4, 1.4, 0, 0.3, -0.06); eb.box(horror ? 0x14161c : 0x86929c, 5, 2.6, 3.4, -5.4, 1.1, 1.3, 0, -0.2, 0.05);
       eb.box(dark, 4.2, 3.4, 0.5, 0, 1.7, -1.3); eb.box(stone, 5.0, 0.5, 0.9, 0, 3.6, -1.4); for (const s of [-2.4, 2.4]) eb.box(stone, 0.6, 3.6, 0.9, s, 1.8, -1.4);
       if (horror) eb.gbox(P.glow, 2.2, 3.0, 0.14, 0.1, 0, 3.2, -1.9); else eb.box(trim, 3.6, 0.5, 0.1, 0, 3.0, -1.9);
@@ -264,7 +274,11 @@ export function buildGateways(o, ED) {
       if (camSide) { /* low gate: nothing overhead */ } else
       if (kind === 'bay') { for (let i = 0; i < 5; i++) eb.box(i % 2 ? 0xf2c14e : 0x2a2a30, 1.2, 0.3, 0.1, -2.4 + i * 1.2, 3.5, -0.3); eb.box(horror ? P.metalD : 0x8a8f9a, 5.8, 1.5, 0.12, 0, 2.5, 0.15); }
       else { eb.box(trim, 5.2, 0.6, 0.12, 0, 3.6, -0.3); for (const s of [-3.4, 3.4]) { if (horror) eb.gbox(P.glow, 2.2, 0.3, 0.3, 0.3, s, 4.9, 0.2); else eb.gball(0xffe6a0, 1.4, 0.32, 0, s, 4.95, 0.2); } }
-      eb.box(horror ? 0x1c1d22 : 0x8a7a68, 6.0, 0.06, 46, 0, TH + 0.05, 24.5); for (let i = 0; i < 9; i++) eb.box(horror ? P.accent : 0xfaf3e4, 0.24, 0.02, 2.2, 0, TH + 0.09, 3.5 + i * 5);
+      // the road beyond runs on the terrace, in lengths: on a winding footprint a straight 46 would come back in over the play floor
+      // 0.85 up (it did, 13 and 18 units in on the kitchens), so it stops at the first length that is not wholly outside
+      { const px = -nz, pz = nx, outAt = (d) => [-3, 0, 3].every((l) => sdf(x + nx * d + px * l, z + nz * d + pz * l) < 0.3); let far = 1.5;
+        for (let i = 0; i < 9; i++) { const d0 = 1.5 + i * 5, d1 = d0 + 5; if (!(i === 0 ? outAt(d1) && outAt((d0 + d1) / 2) : outAt(d0 + 1.7) && outAt(d0 + 3.4) && outAt(d1))) break; far = d1; eb.box(horror ? 0x1c1d22 : 0x8a7a68, 6.0, 0.06, 5.02, 0, TH + 0.05, d0 + 2.5); }
+        for (let i = 0; i < 9; i++) if (3.5 + i * 5 + 1.1 < far) eb.box(horror ? P.accent : 0xfaf3e4, 0.24, 0.02, 2.2, 0, TH + 0.09, 3.5 + i * 5); }
       eb.box(horror ? 0x1c1d22 : 0x8a7a68, 6.0, 0.05, 3.2, 0, 0.03, -1.2);
     }
     G.push({ x: x - nx * 2.5, z: z - nz * 2.5, nx, nz, kind });
@@ -274,8 +288,15 @@ export function buildGateways(o, ED) {
     const T = tramLine, yawT = Math.atan2(T.dx, T.dz), yB = EDGE === 'town' ? TH : 0;
     for (const [ex, ez, s] of [[T.ax, T.az, -1], [T.bx, T.bz, 1]]) {
       eb.at(ex + T.dx * s * 26, 0, ez + T.dz * s * 26, yawT);
+      if (EDGE === 'town') {
+        // on the terrace the line beyond is laid a sleeper at a time and only outside the footprint: a line that ends at a shed in the
+        // middle of the level used to carry on at terrace height straight over the play floor
+        let laid = false;
+        for (let i = -10; i <= 10; i++) { const d = s * (26 + i * 2.1) /* the point tested is the point the sleeper is laid at (the first end's were mirrored) */, wx = ex + T.dx * d, wz = ez + T.dz * d; const out = [-1.3, 0, 1.3].every((l) => sdf(wx + T.dz * l, wz - T.dx * l) < 0.3 && sdf(wx + T.dz * l + T.dx * s * 1.1, wz - T.dx * l + T.dz * s * 1.1) < 0.3); if (!out) { if (laid || i > -7) break; continue; } laid = true; eb.box(horror ? 0x1a1c22 : 0x6f4a2c, 2.2, 0.08, 0.34, 0, yB + 0.04, i * 2.1 * s); for (const r of [-0.75, 0.75]) eb.box(horror ? P.metalD : 0x6a6f7a, 0.12, 0.1, 2.12, r, yB + 0.1, i * 2.1 * s); }
+      } else {
       for (const r of [-0.75, 0.75]) eb.box(horror ? P.metalD : 0x6a6f7a, 0.12, 0.1, 44, r, yB + 0.1, 0);
       for (let i = -10; i <= 10; i++) eb.box(horror ? 0x1a1c22 : 0x6f4a2c, 2.2, 0.08, 0.34, 0, yB + 0.04, i * 2.1);
+      }
       if (EDGE !== 'town') for (let i = -5; i <= 5; i++) { const px = ex + T.dx * s * (26 + i * 4.2), pz = ez + T.dz * s * (26 + i * 4.2); if (sdf(px, pz) < -1) for (const r of [-0.9, 0.9]) eb.box(horror ? P.metalD : 0x6f4a2c, 0.3, 8.0, 0.3, r, -4.0, i * 4.2); }
       G.push({ x: ex, z: ez, nx: T.dx * s, nz: T.dz * s, kind: 'rail' });
     }

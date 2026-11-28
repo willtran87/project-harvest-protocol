@@ -172,6 +172,10 @@ const WAR_SURFACE = `
 // Toon material with: surface patterns, spring sway on flexible vertices, damage (scorch + holes), character mask in alpha.
 export function toonMat(opts = {}) {
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex, ...opts });
+  // A geometry without the aFx attribute (floors, paving, anything not made by the Builder) must read it as all zeros. WebGL's
+  // own default for a missing attribute is (0, 0, 0, 1), and w is the sway weight: every such mesh was bobbing and sliding by
+  // up to 0.03 on a timer, so floors rose through the tints and patterns lying on them and tiles appeared to pulse and change.
+  mat.defaultAttributeValues = { aFx: [0, 0, 0, 0] };
   if (!PATTERNS) PATTERNS = makePatterns();
   const U = (mat.userData = { sway: { value: new THREE.Vector3() }, damage: { value: 0 }, dmgColor: { value: new THREE.Color(0x141214) }, char: { value: 1 }, rim: { value: 0 }, rimColor: { value: new THREE.Color(1, 0.95, 0.85) }, war: { value: new THREE.Vector4(0, 0, 0, 0) } }); // war = (on, seed, heat, ground y): see WAR SURFACE
   mat.onBeforeCompile = (sh) => {
@@ -246,11 +250,6 @@ export function toonMat(opts = {}) {
 }
 export const SHARED_TOON = toonMat();
 export const SHARED_GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-// Emissive FX: drawn after opaque geometry, never written to depth so it gets no outline.
-export const FX_GLOW = new THREE.MeshBasicMaterial({
-  vertexColors: false, toneMapped: false, transparent: true, depthWrite: false,
-});
-export const GRADIENT = gradTex;
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -325,19 +324,22 @@ export class Builder {
     const base = this._color(color);
     const nor = g.attributes.normal;
     const tid = glow ? 0 : patOf(color) + 32 * clsOf(color);
+    // (read straight from the arrays: what getX/getY/getZ return for these plain, unnormalised attributes; the colour is the same for every vertex)
+    const pa = pos.array, na = nor.array, plain = !pos.normalized && !nor.normalized && !pos.isInterleavedBufferAttribute && !nor.isInterleavedBufferAttribute && pos.itemSize === 3 && nor.itemSize === 3;
+    const gy = plain ? (i) => pa[i * 3 + 1] : (i) => pos.getY(i);
     let minY = Infinity, maxY = -Infinity;
-    for (let i = 0; i < n; i++) { const yy = pos.getY(i); if (yy < minY) minY = yy; if (yy > maxY) maxY = yy; }
+    for (let i = 0; i < n; i++) { const yy = gy(i); if (yy < minY) minY = yy; if (yy > maxY) maxY = yy; }
     const span = maxY - minY;
+    _c2.copy(base); if (!glow && this.fadeT) _c2.lerp(this.fadeC, this.fadeT);
+    const cr = _c2.r, cg = _c2.g, cbl = _c2.b, aoOn = !glow && this.ao && span > 0.08;
     for (let i = 0; i < n; i++) {
       let k = 1;
       if (glow) k = glow;
-      else if (this.ao && span > 0.08) k = 1 - this.ao * (1 - (pos.getY(i) - minY) / span);
-      _c2.copy(base);
-      if (!glow && this.fadeT) _c2.lerp(this.fadeC, this.fadeT);
-      col[i * 3] = _c2.r * k; col[i * 3 + 1] = _c2.g * k; col[i * 3 + 2] = _c2.b * k;
+      else if (aoOn) k = 1 - this.ao * (1 - (gy(i) - minY) / span);
+      col[i * 3] = cr * k; col[i * 3 + 1] = cg * k; col[i * 3 + 2] = cbl * k;
       // planar pattern coordinates from the dominant normal axis (0.5 tiles per unit = 16 px per unit)
-      const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
-      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+      const ax = Math.abs(plain ? na[i * 3] : nor.getX(i)), ay = Math.abs(plain ? na[i * 3 + 1] : nor.getY(i)), az = Math.abs(plain ? na[i * 3 + 2] : nor.getZ(i));
+      const px = plain ? pa[i * 3] : pos.getX(i), py = plain ? pa[i * 3 + 1] : pos.getY(i), pz = plain ? pa[i * 3 + 2] : pos.getZ(i);
       let u, v;
       if (ay >= ax && ay >= az) { u = px; v = pz; } else if (ax >= az) { u = pz; v = py; } else { u = px; v = py; }
       fx[i * 4] = u * 0.5; fx[i * 4 + 1] = v * 0.5; fx[i * 4 + 2] = tid; fx[i * 4 + 3] = fw[i];
@@ -468,7 +470,3 @@ export class Builder {
   }
 }
 
-export function disposeTree(obj) {
-  obj.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-  if (obj.parent) obj.parent.remove(obj);
-}

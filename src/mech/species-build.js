@@ -43,7 +43,9 @@ function genHat(b, hat, y, z) {
 // What makes each generated species its own shape: one or two pieces only that animal has.
 const SCULPT = {
   prawn: (b, c) => { for (let i = 0; i < 4; i++) b.torus(c.skD, c.w * (0.44 - i * 0.05), 0.045, 0, c.cy + 0.02, c.cz - 0.12 - i * 0.17, 0, 0, 0, 8); b.cone(c.skD, 0.06, 0.6, 4, 0, c.cy + c.hh * 0.32, c.zf + 0.32, H - 0.2); b.flex(0.3, true); for (let i = -2; i <= 2; i++) b.cone(c.sk, 0.11, 0.42, 3, i * 0.14, c.cy - 0.04, c.cz - 0.84, -H, 0, i * 0.3); b.flex(0); },
-  hamster: (b, c) => { b.sym((s) => b.ball(c.skL, 0.32, 1, s * c.w * 0.44, c.cy - c.hh * 0.22, c.zf - 0.32, 1, 0.9, 0.9)); b.sym((s) => b.box('nail', 0.05, 0.1, 0.04, s * 0.03, c.cy - c.hh * 0.4, c.zf + 0.14)); },
+  hamster: (b, c) => { b.sym((s) => b.ball(c.skL, 0.32, 1, s * c.w * 0.44, c.cy - c.hh * 0.22, c.zf - 0.32, 1, 0.9, 0.9)); b.sym((s) => b.box('nail', 0.05, 0.1, 0.04, s * 0.03, c.cy - c.hh * 0.4, c.zf + 0.14));
+    // war layer: the generic crown plate says nothing about chips, so three triangular armour shards stand along the crown
+    if (hz()) for (const i of [-1, 0, 1]) b.cone('PD', 0.2, 0.36 - Math.abs(i) * 0.06, 3, i * c.w * 0.22, c.cy + c.hh * 0.56, c.zf - 0.46 - Math.abs(i) * 0.06, 0, i * 0.5, i * -0.2); },
   goose: (b, c) => { b.ball(c.sk, 0.17, 0, 0, c.cy + c.hh * 0.52, c.zf - 0.22); b.flex(0.3, true); for (let i = 0; i < 3; i++) b.cone(c.skL, 0.07, 0.32, 3, (i - 1) * 0.1, c.cy + c.hh * 0.3, c.cz - c.len * 0.52, -1.2, 0, (i - 1) * 0.3); b.flex(0); },
   cobra: (b, c) => { for (let i = 0; i < 5; i++) b.box(c.skD, 0.32 - i * 0.03, 0.04, 0.05, 0, c.cy - 0.3 + i * 0.16, c.cz - 0.38, 0.3); b.sym((s) => b.ball(fc(0xfff0a0, 'G'), 0.08, 0, s * 0.3, c.cy + 0.12, c.cz - 0.2)); },
   koala: (b, c) => { b.sym((s) => { b.flex(0.3, true); for (let i = 0; i < 6; i++) { const a = i * 1.05; b.cone(c.skL, 0.08, 0.26, 3, s * (c.w * 0.42 + Math.cos(a) * 0.2), c.cy + c.hh * 0.44 + Math.sin(a) * 0.2, c.cz - 0.06, 0, 0, s * (a - H)); } b.flex(0); }); b.ball('eye', 0.14, 0, 0, c.cy - c.hh * 0.06, c.zf + 0.08, 1, 1.3, 0.7); },
@@ -282,7 +284,7 @@ function genArms(a, pal, mat, s) {
     case 'wing': f.flex(0.3, true); for (let i = 0; i < 5; i++) f.cone(i % 2 ? fc(CREAM, 'PL') : 'SL', 0.1, 0.7, 4, s * (x + 0.2), yE + 0.1, 0.1 + i * 0.16, -1.9, 0, s * -0.4); f.flex(0); break;
     case 'flipper': f.rbox('S', 0.08, 0.56, 1.0, s * (x + w * 0.62), yE - 0.08, zH * 0.5, 0.03); f.rbox('SL', 0.05, 0.4, 0.8, s * (x + w * 0.68), yE - 0.08, zH * 0.5, 0.02); break;
     case 'fist': f.ball('SL', 0.38, 1, s * x, yE, zH - 0.24, 1, 1, 1.1); for (let i = -1; i <= 1; i++) f.rbox('SD', 0.16, 0.14, 0.12, s * x + i * 0.2, yE + 0.26, zH - 0.14, 0.04); break;
-    case 'scythe': for (let i = 0; i < 5; i++) f.cbox('nail', 0.05, 0.2 - i * 0.03, 0.34, s * (x + w * 0.56), yE + 0.34 + Math.sin(i * 0.5) * 0.3, 0.1 + i * 0.28, 0.02, -0.5 + i * 0.26); f.cone('nail', 0.05, 0.3, 4, s * (x + w * 0.56), yE + 0.3, 1.44, H + 0.7); break;
+    case 'scythe': { const bl = hz() ? 'L' : 'nail'; for (let i = 0; i < 5; i++) { f.cbox(bl, 0.07, 0.3 - i * 0.04, 0.36, s * (x + w * 0.56), yE + 0.4 + Math.sin(i * 0.5) * 0.36, 0.1 + i * 0.3, 0.02, -0.5 + i * 0.26); if (hz() && i < 4) f.box('B', 0.08, 0.05, 0.3, s * (x + w * 0.56), yE + 0.52 + Math.sin(i * 0.5) * 0.36 - i * 0.02, 0.1 + i * 0.3, -0.5 + i * 0.26); } f.cone(bl, 0.07, 0.36, 4, s * (x + w * 0.56), yE + 0.34, 1.54, H + 0.7); break; } // the blade is half as deep again, bright steel with an accent spine in the war layer: it has to be picked out in a fight
     case 'ribbon': f.flex(0.5, true); for (let i = 0; i < 3; i++) f.box(fc(i % 2 ? 0x9ae8ff : 0xff8ab0, 'G'), 0.08, 0.03, 0.6, s * (x + w * 0.5), yE + 0.1 - i * 0.12, 0.0, 0.2 * i, 0, 0); f.flex(0); f.torus(fc(0xff8ab0, 'PD'), w * 0.52, 0.05, s * x, yE, zH * 0.5, 0, 0, 0, 8); break;
     case 'tentacle': for (let i = 0; i < 4; i++) f.ball('SL', 0.06, 0, s * x, yE - w * 0.5, 0.14 + i * 0.18); f.flex(0.3, true); f.cone('S', w * 0.3, 0.6, 6, s * x, yE + w * 0.5, zH + 0.12, H - 0.5); f.flex(0); break;
     case 'slab': f.rbox(G, w + 0.12, w * 0.9, zH * 0.7, s * x, yE, zH * 0.48, 0.06); for (let i = 0; i < 4; i++) f.box(fc(CREAM, 'L'), 0.04, 0.05, 0.14, s * (x + w * 0.5 + 0.07), yE, 0.2 + i * 0.14, i % 2 ? 0.5 : -0.5); break;
@@ -292,21 +294,44 @@ function genArms(a, pal, mat, s) {
 
 // ---------------------------------------------------------------------------------------------
 const LEGP = {
-  flipper: { hipY: 1.3, L1: 0.62, L2: 0.62, hx: 0.5, fx: 0.7, bend: [0, 0, 1], r: 0.2, foot: 'flip', step: [0.5, 0.2, 0.2], tail: 'seal' },
-  waddle: { hipY: 1.24, L1: 0.56, L2: 0.56, hx: 0.42, fx: 0.48, bend: [0, 0, 1], r: 0.22, foot: 'web', step: [0.4, 0.22, 0.17], tail: 'stub' },
-  paddle: { hipY: 1.66, L1: 0.8, L2: 0.8, hx: 0.52, fx: 0.6, bend: [0, 0, 1], r: 0.26, foot: 'paw', step: [0.6, 0.32, 0.2], tail: 'paddle' },
+  // Four bipeds that used to differ only in their feet. Now: the seal lies low and slides on wide flippers, hips swinging;
+  // the penguin stands narrow and rocks from foot to foot; the beaver squats wide on big webbed feet; the golem stomps.
+  flipper: { hipY: 1.12, L1: 0.52, L2: 0.52, hx: 0.6, fx: 0.92, bend: [0, 0, 1], r: 0.2, foot: 'flip', step: [0.74, 0.07, 0.26], tail: 'seal', g: { swayK: 0.5, yawK: 4.5, bobK: 0.4 } },
+  waddle: { hipY: 1.3, L1: 0.58, L2: 0.58, hx: 0.34, fx: 0.36, bend: [0, 0, 1], r: 0.22, foot: 'web', step: [0.3, 0.14, 0.13], tail: 'stub', g: { swayK: 2.6, rock: 0.2, yawK: 0.4 } },
+  paddle: { hipY: 1.5, L1: 0.76, L2: 0.76, hx: 0.6, fx: 0.86, bend: [0, 0, 1], r: 0.26, foot: 'web2', step: [0.56, 0.3, 0.2], tail: 'paddle', g: { swayK: 1.3, yawK: 2, nod: 0.07 } },
   hopper: { hipY: 2.0, L1: 0.92, L2: 0.98, hx: 0.46, fx: 0.5, bend: [0, 0, -1], r: 0.18, foot: 'long', step: [0.9, 0.6, 0.16], tail: 'puff' },
-  pillar: { hipY: 1.9, L1: 0.9, L2: 0.9, hx: 0.6, fx: 0.72, bend: [0, 0, 1], r: 0.32, foot: 'round', step: [0.6, 0.3, 0.26], quad: [0.62, 0.8], tail: 'thin' },
-  tentacle: { hipY: 1.5, L1: 0.9, L2: 1.0, hx: 0.6, fx: 1.4, bend: [0, 1, 0], r: 0.16, foot: 'tip', step: [0.5, 0.34, 0.16], quad: [0.4, 0.8] },
-  slab: { hipY: 1.7, L1: 0.82, L2: 0.82, hx: 0.5, fx: 0.56, bend: [0, 0, 1], r: 0.22, foot: 'block', step: [0.56, 0.26, 0.22], flat: 0xb06a2a },
-  // four-legged cats: a long low body on slim legs. The lynx stands square and steps short; the cheetah is all leg and stride.
-  lynx: { hipY: 1.5, L1: 0.74, L2: 0.78, hx: 0.5, fx: 0.56, bend: [0, 0, -1], r: 0.17, foot: 'paw', step: [0.62, 0.34, 0.17], quad: [0.66, 0.74], tail: 'puff' },
-  cheetah: { hipY: 1.86, L1: 0.92, L2: 1.0, hx: 0.44, fx: 0.48, bend: [0, 0, -1], r: 0.14, foot: 'long', step: [1.0, 0.5, 0.13], quad: [0.8, 0.96], tail: 'thin' },
+  pillar: { hipY: 1.9, L1: 0.9, L2: 0.9, hx: 0.6, fx: 0.72, bend: [0, 0, 1], r: 0.32, foot: 'round', step: [0.6, 0.3, 0.26], quad: [0.62, 0.8], tail: 'thin', g: { bobK: 1.6, nod: 0.05, yawK: 0.5 } },
+  // Kraken: six thick tentacles that taper, bow outward and end in a tip that curls. They lift in a ripple, not in step.
+  tentacle: { hipY: 1.46, L1: 0.85, L2: 1.15, hx: 0.62, fx: 1.36, bend: [0, 1, 0], r: 0.34, foot: 'curl', step: [0.5, 0.3, 0.2], six: [0.52, 1.0], g: { lag: 0.7, bobK: 1.5, swayK: 0.6, rock: 0.06 } },
+  slab: { hipY: 1.9, L1: 0.9, L2: 0.9, hx: 0.5, fx: 0.5, bend: [0, 0, 1], r: 0.24, foot: 'block', step: [0.5, 0.6, 0.3], flat: 0xb06a2a, g: { bobK: 2.6, swayK: 0.7, yawK: 0.3, rock: 0.12 } },
+  // four-legged cats: a long low body on slim legs. The lynx stalks: square, low, diagonal pairs, a little give in the back.
+  // The cheetah gallops: front pair then hind pair, the spine flexing between them.
+  lynx: { hipY: 1.42, L1: 0.72, L2: 0.78, hx: 0.5, fx: 0.56, bend: [0, 0, -1], r: 0.17, foot: 'paw', step: [0.62, 0.3, 0.17], quad: [0.7, 0.78], tail: 'puff', long: 1.7, g: { flex: 0.09, swayK: 0.6 } },
+  cheetah: { hipY: 1.86, L1: 0.92, L2: 1.0, hx: 0.4, fx: 0.44, bend: [0, 0, -1], r: 0.14, foot: 'long', step: [1.2, 0.5, 0.12], quad: [0.95, 1.1], tail: 'thin', long: 2.2, gait: [[0, 1], [2, 3]], g: { flex: 0.24, swayK: 0.4, bobK: 1.6 } },
+  // ---- species that used to borrow someone else's legs ----
+  // sprawlers: knees out to the side, belly low, the whole body snaking from side to side as they go
+  axolotl: { hipY: 0.9, L1: 0.44, L2: 0.5, hx: 0.7, fx: 1.3, bend: [0, 1, 0], r: 0.22, foot: 'frill', step: [0.44, 0.14, 0.2], quad: [0.6, 0.72], tail: 'fin', deco: 'gills', long: 1.8, g: { yawK: 4.4, swayK: 1.8 } },
+  // the lobster: six short legs that scuttle in threes under an arched shell, the tail fan held up behind
+  lobster: { hipY: 1.24, L1: 0.6, L2: 0.7, hx: 0.5, fx: 1.3, bend: [0, 1, 0], r: 0.12, foot: 'tip', step: [0.3, 0.16, 0.07], six: [0.5, 0.62], deco: 'carapace', long: 1.9, g: { lag: 0.2, swayK: 0.2, bobK: 0.3, yawK: 0.6 } },
+  salamander: { hipY: 0.94, L1: 0.46, L2: 0.54, hx: 0.5, fx: 0.98, bend: [0, 1, 0], r: 0.15, foot: 'pad', step: [0.5, 0.16, 0.12], quad: [0.8, 0.9], tail: 'whip', long: 2.3, g: { yawK: 5, swayK: 1.8 } },
+  gecko: { hipY: 1.1, L1: 0.56, L2: 0.6, hx: 0.62, fx: 1.2, bend: [0, 1, 0], r: 0.17, foot: 'pad', step: [0.56, 0.24, 0.11], quad: [0.6, 0.86], tail: 'fat', long: 1.6, g: { yawK: 2.4, lag: 0.3 } },
+  // the chameleon: tall, narrow, slow, rocking forward and back before it commits to a step
+  chameleon: { hipY: 1.7, L1: 0.8, L2: 0.86, hx: 0.3, fx: 0.34, bend: [0, 0, 1], r: 0.15, foot: 'grasp', step: [0.5, 0.4, 0.34], quad: [0.6, 0.66], tail: 'curl', long: 1.5, g: { rock: 0.1, swayK: 1.8, flex: 0.06 } },
+  walrus: { hipY: 1.2, L1: 0.56, L2: 0.56, hx: 0.8, fx: 1.16, bend: [0, 0, 1], r: 0.34, foot: 'flip', step: [0.6, 0.12, 0.42], quad: [0.5, 0.5], tail: 'seal', deco: 'blubber', long: 2.2, gait: [[0, 1], [2, 3]], g: { bobK: 3.2, flex: 0.2, yawK: 1.2, nod: 0.06 }, hind: 0.5 }, // heaves itself forward: slow, long, heavy steps and a big body bob
+  porcupine: { hipY: 1.0, L1: 0.42, L2: 0.46, hx: 0.5, fx: 0.6, bend: [0, 0, 1], r: 0.2, foot: 'paw', step: [0.26, 0.14, 0.1], quad: [0.5, 0.56], deco: 'quills', long: 1.6, g: { swayK: 2.6, rock: 0.16 } }, // low and quick-footed, rocking under the spines
+  yeti: { hipY: 2.0, L1: 0.94, L2: 0.94, hx: 0.62, fx: 0.78, bend: [0, 0, 1], r: 0.34, foot: 'boot', step: [0.7, 0.44, 0.3], tail: 'puff', g: { bobK: 1.9, swayK: 1.5, rock: 0.04, nod: 0.1 } },
+  // the mantis: a raptor's stance, knees back, long shins, two-toed feet, the abdomen held out behind as a counterweight
+  mantis: { hipY: 2.2, L1: 0.9, L2: 1.3, hx: 0.4, fx: 0.52, bend: [0, 0, -1], r: 0.12, foot: 'raptor', step: [1.0, 0.56, 0.15], tail: 'abdomen', g: { bobK: 1.4, swayK: 0.6, yawK: 1.6 } },
+  otter: { hipY: 1.1, L1: 0.5, L2: 0.52, hx: 0.42, fx: 0.48, bend: [0, 0, -1], r: 0.18, foot: 'web', step: [0.6, 0.3, 0.14], quad: [0.8, 0.9], tail: 'thick', long: 2.2, gait: [[0, 1], [2, 3]], g: { flex: 0.2, bobK: 1.4 } },
+  sheep: { hipY: 1.5, L1: 0.72, L2: 0.74, hx: 0.34, fx: 0.36, bend: [0, 0, 1], r: 0.1, foot: 'hoof', step: [0.36, 0.2, 0.17], quad: [0.44, 0.46], deco: 'wool', long: 1.7, g: { bobK: 2.2, swayK: 1.2, rock: 0.06 } }, // thin close-set legs under a wide cloud: a trundle
+  fox: { hipY: 1.34, L1: 0.66, L2: 0.72, hx: 0.3, fx: 0.32, bend: [0, 0, -1], r: 0.11, foot: 'paw', step: [0.86, 0.3, 0.1], quad: [0.84, 0.92], tail: 'brush', deco: 'ruff', long: 2.0, gait: [[0, 3], [1, 2]], g: { flex: 0.18, swayK: 0.4, yawK: 2.2 } }, // long, low and narrow: a quick slinking trot with the brush streaming
+  // the goat: stiff legs, small hooves, a high prancing step
+  goat: { hipY: 1.9, L1: 0.9, L2: 0.96, hx: 0.46, fx: 0.5, bend: [0, 0, -1], r: 0.12, foot: 'hoof', step: [0.4, 0.8, 0.2], quad: [0.5, 0.52], deco: 'shag', long: 1.3, g: { bobK: 3.0, rock: 0.08 } }, // tall and short-coupled: each hoof snapped high
 };
 function genLegs(l, pal, mat) {
   const P = LEGP[l.k], group = new THREE.Group(), hipY = P.hipY, r = P.r;
   const b = nb(pal), col = P.flat !== undefined ? fc(P.flat) : 'S', colL = P.flat !== undefined ? fc(CREAM, 'L') : 'SL';
-  const bw = P.quad ? 1.3 : 1.0, bd = P.quad ? 1.5 : 0.9;
+  const bw = P.six ? 1.5 : P.quad ? 1.3 : 1.0, bd = P.long ?? (P.six ? 1.6 : P.quad ? 1.5 : 0.9);
   if (P.flat !== undefined) b.rbox(col, 1.2, 0.5, 0.7, 0, hipY - 0.1, 0, 0.1);
   else b.lathe(colL, [[0, -0.3], [0.5, -0.2], [0.6, 0], [0.5, 0.2], [0, 0.26]], 12, 0, hipY - 0.1, 0, 0, 0, 0, bw, bd);
   b.cyl('K', 0.36, 0.42, 0.2, 10, 0, hipY + 0.12, 0); b.torus('L', 0.4, 0.04, 0, hipY + 0.18, 0);
@@ -318,14 +343,58 @@ function genLegs(l, pal, mat) {
     case 'paddle': b.flex(0.4); b.rbox('SD', 0.7, 0.1, 1.1, 0, hipY - 0.4, -1.0, 0.05, 0.3, 0, 0); for (let i = -2; i <= 2; i++) { b.box('S', 0.04, 0.02, 1.0, i * 0.14, hipY - 0.34, -1.0, 0.3, 0, 0); b.box('S', 0.66, 0.02, 0.04, 0, hipY - 0.34 + i * 0.06, -1.0 + i * 0.2, 0.3, 0, 0); } b.flex(0); break;
     case 'puff': b.flex(0.3); b.ball(fc(CREAM, 'PL'), 0.28, 1, 0, hipY - 0.1, -0.6); b.flex(0); break;
     case 'thin': tail(b, 'S', 'SD', 0, hipY - 0.1, -0.8, 0.7, 0.1, 0.2, 3); break;
+    case 'brush': tail(b, 'S', fc(CREAM, 'SL'), 0, hipY - 0.04, -bd * 0.5, 1.2, 0.24, 0.5, 4); b.flex(0.6); b.ball(fc(CREAM, 'SL'), 0.2, 0, 0, hipY + 0.5, -bd * 0.5 - 1.0); b.flex(0); break;
+    case 'thick': tail(b, 'S', 'SD', 0, hipY - 0.16, -bd * 0.5, 1.3, 0.27, 0.12, 4); break;
+    case 'whip': tail(b, 'S', 'SD', 0, hipY - 0.14, -bd * 0.5, 1.8, 0.2, 0.06, 6); break;
+    case 'fat': b.flex(0.3); b.ball('S', 0.36, 1, 0, hipY - 0.16, -bd * 0.5 - 0.5, 0.8, 0.6, 2.0); b.ball('SD', 0.2, 0, 0, hipY - 0.16, -bd * 0.5 - 1.2, 0.8, 0.6, 1.4); b.flex(0); break;
+    case 'fin': b.flex(0.3); b.rbox('S', 0.12, 0.66, 1.2, 0, hipY - 0.08, -bd * 0.5 - 0.5, 0.05); b.rbox('SL', 0.06, 0.4, 0.9, 0, hipY - 0.08, -bd * 0.5 - 0.6, 0.03); b.flex(0); break;
+    case 'curl': b.flex(0.3); b.cyl('S', 0.14, 0.2, 0.6, 6, 0, hipY - 0.2, -bd * 0.5 - 0.2, -H + 0.3); b.torus('S', 0.3, 0.11, 0, hipY - 0.56, -bd * 0.5 - 0.5, 0, H, 0, 10); b.torus('SD', 0.14, 0.07, 0, hipY - 0.56, -bd * 0.5 - 0.5, 0, H, 0, 8); b.flex(0); break;
+    case 'abdomen': b.flex(0.2); b.ball('S', 0.42, 1, 0, hipY + 0.14, -1.0, 0.7, 0.6, 1.9); for (let i = 0; i < 4; i++) b.torus('SD', 0.26 - i * 0.03, 0.03, 0, hipY + 0.14, -0.6 - i * 0.3, 0, 0, 0, 8); b.cone('SD', 0.08, 0.3, 4, 0, hipY + 0.16, -1.9, -H); b.flex(0); break;
+  }
+  switch (P.deco) {
+    // each of these is the one big shape that tells the legs apart at a glance: a fan of spines, a wool cloud, a hump with tusks...
+    case 'quills': // a raised dome bristling with long banded spines that fan back and out: twice the height of the legs under it
+      b.ball('SD', 0.5, 1, 0, hipY + 0.16, -0.1, bw * 0.8, 0.7, bd * 0.56);
+      for (let i = 0; i < 26; i++) { const row = i % 3, a = (pr(i + 2) - 0.5) * 2.2; b.cone(fc(i % 3 ? CREAM : 0xd8442f, 'SL'), 0.06, 0.8 + pr(i) * 0.5 + row * 0.12, 4, Math.sin(a) * 0.5, hipY + 0.36 + Math.cos(a) * 0.14, 0.34 - pr(i + 7) * (bd * 1.0), -0.5 - pr(i) * 0.7, 0, -a * 0.8); }
+      break;
+    case 'wool': // a tall cloud of wool that hides the hips: thin dark legs under a ball twice their width
+      for (let k = 0; k < 2; k++) for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + k * 0.35, rr = k ? 0.3 : 0.4; b.ball(fc(CREAM, 'PL'), rr + pr(i + k * 9) * 0.08, 0, Math.cos(a) * bw * (k ? 0.3 : 0.5), hipY + 0.06 + k * 0.42 + pr(i + 4) * 0.1, Math.sin(a) * bd * (k ? 0.3 : 0.5)); }
+      b.ball(fc(CREAM, 'PL'), 0.44, 0, 0, hipY + 0.7, 0, 1.2, 0.8, 1.2);
+      break;
+    case 'gills': // axolotl: a wide flat pad with three feathery gill stalks fanning from each side of the front
+      b.rbox('S', bw * 1.3, 0.2, bd * 0.9, 0, hipY - 0.02, 0, 0.09);
+      b.sym((s) => { for (let i = 0; i < 3; i++) { const a = 0.5 + i * 0.5; b.flex(0.5); b.rbox(fc(0xff8fb0, 'G'), 0.1, 0.1, 0.8, s * (0.6 + Math.sin(a) * 0.36), hipY + 0.16 + i * 0.16, bd * 0.36 - Math.cos(a) * 0.1, 0.04, -0.5 - i * 0.2, s * a, 0); for (let j = 0; j < 4; j++) b.ball(fc(0xffc0d0, 'G'), 0.08, 0, s * (0.6 + Math.sin(a) * (0.5 + j * 0.16)), hipY + 0.22 + i * 0.16 + j * 0.07, bd * 0.36 + Math.cos(a) * (0.1 + j * 0.14) - 0.2); b.flex(0); } });
+      break;
+    case 'blubber': // walrus: a great sloping hump, high at the shoulder and sagging to the rear, with two long tusks out in front
+      b.ball('S', 0.7, 1, 0, hipY + 0.3, bd * 0.16, bw * 0.84, 0.86, bd * 0.5); b.ball('SL', 0.56, 1, 0, hipY + 0.08, -bd * 0.3, bw * 0.8, 0.66, bd * 0.4);
+      for (let i = 0; i < 3; i++) b.torus('SD', 0.62 - i * 0.07, 0.04, 0, hipY + 0.22 - i * 0.05, bd * 0.02 - i * 0.34, 0.2, 0, 0, 12);
+      b.sym((s) => b.cone('nail', 0.1, 0.9, 5, s * 0.26, hipY - 0.18, bd * 0.56, Math.PI - 0.5, 0, 0));
+      break;
+    case 'ruff': // fox: a slim arched back and a deep white chest ruff under the front
+      b.rbox('S', 0.5, 0.3, bd * 1.0, 0, hipY + 0.14, 0, 0.14, -0.08, 0, 0);
+      for (let i = 0; i < 5; i++) b.cone(fc(CREAM, 'SL'), 0.16, 0.5, 4, (i - 2) * 0.14, hipY - 0.22, bd * 0.5 - Math.abs(i - 2) * 0.05, Math.PI - 0.3, 0, (i - 2) * 0.12);
+      break;
+    case 'shag': // goat: a shaggy skirt hanging between stiff legs, a short upright tail and a bell under the chin end
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; b.cone(fc(CREAM, 'SL'), 0.14, 0.6 + pr(i) * 0.2, 4, Math.cos(a) * bw * 0.4, hipY - 0.44, Math.sin(a) * bd * 0.42, Math.PI, 0, 0); }
+      b.rbox('SD', 0.5, 0.2, bd * 0.8, 0, hipY + 0.18, 0, 0.08); b.cone('S', 0.1, 0.4, 5, 0, hipY + 0.36, -bd * 0.5, -0.5);
+      b.cyl(fc(0xe6b422, 'L'), 0.12, 0.17, 0.2, 8, 0, hipY - 0.4, bd * 0.52); b.ball('K', 0.05, 0, 0, hipY - 0.54, bd * 0.52);
+      break;
+    case 'carapace': // lobster: an arched, banded shell over the legs and a broad five-plate tail fan held up behind
+      for (let i = 0; i < 4; i++) b.lathe(i % 2 ? 'SD' : 'S', [[0, 0], [0.5 - i * 0.03, 0.02], [0.56 - i * 0.03, 0.2], [0.4 - i * 0.03, 0.36], [0, 0.4]], 10, 0, hipY + 0.06 - i * 0.03, bd * 0.3 - i * 0.34, 0.16, 0, 0, 1.2, 0.42);
+      b.flex(0.4); for (let i = -2; i <= 2; i++) b.rbox(i % 2 ? 'SD' : 'S', 0.34, 0.07, 0.7, i * 0.3, hipY + 0.06 + Math.abs(i) * -0.03, -bd * 0.5 - 0.62, 0.05, 0.5, i * -0.34, 0); b.flex(0);
+      b.sym((s) => { b.cyl('SD', 0.03, 0.02, 1.3, 4, s * 0.2, hipY + 0.5, bd * 0.5 + 0.5, 1.0, 0, s * -0.3); b.ball('K', 0.07, 0, s * 0.16, hipY + 0.3, bd * 0.52); });
+      break;
   }
   const body = put(group, b.build(mat));
   const { L1, L2 } = P, defs = [];
-  if (P.quad) for (const sz of [1, -1]) for (const sx of [1, -1]) defs.push({ hip: [sx * P.hx, hipY - 0.14, sz * P.quad[0]], home: [sx * P.fx, 0.18, sz * P.quad[1]] });
+  if (P.six) for (const sz of [1, 0, -1]) for (const sx of [1, -1]) defs.push({ hip: [sx * P.hx * (sz ? 0.9 : 1.1), hipY - 0.14, sz * P.six[0]], home: [sx * P.fx * (sz ? 1 : 1.14), 0.16, sz * P.six[1]] });
+  else if (P.quad) for (const sz of [1, -1]) for (const sx of [1, -1]) { const hk = sz < 0 && P.hind ? P.hind : 1; defs.push({ hip: [sx * P.hx * (hk < 1 ? 0.7 : 1), hipY - 0.14, sz * P.quad[0]], home: [sx * P.fx * hk, 0.18, sz * P.quad[1]] }); }
   else for (const s of [1, -1]) defs.push({ hip: [s * P.hx, hipY - 0.14, 0], home: [s * P.fx, 0.2, 0.06] });
   const legs = defs.map((d) => walkerLeg(group, pal, mat, { ...d, L1, L2, bend: P.bend, r: r * 0.9 }, {
     upper: (u) => { if (P.flat !== undefined) u.rbox(col, r * 2.2, L1, r * 1.4, 0, -L1 / 2, 0, 0.05); else u.lathe(col, LIMB(r * 1.2, r, L1), 10, 0, 0.02, 0, Math.PI); u.axle('K', r * 0.6, r * 2 + 0.1, 8, 0, -L1, 0); return u; },
-    lower: (u) => { if (P.flat !== undefined) { u.rbox(col, r * 2, L2, r * 1.3, 0, -L2 / 2, 0, 0.05); u.box(colL, r * 2.02, 0.05, r * 1.32, 0, -L2 * 0.7, 0); } else if (P.foot === 'tip') { u.lathe(col, [[r, 0], [r * 1.1, L2 * 0.2], [r * 0.7, L2 * 0.7], [r * 0.3, L2], [0, L2 * 1.01]], 8, 0, 0, 0, Math.PI); for (let i = 0; i < 4; i++) u.ball(colL, 0.05, 0, 0, -L2 * (0.2 + i * 0.18), r * 0.8); } else u.lathe(col, LIMB(r, r * 0.9, L2), 10, 0, 0, 0, Math.PI); return u; },
+    lower: (u) => { if (P.flat !== undefined) { u.rbox(col, r * 2, L2, r * 1.3, 0, -L2 / 2, 0, 0.05); u.box(colL, r * 2.02, 0.05, r * 1.32, 0, -L2 * 0.7, 0); } else if (P.foot === 'curl') { // a tentacle: a run of fat segments that taper and bow, suckers along the inside
+        for (let i = 0; i < 7; i++) { const t = i / 6, rr = r * (1.05 - t * 0.55), bow = Math.sin(t * Math.PI) * 0.16; u.ball(i % 2 ? colL : col, rr, 1, 0, -L2 * t, bow, 1, 1.25, 1); if (i < 6) u.ball(fc(CREAM, 'L'), 0.055, 0, 0, -L2 * (t + 0.08), bow - rr * 0.9); }
+      } else if (P.foot === 'tip') { u.lathe(col, [[r, 0], [r * 1.1, L2 * 0.2], [r * 0.7, L2 * 0.7], [r * 0.3, L2], [0, L2 * 1.01]], 8, 0, 0, 0, Math.PI); for (let i = 0; i < 4; i++) u.ball(colL, 0.05, 0, 0, -L2 * (0.2 + i * 0.18), r * 0.8); } else u.lathe(col, LIMB(r, r * 0.9, L2), 10, 0, 0, 0, Math.PI); return u; },
     foot: (u) => {
       switch (P.foot) {
         case 'flip': u.rbox(col, 0.54, 0.1, 0.9, 0, -0.1, 0.24, 0.04); for (let i = -1; i <= 1; i++) u.box('SD', 0.04, 0.03, 0.7, i * 0.16, -0.04, 0.28, 0, i * 0.12, 0); break;
@@ -334,12 +403,29 @@ function genLegs(l, pal, mat) {
         case 'long': nails(u.rbox(col, 0.34, 0.18, 1.1, 0, -0.08, 0.3, 0.06), 0.84, -0.1, 0.28); u.ball(colL, 0.14, 0, 0, -0.14, 0.5, 1, 0.5, 1.4); break;
         case 'round': u.cyl(col, 0.36, 0.4, 0.34, 10, 0, -0.02, 0); for (let i = -1; i <= 1; i++) u.rbox('nail', 0.16, 0.16, 0.1, i * 0.22, -0.1, 0.36 - Math.abs(i) * 0.06, 0.04); break;
         case 'tip': u.cone('nail', 0.1, 0.3, 5, 0, 0.02, 0, Math.PI); break;
+        case 'curl': u.ball(col, r * 0.5, 0, 0, -0.04, 0); break; // the curling tip itself is a chain of nodes added below
+        case 'web2': u.rbox(fc(0xe8801a, 'L'), 0.74, 0.07, 0.9, 0, -0.13, 0.22, 0.03); for (let i = -1.5; i <= 1.5; i++) u.box('SD', 0.05, 0.04, 0.8, i * 0.2, -0.08, 0.24, 0, i * 0.1, 0); u.ball(col, 0.2, 0, 0, -0.04, -0.06); break;
+        case 'hoof': u.cyl(col, 0.15, 0.19, 0.22, 6, 0, -0.02, 0); u.cyl('nail', 0.2, 0.22, 0.12, 6, 0, -0.13, 0.02); u.box('SD', 0.03, 0.13, 0.26, 0, -0.13, 0.08); break;
+        case 'pad': u.rbox(col, 0.34, 0.1, 0.4, 0, -0.12, 0.06, 0.04); for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) u.ball(colL, 0.12, 0, Math.sin(a) * 0.34, -0.14, 0.2 + Math.cos(a) * 0.26, 1, 0.45, 1); break;
+        case 'grasp': u.ball(col, 0.14, 0, 0, -0.04, 0); for (const s of [1, -1]) { u.rbox(col, 0.16, 0.13, 0.4, s * 0.16, -0.12, 0.1, 0.05, 0, s * 0.5, 0); u.cone('nail', 0.05, 0.14, 4, s * 0.26, -0.13, 0.3, H, 0, s * -0.5); } break;
+        case 'boot': u.rbox(col, 0.7, 0.36, 1.0, 0, -0.02, 0.12, 0.13); u.torus(fc(CREAM, 'SL'), 0.32, 0.11, 0, 0.18, 0, H, 0, 0, 10); nails(u, 0.6, -0.1, 0.54); break;
+        case 'raptor': u.ball(col, 0.13, 0, 0, -0.04, 0); for (const s of [1, -1]) u.cone('nail', 0.07, 0.62, 4, s * 0.13, -0.12, 0.32, H, 0, s * -0.16); u.cone('nail', 0.05, 0.3, 4, 0, -0.08, -0.2, -H); u.cone('nail', 0.05, 0.26, 4, 0, 0.1, 0.1, 0.5); break;
+        case 'frill': u.cyl(col, 0.2, 0.25, 0.14, 8, 0, -0.1, 0); for (const a of [-0.7, -0.24, 0.24, 0.7]) u.ball(colL, 0.1, 0, Math.sin(a) * 0.26, -0.13, 0.12 + Math.cos(a) * 0.2, 1, 0.5, 1.2); break;
         case 'block': u.rbox(col, 0.5, 0.24, 0.7, 0, -0.06, 0.08, 0.05); u.box(colL, 0.52, 0.05, 0.06, 0, 0.02, 0.4); break;
       }
       return u;
     },
   }));
-  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: P.step[0], stepHeight: P.step[1], stepTime: P.step[2], gait: P.quad ? [[0, 3], [1, 2]] : [[0], [1]] } };
+  // tentacle tips: three nested nodes per foot, pointing away from the body along the floor; Mech.update curls them
+  let tips;
+  if (P.foot === 'curl') tips = legs.map((leg, i) => {
+    const hold = new THREE.Object3D(); hold.rotation.y = Math.atan2(leg.home[0], leg.home[2] * 0.6); hold.position.y = -0.04; leg.foot.add(hold);
+    const nodes = []; let par = hold;
+    for (let j = 0; j < 3; j++) { const n = new THREE.Object3D(); n.position.z = j ? 0.3 : 0.06; par.add(n); const tb = nb(pal), rr = r * (0.5 - j * 0.11); tb.ball(j % 2 ? colL : col, rr, 1, 0, 0, 0.16, 1, 1, 1.9); tb.ball(fc(CREAM, 'L'), 0.04, 0, 0, -rr * 0.8, 0.16); if (j === 2) tb.cone(col, rr * 0.7, 0.24, 5, 0, 0, 0.42, H); n.add(tb.build(mat)); nodes.push(n); par = n; }
+    return { i, nodes, ph: i * 1.7 };
+  });
+  const gait = P.gait || (P.six ? [[0, 3, 4], [1, 2, 5]] : P.quad ? [[0, 3], [1, 2]] : [[0], [1]]);
+  return { group, hipY, kind: 'walker', body, tips, walker: { legs, stepLen: P.step[0], stepHeight: P.step[1], stepTime: P.step[2], gait, ...(P.g || {}) } };
 }
 
 // ---------------------------------------------------------------------------------------------

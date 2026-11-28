@@ -4,10 +4,7 @@ import { ECONOMY, CARDS, grantRewards, scoreCards, firstClear, noteClear, fieldF
 import { setTiers, tierOf, tierCost } from './mech/species-data.js';
 import './ui/tunepanel.js';
 // Latin only: the game has no Cyrillic or extended-Latin text, and the full stylesheets ship those subsets too
-import '@fontsource/pixelify-sans/latin-400.css';
-import '@fontsource/pixelify-sans/latin-700.css';
-import '@fontsource/silkscreen/latin-400.css';
-import '@fontsource/silkscreen/latin-700.css';
+import './ui/fonts.css'; // woff2 only (the Fontsource stylesheets also pull in a woff copy of each face)
 import { PixelRenderer } from './core/pixel.js';
 import { DEBUG, FAULTS, report, installHandlers, capability, setNotice } from './core/report.js';
 import { toast, panel, buildTag } from './ui/faultui.js';
@@ -30,6 +27,26 @@ import { UI } from './ui/ui.js';
 import { fmtTime, damp, angDiff, rand, clamp } from './core/util.js';
 import { Fx } from './gfx/fx.js';
 import { toggleOverlay } from './game/layout.js';
+import { warm } from './core/warm.js';
+import { warmCss } from './core/warmcss.js';
+import './game/warmlist.js'; // the warm-up list: what a mission builds on demand, made once behind the loading screen
+import { slices } from './core/slices.js';
+import { ENEMY_DEFS } from './game/enemies.js';
+import { HORDES, NESTS } from './data/hordes.js';
+import { MINI_CALLS } from './data/minicalls.js';
+import { MINIBOSSES } from './game/miniboss.js';
+import './ui/loading.css';
+
+// Mission set-up steps (game/battle.js _build yields these names): where each one starts on the loading bar, and what the
+// bar says while it runs. [market, war]
+const LOAD_STEPS = {
+  start: [0, ['Unfolding the map', 'ESTABLISHING LINK']], world: [0.03, ['Laying out the market', 'BUILDING SECTOR']], effects: [0.3, ['Lighting the lanterns', 'LOADING EFFECTS']],
+  player: [0.33, ['Polishing your Cater-Frame', 'RIGGING WAR-FRAME']], level: [0.36, ['Setting out the stalls', 'MAPPING STRUCTURES']], objective: [0.42, ['Reading the order', 'LOADING OBJECTIVE']],
+  dressing: [0.47, ['Hanging the bunting', 'PLACING ASSETS']], vehicles: [0.52, ['Parking the carts', 'STAGING VEHICLES']], crowd: [0.54, ['Waking the guests', 'PLOTTING CONTACTS']], frames: [0.57, ['Laying extra places', 'STAGING HOSTILE FRAMES']],
+  reveal: [0.6, ['Sweeping the corners', 'BUILDING SECTOR']], flats: [0.62, ['Smoothing the tablecloths', 'LEVELLING SURFACES']], warm: [0.64, ['Warming the ovens', 'COMPILING SHADERS']], ready: [1, ['Order up!', 'READY']],
+};
+// a turn of the page: the next animation frame, or a short timer when the tab is hidden and frames are not being drawn
+const paint = () => new Promise((res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 80); });
 
 class App {
   constructor() {
@@ -181,7 +198,7 @@ class App {
     if (broke) {
       const kn = Theme.name, ki = Theme.idx; Theme.name = ki ? 'cozy' : 'horror'; Theme.idx = ki ? 0 : 1;
       try { if (!this.dioAlt) this.dioAlt = buildDiorama(); this.altMech = new Mech(this.save.loadout, this.save.paint); this.dioAlt.anchor.add(this.altMech.root); this.altMech.place(0, 0, 0); this.dioAltLook = LOOKS[Theme.name]; }
-      catch (e) { console.warn('[title]', e); this.altMech = null; }
+      catch (e) { report('title:altMech', e); this.altMech = null; }
       finally { Theme.name = kn; Theme.idx = ki; setTiers(this.save.tiers); }
     }
     this.diorama.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0);
@@ -196,7 +213,7 @@ class App {
   }
   snap() {
     this.px.fx.flash = 0; this.px.render(this.hangar.scene, 0);
-    try { this.canvas.toBlob((bl) => { if (!bl) return; const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'harvest-protocol-frame.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }, 'image/png'); } catch (e) { console.warn('[photo]', e); }
+    try { this.canvas.toBlob((bl) => { if (!bl) return; const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'harvest-protocol-frame.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }, 'image/png'); } catch (e) { report('photo:save', e); }
     this.audio.play('equip'); if (!(this.px.reduce && this.px.reduce.flash)) this.px.fx.flash = 0.4;
     this.ui.toast(tx(['Say cheese! Saved to your downloads.', 'FRAME CAPTURED // SAVED']));
   }
@@ -207,6 +224,11 @@ class App {
   }
   // After the break the market never quite holds: now and then the war layer shows for a frame or two.
   _bleed(dt) {
+    // Switched off: once mission 5 was cleared this flipped the whole picture to the war look for a frame or two every 20–46 s,
+    // in the kitchen and on every mission. It read as the floor glitching, and the story now has the market kept on purpose.
+    if (this.bleedN > 0) { this.bleedN = 0; const b0 = this.battle; this.px.applyLook(b0 && this.state === 'battle' ? b0.world.look : LOOKS[Theme.name]); }
+    return;
+    // eslint-disable-next-line no-unreachable
     if (!this.save.broke || Theme.idx || this.paused) return;
     const b = this.battle, inHub = this.state === 'hub' || this.state === 'title';
     const inFight = this.state === 'battle' && b && b.state === 'play' && !b.flip && !(b.leak > 0);
@@ -218,13 +240,22 @@ class App {
     this.ui.bleed();
     if (!(this.px.reduce && this.px.reduce.flash)) { this.px.applyLook(LOOKS.horror); this.bleedN = Math.random() < 0.5 ? 1 : 2; }
   }
-  _grab() {
+  // The frame just drawn, as the results postcard. The copy is taken now (it must be this frame); the JPEG is encoded off the
+  // main thread (toBlob), because a synchronous toDataURL cost a frame 20-30 ms mid-fight (docs/PERFORMANCE.md).
+  _grab(cine) {
+    const want = cine.want, cap = cine.wantCap; cine.want = 0;
     try {
-      const c = this._pc || (this._pc = document.createElement('canvas')); c.width = 480; c.height = 270;
+      const c = document.createElement('canvas'); c.width = 480; c.height = 270;
       const g = c.getContext('2d'), W = this.canvas.width, H = this.canvas.height; let sw = W, sh = (W * 9) / 16; if (sh > H) { sh = H; sw = (H * 16) / 9; }
       g.imageSmoothingEnabled = false; g.drawImage(this.canvas, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, 480, 270);
-      return c.toDataURL('image/jpeg', 0.84);
-    } catch (e) { return null; }
+      c.toBlob((blob) => {
+        if (!blob || want < cine.best) return; // a better shot was kept while this one was encoding
+        const old = cine.postcard, pend = [cine.want, cine.wantCap]; // a shot chosen since then, still waiting for its frame
+        cine.want = want; cine.wantCap = cap; cine.took(URL.createObjectURL(blob));
+        if (pend[0] > cine.best) { cine.want = pend[0]; cine.wantCap = pend[1]; }
+        if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+      }, 'image/jpeg', 0.84);
+    } catch (e) { /* no postcard this time */ }
   }
 
   nextMissionId() {
@@ -278,7 +309,10 @@ class App {
     this.hangar.flourish(1); this.audio.play(Theme.idx ? 'beep' : 'chime', { vol: 0.3 }); if (!Theme.idx) this.audio.play('purr', { vol: 0.5 });
     // fit check: the frame tries out whatever was just bolted on
     this.fitT = 1.0; this.fitSlot = slot;
-    try { boltOn(this.showMech, slot); this.boltT = 0.3; } catch (e) { /* pose only */ } // the new part slides home on its mount, then the clamp and the lamp (below)
+    // the equip moment (step, below): the new part starts drawn back on its mount and is held there while the frame turns it to
+    // the camera and the view closes on it; then it slides home, then the clamp and the lamp
+    try { boltOn(this.showMech, slot); this.showMech.stwRelax = 0; } catch (e) { report('hangar:boltOn', e); /* pose only */ }
+    this.equipHold = { slot, t: 0, at: -1 }; this.userSpin = false;
     const m = this.showMech, hy = m.legs.hipY;
     m.sq = 0.14;
     if (slot === 'wl' || slot === 'wr') { const sd = slot === 'wl' ? 1 : -1; m.kick(sd, 1.3); m.spin(sd, 44); }
@@ -339,27 +373,99 @@ class App {
   _startBattle(m) {
     // the frame on the hangar floor folds into its packed form before the screen goes (the same sequence it unfolds from on landing)
     const fold = this.state === 'hub' && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
-    if (fold) { try { document.querySelectorAll('#bleft, #sheet, .left.orders, .right.odetail, .ocard').forEach((n) => { n.style.transition = 'transform 0.2s ease, opacity 0.2s'; n.style.opacity = '0'; n.style.pointerEvents = 'none'; }); } catch (e) { /* no panels up */ } } // the panels clear away so the fold can be seen
+    if (fold) { try { document.querySelectorAll('#bleft, #sheet, .left.orders, .right.odetail, .ocard').forEach((n) => { n.style.transition = 'transform 0.2s ease, opacity 0.2s'; n.style.opacity = '0'; n.style.pointerEvents = 'none'; }); } catch (e) { report('launch:hidePanels', e); /* no panels up */ } } // the panels clear away so the fold can be seen
     if (fold) { try { this.launchFold = new Unfold(this.showMech, 0.45, (n) => { if (n === 'arms') this.audio.play('equip', { vol: 0.5, pitch: 0.7 }); else if (n === 'legs') this.audio.play('vent', { vol: 0.4 }); }, -1); } catch (e) { this.launchFold = null; } setTimeout(() => this.ui.fade(true), fold); }
     else this.ui.fade(true);
     this.state = 'loading';
-    setTimeout(() => {
-      if (this.launchFold) { this.launchFold = null; try { stowClear(this.showMech); } catch (e) { /* already clear */ } }
-      this._endBattle();
-      this.ui.clearScreen();
-      this.battle = new Battle(this, m);
-      this.state = 'battle'; this.paused = false;
-      this.input.captureKeys = true;
-      this.canvas.style.cursor = '';
-      this.ui.showHud(this.battle);
-      this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
-      this.ui.fade(false);
-      if (this.query.get('god')) { this.battle.player.maxHp = this.battle.player.hp = 99999; }
-    }, 380 + fold);
+    this.ready = false; // true once set-up and warm-up are done and the mission is running (tests wait on it: __hp.ready / __hp.start's promise)
+    const token = (this._loadN = (this._loadN || 0) + 1);
+    setTimeout(() => { if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err)); }, 380 + fold);
+  }
+  // The loading bar inside the fade screen (ui/loading.css): real progress through the set-up steps, with the step's name.
+  _loadBar(frac, key) {
+    const host = this.ui.fadeEl; if (!host) return;
+    let el = host.querySelector('.loadbar');
+    if (!el) {
+      el = document.createElement('div'); el.className = 'loadbar'; el.setAttribute('role', 'progressbar'); el.setAttribute('aria-valuemin', '0'); el.setAttribute('aria-valuemax', '100');
+      el.innerHTML = '<div class="track"><div class="fill"></div><div class="glint"></div></div><div class="lbl"></div>'; host.appendChild(el);
+    }
+    const f = clamp(frac, 0, 1), st = LOAD_STEPS[key];
+    el.querySelector('.fill').style.transform = 'scaleX(' + f.toFixed(3) + ')'; el.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+    if (st) el.querySelector('.lbl').textContent = tx(st[1]);
+    this.loadStep = key; this.loadFrac = f;
+  }
+  // Mission set-up, a step at a time behind the loading screen (docs/PERFORMANCE.md, rule 10): the page is handed back to the
+  // browser between steps, the bar shows where it has got to, and the opening cannot begin until the level is built and
+  // everything the mission can show has been compiled, uploaded and drawn once (core/warm.js).
+  async _loadBattle(m, token) {
+    this.loading = true; // from here until the screen opens nothing else draws: the hangar would take the light pool back (gfx/lights.js)
+    const t0 = performance.now(), times = (this.loadTimes = { steps: {} });
+    if (this.launchFold) { this.launchFold = null; try { stowClear(this.showMech); } catch (e) { report('launch:stowClear', e); /* already clear */ } }
+    this._endBattle();
+    this.ui.clearScreen();
+    this._loadBar(0, 'start');
+    await paint();
+    const b = new Battle(this, m, { stepped: true });
+    this._loading = b;
+    b.roster = warm.rosterOf(m, ENEMY_DEFS, [HORDES[m.id], NESTS[m.id], MINI_CALLS[m.id], MINIBOSSES[m.id] && MINIBOSSES[m.id].base]);
+    let key = 'start';
+    for (;;) {
+      const ts = performance.now(), r = b.steps.next();
+      times.steps[key] = Math.round(performance.now() - ts + (times.steps[key] || 0));
+      if (r.done) break;
+      key = r.value;
+      const st = LOAD_STEPS[key] || [this.loadFrac || 0];
+      this._loadBar(st[0], key);
+      // what the step just finished built is drawn once now, so the GPU compiles for it while the next step runs (core/warm.js early)
+      if (key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) times.early = (times.early || 0) + warm.early({ battle: b, scene: b.scene, px: this.px });
+      await paint();
+      if (key === 'warm') {
+        const tw = performance.now();
+        slices.flush(); // whatever the set-up queued for later is built before the warm-up, so it is compiled and drawn with the rest
+        // the HUD comes up now, under the loading screen, so its own warm-up (core/warmcss.js: page drawing, done by other GPU
+        // threads) runs alongside the scene's instead of after it
+        let cssP = null;
+        if (!this.noWarm && (!this.hold || this.forceWarm)) { try { this.ui.showHud(b); this._hudFor = b; cssP = warmCss(this.ui).then((ms) => { times.css = ms; }, (err) => report('load:warmcss', err)); } catch (err) { report('load:showHud', err); } }
+        if (!this.noWarm && (!this.hold || this.forceWarm)) { try { await warm.run({ battle: b, scene: b.scene, also: b._flipPre ? [b._flipPre.sb] : [], px: this.px, horror: Theme.idx === 1, mission: m, roster: b.roster }, (f) => this._loadBar(st[0] + (0.99 - st[0]) * f, 'warm')); } catch (err) { report('load:warm', err); } }
+        if (cssP) await cssP;
+        times.warm = Math.round(performance.now() - tw);
+      }
+      if (token !== this._loadN) { let q = b.steps.next(); while (!q.done) q = b.steps.next(); b.dispose(); warm.release(); this._loading = null; return; } // another start overtook this one
+    }
+    this._loading = null;
+    this._loadBar(1, 'ready');
+    this.battle = b;
+    this.state = 'battle'; this.paused = false;
+    this.input.captureKeys = true;
+    this.canvas.style.cursor = '';
+    if (this._hudFor !== b) this.ui.showHud(this.battle); // (already up when the warm-up ran)
+    this._hudFor = null;
+    this.loading = false;
+    this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
+    this.ui.fade(false);
+    if (this.query.get('god')) { this.battle.player.maxHp = this.battle.player.hp = 99999; }
+    times.total = Math.round(performance.now() - t0);
+    this.last = performance.now(); // the first frame of the mission is an ordinary step
+    this.ready = true; this._settleReady(true);
+  }
+  // Resolves true when the mission being loaded is running (false if its set-up failed); at once when one already is.
+  whenReady() {
+    if (this.state !== 'loading' && !this.loading) return Promise.resolve(!!(this.battle && this.ready));
+    return new Promise((res) => { (this._readyWait = this._readyWait || []).push(res); });
+  }
+  _settleReady(ok) { const L = this._readyWait; this._readyWait = null; if (L) for (const res of L) res(ok); }
+  // A throw while a mission was being set up: say so and go back to the hangar, instead of leaving the loading screen up for good.
+  _loadFailed(err) {
+    report('load', err);
+    this.loading = false; this._loading = null; this._settleReady(false);
+    try { warm.release(); } catch (e) { /* nothing held */ }
+    try { this.ui.fade(false); this.gotoHub('missions'); toast(w('That order could not be set up. Nothing was lost; try it again.', 'MISSION SET-UP FAILED. NOTHING WAS LOST. TRY AGAIN.')); } catch (e) { report('load:recover', e); }
   }
   _endBattle() {
     if (!this.battle) return;
+    slices.clear(this.battle); // work it had queued for later frames
     this.battle.dispose();
+    try { warm.release(); } catch (e) { report('warm:release', e); }
     this.battle = null;
     if (this.ui) this.ui._mapBake = null;
     this.input.captureKeys = false;
@@ -398,7 +504,7 @@ class App {
     let total = 0;
     if (Theme.idx && r.stats && r.stats.recovered > 0) s.recovered = (s.recovered || 0) + r.stats.recovered; // pilots brought back alive: the bay's cots fill up
     if (r.win) {
-      const first = firstClear(s, m.id), dPay = diffFor(DIFFICULTY, s).pay; // second service counts each mission as new once; harder settings pay more (data/economy.js)
+      const first = firstClear(s, m.id), dPay = diffFor(DIFFICULTY, s).pay; r.first = first; // (kept on the result: the card names the mission a first clear opens) second service counts each mission as new once; harder settings pay more (data/economy.js)
       const base = Math.round(m.reward * ECON.payout * (first ? 1 : ECON.repeat) * dPay);
       if (dPay !== 1) lines.push({ k: secondOn(s) ? tx(ECONOMY.second.name) : tx(['How it was served', 'Difficulty']), v: '×' + dPay.toFixed(2).replace(/0$/, ''), mute: true });
       lines.push({ k: first ? tx(['Order complete', 'Objective complete']) : tx(['Repeat order', 'Repeat sortie']), v: '+' + base }); total += base;
@@ -441,11 +547,11 @@ class App {
     this.audio.mood = r.win ? 1 : -1; this.audio.setMusic(Theme.name + '-debrief'); // a slow version of the mission's tune under the result: brighter for a win, lower for a loss
     const cn = this.battle.cine;
     const why = (() => { try { if (r.win || !this.battle) return {}; const B = this.battle, P = B.player; let near = null, nd = 1e9; for (const e of B.enemies) { if (!e.alive || !e.def || !e.def.name) continue; const d = Math.abs(e.x - P.x) + Math.abs(e.z - P.z); if (d < nd) { nd = d; near = e; } } return { cause: near && nd < 40 ? tx(['Closest at the end: ', 'Closest hostile at the end: ']) + tx(near.def.name) : '', progress: B.obj && B.obj.text ? B.obj.text + (B.obj.progress != null ? ' (' + Math.round(B.obj.progress * 100) + '%)' : '') : '' }; } catch (e) { return {}; } })();
-    this.ui.showResult({ id: m.id, first: !!(r.win && typeof first !== 'undefined' && first), ...why, win: r.win, lines, total, sub, stats: r.stats, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
+    this.ui.showResult({ id: m.id, first: !!(r.win && r.first), rewards: r.rewards || [], cards: r.cards || [], ...why, win: r.win, lines, total, sub, stats: r.stats, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
   }
   _afterResult(m, r) {
     this.ui.clearScreen();
-    if (r.win && m.breaksReality && this.save.theme === 'cozy') return this._realityBreak();
+    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) return this._realityBreak(); // once: afterwards the market is the dream kept on purpose, and it does not break again
     const post = m.id + '_post';
     if (r.win && !m.final && !m.breaksReality && STORY[post] && !this.save.seen[post]) {
       this._endBattle(); this.state = 'hub'; this._hangarView(); this.audio.setMusic(Theme.name + '-hub');
@@ -544,15 +650,16 @@ class App {
   step(dt) {
     this.t += dt;
     this.input.poll();
+    if (this.loading) { this.ui.update(dt); this.input.endFrame(); return; } // a mission is being set up behind the loading screen (_loadBattle): nothing is simulated or drawn
     const px = this.px;
     this._bleed(dt);
     if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
+      if (this.state === 'battle') { if (!this.paused) { slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);
-      if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; b.cine.took(this._grab()); } // the results postcard
+      if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); } // the results postcard
     } else {
       const title = this.state === 'title', dio = title && this.diorama && this.showMech.root.parent === this.diorama.anchor ? this.diorama : null;
       if (dio) dio.update(dt); else this.hangar.update(dt);
@@ -565,30 +672,44 @@ class App {
       const Q = Math.PI / 4;
       // where the camera looks, how close, and which side of the frame faces it, for each slot
       const hy = m.legs.hipY;
-      const V = { head: [hy + m.core.head[1] + 0.5, 7.2, Q + 0.3], core: [hy + 1.0, 8.4, Q + 0.4], arms: [hy + 0.9, 8.8, Q], legs: [hy * 0.5 + 0.6, 8.4, Q + 0.5],
-        wl: [hy + 0.8, 8.6, -Q + 0.5], wr: [hy + 0.8, 8.6, 3 * Q - 0.5], bl: [hy + 1.1, 8.8, Q + Math.PI - 0.7], br: [hy + 1.1, 8.8, Q + Math.PI - 0.1], pilot: [hy + m.core.head[1] + 0.3, 7.6, Q + 0.2] }[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : !title && this.ui.hubState.tab === 'missions' ? [5.6, 15.5, null] : [2.6, 11.5, null]); // on the mission list the frame stands smaller and lower, under the level preview
+      const VT = { head: [hy + m.core.head[1] + 0.5, 7.2, Q + 0.3], core: [hy + 1.0, 8.4, Q + 0.4], arms: [hy + 0.9, 8.8, Q], legs: [hy * 0.5 + 0.6, 8.4, Q + 0.5],
+        wl: [hy + 0.8, 8.6, -Q + 0.5], wr: [hy + 0.8, 8.6, 3 * Q - 0.5], bl: [hy + 1.1, 8.8, Q + Math.PI - 0.7], br: [hy + 1.1, 8.8, Q + Math.PI - 0.1], pilot: [hy + m.core.head[1] + 0.3, 7.6, Q + 0.2],
+        // the slots that had no view of their own: tail and mantle from behind, shoulders and weapon fittings from their own side, the dash drive at the legs
+        tail: [hy + 0.6, 8.8, Q + Math.PI - 0.4], mantle: [hy + 1.4, 8.8, Q + Math.PI - 0.4], sl: [hy + 1.2, 8.6, -Q + 0.5], sr: [hy + 1.2, 8.6, 3 * Q - 0.5], ml: [hy + 0.8, 8.6, -Q + 0.5], mr: [hy + 0.8, 8.6, 3 * Q - 0.5], dash: [hy * 0.5 + 0.6, 8.4, Q + 0.5] };
+      const V = VT[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : !title && this.ui.hubState.tab === 'missions' ? [5.6, 15.5, null] : [2.6, 11.5, null]); // on the mission list the frame stands smaller and lower, under the level preview
       if (this.photo) { const ks = this.input.keys; if (ks.has('KeyW')) this.photo.y = Math.min(7, this.photo.y + dt * 2.4); if (ks.has('KeyS')) this.photo.y = Math.max(0.4, this.photo.y - dt * 2.4); }
       if (slot !== this.lastSlot) { this.lastSlot = slot; this.userSpin = false; this.spinIdle = 9; }
+      // The equip moment (set in pickPart): turn the new part to the camera, close the view on it, let it run home, hold about half a second.
+      if (this.equipHold && (title || this.photo)) { if (this.equipHold.at < 0) m.stwRelax = 1; this.equipHold = null; }
+      const EQ = this.equipHold, eqV = EQ ? VT[EQ.slot] || null : null;
+      if (EQ) { EQ.t += dt;
+        if (EQ.at < 0 && EQ.t > 0.12 && (!eqV || !slot || Math.abs(angDiff(this.turn, eqV[2])) < 0.3 || EQ.t > 0.45)) { EQ.at = EQ.t; m.stwRelax = 1; this.boltT = 0.3; } // facing: let it go
+        if (EQ.at >= 0 && EQ.t - EQ.at > 0.6) this.equipHold = null; }
       this.spinIdle += dt;
       if (!this.dragging) {
-        if (V[2] !== null && !this.userSpin) this.turn += angDiff(this.turn, V[2]) * (1 - Math.exp(-4.5 * dt));
+        if (eqV) this.turn += angDiff(this.turn, eqV[2]) * (1 - Math.exp(-14 * dt)); // the equip moment turns the new part to the camera, quickly
+        else if (V[2] !== null && !this.userSpin) this.turn += angDiff(this.turn, V[2]) * (1 - Math.exp(-4.5 * dt));
         else if (this.spinIdle > 3 && !this.photo) this.turn += dt * 0.3;
       }
       // fit check and idle fidgets
       let ox = 0, vv = 0;
       if (this.boltT > 0 && (this.boltT -= dt) <= 0) { this.audio.play('click', { vol: 0.8, pitch: 0.8 }); this.audio.play('beep', { vol: 0.35, pitch: 1.7 }); m.sq = Math.max(m.sq || 0, 0.08); m.flash = Math.max(m.flash || 0, 0.25); } // clamped: lamp to green
-      if (this.fitT > 0) { this.fitT -= dt; if (this.fitSlot === 'legs') { ox = Math.sin(this.fitT * 9) * 0.45; vv = Math.cos(this.fitT * 9) * 0.45 * 9; } }
+      let dashShow = false;
+      if (this.fitT > 0) { this.fitT -= dt; if (this.fitSlot === 'legs') { ox = Math.sin(this.fitT * 9) * 0.45; vv = Math.cos(this.fitT * 9) * 0.45 * 9; dashShow = this.fitT > 0.26 && this.fitT < 0.62; if (dashShow) vv = 7; } } // a shuffle, then the dash pose held for a third of a second
       this.idleT -= dt;
       if (this.idleT <= 0) { this.idleT = rand(3.5, 7); const r = Math.random(); if (title && m.idleFlourish && r > 0.5) m.idleFlourish(); if (r < 0.35) { const sd = Math.random() < 0.5 ? 1 : -1; m.kick(sd, 0.5); m.spin(sd, 24); } else if (r < 0.65) m.flP = 0.16; else m.sq = 0.07; }
       const h = this.turn, fx_ = Math.sin(h), fz_ = Math.cos(h);
-      const pose = { x: fx_ * ox, z: fz_ * ox, y: 0, heading: h, aim: h + Math.sin(this.t * 0.8) * (slot ? 0.16 : 0.42), vx: fx_ * vv, vz: fz_ * vv };
+      const pose = { x: fx_ * ox, z: fz_ * ox, y: 0, heading: h, aim: h + Math.sin(this.t * 0.8) * (slot ? 0.16 : 0.42), vx: fx_ * vv, vz: fz_ * vv, skate: dashShow };
       m.update(dt, pose);
       this.viewTarget = V;
       // build screen: the whole frame stays inside the gap between the panels (hFit, from ui/hangar-ui.js), whichever slot is in view
       const hf = !title && !this.photo ? this.hFit : null, whole = hf && hf.vh > this.viewTarget[1];
-      this.camShift = damp(this.camShift, title ? 2.7 : hf ? hf.shift : 0, 5, dt);
-      px.viewHeight = damp(px.viewHeight, title ? (dio ? 9.4 : 7.6) : whole ? hf.vh : this.viewTarget[1], 5, dt);
-      this.camY = damp(this.camY, title ? 2.0 : (whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0), 5, dt);
+      // during the equip moment the view closes on the slot itself (its place on the frame, from the build screen), still centred in the gap, so no panel covers it
+      // (with reduced motion asked for, the view stays where it is: the part still turns to face and bolts home)
+      const eqA = EQ && hf && this.ui.build && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? this.ui.build.anchor(EQ.slot, this._eqA || (this._eqA = px.target.clone())) : null, camK = eqA ? 9 : 5;
+      this.camShift = damp(this.camShift, title ? 2.7 : hf ? hf.shift - (eqA ? eqA.dot(px.right) : 0) : 0, camK, dt);
+      px.viewHeight = damp(px.viewHeight, title ? (dio ? 9.4 : 7.6) : eqA ? Math.max(6.2, hf.vh * 0.64) : whole ? hf.vh : this.viewTarget[1], camK, dt);
+      this.camY = damp(this.camY, title ? 2.0 : (eqA ? eqA.y : whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0), camK, dt);
       px.target.set(0, this.camY, 0).addScaledVector(px.right, -this.camShift);
       this.canvas.style.cursor = this.dragging ? 'grabbing' : 'grab';
       px.fx.glitch = Math.max(0, px.fx.glitch - dt * 0.35);
@@ -646,7 +767,14 @@ if (app && DEBUG) window.__hp = {
   grant(n = 5000) { app.save.scrap += n; app.saveNow(); if (app.state === 'hub') app.ui.renderHub(); },
   unlockAll() { for (const m of MISSIONS) app.save.missions[m.id] = app.save.missions[m.id] || { cleared: true, best: 0 }; for (const p of [...PART_LIST, ...PILOT_LIST, ...EXT_LIST]) if (!app.save.owned.includes(p.id)) app.save.owned.push(p.id); app.saveNow(); if (app.state === 'hub') app.ui.renderHub(); },
   // tests start without the fly-in and boss cards; pass { cine: true } to see them
-  start(id, opts) { app.skipCine = !(opts && opts.cine); app._startBattle(MISSION_BY_ID[id]); },
+  // Set-up runs over several frames behind the loading screen; app.battle is set, and app.state becomes 'battle', when it is
+  // all done. { warm: false } skips the warm-up; it is also skipped while the clock is held, unless { warm: true } asks for it.
+  // Returns a promise of true once the mission is running (false if set-up failed): `await __hp.start('m1')`. Fire-and-forget
+  // callers can poll `__hp.ready` instead (false from the call until then).
+  start(id, opts) { app.skipCine = !(opts && opts.cine); app.noWarm = !!(opts && opts.warm === false); app.forceWarm = !!(opts && opts.warm === true); app._startBattle(MISSION_BY_ID[id]); return app.whenReady(); },
+  get ready() { return !!(app.ready && app.battle && app.state === 'battle'); },
+  whenReady: () => app.whenReady(),
+  slices, warm,
   theme(n) { app.save.theme = n; setTheme(n); app.saveNow(); app.gotoHub('hangar'); },
   win() { if (app.battle) app.battle._win(); },
   advance(ms) { const n = Math.ceil(ms / (1000 / 60)); for (let i = 0; i < n; i++) app.step(1 / 60); },

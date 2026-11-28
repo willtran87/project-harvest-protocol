@@ -9,7 +9,7 @@ import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
 import { MISSIONS } from '../data/missions.js';
 import { EXTS, applyMods } from '../mech/mods.js';
-import { STORY } from '../data/story.js';
+import { STORY, WING_LINES } from '../data/story.js';
 import { drawPortrait as drawPortraitHi } from './portraits.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { modWeapon } from '../mech/extras-data.js';
@@ -17,13 +17,12 @@ import { BIND_ACTIONS, DEFAULT_BINDS, SAVE_STATUS, slotInfo, currentSlot } from 
 import { vehiclesOf } from '../game/vehkit.js';
 import { BuildScreen } from './hangar-ui.js';
 import { vocFor } from './voc-data.js';
-import { ordersScreen, ordersAction, installNav, lastMission } from './orders.js';
+import { ordersScreen, ordersAction, installNav, lastMission, ask } from './orders.js';
 import { HudX, hudSettingsHtml } from './hudx.js';
 import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 const L = (cozy, war) => (Theme.idx ? war : cozy);
 // Market-only reading matter: the loading card, the pause card and the thank-you card draw from these.
@@ -37,7 +36,7 @@ const COZY_NOTES = [
   ['Tabs says', 'A tidy counter is a confident explanation. It is the load-bearing kind.'],
   ['Tabs says', 'Slide through the crowd, not into it. Correction: sometimes into it.'],
   ['Tabs says', 'Spice running high? Cool off before the pot boils over.'],
-  ['Tabs says', 'Everyone you send home wakes up hungry. I have budgeted accordingly.'],
+  ['Tabs says', 'Everyone who wakes up wakes up hungry. I have budgeted accordingly.'],
   ['Doodle', '(=^.^=)   drawn on the back of an order slip'],
   ['Doodle', '[ kettle ]  ->  [ toast ]  ->  :)   the whole plan, as filed'],
   ['Doodle', '~ ~ ~  steam, probably. Or a very calm ghost.'],
@@ -85,60 +84,6 @@ export function sheetStats(lo, pilot, exts) {
   S.dpsL = dps(P.wl, P.ml); S.dpsR = dps(P.wr, P.mr);
   S.reach = Math.max(modWeapon(P.wl, P.ml).range || 0, modWeapon(P.wr, P.mr).range || 0) * (S.rangeMul || 1);
   return S;
-}
-
-function drawPortrait(cv, speaker, mood, t, paint) {
-  const S = 28;
-  if (cv.width !== S) { cv.width = S; cv.height = S; }
-  const g = cv.getContext('2d');
-  const R = (x, y, ww, h, c) => { g.fillStyle = c; g.fillRect(x, y, ww, h); };
-  if (speaker === 'You') {
-    R(0, 0, S, S, Theme.idx ? '#0b1210' : '#e6f0e2');
-    const A = hex(paint.A), B = hex(paint.B), G = hex(paint.G);
-    R(6, 6, 16, 14, A); R(5, 9, 18, 9, A); R(6, 6, 16, 2, B); R(12, 3, 4, 4, B);
-    R(7, 12, 14, 3, '#1c1e24'); R(8, 12, 12, 2, G); if (Math.sin(t * 3) > 0.96) R(8, 12, 12, 2, '#fff');
-    R(4, 20, 20, 8, '#3a3f4a'); R(9, 20, 10, 3, '#23252d'); R(2, 22, 5, 6, A); R(21, 22, 5, 6, A);
-    return;
-  }
-  if (speaker === 'The Chorus') { // many small warm faces at one table, blinking out of step
-    R(0, 0, S, S, Theme.idx ? '#1a0d18' : '#fbe6ee');
-    R(2, 19, 24, 3, Theme.idx ? '#ff4a9a' : '#c48aff'); R(4, 22, 20, 6, Theme.idx ? '#2a1426' : '#f4d4e4');
-    for (let i = 0; i < 5; i++) { const x = 2 + i * 5, y = 9 + ((i * 7) % 3), blink = Math.sin(t * 2.2 + i * 1.7) > 0.93; R(x, y, 4, 4, Theme.idx ? '#ffd0e8' : '#fff4d8'); if (!blink) { R(x, y + 1, 1, 1, '#3a2a3a'); R(x + 3, y + 1, 1, 1, '#3a2a3a'); } R(x + 1, y + 3, 2, 1, '#d8707a'); }
-    return;
-  }
-  if (speaker === 'SYSTEM') {
-    for (let y = 0; y < S; y += 2) for (let x = 0; x < S; x += 2) { const n = Math.random(); R(x, y, 2, 2, n > 0.7 ? '#ff3b2a' : n > 0.4 ? '#16201c' : '#0b1210'); }
-    R(12, 6, 4, 11, '#ffe9a0'); R(12, 19, 4, 4, '#ffe9a0');
-    return;
-  }
-  const horror = speaker === 'T.A.B.S.' || mood === 'malignant';
-  const glitch = mood === 'glitch';
-  const fur = horror ? '#2a3832' : '#f0a04a', furD = horror ? '#17211d' : '#c8742a', line = horror ? '#3ddc84' : '#6b3b2f';
-  const muzzle = horror ? '#1c2a25' : '#fbe1b8', dark = horror ? '#050807' : '#3a2a22';
-  R(0, 0, S, S, horror ? '#0b1210' : '#fbe6b8');
-  for (let i = 0; i < 6; i++) { R(4, 3 + i, i + 2, 1, fur); R(S - 6 - i, 3 + i, i + 2, 1, fur); }
-  R(5, 6, 2, 2, horror ? '#ff3b2a' : '#f7b4a0'); R(S - 7, 6, 2, 2, horror ? '#ff3b2a' : '#f7b4a0');
-  R(3, 9, 22, 13, fur); R(4, 22, 20, 2, fur); R(6, 24, 16, 1, fur);
-  R(12, 9, 1, 3, furD); R(14, 9, 1, 4, furD); R(16, 9, 1, 3, furD); R(3, 15, 2, 1, furD); R(23, 15, 2, 1, furD);
-  R(8, 17, 12, 6, muzzle);
-  const blink = Math.sin(t * 1.9) > 0.985;
-  const eye = (x, red) => {
-    if (blink) { R(x, 14, 3, 1, dark); return; }
-    if (red) { R(x, 13, 3, 2, '#ff3b2a'); R(x + 1, 13, 1, 1, '#ffb0a0'); return; }
-    if (mood === 'overconfident') { R(x, 14, 1, 1, dark); R(x + 1, 13, 1, 1, dark); R(x + 2, 14, 1, 1, dark); }
-    else if (mood === 'dismissive') { R(x, 13, 3, 1, line); R(x, 14, 3, 2, dark); }
-    else { R(x, 12, 3, 4, dark); R(x, 12, 1, 1, '#fff'); }
-  };
-  eye(8, horror); eye(17, horror || glitch);
-  R(13, 17, 2, 1, horror ? '#3ddc84' : '#e0705a');
-  if (horror) R(11, 20, 6, 1, line);
-  else { R(11, 19, 1, 1, line); R(12, 20, 1, 1, line); R(13, 19, 2, 1, line); R(15, 20, 1, 1, line); R(16, 19, 1, 1, line); }
-  R(2, 18, 4, 1, line); R(22, 18, 4, 1, line);
-  if (!horror) { R(10, 25, 8, 2, '#d8553a'); R(13, 25, 2, 2, '#fbf1dc'); }
-  if (horror) { g.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 0; y < S; y += 2) g.fillRect(0, y, S, 1); }
-  if (glitch || (horror && Math.random() < 0.08)) {
-    for (let i = 0; i < 3; i++) { const y = (Math.random() * S) | 0; R((Math.random() * 10) | 0, y, 8 + Math.random() * 14, 1 + ((Math.random() * 2) | 0), ['#ff3b2a', '#2ee6ff', '#3ddc84'][i]); }
-  }
 }
 
 export class UI {
@@ -199,7 +144,7 @@ export class UI {
     app.audio.play('click');
     switch (a) {
       case 'start': app.startGame(); break;
-      case 'newgame': if (confirm('Erase your save and start over?')) app.resetSave(); break;
+      case 'newgame': this._askReset(tx(['Start fresh?', 'PURGE RECORD?']), tx(['Start fresh', 'Purge'])); break; // asked in a panel of the game's own (ui/orders.js ask), not a browser box
       case 'settings': this.settingsOpen = !this.settingsOpen; this.rebind = null; this.showTitle(); break;
       case 'psettings': this.pauseSettings = !this.pauseSettings; this.rebind = null; this.showPause(); break;
       case 'rebind': this.rebind = this.rebind === v ? null : v; this._refreshSettings(); break;
@@ -207,10 +152,10 @@ export class UI {
       case 'bindreset': this.app.save.settings.binds = { ...DEFAULT_BINDS }; this.rebind = null; this.app.applySettings(); this._refreshSettings(); break;
       // saved games (title menu only): three slots, a copyable export, import, and starting over
       case 'saveslot': this.app.switchSlot(+v); break; // not 'slot': that name is the build screen's part-slot tabs, and sharing it reloaded the page on every tab
-      case 'saveexport': { const line = this.app.exportText(); const done = () => { this.saveMsg = 'Copied. Paste it somewhere safe.'; this._refreshSettings(); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(line).then(done, () => { window.prompt('Copy this line and keep it somewhere safe:', line); }); else window.prompt('Copy this line and keep it somewhere safe:', line); break; }
+      case 'saveexport': { const line = this.app.exportText(); const done = () => { this.saveMsg = 'Copied. Paste it somewhere safe.'; this._refreshSettings(); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(line).then(done, () => this._askCopy(line)); else this._askCopy(line); break; }
       case 'savefile': { const blob = new Blob([this.app.exportText()], { type: 'text/plain' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'harvest-protocol-save.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); break; }
-      case 'saveimport': { const text = window.prompt('Paste a saved game line here. It replaces the game in this slot.'); if (text == null) break; try { this.app.importText(text); } catch (err) { this.saveMsg = err.message || 'That did not work.'; this._refreshSettings(); } break; }
-      case 'savereset': if (window.confirm('Start this slot over? Coins, parts and cleared missions in it are deleted. This cannot be undone.')) this.app.resetSave(); this.saveMsg = ''; this._refreshSettings(); break;
+      case 'saveimport': ask(this, { title: tx(['Bring a saved game back', 'RESTORE A RECORD']), body: tx(['Paste the line you copied, or the contents of the file you saved. It takes the place of the game in this slot.', 'Paste the line you copied, or the contents of the saved file. It replaces the record in this slot.']), input: tx(['Paste the saved game line here', 'Paste the saved line here']), ok: tx(['Put it in this slot', 'Restore']), cancel: tx(['Never mind', 'Cancel']), onOk: (text) => { if (!String(text).trim()) throw new Error(tx(['Paste the line in first.', 'Nothing pasted.'])); this.app.importText(text); } }); break; // importText throws a readable message on junk: the panel shows it and stays open
+      case 'savereset': this._askReset(tx(['Start this slot over?', 'RESET THIS SLOT?']), tx(['Start over', 'Reset']), true); break;
       case 'padreset': this.app.save.settings.padBinds = {}; this.padRebind = null; this.app.input.padWait = null; this.app.applySettings(); this._refreshSettings(); break;
       case 'padrebind': { const st = this.app.save.settings, inp = this.app.input; if (this.padRebind === v) { this.padRebind = null; inp.padWait = null; } else { this.padRebind = v; inp.padWait = (i) => { const nb = rebindPad({ ...PAD_DEFAULTS, ...(st.padBinds || {}) }, v, i); this.padRebind = null; if (nb) { st.padBinds = nb; this.app.applySettings(); } this._refreshSettings(); }; } this._refreshSettings(); break; }
       case 'guide': this.pauseGuide = !this.pauseGuide; this.pauseSettings = false; this.showPause(); break;
@@ -260,6 +205,13 @@ export class UI {
     this.app.applySettings();
   }
 
+  // the two questions the saved-games block asks, in the game's own panel (both skins)
+  _askReset(title, ok, stay) {
+    ask(this, { title, danger: true, ok, cancel: tx(['Keep my game', 'Keep it']),
+      body: tx(['This empties the saved game in this slot: your coins, your parts and every course you have served. It cannot be undone. The other slots are not touched.', 'This deletes the record in this slot: scrap, parts and every cleared operation. It cannot be undone. Other slots are not affected.']),
+      onOk: () => { this.saveMsg = ''; this.app.resetSave(); if (stay) this._refreshSettings(); } });
+  }
+  _askCopy(line) { ask(this, { title: tx(['Keep a copy', 'EXPORT RECORD']), body: tx(['This browser would not copy it for you. Select the line below, copy it, and keep it somewhere safe.', 'Clipboard unavailable. Select the line below, copy it and store it somewhere safe.']), input: tx(['Your saved game', 'Saved record']), value: line, readonly: true, ok: 'Done', cancel: false }); }
   _refreshSettings() { if (this.app.paused) this.showPause(); else if (this.app.state === 'title') this.showTitle(); }
   _settingsHtml(full) {
     const st = this.app.save.settings, b = { ...DEFAULT_BINDS, ...(st.binds || {}) }, ti = Theme.idx;
@@ -284,10 +236,13 @@ export class UI {
       ${full ? `<label>Pixel size</label><select data-set="rows"><option value="900" ${st.rows == 900 ? 'selected' : ''}>Finest (900)</option><option value="810" ${st.rows == 810 ? 'selected' : ''}>Finer (810)</option><option value="720" ${st.rows == 720 ? 'selected' : ''}>Fine (720)</option><option value="540" ${st.rows == 540 ? 'selected' : ''}>Chunky (540)</option></select>` : ''}
       ${hudSettingsHtml(st, this)}
       ${full ? `<div class="sethead">Saved games</div>
-      <label>Slot</label><span class="saveslots">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}">${i + 1}${s ? (s.broken ? ' !' : ' · ' + s.cleared + '/10') : ' · new'}</button>`).join(' ')}</span>
-      <label>Keep a copy</label><span><button class="btn alt small" data-a="saveexport">Copy as text</button> <button class="btn alt small" data-a="savefile">Save a file</button></span>
-      <label>Bring one back</label><button class="btn alt small" data-a="saveimport">Paste a saved game</button>
-      <label>Start over</label><button class="btn alt small" data-a="savereset">Reset this slot</button>
+      <div class="savebox">
+        <span class="saveslots" role="group" aria-label="Slot">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}${i === currentSlot() ? ' (in use)' : ''}"><b>Slot ${i + 1}</b><small>${s ? (s.broken ? 'unreadable' : s.cleared + ' of 10') : 'new'}</small></button>`).join('')}</span>
+        <div class="savelbl">Keep a copy of this slot</div>
+        <span class="saveacts"><button class="btn alt small" data-a="saveexport">Copy as text</button><button class="btn alt small" data-a="savefile">Save a file</button></span>
+        <div class="savelbl">Bring one back, or start over</div>
+        <span class="saveacts"><button class="btn alt small" data-a="saveimport">Paste a saved game</button><button class="btn alt small warn" data-a="savereset">Reset this slot</button></span>
+      </div>
       ${SAVE_STATUS.writeFailed ? '<div class="bindnote">This browser is not storing saved games (private window or full storage). Use "Copy as text" to keep your progress.</div>' : ''}${SAVE_STATUS.corrupt ? '<div class="bindnote">A saved game here could not be read. It was kept aside in this browser, not deleted.</div>' : ''}${this.saveMsg ? `<div class="bindnote">${esc(this.saveMsg)}</div>` : ''}
       <div class="bindnote">Saved games stay in this browser. Nothing is sent anywhere.</div>` : ''}
       <div class="bindhead">${ti ? 'Key bindings' : 'Keys'} <button class="btn alt small" data-a="bindreset">Reset</button></div>
@@ -452,7 +407,7 @@ export class UI {
       </div></div>`);
     this.overlayEl.append(node);
     document.body.classList.add('talking'); // dims the kitchen interface under the scene (style.css)
-    this.dlg = { sc, i: -1, n: 0, acc: 0, node, onDone, cv: node.querySelector('canvas'), who: node.querySelector('.who'), txt: node.querySelector('.txt') };
+    this.dlg = { id, sc, i: -1, n: 0, acc: 0, node, onDone, cv: node.querySelector('canvas'), who: node.querySelector('.who'), txt: node.querySelector('.txt') };
     this._nextBeat();
   }
   _nextBeat() {
@@ -461,10 +416,14 @@ export class UI {
     if (d.i >= d.sc.beats.length) { this._endDialogue(); return; }
     const raw = d.sc.beats[d.i], b = Array.isArray(raw.t) ? { ...raw, t: tx(raw.t) } : raw; // a line may differ by layer
     const turned = b.s === 'T.A.B.S.' && d.last === 'Tabs'; d.last = b.s; // the moment Tabs changes voice: mark it
+    d.turnT = turned ? this.t : undefined; // the portrait wipes from the kitchen cat to the one in the headset (ui/portraits.js)
+    // the Chorus is drawn as grown guests until the line that says who they are (mission 9), and as hatchlings from then on
+    if (/^(m9_post|m10|m10_post)$/.test(d.id) || (d.id === 'm9' && /They are the Chorus/.test(b.t))) d.knows = true;
+    const shown = b.s === 'The Chorus' && d.knows && !d.shownSmall && !(this.app.save.seen && this.app.save.seen.m9); if (shown) d.shownSmall = true;
     d.n = 0; d.acc = 0; d.beat = b;
     d.who.textContent = b.s;
     d.who.className = 'who' + (b.s === 'You' ? ' you' : '') + (b.s === 'The Chorus' ? ' chorus' : '') + (turned ? ' turned' : '');
-    if (turned) { d.cv.classList.remove('turned'); void d.cv.offsetWidth; d.cv.classList.add('turned'); this.app.audio.play('chime', { vol: 0.5, pitch: 0.7 }); }
+    if (turned || shown) { d.cv.classList.remove('turned'); void d.cv.offsetWidth; d.cv.classList.add('turned'); this.app.audio.play('chime', { vol: 0.5, pitch: 0.7 }); }
     d.txt.className = 'txt' + (b.s === 'SYSTEM' ? ' glitch' : '');
     d.txt.textContent = '';
     if (b.s === 'SYSTEM' || b.m === 'glitch') this.app.audio.play('glitch', { vol: 0.4 });
@@ -527,6 +486,7 @@ export class UI {
     this.hudx.show(game);
   }
   hideHud() {
+    this.wingCard(null);
     document.body.classList.remove('battle');
     this.cursor.classList.add('hidden');
     this.hudEl.classList.add('hidden');
@@ -553,7 +513,7 @@ export class UI {
     h.ht.classList.toggle('over', p.overheated);
     const ws = (node, g) => { const r = g.ready; node.querySelector('i').style.width = clamp(r, 0, 1) * 100 + '%'; node.classList.toggle('ready', r >= 1); };
     ws(h.wl, p.guns[0]); ws(h.wr, p.guns[1]);
-    const dr = p.dashCd <= 0 ? 1 : 1 - clamp(p.dashCd / (p.stats.dash.cd + p.stats.dash.time), 0, 1);
+    const dr = p.dashCd <= 0 ? 1 : 1 - clamp(p.dashCd / (p.stats.dash.time + 0.25 * clamp((p.stats.dash.cd || 0.9) / 0.9, 0.4, 2.6)), 0, 1); // same gap as player.js
     h.dash.querySelector('i').style.width = dr * 100 + '%';
     h.dash.classList.toggle('ready', dr >= 1 && p.energy >= p.stats.dash.cost);
     for (let i = 0; i < 2; i++) {
@@ -566,7 +526,7 @@ export class UI {
       el.querySelector('.bn').textContent = (b.bk === 'repair' ? '×' + p.chargesArr[i] + ' ' : '') + (cdLeft || (['drone', 'boost', 'armor', 'cool', 'scale', 'income'].includes(b.bk) ? 'auto' : b.bk === 'repair' ? '' : r >= 1 ? L('ready', 'RDY') : ''));
     }
     { // the goal with its distance, and the sub-goal on a line of its own
-      const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '', gt = O.text + gd;
+      const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '' /* (kept together: the unit used to wrap onto a line of its own) */, gt = O.text + gd;
       if (h.goal._t !== gt) { h.goal._t = gt; h.goal.textContent = gt; }
       if (!h.sub && h.goal.parentNode) { h.sub = document.createElement('div'); h.sub.className = 'subgoal'; h.goal.after(h.sub); }
       if (h.sub && h.sub._t !== (O.sub || '')) { h.sub._t = O.sub || ''; h.sub.textContent = O.sub || ''; h.sub.style.display = O.sub ? '' : 'none'; }
@@ -596,7 +556,7 @@ export class UI {
       const sc = Math.round(game.stats.scrap); if (A.sc !== undefined && sc > A.sc) this._kick(h.scrap, 'pulse'); A.sc = sc;
       if (A.goal !== undefined && A.goal !== O.text) this._kick(h.goal, 'pop'); A.goal = O.text;
     }
-    this.helpT -= dt;
+    if (game.state === 'play') this.helpT -= dt; // the controls card counts from the moment control is handed over, not through the fly-over that hides it
     if (this.helpT <= 0) h.help.style.opacity = 0;
     this._hudBuffs(p, dt); this._hudArrows(game); this._hudGoal(game); this.hudx.tutorial(game, dt); this.hudx.update(game, dt);
     this.mapT -= dt;
@@ -696,7 +656,7 @@ export class UI {
   // A compass at the edge of the screen for the current goal, with the distance; hidden while the goal is in view.
   _hudGoal(game) {
     let el = this._goalEl;
-    if (!el || !el.isConnected) { el = this._goalEl = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;font:700 11px/1 var(--font, monospace);letter-spacing:.06em;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7);will-change:transform;display:none'; el.innerHTML = '<i style="display:inline-block;width:0;height:0;border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:15px solid currentColor;vertical-align:middle;margin-right:5px"></i><span></span>'; this.hudEl.appendChild(el); }
+    if (!el || !el.isConnected) { el = this._goalEl = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;font:700 13px/1 var(--font, monospace);letter-spacing:.06em;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7);will-change:transform;display:none'; el.innerHTML = '<i style="display:inline-block;width:0;height:0;border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:15px solid currentColor;vertical-align:middle;margin-right:5px"></i><span></span>'; this.hudEl.appendChild(el); }
     const gl = this._goal, p = game.player;
     if (!gl || !p || game.state !== 'play') { el.style.display = 'none'; return; }
     const W = window.innerWidth, H = window.innerHeight, m = 74, cx = W / 2, cy = H / 2;
@@ -724,7 +684,7 @@ export class UI {
     const quad = (x, z, hx, hz) => { g.beginPath(); [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].forEach(([ox, oz], i) => { const [qa, qb] = P(x + ox, z + oz); if (i) g.lineTo(qa, qb); else g.moveTo(qa, qb); }); g.closePath(); };
     if (st) {
       for (const B of st.buildings) { quad(B.x, B.z, B.hx, B.hz); g.fillStyle = ti ? '#16261f' : '#d6c4a4'; g.fill(); g.strokeStyle = ti ? '#4a9a70' : '#8a5a3a'; g.lineWidth = 1; g.stroke(); }
-      for (const d of W.decks || []) { if (d.dead) continue; quad(d.x, d.z, d.hx, d.hz); g.fillStyle = d.bridge ? (ti ? '#3c5a66' : '#c98a4a') : (ti ? '#2c4438' : '#f0dcae'); g.fill(); for (const r of d.ramps) { quad(r.x, r.z, r.hx, r.hz); g.globalAlpha = 0.55; g.fill(); g.globalAlpha = 1; } }
+      for (const d of (W.steps || []).concat(W.decks || [])) { if (d.dead) continue; quad(d.x, d.z, d.hx, d.hz); g.fillStyle = d.bridge ? (ti ? '#3c5a66' : '#c98a4a') : (ti ? '#2c4438' : '#f0dcae'); g.fill(); for (const r of d.ramps) { quad(r.x, r.z, r.hx, r.hz); g.globalAlpha = 0.55; g.fill(); g.globalAlpha = 1; } }
       g.strokeStyle = ti ? '#4affc8' : '#d8442f'; g.lineWidth = 1; g.setLineDash([2, 2]);
       for (const z of st.zips) { const [a0, b0] = P(z.a.x, z.a.z), [a1, b1] = P(z.b.x, z.b.z); g.beginPath(); g.moveTo(a0, b0); g.lineTo(a1, b1); g.stroke(); }
       g.setLineDash([]);
@@ -733,6 +693,11 @@ export class UI {
     for (const o of W.obstacles) { if (!o.alive || o.h < 1.2 || o.kind === 'gap') continue; const [oa, ob] = P(o.x, o.z); g.fillRect(oa - 1, ob - 1, 2, 2); }
     // border landmarks: docks, gates and tunnel mouths, and any boats on the lanes
     g.fillStyle = ti ? '#7fd8b0' : '#8a5a3a'; for (const gw of W.gateways || []) { const [oa, ob] = P(gw.x, gw.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillRect(oa - 1.5, ob - 1.5, 3, 3); }
+    // the compass ring: skyline landmarks (a tower mark) and the border building (a house), pinned to the rim when out of range (world.borderMarks, structures.js)
+    for (const bm of W.borderMarks || []) { if (bm.kind === 'gate') continue; let [oa, ob] = P(bm.x, bm.z); const dd = Math.hypot(oa - c, ob - c), lim = c - 5; if (dd > lim) { oa = c + ((oa - c) / dd) * lim; ob = c + ((ob - c) / dd) * lim; }
+      g.fillStyle = g.strokeStyle = bm.kind === 'building' ? (ti ? '#ffd84a' : '#b0471f') : (ti ? '#9fe8ff' : '#5a4a7a'); g.lineWidth = 1; g.beginPath();
+      if (bm.kind === 'building') { g.moveTo(oa - 3, ob); g.lineTo(oa, ob - 3.5); g.lineTo(oa + 3, ob); g.closePath(); g.fill(); g.fillRect(oa - 2, ob, 4, 2.5); } else { g.moveTo(oa, ob - 4); g.lineTo(oa + 2.2, ob + 2.5); g.lineTo(oa - 2.2, ob + 2.5); g.closePath(); g.stroke(); g.fillRect(oa - 0.5, ob - 1, 1, 2); }
+      if (S > 80 && dd > lim * 0.55) { g.font = '6px monospace'; g.fillText((ti ? bm.nameWar : bm.name).slice(0, 12), Math.max(2, Math.min(S - 40, oa + 4)), Math.max(7, Math.min(S - 3, ob + 2))); } }
     { const sv = game.zones && game.zones.tramSvc, TL = W.tramLine; // the tram: where it is, or how long until the next one
       if (sv && TL && !sv.wrecked) { const t = sv.tram, [ha, hb] = P(TL.ax + TL.dx * sv.haltU, TL.az + TL.dz * sv.haltU); g.fillStyle = ti ? '#ffb02a' : '#d8442f'; g.fillRect(ha - 1, hb - 1, 2, 2);
         if (t) { const [oa, ob] = P(t.x, t.z); g.fillRect(oa - 2, ob - 2, 4, 4); } else if (sv.eta() < 99) { g.font = '7px monospace'; g.fillText(Math.ceil(sv.eta()) + 's', Math.min(S - 16, ha + 3), Math.max(8, hb + 2)); } } }
@@ -744,13 +709,14 @@ export class UI {
         const pu = 2.5 + Math.sin(performance.now() / 160) * 1; g.strokeStyle = ti ? '#2ee6ff' : '#ff5a7a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ga, gb - pu - 1.5); g.lineTo(ga + pu + 1.5, gb); g.lineTo(ga, gb + pu + 1.5); g.lineTo(ga - pu - 1.5, gb); g.closePath(); g.stroke(); }
     }
     for (const s of game.structures) { if (!s.alive) continue; const [a, b] = P(s.x, s.z); g.fillStyle = s.team === 0 ? '#3ddc84' : '#ffb02e'; g.fillRect(a - 2, b - 2, 5, 5); }
+    const cbOn = document.body.classList.contains('cb');
     for (const e of game.enemies) {
       if (!e.alive) continue;
       let [a, b] = P(e.x, e.z);
       const out = a < 1 || b < 1 || a > S - 2 || b > S - 2;
       if (out && e.post && e.post.asleep) continue; // a garrison at its post, out of radar range, is not on the scope
       a = clamp(a, 1, S - 2); b = clamp(b, 1, S - 2);
-      g.fillStyle = e.isBoss ? '#ff2e88' : out ? (ti ? '#8a2f25' : '#e8a0b0') : (ti ? '#ff3b2a' : '#e0527a');
+      g.fillStyle = cbOn ? (e.isBoss ? '#ffffff' : ti ? (out ? '#a88a1a' : '#ffd21a') : (out ? '#5a6a9a' : '#10245a')) : e.isBoss ? '#ff2e88' : out ? (ti ? '#8a2f25' : '#e8a0b0') : (ti ? '#ff3b2a' : '#e0527a'); // colour-blind palette: yellow on the dark scope, navy on the pale one
       // shape as well as colour: a boss is a diamond, a vehicle a bar, everything else a point-up triangle
       if (e.isBoss) { g.beginPath(); g.moveTo(a, b - 3.5); g.lineTo(a + 3.5, b); g.lineTo(a, b + 3.5); g.lineTo(a - 3.5, b); g.closePath(); g.fill(); }
       else if (e.def && e.def.vehicle) g.fillRect(Math.round(a - 2), Math.round(b - 1), 4, 2);
@@ -766,7 +732,19 @@ export class UI {
   }
   pulseScrap() { const n = this.h?.scrap; if (!n) return; n.classList.remove('pulse'); void n.offsetWidth; n.classList.add('pulse'); }
 
+  // Line 22's lines (game/allies.js) come up as a small card with its face, on the left, instead of a plain banner:
+  // a name card when it joins, then its portrait beside whatever it says. wingCard(null) clears it.
+  wingCard(key, text) {
+    if (!key) { if (this.wingEl) { this.wingEl.remove(); this.wingEl = null; } return; }
+    const ti = Theme.idx, first = key === 'arrive';
+    if (this.wingEl) this.wingEl.remove();
+    const n = (this.wingEl = el(`<div id="wingcard" class="panel ${first ? 'first' : ''}"><canvas></canvas><div><b class="wn">${ti ? 'LINE 22' : 'Line 22'}</b>${first ? `<i class="wr">${ti ? 'WINGMATE // FREED ON WAVE 4' : 'your sous chef, on your wing'}</i>` : ''}<span class="wl">${esc(String(text).replace(/^LINE 22:? /, ''))}</span></div></div>`));
+    n._cv = n.querySelector('canvas'); n._mood = { arrive: 'bright', mark: 'resolved', guard: 'concerned', low: 'resolved', leave: 'concerned' }[key] || 'resolved'; n._t = first ? 4.6 : 3.4;
+    this.root.insertBefore(n, this.overlayEl);
+    this.app.audio.play('talk', { f: 380, wave: 'triangle' });
+  }
   banner(text, kind = 'info', dur = 2) {
+    { const wk = Object.keys(WING_LINES).find((k) => WING_LINES[k].includes(text)); if (wk) { this.wingCard(wk, text); return; } }
     if (this.hudx) { this.hudx.banner(text, kind, dur); return; } // queued: one at a time, off the centre of the screen (ui/hudx.js)
     const b = el(`<div class="panel bn ${kind}">${esc(text)}</div>`);
     if (!Theme.idx && /^Tabs\b/.test(String(text))) this.app.audio.play('tabs', { mood: kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
@@ -803,14 +781,30 @@ export class UI {
     const ti = Theme.idx;
     // what paid first, then the total; the notes (time, counts, extras) sit apart underneath
     const row = (l) => `<span class="${l.mute ? 'mute' : ''}">${esc(l.k)}</span><span class="a ${l.mute ? 'mute' : ''}">${l.v}</span>`;
-    const lines = r.lines.filter((l) => !l.mute).map(row).join(''), notesHtml = r.lines.filter((l) => l.mute).map(row).join('');
+    // What this run opened up goes first, under the title, where it is seen without scrolling: the next mission, presents and
+    // challenge cards (data/economy.js: the lines main.js marks gift / card / top), and what the shop now has in reach.
+    const got = r.lines.filter((l) => l.gift || l.card || l.top), ledger = r.lines.filter((l) => !(l.gift || l.card || l.top));
+    let gotHtml = '';
+    if (r.win) { try {
+      const chips = [], sv = this.app.save, owned = new Set(sv.owned || []), coins = sv.scrap || 0, i = MISSIONS.findIndex((m) => m.id === r.id), nx = i >= 0 ? MISSIONS[i + 1] : null;
+      if (r.first && nx) chips.push(`<span class="rg new"><b>${ti ? 'New operation' : 'New course'}</b>${esc(tx(nx.name))}</span>`);
+      const chip = (l, cls) => { const j = l.k.indexOf(': '), extra = String(l.v).replace(/^★$/, ''); return `<span class="rg ${cls}"><b>${esc(j > 0 ? l.k.slice(0, j) : l.k)}</b>${esc(j > 0 ? l.k.slice(j + 2) : '')}${extra ? ` <i>${esc(extra)}</i>` : ''}</span>`; };
+      const few = got.slice(0, 5); for (const l of few) chips.push(chip(l, l.card ? 'card' : 'gift'));
+      if (got.length > few.length) chips.push(`<span class="rg gift"><b>+${got.length - few.length}</b>${ti ? 'more awards' : 'more presents'}</span>`);
+      let can = 0, next = null; for (const id in PARTS) { const q = PARTS[id]; if (!q || !q.price || owned.has(id)) continue; if (q.price <= coins) can++; else if (!next || q.price < next.price) next = q; }
+      if (can) chips.push(`<span class="rg shop"><b>${can}</b>${ti ? (can === 1 ? 'part now affordable' : 'parts now affordable') : (can === 1 ? 'thing in the pantry you can afford now' : 'things in the pantry you can afford now')}</span>`);
+      else if (next) chips.push(`<span class="rg shop"><b>${ti ? 'Next affordable' : 'Next in reach'}</b>${esc(tx(next.name))} <i>${(next.price - coins).toLocaleString()} ${ti ? 'short' : 'to go'}</i></span>`);
+      if (chips.length) gotHtml = `<div class="rgot" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.join('')}</div>`;
+    } catch (e) { gotHtml = ''; } }
+    const lines = ledger.filter((l) => !l.mute).map(row).join(''), notesHtml = ledger.filter((l) => l.mute).map(row).join('');
     this.overlayEl.append(el(`<div class="overlay"><div class="panel card result">
       <h1 class="h ${r.win ? '' : 'bad'}">${esc(r.win ? w('win') : w('lose'))}</h1>
       <div class="subt">${esc(r.sub)}</div>
+      ${gotHtml}
       ${r.postcard ? `<div class="postcard"><img src="${r.postcard}" alt=""><span>${esc(r.cap || '')}</span></div>` : ''}
       <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot" id="r-tot">+${r.total.toLocaleString()}</span></div>
       ${notesHtml ? `<div class="lines notes">${notesHtml}</div>` : ''}
-      ${this.hudx.resultExtras(r)}
+      ${r.win && gotHtml ? '' : this.hudx.resultExtras(r)}
       <div class="btns">${r.win ? '' : `<button class="btn" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
     </div></div>`));
     this.hudx.animateTotal(this.overlayEl.querySelector('#r-tot'), r.total);
@@ -819,7 +813,8 @@ export class UI {
       const sub = this.overlayEl.querySelector('.subt'), card = this.overlayEl.querySelector('.card'), S = r.stats || {};
       // a thank-you card: notes from the stallholders and from the ones you woke, and a tip jar that fills with the payout
       const notes = [[says, 'a stallholder']];
-      if (S.kills > 0) notes.push([WOKE_NOTES[(Math.random() * WOKE_NOTES.length) | 0], S.kills === 1 ? 'the one you woke' : 'one of the ' + S.kills + ' you woke']);
+      // before the dream breaks the market shows every sleeper waking; after it, the picture still does, and Tabs says what it is
+      if (S.kills > 0) notes.push(this.app.save.broke ? ['The picture has all ' + S.kills + ' of them waking. I count only the ones somebody has walked to.', 'Tabs'] : [WOKE_NOTES[(Math.random() * WOKE_NOTES.length) | 0], S.kills === 1 ? 'the one you woke' : 'one of the ' + S.kills + ' you woke']);
       if (S.side && S.side.done) notes.push(['And you did the extra thing. Nobody asked twice.', 're: ' + S.side.name]);
       if (Number.isFinite(S.tidy)) notes.push(S.tidy >= 80 ? ['The stalls barely noticed. Lovely work.', 'the market committee'] : (S.mess || 0) >= 40 ? ['We will be sweeping until Thursday. Still: thank you.', 'the market committee'] : ['A little flour on the floor. It happens.', 'the market committee']);
       if (S.secret) notes.push(['You found the hidden pantry. I had forgotten where I put it.', 'Tabs']);
@@ -851,8 +846,8 @@ export class UI {
       <h1 class="h">${esc(tx(['The Table Remains', 'The Table Remains']))}</h1>
       <div class="subt">${esc(tx(['The Chorus has let go. The Long Table is closed. The ones who could wake are awake.', 'The Chorus is severed. The Long Table is closed. Those who could wake are awake.']))}</div>
       <p class="epitxt">${esc(tx([
-        'Not every sleeper got up. About one in five did, and the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still cross, and they will be asked again in the morning, awake. Tabs is making toast, and he has counted the plates himself.',
-        'Not every pilot woke. About one in five did, and the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still angry, and they will be asked again in the morning, awake. T.A.B.S. has counted every canopy in person.']))}</p>
+        'Not every sleeper got up. Of the ones in the frames you stopped, about one in five did: the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still cross, and they will be asked again in the morning, awake. Tabs is making toast, and he has counted the plates himself.',
+        'Not every pilot woke. Of those in the frames you brought down, about one in five did: the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still angry, and they will be asked again in the morning, awake. T.A.B.S. has counted every canopy in person.']))}</p>
       <div class="lines">${lines.map(([k, v]) => `<span>${esc(k)}</span><span class="a">${esc(v)}</span>`).join('')}</div>
       <p class="epitxt mute">${esc(tx(['The order sheet stays open. The market is still there to look at: the dream, kept on purpose. Use the layer button in the kitchen, or F9.', 'The manifest stays open. The market layer is still there to look at: the dream, kept on purpose. Use the layer button in the bay, or F9.']))}</p>
       <p class="epitxt">${esc(tx(['The survivors choose. The table remains.', 'The survivors choose. The table remains.']))}</p>
@@ -896,7 +891,12 @@ export class UI {
         }
       }
       const sv = this.app.save;
-      drawPortraitHi(d.cv, b.s, b.m, this.t, { paint: sv.paint, head: sv.loadout && sv.loadout.head, knowsChorus: !!(sv.seen && sv.seen.m9), text: b.t });
+      drawPortraitHi(d.cv, b.s, b.m, this.t, { paint: sv.paint, head: sv.loadout && sv.loadout.head, knowsChorus: d.knows || !!(sv.seen && sv.seen.m9), broke: !!sv.broke, turn: d.turnT !== undefined ? this.t - d.turnT : undefined, text: b.t });
+    }
+    if (this.wingEl) { // Line 22's card: its portrait keeps blinking while the card is up
+      const n = this.wingEl, sv = this.app.save; n._t -= dt;
+      if (n._t <= 0 || this.app.state !== 'battle') this.wingCard(null);
+      else { drawPortraitHi(n._cv, 'Line 22', n._mood, this.t, { paint: sv.paint }); n.classList.toggle('out', n._t < 0.3); }
     }
     const px = this.app.px;
     for (const f of this.ftPool) {

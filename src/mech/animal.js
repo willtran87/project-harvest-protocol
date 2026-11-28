@@ -205,7 +205,7 @@ function legs_quad(pal, mat) {
         foot: (u) => u.cone('nail', 0.14, 0.34, 6, 0, -0.02, 0, Math.PI).cyl('K', 0.12, 0.12, 0.1, 6, 0, 0.14, 0),
       }));
   }
-  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.7, stepHeight: 0.42, stepTime: 0.15, gait: [[0, 3], [1, 2]] } };
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.7, stepHeight: 0.5, stepTime: 0.18, gait: [[0, 3], [1, 2]], bobK: 1.5, swayK: 0.8, rock: 0.05 } }; // a lobster's deliberate high step on pointed legs
 }
 
 // Newt: six splayed legs with webbed feet and a long tail.
@@ -232,7 +232,7 @@ function legs_hex(pal, mat) {
         foot: (u) => { u.cyl('S', 0.14, 0.2, 0.16, 6, 0, -0.04, 0); for (const a of [-0.7, 0, 0.7]) u.box('SL', 0.12, 0.06, 0.36, Math.sin(a) * 0.2 * sx, -0.1, Math.cos(a) * 0.2 * (sz || 1), 0, a * sx * (sz || 1), 0); return u; },
       }));
   }
-  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.6, stepHeight: 0.36, stepTime: 0.14, gait: [[0, 3, 4], [1, 2, 5]] } };
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.5, stepHeight: 0.26, stepTime: 0.1, gait: [[0, 3, 4], [1, 2, 5]], lag: 0.5, yawK: 2.6, bobK: 0.5 } }; // a newt's ripple: quick low steps, each leg a beat behind the last, the body snaking
 }
 
 // Baguette loaves on cheese wheels (cozy) / tracked hull (war layer).
@@ -720,10 +720,11 @@ function handPiece(f, st, s, x, yE, zH, w) {
       f.rbox(M, 0.08, w * 1.5, 0.74, out + o * 0.04, yE - w * 0.1, zH + 0.12, 0.03, 0.25, 0, o * -0.18);
       for (let i = 0; i < 3; i++) f.box(D, 0.03, w * 1.2, 0.04, out + o * 0.09, yE - w * 0.1, zH - 0.12 + i * 0.2, 0.25, 0, o * -0.18); break;
     case 'claw': // lobster: a crusher carried over the grip, big jaw above and a thumb jaw below it
+      // (a quarter bigger than it was, and in the war layer the big jaw wears the frame's accent: black on olive it could not be picked out in a fight)
       f.ball(M, w * 0.56, 1, X, top + w * 0.14, zH - 0.16, 1, 0.9, 1.2);
-      f.ball(M, w * 0.56, 1, X, top + w * 0.66, zH + 0.3, 0.8, 0.72, 1.9); f.cone(M, w * 0.3, 0.44, 5, X, top + w * 0.5, zH + 0.92, H + 0.45);
-      f.ball(D, w * 0.34, 1, X, top - w * 0.04, zH + 0.26, 0.8, 0.6, 1.8); f.cone(D, w * 0.2, 0.34, 5, X, top + w * 0.04, zH + 0.74, H - 0.4);
-      for (let i = 0; i < 4; i++) f.cone('nail', 0.045, 0.12, 4, X, top + w * 0.3, zH + 0.18 + i * 0.15, Math.PI);
+      f.ball(war ? 'B' : M, w * 0.7, 1, X, top + w * 0.8, zH + 0.34, 0.8, 0.72, 1.9); f.cone(war ? 'B' : M, w * 0.37, 0.56, 5, X, top + w * 0.6, zH + 1.1, H + 0.45);
+      f.ball(D, w * 0.4, 1, X, top - w * 0.04, zH + 0.3, 0.8, 0.6, 1.8); f.cone(D, w * 0.24, 0.4, 5, X, top + w * 0.06, zH + 0.86, H - 0.4);
+      for (let i = 0; i < 4; i++) f.cone(war ? 'L' : 'nail', 0.055, 0.15, 4, X, top + w * 0.36, zH + 0.2 + i * 0.18, Math.PI);
       if (war) f.gbox('G', 2.0, 0.05, 0.05, 0.4, out, top + w * 0.3, zH + 0.2); break;
     case 'sprint': // cheetah: a narrow running foot with a dewclaw
       f.ball(M, w * 0.46, 1, X, yE, zH - 0.02, 0.9, 0.8, 1.6);
@@ -750,9 +751,9 @@ function handPiece(f, st, s, x, yE, zH, w) {
       f.torus(D, w * 0.5, 0.04, X, yE, zH - 0.2, 0, 0, 0, 9); break;
     case 'pincer': // prawn or crab: two slim pincers held open in a V beside the grip
       f.ball(M, w * 0.5, 0, X, top, zH - 0.1);
-      f.cone(M, w * 0.3, 0.8, 5, X + o * w * 0.5, top + w * 0.1, zH + 0.3, H, 0, o * -0.22);
-      f.cone(D, w * 0.22, 0.66, 5, X - o * w * 0.3, top + w * 0.1, zH + 0.26, H, 0, o * 0.26);
-      f.cone('nail', 0.05, 0.16, 4, X + o * w * 0.42, top + w * 0.1, zH + 0.74, H); break;
+      f.cone(war ? 'B' : M, w * 0.36, 0.94, 5, X + o * w * 0.56, top + w * 0.1, zH + 0.36, H, 0, o * -0.26); // the big pincer: longer, and in the frame's accent in the war layer
+      f.cone(D, w * 0.26, 0.76, 5, X - o * w * 0.34, top + w * 0.1, zH + 0.3, H, 0, o * 0.3);
+      f.cone(war ? 'L' : 'nail', 0.05, 0.16, 4, X + o * w * 0.46, top + w * 0.1, zH + 0.86, H); break;
     case 'feather': // goose: primary feathers fanned off the wrist
       f.ball(M, w * 0.4, 0, X, yE, zH - 0.08);
       f.flex(0.3, true);
@@ -766,7 +767,8 @@ function handPiece(f, st, s, x, yE, zH, w) {
     case 'tentacle': { // kraken: the arm ends in a curl of segments with suckers along the inside
       f.ball(M, w * 0.5, 1, X, yE, zH - 0.1);
       f.flex(0.4, true);
-      for (let i = 0; i < 9; i++) { const a = i * 0.5, r = w * (0.5 - i * 0.04), cy = top + 0.06 + Math.sin(a) * 0.46, cz = zH + 0.2 + (1 - Math.cos(a)) * 0.42; f.ball(i % 2 ? D : M, r, 0, X, cy, cz); if (i < 7) f.ball(war ? 'L' : 'SL', r * 0.36, 0, X - o * r * 0.85, cy, cz); }
+      // the curl stands a little taller than it did and, in the war layer, is banded in the frame's accent (it was black on olive)
+      for (let i = 0; i < 9; i++) { const a = i * 0.5, r = w * (0.54 - i * 0.04), cy = top + 0.08 + Math.sin(a) * 0.56, cz = zH + 0.22 + (1 - Math.cos(a)) * 0.5; f.ball(i % 2 ? (war ? 'B' : D) : M, r, 0, X, cy, cz); if (i < 7) f.ball(war ? 'L' : 'SL', r * 0.36, 0, X - o * r * 0.85, cy, cz); }
       f.flex(0); break; }
     case 'block': f.rbox(M, w * 1.1, w * 0.9, 0.3, X, yE, zH - 0.04, 0.05); break;
     case 'tray': palm(0.5); f.rbox(war ? 'L' : 'SL', w * 0.9, 0.05, 0.3, X, top + 0.02, zH - 0.02, 0.02); break;
@@ -932,7 +934,7 @@ function legs_tripod(pal, mat) {
       lower: (u) => { u.rbox('S', 0.2, L2, 0.22, 0, -L2 / 2, 0, 0.05); for (let i = 0; i < 5; i++) u.box('SD', 0.1, 0.14, 0.04, (i % 2 ? 0.04 : -0.04), -0.2 - i * 0.26, 0.12); u.rbox('SD', 0.26, 0.2, 0.28, 0, -L2 + 0.12, 0, 0.04); return u; },
       foot: (u) => u.cyl('K', 0.2, 0.26, 0.24, 6, 0, -0.06, 0).cyl('nail', 0.27, 0.27, 0.06, 6, 0, -0.16, 0).box('K', 0.04, 0.2, 0.3, 0, -0.06, 0.16),
     }));
-  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.8, stepHeight: 0.6, stepTime: 0.2, gait: [[0], [1, 2]] } };
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.8, stepHeight: 0.6, stepTime: 0.24, gait: [[0], [1, 2]], bobK: 2.2, swayK: 1.7, rock: 0.07, yawK: 2, nod: 0.09 } }; // stilts: it vaults over the single leg, swaying and pivoting as it goes
 }
 
 // Bagel Beaver: a seeded bagel with cream cheese and lox.
@@ -1793,12 +1795,12 @@ function legs_crab(pal, mat) {
   const L1 = 0.9, L2 = 1.0;
   const legs = [];
   for (const sz of [1, -1]) for (const sx of [1, -1]) legs.push(walkerLeg(group, pal, mat,
-    { hip: [sx * 0.72, hipY - 0.1, sz * 0.42], home: [sx * 1.5, 0.16, sz * 0.8], L1, L2, bend: [0, 1, 0], r: 0.15 }, {
+    { hip: [sx * 0.72, hipY - 0.1, sz * 0.36], home: [sx * 1.92, 0.16, sz * 0.46], L1, L2, bend: [0, 1, 0], r: 0.15 }, { // legs straight out to the sides: a crab is wide, not long
       upper: (u) => { u.lathe('S', LIMB(0.2, 0.14, L1), 8, 0, 0.02, 0, Math.PI); u.rbox('SD', 0.3, 0.2, 0.3, 0, -0.16, 0, 0.06); u.axle('K', 0.13, 0.36, 8, 0, -L1, 0); if (hz()) u.gbox('G', 1.8, 0.04, 0.3, 0.04, 0, -L1 * 0.5, 0.16); return u; },
       lower: (u) => { u.lathe('S', [[0.15, 0], [0.17, L2 * 0.2], [0.11, L2 * 0.7], [0.05, L2], [0, L2 * 1.01]], 8, 0, 0, 0, Math.PI); for (let i = 0; i < 3; i++) u.cone('SD', 0.05, 0.14, 4, 0, -L2 * (0.2 + i * 0.2), 0.14, H); return u; },
       foot: (u) => { u.cone('nail', 0.1, 0.34, 5, 0, 0.02, 0, Math.PI); u.cyl('K', 0.09, 0.09, 0.08, 6, 0, 0.16, 0); return u; },
     }));
-  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.5, stepHeight: 0.32, stepTime: 0.15, gait: [[0, 3], [1, 2]] } };
+  return { group, hipY, kind: 'walker', body, walker: { legs, stepLen: 0.38, stepHeight: 0.22, stepTime: 0.09, gait: [[0, 3], [1, 2]], lag: 0.35, swayK: 0.3, bobK: 0.4, yawK: 0.2 } }; // a scuttle: many small fast steps, the shell held level
 }
 // Rooster: tall comb, wattle, sharp beak, a tub of popcorn for a hat.
 function head_rooster(pal, mat) {

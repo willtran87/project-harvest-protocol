@@ -1,6 +1,7 @@
 // Wingmates: small friendly frames that fight beside the player for a while.
 // Called in by the Wingmate back unit; hostiles will shoot at them, so they also draw fire.
 import { Mech } from '../mech/mech.js';
+import { report } from '../core/report.js';
 import { BUILDERS } from '../mech/builders.js';
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand } from '../core/util.js';
@@ -43,15 +44,19 @@ class Ally {
     this.standing = standing; this.focusT = 0; this.marked = null; this.guarding = false;
     this.maxHp = this.hp = standing ? WING.hp + pl.maxHp * WING.hpShare : 260 + pl.maxHp * 0.25; this.t = standing ? Infinity : T; this.slot = slot; this.dmg = dmg;
     this.heading = pl.heading; this.aim = pl.aim; this.cd = rand(0.4, 1); this.burst = 0; this.burstT = 0; this.side = 1; this.strafe = slot ? -1 : 1; this.strafeT = 2;
-    let m; try { m = new Mech(standing ? WING.loadout : LOADOUTS[slot % LOADOUTS.length], pl.mech.pal, { scale: standing ? WING.scale : 0.7 }); } catch (e) { m = new Mech(LOADOUTS[0], pl.mech.pal, { scale: 0.7 }); }
+    let m = (game.frames && game.frames.takeStock(standing ? 'wing' : 'ally' + (slot % LOADOUTS.length))) || null; // made behind the loading screen and used again after it leaves (framepool.js); built here only if none is ready
+    if (!m) { try { m = new Mech(standing ? WING.loadout : LOADOUTS[slot % LOADOUTS.length], pl.mech.pal, { scale: standing ? WING.scale : 0.7 }); } catch (e) { m = new Mech(LOADOUTS[0], pl.mech.pal, { scale: 0.7 }); } }
     this.mech = m;
     game.scene.add(m.root); m.place(x, z, this.heading);
     if (game.vehFriendly && game.vehFriendly.wingRide(this)) { /* rides in on its sled (vehicles-friendly.js) */ } else
-    if (game.drops) { try { game.drops.ally(this); } catch (e) { console.warn('[drops]', e); } } else // comes down packed in its own small pod and unfolds (drops.js)
+    if (game.drops) { try { game.drops.ally(this); } catch (e) { report('allies:dropIn', e); } } else // comes down packed in its own small pod and unfolds (drops.js)
     game.fx.spawnBeam(x, z, pl.mech.pal.G);
     this.name = ['Line 22', 'LINE 22']; // the sous chef from mission 4, awake, on your wing (data/story.js)
     game.floatText(x, 3.4, z, Theme.idx ? 'LINE 22' : 'Line 22', Theme.idx ? 'grim' : 'cozy');
-    try { game.banner(WING_LINES.arrive, 'info', 2.6); } catch (e) { /* presentation only */ }
+    try { game.banner(WING_LINES.arrive, 'info', 2.6); } catch (e) { report('allies:arriveBanner', e); /* presentation only */ }
+    // who this is, over its own head for a few seconds (a small tag, not a letterboxed card: it arrives mid-play)
+    this.speaker = 'Line 22'; // portrait hook: ui/portraits.js draws this speaker; a banner that wants a face can read ally.speaker
+    if (standing) { try { game.floatText(x, 4.4, z, Theme.idx ? 'LINE 22 // WINGMATE' : 'Line 22 · your sous chef', Theme.idx ? 'grim' : 'cozy'); } catch (e) { report('allies:arriveLabel', e); /* presentation only */ } }
   }
   takeDamage(d, info = {}) {
     if (!this.alive) return 0;
@@ -132,7 +137,14 @@ export class Allies {
     const g = this.game, line = WING_LINES[key]; if (!line) return;
     if ((this.said[key] || 0) >= 2 || (!now && this.lineT > 0)) return;
     this.said[key] = (this.said[key] || 0) + 1; this.lineT = WING.lineGap;
-    try { g.banner(line, 'info', 2.6); } catch (e) { /* presentation only */ }
+    try { g.banner(line, 'info', 2.6); } catch (e) { report('allies:lineBanner', e); /* presentation only */ }
+  }
+  // Behind the loading screen: the frames this mission's friends will need are made now (pool: game/framepool.js), not on the
+  // frame they arrive. The standing wingmate when the mission has one; the called-in pair when the player carries the back unit.
+  stock(pool) {
+    const g = this.game, pl = g.player; if (!pl || !pl.mech) return;
+    if (wingStanding(g)) pool.stock('wing', WING.loadout, pl.mech.pal, { scale: WING.scale });
+    if ((pl.mech.backs || []).some((u) => u.kind === 'wing')) for (let i = 0; i < LOADOUTS.length; i++) pool.stock('ally' + i, LOADOUTS[i], pl.mech.pal, { scale: 0.7 });
   }
   // the standing wingmate comes in beside the player (its pod or sled is chosen in the Ally constructor)
   join() {
@@ -159,8 +171,8 @@ export class Allies {
     const g = this.game; if (this.lineT > 0) this.lineT -= dt;
     for (let i = this.list.length - 1; i >= 0; i--) { const a = this.list[i]; a.update(dt); if (!a.alive) { if (a.standing && g.state === 'play') this.backT = WING.back; this.list.splice(i, 1); } }
     if (wingStanding(g) && g.state === 'play' && g.player && g.player.alive && g.player.control !== false && !this.wing) {
-      if (!this.joined) { if ((g.time || 0) >= WING.joinAt) { try { this.join(); } catch (e) { this.joined = true; console.warn('[allies] wingmate', e); } } }
-      else if (this.backT > 0) { this.backT -= dt; if (this.backT <= 0) { try { this.join(); } catch (e) { console.warn('[allies] wingmate', e); } } }
+      if (!this.joined) { if ((g.time || 0) >= WING.joinAt) { try { this.join(); } catch (e) { this.joined = true; report('allies:join', e); } } }
+      else if (this.backT > 0) { this.backT -= dt; if (this.backT <= 0) { try { this.join(); } catch (e) { report('allies:rejoin', e); } } }
     }
   }
   dispose() { for (const a of this.list) if (a.alive) { a.alive = false; a.mech.dispose(); } this.list.length = 0; }

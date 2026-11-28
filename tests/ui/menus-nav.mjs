@@ -24,6 +24,8 @@ const pathTo = (from, t) => { const p = []; let c = t; while (from[c]) { p.unshi
 const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], PADB = [12, 13, 14, 15];
 const idxOf = (sel) => page.evaluate((sel) => window.__els.indexOf(document.querySelector(sel)), sel);
 const padPress = async (b) => { await page.evaluate((b) => { window.__padOn = true; window.__pad.buttons[b] = { pressed: true, value: 1 }; }, b); await page.waitForTimeout(300); await page.evaluate((b) => { window.__pad.buttons[b] = { pressed: false, value: 0 }; }, b); await page.waitForTimeout(300); };
+// after a launch: a briefing is up, or the mission's set-up and warm-up are over (not a fixed wait: loading takes seconds)
+const settle = async () => { await page.waitForTimeout(400); await page.waitForFunction(() => !!__hp.app.ui.dlg || (__hp.app.state !== 'loading' && !__hp.app.loading), null, { timeout: 90000 }).catch(() => {}); };
 
 for (const th of ['cozy', 'horror']) {
   // ---- keyboard ----
@@ -42,7 +44,7 @@ for (const th of ['cozy', 'horror']) {
   at = await walk('[data-a="launch"]', kb);
   const ring = await page.evaluate(() => { const c = getComputedStyle(document.activeElement); return c.outlineStyle + ' ' + c.outlineWidth; });
   await page.screenshot({ path: `ou/${th}-focus.png` });
-  await page.keyboard.press('Enter'); await page.waitForTimeout(1500);
+  await page.keyboard.press('Enter'); await settle();
   const launched = await page.evaluate(() => __hp.app.state + (__hp.app.ui.dlg ? '+briefing' : '') + (__hp.app.battle ? '+battle' : ''));
   log(th, 'keyboard: select ->', sel, '| difficulty ->', diff, '| on launch:', at, 'ring:', ring, '| after Enter state:', launched);
   await init();
@@ -59,7 +61,7 @@ for (const th of ['cozy', 'horror']) {
   at = await walk('[data-a="odiff"][data-v="0"]', gp); await padPress(0); await page.waitForTimeout(200);
   const gdiff = await page.evaluate(() => __hp.app.save.settings.diff);
   await page.evaluate(() => { __hp.app.save.settings.diff = 1; });
-  at = await walk('[data-a="launch"]', gp); await padPress(0); await page.waitForTimeout(1500);
+  at = await walk('[data-a="launch"]', gp); await padPress(0); await settle();
   log(th, 'gamepad: first D-pad focuses', gFirst, '| select ->', gsel, '| difficulty ->', gdiff, '| on launch:', at, '| after A state:', await page.evaluate(() => __hp.app.state + (__hp.app.ui.dlg ? '+briefing' : '') + (__hp.app.battle ? '+battle' : '')));
   await init();
   // ---- menu: open settings, change an option, close (keyboard then pad) ----

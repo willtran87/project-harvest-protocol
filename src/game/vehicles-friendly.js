@@ -2,9 +2,10 @@
 // the wingmate's sled, boats on the boat lanes, a ferry, a cable car, civilian traffic, the gun truck, the courier scooter
 // and the tow-cart side objective. Everything here is optional dressing or a modest player aid: numbers live in FRIENDLY.
 import { Builder } from '../gfx/build.js';
+import { report } from '../core/report.js';
 import { SIDE, PLAN } from './content.js';
 import * as THREE from 'three';
-import { vehiclesOf, buildVehicle, Vehicle, SPECS } from './vehkit.js'; // the shared kit and fleet: what is on the fleet counts against the frame budget (vehicleLoad)
+import { vehiclesOf, buildVehicle, Vehicle, Solid, SPECS } from './vehkit.js'; // the shared kit and fleet: what is on the fleet counts against the frame budget (vehicleLoad)
 
 export const FRIENDLY = {
   supply: { cd: 70, uses: 2, flyT: 2.6, orbs: ['mend', 'rapid'] },          // G with nothing else in reach: a hamper / resupply pod
@@ -17,6 +18,8 @@ export const FRIENDLY = {
   truck: { dmg: 13, every: 0.125, heatMax: 6, cool: 1.6, ammo: 260, speed: 44, life: 0.6, spread: 0.035, load: 0.5 },
   scooter: { T: 6, extra: 11, cd: 25, minHalf: 50 },
   tow: { reward: 120, hp: 300, near: 2.4, done: 3, escort: 4.8, roll: 4.4 },   // escort: how close you must stay; roll: units per second along the way to the mark
+  // solid hulls of the vehicles here that are not built on the kit: half-width, half-length, height (weights: VEH.mass in vehkit.js)
+  hull: { board: { hx: 1.0, hz: 2.25, h: 1.3 }, sled: { hx: 1.05, hz: 1.7, h: 1.1 }, tow: { hx: 0.85, hz: 1.25, h: 1.6 }, traffic: { hx: 0.9, hz: 1.7, h: 2 } },
 };
 const H = Math.PI / 2, WH = 0x1a1c22, TS = 1.55;
 const key = (s) => Math.round(s.x * 2) + ',' + Math.round(s.z * 2);
@@ -101,12 +104,6 @@ const MODELS = {
     for (const sx of [1, -1]) b.box(0xfff4e4, 0.08, 1.3, 0.08, sx * 0.74, 1.4, -1.5);
     for (let i = 0; i < 3; i++) { b.box(0xc8824a, 1.3, 0.4, 0.5, 0, 0.94, 0.2 - i * 0.6); for (const sx of [-0.4, 0, 0.4]) b.cyl(0xfffbe8, 0.09, 0.11, 0.34, 6, sx, 1.3, 0.2 - i * 0.6); }
   },
-  truck(b, war, P) {
-    for (const s of [1, -1]) { wheel(b, 0.42, 0.26, s * 1.0, 1.5); wheel(b, 0.42, 0.26, s * 1.0, -1.4); }
-    b.box(war ? P.metalD : 0x5aa878, 2.0, 0.4, 4.6, 0, 0.82, 0); b.box(war ? P.metal : 0xfff4e4, 1.9, 1.1, 1.3, 0, 1.55, 1.6); b.box(war ? 0x14161c : 0xbfefff, 1.7, 0.44, 0.06, 0, 1.75, 2.26);
-    b.box(war ? P.accent : 0xffd84a, 2.04, 0.16, 2.9, 0, 1.08, -0.7); for (const s of [1, -1]) b.box(war ? P.metal : 0x5aa878, 0.1, 0.4, 2.9, s * 0.98, 1.3, -0.7);
-    if (war) b.gbox(P.glow, 2.2, 0.3, 0.14, 0.06, 0.7, 1.2, 2.3); else b.gbox(0xffe9a0, 1.8, 0.3, 0.2, 0.06, 0.7, 1.2, 2.3);
-  },
   truckgun(b, war, P) { b.cyl(war ? P.metal : 0xfff4e4, 0.5, 0.6, 0.5, 8, 0, 0.25, 0); b.box(war ? P.metalD : 0xff7a5a, 0.9, 0.7, 1.1, 0, 0.8, -0.1); b.cyl(war ? 0x14161c : 0xffd84a, 0.16, 0.2, 2.0, 7, 0, 0.9, 1.3, H, 0, 0); b.box(war ? P.accent : 0x5aa878, 1.3, 0.9, 0.12, 0, 0.9, 0.5); },
   truckleg(b, war, P) { b.box(war ? P.metal : 0xfff4e4, 0.2, 0.2, 1.3, 0, 0, 0.65); b.box(war ? P.accent : 0xffd84a, 0.6, 0.12, 0.6, 0, -0.1, 1.3); },
   board(b, war, P) { // the courier scooter the player borrows
@@ -135,10 +132,11 @@ export class FriendlyVehicles {
   tx(a) { return a[this.war ? 1 : 0]; }
   mk(kind, shadow = false) { const b = new Builder(this.P); MODELS[kind](b, this.war, this.P); const m = b.build(undefined, { shadow }); m.userData.keepOutside = true; this.g.scene.add(m); this.meshes.push(m); return m; }
   machine(o) { const C = this.g.content; if (!C) return null; o.ring = C.marker(o.x, o.z, o.rr || 2.2, this.war ? 0x2ee6ff : 0xffd84a, 0.35); o.ready = o.ready || (() => true); o.update = o.update || (() => {}); C.machines.push(o); this.mach.push(o); return o; }
-  safe(fn) { try { fn(); } catch (e) { if (!this._warned) { this._warned = true; console.warn('[vehicles-friendly]', e); } } }
-  _fleet(v) { try { vehiclesOf(this.g).add(v); (this.fleet || (this.fleet = [])).push(v); } catch (e) { /* kit absent */ } }
+  safe(fn) { try { fn(); } catch (e) { if (!this._warned) { this._warned = true; report('vehFriendly:tick', e); } } }
+  _fleet(v) { try { vehiclesOf(this.g).add(v); (this.fleet || (this.fleet = [])).push(v); } catch (e) { report('vehFriendly:fleet', e); /* kit absent */ } }
   load() { let n = 0; if (this.amb && this.amb.alive) n += FRIENDLY.ambulance.load; if (this.truck) n += FRIENDLY.truck.load; return n; }
   targets(out) { for (const t of this.targetsList) if (t.alive) out.push(t); }
+  _body(o) { const b = new Solid(this.g, o); (this.bodies || (this.bodies = [])).push(b); return b; } // a solid hull for a vehicle that is not built on the kit (vehkit.js Solid)
 
   _init() {
     this.ready = true; const g = this.g;
@@ -229,10 +227,10 @@ export class FriendlyVehicles {
       for (let i = 0; i < n; i++) {
         const raw = routes[i].pts.slice(5, -5), fwd = []; for (let k = 0; k < raw.length; k += 2) fwd.push({ x: raw[k][0], z: raw[k][1] }); if (fwd.length < 4) continue;
         const loop = fwd.concat(fwd.slice(1, -1).reverse()), s0 = fwd[Math.min(fwd.length - 2, 1 + i)], s1 = fwd[Math.min(fwd.length - 1, 2 + i)], spec = specs[i % specs.length], sp = T.speed * (spec.kind === 'courier' ? 1.5 : 1);
-        const veh = new Vehicle(g, buildVehicle(spec, this.P, this.war), { x: s0.x, z: s0.z, yaw: Math.atan2(s1.x - s0.x, s1.z - s0.z), speed: sp, team: -1, solid: false, crush: false, cost: 0, sound: null, hp: 300, kind: spec.kind });
+        const veh = new Vehicle(g, buildVehicle(spec, this.P, this.war), { x: s0.x, z: s0.z, yaw: Math.atan2(s1.x - s0.x, s1.z - s0.z), speed: sp, team: -1, obstacle: false, yield: 'bodies', gentle: true /* solid but harmless: it waits for whoever is in the road and never shoves */, crush: false, cost: 0, sound: null, hp: 300, kind: spec.kind });
         veh.setPath(loop, { loop: true, speed: sp }); veh.pi = Math.min(loop.length - 1, 2 + i); this.kit.push(veh); this.kitTraffic.push({ veh, loop, calm: 0, pulled: false, sc: false });
       }
-    } catch (e) { console.warn('[vehicles-friendly] kit traffic', e); for (const t of this.kitTraffic) { try { t.veh.dispose(); } catch (err) { /* */ } } this.kitTraffic = null; this._trafficOld(); }
+    } catch (e) { report('vehFriendly:kitTraffic', e); for (const t of this.kitTraffic) { try { t.veh.dispose(); } catch (err) { report('vehFriendly:trafficDispose', err); } } this.kitTraffic = null; this._trafficOld(); }
   }
   _kitTrafficTick(dt) {
     const g = this.g, T = FRIENDLY.traffic, p = g.player, W = this.W; this._scan = (this._scan || 0) + 1;
@@ -262,6 +260,7 @@ export class FriendlyVehicles {
       v.side += ((pull ? 1 : 0) - v.side) * Math.min(1, dt * 2.5);
       const off = 3.4 * v.side * (v.sideSign || 1), yaw = v.q.yaw + (v.dir < 0 ? Math.PI : 0);
       v.m.position.set(v.q.x + Math.cos(v.q.yaw) * off, W.heightAt(v.q.x, v.q.z) || 0, v.q.z - Math.sin(v.q.yaw) * off); v.m.rotation.y = yaw + v.side * 0.5 * (v.sideSign || 1) * (v.dir < 0 ? -1 : 1); v.m.rotation.z = pull ? Math.sin(this.t * 22) * 0.012 * v.side : 0;
+      if (!v.body) v.body = this._body({ kind: this.war ? 'hauler' : 'van', ...FRIENDLY.hull.traffic, fixed: true, gentle: true }); v.body.set(v.m.position.x, v.m.position.z, v.m.rotation.y, dt); // solid, and it only ever eases a frame aside
     }
   }
 
@@ -270,14 +269,14 @@ export class FriendlyVehicles {
     const g = this.g, W = this.W, K = FRIENDLY.truck, p = g.player; if (W.half < 40) return;
     let at = null; for (let i = 0; i < 30 && !at; i++) { const q = W.freePoint(p.x, p.z, 16, 30); if (q && W.sdLand(q.x, q.z) > 5 && Math.abs(W.heightAt(q.x, q.z)) < 0.2 && W.reachable(q.x, q.z, p.x, p.z) && !this._onRoute(q.x, q.z, 7.5) && this._clearOfContent(q.x, q.z, 6) && (!W.plan || !W.plan.hit || !W.plan.hit({ x: q.x, z: q.z, hx: 4.5, hz: 4.5 }, 1))) at = q; }
     if (!at) return;
-    const yaw = Math.random() * 6.28, t = this.truck = { x: at.x, z: at.z, yaw, gun: this.mk('truckgun'), legs: [this.mk('truckleg'), this.mk('truckleg')], dep: 0, on: false, heat: 0, ammo: K.ammo, cd: 0, aim: yaw, jam: 0 };
+    const yaw = Math.floor(Math.random() * 4) * H /* square to the level: its cover and the routes round it fit the hull exactly */, t = this.truck = { x: at.x, z: at.z, yaw, gun: this.mk('truckgun'), legs: [this.mk('truckleg'), this.mk('truckleg')], dep: 0, on: false, heat: 0, ammo: K.ammo, cd: 0, aim: yaw, jam: 0 };
     // the chassis is a kit vehicle (flat-bed truck, parked): it is on the fleet, solid, and takes blasts like any other
     const built = buildVehicle({ ...SPECS.truck(this.war), kind: 'guntruck', style: 'flat', cab: false, driver: false }, this.P, this.war);
-    t.veh = new Vehicle(g, built, { x: at.x, z: at.z, yaw, team: 0, crush: false, cost: K.load, sound: null, hp: 1e9, kind: 'guntruck' }); this.kit.push(t.veh);
+    t.veh = new Vehicle(g, built, { x: at.x, z: at.z, yaw, team: 0, crush: false, cost: K.load, sound: null, hp: 1e9, kind: 'guntruck', scale: TS }); this.kit.push(t.veh);
     built.group.scale.setScalar(TS); built.group.updateMatrixWorld(true); t.bed = Math.max(0.9, new THREE.Box3().setFromObject(built.body).max.y - 0.5); // sized to carry a frame
     for (const q of [t.gun, ...t.legs]) q.scale.setScalar(TS);
     t.bx = at.x; t.bz = at.z;
-    t.mach = this.machine({ x: at.x, z: at.z, r: 4, rr: 2.8, label: ['Popper wagon', 'GUN TRUCK'], ready: () => t.ammo > 0 || t.on, state: () => (t.on ? this.tx(['pops left ', 'RDS ']) + t.ammo + (t.jam > 0 ? this.tx(['  cooling', '  OVERHEAT']) : '') : t.ammo > 0 ? '' : this.tx(['all popped', 'EMPTY'])),
+    t.mach = this.machine({ x: at.x, z: at.z, r: 6.4 /* reachable from either end of the hull, now that it cannot be stood in */, rr: 2.8, label: ['Popper wagon', 'GUN TRUCK'], ready: () => t.ammo > 0 || t.on, state: () => (t.on ? this.tx(['pops left ', 'RDS ']) + t.ammo + (t.jam > 0 ? this.tx(['  cooling', '  OVERHEAT']) : '') : t.ammo > 0 ? '' : this.tx(['all popped', 'EMPTY'])),
       use: () => { t.on = !t.on; if (t.on) { this.ride = { kind: 'truck' }; g.audio.play('chime', { pitch: 0.8 }); } else this._off(t.x + Math.cos(t.yaw) * 3.6, t.z - Math.sin(t.yaw) * 3.6); } });
   }
   // nothing parks on a machine, a bleed spot, a side-objective point or a district's centre
@@ -312,7 +311,8 @@ export class FriendlyVehicles {
     this.boards = [];
     for (let n = 0; n < 2; n++) { let at = null; for (let i = 0; i < 30 && !at; i++) { const q = W.freePoint(p.x, p.z, n ? 30 : 7, n ? 60 : 14); if (q && W.sdLand(q.x, q.z) > 3 && Math.abs(W.heightAt(q.x, q.z)) < 0.2 && W.reachable(q.x, q.z, p.x, p.z)) at = q; }
       if (!at) continue; const s = { x: at.x, z: at.z, yaw: Math.random() * 6.28, m: this.mk('board', true), t: 0, cd: 0 }; s.m.scale.setScalar(1.35);
-      s.mach = this.machine({ x: at.x, z: at.z, r: 3, rr: 1.8, label: ['Borrow the scooter', 'COMMANDEER SCOOTER'], ready: () => s.cd <= 0 && s.t <= 0 && !this.ride, state: () => (s.cd > 0 ? Math.ceil(s.cd) + 's' : ''), use: () => { s.t = S.T; this.ride = { kind: 'scooter', s }; g.audio.play('dash', { pitch: 0.8 }); g.floatText(p.x, 3.4, p.z, this.tx(['Vroom!', 'SCOOTER ENGAGED']), this.war ? 'grim' : 'cozy'); } });
+      s.body = this._body({ kind: 'board', x: s.x, z: s.z, yaw: s.yaw, ...FRIENDLY.hull.board, onNudge: (dx, dz) => { s.x += dx; s.z += dz; } }); // solid where it stands, light enough to be nudged along
+      s.mach = this.machine({ x: at.x, z: at.z, r: 3.8, rr: 1.8, label: ['Borrow the scooter', 'COMMANDEER SCOOTER'], ready: () => s.cd <= 0 && s.t <= 0 && !this.ride, state: () => (s.cd > 0 ? Math.ceil(s.cd) + 's' : ''), use: () => { s.t = S.T; this.ride = { kind: 'scooter', s }; g.audio.play('dash', { pitch: 0.8 }); g.floatText(p.x, 3.4, p.z, this.tx(['Vroom!', 'SCOOTER ENGAGED']), this.war ? 'grim' : 'cozy'); } });
       this.boards.push(s); }
   }
   _scooterTick(dt) {
@@ -323,8 +323,9 @@ export class FriendlyVehicles {
         s.t -= dt; const sp = Math.hypot(p.vx, p.vz);
         if (sp > 1.5) { const nx = p.x + (p.vx / sp) * S.extra * dt, nz = p.z + (p.vz / sp) * S.extra * dt; if (W.inside(nx, nz)) { p.x = nx; p.z = nz; } s.yaw = Math.atan2(p.vx, p.vz); if (Math.random() < dt * 14) g.fx.dust(p.x - (p.vx / sp) * 1.4, p.z - (p.vz / sp) * 1.4, 1, 0.3, 1.2); }
         s.x = p.x; s.z = p.z; p.gyHold = (W.heightAt(p.x, p.z) || 0) + 0.55;
-        if (s.t <= 0 || !p.alive) { s.t = 0; s.cd = S.cd; this.ride = null; s.x = p.x - Math.cos(s.yaw) * 1.8; s.z = p.z + Math.sin(s.yaw) * 1.8; }
+        if (s.t <= 0 || !p.alive) { s.t = 0; s.cd = S.cd; this.ride = null; s.x = p.x - Math.cos(s.yaw) * 2.6; s.z = p.z + Math.sin(s.yaw) * 2.6; }
       }
+      if (s.body) { s.body.on = !(s.t > 0); s.body.set(s.x, s.z, s.yaw, dt); } // not in your way while you are on it
       s.m.position.set(s.x, W.heightAt(s.x, s.z) || 0, s.z); s.m.rotation.y = s.yaw; s.mach.x = s.x; s.mach.z = s.z; s.mach.ring.position.x = s.x; s.mach.ring.position.z = s.z;
     }
   }
@@ -391,6 +392,9 @@ export class FriendlyVehicles {
         if (best) { const ang = Math.atan2(best.x - w.x, best.z - w.z); w.yaw += Math.atan2(Math.sin(ang - w.yaw), Math.cos(ang - w.yaw)) * Math.min(1, dt * 6); if (w.cd <= 0) { w.cd = K.gunEvery; g.proj.spawn({ team: 0, kind: 'bullet', x: w.x + Math.sin(w.yaw) * 1.0, y: 1.3, z: w.z + Math.cos(w.yaw) * 1.0, ang: w.yaw + (Math.random() - 0.5) * 0.06, speed: 40, life: 0.5, dmg: K.gunDmg, color: this.war ? 0x4ad8ff : 0xffe9a0, wid: 0.1, len: 0.6 }); } } }
     }
     const moving = w.riding || w.mv; w.m.position.set(w.x, (W.heightAt(w.x, w.z) || 0) + (moving ? 0.35 : 0.12) + Math.sin(this.t * 3) * 0.04, w.z); w.m.rotation.y = w.yaw; w.m.rotation.x = moving ? -0.06 : 0;
+    // parked, the sled is solid (and light: it can be nudged); skimming along it is clear of the ground
+    if (!w.body) w.body = this._body({ kind: 'sled', x: w.x, z: w.z, yaw: w.yaw, ...FRIENDLY.hull.sled, on: false, onNudge: (dx, dz) => { w.x += dx; w.z += dz; } });
+    w.body.on = !moving; w.body.set(w.x, w.z, w.yaw, 0);
   }
 
   update(dt, input) {
@@ -407,8 +411,9 @@ export class FriendlyVehicles {
     if (this.ride && g.player) g.player.y = 0;
     for (const m of this.meshes) { m.traverse((q) => q.geometry && q.geometry.dispose()); g.scene.remove(m); }
     for (const o of this.mach) { if (o.ring) { if (o.ring.geometry) o.ring.geometry.dispose(); g.scene.remove(o.ring); } if (C && C.machines) { const i = C.machines.indexOf(o); if (i >= 0) C.machines.splice(i, 1); } }
-    for (const v of this.kit) { try { v.dispose(); } catch (e) { /* */ } } this.kit.length = 0;
-    for (const v of this.fleet || []) { try { vehiclesOf(g).delete(v); } catch (e) { /* */ } }
+    for (const b of this.bodies || []) b.remove();
+    for (const v of this.kit) { try { v.dispose(); } catch (e) { report('vehFriendly:kitDispose', e); } } this.kit.length = 0;
+    for (const v of this.fleet || []) { try { vehiclesOf(g).delete(v); } catch (e) { report('vehFriendly:fleetDelete', e); } }
     this.meshes.length = 0; this.mach.length = 0; this.targetsList.length = 0; if (g.vehFriendly === this) g.vehFriendly = null;
   }
 }
@@ -421,6 +426,8 @@ SIDE.tow = function (C) {
   const b = new Builder(C.P); MODELS.cart(b, C.war, C.P); const m = b.build(); g.scene.add(m);
   const mk = C.marker(t.x, t.z, 3, C.war ? 0xff4a3a : 0xffd84a, 0.55), mk2 = C.marker(a.x, a.z, 1.6, C.war ? 0x2ee6ff : 0xffd84a, 0.4);
   const cart = { x: a.x, z: a.z, radius: 1.0, yaw: 0 }; let hp = T.hp, started = false, far = 0;
+  // solid to you and to hostiles, but on its own guided way: walking into it does not shove it off course, it rolls when you are beside it
+  const body = new Solid(g, { kind: 'tow', owner: cart, x: cart.x, z: cart.z, ...FRIENDLY.hull.tow, fixed: true });
   return { reward: T.reward, name: ['Wheel the cake to the party', 'PUSH THE CHARGE CART TO THE MARK'], pos: a,
     _dbg: () => ({ x: cart.x, z: cart.z, t, hp }),
     text: () => Math.round(Math.hypot(t.x - cart.x, t.z - cart.z)) + ' m' + (hp < T.hp ? '  ' + Math.round((hp / T.hp) * 100) + '%' : ''),
@@ -436,11 +443,11 @@ SIDE.tow = function (C) {
         if (!started) { started = true; mk2.visible = false; }
       }
       const foes = C.foes(cart.x, cart.z, 6); if (foes && started) hp -= foes * 2.4 * dt;
-      m.position.set(cart.x, W.heightAt(cart.x, cart.z) || 0, cart.z); m.rotation.y = cart.yaw; mk2.position.x = cart.x; mk2.position.z = cart.z;
-      if (hp <= 0) { g.fx.dust(cart.x, cart.z, 12, 0.6, 3); if (C.war) g.fx.ring(cart.x, cart.z, 0.5, 5, 0.4, 0xff4a3a, 2); m.visible = false; return 'fail'; }
-      if (Math.hypot(t.x - cart.x, t.z - cart.z) < T.done) { if (C.war) { g.fx.ring(t.x, t.z, 0.6, 7, 0.5, 0xffd84a, 2.4); g.audio.play('explode', { vol: 0.7 }); m.visible = false; } else { if (g.fx._confetti) g.fx._confetti(t.x, 2.5, t.z, 24); g.audio.play('buy'); } g.zones.orb(t.x + 1.6, t.z, 'mend'); return 'done'; }
+      m.position.set(cart.x, W.heightAt(cart.x, cart.z) || 0, cart.z); m.rotation.y = cart.yaw; mk2.position.x = cart.x; mk2.position.z = cart.z; body.set(cart.x, cart.z, cart.yaw, dt);
+      if (hp <= 0) { g.fx.dust(cart.x, cart.z, 12, 0.6, 3); if (C.war) g.fx.ring(cart.x, cart.z, 0.5, 5, 0.4, 0xff4a3a, 2); m.visible = false; body.remove(); return 'fail'; }
+      if (Math.hypot(t.x - cart.x, t.z - cart.z) < T.done) { if (C.war) { g.fx.ring(t.x, t.z, 0.6, 7, 0.5, 0xffd84a, 2.4); g.audio.play('explode', { vol: 0.7 }); m.visible = false; } else { if (g.fx._confetti) g.fx._confetti(t.x, 2.5, t.z, 24); g.audio.play('buy'); } g.zones.orb(t.x + 1.6, t.z, 'mend'); if (C.war) body.remove(); return 'done'; }
       return null;
     },
-    dispose() { g.scene.remove(m); g.scene.remove(mk); g.scene.remove(mk2); C.drop(m); C.drop(mk); C.drop(mk2); } };
+    dispose() { body.remove(); g.scene.remove(m); g.scene.remove(mk); g.scene.remove(mk2); C.drop(m); C.drop(mk); C.drop(mk2); } };
 };
 for (const id of ['m4', 'm8', 'm9']) if (PLAN[id] && !PLAN[id].side.includes('tow')) PLAN[id].side.push('tow');

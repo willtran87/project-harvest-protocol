@@ -9,7 +9,7 @@ export const PILOT_LIST = [
     ['Shell Up', 'SHELL LOCK'], ['Tuck in: nothing can bother you for 2.6 seconds. You move slowly while tucked.', 'Hull lockdown: total damage immunity for 2.6 s at reduced mobility.'],
     ['+8% health.', '+8% hull.']),
   P('p_bat', ['Berry Bat', 'LINE 14 // Berry Bat'], 1200, 14,
-    ['Sonar Squeak', 'SONAR PULSE'], ['A squeak that stuns everyone nearby for 2.5 seconds and marks them: marked guests take 30% more oomph.', 'Wide sound pulse: stuns hostiles 2.5 s and marks them to take +30% damage for 6 s.'],
+    ['Sonar Squeak', 'SONAR PULSE'], ['A squeak that stuns everyone nearby for 2.5 seconds (the big names less) and marks them: marked guests take 30% more oomph.', 'Wide sound pulse: stuns hostiles 2.5 s (shorter on elites and bosses) and marks them to take +30% damage for 6 s.'],
     ['+30% table map range.', '+30% radar range.']),
   P('p_tiger', ['Taco Tiger', 'LINE 05 // Taco Tiger'], 1400, 10,
     ['Pounce', 'POUNCE'], ['Leap to the cursor and land hard. Untouchable in the air; your dash is ready again on landing.', 'Leap to the cursor with a landing blast. Immune mid-air; resets the dash.'],

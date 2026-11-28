@@ -41,7 +41,8 @@ for (const th of ['cozy', 'horror']) {
   // --- test range and back
   const before = await st();
   await page.evaluate(() => { document.querySelector('[data-b="range"]').click(); });
-  await page.waitForTimeout(5000);
+  await page.waitForFunction(() => !!__hp.ready, null, { timeout: 90000 }).catch(() => {}); // the range's set-up and warm-up, then the fixed settle it had before
+  await page.waitForTimeout(3000);
   const inR = await page.evaluate(() => { const a = __hp.app, b = a.battle; return { state: a.state, range: !!a.rangeMode, bar: !!document.getElementById('brange'), en: b ? b.enemies.filter((e) => e.alive).length : -1, stunned: b ? b.enemies.filter((e) => e.alive && e.stunT > 0).length : -1 }; });
   await page.screenshot({ path: `hui/${th}-range.png` });
   await page.evaluate(() => { document.querySelector('[data-b="rangeexit"]').click(); });

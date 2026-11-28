@@ -53,6 +53,7 @@ function borderCheck(w) {
 // -x and -z. Nothing that stands more than SIGHT_OUT beyond the footprint (the rows of buildings, trees, towers and cranes of
 // the border) may hide floor that is more than SIGHT_IN inside it. Things at the edge itself (gates, lamps, rails) are props.
 const SIGHT_K = 0.612 / 0.5, SIGHT_OUT = 6, SIGHT_IN = 0.5, SIGHT_EDGE = 1.2, SIGHT_BAND = 2.0; // (a railing post on the kerb may clip 2 units)
+const IN_MAX = 3.5; // how far in over the floor a point of the border may stand (kerb stones, quay bollards and lip rocks reach about 2; the rock round a cliff tunnel mouth up to 3)
 let sightPts = 0;
 function sightCheck(scene, w) {
   const F = []; scene.updateMatrixWorld(true);
@@ -64,11 +65,15 @@ function sightCheck(scene, w) {
     // (the rows of buildings, trees, towers): props on the level, bridges and landmarks hide floor like any prop does
     let border = false; for (let p = o; p; p = p.parent) if (p.userData && p.userData.border) { border = true; break; }
     const half = w.half;
-    const e = o.matrixWorld.elements; let worst = 0, at = null, top = 0;
+    const e = o.matrixWorld.elements; let worst = 0, at = null, top = 0, inW = 0, inAt = null;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const wy = e[1] * x + e[5] * y + e[9] * z + e[13]; if (wy < 1.0) continue;
+      const wy = e[1] * x + e[5] * y + e[9] * z + e[13]; if (wy < 0.3) continue;
       const wx = e[0] * x + e[4] * y + e[8] * z + e[12], wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+      // nothing of the border (edge dressing, gateways and the roads and rails that run on from them) stands in over the play floor:
+      // a gateway road once crossed 18 units of a kitchen at terrace height
+      if (border && wy < 3 && !(w.bridges && w.bridges.near && w.bridges.near(wx, wz, 3.5))) { const s = w.sdf(wx, wz); if (s > IN_MAX && s > inW) { inW = s; inAt = [wx, wy, wz]; } }
+      if (wy < 1.0) continue;
       if (!border && Math.max(Math.abs(wx), Math.abs(wz)) < half + 2) continue;
       if (border && w.bridges && w.bridges.near && w.bridges.near(wx, wz, 3.5)) continue; // a bridge is part of the level, not of its border
       const out = -w.sdf(wx, wz); if (out < SIGHT_EDGE) continue; // standing on the level or right on its kerb: an ordinary prop
@@ -78,6 +83,7 @@ function sightCheck(scene, w) {
       if (s > (out > SIGHT_OUT ? SIGHT_IN : SIGHT_BAND) && s > worst) { worst = s; at = [wx, wz]; top = wy; }
     }
     let who = ''; for (let p = o; p && !who; p = p.parent) who = p.name || (p.userData && (p.userData.kind || p.userData.tag)) || (w.skyline && w.skyline.groups && w.skyline.groups.includes(p) ? 'skyline' : '');
+    if (inAt) F.push(`border object${who ? ' "' + who + '"' : ''} stands ${inW.toFixed(1)} inside the play footprint at ${inAt[0].toFixed(0)}, ${inAt[2].toFixed(0)} (height ${inAt[1].toFixed(1)})`);
     if (at) F.push(`border object${who ? ' "' + who + '"' : ''}${border ? ' [edge]' : ''} at ${at[0].toFixed(0)}, ${at[1].toFixed(0)} (top ${top.toFixed(1)}) hides floor ${worst.toFixed(1)} inside the level from the camera`);
   });
   return F.slice(0, 6);
@@ -99,7 +105,7 @@ for (const idx of [0, 1]) {
       let w, F;
       const sc = new THREE.Scene();
       try { w = buildWorld(sc, m.arena, seed, opts); F = w.layoutCheck(null); F.push(...sightCheck(sc, w));
-        if (process.env.LAYOUT_DUMP && F.some((f) => /needs/.test(f))) { const rw = w.plan.routeWidth(), r = w.plan.routes.find((q) => q.a + ' - ' + q.b === rw.route); console.log('DUMP', JSON.stringify({ at: [rw.x, rw.z], ends: r && [r.pts[0], r.pts[r.pts.length - 1]], n: r && r.pts.length, clr: w.plan._clr && +w.plan._clr[w.plan.cell(rw.x, rw.z)].toFixed(1), near: w.obstacles.filter((o) => o.alive && Math.abs(o.x - rw.x) < o.hx + 5 && Math.abs(o.z - rw.z) < o.hz + 5).map((o) => [o.kind || '', +o.x.toFixed(1), +o.z.toFixed(1), +o.hx.toFixed(1), +o.hz.toFixed(1), o.hp === undefined ? 'u' : o.hp, o.gate ? 'gate' : '', o.wall ? 'wall' : '']) })); } }
+        }
       catch (e) { F = ['build failed: ' + String(e.stack || e).split('\n').slice(0, 2).join(' | ')]; }
       n++;
       if (w && !F.some((f) => f.startsWith('build failed'))) F.push(...borderCheck(w));

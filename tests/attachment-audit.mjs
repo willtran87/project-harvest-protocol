@@ -15,8 +15,9 @@ const { Mech } = await import(src + 'mech/mech.js');
 const { PART_LIST, PARTS, DEFAULT_LOADOUT } = await import(src + 'mech/parts.js');
 const { setTiers } = await import(src + 'mech/species-data.js');
 const { WIRES, wireNode } = await import(src + 'mech/wires.js');
-const { stowState, stowClear } = await import(src + 'mech/stow.js');
+const { stowState, stowClear, Unfold } = await import(src + 'mech/stow.js');
 const STOW_TOL = 0.05; // share of a stowed arm's surface that may sit deeper inside another part than it does deployed
+const STOW_TM = 0.15; // how much more of a folded tail or crest may lie inside the hull and packs than does deployed, as a share of the deployed part
 
 const args = process.argv.slice(2), VERBOSE = args.includes('-v'), QUICK = args.includes('--quick');
 const ONLY = (args.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
@@ -29,7 +30,7 @@ const _v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _m =
 function collect(obj, inv, skip) { // triangles of everything visible under obj, in the frame `inv`
   const out = [];
   const walk = (o) => {
-    if (!o.visible || (skip && skip(o))) return;
+    if (!o.visible || o.userData.hpGear || (skip && skip(o))) return; // (hpGear: the unfold's working hardware, which is not part of the frame: mech/stow.js)
     if (o.isMesh && o.geometry && o.geometry.attributes.position && o.layers.mask !== 2) {
       const pos = o.geometry.attributes.position, idx = o.geometry.index; _m.multiplyMatrices(inv, o.matrixWorld);
       const n = idx ? idx.count : pos.count;
@@ -255,8 +256,17 @@ for (const idx of LAYERS) {
   // stowed pose (mech/stow.js): packed for a drop, no part may be pushed into another. Each arm with its weapon is measured against the
   // hull, the head, the packs and the other arm, deployed and then stowed; a fault is an arm buried deeper stowed than it is deployed.
   // The body must also stay above the ground on its folded legs. Parts are tried in rotating mixes, as for the cables.
+  // The frame is packed the way a drop packs it (an Unfold at its start: weapons drawn right back, working hardware fitted), and every
+  // frame carries a tail and a crest: folded, neither may come off the hull nor be pushed into it, and both must return on deploying.
   if (want('stow')) {
     const K = QUICK ? 1 : 4, at = (list, i) => list[((i % list.length) + list.length) % list.length].id;
+    const tails = by('tail').filter((p) => p.id !== 'tl_none'), mantles = by('mantle').filter((p) => p.id !== 'mt_none');
+    const tm = (m) => { // how the tail and the crest sit against the hull and the packs
+      m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert();
+      const fs = [bodyField(m)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
+      const one = (o) => { if (!o) return null; const P = points(o.root); if (!P.length) return null; const f = fit(fs, P); f.area = f.sunk * P.length / 3; f.all = P.length / 3; return f; }; // area: how much of it is buried, in sample points (a folded tail is drawn in shorter, so a share of it would not compare)
+      return { tail: one(m.tail), mantle: one(m.mantle) };
+    };
     const sunk = (m) => {
       m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert();
       const body = bodyField(m), head = field(m.head.group), packs = m.backs.filter((b) => b.group.children.length).map((b) => field(b.group));
@@ -265,16 +275,25 @@ for (const idx of LAYERS) {
     };
     for (let k = 0; k < K; k++) cores.forEach((c, i) => {
       const lo = { core: c.id, head: at(heads, i + k * 11 + 3), arms: at(armsL, i + k * 7 + 1), legs: at(legsL, i + k * 3 + 2), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 2 === 1 ? at(backs, i + k * 9 + 4) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5), sl: k % 2 ? at(shoulders, i + k) : 'sh_none' };
-      const what = `${LN[idx]} ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl}`; rec('stow');
+      if (tails.length) lo.tail = at(tails, i + k * 5); if (mantles.length) lo.mantle = at(mantles, i + k * 3 + 1);
+      const what = `${LN[idx]} ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl} ${lo.tail || ''} ${lo.mantle || ''}`; rec('stow');
       let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, {}); for (let j = 0; j < 6; j++) m.update(1 / 60, REST); } catch (e) { fault('stow', what, 9, 'build error: ' + e.message.slice(0, 60)); return; }
       const rest = sunk(m), lowOf = () => { const rinv = new THREE.Matrix4().copy(m.root.matrixWorld).invert(), tr = collect(m.core.group, rinv); let l = Infinity; for (let j = 1; j < tr.length; j += 3) if (tr[j] < l) l = tr[j]; return l; }, low0 = lowOf();
-      stowState(m, 1); for (let j = 0; j < 40; j++) m.update(1 / 60, REST);
-      const st = sunk(m);
+      const tm0 = tm(m);
+      new Unfold(m, 1); for (let j = 0; j < 40; j++) m.update(1 / 60, REST); // packed as a drop packs it, and held there (the unfold is never stepped)
+      const st = sunk(m), tm1 = tm(m);
+      for (const key of ['tail', 'mantle']) { const a = tm0[key], b = tm1[key]; if (!a || !b) continue; rec('stowtail');
+        const more = (b.area - a.area) / a.all; // how much more of it is buried folded than deployed, as a share of the deployed part
+        if (!(results.stowtail.deep >= more)) results.stowtail.deep = more;
+        if (b.gap > FLOAT) fault('stowtail', what, b.gap, `folded ${key === 'tail' ? 'tail' : 'crest'} comes off the hull`);
+        else if (more > STOW_TM) fault('stowtail', what, more,`folded ${key === 'tail' ? 'tail' : 'crest'} pushed into the hull or a pack`); }
       for (let s = 0; s < 2; s++) for (const key of ['body', 'head', 'pack', 'arm']) { const d = st[s][key] - rest[s][key]; if (!(results.stow.deep >= d)) results.stow.deep = d; if (d > STOW_TOL) fault('stow', what, d, `stowed arm pushed into the ${key === 'arm' ? 'other arm' : key}`); }
       // the hull stays off the ground on its folded legs
       { const low1 = lowOf(); if (!(results.stow.low <= low1)) results.stow.low = low1; if (low1 < -0.06 && low1 < low0 - 0.04) fault('stow', what, -low1, `stowed hull sinks into the ground (deployed ${low0.toFixed(2)}, lm ${m.stw.lm.toFixed(2)})`); }
       stowClear(m); for (let j = 0; j < 30; j++) m.update(1 / 60, REST);
       const again = sunk(m); for (let s = 0; s < 2; s++) if (Math.abs(again[s].body - rest[s].body) > 0.06 || Math.abs(again[s].head - rest[s].head) > 0.06 || m.stw) fault('stow', what, 1, 'frame does not return to its deployed pose');
+      { const tm2 = tm(m); for (const key of ['tail', 'mantle']) if (tm0[key] && tm2[key] && (Math.abs(tm2[key].sunk - tm0[key].sunk) > 0.2 /* the hull breathes under them: a share of a small crest comes and goes */ || tm2[key].gap > Math.max(FLOAT, tm0[key].gap + 0.02))) fault('stowtail', what, 1, `${key === 'tail' ? 'tail' : 'crest'} does not return to its deployed pose`); }
+      { let left = 0; m.root.traverse((o) => { if (o.userData.hpGear) left++; }); if (left) fault('stow', what, left, 'unfold hardware left on the frame'); }
     });
   }
 }

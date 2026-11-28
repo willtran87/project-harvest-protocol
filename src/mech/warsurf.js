@@ -93,5 +93,5 @@ export function sensorEye(pal, mat, r = 0.11, lite = false) {
 }
 export function aimGlint(eye, yawErr, pitch) {
   const gl = eye && eye.userData.glint; if (!gl) return; const r = eye.userData.r;
-  gl.position.x = THREE.MathUtils.clamp(-yawErr * 1.6, -1, 1) * r * 0.55; gl.position.y = r * 0.25 + THREE.MathUtils.clamp(pitch, -1, 1) * r * 0.3;
+  gl.position.x = THREE.MathUtils.clamp(-yawErr * 3, -1, 1) * r * 0.55; gl.position.y = r * 0.25 + THREE.MathUtils.clamp(pitch, -1, 1) * r * 0.3;
 }

@@ -78,6 +78,8 @@ t('plain stat names default off and the kitchen walkthrough flags survive', () =
   const s = migrate({ settings: { volume: 0.2 }, tut: { hangarHint: true, hangarTour: true } });
   assert.equal(s.settings.plain, 0); assert.equal(s.settings.volume, 0.2); assert.equal(s.tut.hangarTour, true); assert.equal(s.tut.hangarHint, true);
   assert.equal(migrate({ settings: { plain: 1 } }).settings.plain, 1);
+  // the one-time "past 100% is allowed, but slower" note on the build screen: unset on a new or old save, kept once shown
+  assert.equal(migrate({}).tut.overHint, undefined); assert.equal(migrate({ tut: { hangarTour: true } }).tut.overHint, undefined); assert.equal(migrate({ tut: { overHint: true } }).tut.overHint, true);
   assert.equal(migrate({}).recovered, 0); assert.equal(migrate({ recovered: 7.4 }).recovered, 7); assert.equal(migrate({ recovered: 'lots' }).recovered, 0);
 });
 

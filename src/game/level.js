@@ -5,6 +5,7 @@ import { Builder, toonMat } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
 import { buildCourier, courierTick } from './vehkit.js';
 import { Destruct } from './destruct.js';
+import { control } from './control.js';
 
 const H = Math.PI / 2;
 const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1 || add, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
@@ -125,7 +126,7 @@ export class Level {
     if (pc.kind === 'ibell') {
       pc.cd = 11; pc.anim = 1.6;
       let n = 0;
-      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - pc.x, e.z - pc.z) < 14) { e.stunT = Math.max(e.stunT || 0, 2.4); n++; fx.sparks(e.x, 2.4, e.z, 4, horror ? 0x9ae8ff : 0xffe08a, 5); }
+      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - pc.x, e.z - pc.z) < 14) { control(e, 'stun', 2.4); n++; fx.sparks(e.x, 2.4, e.z, 4, horror ? 0x9ae8ff : 0xffe08a, 5); }
       fx.ring(pc.x, pc.z, 0.6, 14, 0.5, horror ? 0x9ae8ff : 0xffe08a, 2.4, 0.3); fx.ring(pc.x, pc.z, 0.6, 9, 0.7, 0xffffff, 1.6, 0.3); fx.shake(0.15);
       g.audio.play('chime', { pitch: 0.6 }); g.audio.play('chime', { pitch: 0.9 });
       g.floatText(pc.x, 4.4, pc.z, horror ? 'EMP KLAXON' : n ? 'Ding! ' + n + ' dazed' : 'Ding!', horror ? 'grim' : 'cozy');
@@ -143,7 +144,7 @@ export class Level {
     for (const e of g.enemies) {
       if (!e.alive) continue;
       const dx = e.x - pc.x, dz = e.z - pc.z, along = dx * pc.fx + dz * pc.fz, side = Math.abs(dx * pc.fz - dz * pc.fx);
-      if (along > -0.5 && along < 6.6 + e.radius && side < 2.2 + e.radius) { g.damage(e, 170 * g.dmgMul, { x: e.x, z: e.z, y: 1.5, kind: 'blast' }); if (!e.isBoss) e.stunT = Math.max(e.stunT || 0, 1.6); }
+      if (along > -0.5 && along < 6.6 + e.radius && side < 2.2 + e.radius) { g.damage(e, 170 * g.dmgMul, { x: e.x, z: e.z, y: 1.5, kind: 'blast' }); if (!e.isBoss) control(e, 'stun', 1.6); }
     }
     for (const o of w.obstacles) if (o.alive && o.hp !== undefined && o.hp < 1e8 && Math.hypot(o.x - cx, o.z - cz) < 3) g._chain.push(o);
     fx.dust(cx, cz, 18, 0.7, 5); fx.shake(0.4); fx.ring(cx, cz, 0.5, 4.5, 0.3, 0xffffff, 2); g.audio.play('land'); g.audio.play('explode', { size: 0.9, vol: 0.5 });
@@ -151,6 +152,8 @@ export class Level {
     // it stays where it fell: a low wall across the road
     pc.ob.trigger = null; pc.ob.hp = pc.ob.hp0 = 160; pc.ob.sturdy = true; pc.ob._adopted = true; pc.ob.colors = this.horror ? [0x4a5160, 0x2a2e36] : [w.pal.wood, 0xfffbe8, w.pal.food1];
     const al = Math.abs(pc.fx) > 0.5; // lying along x?
+    // landing across a bounce pad, an objective or a machine it breaks up instead, so the way to it stays open
+    if (!this.clearOf(pc.x + pc.fx * 4.6, pc.z + pc.fz * 4.6, al ? 0.9 : 1.7, al ? 1.7 : 0.9)) { fx.debris(cx, 0.6, cz, 14, pc.ob.colors, 8); fx.dust(cx, cz, 10, 0.6, 3); pc.piv.visible = false; this._addMess(3); this.crater(cx, cz, 2.2); return; }
     w.addObstacle({ x: pc.x + pc.fx * 4.6, z: pc.z + pc.fz * 4.6, hx: al ? 0.9 : 1.7, hz: al ? 1.7 : 0.9, h: 1.3, alive: true, hp: 240, hp0: 240, sturdy: true, _adopted: true, mesh: pc.grp, rubble: true, kind: 'fallen', colors: pc.ob.colors, scrap: 4 });
     this._addMess(3); this.crater(cx, cz, 2.2);
   }
@@ -159,7 +162,7 @@ export class Level {
     // on its side it is taller and blocks shots
     o.h = 1.7; o.trigger = null; o.hp = o.hp0 = 220; o.sturdy = true; o._adopted = true; o.mesh = pc.grp; o.rubble = true; o.kind = 'fallen'; o.scrap = 4; o.colors = this.horror ? [0x3c4148, 0x5a616c] : [w.pal.wood, w.pal.food1, w.pal.food2];
     o.x = pc.x - pc.fx * 0.7; o.z = pc.z - pc.fz * 0.7;
-    w.rebuildNav();
+    if (w.navDirty) w.navDirty({ x: pc.x - pc.fx * 0.35, z: pc.z - pc.fz * 0.35, hx: o.hx + 0.8, hz: o.hz + 0.8 }); else w.rebuildNav(); // where it stood and where it lies: at once; the rest within 0.15 s
     const sx = pc.x - pc.fx * 2.6, sz = pc.z - pc.fz * 2.6;
     g.zones.add({ x: sx, z: sz, r: 3.2, t: 9, type: 'slow' });
     fx.debris(sx, 0.8, sz, 16, this.horror ? [0x3c4148, 0x5a616c] : [w.pal.food1, w.pal.food2, w.pal.food3], 6); fx.dust(pc.x, pc.z, 10, 0.5, 4); fx.shake(0.2); g.audio.play('land');
@@ -174,6 +177,17 @@ export class Level {
     this._m.compose(this._v.set(x, s * 0.35, z), this._q.setFromEuler(this._e.set(rand(0, 1), rand(0, 6.28), rand(0, 1))), this._s.set(s * rand(0.8, 1.6), s * rand(0.5, 1), s * rand(0.8, 1.4)));
     this.bits.setMatrixAt(i, this._m); this.bits.setColorAt(i, this._c.set(color));
     this.bits.count = Math.min(640, this.bitN); this.bits.instanceMatrix.needsUpdate = true; if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true;
+  }
+  // Is this footprint clear of the points that must stay open (objectives, machines, bounce pads, zip towers: the same list
+  // the layout check walks, layout.js)? For what a collapse leaves lying about: a fallen sign, a bridge's wreck.
+  clearOf(x, z, hx, hz, pad = 1.2) {
+    const g = this.game, O = g.obj || {}, C = g.content || {}, S = g.structs, pts = [];
+    const add = (q) => { if (!q || typeof q !== 'object') return; if (typeof q.x === 'number' && typeof q.z === 'number') pts.push(q.x, q.z); else if (q.grp && q.grp.position) pts.push(q.grp.position.x, q.grp.position.z); };
+    for (const k of ['items', 'pts', 'drop', 'bc', 'end', 'goal', 'target', 'beacons']) { const v = O[k]; if (Array.isArray(v)) v.forEach(add); else add(v); }
+    for (const L of [C.machines, C.bleeds, C.sidePts, g.zones && g.zones.pads]) if (L) L.forEach(add);
+    if (S && S.zips) for (const zl of S.zips) { add(zl.a); add(zl.b); }
+    for (let i = 0; i < pts.length; i += 2) if (Math.abs(pts[i] - x) < hx + pad && Math.abs(pts[i + 1] - z) < hz + pad) return false;
+    return true;
   }
   crater(x, z, r) {
     const i = this.craterN % 56; this.craterN++;
@@ -198,6 +212,13 @@ export class Level {
     for (let i = 0; i < n; i++) this._bit(o.x + rand(-1, 1) * (o.hx + 0.7), o.z + rand(-1, 1) * (o.hz + 0.7), rand(0.14, big ? 0.34 : 0.24), cols[i % cols.length]);
     this._addMess(o.isRubble ? 0 : big ? 3 : 1);
     if (!big) return;
+    // No pile is left where it would stand in a route: things that move or arrive mid-mission (a parade float, a wreck, a cart)
+    // can be broken anywhere, and their rubble used to stay across the way to the next quarter for the rest of the mission.
+    { const PL = w.plan, rx = o.hx * 0.82 + 3.05, rz = o.hz * 0.82 + 3.05; if (PL && PL.routes) for (const r of PL.routes) for (const q of r.pts) if (Math.abs(q[0] - o.x) < rx && Math.abs(q[1] - o.z) < rz) return;
+      // nor on the tram's track, in a gateway, on the drop point or on a goal, nor beyond the edge of the level (a tall thing that fell outwards)
+      if (PL && PL.hit({ x: o.x, z: o.z, hx: o.hx * 0.82 + 0.6, hz: o.hz * 0.82 + 0.6 }, 0, 2 | 4 | 8 | 16)) return;
+      if (w.sdf && w.sdf(o.x, o.z) < 0.6) return;
+      if (!this.clearOf(o.x, o.z, o.hx * 0.82, o.hz * 0.82, 0.6)) return; } // (nor over an objective, a machine or a bounce pad)
     this.rubble = this.rubble.filter((r) => r.alive);
     if (this.rubble.length >= 40) { const old = this.rubble.shift(); w.removeObstacle(old); g.fx.dust(old.x, old.z, 3, 0.4, 2); }
     const b = new Builder(w.pal), hx = o.hx * 0.82, hz = o.hz * 0.82;

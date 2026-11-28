@@ -35,7 +35,7 @@ export function buildTail(id, pal, mat) {
     case 'tl_paddle': C = chain(pal, mat, 2, 0.26, 0.11, 0.09, war ? 'PD' : 'cake', null, 0.2); tipB.cbox(war ? 'P' : 'crust', 0.52, 0.07, 0.62, 0, 0, -0.3, 0.06); tipB.cbox(war ? K : 'seed', 0.44, 0.03, 0.5, 0, 0.045, -0.3, 0.04); if (war) for (const x of [-0.18, 0.18]) tipB.cyl(L, 0.03, 0.03, 0.03, 6, x, 0.07, -0.12); tip(); break;
     case 'tl_shark': C = chain(pal, mat, 3, 0.24, 0.15, 0.07, war ? 'P' : 'S', null, 0.02, 1.25); tipB.cone(war ? 'PD' : 'SD', 0.2, 0.5, 4, 0, 0.22, -0.12, -0.5, 0, 0); tipB.cone(war ? 'PD' : 'SD', 0.14, 0.32, 4, 0, -0.14, -0.1, 0.5 + Math.PI, 0, 0); tip().scale.x = 0.3; break;
     case 'tl_cheetah': C = chain(pal, mat, 6, 0.2, 0.075, 0.045, war ? 'P' : 'cake', war ? 'PD' : 'syrup', 0.06); tipB.ball(war ? L : 'cream', 0.07, 1, 0, 0, -0.03); tip(); break;
-    case 'tl_curl': C = chain(pal, mat, 7, 0.15, 0.09, 0.035, war ? 'P' : 'lettuce', war ? 'PD' : 'S', -0.44); // curls up and over, away from the hull (curling down buried it on round bodies) tipB.ball(war ? G : 'tomato', 0.05, 0, 0, 0, 0); tip(); break;
+    case 'tl_curl': C = chain(pal, mat, 7, 0.15, 0.09, 0.035, war ? 'P' : 'lettuce', war ? 'PD' : 'S', -0.44); tipB.ball(war ? G : 'tomato', 0.05, 0, 0, 0, 0); tip(); break; // curls up and over, away from the hull (curling down buried it on round bodies)
     case 'tl_brush': C = chain(pal, mat, 3, 0.2, 0.1, 0.16, war ? 'PD' : 'crust', null, -0.08); tipB.ball(war ? 'P' : 'crust', 0.24, 1, 0, 0, -0.16, 0.9, 0.9, 1.5); tipB.ball(war ? L : 'cream', 0.16, 1, 0, 0, -0.44, 0.9, 0.9, 1.1); tip(); break;
     case 'tl_rudder': C = chain(pal, mat, 4, 0.2, 0.12, 0.06, war ? 'P' : 'icing', war ? 'PD' : 'cream', 0.05, 0.7); tipB.cbox(war ? 'PD' : 'icing', 0.05, 0.3, 0.3, 0, 0, -0.14, 0.03); tip(); break;
     case 'tl_fan': C = chain(pal, mat, 3, 0.17, 0.14, 0.11, war ? 'P' : 'tomato', war ? 'PD' : 'S', 0.14, 0.7); for (let i = -2; i <= 2; i++) tipB.cbox(war ? (i % 2 ? 'PD' : 'P') : (i % 2 ? 'tomato' : 'salmon'), 0.15, 0.04, 0.34, i * 0.13, 0, -0.16 + Math.abs(i) * 0.03, 0.03, 0, -i * 0.28, 0); tip(); break;
@@ -89,17 +89,18 @@ export function tmBuilder(id) {
 // Per-frame motion for both: called from Mech.update with the frame's own state. Cheap, no allocation.
 export function tmTick(mech, dt, s) {
   const T = mech.tail, M = mech.mantle; if (!T && !M) return;
-  const t = (mech._tmT = (mech._tmT || 0) + dt), stow = mech.stw ? Math.max(0, Math.min(1, mech.stw.back || 0)) : 0, sp = s ? Math.min(1, Math.hypot(s.vx || 0, s.vz || 0) / 9) : 0;
+  const t = (mech._tmT = (mech._tmT || 0) + dt), stow = mech.stw ? Math.max(0, Math.min(1, (mech.stw.tail ?? mech.stw.back) || 0)) : 0, sp = s ? Math.min(1, Math.hypot(s.vx || 0, s.vz || 0) / 9) : 0;
   let turn = 0; if (s && s.heading !== undefined && dt > 0) { let d = s.heading - (mech._tmH ?? s.heading); d = Math.atan2(Math.sin(d), Math.cos(d)); mech._tmH = s.heading; turn = Math.max(-1, Math.min(1, d / dt * 0.25)); }
   if (T) {
     const n = T.segs.length, sw = (T.sweepT = Math.max(0, (T.sweepT || 0) - dt * 3.2));
     T.yaw = (T.yaw || 0) + ((-turn * 0.5) - (T.yaw || 0)) * Math.min(1, dt * 6); // counter-swing in a turn
     for (let i = 0; i < n; i++) {
       const g = T.segs[i], k = (i + 1) / n;
-      g.rotation.y = (Math.sin(t * (2.2 + sp * 4) - i * 0.7) * (0.05 + sp * 0.07) + T.yaw / n * 1.6 + Math.sin(sw * Math.PI) * 2.4 / n) * (1 - stow);
-      g.rotation.x = T.rest[i] * (1 - stow) + stow * (i ? 0.02 : -1.35) + Math.sin(t * 1.7 + i) * 0.02 * k;
+      g.rotation.y = (Math.sin(t * (2.2 + sp * 4) - i * 0.7) * (0.05 + sp * 0.07) + T.yaw / n * 1.6 + Math.sin(sw * Math.PI) * 2.4 / n) * (1 - stow) + stow * (n > 3 ? (i ? (i % 2 ? -0.7 : 0.7) : 0.35) : 0); // (a short tail with a big tip stays straight: kinked, the tip swung into the hull)
+      // stowed: drawn in short behind the hull, cocked up and kinked link against link (hanging straight down, it went through the legs and the floor)
+      g.rotation.x = T.rest[i] + stow * (i ? 0 : n > 3 ? 0.5 : 0.2) + Math.sin(t * 1.7 + i) * 0.02 * k;
     }
-    T.root.scale.setScalar((T.k || 1) * (1 - stow * 0.35));
+    T.root.scale.setScalar((T.k || 1) * (1 - stow * 0.42));
   }
   if (M) for (const m of M.movers) {
     const n = m.node, flare = (M.flareT = Math.max(0, (M.flareT || 0) - dt * 0.6));

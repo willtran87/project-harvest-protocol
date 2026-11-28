@@ -5,6 +5,7 @@
 //   game.structs     buildings, zips, goal(), collapseDeck(deck)
 //   game.camPull(amount, seconds)     widen the view for a big move
 import * as THREE from 'three';
+import { DEBUG, report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp, damp, rand, makeRng } from '../core/util.js';
@@ -22,16 +23,19 @@ export class Structures {
     this.b = sb ? { x0: sb.x0 ?? sb.minX ?? -half, x1: sb.x1 ?? sb.maxX ?? half, z0: sb.z0 ?? sb.minZ ?? -half, z1: sb.z1 ?? sb.maxZ ?? half } : { x0: -half, x1: half, z0: -half, z1: half };
     this.in = (x, z) => (W.inside ? !!W.inside(x, z) : Math.abs(x) < half - 2 && Math.abs(z) < half - 2);
     this._spanY = W.bridges && W.bridges.spans.length ? W.bridges.heightAt : null; // bridge spans over water (bridges.js)
+    this._stepY = W.steps && W.steps.length ? W.stepAt : null;
     W.heightAt = (x, z, fromY = 0) => this.heightAt(x, z, fromY);
     const sp = game.spawnAt; this.spawn = sp ? { x: sp.x ?? sp[0] ?? 0, z: sp.z ?? sp[1] ?? 0 } : null;
 
-    try { this._bridge(); } catch (e) { console.warn('structures: bridge', e); }
-    try { for (let i = 0; i < 2; i++) this._terrace(); } catch (e) { console.warn('structures: terrace', e); }
-    try { const n = (this.b.x1 - this.b.x0) * (this.b.z1 - this.b.z0) > 16000 ? 3 : 2; for (let i = 0; i < n; i++) this._building(i); } catch (e) { console.warn('structures: building', e); }
-    try { this._zips(); this._pads(); } catch (e) { console.warn('structures: traversal', e); }
+    try { this._borderBuilding(); } catch (e) { report('structures:borderBuilding', e); } // land and cliff levels: one building always stands at the far edge (a side objective, content.js); placed first, so nothing random takes its ground
+    try { this._bridge(); } catch (e) { report('structures:bridge', e); }
+    try { for (let i = 0; i < 2; i++) this._terrace(); } catch (e) { report('structures:terrace', e); }
+    try { const n = (this.b.x1 - this.b.x0) * (this.b.z1 - this.b.z0) > 16000 ? 3 : 2; for (let i = 0; i < n; i++) this._building(i); } catch (e) { report('structures:building', e); }
+    try { this._zips(); this._pads(); } catch (e) { report('structures:traversal', e); }
     this.plats = [];
-    try { if (game.mission && game.mission.id === 'm4') { this.addPlatform(); this.addPlatform(); } } catch (e) { console.warn('structures: platform', e); }
+    try { if (game.mission && game.mission.id === 'm4') { this.addPlatform(); this.addPlatform(); } } catch (e) { report('structures:platform', e); }
     if (W.rebuildNav) W.rebuildNav();
+    try { this._borderMarks(); } catch (e) { report('structures:borderMarks', e); }
 
     // ground effects sit on whatever surface is there (near the player: the surface the player is on)
     game.fx.groundY = (x, z) => { const p = game.player; return this.heightAt(x, z, p && Math.abs(x - p.x) + Math.abs(z - p.z) < 9 ? p.gy || 0 : 0); };
@@ -79,12 +83,68 @@ export class Structures {
   }
 
   // ------------------------------------------------------------------ buildings
-  _building(i) {
+  // What stands on the border and can be steered by, for the compass ring of the map (ui.js): the few true landmarks of the skyline,
+  // the gateways dressed into the edge, and the border building.   world.borderMarks = [{ x, z, kind, name, nameWar }]
+  _borderMarks() {
+    const W = this.world, out = [], sk = W.skyline;
+    const LM = { ferris: ['Big Wheel', 'RADAR WHEEL'], lighthouse: ['Lighthouse', 'BEACON TOWER'], clock: ['Clock Tower', 'SIREN TOWER'], tent: ['Big Top', 'FIELD TENT'], dome: ['Dome', 'BUNKER DOME'], gasometer: ['Gasworks', 'FUEL TANK'], monolith: ['Tall Tower', 'MONOLITH'], mast: ['Radio Mast', 'SIGNAL MAST'], spire: ['Spire', 'SPIRE'] };
+    if (sk && sk.lots) { const seen = {}; for (const L of [...sk.lots].filter((q) => LM[q.kind]).sort((a, b) => (W.sdf ? W.sdf(b.x, b.z) - W.sdf(a.x, a.z) : 0))) { if ((seen[L.kind] = (seen[L.kind] || 0) + 1) > 1 || out.length >= 5) continue; out.push({ x: L.x, z: L.z, kind: 'landmark', id: L.kind, name: LM[L.kind][0], nameWar: LM[L.kind][1] }); } }
+    for (const gw of W.gateways || []) out.push({ x: gw.x, z: gw.z, kind: 'gate', id: gw.kind, name: gw.kind === 'dock' ? 'Jetty' : gw.kind === 'rail' ? 'Tram Tunnel' : 'Town Gate', nameWar: gw.kind === 'dock' ? 'DOCK' : gw.kind === 'rail' ? 'RAIL MOUTH' : 'GATEWAY' });
+    if (this.border) out.push({ x: this.border.x, z: this.border.z, kind: 'building', id: 'annex', name: this.border.name, nameWar: this.border.name });
+    W.borderMarks = out;
+  }
+  // The border building: on levels ringed by town or cliff, one enterable building always stands hard against the far edge (the side
+  // the camera looks at, so it hides no floor) and reads as part of the border; skyline.js puts storeys above it. Its place is found
+  // by a fixed scan of the footprint (no dice: the same on every play of a layer), nearest the far edge first, with smaller sizes and
+  // then any open ground as fall-backs, so it is always there.
+  _borderBuilding() {
+    const W = this.world, g = this.game, edge = W.shape && W.shape.edge; if (!W.sdf || !W.plan || (edge !== 'town' && edge !== 'cliff') || (g.mission && g.mission.bare)) return null;
+    const PL = W.plan, b = this.b, c = W.center || [0, 0], K = Math.SQRT1_2, seed = (g.mission && g.mission.seed) || 7;
+    const ok = (x, z, hx, hz, m) => {
+      for (const u of this.used) if (Math.abs(u.x - x) < u.hx + hx + 3 && Math.abs(u.z - z) < u.hz + hz + 3) return false;
+      if (Math.abs(x - c[0]) < hx + 12 && Math.abs(z - c[1]) < hz + 12) return false;
+      if (this.spawn && Math.abs(x - this.spawn.x) < hx + 8 && Math.abs(z - this.spawn.z) < hz + 8) return false;
+      for (const [sx, sz] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) { if (W.sdf(x + sx * hx, z + sz * hz) < m) return false; if (W.corridor && W.corridor(x + sx * hx, z + sz * hz, 2)) return false; }
+      if (PL.hit({ x, z, hx: hx + 1.5, hz: hz + 1.5 }, 0, 255)) return false;
+      for (const d of this.decks) { if (d.dead) continue; if (Math.abs(d.x - x) < d.hx + hx + 2.5 && Math.abs(d.z - z) < d.hz + hz + 2.5) return false; for (const r of d.ramps || []) if (Math.abs(r.x - x) < r.hx + hx + 2.5 && Math.abs(r.z - z) < r.hz + hz + 2.5) return false; }
+      if (this.heightAt(x, z, 99) !== 0 || this.heightAt(x + hx, z + hz, 99) !== 0 || this.heightAt(x - hx, z - hz, 99) !== 0) return false; // level ground only
+      return this._clear(x, z, hx + 2, hz + 2);
+    };
+    const openAt = (qx, qz) => W.sdf(qx, qz) > 2.4 && this._clear(qx, qz, 1.3, 1.3) && !PL.hit({ x: qx, z: qz, r: 1.2 }, 0, 32 | 2);
+    // how far beyond the building's far corner the ground runs on (towards the top of the screen), and whether there is floor again behind that
+    // (the camera looks along -x and -z: a point at height y stands in front of the floor 1.2247 y further on in both.) From the back
+    // of the building: t = how much floor lies behind it before the border (the less, the more it reads as part of the border), and
+    // far = how far on the next floor is once the border has been crossed (a winding level has floor behind its far banks too).
+    const RAYS = [[-1, -1], [1, -1], [-1, 1], [0, -1], [-1, 0]];
+    const beyond = (x, z, hx, hz) => { let t = 0, far = 99; for (const [ox, oz] of RAYS) { let out = -1; for (let s = 0.5; s < 34; s += 1) { const v = W.sdf(x + ox * hx - s, z + oz * hz - s); if (out < 0) { if (v < 0.5) { out = s; if (s > t) t = s; } } else if (v > 0.8) { if (s < far) far = s; break; } } if (out < 0) t = 34; } return { t, far }; };
+    let best = null;
+    for (const [hx, hz, m, lim, any] of [[6.6, 5, 3.4, 6, 0], [5.6, 4.6, 3.4, 8, 0], [4.8, 4.2, 3.2, 11, 0], [5.6, 4.6, 3.2, 11, 1], [4.8, 4.2, 3.1, 99, 1]]) {
+      for (let z = b.z0 + hz + 3; z <= b.z1 - hz - 3; z += 1.5) for (let x = b.x0 + hx + 3; x <= b.x1 - hx - 3; x += 1.5) {
+        const s0 = W.sdf(x, z); if (s0 < m + 3 || (lim < 99 && s0 > 28)) continue;
+        const q = beyond(x, z, hx, hz); if (q.t > lim) continue;
+        const bd = Math.round(q.t * 1.4142), noAnnex = q.far < (3.9 + Math.max(7, 15 - bd)) * 1.2247 + 1; // storeys above it only where they stand in front of nothing
+        if (!any && q.far < 4.6 * 1.2247 + 1) continue; // even its own walls would stand in front of floor
+        // nearest the border wins, on the far side of the level for choice
+        const jit = ((Math.imul((x * 2) | 0, 73856093) ^ Math.imul((z * 2) | 0, 19349663) ^ Math.imul(seed, 83492791)) >>> 0) / 4294967296, sc = q.t + (noAnnex ? 3 : 0) + jit + (x + z) * 0.015;
+        if (best && sc >= best.sc) continue;
+        if (!ok(x, z, hx, hz, m) || !openAt(x, z + hz + 3.2)) continue;
+        const xp = openAt(x + hx + 3.2, z), xn = openAt(x - hx - 3.2, z); if (!xp && !xn) continue;
+        best = { sc, x, z, hx, hz, sideOpen: xp ? 1 : -1, bd, noAnnex };
+      }
+      if (best) break;
+    }
+    if (!best) { if (DEBUG) console.warn('structures: no place for the border building'); return null; }
+    const NAMES = { patio: ['Clock House', 'WATCH HOUSE'], kitchen: ['Recipe Office', 'FOREMAN OFFICE'], peak: ['Ski Lodge', 'RELAY HUT'], bazaar: ['Tea Merchant House', 'QUARTERMASTER HOUSE'], festival: ['Ticket Office', 'CHECKPOINT OFFICE'], docks: ['Harbour Office', 'PORT AUTHORITY'] };
+    const n0 = g.scene.children.length, B = this._building(1, { ...best, name: NAMES[g.mission && g.mission.arena] || ['Gatehouse', 'GATE POST'] });
+    if (B) { B.border = true; B.bd = best.bd; B.noAnnex = best.noAnnex; this.border = B; let n = 0; for (let i = n0; i < g.scene.children.length; i++) g.scene.children[i].traverse(() => n++); B.nodes = n; } // (scene nodes it cost: kept for the level budget)
+    return B;
+  }
+  _building(i, at) {
     const war = this.war, kind = ['hall', 'kitchen', 'store'][i % 3];
     // placed from the mission's seed: the same building stands in the same place in both layers, and every time the mission is played
     const R0 = this._brng || (this._brng = makeRng(((this.game.mission && this.game.mission.seed) || 7) * 29 + 3)), rand = (a, b) => a + R0() * (b - a);
-    const hx = kind === 'hall' ? rand(8, 9.5) : rand(6, 7.5), hz = kind === 'hall' ? rand(5.5, 6.5) : rand(4.8, 5.8);
-    let p = null, sideOpen = 0;
+    const hx = at ? at.hx : kind === 'hall' ? rand(8, 9.5) : rand(6, 7.5), hz = at ? at.hz : kind === 'hall' ? rand(5.5, 6.5) : rand(4.8, 5.8);
+    let p = at || null, sideOpen = at ? at.sideOpen : 0;
     const openAt = (qx, qz) => (!this.world.sdf || this.world.sdf(qx, qz) > 2.4) && this._clear(qx, qz, 1.3, 1.3) && !(this.world.plan && this.world.plan.hit({ x: qx, z: qz, r: 1.2 }, 0, 32 | 2));
     for (let t = 0; t < 14 && !p; t++) { const q = this._spot(hx + 1, hz + 1, 60, rand); if (!q) continue; if (!openAt(q.x, q.z + hz + 3.2) || !openAt(q.x, q.z - hz - 3.2)) continue; const xp = openAt(q.x + hx + 3.2, q.z), xn = openAt(q.x - hx - 3.2, q.z); if (!xp && !xn) continue; sideOpen = xp && xn ? 0 : xp ? 1 : -1; p = q; }
     if (!p) return;
@@ -92,7 +152,7 @@ export class Structures {
     const C = war
       ? { wall: [0x5a6272, 0x4c5462, 0x687080][i % 3], trim: 0x343a46, floor: 0x3a4048, roof: [0x39404b, 0x4a3a34, 0x2f3a36][i % 3], glow: [0xff5a3a, 0x4affc8, 0xffb02e][i % 3] }
       : { wall: [0xfff1d6, 0xffd9c2, 0xd9ecd0][i % 3], trim: [0xd8442f, 0x3f8f7a, 0xb06a2a][i % 3], floor: [0xe8c9a0, 0xf4f0e6, 0xc9a070][i % 3], roof: [0xd8553a, 0x4f9a8a, 0xc98a3a][i % 3], glow: 0xffe08a };
-    const B = { x, z, hx, hz, kind, k: 0, name: war ? ['DEPOT', 'GALLEY', 'STORES'][i % 3] : ['Market Hall', 'Kitchen', 'Pantry'][i % 3], color: C.roof };
+    const B = { x, z, hx, hz, kind, k: 0, name: at && at.name ? at.name[war ? 1 : 0] : war ? ['DEPOT', 'GALLEY', 'STORES'][i % 3] : ['Market Hall', 'Kitchen', 'Pantry'][i % 3], color: C.roof, walls: [], lintels: [], C };
     // floor
     { const b = new Builder(); b.box(C.floor, hx * 2 - 0.2, 0.06, hz * 2 - 0.2, 0, 0.03, 0); for (let k = -1; k <= 1; k++) b.box(C.trim, hx * 2 - 1.2, 0.02, 0.18, 0, 0.07, k * hz * 0.55); const m = b.build(); m.position.set(x, 0, z); this.game.scene.add(m); }
     // the room itself: a rug, shelves and lamps along the back wall, and whatever the place is for. One merged mesh, nothing to walk into.
@@ -104,33 +164,41 @@ export class Structures {
       if (kind === 'hall') { b.box(war ? 0x565e6e : 0xb07a44, hx * 0.9, 0.12, 1.3, 0, 0.9, hz * 0.45); for (let q = -2; q <= 2; q++) { b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.07, 0.07, 0.9, 5, q * hx * 0.2, 0.45, hz * 0.45); if (war) b.gbox(C.glow, 1.6, 0.5, 0.04, 0.3, q * hx * 0.18, 0.98, hz * 0.45); else { b.cyl(0xffffff, 0.3, 0.3, 0.04, 9, q * hx * 0.18, 0.98, hz * 0.45); b.ball([0xd8442f, 0xffd84a, 0x9ae06a][Math.abs(q) % 3], 0.14, 0, q * hx * 0.18, 1.1, hz * 0.45); } } }
       else if (kind === 'kitchen') { b.box(war ? 0x565e6e : 0xd8dde4, hx * 0.8, 1.0, 1.0, 0, 0.5, hz * 0.5); b.gbox(war ? C.glow : 0xffa040, war ? 2.2 : 1.6, hx * 0.5, 0.3, 0.06, 0, 0.5, hz * 0.5 + 0.5); for (let q = -1; q <= 1; q++) b.cyl(war ? 0x2a2f38 : 0x3a3a44, 0.34, 0.3, 0.4, 9, q * hx * 0.22, 1.2, hz * 0.5); }
       else { for (let q = 0; q < 5; q++) b.ball(war ? 0x6a7060 : 0xe6c890, 0.5, 0, -hx * 0.4 + (q % 3) * 0.8, 0.4 + (q > 2 ? 0.6 : 0), hz * 0.5 + (q > 2 ? 0.2 : 0), 1.3, 0.8, 1); b.box(war ? 0x565e6e : 0xc98a4a, 1.4, 1.2, 1.2, hx * 0.4, 0.6, hz * 0.5); }
-      const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); m.matrixAutoUpdate = false; m.updateMatrix(); this.game.scene.add(m); }
+      const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); m.userData.dyn = true; m.matrixAutoUpdate = false; m.updateMatrix(); this.game.scene.add(m); } // (dyn: the room is never cut up as part of the level, whatever is set down in it later)
     // walls: doors front and back, one in a side wall; each run is cut into sections that break on their own
     const sideDoor = sideOpen || (R0() < 0.5 ? 1 : -1), doors = { zp: 0, zn: 0, [sideDoor > 0 ? 'xp' : 'xn']: 0 };
     B.doors = [{ x, z: z + hz, nx: 0, nz: 1 }, { x, z: z - hz, nx: 0, nz: -1 }, { x: x + sideDoor * hx, z, nx: sideDoor, nz: 0 }];
+    if (at) { delete doors.zn; B.doors.splice(1, 1); } // the border building backs onto the edge: no back door
     for (const d of B.doors) { const ax = d.x + d.nx * 3, az = d.z + d.nz * 3; this._sweep(ax, az, 2, 2); if (this.world.plan) this.world.plan.claim('OBJ', { x: ax, z: az, r: 2.3 }, 0, 'doorway'); } // the ground outside each doorway stays open
     const seg = (ax, c, a0, a1) => { // a wall run along axis ax (0: along x at z=c, 1: along z at x=c) from a0 to a1
       const n = Math.max(1, Math.round((a1 - a0) / 3.6)), w = (a1 - a0) / n;
       for (let j = 0; j < n; j++) {
         const m = a0 + w * (j + 0.5), ox = ax ? c : m, oz = ax ? m : c, lx = ax ? WALL_T * 2 : w, lz = ax ? w : WALL_T * 2;
-        this._ob({ x: x + ox, z: z + oz, hx: lx / 2, hz: lz / 2, h: WALL_H, hp: 240, sturdy: true, wall: true, colors: [C.wall, C.trim] }, (b) => {
+        B.walls.push(this._ob({ x: x + ox, z: z + oz, hx: lx / 2, hz: lz / 2, h: WALL_H, hp: 240, sturdy: true, wall: true, run: ax * 2 + (c > 0 ? 1 : 0), colors: [C.wall, C.trim] }, (b) => {
           b.box(C.wall, lx, WALL_H, lz, 0, WALL_H / 2, 0); b.box(C.trim, lx + 0.06, 0.3, lz + 0.06, 0, 0.15, 0); b.box(C.trim, lx + 0.06, 0.16, lz + 0.06, 0, WALL_H - 0.08, 0);
           if (w > 2.4) { if (war) b.gbox(C.glow, 1.6, ax ? 0.5 : 1.1, 0.3, ax ? 1.1 : 0.5, 0, 2.2, 0); else b.box(0xbfe6f5, ax ? 0.5 : 1.3, 0.9, ax ? 1.3 : 0.5, 0, 2.0, 0); }
-        });
+        }));
       }
     };
     const side = (ax, c, halfLen, door) => {
+      if (door === undefined && at) { // the border building's blind walls back onto the edge: one solid piece each, drawn in one mesh (below)
+        const lx = ax ? WALL_T * 2 : halfLen * 2, lz = ax ? halfLen * 2 : WALL_T * 2, ox = ax ? c : 0, oz = ax ? 0 : c; at.solid = at.solid || new Builder();
+        at.solid.box(C.wall, lx, WALL_H, lz, ox, WALL_H / 2, oz); at.solid.box(C.trim, lx + 0.06, 0.3, lz + 0.06, ox, 0.15, oz); at.solid.box(C.trim, lx + 0.06, 0.16, lz + 0.06, ox, WALL_H - 0.08, oz);
+        for (let q = -1; q <= 1; q += 2) { if (war) at.solid.gbox(C.glow, 1.6, ax ? 0.5 : 1.1, 0.3, ax ? 1.1 : 0.5, ox + (ax ? 0 : q * halfLen * 0.5), 2.2, oz + (ax ? q * halfLen * 0.5 : 0)); else at.solid.box(0xbfe6f5, ax ? 0.5 : 1.3, 0.9, ax ? 1.3 : 0.5, ox + (ax ? 0 : q * halfLen * 0.5), 2.0, oz + (ax ? q * halfLen * 0.5 : 0)); }
+        this.world.obstacles.push({ x: x + ox, z: z + oz, hx: lx / 2, hz: lz / 2, h: WALL_H, alive: true, sturdy: true, wall: true, nobreak: true }); return; // (they carry the storeys above: they do not break)
+      }
       if (door === undefined) { seg(ax, c, -halfLen, halfLen); return; }
       if (door - DOOR > -halfLen + 0.4) seg(ax, c, -halfLen, door - DOOR);
       if (door + DOOR < halfLen - 0.4) seg(ax, c, door + DOOR, halfLen);
       // door frame: lintel only, nothing to walk into
       const b = new Builder(), lx = ax ? WALL_T * 2 + 0.1 : DOOR * 2, lz = ax ? DOOR * 2 : WALL_T * 2 + 0.1;
       b.box(C.trim, lx, 0.36, lz, 0, WALL_H - 0.18, 0); if (war) b.gbox(C.glow, 2, ax ? 0.08 : DOOR * 1.6, 0.08, ax ? DOOR * 1.6 : 0.08, 0, WALL_H - 0.44, 0); else b.box(0xfffbe8, ax ? 0.5 : DOOR * 1.7, 0.5, ax ? DOOR * 1.7 : 0.5, 0, WALL_H + 0.22, 0);
-      const m = b.build(); m.position.set(x + (ax ? c : door), 0, z + (ax ? door : c)); this.game.scene.add(m);
+      const m = b.build(); m.position.set(x + (ax ? c : door), 0, z + (ax ? door : c)); m.userData.dyn = true; this.game.scene.add(m); B.lintels.push({ m, ax, run: ax * 2 + (c > 0 ? 1 : 0) });
     };
     side(0, hz, hx, doors.zp); side(0, -hz, hx, doors.zn); side(1, hx, hz, doors.xp); side(1, -hx, hz, doors.xn);
-    // a little furniture, all breakable
-    const n = kind === 'hall' ? 4 : 3;
+    if (at && at.solid) { const m = at.solid.build(); m.position.set(x, 0, z); m.userData.dyn = true; m.matrixAutoUpdate = false; m.updateMatrix(); m.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); }); this.game.scene.add(m); at.solid = null; }
+    // a little furniture, all breakable (the border building keeps its floor for the strongbox: content.js)
+    const n = at ? 1 : kind === 'hall' ? 4 : 3;
     for (let j = 0; j < n; j++) {
       const fx = (j % 2 ? 1 : -1) * hx * rand(0.45, 0.7), fz = (j < 2 ? 1 : -1) * hz * rand(0.35, 0.6), cw = rand(0.8, 1.3);
       this._ob({ x: x + fx, z: z + fz, hx: cw, hz: 0.55, h: 1.0, hp: 55, colors: [C.trim, C.wall] }, (b) => {
@@ -145,8 +213,47 @@ export class Structures {
       else if (kind === 'kitchen') { b.box(C.trim, hx * 1.4, 0.5, hz * 1.2, 0, 0.55, 0); b.cyl(war ? 0x2a2f38 : 0xb0563a, 0.45, 0.55, 2.2, 8, hx * 0.5, 1.4, -hz * 0.4); b.cyl(war ? 0x2a2f38 : 0xb0563a, 0.3, 0.36, 1.5, 8, -hx * 0.5, 1.05, hz * 0.3); }
       else { for (let k = -2; k <= 2; k++) b.box(C.trim, 0.3, 0.36, hz * 2 + 0.6, k * hx * 0.42, 0.42, 0); b.box(war ? 0x5a5f48 : 0xc98a4a, 1.6, 1.1, 1.6, hx * 0.5, 0.85, hz * 0.3); }
       if (war) b.gbox(C.glow, 2, 0.5, 0.3, 0.5, -hx + 0.8, 0.5, hz - 0.8);
-      const m = b.build(); m.position.set(x, WALL_H, z); this.game.scene.add(m); B.roof = m; }
-    this.buildings.push(B);
+      const m = b.build(); m.position.set(x, WALL_H, z); m.userData.dyn = true; this.game.scene.add(m); B.roof = m; }
+    if (at) this._fortify(B); else this._roofHang(B);
+    this.buildings.push(B); return B;
+  }
+  // What rests on what (destruct.js hang()). The roof rests on the wall sections: with more than half of them gone it comes down
+  // into the room, sagging first; a door's lintel goes with the last section of its wall, or with the roof.
+  _roofHang(B) {
+    const D = this.game.level && this.game.level.destruct, C = B.C; if (!D || !D.hang || !B.walls.length || !B.roof) return;
+    const n = B.walls.length, need = Math.ceil(n * 0.45);
+    B.roofP = D.hang({
+      mesh: B.roof, supports: B.walls, need, sagAt: need + 2, sagAng: 0.02, x: B.x, z: B.z, hx: B.hx + 0.45, hz: B.hz + 0.45, y0: WALL_H, y1: WALL_H + 1.4, colors: [C.roof, C.trim, C.wall], swing: false, tilt: 0.05, text: ['Roof down!', 'ROOF DOWN'],
+      onFall: (p) => { B.roofDown = true; const r = B.roof; if (!r.visible || B.k > 0.25) r.visible = false; else { r.position.set(B.x, WALL_H, B.z); r.scale.set(1, 1, 1); } p._p0 = null; p._r0 = null; },
+      onDown: () => { B.roof = null; },
+    });
+    for (const L of B.lintels) D.hang({ mesh: L.m, supports: B.walls.filter((w) => w.run === L.run), need: 1, with: B.roofP, x: L.m.position.x, z: L.m.position.z, hx: L.ax ? 0.35 : DOOR, hz: L.ax ? DOOR : 0.35, y0: WALL_H - 0.4, y1: WALL_H + 0.5, colors: [C.trim, C.wall], quiet: true, swing: false, tilt: 0.1 });
+  }
+  // A building that carries storeys above it (the one at the far edge) keeps its walls: they cannot be broken, and are built to look it,
+  // with a buttress at every joint and a heavy footing.
+  _fortify(B) {
+    if (B.fort || !B.walls.length) return; B.fort = true;
+    const war = this.war, b = new Builder(), c1 = war ? 0x2a2f38 : 0x9a8a78, c2 = war ? 0x3c434e : 0xb8a894, seen = new Set();
+    const post = (px, pz) => { const k = Math.round(px * 4) + ':' + Math.round(pz * 4); if (seen.has(k)) return; seen.add(k); b.box(c2, 0.62, WALL_H + 0.1, 0.62, px, (WALL_H + 0.1) / 2, pz); b.box(c1, 0.8, 0.5, 0.8, px, 0.25, pz); b.box(c1, 0.74, 0.22, 0.74, px, WALL_H - 0.02, pz); };
+    for (const w of B.walls) {
+      w.hp = 1e9; w.hp0 = 1e9; w.nobreak = true;
+      const lx = w.hx > w.hz; post(w.x - B.x - (lx ? w.hx : 0), w.z - B.z - (lx ? 0 : w.hz)); post(w.x - B.x + (lx ? w.hx : 0), w.z - B.z + (lx ? 0 : w.hz));
+      b.box(c1, w.hx * 2 + 0.16, 0.42, w.hz * 2 + 0.16, w.x - B.x, 0.21, w.z - B.z);
+    }
+    const m = b.build(); m.position.set(B.x, 0, B.z); m.userData.dyn = true; m.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); }); this.game.scene.add(m);
+    const D = this.game.level && this.game.level.destruct; if (D && B.roofP) { const i = D.hung.indexOf(B.roofP); if (i >= 0 && B.roofP.state === 0) D.hung.splice(i, 1); for (let j = D.hung.length - 1; j >= 0; j--) if (D.hung[j].with === B.roofP && D.hung[j].state === 0) D.hung.splice(j, 1); B.roofP = null; }
+  }
+  // A bridge deck rests on its four posts. One gone: it sags to that side. Two gone: it comes down, carrying whoever is on it.
+  _deckHang(d, C) {
+    const D = this.game.level && this.game.level.destruct; if (!D || !D.hang || !d.posts.length || !d.mesh) return;
+    const y = d.y, alongX = d.hx > d.hz;
+    d.hung = D.hang({
+      mesh: d.mesh, supports: d.posts, need: d.posts.length - 1, x: d.x, z: d.z, hx: d.hx, hz: d.hz, y0: y - 0.4, y1: y + 0.9, colors: [C.top, C.side, C.trim], swing: false, tilt: 0, sagPose: false, quiet: true, wait: 0.5, dmg: 220, pdmg: 60,
+      onSag: (p) => { const lost = d.posts.find((q) => !q.alive) || d, s = (alongX ? lost.z - d.z : lost.x - d.x) >= 0 ? 1 : -1; D._pose(p, alongX ? 1 : 0, alongX ? 0 : 1, (alongX ? s : -s) * 0.05, d.x, y, d.z, 0.06); this.game.floatText(d.x, y + 2, d.z, this.war ? 'SPAN UNSTABLE' : 'The bridge is wobbling!', this.war ? 'grim' : 'cozy'); this.game.audio.play('break', { vol: 0.4 }); },
+      onFall: () => { d.falling = true; this.game.audio.play('rumble', { vol: 0.6 }); },
+      onDrop: (p, k) => { d.y = y * (1 - 0.94 * k); },
+      onDown: () => this._deckDown(d),
+    });
   }
   // The building the point is in (walls included), if any.
   buildingAt(x, z, m = 0) { for (const B of this.buildings) if (Math.abs(x - B.x) < B.hx + m && Math.abs(z - B.z) < B.hz + m) return B; return null; }
@@ -171,7 +278,7 @@ export class Structures {
       if (this.war) b.gbox(0xffb02e, 1.8, alongX ? w * 0.8 : 0.1, 0.06, alongX ? 0.1 : l * 0.8, 0, d.y - 0.42, 0);
       else for (let k = -2; k <= 2; k++) b.box([0xff5a7a, 0xffd84a, 0x6fd0ff][(k + 2) % 3], alongX ? 0.5 : 0.04, 0.4, alongX ? 0.04 : 0.5, alongX ? (k / 2.5) * d.hx : d.hx, d.y - 0.6, alongX ? d.hz : (k / 2.5) * d.hz);
     }
-    const m = b.build(); m.position.set(d.x, 0, d.z); this.game.scene.add(m); d.mesh = m;
+    const m = b.build(); m.position.set(d.x, 0, d.z); m.userData.dyn = true; this.game.scene.add(m); d.mesh = m; // (dyn: its own thing, never cut up as part of the level)
   }
   _terrace() {
     const hx = rand(4.6, 6), hz = rand(3.8, 5), p = this._spot(hx + 5.5, hz + 5.5); if (!p) return;
@@ -195,7 +302,7 @@ export class Structures {
     };
     edge(1, 1, hz, a > 0); edge(1, -1, hz, a < 0); edge(0, 1, hx, c > 0); edge(0, -1, hx, c < 0);
     for (const r of d.ramps) for (const s of [-1, 1]) { // ramp sides
-      if (r.dir[0]) this.world.obstacles.push({ x: r.x, z: r.z + s * (r.hz + 0.06), hx: r.hx, hz: 0.08, h: 0.6, alive: true }); else this.world.obstacles.push({ x: r.x + s * (r.hx + 0.06), z: r.z, hx: 0.08, hz: r.hz, h: 0.6, alive: true });
+      if (r.dir[0]) this.world.obstacles.push({ x: r.x, z: r.z + s * (r.hz + 0.06), hx: r.hx, hz: 0.08, h: 0.6, alive: true, nobreak: true }); else this.world.obstacles.push({ x: r.x + s * (r.hx + 0.06), z: r.z, hx: 0.08, hz: r.hz, h: 0.6, alive: true, nobreak: true }); // (part of the terrace, which stays)
     }
     // something worth climbing for
     { const b = new Builder(); if (war) { b.box(0x5a5f48, 1.1, 0.8, 1.1, 0, 0.4, 0); b.gbox(0x4affc8, 2, 0.5, 0.1, 0.5, 0, 0.86, 0); } else { b.cyl(0xb0563a, 0.5, 0.4, 0.6, 8, 0, 0.3, 0); b.cyl(0x4f9a3a, 0.7, 0.5, 0.7, 7, 0, 0.9, 0); b.cyl(0xff8ab0, 0.3, 0.2, 0.3, 6, 0.2, 1.3, 0.1); }
@@ -235,6 +342,7 @@ export class Structures {
         const ox = ax ? q * (hw - 0.3) : s * (dl - 0.4), oz = ax ? s * (dl - 0.4) : q * (hw - 0.3);
         d.posts.push(this._ob({ x: c.x + ox, z: c.z + oz, hx: 0.34, hz: 0.34, h: BRIDGE_Y, hp: 320, sturdy: true, post: true, colors: [C.side, C.trim] }, (bb) => { bb.box(C.side, 0.6, BRIDGE_Y - 0.3, 0.6, 0, (BRIDGE_Y - 0.3) / 2, 0); bb.box(C.trim, 0.8, 0.3, 0.8, 0, 0.15, 0); bb.box(C.trim, 0.8, 0.2, 0.8, 0, BRIDGE_Y - 0.5, 0); }));
       }
+      this._deckHang(d, C);
       this.used.push({ x: c.x, z: c.z, hx, hz }); if (PL) for (const e of ends) PL.claim('BIG', { x: e.x, z: e.z, hx: ax ? hw : rl, hz: ax ? rl : hw }, 0.6, 'bridge ramp'); this.decks.push(d); this.bridge = d;
       return;
     }
@@ -243,6 +351,7 @@ export class Structures {
   // (or walking up its ramp); everything else passes underneath.
   heightAt(x, z, fromY = 0) {
     let best = this._spanY ? this._spanY(x, z) : 0; if (!(fromY > 0)) fromY = 0;
+    if (this._stepY) { const hs = this._stepY(x, z); if (hs > best) best = hs; } // stepped terraces and courts built with the level (world.js "height")
     const ds = this.decks;
     for (let i = 0; i < ds.length; i++) {
       const d = ds[i]; if (d.dead) continue;
@@ -317,21 +426,33 @@ export class Structures {
   // True when the point is underneath a standing bridge deck (cover from above).
   under(x, z, y) { for (const d of this.decks) if (d.bridge && !d.dead && y < d.y - 1.3 && Math.abs(x - d.x) <= d.hx && Math.abs(z - d.z) <= d.hz) return true; return false; }
   // Bring a bridge down: whatever is on it falls, whatever is under it is crushed.
+  // A deck that hangs on its posts (see _deckHang) only has posts knocked out here: it then sags and falls by the same rules as
+  // everything else that is held up, and _deckDown finishes the job when it lands.
   collapseDeck(d) {
-    if (!d || d.dead) return; d.dead = true;
-    const g = this.game, fx = g.fx, war = this.war;
-    if (d.mesh) { g.scene.remove(d.mesh); d.mesh.traverse((o) => o.geometry && o.geometry.dispose()); d.mesh = null; }
-    for (const p of d.posts) if (p.alive) { if (this.world.removeObstacle) this.world.removeObstacle(p); else p.alive = false; }
+    if (!d || d.dead) return;
+    if (d.hung) { let n = d.posts.filter((p) => p.alive).length; for (const p of d.posts) if (p.alive && n > d.posts.length - 2) { n--; if (this.world.removeObstacle) this.world.removeObstacle(p); else p.alive = false; } return; }
+    this._deckDown(d);
+  }
+  _deckDown(d) {
+    if (!d || d.dead) return; d.dead = true; d.falling = false;
+    const g = this.game, fx = g.fx, war = this.war, hung = !!d.hung;
+    if (d.mesh && !hung) { g.scene.remove(d.mesh); d.mesh.traverse((o) => o.geometry && o.geometry.dispose()); } d.mesh = null; // (a hung deck's mesh fell with it and is cleared away by destruct.js)
+    for (const p of d.posts) if (p.alive) { p.alive = false; if (p.mesh) { p.mesh.traverse((m) => m.geometry && m.geometry.dispose()); g.scene.remove(p.mesh); } } // (the routes are worked out again once, below)
     const alongX = d.hx > d.hz, n = 7;
     for (let i = 0; i < n; i++) { const t = (i / (n - 1) - 0.5) * 2, x = d.x + (alongX ? t * d.hx : rand(-1, 1)), z = d.z + (alongX ? rand(-1, 1) : t * d.hz); fx.dust(x, z, 6, 0.6, 4); if (fx.ring) fx.ring(x, z, 0.4, 3, 0.35, war ? 0xff8a3a : 0xffffff, 1.6, 0.1); if (fx.splat) fx.splat(x, z, 1.6, war ? 0x1a1a1a : 0xc98a4a); }
     fx.shake(0.7); g.audio.play('explode', { vol: 0.8 }); g.audio.play('rumble', { vol: 0.6 });
-    for (const e of g.enemyTargets) if (e.alive && Math.abs(e.x - d.x) < d.hx + 1 && Math.abs(e.z - d.z) < d.hz + 1) g.damage(e, 220, { x: e.x, z: e.z, y: 1.5, kind: 'crush' });
-    const pl = g.player; if (pl && pl.alive && Math.abs(pl.x - d.x) < d.hx + 0.5 && Math.abs(pl.z - d.z) < d.hz + 0.5 && (pl.gy || 0) < d.y - 1.3) pl.takeDamage(60, { dx: 0, dz: 0 });
+    if (!hung) { // (a hung deck has already crushed what was under it, sparing whoever rode it down)
+      for (const e of g.enemyTargets) if (e.alive && Math.abs(e.x - d.x) < d.hx + 1 && Math.abs(e.z - d.z) < d.hz + 1) g.damage(e, 220, { x: e.x, z: e.z, y: 1.5, kind: 'crush' });
+      const pl = g.player; if (pl && pl.alive && Math.abs(pl.x - d.x) < d.hx + 0.5 && Math.abs(pl.z - d.z) < d.hz + 0.5 && (pl.gy || 0) < d.y - 1.3) pl.takeDamage(60, { dx: 0, dz: 0 });
+    }
     g.banner(war ? 'SPAN DOWN' : 'The bridge is down!', 'warn', 1.6);
-    // the wreck stays as low cover across the road
+    // the wreck stays as low cover across the road (never on a route, the track or a goal: the way under the span stays open)
+    const PL = this.world.plan;
     for (let i = 0; i < 3; i++) { const t = (i - 1) * 0.6, x = d.x + (alongX ? t * d.hx : 0), z = d.z + (alongX ? 0 : t * d.hz), w = alongX ? d.hx * 0.24 : d.hz * 0.8, l = alongX ? d.hz * 0.8 : d.hx * 0.24;
+      if (PL && PL.hit({ x, z, hx: w + 1.5, hz: l + 1.5 }, 0, 1 | 2 | 4 | 8 | 16)) continue;
+      if (g.level && g.level.clearOf && !g.level.clearOf(x, z, w, l)) continue; // (nor on an objective, a machine or a bounce pad)
       this._ob({ x, z, hx: w, hz: l, h: 1.3, hp: 140, isRubble: true, colors: [0x8a8f98, 0x5a5f68] }, (b) => { b.box(war ? 0x4a5160 : 0xc98a4a, w * 2, 0.5, l * 2, 0, 0.3, 0, rand(-0.12, 0.12), rand(-0.2, 0.2), rand(-0.12, 0.12)); b.box(war ? 0x33383f : 0xb06a2a, w * 1.4, 0.5, l * 1.3, rand(-0.3, 0.3), 0.75, 0, rand(-0.2, 0.2), rand(-0.4, 0.4), rand(-0.2, 0.2)); }); }
-    if (this.world.rebuildNav) this.world.rebuildNav();
+    if (this.world.navDirty) this.world.navDirty(); else if (this.world.rebuildNav) this.world.rebuildNav();
   }
 
   // ------------------------------------------------------------------ traversal
@@ -339,7 +460,7 @@ export class Structures {
     const war = this.war, b = this.b, span = Math.min(b.x1 - b.x0, b.z1 - b.z0);
     const tower = (x, z) => {
       this._sweep(x, z, 1.2, 1.2);
-      this._ob({ x, z, hx: 0.36, hz: 0.36, h: ZIP_Y, colors: [0x8a8f98] }, (bb) => {
+      this._ob({ x, z, hx: 0.36, hz: 0.36, h: ZIP_Y, nobreak: true, colors: [0x8a8f98] }, (bb) => { // cannot be destroyed: a fallen tower left its cable hanging in the air
         bb.cyl(war ? 0x3c4148 : 0xb06a2a, 0.2, 0.3, ZIP_Y + 0.6, 7, 0, (ZIP_Y + 0.6) / 2, 0); bb.cyl(war ? 0x23272e : 0x8a4f22, 0.7, 0.8, 0.2, 8, 0, 0.1, 0); bb.box(war ? 0x23272e : 0xd8442f, 1.3, 0.14, 0.3, 0, ZIP_Y + 0.5, 0);
         if (war) bb.gbox(0x4affc8, 2.2, 0.26, 0.26, 0.26, 0, ZIP_Y + 0.9, 0); else { bb.cyl(0xffd84a, 0.34, 0.34, 0.12, 8, 0, ZIP_Y + 0.86, 0); bb.box(0xfffbe8, 0.5, 0.6, 0.04, 0.5, ZIP_Y + 0.1, 0); }
         bb.torus && bb.torus(war ? 0x4affc8 : 0xffd84a, 1.5, 0.05, 0, 0.06, 0);
@@ -430,9 +551,18 @@ export class Structures {
       if (!e || e.alive === false || (e.def && e.def.fly)) return;
       let gy = e.gy || 0;
       if (e.gyHold !== undefined) { gy = damp(gy, e.gyHold, 14, dt); e.gyHold = undefined; }
-      else { const want = this.heightAt(e.x, e.z, gy); gy = want > gy ? Math.min(want, gy + 14 * dt) : Math.max(want, gy - (6 + (gy - want) * 9) * dt); }
+      else {
+        // a unit that has not moved, at the height it asked from last time, over the same set of decks, stands on the same ground:
+        // the answer is kept (and asked again every half second regardless, in case the ground itself moved)
+        let want;
+        if (e._gx === e.x && e._gz === e.z && e._gf === gy && e._gv === gver && (e._gn = (e._gn | 0) + 1) < 30) want = e._gw;
+        else { want = this.heightAt(e.x, e.z, gy); e._gx = e.x; e._gz = e.z; e._gf = gy; e._gv = gver; e._gw = want; e._gn = 0; }
+        if (want === gy) { if (e._gn === 0) e._gc = gy < 2 && this.under(e.x, e.z, gy); e.gy = gy; e.covered = e._gc; return; } // settled: what is overhead is kept with it
+        gy = want > gy ? Math.min(want, gy + 14 * dt) : Math.max(want, gy - (6 + (gy - want) * 9) * dt);
+      }
       e.gy = gy; e.covered = gy < 2 && this.under(e.x, e.z, gy);
     };
+    let gver = 0; for (let i = 0; i < this.decks.length; i++) if (!this.decks[i].dead) gver++; // (a deck going down changes the ground under everyone: every kept answer is dropped)
     step(p);
     for (const e of g.enemies) step(e);
     if (g.allyTargets) for (const e of g.allyTargets) if (e !== p) step(e);
@@ -440,7 +570,7 @@ export class Structures {
 
     // --- a bridge with two posts gone comes down
     this.collT -= dt;
-    if (this.collT <= 0) { this.collT = 0.3; for (const d of this.decks) if (d.bridge && !d.dead && d.posts.length && d.posts.filter((q) => q.alive).length <= d.posts.length - 2) this.collapseDeck(d); }
+    if (this.collT <= 0) { this.collT = 0.3; for (const d of this.decks) if (d.bridge && !d.dead && !d.hung && d.posts.length && d.posts.filter((q) => q.alive).length <= d.posts.length - 2) this.collapseDeck(d); }
 
     // --- roofs lift when you are in a building, at its door, or aiming into it
     let inB = null;
@@ -448,12 +578,13 @@ export class Structures {
       const here = Math.abs(p.x - B.x) < B.hx + 2.2 && Math.abs(p.z - B.z) < B.hz + 2.2, aim = p.aimPoint && Math.abs(p.aimPoint.x - B.x) < B.hx && Math.abs(p.aimPoint.z - B.z) < B.hz && Math.hypot(p.aimPoint.x - p.x, p.aimPoint.z - p.z) < 22;
       if (Math.abs(p.x - B.x) < B.hx && Math.abs(p.z - B.z) < B.hz) inB = B;
       B.k = damp(B.k, here || aim ? 1 : 0, here || aim ? 9 : 5, dt);
-      const r = B.roof, k = B.k; r.visible = k < 0.97; r.position.y = WALL_H + k * k * 7; r.scale.set(1 - k * 0.25, Math.max(0.05, 1 - k), 1 - k * 0.25);
+      const r = B.roof, k = B.k; if (B.roofDown || !r) continue; // (the roof has come down: destruct.js has it)
+      r.visible = k < 0.97; r.position.y = WALL_H + k * k * 7; r.scale.set(1 - k * 0.25, Math.max(0.05, 1 - k), 1 - k * 0.25);
     }
-    if (!this._annexed) { this._annexed = true; const sk = g.world && g.world.skyline; if (sk) try { sk.annex(this, g); } catch (e) { console.warn('[skyline] annex', e); } } // storeys above the building at the far edge (skyline.js)
+    if (!this._annexed) { this._annexed = true; const sk = g.world && g.world.skyline; if (sk) try { const A = sk.annex(this, g); if (A) this._fortify(A); } catch (e) { report('structures:annex', e); } } // (whatever carries storeys keeps its walls) // storeys above the building at the far edge (skyline.js)
     if (inB !== this.inB && inB && inB.annex && !inB.annexDone) { inB.annexDone = true; g.world.skyline.enterAnnex(inB, g); }
     if (inB !== this.inB) { this.inB = inB; if (inB) g.floatText(p.x, 3.6 + (p.gy || 0), p.z, inB.name, this.war ? 'grim' : 'cozy');
-      if (inB && !inB.visited) { inB.visited = true; try { g.zones.orb(inB.x, inB.z, 'mend'); g.audio.play('chime', { pitch: 1.1 }); } catch (e) { /* no orb here */ } } } // the first time in, something is waiting on the rug
+      if (inB && !inB.visited) { inB.visited = true; try { g.zones.orb(inB.x, inB.z, 'mend'); g.audio.play('chime', { pitch: 1.1 }); } catch (e) { report('structures:visitOrb', e); /* no orb here */ } } } // the first time in, something is waiting on the rug
 
     // --- camera: follow height, lean in indoors, pull back for bosses and big wind-ups
     px.lift = (p.gy || 0) * 0.85 + (p.y || 0) * 0.25;

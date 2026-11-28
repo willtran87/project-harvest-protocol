@@ -4,11 +4,15 @@ body.talking #hub { opacity: 0.12; filter: saturate(0.4); pointer-events: none; 
 body.talking #dialog { background: linear-gradient(0deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0.45)); }
 .overlay.epi { background: rgba(0, 0, 0, 0.82); }
 .overlay.epi .card { max-width: 640px; max-height: 92vh; overflow: auto; }
+@media (max-height: 680px) { /* a 640-high window: the whole card and its button, without scrolling */
+  .overlay.epi .card { padding: 12px 24px; } .overlay.epi .card h1 { font-size: 30px; margin: 0; } body[data-theme='horror'] .overlay.epi .card h1 { font-size: 20px; }
+  .overlay.epi .card .subt { margin-bottom: 6px; } .overlay.epi .card p { margin: 5px 0; } .overlay.epi .lines { margin: 6px 0 8px; gap: 3px 26px; font-size: 16px; } .overlay.epi .card .btns { margin-top: 4px; }
+}
 .dbox .skip { top: -44px; }
 .dbox .who.chorus { color: #c48aff; letter-spacing: 0.06em; }
 body[data-theme='horror'] .dbox .who.chorus { color: #ff78dc; }
 /* the line where Tabs becomes T.A.B.S.: the portrait frame flares once and the name slides in */
-@keyframes turned-cv { 0% { filter: brightness(3) saturate(0); transform: scale(1.08); } 60% { filter: brightness(1.4); } 100% { filter: none; transform: none; } }
+@keyframes turned-cv { 0% { filter: brightness(1.4); transform: scale(1.1); } 45% { filter: brightness(1.15); transform: scale(1.03); } 100% { filter: none; transform: none; } } /* (the change itself is drawn in the portrait: ui/portraits.js) */
 @keyframes turned-who { 0% { letter-spacing: 0.6em; opacity: 0; } 100% { letter-spacing: normal; opacity: 1; } }
 .dbox canvas.turned { animation: turned-cv 0.9s ease-out 1; }
 .dbox .who.turned { animation: turned-who 0.7s ease-out 1; }
@@ -46,6 +50,54 @@ body.flyover #hud, body.flyover #floats { opacity: 0; pointer-events: none; }
 #cine.inset .skip::after { content: 'space to continue'; font-size: 12px; }
 /* while a boss card is up, the objective panel, boss bar and banners stand down: the name is said once */
 body.bosscard #banner, body.bosscard #hud, body.bosscard #floats { opacity: 0; transition: opacity 0.2s; }
+/* ================= menus: the title's settings panel and its saved-games block ================= */
+/* the title menu's own buttons are 260 wide; the small ones inside its settings panel must not be (they ran out of the panel) */
+#title .menu .settings .btn { min-width: 0; text-align: center; }
+#ui #title .foot { bottom: 44px; } /* clear of the build tag in the corner (ui/faultui.js) */
+.settings .savebox { grid-column: 1 / -1; display: grid; gap: 6px; }
+.savebox .saveslots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.savebox .saveslots .btn { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 4px; line-height: 1.2; }
+.savebox .saveslots .btn b { font-size: 14px; }
+.savebox .saveslots .btn small { font-size: 13px; font-weight: 400; opacity: 0.8; }
+.savebox .saveslots .btn.on { background: var(--accent); color: #fff; }
+body[data-theme='horror'] .savebox .saveslots .btn.on { background: rgba(61, 220, 132, 0.22); color: var(--accent2); }
+.savebox .savelbl { margin-top: 4px; font-size: 14px; color: var(--ink2); }
+.savebox .saveacts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.savebox .saveacts .btn { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.savebox .saveacts .btn.warn { color: var(--bad); border-color: var(--bad); }
+body[data-theme='horror'] .savebox .btn { font-size: 13px; }
+body[data-theme='horror'] .savebox .saveacts { grid-template-columns: 1fr; } /* the war lettering is wide: one to a row */
+/* a question asked in the game's own panel (ui/orders.js ask): reset a slot, bring a saved game back, start fresh */
+.overlay.ask { z-index: 50; background: rgba(0, 0, 0, 0.62); }
+.overlay.ask .card { width: min(520px, 92vw); min-width: 0; box-sizing: border-box; }
+.overlay.ask .card h1 { font-size: 28px; }
+body[data-theme='horror'] .overlay.ask .card h1 { font-size: 18px; }
+.askb { margin: 8px 0 12px; font-size: 16px; line-height: 1.4; text-align: center; }
+body[data-theme='horror'] .askb { font-size: 14px; }
+.askin { display: block; width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 8px 10px; background: var(--bg2); color: var(--ink); border: var(--border) solid var(--line); border-radius: calc(var(--panel-radius) * 0.5); word-break: break-all; }
+.askin:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.askerr { min-height: 20px; margin: 6px 0 2px; font-size: 14px; color: var(--bad); text-align: center; }
+/* the result card: what the run opened up, straight under the title (ui.showResult) */
+.rgot { display: flex; flex-wrap: wrap; gap: 6px 8px; justify-content: center; margin: 0 0 10px; }
+.rgot .rg { display: inline-flex; gap: 7px; align-items: baseline; padding: 3px 12px; border: 2px solid var(--line); border-radius: 999px; background: var(--bg2); font-size: 14px; line-height: 1.3; }
+.rgot .rg b { font-family: var(--font-head); font-size: 13px; color: var(--accent); text-transform: var(--caps); letter-spacing: var(--ls); white-space: nowrap; }
+.rgot .rg i { font-style: normal; color: var(--ink2); font-size: 13px; white-space: nowrap; }
+.rgot .rg.new { border-color: var(--good); } .rgot .rg.new b { color: var(--good); }
+.rgot .rg.gift, .rgot .rg.card { border-color: var(--gold); } .rgot .rg.gift b, .rgot .rg.card b { color: var(--gold); }
+body[data-theme='horror'] .rgot .rg { border-radius: 2px; border-width: 1px; font-size: 13px; }
+/* Line 22 on your wing: a name card with its face when it joins, and the same card for each thing it says (ui.wingCard) */
+#wingcard { position: absolute; left: 14px; top: 40vh; display: grid; grid-template-columns: 60px auto; gap: 10px; align-items: center; padding: 6px 14px 6px 6px; max-width: min(380px, 36vw); pointer-events: none; animation: wingin 0.32s cubic-bezier(0.2, 1.4, 0.4, 1); transition: opacity 0.3s, transform 0.3s; }
+#wingcard.out { opacity: 0; transform: translateX(-14px); }
+#wingcard canvas { width: 60px; height: 60px; image-rendering: pixelated; border: 2px solid var(--line); border-radius: 8px; display: block; }
+#wingcard .wn { font-family: var(--font-head); font-weight: 700; font-size: 16px; color: var(--accent); text-transform: var(--caps); letter-spacing: var(--ls); }
+#wingcard .wr { display: block; font-size: 13px; font-style: normal; color: var(--ink2); line-height: 1.2; }
+#wingcard .wl { display: block; margin-top: 2px; font-size: 15px; line-height: 1.25; }
+#wingcard.first { border-color: var(--accent); }
+body[data-theme='horror'] #wingcard { background: rgba(6, 12, 10, 0.92); }
+body[data-theme='horror'] #wingcard .wn { font-size: 14px; color: var(--accent2); }
+body[data-theme='horror'] #wingcard .wl { font-size: 13px; }
+@keyframes wingin { 0% { opacity: 0; transform: translateX(-24px); } 100% { opacity: 1; transform: none; } }
+body.bosscard #wingcard, body.flyover #wingcard, body.breaking #wingcard { opacity: 0; }
 /* the Chorus speaking mid-fight: quieter than a Tabs banner, in its own colour */
 .bn.chorus { border-color: #c48aff; color: #7a4aa8; font-style: italic; opacity: 0.92; }
 body[data-theme='horror'] .bn.chorus { border-color: #ff78dc; color: #ffb0ea; font-style: normal; letter-spacing: 0.05em; }

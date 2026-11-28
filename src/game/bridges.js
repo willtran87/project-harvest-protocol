@@ -157,6 +157,22 @@ export function planBridges(SHP, o) {
         eb.at(x, 0, z, yaw); eb.box(C.stone, 1.5, 2.6, 1.5, 0, 1.3, 0); eb.box(C.stoneL, 1.8, 0.3, 1.8, 0, 2.75, 0); eb.box(C.trim, 1.56, 0.3, 1.56, 0, 2.0, 0); lamp(eb, 0, 2.9, 0);
         W.obstacles.push({ x, z, hx: 0.8, hz: 0.8, h: 3, alive: true, sturdy: true, edge: true, kind: 'pylon' });
       }
+      // cover on the span itself: crate stacks (sandbag blocks in the war layer) set alternately against the two rails, so a long crossing
+      // is not a bare shooting gallery. They stand hard against the sides (the middle keeps well over a route's width), never on a lifting
+      // leaf, and are part of the span's own mesh (a rope bridge takes its cover down with it).
+      if (s.L >= 24 && s.w >= 4.85) { // (narrower than that and 6 clear could not be kept: 2 x (w - 1.3 deep - half a route cell))
+        const big = s.w >= 8, ca = big ? 1.3 : 0.6, la = big ? 1.6 : 1.4; s.cover = []; // (1.2 deep on an ordinary span: enough to shield a frame hugging the rail from fire along the span, and the way down the middle keeps over 6)
+        for (let t = 6.5, n = hsh(seed + 5, s.i) & 1; t <= s.L - 6.5; t += big ? 8 : 9.5, n++) {
+          if (ty === 'draw' && Math.abs(t - s.tc) < s.leaf + 2.8) continue;
+          const sd = n % 2 ? 1 : -1, c = sd * (s.w - ca - 0.1), [x, z] = P3(t, c), y = yAt(s, t), pitch = -Math.atan2(yAt(s, t + 0.6) - yAt(s, t - 0.6), 1.2);
+          b.at(x, 0, z, yaw);
+          if (horror) { for (let r = 0; r < 3; r++) b.box(r % 2 ? 0x6a6454 : 0x8a826c, ca * 2 - r * 0.16, 0.46, la * 2 - 0.1 - r * 0.2, 0, y + 0.23 + r * 0.44, 0, pitch, 0, 0); b.box(0x5d6676, 0.12, 1.5, la * 2 - 0.3, -sd * (ca - 0.1), y + 0.75, 0, pitch, 0, 0); for (let q = -1; q <= 1; q++) b.box(q ? 0xe9b22a : 0x15171b, 0.14, 0.3, (la * 2 - 0.3) / 3, -sd * ca, y + 1.3, q * (la * 2 - 0.3) / 3, pitch, 0, 0); b.gbox(P.glow, 2.2, 0.16, 0.16, la * 1.2, 0, y + 1.42, 0); }
+          else { b.box(C.wood, ca * 2, 0.95, la * 1.15, 0, y + 0.48, -la * 0.4, pitch, 0, 0); b.box(C.woodD, ca * 2 + 0.06, 0.12, la * 1.15 + 0.06, 0, y + 0.5, -la * 0.4, pitch, 0, 0); b.box(C.trim, ca * 1.5, 0.6, la * 0.8, 0, y + 1.25, -la * 0.45, pitch, n * 0.4, 0); b.cyl(C.woodD, Math.min(0.55, ca * 0.9), Math.min(0.55, ca * 0.9), 1.25, 9, 0, y + 0.62, la * 0.6); b.cyl(C.ironL, Math.min(0.57, ca * 0.92), Math.min(0.57, ca * 0.92), 0.12, 9, 0, y + 0.9, la * 0.6); }
+          const ax = Math.abs(s.uz) * ca + Math.abs(s.ux) * la, az = Math.abs(s.ux) * ca + Math.abs(s.uz) * la, diag = Math.abs(s.ux) > 0.2 && Math.abs(s.uz) > 0.2;
+          const ob = { x, z, hx: diag ? ca * 0.9 : ax, hz: diag ? ca * 0.9 : az, h: 1.5, alive: true, sturdy: true, edge: true, kind: 'bridgecover', span: s }; // (edge: the deck is wider than the footprint's wobbling line)
+          W.obstacles.push(ob); s.cover.push(ob);
+        }
+      }
       if (own) { const m = own.build(); m.userData.keepOutside = true; scene.add(m); s.mesh = m; ropes.push(m); }
       if (ty === 'draw') {
         for (const sg of [-1, 1]) {
@@ -214,7 +230,7 @@ export function planBridges(SHP, o) {
       const [t, c] = loc(s, x, z); if (t < -r || t > s.L + r || Math.abs(c) > s.w + r) continue;
       s.hp -= dmg; if (s.hp > 0) continue;
       s.open = false; if (!s.redundant || !joined(s)) { s.open = true; s.hp = 1; continue; }
-      s.gone = true; s.mesh.visible = false; block(s, true, 0.4, s.L - 0.4); if (game) shove(s, game, 0, s.L, 30);
+      s.gone = true; s.mesh.visible = false; for (const o of s.cover || []) o.alive = false; block(s, true, 0.4, s.L - 0.4); if (game) shove(s, game, 0, s.L, 30);
       if (world.splash) for (let q = 1; q < 6; q++) world.splash(s.ax + s.ux * s.L * q / 6, s.az + s.uz * s.L * q / 6, 2.2);
       if (game && game.floatText) game.floatText(s.ax + s.ux * s.L / 2, 3.5, s.az + s.uz * s.L / 2, ['The bridge is out!', 'SPAN DOWN'][Theme.idx], Theme.idx ? 'grim' : 'cozy');
     }

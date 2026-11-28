@@ -18,10 +18,10 @@ export const PLACE_KIND = {
 export const PLACES = {
   parade: { center: 'parade', names: [
     ['Grandstand Row', 'REVIEW STAND', 'plaza'], ['Float Yard', 'MARSHALLING YARD', 'yard'], ['Ribbon Mile', 'CONVOY MILE', 'parade'],
-    ['Brass Band Corner', 'SIGNAL CORNER', 'court'], ['Confetti Works', 'MUNITIONS WORKS', 'parade'], ['Lemonade Steps', 'FUEL STEPS', 'garden']] },
+    ['Brass Band Corner', 'SIGNAL CORNER', 'court'], ['Confetti Works', 'MUNITIONS WORKS', 'parade'], ['Lemonade Steps', 'FUEL STEPS', 'garden'], ['Bunting Wharf', 'SIGNAL WHARF', 'dock']] },
   banquet: { center: 'banquet', indoor: true, names: [
     ['The Pass', 'CONTROL DECK', 'banquet'], ['Roast Hall', 'FURNACE HALL', 'kitchen'], ['Wine Cellar', 'COOLANT CELLAR', 'ice'],
-    ['Bakehouse', 'FOUNDRY', 'kitchen'], ['Scullery', 'WASH BAY', 'banquet'], ['Larder', 'MAGAZINE', 'yard']] },
+    ['Bakehouse', 'FOUNDRY', 'kitchen'], ['Scullery', 'WASH BAY', 'banquet'], ['Larder', 'MAGAZINE', 'yard'], ['Sugar Loft', 'POWDER LOFT', 'banquet']] },
   nightfair: { center: 'nightfair', names: [
     ['Midway', 'STAGING MIDWAY', 'plaza'], ['Helter Skelter', 'WATCH SPIRE', 'fair'], ['Hall of Mirrors', 'DECOY HALL', 'fair'],
     ['Toffee Apple Row', 'ORDNANCE ROW', 'bazaar'], ['Big Top', 'COMMAND TENT', 'fair'], ['Coconut Shy', 'PROVING RANGE', 'garden']] },

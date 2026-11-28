@@ -8,7 +8,7 @@ window.measureThreat = async function measureThreat(types, seconds = 20, count =
   const out = {};
   for (const type of types) {
     hp.theme('horror'); Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none' });
-    hp.start('m1'); for (let i = 0; i < 40 && !(app.battle && app.battle.player); i++) await sleep(150); // the battle is built a frame or two after the call
+    await hp.start('m1'); // resolves once set-up (and warm-up, when it runs) is done and the mission is running
     const b = app.battle, p = b.player, def = en.ENEMY_DEFS[type], mine = new Set();
     b.state = 'play'; p.control = false;
     for (let i = 0; i < 90; i++) b.update(1 / 60); // let the intro run out

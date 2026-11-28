@@ -1,9 +1,16 @@
 /* in-battle display, second half (ui/hudx.js): banner strip, merged numbers, low-health edge, prompts, guide, result extras */
 
+/* ---- the opening: no interface at all until control is handed over (game/cine.js holds the flag through the fly-over, the drop and the unfold).
+   It goes at once, with no fade-out, and nothing else (the title card's dimming rule) may bring it part of the way back. ---- */
+body.flyover #hud, body.flyover #floats, body.flyover #banner { opacity: 0 !important; transition: none !important; pointer-events: none; }
+
 /* ---- banners: one at a time, in a strip under the objective panel instead of across the middle of the fight ---- */
 #banner { left: 16px; top: 148px; transform: none; align-items: flex-start; max-width: min(34vw, 460px); }
 .bn { font-size: calc(17px * var(--ts, 1)); padding: 7px 14px; white-space: normal; line-height: 1.25; text-align: left; }
 body[data-theme='horror'] .bn { font-family: var(--font-body); font-size: calc(14px * var(--ts, 1)); text-transform: uppercase; letter-spacing: 0.03em; } /* sentences in the plainer face */
+
+/* the wingmate's card hangs from the lower left, clear of the banner strip: at 40vh a three-line banner ran into it at 1024x640 */
+body #wingcard { top: auto; bottom: 34vh; }
 
 /* ---- floating text ---- */
 .ft.merged { font-size: 1.25em; }
@@ -56,12 +63,17 @@ body.noshake #h-use.live { animation: none; }
 #hud .boss.target .meter { height: 7px; }
 
 /* ---- low health: a red edge that breathes, on top of the pulsing bar ---- */
-.lowvig { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: radial-gradient(ellipse at center, transparent 52%, rgba(200, 20, 20, 0.5) 100%); }
-body[data-theme='cozy'] .lowvig { background: radial-gradient(ellipse at center, transparent 55%, rgba(226, 97, 74, 0.42) 100%); }
-.lowvig.on { opacity: calc(0.55 + 0.45 * var(--k, 0)); animation: lowbreath 1.5s ease-in-out infinite; }
-@keyframes lowbreath { 50% { opacity: 0.3; } }
+/* the tint is strongest along the screen's edges (closest-side), with a thin hard frame so it shows over any floor, warm ones included */
+.lowvig { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: radial-gradient(ellipse closest-side at center, transparent 68%, rgba(215, 20, 20, 0.6) 100%); box-shadow: inset 0 0 0 4px rgba(255, 52, 40, 0.9); }
+body[data-theme='cozy'] .lowvig { background: radial-gradient(ellipse closest-side at center, transparent 70%, rgba(206, 40, 72, 0.5) 100%); box-shadow: inset 0 0 0 5px rgba(214, 48, 84, 0.85); }
+.lowvig.on { opacity: calc(0.6 + 0.4 * var(--k, 0)); animation: lowbreath 1.5s ease-in-out infinite; }
+@keyframes lowbreath { 50% { opacity: 0.35; } }
 body.noshake .lowvig.on { animation: none; }
 .vrow.hp.low .meter { outline: 2px solid var(--bad); outline-offset: 1px; }
+/* the market's health is a masked row of hearts, which cannot carry an outline: the whole vitals panel is ringed instead, in both layers */
+#hud .vitals:has(.vrow.hp.low) { box-shadow: 0 0 0 3px var(--bad), 0 0 16px 3px var(--bad); animation: lowpanel 0.75s ease-in-out infinite; }
+@keyframes lowpanel { 50% { box-shadow: 0 0 0 3px var(--bad), 0 0 0 0 var(--bad); } }
+body.noshake #hud .vitals:has(.vrow.hp.low) { animation: none; }
 
 /* ---- off-screen threats: larger, outlined, and a different shape while a big move is winding up ---- */
 .tarrow { border-top-width: 12px; border-bottom-width: 12px; border-left-width: 22px; opacity: 0.8; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff) drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
@@ -78,9 +90,11 @@ body.cb .tarrow { border-left-color: #2aa0ff; } body.cb .tarrow.big { border-lef
 #hud .tut { bottom: 132px; font-size: calc(16px * var(--ts, 1)); }
 #hud .tut.moment { left: auto; right: 16px; bottom: 132px; transform: none; max-width: min(360px, 30vw); font-size: calc(14px * var(--ts, 1)); padding: 8px 12px; }
 #hud .tut.moment.done { transform: translateY(-8px); }
-.newmark { position: absolute; left: 0; top: 0; pointer-events: none; text-align: center; font: 700 13px/1.1 var(--font-body); color: var(--gold); text-shadow: 0 1px 0 #000, 0 -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000; will-change: transform; }
-.newmark i { display: block; margin: 0 auto 2px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 13px solid var(--gold); animation: usepulse 0.8s ease-in-out infinite; }
-.newmark span { display: block; white-space: nowrap; }
+/* the newcomer's marker: a name plate with a bouncing pointer under it, large enough to find in a busy square */
+.newmark { position: absolute; left: 0; top: 0; pointer-events: none; display: flex; flex-direction: column-reverse; align-items: center; font: 700 14px/1.1 var(--font-body); will-change: transform; }
+.newmark i { display: block; margin: 2px auto 0; width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 16px solid var(--gold); filter: drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); animation: usepulse 0.8s ease-in-out infinite; }
+.newmark span { display: block; white-space: nowrap; padding: 3px 9px; background: var(--bg); color: var(--ink); border: 2px solid var(--gold); border-radius: 5px; box-shadow: 0 0 0 1px #000; }
+body.noshake .newmark i { animation: none; }
 
 .pstat { position: absolute; left: 0; top: 0; pointer-events: none; padding: 3px 9px; background: var(--bad); color: #fff; font: 700 14px/1.1 var(--font-body); border-radius: 4px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; box-shadow: 0 0 0 2px #000; will-change: transform; }
 .lines.notes { font-size: clamp(12px, 1.8vh, 15px) !important; margin: 0 0 6px !important; opacity: 0.9; }
@@ -94,6 +108,9 @@ body.cb .tarrow { border-left-color: #2aa0ff; } body.cb .tarrow.big { border-lef
 
 /* ---- colour-blind palette: hostile marks and health do not share one red ---- */
 body.cb { --bad: #2a7fd8; }
+/* low health without red: a striped yellow-and-navy frame round the screen (a pattern, so it is not taken for marked ground or a hostile arrow).
+   The mask leaves only a 14px band: content-box minus the whole box. */
+body.cb .lowvig, body.cb[data-theme='cozy'] .lowvig { background: repeating-linear-gradient(135deg, rgba(255, 210, 26, 0.95) 0 12px, rgba(16, 36, 90, 0.9) 12px 24px); box-shadow: none; padding: 14px; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 body.cb .vrow.hp .meter i { background: #ffd21a; }
 body.cb #hud .boss .meter i { background: #2aa0ff; }
 

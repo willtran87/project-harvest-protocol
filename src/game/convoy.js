@@ -3,7 +3,7 @@
 // can be mended by standing beside the float, and the rear guard has a seat on its roof with a turret (market: a serving hatch).
 import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
-import { buildVehicle, buildCargo, Vehicle, SPECS, VEH } from './vehkit.js';
+import { buildVehicle, buildCargo, Vehicle, Solid, SPECS, VEH } from './vehkit.js';
 import { rand, clamp } from '../core/util.js';
 
 export const CONVOY = {
@@ -12,13 +12,14 @@ export const CONVOY = {
   mend: { rate: 38, reach: 4.4, cap: 0.8 },        // hull a second while the player stands by the float with no hostile near, up to this share
   mount: { reach: 3.6, y: 2.1 },                   // getting on the rear guard's roof
   turret: { every: 0.24, dmg: 9, speed: 34, range: 26 },
+  float: { hx: 1.5, hz: 2.3, h: 2.2 },             // the float's hull (weights: VEH.mass float, lead, wagon, guard)
 };
 
 export class EscortTrain {
   constructor(game, cv, along, total) {
     this.g = game; this.cv = cv; this.along = along; this.total = total; this.speedK = 1; this.rider = false; this.fireT = 0; this.promptT = 0; this.smokeT = 0;
     const war = game.horror, P = game.world.pal; this.cars = {};
-    const mk = (key, spec) => { const B = buildVehicle(spec, P, war); const v = new Vehicle(game, B, { solid: false, crush: false, team: 0, cost: VEH.budget.cost, sound: key === 'lead' ? 'engine' : null, noTracks: key !== 'lead', kind: 'convoy-' + key }); v.gap = CONVOY.gaps[key]; this.cars[key] = v; return v; };
+    const mk = (key, spec) => { const B = buildVehicle(spec, P, war); const v = new Vehicle(game, B, { obstacle: false, fixed: true, skip: key === 'guard' ? (e) => this.rider && e === game.player : undefined /* solid: frames walk round the column and it shoves what stands in its road, harmlessly (no cover of its own: shots pass, as before). Whoever is in the seat is not in its way */, crush: false, team: 0, cost: VEH.budget.cost, sound: key === 'lead' ? 'engine' : null, noTracks: key !== 'lead', kind: 'convoy-' + key }); v.gap = CONVOY.gaps[key]; this.cars[key] = v; return v; };
     mk('lead', { ...SPECS.lead(war), dress: (b, S, w, d) => { // a plough (war) or a bandstand front with a bell (market): the one that clears the way
       if (war) { b.cbox(0xe9b22a, d.W * 1.1, 0.5, 0.2, 0, d.floor + 0.2, d.L / 2 + 0.22, 0.04, 0.4); b.cyl(P.metal, 0.07, 0.07, 1.2, 6, d.W * 0.36, d.floor + d.H + 0.6, -d.L * 0.2); }
       else { b.cyl(0xffd84a, 0.2, 0.26, 0.26, 10, 0, d.floor + d.H + 0.44, d.L * 0.2); for (let i = 0; i < 5; i++) b.cone([P.cloth1, P.cloth3, 0xffd84a][i % 3], 0.12, 0.26, 3, -d.W * 0.4 + i * d.W * 0.2, d.floor + d.H * 0.9, d.L / 2 - d.L * 0.28 - 0.02, Math.PI); } } });
@@ -28,7 +29,10 @@ export class EscortTrain {
     { const tb = new Builder(P), g = this.cars.guard.built; if (war) { tb.cbox(P.metal, 0.5, 0.3, 0.6, 0, 0.15, 0, 0.05); tb.cyl(P.metalD, 0.07, 0.07, 1.0, 6, 0, 0.2, 0.6, Math.PI / 2); tb.gbox(P.glow, 1.8, 0.3, 0.06, 0.06, 0, 0.32, -0.2); } else { tb.cbox(0xfff2d8, 0.6, 0.3, 0.5, 0, 0.15, 0, 0.08); tb.cyl(0xc8ccd4, 0.09, 0.12, 0.8, 8, 0, 0.22, 0.5, Math.PI / 2); tb.ball(P.food1 ?? 0xd8442f, 0.14, 1, 0, 0.4, 0); }
       this.turret = tb.build(); this.turret.position.set(0, g.dims.floor + g.dims.H + 0.24, -g.dims.L * 0.12); g.body.add(this.turret); }
     this.place(0, true);
+    // the float itself: its obstacle stays for cover and shots, but frames collide with the hull as it is turned on the route
+    if (cv.ob) { cv.ob.obb = true; this.floatBody = new Solid(game, { kind: 'float', x: cv.x, z: cv.z, yaw: this._floatYaw(), ...CONVOY.float, fixed: true, live: () => cv.alive && cv.ob.alive !== false }); }
   }
+  _floatYaw() { const r = this.cv.root; return (r ? r.rotation.y : Math.PI / 2) + Math.PI / 2; } // the float's model lies along its x axis
   place(d, snap) {
     for (const k in this.cars) { const v = this.cars[k], q = this.along(clamp(d + v.gap, 0, this.total)), pre = d + v.gap < 0 ? -(d + v.gap) : 0; // before the start the column is drawn up behind the float
       const tx_ = q.x - q.dx * pre, tz_ = q.z - q.dz * pre, yaw = Math.atan2(q.dx, q.dz);
@@ -39,6 +43,7 @@ export class EscortTrain {
     const g = this.g, cv = this.cv, pl = g.player, fx = g.fx, war = g.horror; if (!cv.alive) { this.dismount(); return; }
     const k = cv.hp / (cv.maxHp || cv.hp || 1); this.speedK = k < CONVOY.limpAt ? CONVOY.limp : 1;
     this.place(d, false);
+    if (this.floatBody) this.floatBody.set(cv.x, cv.z, this._floatYaw(), dt);
     for (const key in this.cars) { const v = this.cars[key], dx = v._tx - v.x, dz = v._tz - v.z, dist = Math.hypot(dx, dz), was = v.speed;
       let da = v._tyaw - v.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); const turn = clamp(da, -2.2 * dt, 2.2 * dt); v.yaw += turn;
       v.x += dx * Math.min(1, dt * 6); v.z += dz * Math.min(1, dt * 6); v.speed = go ? dist / Math.max(dt, 1e-3) * Math.min(1, dt * 6) : 0; if (v.speed > 6) v.speed = 6;
@@ -71,5 +76,5 @@ export class EscortTrain {
     }
   }
   dismount() { if (!this.rider) return; this.rider = false; const pl = this.g.player, gv = this.cars.guard; if (pl) { pl.x = gv.x + Math.cos(gv.yaw) * 2.6; pl.z = gv.z - Math.sin(gv.yaw) * 2.6; } }
-  dispose() { this.dismount(); for (const k in this.cars) this.cars[k].dispose(); }
+  dispose() { this.dismount(); if (this.floatBody) this.floatBody.remove(); for (const k in this.cars) this.cars[k].dispose(); }
 }

@@ -28,6 +28,12 @@ export const LIMB_CUE = {
   flywheel: ['ember', 'in', 0xffb41e], aloft: ['leaf', 'orbit', 0xdff6ff], flit: ['spark', 'in', 0xc48aff], steadywing: ['note', 'orbit', 0x9fd05a], afterburn: ['ember', 'fall', 0xff8a3a],
   breach: ['drop', 'orbit', 0x7ad8ff], constrict: ['ring', 'orbit', 0xb5651d], rearup: ['chevron', 'orbit', 0x8fd05a], sidewind: ['puff', 'fall', 0xe8e0a0], manyfeet: ['crumb', 'rise', 0xf2b632],
   ambush: ['shard', 'rise', 0xfff0a0], fullstride: ['zap', 'rise', 0xffb060], shellbump: ['crumb', 'in', 0xe8dcc0],
+  quills: ['bone', 'orbit', 0xfff1d0], plough: ['flake', 'rise', 0xd8dce4],
+  // third-wave legs: most run a mechanic an earlier leg has, under their own name and cue
+  mudskip: ['bubble', 'fall', 0x9fd05a], scurry: ['spark', 'fall', 0xff8a3a], stickytoes: ['leaf', 'fall', 0xd8442f], holdstill: ['leaf', 'burst', 0x8fd05a],
+  heave: ['plus', 'fall', 0xc8782a], bigsteps: ['bone', 'rise', 0xdff6ff], lunge: ['note', 'burst', 0x8dff6a], lope: ['heart', 'rise', 0x9ae8ff],
+  fleece: ['heart', 'burst', 0xfff8f0], feint: ['note', 'in', 0xffb060], surehoof: ['note', 'fall', 0xe8dcc0], sidle: ['drip', 'spin', 0xf0a070], trayplough: ['heart', 'fall', 0xe89a5a],
+  darter: ['sliver', 'spin', 0xf08a6a], station: ['ring', 'spin', 0x9ab8a0], pearl: ['bubble', 'spin', 0xdff6ff],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1 };
 
@@ -42,6 +48,7 @@ export function playCue(fx, spec, x, z, y = 1.6, strength = 1) {
         case 'rise': fx.spr(shape, x + c * 0.6, y - 0.6 + i * 0.12, z + sn * 0.6, 0, rand(1.6, 2.6), 0, 0.6, s, s * 0.3, 0xffffff, color, -0.4, 0.6, o); break;
         case 'fall': fx.spr(shape, x + c * 0.9, y + 2.2 + i * 0.1, z + sn * 0.9, -c * 0.6, -rand(4.5, 6.5), -sn * 0.6, 0.42, s, s * 0.5, 0xffffff, color, 2, 0, o); break;
         case 'orbit': fx.spr(shape, x + c * 1.3, y + rand(-0.3, 0.3), z + sn * 1.3, -sn * 4.2 - c * 1.2, 0.4, c * 4.2 - sn * 1.2, 0.55, s, s * 0.4, 0xffffff, color, 0, 0.5, o); break;
+        case 'spin': fx.spr(shape, x + c * 0.9, y - 0.4 + i * 0.16, z + sn * 0.9, -sn * 3.2, 1.6, c * 3.2, 0.6, s, s * 0.4, 0xffffff, color, 0, 0.6, o); break; // a rising helix
         case 'in': fx.spr(shape, x + c * 2.3, y + rand(-0.4, 0.4), z + sn * 2.3, -c * 5.2, 0.2, -sn * 5.2, 0.4, s * 1.1, s * 0.3, color, 0xffffff, 0, 0.3, o); break;
         default: fx.spr(shape, x, y, z, c * rand(3, 5), rand(1, 3.4), sn * rand(3, 5), 0.5, s, s * 0.3, 0xffffff, color, 7, 1.2, o);
       }

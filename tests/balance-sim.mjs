@@ -34,19 +34,32 @@ export const DODGED = { drone: 1.5, grunt: 5.5, flak: 5.7, roller: 1.2, sniper: 
 const SUPPORT = { medic: 2.5, a_tether: 3, a_conduct: 3, a_relink: 1.5, a_lull: 1.5, shield: 1, carrier: 2 };
 try { const J = JSON.parse(readFileSync(new URL('./threat-measured.json', import.meta.url), 'utf8')); if (J.still) Object.assign(STILL, J.still); if (J.dodge) Object.assign(DODGED, J.dodge); } catch (e) { /* use the tables above */ }
 const SKILL = 0.6; // how much of the time the player is assumed to dodge like the bot; the rest they stand and take it
-export const THREAT = {}; for (const k of Object.keys(STILL)) THREAT[k] = +(STILL[k] * (1 - SKILL) + (DODGED[k] ?? STILL[k]) * SKILL + (SUPPORT[k] || 0)).toFixed(2);
-const threat = (t) => { const b = t.replace(/^x_/, ''); return (THREAT[b] ?? 6) * (t.startsWith('x_') ? 1.7 : 1); };
+// Lobbed answers to cover (src/game/moves.js TOSS): a kind listed here throws a marked charge over whatever hides its target
+// once it has had no line for a few seconds. TOSS_STILL is the damage a second ONE of them adds against a frame that stays put
+// behind a low wall (measured: two of the kind, 40 s, war layer, signature moves held off); the dodging bot steps out of every
+// mark and takes nothing. HIDDEN is the share of a fight a hostile is assumed to spend without a line. GUN_TRIM is what was
+// taken off the same kinds' ordinary gunfire to pay for it (enemies.js), applied to the open-ground tables above, which were
+// measured before the trim. The two cancel to within a fiftieth of a point of threat per hostile.
+export const TOSS_STILL = { grunt: 1.2, flak: 0.7, heavy: 1.9, shield: 0.7, flamer: 0.6, turret: 1.1, a_wall: 2.3, a_hook: 1.1, a_tether: 0.6 };
+export const TOSS_DODGED = { grunt: 0, flak: 0, heavy: 0, shield: 0, flamer: 0, turret: 0, a_wall: 0, a_hook: 0, a_tether: 0 };
+const HIDDEN = 0.2, GUN_TRIM = { grunt: 0.983, flak: 0.991, heavy: 0.99, shield: 0.992, flamer: 0.993, turret: 0.98 };
+const toss = (k) => (TOSS_STILL[k] ? (TOSS_STILL[k] * (1 - SKILL) + (TOSS_DODGED[k] || 0) * SKILL) * HIDDEN : 0);
+export const THREAT = {}; for (const k of Object.keys(STILL)) THREAT[k] = +((STILL[k] * (1 - SKILL) + (DODGED[k] ?? STILL[k]) * SKILL) * (GUN_TRIM[k] || 1) + toss(k) + (SUPPORT[k] || 0)).toFixed(2);
+const threat = (t) => { const b = t.replace(/^x_/, ''); return (THREAT[b] ?? 6) * (t.startsWith('x_') ? 1.7 : 1) * (toughK(t) > 1 ? TOUGH.dmg : 1); };
 // hull of the kinds defined outside enemies.js: the archetypes and the swarm tier
 const XHULL = {};
 try { for (const m of readFileSync(new URL('../src/game/archetypes.js', import.meta.url), 'utf8').matchAll(/^  (a_\w+): \{ name: \[[^\]]*\][^\n]*?hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2]; } catch (e) { /* none */ }
 const hordeSrc = (() => { try { return readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
 for (const m of hordeSrc.matchAll(/^  (\w+): \{ kind: '\w+', name: \[[^\]]*\], hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2];
 const { HORDES = {} } = await import('../src/data/hordes.js').catch(() => ({}));
-const hull = (t) => { const b = t.replace(/^x_/, ''); return (HOST[b] && !XHULL[b] ? HOST[b].hp : XHULL[b] || 150) * (t.startsWith('x_') ? eliteHp : 1); };
+// sturdier frames (src/data/tough.js): more hull, eased damage, slower reinforcements; the game and this model read the same table
+const { TOUGH, toughOf } = await import('../src/data/tough.js');
+const toughK = (t) => { const b = t.replace(/^x_/, ''); return toughOf(t, { boss: /^(elite|warden)$/.test(b), swarm: /^(swarm|scuttler|hopper)$/.test(b), holo: b === 'holo', vehicle: b.startsWith('v_'), arch: b.startsWith('a_'), radius: 1 }); };
+const hull = (t) => { const b = t.replace(/^x_/, ''); return (HOST[b] && !XHULL[b] ? HOST[b].hp : XHULL[b] || 150) * (t.startsWith('x_') ? eliteHp : 1) * toughK(t); };
 const GARRISON_MET = 0.6, PATROL_MET = 0.5;
 // UP: the share of a mission's clock spent under its peak pressure, by objective. Fetching and chasing are mostly travel; a
 // float or a rush cannot be walked away from; a boss arena is the fight and nothing else.
-const UP = { exterminate: 0.12, deliver: 0.1, hold: 0.3, hunt: 0.17, giraffe: 0.3, chase: 0.28, escort: 0.28, rush: 0.75, overmind: 1.0 };
+const UP = { exterminate: 0.12, deliver: 0.1, hold: 0.3, hunt: 0.17, giraffe: 0.3, chase: 0.28, escort: 0.28, rush: 0.85, overmind: 1.0 }; // rush refitted after the sturdier-frames pass (bot median 71% on m9)
 // Line 22 is on the player's wing from mission WING_FROM without being called (src/game/allies.js WING.from): it draws fire, adds
 // about 60% of a starter gun and throws a barrier once. Bot runs with it lose about a third less hull than the same data without.
 const WING_FROM = 6, WING_K = 0.65;
@@ -63,7 +76,10 @@ const modMul = (tier) => { const c = MODC[Math.min(tier, MODC.length - 1)] || 0,
 const HEAT_CAP = BASE.heatCap, COOL = BASE.cooling;
 export function weaponRow(w) {
   const beam = w.wk === 'laser', melee = w.wk === 'blade';
-  const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1); // a ring of lobs mostly overlaps on the mark, a skipping lob usually lands one more blast, a flame fan lands most of its tongues up close
+  // a ring of lobs mostly overlaps on the mark, a skipping lob usually lands one more blast, a flame fan lands most of its tongues up close;
+  // a cluster lob's bomblets (each 0.4 of the shell, combat.js LOB.bomblet) land about a quarter of their damage on any one target (measured);
+  // a sticky charge, an airburst and a seeking volley deal their listed damage once, so they add nothing here
+  const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.lob && w.lob.cluster ? 1 + w.lob.cluster * 0.4 * 0.25 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1);
   const dps = beam ? w.dmg : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * (w.charge ? 1 / (1 / w.rate + w.charge) : w.rate); // a charge-up lengthens the cycle (same rule as weaponDps)
   const heatRate = beam ? w.heat : w.heat * w.rate; // heat is charged once per trigger pull, whatever the salvo size
   let duty = 1;
@@ -115,7 +131,7 @@ export function missionReport(rows) {
     let dirHull = 0, dirThreat = 0, cap = 0;
     if (O.director) { const D = O.director, pool = D.pool.concat((m.roster && m.roster.slots) || []), tw = pool.reduce((s, p) => s + p[1], 0); // weights
       const avgHull = pool.reduce((s, p) => s + hull(p[0]) * p[1], 0) / tw, avgThreat = pool.reduce((s, p) => s + threat(p[0]) * p[1], 0) / tw;
-      cap = D.cap || 8; const every = (D.every[0] + D.every[1]) / 2, size = (D.size[0] + D.size[1]) / 2, dur = m.par || 180;
+      cap = D.cap || 8; const every = (D.every[0] + D.every[1]) / 2 * TOUGH.pace, size = (D.size[0] + D.size[1]) / 2, dur = m.par || 180;
       // cap is full frames awake at once (director.js scales it by level area, ceiling 16). Unless the pace is 'steady' the
       // director rests: quiet -> skirmish (to 55% of cap) -> a peak (to cap, two pulses of up to 7) -> quiet.
       const steady = D.pace === 'steady', P = (!steady && D.pace) || {}, q = P.quiet || [13, 8], sk = P.skirmish || [26, 34], qa = (q[0] + q[1]) / 2, sa = (sk[0] + sk[1]) / 2;
@@ -191,10 +207,45 @@ try {
   console.log('\n' + pad('mission', 8), pad('mod chance', 11), pad('pool', 44), pad('threat x', 9), pad('mini-boss', 18), pad('hull', 6), 'threat/s (optional)');
   MISSIONS.forEach((m, tier) => {
     const c = chance[Math.min(tier, chance.length - 1)] || 0, pool = pools[tier] || all, avg = pool.length ? pool.reduce((s, k) => s + (MT[k] || 1), 0) / pool.length : 1, mul = 1 + c * (avg - 1);
-    const mb = bases[m.id], h = mb ? Math.max(mini.minHp, hull(mb[0]) * mini.hp) * (1 + tier * hpTier) : 0, th = mb ? threat(mb[0]) * mini.threat * (1 + tier * dmgTier) : 0;
+    const mb = bases[m.id], h = mb ? Math.max(mini.minHp, hull(mb[0]) / toughK(mb[0]) * mini.hp) * (1 + tier * hpTier) : 0, th = mb ? threat(mb[0]) * mini.threat * (1 + tier * dmgTier) : 0;
     console.log(pad(m.id, 8), pad((c * 100).toFixed(0) + '%', 11), pad(pool.join(',') || '-', 44), pad(mul.toFixed(3), 9), pad(mb ? mb[1] : '-', 18), pad(Math.round(h), 6), f1(th));
     if (tier === 0 && c > 0) { console.log('  FLAG: mission 1 must have no modifiers'); bad++; }
   });
+  // ---------- a mini-boss's company (src/data/minicalls.js): the escort that lands with it and the recruits it keeps calling ----------
+  // Optional like the mini-boss itself, so reported apart from the mission curve. The fight is modelled two ways: the player goes
+  // straight for the leader (the calls stop when it falls), or clears whoever is nearest first (the leader falls last and calls all the while).
+  // The percentages are hull lost in that fight ("alone" = the same mini-boss with no company, for comparison).
+  // COMPANY_UP is fitted to tests/bot runs of m1 with MINI=1 (the bot walks to the mini-boss and aims at it): 10 runs without company
+  // lost a median 26% of hull over the mission, 10 with the m1 row lost 43%, so the company costs about 17 points going leader first.
+  // The same bot aiming at whatever is nearest lost about 31% (10 runs): the "nearest first" column overstates that case, because
+  // raiders die quickly to steady fire. Treat it as the upper end.
+  const { CALLS, MINI_CALLS } = await import('../src/data/minicalls.js');
+  const COMPANY_UP = 0.32, softK = (t, on) => (on ? (1 + (toughK(t) - 1) * TOUGH.soft) / toughK(t) : 1);
+  const fe = (t) => (/^(swarm|scuttler|hopper)$/.test(t) ? 0 : /^(drone|roller|turret)$/.test(t) ? 0.5 : 1); // director.js weightOf, near enough: swarm free, small machines half
+  const rowsOn = MISSIONS.map((m, tier) => ({ m, tier, C: MINI_CALLS[m.id] })).filter((q) => q.C && bases[q.m.id]);
+  console.log('\n' + pad('company', 8), pad('escort', 30), pad('hull', 6), pad('thr/s', 6), pad('call every', 11), pad('grp hull', 9), pad('cap', 4), pad('alone', 9), pad('leader first', 22), pad('nearest first', 24), 'peak frames');
+  for (const { m, tier, C } of rowsOn) {
+    const hpK = 1 + tier * hpTier, dmgK = 1 + tier * dmgTier, dps = miss[tier].dps, mb = bases[m.id];
+    const mh = Math.max(mini.minHp, hull(mb[0]) / toughK(mb[0]) * mini.hp) * hpK, mt = threat(mb[0]) * mini.threat * dmgK;
+    const gH = (g, soft) => g.reduce((s, e) => s + hull(e[0]) * softK(e[0], soft) * e[1], 0) * hpK, gT = (g) => g.reduce((s, e) => s + threat(e[0]) * Math.min(e[1], 12), 0) * dmgK, gF = (g) => g.reduce((s, e) => s + fe(e[0]) * e[1], 0);
+    const esc = C.escort || [], grp = C.group || [], eH = gH(esc, CALLS.soft.escort), eT = gT(esc);
+    const rH = grp.length ? grp.reduce((s, g) => s + gH(g, CALLS.soft.recruits), 0) / grp.length : 0, rT = grp.length ? grp.reduce((s, g) => s + gT(g), 0) / grp.length : 0, gap = (C.every || 0) + CALLS.tell;
+    const rate = C.every ? rH / gap : 0; // recruit hull arriving per second while it stands
+    const calls = (T) => (C.every && T > CALLS.first ? 1 + Math.floor((T - CALLS.first) / gap) : 0);
+    // leader first: a guard loses at most a tenth of its hull a second (enemies.js), and the escort is still up when it falls
+    const T1 = Math.max(10, mh / dps), n1 = calls(T1), left1 = eH + n1 * rH, T1b = T1 + left1 / dps;
+    const taken1 = ((mt + eT + rT * 0.5) * T1 + (eT + rT) * 0.5 * (left1 / dps)) * COMPANY_UP;
+    // nearest first: everything else is cleared as it comes, so the leader is up for the whole of it
+    const T2 = dps > rate * 1.05 ? (mh + eH) / (dps - rate) : Infinity, n2 = Number.isFinite(T2) ? calls(T2) : Infinity;
+    const taken2 = Number.isFinite(T2) ? (mt + eT * 0.5 + rT * 0.5) * T2 * COMPANY_UP : Infinity;
+    const base = BASE.armor * (1 + tier * 0.06), peak = 1 + gF(esc) + Math.min(C.cap || 0, Math.max(0, ...grp.map(gF)) * 2);
+    console.log(pad(m.id, 8), pad(esc.map((e) => e[1] + ' ' + e[0]).join(', ') || '-', 30), pad(Math.round(eH), 6), pad(f1(eT), 6), pad(C.every ? C.every + 's' : '-', 11), pad(Math.round(rH), 9), pad(C.cap ?? '-', 4), pad(Math.round(T1) + 's, ' + Math.round(100 * mt * T1 * COMPANY_UP / base) + '%', 9),
+      pad(Math.round(T1b) + 's, ' + n1 + ' calls, ' + Math.round(100 * taken1 / base) + '%', 22), pad(Number.isFinite(T2) ? Math.round(T2) + 's, ' + n2 + ' calls, ' + Math.round(100 * taken2 / base) + '%' : 'never ends', 24), f1(peak) + ' of 16');
+    if (rate > dps * 0.5) { console.log('  FLAG: ' + m.id + ' recruits bring ' + Math.round(rate) + ' hull/s against ' + Math.round(dps) + ' dps: the fight cannot be won by clearing them'); bad++; }
+    if (peak > 14) { console.log('  FLAG: ' + m.id + ' mini-boss, escort and recruit cap ask for ' + f1(peak) + ' frames: the director keeps 14 (16 less its margin), so some would never arrive'); bad++; }
+    if (taken1 / base > 0.5) { console.log('  FLAG: ' + m.id + ' company costs ' + Math.round(100 * taken1 / base) + '% of hull even going straight for the leader'); bad++; }
+  }
+  console.log('  off (mini-boss stands alone): ' + (MISSIONS.filter((m) => !MINI_CALLS[m.id]).map((m) => m.id).join(', ') || 'none') + '.  Called hostiles pay ' + CALLS.pay * 100 + '% coins, capped at ' + CALLS.payCap * 100 + '% of the listed reward; gap x' + CALLS.diff.map((d) => d.every).join('/') + ' and counts x' + CALLS.diff.map((d) => d.n).join('/') + ' on Gentle/Standard/Spicy.');
 } catch (e) { console.log('\n(modifiers / mini-bosses not readable: ' + e.message + ')'); }
 console.log(bad ? bad + ' flags' : 'no flags');
 if (check && bad) process.exit(1);

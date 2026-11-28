@@ -1,5 +1,6 @@
 // Enemy roster and AI. Hostile frames are built from the same parts as the player.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Mech } from '../mech/mech.js';
 import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
 import { foodPal } from '../mech/animal.js';
@@ -14,6 +15,9 @@ import { wearOn } from '../mech/wear.js';
 import { SWARM_KINDS } from '../data/hordes.js';
 import { ARCH_DEFS, archInit, archTick, archDamage, archDeath } from './archetypes.js';
 import { HVEH_DEFS } from './hvehicles.js';
+import { TOUGH, toughOf } from '../data/tough.js';
+import { offScreen } from './view.js';
+import { control, shoveK, slowMul } from './control.js';
 
 const _v = new THREE.Vector3();
 const _d = { x: 0, z: 0 };
@@ -45,7 +49,7 @@ export const ENEMY_DEFS = {
   bomber: { name: ['Egg Tosser', 'Grenadier Frame'], hp: 150, speed: 4.7, radius: 1.0, ai: 'bomber', scrap: 22, scale: 0.82, cost: 3.5, range: 25,
     lo: { legs: 'legs_biped', core: 'core_bao', head: 'head_badger', arms: 'arms_std', wl: 'w_grenade', wr: 'w_egg', back: 'b_mortar' } },
   flamer: { name: ['Chili Breath', 'Purifier Frame'], hp: 290, speed: 5.1, radius: 1.2, ai: 'flamer', scrap: 28, scale: 0.86, cost: 4.5, range: 11,
-    lo: { legs: 'legs_hex', core: 'core_avocado', head: 'head_salamander', arms: 'arms_heavy', wl: 'w_chili', wr: 'w_chili' }, fxSpecies: 'caesar_salamander' }, // its own body: it used to share the mortar's (shot effects stay as they were)
+    lo: { legs: 'legs_salamander', core: 'core_avocado', head: 'head_salamander', arms: 'arms_heavy', wl: 'w_chili', wr: 'w_chili' }, fxSpecies: 'caesar_salamander' }, // its own body: it used to share the mortar's (shot effects stay as they were)
   medic: { name: ['Tea Lady', 'Fabricator Frame'], hp: 120, speed: 6.6, radius: 1.0, ai: 'medic', scrap: 30, scale: 0.8, cost: 4, range: 20,
     lo: { legs: 'legs_hover', core: 'core_parfait', head: 'head_capybara', arms: 'arms_tongs', wl: 'w_needle', wr: 'w_needle', back: 'b_medic' } },
   charger: { name: ['Stampede', 'Ram Frame'], hp: 240, speed: 5.2, radius: 1.2, ai: 'charger', scrap: 26, scale: 0.9, cost: 4, range: 19,
@@ -148,17 +152,34 @@ function dressRank(m, type, def, horror) {
   if (tb.solid.length || tb.glow.length) tg.add(tb.build(mat));
 }
 
+// A hostile's frame, dressed for its rank (type: the base type). frameSteps is the build a stage at a time, for the held-frame
+// pool (framepool.js), which makes frames ahead of need a slice per rendered frame; buildFrame runs it through in one go.
+export function* frameSteps(def, pal, type, horror) {
+  const m = new Mech(def.lo, pal, { scale: def.scale, sleeper: true, capless: !!(def.boss || def.elite), defer: true });
+  yield* m.buildSteps();
+  if ((def.boss || def.elite) && !def.holo) { yield; }
+  if ((def.boss || def.elite) && !def.holo) { try { dressRank(m, type, def, horror); } catch (e) { report('enemies:dressRank', e); /* decoration only */ } }
+  return m;
+}
+// The roll that turns an ordinary arrival into its elite variant (opts.plain: no roll, or it has been made already).
+export const eliteRoll = (game, type, opts) => !opts.plain && !opts.goal && !!ENEMY_DEFS['x_' + type] && game.tier >= 2 && Math.random() < 0.04 + game.tier * 0.012;
+export function buildFrame(def, pal, type, horror) { const it = frameSteps(def, pal, type, horror); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+
 export class Enemy {
   constructor(game, type, x, z, opts = {}) {
     // now and then a frame arrives as its elite variant; later missions see more of them
-    if (!opts.plain && !opts.goal && ENEMY_DEFS['x_' + type] && game.tier >= 2 && Math.random() < 0.04 + game.tier * 0.012) type = 'x_' + type;
+    if (eliteRoll(game, type, opts)) type = 'x_' + type; // (an arrival that was announced has had this roll made already, so its frame could be made ready: framepool.js hold)
     const def = (this.def = ENEMY_DEFS[type]);
     this.game = game; this.type = def.base || type; this.team = 1;
     this.x = x; this.z = z; this.y = 0; this.vx = 0; this.vz = 0;
     this.radius = def.radius;
     const tier = game.tier;
-    this.maxHp = this.hp = def.hp * (def.boss ? 1 + tier * 0.05 : 1 + tier * 0.08) * (opts.hpMul || 1);
-    this.dmgMul = (1 + tier * 0.035) * (opts.dmgMul || 1) * ((game.diff && game.diff.dmg) || 1);
+    // sturdier frames (data/tough.js): more hull, and a little less sting to pay for the longer stay. Helpers called in by a boss
+    // or a courier (opts.soft) get only part of it: they are there to be cleared, not to shield what the fight is about.
+    const tk0 = toughOf(type, def), tk = opts.soft ? 1 + (tk0 - 1) * TOUGH.soft : tk0;
+    this.maxHp = this.hp = def.hp * tk * (def.boss ? 1 + tier * 0.05 : 1 + tier * 0.08) * (opts.hpMul || 1);
+    this.dmgMul = (1 + tier * 0.035) * (opts.dmgMul || 1) * ((game.diff && game.diff.dmg) || 1) * (tk > 1 ? TOUGH.dmg : 1);
+    this._mark = 0; // how many damage marks (75 / 50 / 25%) it has been driven past
     if (game.diff && game.diff.hp !== 1) this.maxHp = this.hp = this.maxHp * game.diff.hp;
     this.alive = true; this.untargetable = true;
     this.heading = Math.atan2(-x, -z); this.aim = this.heading;
@@ -175,8 +196,7 @@ export class Enemy {
     const pal = (this.pal = enemyPal(type, horror)); type = this.type;
     this.shotColor = horror ? 0xff5a2a : [0xff6aa8, 0xffb04a, 0x7ad8e8, 0xb48af0][type.length % 4];
     if (def.lo) {
-      const m = (this.mech = new Mech(def.lo, pal, { scale: def.scale, sleeper: true, capless: !!(def.boss || def.elite) }));
-      if ((def.boss || def.elite) && !def.holo) { try { dressRank(m, type, def, horror); } catch (e) { /* decoration only */ } }
+      const m = (this.mech = (game.frames && game.frames.take(this, def)) || buildFrame(def, pal, type, horror)); // from the held-frame pool when one is ready (framepool.js): building one here costs a frame of play
       if (def.holo) { m.mat.dispose(); m.mat = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false }); m.mat.color.multiplyScalar(1.4); m.build(); m.root.traverse((o) => { o.castShadow = false; }); }
       this.root = m.root;
       m.place(x, z, this.heading);
@@ -191,11 +211,12 @@ export class Enemy {
       this.model = built; this.root = built.group; this.root.rotation.order = 'YXZ';
       if (def.scale) this.root.scale.setScalar(def.scale);
     }
-    if (def.arch) { try { archInit(this, opts); } catch (err) { console.warn('[arch]', type, err); } }
+    if (def.arch) { try { archInit(this, opts); } catch (err) { report('enemies:arch:' + type, err); } }
     game.scene.add(this.root);
     if (this.dropT > 0) { this.y = 16; this._pose(0); }
     else { this.state = 'fight'; this.untargetable = false; this._pose(0); }
     if (game.tactics) game.tactics.onSpawn(this, opts); // squad, role and (now and then) a modifier
+    if (game.remains && game.remains.want) game.remains.want(this, enemyPal(this.type, false)); // war layer: its kind's remains are built ahead, in slices, so a defeat builds nothing (remains.js)
   }
 
   // Market: the frame has stopped, so the sleeper inside wakes. It steps back from its plate, yawns, stretches, and sits down;
@@ -208,13 +229,15 @@ export class Enemy {
     if (m.mat.emissive) m.mat.emissive.setScalar(0); m.flash = 0; if (m.setDamage) m.setDamage(1);
     m.wakeSit(this.isBoss ? 3.4 : 2.8);
     let last = performance.now(), t = 0;
+    const vw = { x: this.x, z: this.z, y: 0, gy: 0, radius: r, mech: m };
     const tick = () => {
       if (!m.root.parent) return;
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
       const k = Math.min(1, t / 0.45), e = k * k * (3 - 2 * k), v = k < 1 ? (6 * k * (1 - k)) / 0.45 : 0;
       st.x = x0 + bx * e; st.z = z0 + bz * e; st.vx = bx * v; st.vz = bz * v;
+      vw.x = st.x; vw.z = st.z; vw.gy = st.y; m.off = offScreen(g, vw); // out of the picture, the sitting-down rig rests five frames in six like any other (view.js)
       let done = true; try { done = m.wakeTick(dt, st); } catch (err) { done = true; }
-      if (done || fx.sched.length >= 150) { if (g.tactics) { try { g.tactics.onWake(this, st); } catch (err) { /* a wave goodbye is optional */ } } if (fx.dust) fx.dust(st.x, st.z, 5, 0.5, 2); if (fx._hearts) fx._hearts(st.x, 1.6, st.z, 2); m.dispose(); return; }
+      if (done || fx.sched.length >= 150) { if (g.tactics) { try { g.tactics.onWake(this, st); } catch (err) { report('enemies:onWake', err); /* a wave goodbye is optional */ } } if (fx.dust) fx.dust(st.x, st.z, 5, 0.5, 2); if (fx._hearts) fx._hearts(st.x, 1.6, st.z, 2); m.dispose(); return; }
       fx.later(0, tick);
     };
     fx.later(0, tick);
@@ -222,7 +245,7 @@ export class Enemy {
 
   knock(vx, vz) {
     if (!(this.def.speed > 0) || this.isBoss) return;
-    const k = this.game.fx.knockBudget(Math.hypot(vx, vz), this);
+    const k = this.game.fx.knockBudget(Math.hypot(vx, vz), this) * shoveK(this);
     this.kx += vx * k; this.kz += vz * k;
     const l = Math.hypot(this.kx, this.kz); if (l > 20) { this.kx *= 20 / l; this.kz *= 20 / l; }
   }
@@ -281,6 +304,7 @@ export class Enemy {
 
   takeDamage(d, info = {}) {
     if (this.shredT > 0) d *= 1.3;
+    if (this.reelT > (this.game.time || 0)) d *= TOUGH.openMul; // just driven past a damage mark: it is reeling, and open
     if (this.openUntil > (this.game.time || 0)) d *= 1.6; // a boss with a cut trunk line is wide open for a few seconds (bossphase.js trunkSevered)
     if (this.unfoldMul) d *= this.unfoldMul; // caught unfolding from its drop pod (drops.js)
     if (this.def.mini && this.alive) { // a guard cannot be deleted before it acts: at most a tenth of its hull a second gets through at full value
@@ -308,8 +332,48 @@ export class Enemy {
     if (this.mech) { this.mech.flash = 0.55; this.mech.setDamage(hf); if (info.dx !== undefined) this.mech.hit(info.dx, info.dz, d); else this.mech.sq = Math.min(0.16, (this.mech.sq || 0) + 0.03); this.lastDx = info.dx || 0; this.lastDz = info.dz || 0; } else { this.pop = 0.3; this.mat.emissive.setScalar(0.8); this.mat.userData.damage.value = hf < 0.3 ? 1 : hf < 0.6 ? 0.5 : 0; }
     if (info.dx !== undefined && !this.isBoss) this.knock(info.dx * Math.min(6, d * 0.05), info.dz * Math.min(6, d * 0.05));
     if (this.isBoss) bossPhase(this, this.game);
+    this.shownT = 2.4; // its hull pips show while it is being worked on (hpbars.js)
+    if (this.hp > 0 && !this.isBoss && !this.def.swarm && !this.def.holo) this._worn(d, info);
     if (this.hp <= 0) this.die();
     return d;
+  }
+
+  // A sturdier frame has to show the work being done on it. Each mark it is driven past (75 / 50 / 25%) is a break: bits fly,
+  // it reels and is open for a moment; a single heavy hit makes it flinch. Marks that have gone leave it smoking and sparking.
+  _worn(d, info) {
+    const g = this.game, fx = g.fx, war = Theme.idx === 1, hf = this.hp / this.maxHp, r = this.radius, M = TOUGH.marks;
+    const hx = info.x ?? this.x, hz = info.z ?? this.z, dx = info.dx || 0, dz = info.dz || 0;
+    let broke = 0;
+    while (this._mark < M.length && hf <= M[this._mark]) { this._mark++; broke++; }
+    if (broke) {
+      const n = this._mark, big = r > 1.25;
+      this.reelT = (g.time || 0) + TOUGH.open;
+      if (this.def.speed > 0) control(this, 'stagger', TOUGH.reel * (big ? 0.6 : 1));
+      if (this.mech) { this.mech.flash = 1; this.mech.sq = Math.min(0.24, (this.mech.sq || 0) + 0.1); }
+      const cols = war ? [0x3a4048, 0x7c8694, this.pal ? this.pal.A || 0x9aa3b2 : 0x9aa3b2] : [0xfff2d8, 0xf2c48a, 0xe8a8b8];
+      fx.debris(hx, 1.3 + r * 0.5, hz, 5 + n * 3, cols, 7 + n * 1.5);
+      if (this.mech && this.mech.shed) this.mech.shed(n, fx); // the plates and add-ons that come off at this mark leave the model (mech/bake.js)
+      fx.sparks(hx, 1.4 + r * 0.4, hz, 8 + n * 4, war ? 0xffb050 : 0xfff6c8, 10, dx, dz);
+      fx.smoke(this.x, 1.6 + r * 0.5, this.z, 2 + n, 0.5 + r * 0.25, war ? 0x2a2c30 : 0xfff4e6);
+      fx.ring(this.x, this.z, r * 0.5, r * (1.5 + n * 0.25), 0.2, war ? 0xff9a40 : 0xffffff, 1.6, 2);
+      g.audio.play('break', { vol: 0.45 + n * 0.14, pitch: 1.2 - n * 0.12, x: this.x, z: this.z });
+      if (g.hitstop) g.hitstop(0.016 + n * 0.004);
+      this.knock(dx * (3 + n), dz * (3 + n));
+    } else if (d > this.maxHp * TOUGH.flinch) { // one heavy hit: a flinch, no break
+      if (this.def.speed > 0) control(this, 'flinch', 0.1);
+      if (this.mech) this.mech.sq = Math.min(0.2, (this.mech.sq || 0) + 0.06);
+      fx.sparks(hx, 1.4 + r * 0.4, hz, 6, war ? 0xffb050 : 0xfff6c8, 9, dx, dz);
+      g.audio.play('crit', { vol: 0.35, x: this.x, z: this.z });
+    }
+  }
+  // lingering damage: past the second mark it smokes, past the third it spits sparks too
+  _wornTick(dt) {
+    if (this._mark < 2 || !this.alive) return;
+    if ((this._smkT = (this._smkT || 0) - dt) > 0) return;
+    const last = this._mark > 2, fx = this.game.fx, war = Theme.idx === 1, r = this.radius;
+    this._smkT = last ? 0.3 : 0.7;
+    fx.smoke(this.x + (Math.random() - 0.5) * r, 1.5 + r * 0.6, this.z + (Math.random() - 0.5) * r, 1, 0.4 + r * 0.2, war ? 0x26282c : 0xfff4e6);
+    if (last && Math.random() < 0.5) fx.sparks(this.x, 1.3 + r * 0.4, this.z, 3, war ? 0xffb050 : 0xfff0b0, 6);
   }
 
   die(silent) {
@@ -364,7 +428,7 @@ export class Enemy {
 
   _move(dt, mx, mz, speedK = 1) {
     const def = this.def, g = this.game;
-    const sp = def.speed * speedK * (this.spdK || 1) * (this.slowT > 0 ? 0.45 : 1);
+    const sp = def.speed * speedK * (this.spdK || 1) * (this.slowT > 0 ? slowMul(this, 0.45) : 1);
     const tvx = mx * sp, tvz = mz * sp;
     const k = 1 - Math.exp(-(def.fly ? 3 : 6) * dt);
     this.vx += (tvx - this.vx) * k; this.vz += (tvz - this.vz) * k;
@@ -392,6 +456,7 @@ export class Enemy {
     { const fx = this.game.fx, top = this.def.fly ? 3.5 : this.mech ? (this.mech.height || 2.6) * (this.def.scale || 1) + 0.9 : 2.3; if (this.state !== 'drop') { const n = fx.statusIcons(this, top + this.y); if (this.tellT > 0) { this.tellT -= dt; fx.icon('warn', this.x, top + this.y + (n ? 0.5 : 0), this.z, 1.2); } } }
     if (this.mech && !this._arc && !this.def.holo) { this._arc = true; this.mech.addRearArc(); }
     if (this.mech && !Theme.idx) { this.hp0 = this.hp0 || this.hp; this.mech.coreK = (this.mech.coreBase || 1) * (1 + clamp(1 - this.hp / this.hp0, 0, 1) * 0.32); if (!this._full && !this.def.holo) { this._full = true; this.mech.addFullness(); } this.mech.setFullness(clamp(1 - this.hp / this.hp0, 0, 1)); } // market guests visibly fill up
+    if (this.mech && !this.isBoss) { const m = this.mech, off = offScreen(this.game, this); if (off && !m.off) m._lodN = (Math.random() * 6) | 0; m.off = off; } // well out of the picture (view.js): its rig rests five frames in six; what it does in the fight is untouched
     if (this.mech) this.mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, alert: this.state !== 'drop', aimDist: 12 });
     else {
       const m = this.model;
@@ -436,6 +501,7 @@ export class Enemy {
     if (this.slowT > 0) this.slowT -= dt;
     if (!Theme.idx && this.mech && !this.def.holo && Math.random() < dt * 0.06) this.game.floatText(this.x, 3.5, this.z, ['Me first!', 'Is it ready?', 'So hungry!', 'Seconds!', 'Smells good!', 'One more!'][(Math.random() * 6) | 0], 'cozy');
     if (this.shredT > 0) this.shredT -= dt; if (this.weakT > 0) this.weakT -= dt; if (this.lockT > 0) this.lockT -= dt;
+    if (this.shownT > 0) this.shownT -= dt; if (this._mark > 1) this._wornTick(dt);
     if (this.stunT > 0) {
       this.stunT -= dt; this.vx *= 0.8; this.vz *= 0.8; this.burst = 0;
       if (this.state !== 'fight') this.state = 'fight';
@@ -481,7 +547,7 @@ export class Enemy {
         else if (dist < range * 0.4) { mx = -dxp / dist * 0.8 + px_ * 0.5; mz = -dzp / dist * 0.8 + pz_ * 0.5; }
         else { mx = px_ * 0.7; mz = pz_ * 0.7; }
         if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0) { this.burst = this.def.holo ? 1 : 2; this.burstT = this._tell(0.4); this.cd = rand(1.8, 2.6); }
-        if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.22; this.burst--; this.shoot(this.aim + rand(-0.05, 0.05), { dmg: this.def.holo ? 6 : 12, wid: 0.42, len: 0.6, r: 0.3 }); } }
+        if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.22; this.burst--; this.shoot(this.aim + rand(-0.05, 0.05), { dmg: this.def.holo ? 6 : 11.8, wid: 0.42, len: 0.6, r: 0.3 }); } } // (gun figures here and for the breach, siege, bulwark, purifier and sentry kinds sit 1-2% under their old round numbers: that pays for the charge each now tosses over cover when it has no line, moves.js TOSS)
         break;
       }
       case 'flak': {
@@ -489,7 +555,7 @@ export class Enemy {
         else { mx = px_; mz = pz_; }
         if (active && this.los && dist < range && this.cd <= 0) {
           this.cd = rand(1.7, 2.4);
-          for (let i = 0; i < 3; i++) this.shoot(this.aim + (i - 1) * 0.24 + rand(-0.03, 0.03), { dmg: 11, speed: 14, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
+          for (let i = 0; i < 3; i++) this.shoot(this.aim + (i - 1) * 0.24 + rand(-0.03, 0.03), { dmg: 10.9, speed: 14, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
           g.audio.play('flak', { vol: 0.5 });
         }
         break;
@@ -539,7 +605,7 @@ export class Enemy {
         if (active && this.los && dist < range) {
           if (this.cd <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.25) {
             this.cd = rand(2.6, 3.2);
-            this.shoot(this.aim, { kind: 'shell', dmg: 30, aoe: 2.8, speed: 15, life: 2.2, wid: 0.5, len: 0.8, r: 0.4, side: 1 });
+            this.shoot(this.aim, { kind: 'shell', dmg: 29.5, aoe: 2.8, speed: 15, life: 2.2, wid: 0.5, len: 0.8, r: 0.4, side: 1 });
             g.audio.play('cannon', { vol: 0.6 }); fx.shake(0.1);
           }
           if (this.cd2 <= 0 && this.burst <= 0) { this.cd2 = rand(5.5, 7); this.burst = 4; this.burstT = this._tell(0.6); }
@@ -573,7 +639,7 @@ export class Enemy {
       case 'turret': {
         aimRate = 2.6;
         if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.3) { this.burst = 2; this.burstT = this._tell(0.5); this.cd = rand(2.4, 3.0); }
-        if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.24; this.burst--; this.side = -this.side; this.shoot(this.aim + rand(-0.03, 0.03), { dmg: 15, speed: 19, wid: 0.44, len: 0.7, r: 0.32, x: this.x + Math.sin(this.aim) * 1.3 + Math.cos(this.aim) * 0.3 * this.side, z: this.z + Math.cos(this.aim) * 1.3 - Math.sin(this.aim) * 0.3 * this.side }); } }
+        if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.24; this.burst--; this.side = -this.side; this.shoot(this.aim + rand(-0.03, 0.03), { dmg: 14.7, speed: 19, wid: 0.44, len: 0.7, r: 0.32, x: this.x + Math.sin(this.aim) * 1.3 + Math.cos(this.aim) * 0.3 * this.side, z: this.z + Math.cos(this.aim) * 1.3 - Math.sin(this.aim) * 0.3 * this.side }); } }
         break;
       }
       case 'swarm': {
@@ -588,7 +654,7 @@ export class Enemy {
         else { mx = px_ * 0.5; mz = pz_ * 0.5; }
         if (active && this.los && dist < range && this.cd <= 0) {
           this.cd = rand(1.7, 2.3);
-          for (let i = 0; i < 2; i++) this.shoot(this.aim + (i - 0.5) * 0.3, { dmg: 13, speed: 15, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
+          for (let i = 0; i < 2; i++) this.shoot(this.aim + (i - 0.5) * 0.3, { dmg: 12.9, speed: 15, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
           g.audio.play('flak', { vol: 0.4 });
         }
         break;
@@ -612,7 +678,7 @@ export class Enemy {
         else { mx = px_ * 0.6; mz = pz_ * 0.6; }
         if (this.burst > 0) {
           this.burst -= dt; this.burstT -= dt;
-          if (this.burstT <= 0) { this.burstT = 0.16; this.side = -this.side; const m = this.mech.muzzle(this.side, _v); g.proj.spawn({ team: 1, kind: 'flame', x: m.x, y: Math.max(1.3, m.y), z: m.z, ang: this.aim + rand(-0.16, 0.16), speed: 15, life: 0.7, dmg: 7 * this.dmgMul, color: Theme.idx ? 0xff7a2a : 0xffb04a, r: 0.55 }); }
+          if (this.burstT <= 0) { this.burstT = 0.16; this.side = -this.side; const m = this.mech.muzzle(this.side, _v); g.proj.spawn({ team: 1, kind: 'flame', x: m.x, y: Math.max(1.3, m.y), z: m.z, ang: this.aim + rand(-0.16, 0.16), speed: 15, life: 0.7, dmg: 6.95 * this.dmgMul, color: Theme.idx ? 0xff7a2a : 0xffb04a, r: 0.55 }); }
           g.audio.play('flame', { vol: 0.5 });
         } else if (active && this.los && dist < 10.5 && this.cd <= 0) { this.burst = 1.6; this.burstT = 0; this.cd = 3.2; this._tell(0.3); }
         break;
@@ -661,7 +727,7 @@ export class Enemy {
           if (!this.hitP && pl.alive && !pl.untargetable && Math.hypot(pl.x - this.x, pl.z - this.z) < this.radius + pl.radius + 0.3) { this.hitP = true; g.damage(pl, 36 * this.dmgMul, { x: pl.x, z: pl.z }); pl.vx += sx * 16; pl.vz += sz * 16; fx.shake(0.3); }
           const stuck = hit && moved < 24 * dt * 0.5;
           if (stuck || this.aimT <= 0) {
-            if (stuck) { this.stunT = 1.5; fx.dust(this.x, this.z, 10, 0.6, 4); fx.shake(0.2); g.audio.play('land', { vol: 0.5 }); }
+            if (stuck) { control(this, 'hold', 1.5); fx.dust(this.x, this.z, 10, 0.6, 4); fx.shake(0.2); g.audio.play('land', { vol: 0.5 }); }
             this.state = 'fight'; this.cd = 2.4; this.vx = 0; this.vz = 0;
           }
           this._pose(dt);

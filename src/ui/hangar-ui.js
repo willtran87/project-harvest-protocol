@@ -1,6 +1,7 @@
 // The build screen (the Kitchen / the Frame Bay): parts browser, stat sheet, outfits, frame markers, keyboard and pad navigation.
 // ui.js owns the hub shell (top bar, mission list); this owns everything between the two side panels on the hangar tab.
 import './hangar.css';
+import { report } from '../core/report.js';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDps, extSlots } from '../mech/parts.js';
@@ -8,7 +9,8 @@ import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
 import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
 import { limbText, limbSig } from '../mech/limb-sigs.js';
 import { REF } from '../mech/species-ref.js';
-import { thumb, frameThumb } from './thumbs.js';
+import { thumb, frameThumb, objThumb } from './thumbs.js';
+import { Builder, toonMat, BASE_PAL, setSkinPat } from '../gfx/build.js';
 import { clamp } from '../core/util.js';
 import { DEFAULT_BINDS, ECON } from '../core/save.js';
 import { MISSIONS } from '../data/missions.js';
@@ -60,7 +62,8 @@ const CAPS = [
   { n: ['Portion', 'Load'], used: 'weight', max: 'load', hard: 'loadMax', tip: 'What every part weighs against what the legs carry. Light frames move a little better and weight starts to tell from about 60%. Past the mark the frame still goes out, up to 115%, but much slower with wide turns and short dashes. Past that it cannot go out.' },
   { n: ['Appetite', 'Power'], used: 'power', max: 'powerOut', tip: 'What every part draws against what the core puts out. Over the limit, the frame cannot go out.' }];
 const SORTS = [['price', 'Price'], ['weight', L('Portion', 'Load')], ['stat', 'Best'], ['new', 'Newest']];
-const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br']; // slots you can point at on the frame
+const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle']; // slots you can point at on the frame (tail and mantle only when the frame has one)
+const CARD_FIT = ['fa', 'f1', 'f2', 'f3', 'f4']; // the card's trims, mildest first (see _fitCard)
 // what "best" sorts by, for each kind of part
 const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99) };
 const ROLE_SCORE = { tough: (S) => S.armor + S.energy, fast: (S) => S.speed * 160 + S.regen * 4 + S.armor * 0.1, hitter: (S) => (S.dpsL + S.dpsR) * 4 + S.armor * 0.1 };
@@ -107,7 +110,7 @@ export class BuildScreen {
       return true;
     });
     const main = MAIN[kind] || (() => 0), isNew = (p) => (this.isNew(p.id) ? 1 : 0);
-    const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[B.sort] || ((a, b) => a.price - b.price);
+    const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[this.sortNow(kind, all)] || ((a, b) => a.price - b.price);
     list = list.sort(by);
     // what you own comes first; the shelf below it is grouped by what each thing is for
     const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); };
@@ -116,6 +119,10 @@ export class BuildScreen {
     order.sort((a, b) => (a === L('Yours', 'In stock') ? -1 : b === L('Yours', 'In stock') ? 1 : 0));
     return out.map((it, i) => [it, i]).sort((a, b) => order.indexOf(a[0].sec) - order.indexOf(b[0].sec) || a[1] - b[1]).map((x) => x[0]);
   }
+  // The orders this kind of part can be put in: "best" needs a headline number and "portion" needs parts that weigh something.
+  // The order in force is the chosen one where it applies, else by price; each row leads with the number it is ordered by.
+  sortsFor(kind, all) { return SORTS.map((x) => x[0]).filter((k) => (k === 'stat' ? !!MAIN[kind] : k === 'weight' ? (all || []).some((p) => p.weight) : true)); }
+  sortNow(kind, all) { const B = this.hs().b, ok = this.sortsFor(kind, all); return ok.includes(B.sort) ? B.sort : 'price'; }
   // rows under collapsible section headers; data-i counts only the rows drawn, so keys and pad walk what is on screen
   listHtml(list) {
     const B = this.hs().b, fold = B.fold || (B.fold = {}); let h = '', sec = null, i = 0; const n = {};
@@ -136,33 +143,33 @@ export class BuildScreen {
     const s = this.app.save, slot = this.hs().slot, c = [];
     if (!p || !p.kind) return c;
     const q = s.loadout[slot] === p.id ? null : PARTS[s.loadout[slot]], Q = q || {};
-    const chip = (k, v, a, b, low) => c.push({ k, v, a, b: q ? b : undefined, low });
+    const chip = (k, v, a, b, low, id) => c.push({ k, v, a, b: q ? b : undefined, low, id });
     const heatOf = (x) => (x.wk === 'laser' ? x.heat : x.wk === 'flame' ? Math.round(x.heat * x.rate) : x.heat);
     if (p.kind === 'weapon') {
       const dp = weaponDps(p);
-      chip(L('Per second', 'DPS'), Math.round(dp), dp, q ? weaponDps(q) : undefined);
+      chip(L('Per second', 'DPS'), Math.round(dp), dp, q ? weaponDps(q) : undefined, false, 'main');
       chip(L('Reach', 'Range'), p.range, p.range, Q.range);
       chip(w('heat'), p.wk === 'laser' ? p.heat + '/s' : p.wk === 'flame' ? Math.round(p.heat * p.rate) + '/s' : p.heat, heatOf(p), q ? heatOf(Q) : undefined, true);
-      chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) : undefined);
+      chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : p.lob && p.lob.n > 1 ? '×' + p.lob.n : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) : undefined);
     }
-    if (p.kind === 'legs') { chip(L('Carries', 'Carry'), p.load, p.load, Q.load); chip(w('speed'), p.speed, p.speed, Q.speed); chip('Dash', { boost: L('Slide', 'Boost'), jump: L('Hop', 'Jump'), ram: L('Barge', 'Ram') }[p.dash.type]); }
-    if (p.kind === 'core') { chip(L('Feeds', 'Output'), p.powerOut, p.powerOut, Q.powerOut); chip(w('energy'), p.energy, p.energy, Q.energy); }
+    if (p.kind === 'legs') { chip(L('Carries', 'Carry'), p.load, p.load, Q.load); chip(w('speed'), p.speed, p.speed, Q.speed, false, 'main'); chip('Dash', { boost: L('Slide', 'Boost'), jump: L('Hop', 'Jump'), ram: L('Barge', 'Ram') }[p.dash.type]); }
+    if (p.kind === 'core') { chip(L('Feeds', 'Output'), p.powerOut, p.powerOut, Q.powerOut, false, 'main'); chip(w('energy'), p.energy, p.energy, Q.energy); }
     if (p.armor || Q.armor) chip(L('Health', 'Hull'), p.armor || 0, p.armor || 0, Q.armor || 0);
-    if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
+    if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar, false, 'main'); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
     if (p.kind === 'core') { chip(L('Refill', 'Regen'), p.regen, p.regen, Q.regen); chip(L('Cool-down', 'Cooling'), p.cooling, p.cooling, Q.cooling); chip(L('Spice cap', 'Heat cap'), p.heatCap, p.heatCap, Q.heatCap); }
-    if (p.kind === 'arms') { chip(L('Serving speed', 'Rate'), '×' + p.rof, p.rof, Q.rof); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
-    if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true);
-    if (p.weight || Q.weight) chip(L('Portion', 'Load'), p.weight || 0, p.weight || 0, Q.weight || 0, true);
+    if (p.kind === 'arms') { chip(L('Serving speed', 'Rate'), '×' + p.rof, p.rof, Q.rof, false, 'main'); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
+    if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true, 'main');
+    if (p.weight || Q.weight) chip(L('Portion', 'Load'), p.weight || 0, p.weight || 0, Q.weight || 0, true, 'weight');
     if (p.power || Q.power) chip(L('Appetite', 'Power'), p.power || 0, p.power || 0, Q.power || 0, true);
     return c;
   }
-  chipHtml(c) { let d = ''; if (typeof c.a === 'number' && typeof c.b === 'number' && Math.abs(c.a - c.b) > 1e-6) { const up = (c.a > c.b) !== !!c.low; d = `<i class="${up ? 'up' : 'dn'}">${c.a > c.b ? '▲' : '▼'}</i>`; } return `<span class="bc">${esc(c.k)} <b>${esc(c.v ?? '')}</b>${d}</span>`; }
+  chipHtml(c) { let d = ''; if (typeof c.a === 'number' && typeof c.b === 'number' && Math.abs(c.a - c.b) > 1e-6) { const up = (c.a > c.b) !== !!c.low; d = `<i class="${up ? 'up' : 'dn'}">${c.a > c.b ? '▲' : '▼'}</i>`; } return `<span class="bc ${c.srt ? 'srt' : ''}">${c.srt ? '<u>⇅</u>' : ''}${esc(c.k)} <b>${esc(c.v ?? '')}</b>${d}</span>`; }
   // owned / in use / can buy / cannot: one badge, a glyph as well as a colour
-  badge(it) {
-    const s = this.app.save, ti = Theme.idx;
+  badge(it, srt) { // srt: the list is in price order, so the price badge carries the ⇅ mark
+    const s = this.app.save, ti = Theme.idx, mk = srt ? '<u class="srtm">⇅</u>' : '';
     if (it.eq) return `<span class="bdg use">✔ ${esc(it.type === 'pilot' ? L('Driving', 'Seated') : it.type === 'ext' ? L('Packed', 'Fitted') : w('equipped'))}</span>`;
     if (it.owned) return `<span class="bdg own">● ${esc(w('owned'))}</span>`;
-    return s.scrap >= it.price ? `<span class="bdg buy"><i class="coin"></i>${it.price.toLocaleString()}</span>` : `<span class="bdg lock" title="${ti ? 'Not enough scrap' : 'Not enough coins'}">✕ ${it.price.toLocaleString()}</span>`;
+    return s.scrap >= it.price ? `<span class="bdg buy">${mk}<i class="coin"></i>${it.price.toLocaleString()}</span>` : `<span class="bdg lock" title="${ti ? 'Not enough scrap' : 'Not enough coins'}">${mk}✕ ${it.price.toLocaleString()}</span>`;
   }
   // why this cannot simply be worn, in words
   reason(it) {
@@ -172,9 +179,9 @@ export class BuildScreen {
       const open = MISSIONS.filter((m, i) => i === 0 || (s.missions[MISSIONS[i - 1].id] || {}).cleared), pay = (m) => Math.round((m.reward || 0) * ECON.payout * ((s.missions[m.id] || {}).cleared ? ECON.repeat : 1));
       const one = open.filter((m) => pay(m) >= short).sort((a, b) => ((s.missions[a.id] || {}).cleared ? 1 : 0) - ((s.missions[b.id] || {}).cleared ? 1 : 0) || pay(a) - pay(b))[0], top = open.slice().sort((a, b) => pay(b) - pay(a))[0];
       const how = one ? (ti ? `${tx(one.name)} pays about ${pay(one)}.` : `${tx(one.name)} tips about ${pay(one)}.`) : top && pay(top) > 0 ? (ti ? `About ${Math.ceil(short / pay(top))} runs of ${tx(top.name)}.` : `About ${Math.ceil(short / pay(top))} servings of ${tx(top.name)}.`) : '';
-      out.push((ti ? `${short} short (costs ${it.price}, you hold ${s.scrap}). ` : `${short} coins short (costs ${it.price}, you have ${s.scrap}). `) + how); }
+      out.push((ti ? `${short} short. ` : `${short} coins short. `) + how); } // the price is on the row and the button, the purse in the top bar
     if (it.type === 'ext' && !it.eq && s.exts.length >= extSlots(s.loadout)) out.push(ti ? 'Every socket is in use. Remove one first.' : 'Every pocket is full. Take one out first.');
-    if (it.type === 'part' && !it.eq) { const st = computeStats({ ...s.loadout, [this.hs().slot]: it.id }); if (st.overweight) out.push(ti ? `Too heavy with this fitted: load ${st.weight}, limit ${st.loadMax}.` : `Too heavy with this on: portion ${st.weight}, and ${st.loadMax} is the most it can go out with.`); if (st.overpower) out.push(ti ? `Core cannot feed this: power ${st.power}/${st.powerOut}.` : `The body cannot feed this: appetite ${st.power}/${st.powerOut}.`); }
+    if (it.type === 'part' && !it.eq) { const st = computeStats({ ...s.loadout, [this.hs().slot]: it.id }); if (st.overweight) out.push(ti ? `Too heavy with this fitted: load ${st.weight}, limit ${st.loadMax}.` : `Too heavy with this on: portion ${st.weight}, limit ${st.loadMax}.`); if (st.overpower) out.push(ti ? `Core cannot feed this: power ${st.power}/${st.powerOut}.` : `The body cannot feed this: appetite ${st.power}/${st.powerOut}.`); }
     return out;
   }
 
@@ -187,13 +194,17 @@ export class BuildScreen {
     const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
     const slotName = (k) => (k === 'pilot' ? L('Driver', 'Pilot') : k === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
     const slotHas = (k) => (k === 'pilot' ? PILOTS[s.pilot].name[ti] : k === 'ext' ? (s.exts.length ? s.exts.map((id) => EXTS[id].name[ti]).join(', ') : '–') : k === 'paint' ? '' : (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti]);
-    const rail = GROUPS.map((g) => `<button class="rb ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}" data-tip="${esc(g.n[ti])}"><i>${ICON[g.id] ? ICON[g.id]() : '•'}</i><span>${esc(g.n[ti])}</span></button>`).join('')
-      + `<span class="rsp"></span>`
-      + `<button class="rb sm ${B.drawer === 'pick' ? 'on' : ''}" data-b="pickme" data-tip="${L('Let Tabs pick an outfit for a job. You see it, and what it costs, before anything is bought. (P)', 'Best affordable build for a role, previewed with its cost before anything is bought. (P)')}"><i>✨</i><span>${L('Pick', 'Pick')}</span></button>`
-      + `<button class="rb sm ${B.drawer === 'outfits' ? 'on' : ''}" data-b="drawer" data-tip="${L('Kept outfits and quick picks (O)', 'Saved builds and quick picks (O)')}"><i>☰</i><span>${L('Outfits', 'Builds')}</span></button>`
-      + `<button class="rb sm" data-b="undo" ${B.undo.length ? '' : 'disabled'} data-tip="${L('Put back the last change (Z)', 'Undo the last change (Z)')}"><i>↶</i><span>Undo</span></button>`
-      + `<button class="rb sm" data-b="reset" data-tip="${L('Back to how you walked in', 'Revert to the build you arrived with')}"><i>⟲</i><span>Reset</span></button>`;
-    const nS = G.slots.length, cols = nS <= 3 ? nS : nS === 4 ? 2 : 3, shortN = (k) => (nS >= 5 ? slotName(k).replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^L (WEAPON|WPN) MOD$/i, 'L MOD').replace(/^R (WEAPON|WPN) MOD$/i, 'R MOD') : slotName(k)); // up to three in a row; five or more sit three across with short names and no picture
+    const rail = GROUPS.map((g) => `<button class="rb ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}" data-tip="${esc(g.n[ti])}"><i>${ICON[g.id] ? ICON[g.id]() : '•'}</i><span>${esc(g.n[ti])}</span></button>`).join(''); // the rail is the part categories and nothing else
+    // The four tools live behind one button at the end of the slot tabs. Each keeps its key (P, O, Z), so the menu is for finding them.
+    const dirty = !!B.base && B.base !== this.snapshot();
+    const mi = (b, ic, name, key, tip, off, on) => `<button class="mi ${on ? 'on' : ''}" role="menuitem" data-b="${b}" ${off ? 'disabled' : ''} data-tip="${esc(tip)}"><i>${ic}</i><span>${esc(name)}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+    const menu = B.menu ? `<div class="bmenu" id="bmenu" role="menu" aria-label="${L('More', 'More')}">`
+      + mi('pickme', '✨', L('Pick for me', 'Quick picks'), 'P', L('Let Tabs pick an outfit for a job. You see it, and what it costs, before anything is bought.', 'Best affordable build for a role, previewed with its cost before anything is bought.'), false, B.drawer === 'pick')
+      + mi('drawer', '☰', L('Kept outfits', 'Saved builds'), 'O', L('Keep this outfit on a hook, or put a kept one back on.', 'Save this build to a slot, or load a saved one.'), false, B.drawer === 'outfits')
+      + mi('undo', '↶', L('Undo', 'Undo'), 'Z', L('Put back the last change.', 'Undo the last change.'), !B.undo.length)
+      + mi('reset', '⟲', L('Reset', 'Reset'), '', L('Back to how you walked in.', 'Revert to the build you arrived with.'), !dirty) + `</div>` : '';
+    const more = `<button class="bmore ${B.menu || B.drawer ? 'on' : ''}" data-b="menu" aria-haspopup="menu" aria-expanded="${B.menu ? 'true' : 'false'}" data-tip="${L('Pick for me, kept outfits, undo, reset', 'Quick picks, saved builds, undo, reset')}"><i>☰</i><span>${L('More', 'More')}</span></button>`;
+    const nS = G.slots.length, cols = nS <= 3 ? nS : nS === 4 ? 2 : 3, shortN = (k) => (nS >= 5 ? slotName(k).replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^Wheels & Feet$/i, 'Feet').replace(/^L (WEAPON|WPN) MOD$/i, 'L MOD').replace(/^R (WEAPON|WPN) MOD$/i, 'R MOD') : slotName(k)); // up to three in a row; five or more sit three across with short names and no picture
     const slots = `<div class="bslots ${nS >= 5 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${G.slots.map((k) => `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}" data-tip="${esc(slotName(k))}${slotHas(k) ? ': ' + esc(slotHas(k)) : ''}">${SLOT_KIND[k] && PARTS[s.loadout[k]] && thumb(s.loadout[k], s.paint) ? `<img class="sth" src="${thumb(s.loadout[k], s.paint)}" alt="">` : ''}<span>${esc(shortN(k))}</span></button>`).join('')}</div>`; // one line each: the worn part is the little picture, its name is in the tip and on the card
     let tools = '', body;
     if (hs.slot === 'paint') {
@@ -206,9 +217,9 @@ export class BuildScreen {
         const species = [...new Set(all.map((p) => p.species).filter((x) => x && REF[x]))].sort((a, b) => REF[a].name.localeCompare(REF[b].name));
         const roles = [...new Set(all.map((p) => { const r = roleOf(p); return r ? r[ti] : ''; }).filter(Boolean))];
         const nf = (F.own !== 'all' ? 1 : 0) + (F.sp ? 1 : 0) + (F.role ? 1 : 0), on = nf || B.q;
-        const sortN = (SORTS.find((x) => x[0] === B.sort) || SORTS[0]), sortL = B.sort === 'weight' ? L('Portion', 'Load') : sortN[1];
+        const sortK = this.sortNow(SLOT_KIND[hs.slot], all), sortN = (SORTS.find((x) => x[0] === sortK) || SORTS[0]), sortL = sortK === 'weight' ? L('Portion', 'Load') : sortN[1];
         tools = `<div class="btools">
-          <div class="trow"><input class="bq" data-bq type="search" placeholder="${L('Find ( / )', 'Search ( / )')}" value="${esc(B.q)}" aria-label="Search"><button class="fbtn" data-b="sort" data-tip="${L('Change the order: price, portion, best numbers, newest', 'Change the order: price, load, best stat, newest')}">⇅ ${esc(sortL)}</button><button class="fbtn" data-b="toeq" data-tip="${L('Back to the one you are wearing (E)', 'Jump to the equipped part (E)')}" aria-label="${L('Show the one in use', 'Jump to equipped')}">◎</button><button class="fbtn ${nf ? 'on' : ''}" data-b="filt" aria-expanded="${B.filt ? 'true' : 'false'}">${L('Filter', 'Filter')}${nf ? ' ' + nf : ''} ${B.filt ? '▴' : '▾'}</button><span class="fcount">${list.length}/${all.length}${on ? ' <button class="fbtn" data-b="fclear" aria-label="Clear filters">×</button>' : ''}</span></div>
+          <div class="trow"><input class="bq" data-bq type="search" placeholder="${L('Find ( / )', 'Search ( / )')}" value="${esc(B.q)}" aria-label="Search"><button class="fbtn" data-b="sort" data-tip="${L('Change the order. Each row leads with the number it is ordered by (marked ⇅).', 'Change the order. Each row leads with the stat it is sorted by (marked ⇅).')}">⇅ ${esc(sortL)}</button><button class="fbtn" data-b="toeq" data-tip="${L('Back to the one you are wearing (E)', 'Jump to the equipped part (E)')}" aria-label="${L('Show the one in use', 'Jump to equipped')}">◎</button><button class="fbtn ${nf ? 'on' : ''}" data-b="filt" aria-expanded="${B.filt ? 'true' : 'false'}">${L('Filter', 'Filter')}${nf ? ' ' + nf : ''} ${B.filt ? '▴' : '▾'}</button>${on ? `<span class="fcount">${list.length}/${all.length} <button class="fbtn" data-b="fclear" aria-label="Clear filters">×</button></span>` : ''}</div>
           ${B.filt || nf ? `<div class="trow sp">${[['all', 'All'], ['owned', L('In pantry', 'In stock')], ['shop', L('Can buy', 'Affordable')]].map(([v, n]) => `<button class="fbtn ${F.own === v ? 'on' : ''}" data-a="fown" data-v="${v}">${n}</button>`).join('')}<span class="sep"></span>${roles.map((x) => `<button class="fbtn ${F.role === x ? 'on' : ''}" data-b="frole" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
           ${species.length > 1 ? (() => { const cap = 4, shown = B.fmore ? species : species.filter((x, i) => i < cap || x === F.sp), rest = species.length - shown.length; // every chip is on screen or counted: no row that scrolls off sideways unannounced
             return `<div class="trow sp">${shown.map((x) => `<button class="fbtn ${F.sp === x ? 'on' : ''}" data-b="fsp" data-v="${x}">${esc(REF[x].name)}</button>`).join('')}${rest > 0 || B.fmore ? `<button class="fbtn more" data-b="fmore">${B.fmore ? L('Fewer ▴', 'Fewer ▴') : `+${rest} ${L('more animals ▾', 'more lines ▾')}`}</button>` : ''}</div>`; })() : ''}` : ''}</div>`;
@@ -218,7 +229,7 @@ export class BuildScreen {
       body = `<div class="parts blist ${fresh ? 'fresh' : ''}" id="blist">${note}${this.listHtml(list)}</div><div class="bpos" id="bpos" aria-hidden="true"></div><div class="bdetail" id="bdetail"></div>`;
     }
     const tut = s.tut || (s.tut = {});
-    hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain">${slots}${tools}${body}</div></div>`));
+    hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain"><div class="bhead ${nS > 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}</div></div>`));
     if (B.drawer) hub.append(el(this.drawerHtml())); // a pop-over beside the panel: the list stays in view
     hub.append(el(`<div class="panel bright sheet ${B.hide ? 'away' : ''}" id="sheet"></div>`));
     hub.append(el(`<div class="bhint">${B.hide ? `<button class="fbtn on" data-b="hide">${L('Show the panels (H)', 'Show panels (H)')}</button>` : `${tut.hangarHint ? '' : `<span class="coach">${L('Drag to turn · click a part to pick it', 'Drag to rotate · click a part to select it')} <button class="fbtn" data-b="hintok">${L('Got it', 'OK')}</button></span>`}<button class="fbtn" data-b="hide" data-tip="${L('Tuck the panels away and look at the frame', 'Hide the panels and look at the frame')}">${L('Hide panels (H)', 'Hide panels (H)')}</button><button class="fbtn" data-b="view" data-tip="${L('Turn it back to face you', 'Reset the view')}">${L('Face me (R)', 'Reset (R)')}</button><button class="fbtn" data-b="range" data-tip="${L('Try this outfit on some practice dummies. Nothing is spent or earned.', 'Try this build against dummies. Nothing is spent or earned.')}">${L('Test kitchen', 'Test range')}</button>`}</div>`)); // one toolbar: the three view tools the same size, in one row
@@ -227,7 +238,7 @@ export class BuildScreen {
     hub.append(el(`<div class="btip panel hidden" id="btip"></div>`));
     const st = computeStats(s.loadout);
     hub.append(el(`<div class="deploybar bgo">${B.ask ? `<div class="panel bask">${esc(B.ask)}<span class="brw"><button class="fbtn on" data-b="askkeep">${L('Keep and go', 'Save and go')}</button><button class="fbtn" data-b="askgo">${L('Go anyway', 'Go anyway')}</button><button class="fbtn" data-b="askno">${L('Stay', 'Stay')}</button></span></div>` : ''}${(() => { const nC = B.undo.length, spent = (B.bought || []).reduce((a, x) => a + (x.price || 0), 0); if (!nC && !spent) return ''; // what this visit has changed so far, with the way back beside it
-            return `<div class="panel bsum" id="bsum"><span>${nC} ${nC === 1 ? L('change', 'change') : L('changes', 'changes')}${spent ? ` · <i class="coin"></i>${spent.toLocaleString()} ${L('spent', 'spent')}` : ''}</span><button class="fbtn" data-b="undo" ${nC ? '' : 'disabled'} data-tip="${L('Put back the last change (Z). Anything bought on this visit goes back for what you paid.', 'Undo the last change (Z). Parts bought this visit are refunded in full.')}">↶ ${L('Undo', 'Undo')}</button></div>`; })()}<button class="btn ${st.valid ? '' : 'warn'}" data-b="go" data-tip="${L('On to the order sheet, to choose where this outfit is going.', 'On to the manifest, to choose where this build deploys.')}">${st.valid ? '' : '⚠ '}${L('Choose an order', 'Choose a mission')} ▸</button></div>`));
+            return `<div class="panel bsum" id="bsum"><span>${nC} ${nC === 1 ? L('change', 'change') : L('changes', 'changes')}${spent ? ` · <i class="coin"></i>${spent.toLocaleString()} ${L('spent', 'spent')}` : ''}</span><button class="fbtn" data-b="undo" ${nC ? '' : 'disabled'} data-tip="${L('Put back the last change (Z). Anything bought on this visit goes back for what you paid.', 'Undo the last change (Z). Parts bought this visit are refunded in full.')}">↶ ${L('Undo', 'Undo')}</button></div>`; })()}<button class="btn ${st.valid ? '' : 'warn'}" data-b="go" ${B.ask ? '' : `data-tip="${L('On to the order sheet, to choose where this outfit is going.', 'On to the manifest, to choose where this build deploys.')}"`}>${st.valid ? '' : '⚠ '}${L('Choose an order', 'Choose a mission')} ▸</button></div>`));
     if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
     // listeners live on what was just built
     for (const n of hub.querySelectorAll('#bleft, #sheet, .bhint, .bgo, #bdrawer, #bcoach')) { n.addEventListener('click', (e) => this._click(e)); n.addEventListener('mouseover', (e) => this._over(e, true)); n.addEventListener('mouseout', (e) => this._over(e, false)); n.addEventListener('focusin', (e) => this._over(e, true)); n.addEventListener('input', (e) => this._input(e)); n.addEventListener('change', (e) => this._change(e)); }
@@ -251,23 +262,47 @@ export class BuildScreen {
     c.style.left = clamp(right ? r.right + 12 : r.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
     for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat'); a.classList.add('tourat');
   }
-  // style rows show the frame wearing that coat or flair: drawn one at a time in idle moments, then kept
-  _fillLooks() {
-    const s = this.app.save, slot = this.hs().slot; if (slot !== 'pattern' && slot !== 'flair') return;
-    const todo = [...document.querySelectorAll('#blist .prow .th[data-look]')].filter((n) => !n.firstChild); if (!todo.length) return;
-    const n = todo[0], id = n.dataset.look, k = 'look' + Theme.idx + id + JSON.stringify(s.paint) + s.loadout.core + s.loadout.head; let u = this.thumbs.get(k);
-    if (u === undefined) { try { u = frameThumb({ ...s.loadout, [slot]: id }, { paint: s.paint, size: 96 }); } catch (e) { u = ''; } this.thumbs.set(k, u); }
-    n.innerHTML = u ? `<img src="${u}" alt="">` : '<i></i>';
-    if (todo.length > 1) setTimeout(() => this._fillLooks(), 60);
+  _fillLooks() {} // (style rows used to wait for a picture of the whole frame; each now draws its own swatch at once)
+  // A coat's swatch: a square of the frame's own hide seen from straight above, with that coat's weave on it at about two
+  // screen pixels to each texel. On the frame the weave is a faint shading of the hide (it has to sit under paint, panel lines and
+  // wear), so the swatch is the same render with its light-and-dark stretched until one coat can be told from the next at a glance.
+  // A flair is its own picture (the flag, the balloon, the hat), drawn like any other part.
+  swatch(id) {
+    const s = this.app.save, m = this.app.showMech, k = 'sw' + Theme.idx + id + JSON.stringify(s.paint) + s.loadout.core; let u = this.thumbs.get(k); if (u !== undefined) return u;
+    u = '';
+    try {
+      setSkinPat((PARTS[id] || {}).pat ?? -1);
+      const b = new Builder({ ...BASE_PAL, ...((m && m.pal) || {}) }), mat = toonMat();
+      b.box('S', 1, 0.2, 1, 0, 0, 0); // one world unit square: 16 texels a side
+      u = objThumb(b.build(mat), { size: 174, yaw: 0, pitch: 1.5 }) || ''; mat.dispose(); // 174 px for 1.36 units: 8 px a texel
+    } catch (e) { report('hangarUi:swatch', e); } finally { setSkinPat(-1); }
+    this.thumbs.set(k, u);
+    if (u) { const img = new Image(); img.onload = () => { try {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; g.drawImage(img, 27, 27, 120, 120, 0, 0, 64, 64); // the middle of the square, clear of its edges
+      const d = g.getImageData(0, 0, 64, 64), p = d.data; let n = 0; const mean = [0, 0, 0];
+      for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 200) { mean[0] += p[i]; mean[1] += p[i + 1]; mean[2] += p[i + 2]; n++; }
+      if (!n) return; for (let j = 0; j < 3; j++) mean[j] /= n;
+      for (let i = 0; i < p.length; i += 4) { for (let j = 0; j < 3; j++) p[i + j] = clamp(mean[j] + (p[i + j] - mean[j]) * 3.2, 0, 255); p[i + 3] = 255; }
+      g.putImageData(d, 0, 0); const out = c.toDataURL('image/png'); this.thumbs.set(k, out);
+      for (const e of document.querySelectorAll(`img[data-sw="${id}"]`)) e.src = out;
+    } catch (e) { report('hangarUi:swatchBoost', e); } }; img.src = u; }
+    return u;
   }
+  pic(it) { return it.type !== 'part' ? '' : it.p.kind === 'pattern' ? this.swatch(it.id) : thumb(it.id, this.app.save.paint); }
   rowHtml(it, i) {
-    const B = this.hs().b, slot = this.hs().slot; let c = it.type === 'part' ? this.chips(it.p) : [];
-    if (B.sort === 'weight') { const k = L('Portion', 'Load'); c = [...c.filter((x) => x.k === k), ...c.filter((x) => x.k !== k)]; } // the number the list is ordered by leads
+    const B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
+    // The number the list is ordered by leads every row and is marked ⇅: the headline number or the portion from the part's own
+    // chips, or the price (on the badge of anything not yet yours, and written out where the badge says "owned" instead).
+    if (it.type === 'part' && this.all && this.all.length > 6) { const sk = this.sortNow(it.p.kind, this.all);
+      if (sk === 'stat' || sk === 'weight') { lead = c.find((x) => x.id === (sk === 'stat' ? 'main' : 'weight')) || (sk === 'weight' ? { k: L('Portion', 'Load'), v: it.p.weight || 0 } : { k: L('Ready every', 'Cooldown'), v: '–' }); c = c.filter((x) => x !== lead); }
+      else if (it.owned) lead = { k: 'Price', v: it.price.toLocaleString() };
+      else priceLed = true;
+      if (lead) c = [{ ...lead, srt: true }, ...c]; }
     c = c.slice(0, 3);
-    if (slot === 'pattern' || slot === 'flair') return `<button class="prow look ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}"><span class="th" data-look="${it.id}"></span><span class="nm">${esc(it.name)}</span>${this.badge(it)}<span class="ks"><span class="bc one">${esc(it.desc)}</span></span></button>`;
-    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((this.app.save.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? `<span class="bc one">${esc(it.desc)}</span>` : c.map((x) => this.chipHtml(x)).join('');
-    const th = it.type === 'part' ? thumb(it.id, this.app.save.paint) : '';
-    return `<button class="prow ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${th ? `<img class="th" src="${th}" alt="">` : '<span class="th"></span>'}<span class="nm">${esc(it.name)}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it)}<span class="ks">${mid}</span></button>`;
+    const desc = `<span class="bc one">${esc(it.desc)}</span>`, chips = c.map((x) => this.chipHtml(x)).join('');
+    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((this.app.save.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips; // a part with no numbers of its own says what it does instead
+    const th = this.pic(it);
+    return `<button class="prow ${look ? 'look' : ''} ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${th ? `<img class="th" src="${th}" alt=""${slot === 'pattern' ? ` data-sw="${it.id}"` : ''}>` : '<span class="th"></span>'}<span class="nm">${esc(it.name)}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it, priceLed)}<span class="ks">${mid}</span></button>`;
   }
   // the card under the list: whatever is under the pointer, else what is selected, else what is worn
   detail() {
@@ -293,29 +328,47 @@ export class BuildScreen {
     } else if (it.type === 'pilot') { chips = `<span class="bc">${L('Always', 'Passive')} <b>${esc(p.passive[ti])}</b></span><span class="bc">${L('Ready every', 'Cooldown')} <b>${p.cd}s</b></span>`; }
     if (!it.eq) act = `<button class="fbtn act ${it.owned || s.scrap >= it.price ? 'on' : 'no'}" data-b="take" data-v="${it.id}">${it.owned ? (it.type === 'ext' ? L('Pack it', 'Fit it') : L('Wear it', 'Equip')) : `${L('Buy and wear', 'Buy and equip')} · <i class="coin"></i>${it.price.toLocaleString()}`}</button>` + act;
     else if (it.type === 'ext') act = `<button class="fbtn act" data-b="take" data-v="${it.id}">${L('Take it out', 'Remove')}</button>` + act;
-    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" data-tip="${L('Hold this one up beside another (C)', 'Pin this to compare against another (C)')}">${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</button>`;
+    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn cmpb ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" aria-label="${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}" data-tip="${B.pin === it.id ? L('Put it down again (C)', 'Unpin (C)') : L('Compare: hold this one up beside another (C)', 'Compare: pin this against another (C)')}">⇄<span> ${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</span></button>`; // where the row of buttons is full, this one keeps only its sign (_fitCard)
     // bought on this visit: it can go back for what was paid, until you leave
     const bt = (B.bought || []).find((x) => x.id === it.id);
     if (bt) act += `<button class="fbtn" data-b="sell" data-v="${it.id}" data-tip="${L('Bought on this visit, so the shop takes it back for what you paid. Once you leave the kitchen it is yours for good.', 'Bought this visit: returnable at full price until you leave the bay.')}">${L('Hand it back', 'Return')} · +<i class="coin"></i>${bt.price.toLocaleString()}</button>`;
-    const why = this.reason(it).map((x) => `<div class="why">⚠ ${esc(x)}</div>`).join('');
+    const why = this.reason(it).map((x) => `<div class="why" tabindex="0" data-tip="${esc(x)}">⚠ ${esc(x)}</div>`).join('');
     const pinned = it.type === 'part' && B.pin && PARTS[B.pin] && PARTS[B.pin].kind === p.kind ? PARTS[B.pin] : null;
     const pin = pinned && B.pin !== it.id ? this.compare(pinned, p) : '';
-    const pinBar = pinned ? `<div class="bpin">📌 <b>${esc(pinned.name[ti])}</b> ${B.pin === it.id ? L('is held up. Point at another to compare.', 'pinned. Pick another to compare.') : L('against this one:', 'versus this:')}<button class="fbtn" data-b="pin" data-v="${B.pin}">${L('Unpin', 'Unpin')}</button></div>` : '';
+    const pinBar = pinned ? `<div class="bpin">📌 <span><b>${esc(pinned.name[ti])}</b> ${B.pin === it.id ? L('is held up. Point at another.', 'pinned. Pick another.') : '→'}</span><button class="fbtn" data-b="pin" data-v="${B.pin}">${L('Unpin', 'Unpin')}</button></div>` : '';
     const previewing = it.type === 'part' && !it.eq && B.hov === it.id;
-    const big = it.type === 'part' && thumb(it.id, s.paint) ? `<img class="bigth" src="${thumb(it.id, s.paint)}" alt="">` : '';
+    const big = this.pic(it) ? `<img class="bigth" src="${this.pic(it)}" alt=""${hs.slot === 'pattern' ? ` data-sw="${it.id}"` : ''}>` : '';
     // The card says what the thing is and does. Its numbers are on the sheet opposite (and on its row), the try/click/buy rule is
     // taught once in the walkthrough, and "trying on" is written once, on the frame's own marker.
     this.trying = previewing ? it.name : '';
+    const tagTips = extra.map((x) => x.replace(/<[^>]*>/g, '')); // each tag in full, for the tips
     // long tags keep their first few words on the card and the rest in the tip, so the card always fits its fixed height
     for (let i = 0; i < extra.length; i++) { const m = /^<span class="([^"]*)">([\s\S]*)<\/span>$/.exec(extra[i]); if (!m || m[2].length < 40) continue; const cut = m[2].search(/: | — | – |\. /); const short = cut > 3 ? m[2].slice(0, cut) : m[2].slice(0, 30).replace(/\s+\S*$/, ''); extra[i] = `<span class="${m[1]} more" tabindex="0" data-tip="${m[2].replace(/<[^>]*>/g, '')}">${short} …</span>`; }
-    box.innerHTML = `${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}</div>${pin || (it.type === 'pilot' ? `<div class="dchips">${chips}</div>` : '')}<div class="dtags">${extra.join('')}</div>`;
+    if (extra.length > 2) { const rest = extra.splice(2); extra.push(`<span class="tg more" tabindex="0" data-tip="${rest.map((x) => { const t = / data-tip="([^"]*)"/.exec(x); return t ? t[1] : x.replace(/<[^>]*>/g, ''); }).join(' · ')}">+${rest.length} ${L('more', 'more')}</span>`); }
+    const allTags = tagTips.join(' · ');
+    box.className = 'bdetail' + (pin ? ' cmpmode' : '');
+    box.innerHTML = `${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}" tabindex="0" data-tip="${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}</div>${pin || (it.type === 'pilot' ? `<div class="dchips">${chips}</div>` : '')}${pin ? '' : `<div class="dtags">${extra.join('')}</div>`}`;
+    this._fitCard(box, allTags, tagTips.length);
+  }
+  // The card has a fixed height (one that grew on hover made the list flicker), so its content is made to fit it, mildest trim
+  // first, measured rather than guessed: the Compare button keeps only its sign; the description goes from three lines to two, then one; the tags fold
+  // into one; each warning goes to one line; and last the picture and description step aside. Whatever is trimmed is whole in its tip.
+  _fitCard(box, allTags, nTags) {
+    const over = () => box.scrollHeight > box.clientHeight;
+    const da = box.querySelector('.dact'), b0 = da && da.firstElementChild;
+    if (da && b0 && da.offsetHeight > b0.offsetHeight * 1.6) box.classList.add('f0'); // the buttons ran onto a second line
+    if (!over()) return;
+    box.classList.add('f0');
+    for (const c of CARD_FIT) { if (!over()) return; box.classList.add(c);
+      if (c === 'f2') { const t = box.querySelector('.dtags'); if (t && nTags > 1) t.innerHTML = `<span class="tg more" tabindex="0" data-tip="${allTags}">${nTags} ${L('notes', 'notes')} …</span>`; } }
+    if (over()) box.classList.add('scrolls'); // (a long comparison: the last resort is a card that scrolls, never one that cuts)
   }
   compare(a, b) {
-    const ti = Theme.idx, slot = this.hs().slot, save = this.app.save.loadout[slot];
+    const slot = this.hs().slot, save = this.app.save.loadout[slot];
     const of = (p) => { const q = this.app.save.loadout; q[slot] = '__none'; const c = this.chips(p); q[slot] = save; return c; }; // raw numbers, no arrows
     const A = of(a), Bc = of(b), keys = [...new Set([...A, ...Bc].map((x) => x.k))];
-    const rows = keys.map((k) => { const x = A.find((q) => q.k === k), y = Bc.find((q) => q.k === k); let d = ''; if (x && y && typeof x.a === 'number' && typeof y.a === 'number' && Math.abs(x.a - y.a) > 1e-6) { const up = (y.a > x.a) !== !!y.low; d = `<i class="${up ? 'up' : 'dn'}">${y.a > x.a ? '▲' : '▼'}</i>`; } return `<span class="k">${esc(k)}</span><span>${esc(x ? x.v : '–')}</span><span><b>${esc(y ? y.v : '–')}</b>${d}</span>`; }).join('');
-    return `<div class="cmp"><span></span><span class="h">${esc(a.name[ti])}</span><span class="h">${esc(b.name[ti])}</span>${rows}</div>`;
+    const rows = keys.map((k) => { const x = A.find((q) => q.k === k), y = Bc.find((q) => q.k === k); let d = ''; if (x && y && typeof x.a === 'number' && typeof y.a === 'number' && Math.abs(x.a - y.a) > 1e-6) { const up = (y.a > x.a) !== !!y.low; d = `<i class="${up ? 'up' : 'dn'}">${y.a > x.a ? '▲' : '▼'}</i>`; } return `<span class="cc"><span class="k">${esc(k)}</span> ${esc(x ? x.v : '–')} → <b>${esc(y ? y.v : '–')}</b>${d}</span>`; }).join(''); // pinned → this one, a number a cell
+    return `<div class="cmp">${rows}</div>`;
   }
   // the stat sheet; previewId shows what would change with that part fitted
   sheet(previewId) {
@@ -325,6 +378,17 @@ export class BuildScreen {
     const base = sheetStats(lo0, s.pilot, s.exts);
     const cur = prop ? sheetStats(prop, s.pilot, s.exts) : previewId && SLOT_KIND[slot] && PARTS[previewId] ? sheetStats({ ...lo0, [slot]: previewId }, s.pilot, s.exts) : base;
     const changed = cur !== base;
+    // The first time the build as worn passes 100% of what the legs carry: one note beside the meters saying that this is allowed,
+    // and what it costs. Shown once per save (save.tut.overHint), until it is acknowledged or the screen is left.
+    { const tut = s.tut || (s.tut = {});
+      if (base.wstate === 'overloaded' && !tut.overHint) { tut.overHint = true; B.overNote = true; app.saveNow(); }
+      let note = document.getElementById('bover'); const hub = document.getElementById('hub');
+      if (B.overNote && !B.hide && hub && !document.getElementById('bcoach')) {
+        if (!note) { const lim = Math.round((base.loadMax / Math.max(1, base.load)) * 100);
+          note = el(`<div class="panel bcoach bover lft" id="bover" role="status"><b>${L('Over the mark, and that is allowed', 'OVER 100% LOAD // PERMITTED')}</b><p>${ti ? `A frame may deploy carrying up to ${lim}% of its load. Above 100% it is slower, turns wide and its dash falls short; the further over, the worse. Past ${lim}% it cannot deploy.` : `A frame may go out carrying up to ${lim}% of its portion. Above 100% it is slower, turns wide and its dash falls short; the further over, the worse. Past ${lim}% it cannot go out.`}</p><span class="brw"><button class="fbtn on" data-b="overok">${L('Got it', 'OK')}</button></span></div>`);
+          note.addEventListener('click', (e) => this._click(e)); hub.append(note); }
+        const r = sheet.getBoundingClientRect(); note.style.left = Math.max(8, r.left - note.offsetWidth - 12) + 'px'; note.style.top = clamp(r.top + r.height * 0.14, 8, window.innerHeight - note.offsetHeight - 8) + 'px';
+      } else if (note) note.remove(); }
     const tip = (r) => `data-tip="${esc(voc(r.tip))} ${ti ? `(Market: ${esc(r.n[0])})` : `(Other layer: ${esc(r.n[1])})`}" tabindex="0"`;
     const row = (r) => { const a = base[r.k], b = cur[r.k]; let v = esc(r.f(b, cur)), cls = '';
       if (Math.abs(b - a) > 1e-6) { const up = (b > a) !== !!r.low, bare = (x, S) => esc(r.f(x, S)).replace(/\s*[▲▼]+\s*$/, ''); cls = up ? 'up' : 'dn'; v = `<s>${bare(a, base)}</s> → <b>${bare(b, cur)}</b> ${b > a ? '▲' : '▼'}`; } // one arrow a row: a value's own marker is dropped while it is being compared
@@ -369,7 +433,7 @@ export class BuildScreen {
     const warn = [];
     if (cur.overweight) warn.push(L('Too heavy! Those legs cannot carry all that.', 'OVERWEIGHT — legs cannot carry this load.'));    if (cur.overpower) warn.push(L('Too hungry! The body cannot feed all that.', 'POWER DEFICIT — core output exceeded.'));
     const say = this.say && this.say.t > 0 ? this.say.text : this.ui._tabsLine(base);
-    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa ${plain ? 'Plain names on' : 'Plain names'}</button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>`;
+    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>`;
     const traits = `${tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : ''}${sets.length ? `<div class="sblk"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : ''}`;
     const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>`;
     const kitB = `<div class="sblk kit"><h4>${L('At your fingertips', 'Controls')}</h4><div class="bkeys">${keys.join('')}</div></div>`;
@@ -386,7 +450,7 @@ export class BuildScreen {
     // Numbers first, then controls, talents and sets. Where the window is too short for both, they become two pages with a switch:
     // every effect is still written out, and nothing scrolls out of sight.
     const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length + sets.length;
-    sheet.innerHTML = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit">${L('Buttons and talents', 'Controls and talents')}${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
+    sheet.innerHTML = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
     sheet.classList.remove('split', 'pnum', 'pkit'); sheet.classList.toggle('trying', changed); // while something is tried on, the rows it does not move step back
     if (grp !== 'style' && sheet.scrollHeight > sheet.clientHeight + 1) sheet.classList.add('split', pg === 'kit' ? 'pkit' : 'pnum');
     else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages'); // looks only: the talents wait on the other tabs
@@ -407,7 +471,10 @@ export class BuildScreen {
       if (b) { const st = computeStats(b.loadout); const wl = { light: L('light', 'LIGHT'), balanced: L('balanced', 'BALANCED'), heavy: L('heavy', 'HEAVY'), overloaded: L('over-full', 'OVERLOADED'), illegal: L('too much', 'OVER LIMIT') }[st.wstate] || ''; sum = `${st.valid ? (st.overloaded ? '⚠' : '✔') : '✖'} ${L('Portion', 'Load')} ${st.weight}/${st.load} (${wl}) · ${L('Appetite', 'Power')} ${st.power}/${st.powerOut}`; }
       if (!b) return `<div class="ofit empty"><span class="oth plus">+</span><span class="osum">${L('Empty hook', 'Empty slot')} ${i + 1}</span><span class="obtn"><button class="fbtn on" data-b="osave" data-v="${i}">${L('Keep current outfit here', 'Save current build here')}</button></span></div>`;
       return `<div class="ofit ${B.outfit === i ? 'on' : ''}"><span class="oth" data-oth="${i}"></span><input class="oname" data-bn="${i}" maxlength="22" value="${esc(b.name ? b.name : `${L('Outfit', 'Build')} ${i + 1}`)}" aria-label="Name"><span class="osum">${esc(sum)}</span><span class="obtn"><button class="fbtn on" data-b="oload" data-v="${i}">${L('Wear', 'Load')}</button><button class="fbtn" data-b="osave" data-v="${i}">${L('Keep current here', 'Overwrite')}</button></span></div>`; }).join('');
-    const prop = B.prop ? `<div class="oprop"><b>${esc(ROLE_NAME[B.prop.role][ti])}</b> ${B.prop.cost ? `${L('buys', 'buys')} ${B.prop.buys} · <i class="coin"></i>${B.prop.cost}` : L('uses what you own', 'uses stock on hand')} · ${B.prop.changes} ${L('swaps', 'changes')}<span class="obtn"><button class="fbtn on" data-b="propyes" ${B.prop.changes ? '' : 'disabled'}>${L('Wear it', 'Apply')}</button><button class="fbtn" data-b="propno">${L('No thanks', 'Cancel')}</button></span></div>` : '';
+    // the suggestion spelled out: every slot it would change, what goes on, and what each new thing costs
+    const swaps = B.prop ? Object.keys(B.prop.lo).filter((k) => B.prop.lo[k] !== s.loadout[k] && PARTS[B.prop.lo[k]] && SLOT_LABEL[k]) : [];
+    const plist = swaps.length ? `<div class="plist">${swaps.map((k) => { const p = PARTS[B.prop.lo[k]], own = s.owned.includes(p.id); return `<span>${esc(SLOT_LABEL[k][ti].replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^Wheels & Feet$/i, 'Feet'))}</span><b>${esc(p.name[ti])}</b>${own ? `<em>${esc(w('owned'))}</em>` : `<em class="buy"><i class="coin"></i>${p.price.toLocaleString()}</em>`}`; }).join('')}</div>` : `<div class="bnote">${L('Nothing to change: what you have on is already the best you can put together for this.', 'No change: the current build is already the best available for this role.')}</div>`;
+    const prop = B.prop ? `<div class="oprop"><b>${esc(ROLE_NAME[B.prop.role][ti])}</b> ${B.prop.changes} ${B.prop.changes === 1 ? L('swap', 'change') : L('swaps', 'changes')} · ${B.prop.cost ? `${L('buys', 'buys')} ${B.prop.buys} · <i class="coin"></i>${B.prop.cost.toLocaleString()}` : L('uses what you own', 'uses stock on hand')}${plist}<span class="obtn"><button class="fbtn on" data-b="propyes" ${B.prop.changes ? '' : 'disabled'}>${L('Wear it', 'Apply')}</button><button class="fbtn" data-b="propno">${L('No thanks', 'Cancel')}</button></span></div>` : '';
     const x = `<button class="fbtn" data-b="${B.drawer === 'pick' ? 'pickme' : 'drawer'}" aria-label="Close">×</button>`;
     if (B.drawer === 'pick') return `<div class="panel bdrawer pick" id="bdrawer"><div class="dh"><b class="nm">${L('Pick for me', 'Quick picks')}</b>${x}</div><div class="bnote">${L('The best you own or can pay for right now, for one kind of job. You see it on the frame, and what it costs, before anything is bought.', 'Best affordable build for a role. Shown on the frame with its cost before anything is bought.')}</div><div class="obtn roles">${Object.keys(ROLE_NAME).map((k) => `<button class="fbtn ${B.prop && B.prop.role === k ? 'on' : ''}" data-b="suggest" data-v="${k}">${esc(ROLE_NAME[k][ti])}</button>`).join('')}</div>${prop}</div>`;
     return `<div class="panel bdrawer" id="bdrawer"><div class="dh"><b class="nm">${L('Kept outfits', 'Saved builds')}</b>${x}</div>${slots}</div>`;
@@ -478,12 +545,14 @@ export class BuildScreen {
     if (bought) this.tabs(L(`A new ${it.name}! I will put the wrapping away.`, `ACQUIRED: ${it.name}. Logged.`));
     if (it.type === 'pilot') app.pickPilot(id); else if (it.type === 'ext') app.toggleExt(id); else app.pickPart(hs.slot, id);
   }
+  _closeMenu() { const B = this.hs().b; B.menu = false; const m = document.getElementById('bmenu'); if (m) m.remove(); const b = document.querySelector('.bmore'); if (b) { b.classList.toggle('on', !!B.drawer); b.setAttribute('aria-expanded', 'false'); } }
   shake(id) { const n = document.querySelector(`.prow[data-v="${id}"]`); if (n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); } }
   _click(e) {
     const iT = e.target.closest('input, select'); if (iT) return;
     const t = e.target.closest('[data-b]'); if (!t || t.disabled) return;
     const a = t.dataset.b, v = t.dataset.v, app = this.app, ui = this.ui, hs = this.hs(), B = hs.b, s = app.save;
     app.audio.init(); app.audio.play('click');
+    if (B.menu && a !== 'menu') this._closeMenu(); // any choice (or any other button) puts the menu away
     switch (a) {
       case 'row': { const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +t.dataset.i;
         if (it.type === 'ext' && it.owned) { this.take(v); break; }
@@ -494,7 +563,9 @@ export class BuildScreen {
       case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); if (s.scrap < cost) { app.audio.play('error'); this.tabs(L(`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`)); this.sheet(null); break; } this.tabs(L('Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.')); B.pop = v; app.pickPart(hs.slot, v); break; }
       case 'pin': B.pin = B.pin === v ? null : v; this.detail(); break;
       case 'toeq': this.toEquipped(); break;
-      case 'sort': B.sort = SORTS[(SORTS.findIndex((x) => x[0] === B.sort) + 1) % SORTS.length][0]; ui.renderHub(); break;
+      case 'sort': { const kind = SLOT_KIND[hs.slot], ok = this.sortsFor(kind, this.all); B.sort = ok[(ok.indexOf(this.sortNow(kind, this.all)) + 1) % ok.length]; ui.renderHub(); break; }
+      case 'menu': B.menu = !B.menu; ui.renderHub(); if (B.menu && e.detail === 0) setTimeout(() => { const f = document.querySelector('#bmenu .mi:not(:disabled)'); if (f) f.focus(); }, 0); break; // opened from the keyboard: the focus goes into it
+      case 'overok': B.overNote = false; ui.renderHub(); break;
       case 'filt': B.filt = !B.filt; ui.renderHub(); break;
       case 'frole': hs.filt.role = hs.filt.role === v ? '' : v; ui.renderHub(); break;
       case 'fsp': hs.filt.sp = hs.filt.sp === v ? '' : v; ui.renderHub(); break;
@@ -539,7 +610,7 @@ export class BuildScreen {
   activate(n) { if (!n) return false; const B = this.hs().b, it = (this.list || []).find((x) => x.id === n.dataset.v); if (it && !it.owned && B.sel === it.id) { const b = document.querySelector('#bdetail [data-b="take"]'); if (b) { b.click(); return true; } } n.click(); return true; }
   _over(e, on) {
     const B = this.hs().b, tp = e.target.closest('[data-tip]'), tipEl = document.getElementById('btip');
-    if (tipEl) { if (on && tp) { tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
+    if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { /* the More button's tip would sit on its own open menu */ tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
     const st = e.target.closest('.bslots .slot'); if (st) { this.tabHov = on ? st.dataset.v : null; } // pointing at a slot tab shows where that slot is on the frame
     const t = e.target.closest('[data-b="row"]'); if (!t) return;
     if (on) { if (B.hov !== t.dataset.v) this.hover(t.dataset.v); } else if (e.type === 'mouseout' && !t.contains(e.relatedTarget)) this.hover(null);
@@ -556,20 +627,21 @@ export class BuildScreen {
   demo(slot) {
     const app = this.app, m = app.showMech; if (!m || this.demoT > 0) return; this.demoT = 0.9; // throttled: one show at a time
     const fx = app.hangarFx, ti = Theme.idx, G = (m.pal && m.pal.G) || 0xffd060, v = this._dv || (this._dv = new THREE.Vector3());
-    const later = (ms, f) => setTimeout(() => { try { if (app.state === 'hub' && app.showMech === m) f(); } catch (e) { /* the frame was rebuilt meanwhile */ } }, ms);
+    const later = (ms, f) => setTimeout(() => { try { if (app.state === 'hub' && app.showMech === m) f(); } catch (e) { report('hangarUi:later', e); /* the frame was rebuilt meanwhile */ } }, ms);
     // one harmless shot from the real muzzle: recoil, barrel spin, a flash and sparks in the frame's glow colour
     const shot = (sd, amt) => { m.kick(sd, amt); m.spin(sd, 30); if (m.anim && m.arms) m.anim.shot(m.arms[sd > 0 ? 0 : 1], amt);
       if (fx && m.muzzle) { m.muzzle(sd, v); fx.sparks(v.x, v.y, v.z, ti ? 7 : 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.1, 0.9, 0.16, G, 1.4, v.y); }
       const wd = PARTS[(app.previewKey && this.hs().b.hov && PARTS[this.hs().b.hov] && PARTS[this.hs().b.hov].kind === 'weapon' ? this.hs().b.hov : app.save.loadout[sd > 0 ? 'wl' : 'wr'])]; // its own sound, quietly
+      if (fx && fx.muzzle && m.muzzle && !(wd && (wd.wk === 'blade' || wd.wk === 'flame'))) { m.muzzle(sd, v); fx.muzzle(v.x, v.y, v.z, m.aim || 0, (wd && wd.color) || G, 1.4); } // the real muzzle flash, as in a fight (sparks and a floor ring alone did not read as a shot)
       if (wd && wd.snd) app.audio.play(wd.snd, { wid: wd.id, dmg: wd.dmg, vol: 0.3 }); };
     try {
       if (slot === 'wl' || slot === 'wr' || slot === 'ml' || slot === 'mr') { const sd = slot === 'wl' || slot === 'ml' ? 1 : -1; for (let i = 0; i < 3; i++) later(i * 130, () => shot(sd, 1)); }
       else if (slot === 'arms') { later(0, () => shot(1, 0.7)); later(160, () => shot(-1, 0.7)); }
-      else if (slot === 'head') { m.flP = 0.28; if (m.anim) m.anim.play('scan', 1.2); } // the lid looks about
+      else if (slot === 'head') { m.flP = 0.28; if (m.anim) m.anim.play('scan', 1.4); } // the lid looks about (anim.js MOVES.scan)
       else if (slot === 'legs' || slot === 'dash') { app.fitT = 0.9; app.fitSlot = 'legs'; m.sq = 0.16; if (fx) { fx.ring(0, 0, 0.5, 2.6, 0.3, ti ? 0x9fb4c8 : 0xffe2b0, 1.2, 0.2); if (fx.dust) fx.dust(0, 0, 6, 0.5, 1.4); } later(220, () => { m.sq = 0.08; }); }
       else if (slot === 'bl' || slot === 'br') { const i = slot === 'bl' ? 0 : 1; if (m.backAct) m.backAct(i); later(260, () => { if (m.backFire) m.backFire(1, i); }); later(520, () => { if (m.backFire) m.backFire(0.6, i); }); } // the pack opens and runs its mover
       else if (slot === 'core') { m.sq = 0.1; if (m.anim) m.anim.joyful(0.8); }
-    } catch (e) { /* pose only */ }
+    } catch (e) { report('hangarUi:fitPose', e); /* pose only */ }
   }
   _input(e) { const t = e.target; if (t.dataset.bq === undefined) return; const hs = this.hs(); hs.b.q = t.value; const bl = document.getElementById('blist'); if (!bl) return; const list = this.items(); this.list = list; bl.innerHTML = this.listHtml(list); setTimeout(() => this._fillLooks(), 40); const fc = document.querySelector('.fcount'); if (fc && this.all) fc.firstChild.textContent = `${list.length}/${this.all.length}`; hs.b.kb = -1; this.detail(); }
   _change(e) { const t = e.target, i = t.dataset.bn; if (i === undefined) return; const s = this.app.save, b = s.builds && s.builds[+i]; if (b) { b.name = t.value.trim().slice(0, 22); this.app.saveNow(); } }
@@ -597,15 +669,15 @@ export class BuildScreen {
       case 'ArrowLeft': case 'ArrowRight': { const i = G.slots.indexOf(hs.slot), n = G.slots[(i + (code === 'ArrowRight' ? 1 : G.slots.length - 1)) % G.slots.length]; hs.slot = n; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
       case 'BracketLeft': case 'BracketRight': case 'PageUp': case 'PageDown': { const i = GROUPS.indexOf(G), g = GROUPS[(i + (code === 'BracketRight' || code === 'PageDown' ? 1 : GROUPS.length - 1)) % GROUPS.length]; hs.group = g.id; hs.slot = g.slots[0]; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
       case 'Enter': case 'NumpadEnter': { const n = rows[B.kb]; if (document.activeElement && document.activeElement !== n && document.activeElement.matches && document.activeElement.matches('button')) return false; if (n) return this.activate(n); return false; }
-      case 'KeyP': B.drawer = B.drawer === 'pick' ? '' : 'pick'; if (B.prop && !B.drawer) { B.prop = null; this.app.previewPart(null); } ui.renderHub(); return true;
+      case 'KeyP': B.menu = false; B.drawer = B.drawer === 'pick' ? '' : 'pick'; if (B.prop && !B.drawer) { B.prop = null; this.app.previewPart(null); } ui.renderHub(); return true;
       case 'KeyC': { const id = B.hov || B.sel; if (id && PARTS[id]) { B.pin = B.pin === id ? null : id; this.detail(); } return true; }
       case 'KeyE': this.toEquipped(); return true;
       case 'KeyH': B.hide = !B.hide; ui.renderHub(); return true;
       case 'KeyR': this.resetView(); return true;
       case 'KeyZ': if (B.undo.length) this.restore(B.undo.pop()); return true;
-      case 'KeyO': B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; ui.renderHub(); return true;
+      case 'KeyO': B.menu = false; B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; ui.renderHub(); return true;
       case 'Slash': { const q = document.querySelector('.bq'); if (q) { q.focus(); q.select(); } return true; }
-      case 'Escape': if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) B.sel = null; else return false; ui.renderHub(); return true;
+      case 'Escape': if (B.menu) B.menu = false; else if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) B.sel = null; else return false; ui.renderHub(); return true;
     }
     return false;
   }
@@ -634,13 +706,15 @@ export class BuildScreen {
       if (slot === 'tail' || slot === 'mantle') { const h = this.app.turn || 0; m.torso.getWorldPosition(out); if (slot === 'tail') { out.x -= Math.sin(h) * 1.2; out.z -= Math.cos(h) * 1.2; } else out.y += 1.2; return out; }
       if (slot === 'legs' || slot === 'dash') { m.root.getWorldPosition(out); out.y += 0.7; return out; }
       if (slot === 'bl' || slot === 'br') { const u = m.backs && m.backs[slot === 'bl' ? 0 : 1] && m.backs[slot === 'bl' ? 0 : 1].unit; if (u && u.getWorldPosition && u.parent) return u.getWorldPosition(out); const h = this.app.turn || 0; m.torso.getWorldPosition(out); out.x -= Math.sin(h) * 0.9; out.z -= Math.cos(h) * 0.9; out.y += 0.6; return out; }
-      if (slot === 'core' || slot === 'ext' || slot === 'tune' || slot === 'perk') { m.torso.getWorldPosition(out); out.y += 0.5; return out; }
-    } catch (e) { /* mid-rebuild */ }
+      if (slot === 'core' || slot === 'ext' || slot === 'tune' || slot === 'perk' || slot === 'pattern' || slot === 'paint') { m.torso.getWorldPosition(out); out.y += 0.5; return out; }
+      if (slot === 'flair') { m.head.group.getWorldPosition(out); out.y += 0.9; return out; }
+    } catch (e) { report('hangarUi:midRebuild', e); /* mid-rebuild */ }
     return null;
   }
   _near(x, y) {
     let best = null, bd = 80 * 80; const px = this.app.px;
-    for (const k of PICK) { const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (d < bd) { bd = d; best = k; } }
+    const m = this.app.showMech;
+    for (const k of PICK) { if ((k === 'tail' && !(m && m.tail)) || (k === 'mantle' && !(m && m.mantle))) continue; const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (d < bd) { bd = d; best = k; } }
     return best;
   }
   _lightSlot() {
@@ -678,7 +752,9 @@ export class BuildScreen {
     this.fitT = (this.fitT || 0) - dt;
     if (this.fitT <= 0 || !this.fitR) { this.fitT = 0.25;
       const l = document.getElementById('bleft'), r = document.getElementById('sheet'), tb = document.getElementById('btabs'), go = document.querySelector('.bgo'), top = document.querySelector('.topbar');
-      const away = B.hide || mag, x0 = !away && l ? l.getBoundingClientRect().right : 0, x1 = !away && r ? r.getBoundingClientRect().left : W;
+      const away = B.hide || mag, dr = !away ? document.getElementById('bdrawer') : null, x1 = !away && r ? r.getBoundingClientRect().left : W;
+      let x0 = !away && l ? l.getBoundingClientRect().right : 0;
+      if (dr) { const q = dr.getBoundingClientRect(); if (x1 - q.right > 150) x0 = Math.max(x0, q.right); } // a pop-over beside the panel (outfits, Pick for me): the frame stands clear of it, so a suggested build is seen whole
       let y0 = top ? top.getBoundingClientRect().bottom : 0; if (tb && !tb.classList.contains('hidden')) y0 = Math.max(y0, tb.getBoundingClientRect().bottom);
       const y1 = go ? go.getBoundingClientRect().top : H;
       this.fitR = { x0, x1, y0, y1 };
@@ -704,13 +780,18 @@ export class BuildScreen {
     this._fit(dt, hub);
     if (!mk) return;
     if ((this.posT = (this.posT || 0) - dt) <= 0) { this.posT = 0.15; this._pos(); }
-    const mslot = this.tabHov && document.querySelector('.bslots .slot:hover') ? this.tabHov : hs.slot, a = this.anchor(mslot, _v);
+    // the marker follows what is pointed at: a slot tab, else a part of the frame itself, else it sits on the slot whose list is open
+    const tabSlot = this.tabHov && document.querySelector('.bslots .slot:hover') ? this.tabHov : null, frSlot = !tabSlot && this.frameHov ? this.frameHov : null;
+    const mslot = tabSlot || frSlot || hs.slot, a = this.anchor(mslot, _v);
     if (!a || app.dragging) { mk.classList.add('hidden'); return; }
     app.px.worldToScreen(a, _s);
     mk.classList.remove('hidden'); mk.style.left = _s.x + 'px'; mk.style.top = _s.y + 'px';
     const tryOn = mslot === hs.slot && this.trying && hs.b.hov ? this.trying : ''; mk.classList.toggle('try', !!tryOn);
     const fit = this.fitted && this.fitted.t > 0 && this.fitted.slot === mslot ? this.fitted : null; if (this.fitted) this.fitted.t -= dt; mk.classList.toggle('fit', !!fit && !tryOn);
-    const lab = tryOn ? `${L('Trying on', 'PREVIEW')}: ${tryOn}` : fit ? `✔ ${fit.name}` : SLOT_LABEL[mslot] ? SLOT_LABEL[mslot][Theme.idx] : ''; if (mk.lastChild.textContent !== lab) mk.lastChild.textContent = lab;
+    // pointing at a row lights its slot on the frame; pointing at a part of the frame names what is worn there (and lights its tab and row)
+    const worn = frSlot && PARTS[app.save.loadout[frSlot]] ? PARTS[app.save.loadout[frSlot]].name[Theme.idx] : '', sl = SLOT_LABEL[mslot] ? SLOT_LABEL[mslot][Theme.idx] : mslot === 'pilot' ? L('Driver', 'Pilot') : mslot === 'ext' ? L('Extras', 'Extensions') : '';
+    mk.classList.toggle('hot', !tryOn && !fit && (!!frSlot || (mslot === hs.slot && !!hs.b.hov)));
+    const lab = tryOn ? `${L('Trying on', 'PREVIEW')}: ${tryOn}` : fit ? `✔ ${fit.name}` : worn ? `${sl}: ${worn}` : sl; if (mk.lastChild.textContent !== lab) mk.lastChild.textContent = lab;
   }
 
   // ---------------- test range ----------------
@@ -746,7 +827,7 @@ export class BuildScreen {
         if (s.hp !== undefined && e.hp < s.hp) lost += s.hp - e.hp; s.hp = e.hp;
         if (s.lane) { // every few seconds it is let go for one marked charge, then put back
           R.lane -= dt;
-          if (R.lane <= 0 && !s.free) { s.free = 2.6; R.lane = 6; e.stunT = 0; try { if (e.forceMove) e.forceMove(); } catch (err) { /* no move this time */ } }
+          if (R.lane <= 0 && !s.free) { s.free = 2.6; R.lane = 6; e.stunT = 0; try { if (e.forceMove) e.forceMove(); } catch (err) { report('hangarUi:rangeForceMove', err); /* no move this time */ } }
           if (s.free) { s.free -= dt; if (s.free <= 0) { s.free = 0; e.x = s.home.x; e.z = s.home.z; e.vx = e.vz = 0; } continue; }
         }
         const off = s.move ? Math.sin(R.t * 1.1) * s.move : 0;
@@ -759,7 +840,7 @@ export class BuildScreen {
         if (s.pend) { const f = b.enemies.find((q) => q.alive && !R.spots.some((o) => o.e === q) && Math.hypot(q.x - s.home.x, q.z - s.home.z) < 3.5 && q.type === s.type); if (f) { s.e = f; s.pend = false; s.hp = f.hp; s.free = 0; f.noDrop = true; } }
       }
     }
-    for (const q of b.enemies) if (q.alive && !R.spots.some((o) => o.e === q) && !R.spots.some((o) => o.pend)) { try { q.alive = false; if (q.dispose) q.dispose(); } catch (err) { /* already gone */ } } // strays (a tram passenger, a parked alarm)
+    for (const q of b.enemies) if (q.alive && !R.spots.some((o) => o.e === q) && !R.spots.some((o) => o.pend)) { try { q.alive = false; if (q.dispose) q.dispose(); } catch (err) { report('hangarUi:rangeStray', err); /* already gone */ } } // strays (a tram passenger, a parked alarm)
     if (lost > 0) R.log.push([R.t, lost]);
     while (R.log.length && R.log[0][0] < R.t - 3) R.log.shift();
     let sum = 0; for (const q of R.log) sum += q[1];

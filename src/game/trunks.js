@@ -7,9 +7,11 @@
 // Cables lie flat: they never block movement, the tram or a shot. Only the taps and couplings are solid, and both stand off the routes.
 // The market layer gets none of this.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, FX_TIME } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
 import { trunkSevered } from './bossphase.js';
+import { control } from './control.js';
 import { R } from './layout.js';
 
 const SOFT = R.ROUTE | R.TRAM | R.GATE | R.SPAWN; // couplings may stand in a boss's own reserved ground, never on a way through
@@ -20,6 +22,7 @@ const SLOTS = 16;        // moving lines (boss trunks + tap lines) alive at once
 const NSEG = 22;         // segments in a moving line
 const VSEG = 18;         // vertices in one segment (three quads, unshared so each rib is flat-coloured)
 const MAX_LINKS = 5;     // tap lines alive at once
+const DYN_ATTRS = ['position', 'normal', 'color', 'aP'];
 const CHORUS = 0x7fe8ff;
 const RIB = [[0.05, 0.054, 0.068], [0.092, 0.1, 0.118], [0.03, 0.032, 0.04]]; // dark rib, light rib, clamp shadow
 
@@ -100,7 +103,7 @@ export class Trunks {
     this.taps = []; this.links = []; this.bossT = []; this.risers = []; this.slots = []; this.t = 0; this.scanT = 0.5; this.length = 0;
     if (!this.on) return;
     this.mat = cableMat();
-    const safe = (name, fn) => { try { fn(); } catch (e) { console.warn('[trunks] ' + name, e); } };
+    const safe = (name, fn) => { try { fn(); } catch (e) { report('trunks:' + name, e); } };
     safe('taps', () => this._taps());
     safe('network', () => this._network());
     safe('lines', () => this._lines());
@@ -219,7 +222,7 @@ export class Trunks {
   // a line from a point on the ground to something that may move: to(out) fills { x, y, z }
   _open(ax, az, to, w, h, amp) {
     const s = this.slots.find((q) => !q.used); if (!s) return null;
-    s.used = true; s.ax = ax; s.az = az; s.to = to; s.w = w; s.h = h; s.amp = amp; s.die = 0; s.ph = rand(0, 6.28); s.cut = false;
+    s.used = true; s.shown = false; s.ax = ax; s.az = az; s.to = to; s.w = w; s.h = h; s.amp = amp; s.die = 0; s.ph = rand(0, 6.28); s.cut = false;
     return s;
   }
   _cut(s, sparks = true) {
@@ -227,16 +230,29 @@ export class Trunks {
     s.cut = true; s.die = 0.55;
     if (sparks) { const fx = this.g.fx; for (let k = 4; k < NSEG; k += 6) { const p = s.pts[k]; fx.sparks(p.x, p.y + 0.3, p.z, 3, 0x9ae8ff, 6); } }
   }
+  // line k's run of each buffer has changed: only that run is uploaded (a long backlog, when the mesh has not been drawn, falls back to the whole buffer)
+  _sent(k) {
+    const A = this.dynMesh.geometry.attributes, PER = NSEG * VSEG;
+    for (let i = 0; i < 4; i++) { const at = A[DYN_ATTRS[i]]; if (at.updateRanges.length > 48) at.clearUpdateRanges(); else at.addUpdateRange(k * PER * at.itemSize, PER * at.itemSize); at.needsUpdate = true; }
+  }
+  // Each line owns a fixed run of the buffer. A line is drawn again only when the end it follows has moved (or it is whipping
+  // back after a cut, or the ground under it may have changed: once every couple of seconds), and only the runs that were
+  // redrawn are sent to the graphics card. It used to rebuild and upload all sixteen lines' worth every frame, and ask the
+  // ground height 23 times per line per frame. A time cap carries the rest over to the next frame if many move at once.
   _draw() {
     const out = this.dyn; if (!out) return;
-    const T = this._to || (this._to = { x: 0, y: 0, z: 0 });
-    out.i = 0; let any = false;
-    for (const s of this.slots) {
-      if (!s.used) continue;
-      any = true;
+    const T = this._to || (this._to = { x: 0, y: 0, z: 0 }), geo = this.dynMesh.geometry, PER = NSEG * VSEG, S = this.slots, n = S.length;
+    const t0 = performance.now(); let top = 0, drew = 0; this._rr = ((this._rr || 0) + 1) % n;
+    for (let q = 0; q < n; q++) {
+      const k = (q + this._rr) % n, s = S[k];
+      if (!s.used) { if (s.shown) { s.shown = false; out.pos.fill(0, k * PER * 3, (k + 1) * PER * 3); this._sent(k); } continue; }
+      if (k + 1 > top) top = k + 1;
       s.to(T);
-      let bx = T.x, by = T.y, bz = T.z, k = 1;
-      if (s.cut) { k = clamp(s.die / 0.55, 0, 1); bx = s.ax + (bx - s.ax) * k; bz = s.az + (bz - s.az) * k; } // a cut line whips back to where it was plugged in
+      let bx = T.x, by = T.y, bz = T.z;
+      if (s.cut) { const c = clamp(s.die / 0.55, 0, 1); bx = s.ax + (bx - s.ax) * c; bz = s.az + (bz - s.az) * c; } // a cut line whips back to where it was plugged in
+      if (s.shown && s.cutShown === s.cut && Math.abs(bx - s.bx) + Math.abs(by - s.by) + Math.abs(bz - s.bz) < 0.004 && (s.age = (s.age || 0) + 1) < 120) continue; // nothing has moved
+      if (drew && performance.now() - t0 > 1.5) continue; // this frame's share is used: it is drawn next frame, first in turn
+      drew++; s.shown = true; s.cutShown = s.cut; s.bx = bx; s.by = by; s.bz = bz; s.age = (k * 7) % 40; out.i = k * PER;
       const len = Math.hypot(bx - s.ax, bz - s.az) || 0.01, dx = (bx - s.ax) / len, dz = (bz - s.az) / len, u0 = Math.max(0.45, 1 - 3.2 / len);
       for (let i = 0; i <= NSEG; i++) {
         const u = i / NSEG, off = s.amp * Math.min(1, len / 10) * Math.sin(u * Math.PI) * Math.sin(u * 6.5 + s.ph), p = s.pts[i];
@@ -247,10 +263,9 @@ export class Trunks {
       laterals(s.pts);
       const glow = s.cut ? 0 : 1, sBase = s.ph * 3;
       for (let i = 0; i < NSEG; i++) rib(out, s.pts[i], s.pts[i + 1], s.w, s.h, RIB[i & 1], sBase + i * STEP, glow);
+      this._sent(k);
     }
-    const geo = this.dynMesh.geometry;
-    if (any || this._drawn) { for (const n of ['position', 'normal', 'color', 'aP']) geo.attributes[n].needsUpdate = true; geo.setDrawRange(0, out.i); }
-    this._drawn = any;
+    if (top * PER !== geo.drawRange.count) geo.setDrawRange(0, top * PER); // up to the last line in use; an unused run before it is all at one point and draws nothing
   }
 
   // ------------------------------------------------------------------ bosses
@@ -324,7 +339,7 @@ export class Trunks {
     for (let i = this.links.length - 1; i >= 0; i--) {
       const l = this.links[i]; if (l.src !== src) continue;
       this._cut(l.slot); l.e._tap = null; this.links.splice(i, 1);
-      if (l.e.alive) { l.e.stunT = Math.max(l.e.stunT || 0, 1.4); g.fx.sparks(l.e.x, 2, l.e.z, 6, 0x9ae8ff, 7); n++; }
+      if (l.e.alive) { control(l.e, 'stun', 1.4); g.fx.sparks(l.e.x, 2, l.e.z, 6, 0x9ae8ff, 7); n++; }
     }
     if (g.state === 'play') { g.floatText(src.x, 3.2, src.z, n ? 'SIGNAL LOST' : 'TAP DOWN', 'grim'); if (n) g.audio.play('glitch', { vol: 0.4 }); }
   }
@@ -339,7 +354,7 @@ export class Trunks {
     this.scanT -= dt;
     if (this.scanT <= 0) {
       this.scanT = 0.3;
-      try { this._bossTick(); this._linkTick(); } catch (e) { if (!this._warned) { this._warned = true; this._err = String(e && e.stack || e); console.warn('[trunks]', e); } }
+      try { this._bossTick(); this._linkTick(); } catch (e) { if (!this._warned) { this._warned = true; this._err = String(e && e.stack || e); report('trunks:tick', e); } }
       // a riser goes with whatever it was climbing
       if (this.net) { let dirty = false; for (const r of this.risers) if (!r.gone && (!r.o.alive || r.o._fell || r.o.falling)) { r.gone = true; this.net.geometry.attributes.position.array.fill(0, r.start * 3, (r.start + r.count) * 3); dirty = true; } if (dirty) this.net.geometry.attributes.position.needsUpdate = true; }
     }

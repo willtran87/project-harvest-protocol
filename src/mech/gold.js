@@ -6,9 +6,10 @@
 //   goldFrame   the gold-standard sets (starter tortoise, mochi mammoth, the berry grunt): part-specific layers authored on
 //               top of the standard ones in detail.js, as the bar the rest of the catalogue is measured against.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
-import { sampleCloud, surface, band, plates, fuse, ringOf, DETAIL } from './detail.js';
+import { sampleCloud, sampleCloudSteps, surface, band, plates, fuse, ringOf, DETAIL } from './detail.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const LAUNCH = new Set(['missile', 'mortar', 'barrage', 'mines', 'sentry', 'drone', 'wing', 'decoy', 'taunt']);
@@ -22,11 +23,14 @@ function ext(P, axis, sign, c1, c2, r) {
 }
 const mover = (U, b, mat, x, y, z, type, extra) => { const n = new THREE.Object3D(); n.position.set(x, y, z); n.userData.moving = true; n.add(b.build(mat)); U.group.add(n); return { node: n, type, x, y, z, ...extra }; };
 
-export function backMotion(U, id, kind, pal, mat) {
+export function backMotion(U, id, kind, pal, mat) { const it = backMotionSteps(U, id, kind, pal, mat); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+// the same, with pauses while the pack is measured (for a frame made a stage at a time)
+export function* backMotionSteps(U, id, kind, pal, mat) {
   if (!DETAIL.on || !U || !U.group || !U.group.children.length || kind === 'none') return [];
   const war = !!Theme.idx, out = [];
   try {
-    const pc = sampleCloud([U.group], U.group, 0.06), P = pc.P; if (P.length < 30) return out;
+    const pc = yield* sampleCloudSteps([U.group], U.group, 0.06), P = pc.P; if (P.length < 30) return out;
+    yield;
     const cx = (pc.min[0] + pc.max[0]) / 2, cz = (pc.min[2] + pc.max[2]) / 2, y0 = pc.min[1], y1 = pc.max[1], ym = y0 + (y1 - y0) * 0.55, hw = (pc.max[0] - pc.min[0]) / 2, hd = (pc.max[2] - pc.min[2]) / 2;
     const st = new Builder(pal); st.ao = 0.1; // brackets and sleeves: merged into the pack itself
     const K = war ? 'K' : 'woodD', L = war ? 'L' : 'butter', A = war ? 'PD' : 'cream', B = war ? 'B' : 'tomato';
@@ -77,7 +81,7 @@ export function backMotion(U, id, kind, pal, mat) {
       out.push(mover(U, p, mat, sx + s * 0.03, by - 0.09, cz, 'pump', {}));
     }
     fuse(U.group, st, mat, (o) => !!(o.userData && o.userData.moving));
-  } catch (e) { /* a pack without moving parts still works */ }
+  } catch (e) { report('gold:packParts', e); /* a pack without moving parts still works */ }
   return out;
 }
 
@@ -101,26 +105,32 @@ export function backDrive(u, st) {
 
 // ---------------------------------------------------------------------------------------------
 // Gold-standard frames.
-export function goldFrame(m, pal, mat, bodyCloud) {
+export function goldFrame(m, pal, mat, bodyCloud) { const it = goldSteps(m, pal, mat, bodyCloud); while (!it.next().done) { /* all at once */ } }
+// the same, a piece per step (a piece given as a generator pauses inside as well)
+export function* goldSteps(m, pal, mat, bodyCloud) {
   if (!DETAIL.on) return;
   const lo = m.loadout, war = !!Theme.idx;
   const nb = () => { const b = new Builder(pal); b.ao = 0.12; return b; };
-  const safe = (fn) => { try { fn(); } catch (e) { /* decoration only */ } };
+  const safe = function* (fn) { try { const r = fn(); if (r && typeof r.next === 'function') yield* r; } catch (e) { report('gold:frame', e); /* decoration only */ } yield; };
   const G = GOLD;
-  if (G.core[lo.core]) safe(() => { const C = m.core.group, worn = m.torso ? m.torso.children.filter((c) => c.name === 'dress' || c.name === 'seatCollar') : null, S = surface(C, null, worn), b = nb(); G.core[lo.core](b, S, m, war); fuse(C, b, mat); });
-  if (G.head[lo.head]) safe(() => { const Hd = m.head.group, stop = (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o), S = surface(Hd, stop), b = nb(); G.head[lo.head](b, S, m, war); fuse(Hd, b, mat, stop); });
+  if (G.core[lo.core]) yield* safe(function* () { const C = m.core.group, worn = m.torso ? m.torso.children.filter((c) => c.name === 'dress' || c.name === 'seatCollar') : null, S = surface(C, null, worn), b = nb(); yield; const r = G.core[lo.core](b, S, m, war); if (r && typeof r.next === 'function') yield* r; yield; fuse(C, b, mat); }); // (a body set may be a generator: it pauses between its pieces)
+  if (G.head[lo.head]) yield* safe(() => { const Hd = m.head.group, stop = (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o), S = surface(Hd, stop), b = nb(); G.head[lo.head](b, S, m, war); fuse(Hd, b, mat, stop); });
   if (!m.useTiers) return; // hostiles carry the body layer only: there are a dozen of them on screen
   // the seat collar's side walls are the biggest flat faces a war frame has: they carry the skirt armour and the unit's markings
-  if (war && G.core[lo.core] && m.torso) safe(() => { const col = m.torso.children.find((c) => c.name === 'seatCollar'); if (!col) return; const S = surface(col), b = nb();
+  if (war && G.core[lo.core] && m.torso) yield* safe(() => { const col = m.torso.children.find((c) => c.name === 'seatCollar'); if (!col) return; const S = surface(col), b = nb();
     for (const s of [-1, 1]) { const c = flatOf(S, s, S.min[1] + 0.12, S.max[1] - 0.12, S.min[2] + 0.1, S.max[2] - 0.1), F = c && on(b, S, 0, c[0], c[1], s, 0.1); if (F) skirtArt(b, F, s, Math.max(0.55, Math.min(1.2, c[2] / 1.5))); }
     b.flex(0, false); fuse(col, b, mat); });
-  if (G.legs[lo.legs] && m.walker) for (const leg of m.walker.legs) safe(() => { G.legs[lo.legs](leg, m, war, nb, mat); });
-  if (G.arms[lo.arms]) for (const a of m.arms) safe(() => { G.arms[lo.arms](a, m, war, nb, mat); });
+  if (G.legs[lo.legs] && m.walker) for (const leg of m.walker.legs) yield* safe(() => { G.legs[lo.legs](leg, m, war, nb, mat); });
+  if (G.arms[lo.arms]) for (const a of m.arms) yield* safe(() => { G.arms[lo.arms](a, m, war, nb, mat); });
 }
 
 // ---- shared pieces the gold sets are composed from ----
 // a strap or cloth over the top of a body (round the z axis), from one flank to the other, with whatever hangs from its ends
 function saddle(b, S, z, o) { return band(S, b, 2, z, { n: 22, tol: 0.09, cap: 1.25, arc: [0.35, Math.PI - 0.35], ...o }); }
+// The showcase mark (war layer): one broad pale band over the hull, an accent stripe behind it. The gold sets carry more authored
+// detail than any other frame, but detail is invisible at fight zoom: this is the one big, high-contrast shape that tells them
+// apart at normal size. One mark, the same on all three, and nothing else pale that wide anywhere on an ordinary frame.
+function commandBand(b, S, z) { try { saddle(b, S, z, { w: 0.38, th: 0.05, lift: 0.04, col: 0xe9e5d8 }); saddle(b, S, z - 0.27, { w: 0.1, th: 0.05, lift: 0.04, col: 'B' }); } catch (e) { report('gold:band', e); /* decoration only */ } }
 // plates down the front of a limb segment (a greave or vambrace), laid like roof tiles
 function greave(b, S, o) { return plates(S, b, { n: 1, rows: 3, w: 0.24, h: 0.15, th: 0.034, ...o }); }
 // the furthest point out to each side of a head: where the ears end
@@ -129,9 +139,27 @@ function earTips(S) { const out = [null, null]; for (let i = 0; i < S.V.length; 
 // ---- the authoring kit: a mount is a small frame seated on the real surface, and pieces are placed in it by hand ----
 // hit: where a line along `axis` through (u, v) leaves the part on the `sign` side (exact, against the triangles)
 const AXQ = [[1, 2], [0, 2], [0, 1]], cmp = (v, i) => (i === 0 ? v.x : i === 1 ? v.y : v.z);
+// The triangles are binned once per surface and axis by their extent across the line (grown by the most the tolerance below
+// lets a point stand outside one), so a query only looks at the triangles that can contain it, in their original order: the
+// same answer as testing every triangle, without testing every triangle (flatOf asks over a hundred times).
+const HGRID = new WeakMap(), HN = 24;
+function hitGrid(S, axis) {
+  let G = HGRID.get(S); if (!G) HGRID.set(S, (G = [])); if (G[axis]) return G[axis];
+  const [iu, iv] = AXQ[axis], tris = S.tris, n = tris.length, bb = new Float64Array(n * 4);
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (let k = 0; k < n; k++) { const T = tris[k], au = cmp(T.a, iu), bu = cmp(T.b, iu), cu = cmp(T.c, iu), av = cmp(T.a, iv), bvv = cmp(T.b, iv), cv = cmp(T.c, iv);
+    let a = Math.min(au, bu, cu), b = Math.max(au, bu, cu), c = Math.min(av, bvv, cv), d = Math.max(av, bvv, cv); const mu = (b - a) * 0.0021 + 1e-7, mv = (d - c) * 0.0021 + 1e-7; a -= mu; b += mu; c -= mv; d += mv;
+    bb[k * 4] = a; bb[k * 4 + 1] = b; bb[k * 4 + 2] = c; bb[k * 4 + 3] = d; if (a < u0) u0 = a; if (b > u1) u1 = b; if (c < v0) v0 = c; if (d > v1) v1 = d; }
+  const cu = (u1 - u0) / HN || 1, cv = (v1 - v0) / HN || 1, cells = []; for (let i = 0; i < HN * HN; i++) cells.push([]);
+  const ci = (x, o, s) => Math.max(0, Math.min(HN - 1, Math.floor((x - o) / s)));
+  for (let k = 0; k < n; k++) { const i0 = ci(bb[k * 4], u0, cu), i1 = ci(bb[k * 4 + 1], u0, cu), j0 = ci(bb[k * 4 + 2], v0, cv), j1 = ci(bb[k * 4 + 3], v0, cv); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) cells[i * HN + j].push(k); }
+  return (G[axis] = { u0, u1, v0, v1, cu, cv, cells, ci });
+}
+const NONE = [];
 function hit(S, axis, u, v, sign) {
   const [iu, iv] = AXQ[axis]; let best = null, bv = -Infinity;
-  for (const T of S.tris) {
+  const HG = hitGrid(S, axis), cand = u < HG.u0 || u > HG.u1 || v < HG.v0 || v > HG.v1 ? NONE : HG.cells[HG.ci(u, HG.u0, HG.cu) * HN + HG.ci(v, HG.v0, HG.cv)];
+  for (let ci = 0; ci < cand.length; ci++) { const T = S.tris[cand[ci]];
     const ax = cmp(T.a, iu), ay = cmp(T.a, iv), bx = cmp(T.b, iu), by = cmp(T.b, iv), cx = cmp(T.c, iu), cy = cmp(T.c, iv);
     const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-9) continue;
     const l1 = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / d, l2 = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / d, l3 = 1 - l1 - l2;
@@ -222,6 +250,7 @@ const GOLD = {
     core_mammoth: (b, S, m, war) => {
       const zc = (S.min[2] + S.max[2]) / 2, top = S.max[1], h = S.max[1] - S.min[1];
       const y0 = S.min[1];
+      if (war) commandBand(b, S, zc - (S.max[2] - S.min[2]) * 0.16);
       if (war) {
         // a siege beast: the howdah strap, a bossed barding shield hung on each flank, a row of fins down the brow of the dome, a mace on a chain astern
         saddle(b, S, zc - 0.08, { w: 0.34, th: 0.04, col: 'B', edge: 'L' });
@@ -270,12 +299,13 @@ const GOLD = {
       b.flex(0, false);
     },
     // The starter tortoise: the frame every player sees first.
-    core_std: (b, S, m, war) => {
+    core_std: function* (b, S, m, war) { // (a generator: a pause between its pieces)
       const zc = (S.min[2] + S.max[2]) / 2, h = S.max[1] - S.min[1];
       const y0 = S.min[1];
+      if (war) { commandBand(b, S, zc + (S.max[2] - S.min[2]) * 0.2); yield; }
       if (war) {
         // a line tank: skirt armour on a rail down each flank, a glacis with hazard chevrons, an engine deck with louvres and twin stacks, lifting eyes
-        for (const s of [-1, 1]) { const c = flatOf(S, s, y0 + 0.2, y0 + 1.3, S.min[2] + 0.15, S.max[2] - 0.15), F = c && on(b, S, 0, c[0], c[1], s, 0.1); if (F) skirtArt(b, F, s, Math.max(0.6, Math.min(1, c[2] / 1.45))); }
+        for (const s of [-1, 1]) { const c = flatOf(S, s, y0 + 0.2, y0 + 1.3, S.min[2] + 0.15, S.max[2] - 0.15); yield; const F = c && on(b, S, 0, c[0], c[1], s, 0.1); if (F) skirtArt(b, F, s, Math.max(0.6, Math.min(1, c[2] / 1.45))); yield; }
         { const F = on(b, S, 2, 0, y0 + h * 0.24, 1, 0.3); if (F) {                                                         // glacis
           panel(b, F, 'M', 0.9, 0.36, 0.055, { rim: 'L', bolt: 'L', line: true, bv: 0.04 });
           chevrons(b, F, 'W', 4, 0.2, 0.12, -0.22, 0, 0.058, 0.7); chevrons(b, F, 'W', 4, 0.2, 0.12, 0.22, 0, 0.058, -0.7);
@@ -285,6 +315,7 @@ const GOLD = {
             put(b, F, 'box', 'W', [1.3, 0.08, 0.03], [0, -0.55, 0.385], { rx: -0.62 });                                         // one hazard lip, not a checkered row
             for (const dx of [-0.48, 0, 0.48]) put(b, F, 'cone', 'L', [0.09, 0.3], [dx, -0.66, 0.46], { out: true, rx: 0.9, seg: 5 });
             for (const dx of [-0.5, 0.5]) { put(b, F, 'cbox', 'M', [0.07, 0.3, 0.26], [dx, -0.22, 0.1], { bv: 0.012 }); put(b, F, 'box', 'L', [0.085, 0.05, 0.05], [dx, -0.1, 0.06]); } } } }
+        yield;
         { const F = on(b, S, 2, 0, y0 + h * 0.3, -1, 0.3); if (F) {                                                         // engine deck
           panel(b, F, 'M', 0.86, 0.46, 0.06, { rim: 'L', bolt: 'L', bv: 0.03 });
           for (let i = 0; i < 5; i++) put(b, F, 'box', 'K', [0.62, 0.04, 0.05], [0, -0.14 + i * 0.07, 0.07], { rx: -0.5 });
@@ -294,6 +325,7 @@ const GOLD = {
             put(b, F, 'cbox', 'PD', [0.3, 0.42, 0.06], [dx, 0.4, 0.3], { rx: 0.3, bv: 0.015 });                                   // one heat shield, not four slats
             put(b, F, 'torus', 'K', [0.1, 0.03], [dx, 0.02, 0.06], { out: true, seg: 8 }); }
           put(b, F, 'torus', 'L', [0.07, 0.024], [0, -0.3, 0.07], { out: true, seg: 8 }); put(b, F, 'cbox', 'K', [0.14, 0.08, 0.08], [0, -0.26, 0.02]); } } // tow hook
+        yield;
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const F = on(b, S, 1, sx * 0.62, zc + sz * 0.62, 1, 0.2); if (F) { put(b, F, 'cbox', 'K', [0.12, 0.12, 0.04], [0, 0, 0.012]); put(b, F, 'torus', 'L', [0.06, 0.02], [0, 0, 0.07], { out: true, seg: 8, rz: sx * sz * 0.78 }); } }
       } else {
         // a deli sandwich to go: cocktail picks through the top, a gingham napkin over the stern, the order ticket pegged to one flank and the shop's seal on the other
@@ -323,6 +355,7 @@ const GOLD = {
     core_berry: (b, S, m, war) => {
       const zc = (S.min[2] + S.max[2]) / 2, h = S.max[1] - S.min[1];
       const y0 = S.min[1], full = !!m.useTiers;
+      if (war) commandBand(b, S, zc - (S.max[2] - S.min[2]) * 0.12);
       if (war) {
         // a line trooper: a lit spine of three vertebrae up the back, a cuirass plate with a status slit on each flank, a gorget of dags under the crown
         for (let i = 0; i < 3; i++) { const F = on(b, S, 2, 0, y0 + h * (0.34 + i * 0.13), -1, 0.4); if (!F) continue;

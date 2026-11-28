@@ -2,7 +2,7 @@
 // halt mid-line with its doors open, can be called from either end, crushes what stands on the rails after a marked warning,
 // and wears damage in stages until it leaves the rails. The player rides the roof (structures.js reads `tram`).
 import * as THREE from 'three';
-import { buildVehicle, SPECS, VEH, vehiclesOf } from './vehkit.js';
+import { buildVehicle, SPECS, VEH, vehiclesOf, Solid } from './vehkit.js';
 import { tele } from './telegraph.js';
 import { tx } from '../core/theme.js';
 import { rand, clamp } from '../core/util.js';
@@ -13,6 +13,7 @@ export const TRAM = {
   warn: 1.6, hull: 900, blast: 1,                        // warning before it enters; hull and share of blast damage taken
   crush: 70, crushPlayer: 22, callT: 2.2, callReach: 7,  // what it does on the rails; a called tram arrives in callT
   board: { chance: 0.35, group: [['grunt', 2]], from: 2 }, // hostiles stepping off at the halt: chance per stop, who, from which tram on
+  body: { hx: 1.2, hz: 6.4, h: 2.7 },                    // the two cars as one solid hull along the line (its weight: VEH.mass.tram); the roof is ridden, not walked through
 };
 const H = Math.PI / 2;
 
@@ -56,6 +57,8 @@ export class TramService {
     const u0 = dir > 0 ? 1.6 : TL.len - 1.6;
     const t = this.tram = { m: grp, cars, u: u0, x: TL.ax + TL.dx * u0, z: TL.az + TL.dz * u0, dir, hit: new Set(), ding: 0, line: TL, speed: 0, halfLen: 6.5, hp: TRAM.hull, maxHp: TRAM.hull, stage: 0, hold: quick ? 0.4 : TRAM.warn, stopT: 0, stopped: false, willStop: Math.random() < TRAM.stopChance && TL.len > 44, door: 0, sway: 0, t: 0 };
     grp.position.set(t.x, 0, t.z); this.n++;
+    // solid from the moment it stands in the doorway. Whoever is on the roof is not in its way, and a dash at its side is how it is boarded (structures.js)
+    t.body = new Solid(g, { kind: 'tram', x: t.x, z: t.z, y: 0, yaw: TL.yaw, ...TRAM.body, fixed: true, owner: t, skip: (e) => e.onTram === t || !!e.boarder, onDash: (e) => !t.hit.has(e) || t.speed < 3 });
     g.banner(['Mind the tram!', 'TRAM CROSSING'], 'warn', 1.6); g.audio.play('tramBell');
     // the whole run is marked before it moves: nothing on the rails is hit without warning
     t.lane = tele(g).lane(dir > 0 ? TL.ax : TL.bx ?? TL.ax + TL.dx * TL.len, dir > 0 ? TL.az : TL.bz ?? TL.az + TL.dz * TL.len, TL.yaw + (dir > 0 ? 0 : Math.PI), TL.len, 3.4, t.hold + 0.6, 'rush', null);
@@ -82,10 +85,12 @@ export class TramService {
       if (W.inside && !W.inside(x, z)) continue;
       t.m.remove(c.group); c.group.position.set(x, 0, z); c.group.rotation.set(rand(-0.05, 0.05), TL.yaw + side * rand(0.3, 0.7) + (i ? Math.PI : 0), side * rand(0.1, 0.2)); g.scene.add(c.group);
       for (const tl of c.lights.tail) tl.visible = false;
-      W.addObstacle({ x, z, hx: 2.6, hz: 2.6, h: 2.4, alive: true, hp: VEH.wreckHp + 200, kind: 'wreck', mesh: c.group, colors: [0x55555c, 0x8a8a92] });
+      { const yw = c.group.rotation.y, cc = Math.abs(Math.cos(yw)), ss = Math.abs(Math.sin(yw)), hx = TRAM.body.hx, hz = 3.1; // one car, lying askew: the box round it for cover and routes, the car itself to walk into
+        const o = W.addObstacle({ x, z, hx: hx * cc + hz * ss, hz: hz * cc + hx * ss, h: 2.4, alive: true, hp: VEH.wreckHp + 200, kind: 'wreck', obb: true, mesh: c.group, colors: [0x55555c, 0x8a8a92] });
+        new Solid(g, { kind: 'wreck', x, z, y: 0, yaw: yw, hx, hz, h: 2.4, fixed: true, anchor: true, live: () => o.alive }); }
       g.fx.smoke(x, 2.4, z, 6, 1.1, g.horror ? 0x1c1c20 : 0x8a8480); if (g.wreckArea) g.wreckArea(x, z, 3, 200);
     }
-    if (t.lane) t.lane.cancel(); g.scene.remove(t.m); this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
+    if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); g.scene.remove(t.m); this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
     if (g.player && g.player.onTram) g.player.onTram = null;
   }
   update(dt, running) {
@@ -119,10 +124,11 @@ export class TramService {
     if (t.ding <= 0 && t.speed > 2) { t.ding = 0.5; fx.sparks(t.x + fwx * 3.2, 3.6, t.z + fwz * 3.2, 2, hz ? 0xffb060 : 0xbfe8ff, 5); if (hz) fx.sparks(t.x + nx, 0.2, t.z + nz, 3, 0xffb060, 6); if (t.stage >= 2) fx.smoke(t.x, 2.8, t.z, 1, 0.7, hz ? 0x202024 : 0x9a948c); if (t.stage >= 3 && fx.fire) fx.fire(t.x - fwx * 2, 2.4, t.z - fwz * 2, 1, 0.5); }
     // --- anything on the rails is shoved clear (it was warned)
     if (t.speed > 3) {
-      const shove = (e) => { const rx = e.x - t.x, rz = e.z - t.z, la = rx * nx + rz * nz, al = rx * TL.dx + rz * TL.dz; if (t.hit.has(e) || Math.abs(la) > 1.6 + (e.radius || 1) || Math.abs(al) > t.halfLen + 0.4 || (e.gy || 0) > 2.2) return 0; t.hit.add(e); const s = la >= 0 ? 1 : -1; if (e.knock) e.knock(s * 15 * nx + fwx * 6, s * 15 * nz + fwz * 6); fx.ring(e.x, e.z, 0.3, 2.4, 0.25, 0xffffff, 1.8, 1); fx.shake(0.2); return s; };
+      const shove = (e) => { const rx = e.x - t.x, rz = e.z - t.z, la = rx * nx + rz * nz, al = rx * TL.dx + rz * TL.dz; if (t.hit.has(e) || Math.abs(la) > 1.6 + (e.radius || 1) || Math.abs(al) > t.halfLen + (e.radius || 1) || (e.gy || 0) > 2.2) return 0; t.hit.add(e); const s = la >= 0 ? 1 : -1; if (e.knock) e.knock(s * 15 * nx + fwx * 6, s * 15 * nz + fwz * 6); fx.ring(e.x, e.z, 0.3, 2.4, 0.25, 0xffffff, 1.8, 1); fx.shake(0.2); return s; };
       for (const e of g.enemyTargets) if (e.alive && !(e.def && e.def.fly) && shove(e)) g.damage(e, TRAM.crush, { x: e.x, z: e.z, y: 1.5, dx: fwx, dz: fwz, kind: 'ram' });
       if (pl.alive && pl.y < 1 && !pl.onTram) { const s = shove(pl); if (s) { pl.vx += s * 16 * nx; if (pl.vz !== undefined) pl.vz += s * 16 * nz; pl.x += s * 1.2 * nx; pl.z += s * 1.2 * nz; pl.takeDamage(TRAM.crushPlayer, { dx: s * nx, dz: s * nz }); if (!hz) g.floatText(pl.x, 3, pl.z, 'Ding ding!', 'cozy'); } }
     }
+    t.body.set(t.x, t.z, TL.yaw, dt, 0); // the hull follows, after the marked hit has landed: whatever is still on the rails is shoved off them (below crushing speed, that is all it does)
     if (t.u > TL.len - 1.4 || t.u < 1.4) { this._gone(); this.wait = rand(TRAM.every[0], TRAM.every[1]); }
   }
   // At the halt: doors open, and sometimes company steps off.
@@ -135,7 +141,7 @@ export class TramService {
       g.banner(['Somebody is getting off the tram!', 'HOSTILES DISEMBARKING'], 'warn', 1.8);
     }
   }
-  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); this.g.scene.remove(t.m); t.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; }
+  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); this.g.scene.remove(t.m); t.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; }
   dispose() { this._gone(); this.alive = false; vehiclesOf(this.g).delete(this); }
 }
 export const tramLabel = (svc, war) => (svc && !svc.tram && !svc.wrecked ? tx(['Tram ', 'TRAM ']) + Math.ceil(svc.eta()) + 's' : '');

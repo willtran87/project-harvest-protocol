@@ -1,0 +1,31 @@
+/* The two pixel faces, Latin subset, woff2 only: every browser that can run the game (WebGL 2) reads woff2, so the
+   woff copies the Fontsource stylesheets also list are never fetched and need not ship. Same families, weights and
+   font-display as @fontsource/<family>/latin-<weight>.css. */
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(@fontsource/pixelify-sans/files/pixelify-sans-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Pixelify Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(@fontsource/pixelify-sans/files/pixelify-sans-latin-700-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(@fontsource/silkscreen/files/silkscreen-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(@fontsource/silkscreen/files/silkscreen-latin-700-normal.woff2) format('woff2');
+}

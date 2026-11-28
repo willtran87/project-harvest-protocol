@@ -4,10 +4,10 @@
 //   materials compile once per scene.
 // - The sun rig finds the scene's sun and sky light and moves them through a time-of-day arc.
 import * as THREE from 'three';
+import { lerp } from '../core/util.js';
 
 const POOL = 8;
 const _c = new THREE.Color();
-const lerp = (a, b, t) => a + (b - a) * t;
 const lerp3 = (a, b, t, out) => { out[0] = lerp(a[0], b[0], t); out[1] = lerp(a[1], b[1], t); out[2] = lerp(a[2], b[2], t); return out; };
 
 // Time-of-day keys: [sun colour multiplier, sun strength, sky strength, sun elevation scale, sun swing (radians), screen tint, shadow strength]
@@ -48,6 +48,15 @@ export class LightRig {
     if (s) { const u = s.userData; u.todBase = u.base ?? s.intensity; u.todColor = s.color.clone(); u.todDir = u.dir ? u.dir.clone() : null; }
     if (h) { const u = h.userData; u.todBase = u.base ?? h.intensity; }
     this.todK = -1;
+  }
+
+  // A second scene drawn in the same frame as the bound one (the reveal's other layer) cannot borrow the pool, and a scene
+  // with a different number of lights needs a different program for every material. It gets dark lights of its own instead:
+  // same count, no light, so both scenes share one set of programs.
+  twin(scene) {
+    if (scene.userData.hpTwin) return;
+    scene.userData.hpTwin = true;
+    for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight(0xffffff, 0, 10, 1.4); l.castShadow = false; l.userData.fxTwin = true; scene.add(l); }
   }
 
   _restoreSun() {

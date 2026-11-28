@@ -7,11 +7,13 @@
 // All counts are data (src/data/missions.js): director.cap is FULL FRAMES alive at once at the reference level area,
 // director.swarmCap is the cheap bodies on top. The frame budget is what the renderer holds at 60 fps.
 import { ENEMY_DEFS, Enemy } from './enemies.js';
+import { report } from '../core/report.js';
 import { tx } from '../core/theme.js';
 import { clamp, lerp, rand } from '../core/util.js';
 import { localThreat, ARCH_TABLE } from './archetypes.js';
 import { dormantPose } from '../mech/stow.js';
 import { vehicleLoad } from './vehkit.js';
+import { TOUGH } from '../data/tough.js';
 const missionNo = (id) => parseInt(String(id || 'm0').slice(1), 10) || 0;
 const ARCH_FIRST = {}; for (const a of ARCH_TABLE) ARCH_FIRST[a.id] = missionNo(a.first);
 
@@ -79,7 +81,8 @@ export class Director {
     return n;
   }
   swarm() { const g = this.g; let n = 0; for (const e of g.enemies) if (e.alive && isSwarm(e.rtype || e.type)) n++; for (const s of g.pending) if (isSwarm(s.type)) n++; return n; }
-  awake() { let n = 0; for (const e of this.g.enemies) if (e.alive && !(e.post && e.post.asleep)) n++; return n + this.g.pending.length + this.queue.length; }
+  // (whoever a mini-boss has called is left out: they are its company, not something the mission's objective waits for; miniboss.js)
+  awake() { let n = 0; for (const e of this.g.enemies) if (e.alive && !e.called && !(e.post && e.post.asleep)) n++; for (const s of this.g.pending) if (!(s.opts && s.opts.called)) n++; for (const q of this.queue) if (!(q.opts && q.opts.called)) n++; return n; }
   // The hard frame budget. A group that does not fit is held back and follows on as room frees up.
   // Kinds that put more bodies on the field after they arrive (a splitter's halves, a carrier's drones) hold a frame of room each
   // in reserve, and so does a mini-boss that has joined: the ceiling is on what is drawn, however it got there.
@@ -141,7 +144,7 @@ export class Director {
       const legs = far.slice(0, 4).map((a) => ({ a, L: Math.hypot(a.x - sx, a.z - sz) })).filter((q) => q.L > 60).sort((p, q) => q.L - p.L).slice(0, 3);
       const pts = legs.map(({ a, L }) => [sx + (a.x - sx) / L * 16, sz + (a.z - sz) / L * 16]);
       if (pts.length && g.structs && g.structs._pads) g.structs._pads(pts);
-    } catch (e) { console.warn('[director] pads', e); }
+    } catch (e) { report('director:pads', e); }
     // one new face per mission, met alone first
     // m.newcomers: further types met the same way, one at a time, each `wait` seconds after the last was dealt with
     this.introQ = [m.intro].concat(m.newcomers || []).filter((q) => q && ENEMY_DEFS[q.type]).map((q) => ({ type: q.type, say: q.say, wait: q.wait ?? 28, e: null, state: 0 }));
@@ -156,7 +159,7 @@ export class Director {
       for (let k = 0; k < count; k++) {
         const p = W.freePoint(cx, cz, r0, r1);
         if (W.reachable && !W.reachable(p.x, p.z, g.player.x, g.player.z) && !ENEMY_DEFS[type].fly) continue;
-        let e; try { e = new Enemy(g, type, p.x, p.z, { noDrop: true }); } catch (err) { console.warn('[director] spawn', type, err); continue; }
+        let e; try { e = new Enemy(g, type, p.x, p.z, { noDrop: true }); } catch (err) { report('director:spawn:' + type, err); continue; }
         e.post = S; e.rtype = type; e.heading = e.aim = rand(6.283); e.px0 = p.x; e.pz0 = p.z;
         g.enemies.push(e); members.push(e);
       }
@@ -234,7 +237,7 @@ export class Director {
     }
     this.spT -= dt; if (this.spT > 0) return;
     const ev = D.every, sz = D.size, peak = this.phase === 'peak' && !steady;
-    this.spT = peak ? 7 : lerp(ev[0], ev[1], p);
+    this.spT = (peak ? 7 : lerp(ev[0], ev[1], p)) * TOUGH.pace; // sturdier frames stay longer, so the next group comes later (data/tough.js)
     let lim = steady || peak ? this.cap : Math.max(4, Math.round(this.cap * 0.55));
     { // squads asleep close by are about to wake: leave room for them inside the frame budget
       const pl = g.player; let risk = 0; for (const S of this.squads) if (!S.cleared && S.asleep) for (const e of S.members) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 48) risk += weightOf(e.rtype || e.type);
@@ -291,7 +294,7 @@ export class Director {
       this.introT -= dt;
       if (this.introT <= 0) {
         const E = this.entry(true), p = W.freePoint(E.x, E.z, 0.5, 4);
-        try { const e = new Enemy(g, I.type, p.x, p.z, {}); e.rtype = I.type; g.enemies.push(e); I.e = e; } catch (err) { console.warn('[director] intro', err); }
+        try { const e = new Enemy(g, I.type, p.x, p.z, {}); e.rtype = I.type; g.enemies.push(e); I.e = e; } catch (err) { report('director:intro', err); }
         I.state = 1; I.t = 0; this.pings.push({ x: p.x, z: p.z, t: 0, T: 8, big: true });
         if (I.say) g.banner(I.say, 'info', 4.2);
         { const hx = g.app && g.app.ui && g.app.ui.hudx; if (hx && hx.newcomer) hx.newcomer(I); } // how to beat it, and a marker over the first one (ui/hudx.js)

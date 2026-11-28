@@ -3,6 +3,7 @@
 // floor art per district, the world beyond the edge, and the sky over it. One colour script per mission and layer drives the mood.
 // Each feature can be switched off with world.lookFlags = { water, weather, backdrop, sky, tufts, floor }.
 import * as THREE from 'three';
+import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { floorPattern, decalTexture, FLOOR_KINDS } from '../gfx/textures.js';
 import { makeRng } from '../core/util.js';
@@ -99,8 +100,9 @@ export function buildScenery(scene, W, C) {
   // the mood: void colour and sunlight lean toward the script
   try {
     if (scene.background && scene.background.isColor && !(opts.bg && opts.bg[ti] !== undefined)) scene.background.lerp(tmpC.set(S.fog), horror ? 0.35 : 0.3);
+    if (W.indoor && scene.background && scene.background.isColor) scene.background.set(horror ? 0x08090c : 0x2a201d); // a kitchen: the dark above and beyond its walls, not sky
     const sun = W.lights && W.lights.sun; if (sun) sun.color.lerp(tmpC.setRGB(S.grade[0], S.grade[1], S.grade[2]), 0.3);
-  } catch (e) { /* lighting is not ours to break */ }
+  } catch (e) { report('scenery:lighting', e); /* lighting is not ours to break */ }
   const sky = new THREE.Color(S.fog).lerp(new THREE.Color(horror ? S.accent : 0xffffff), horror ? 0.35 : 0.4);
 
   // =================================================================================================
@@ -115,7 +117,7 @@ export function buildScenery(scene, W, C) {
       const quads = [], r = (d.r || 22) * 0.78, x0 = Math.floor(d.x - r), x1 = Math.ceil(d.x + r), z0 = Math.floor(d.z - r), z1 = Math.ceil(d.z + r);
       for (let z = z0; z < z1; z++) { let run = null; for (let x = x0; x <= x1; x++) { const cx = x + 0.5, cz = z + 0.5; const on = x < x1 && Math.hypot(cx - d.x, cz - d.z) < r + Math.sin(Math.atan2(cz - d.z, cx - d.x) * 5 + di) * 1.6 && sdf(cx, cz) > 1.3 && distAt(cx, cz) === d; if (on && run === null) run = x; else if (!on && run !== null) { quads.push([run, x, z, z + 1]); run = null; } } }
       if (!quads.length) return;
-      const m = layer1(new THREE.Mesh(keep(quadGeo(quads, 0.03, 1 / 4)), keep(new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: horror ? 0.5 : 0.42, depthWrite: false }))));
+      const m = layer1(new THREE.Mesh(keep(quadGeo(quads, 0.004, 1 / 4)), keep(new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: horror ? 0.5 : 0.42, depthWrite: false }))));
       m.receiveShadow = true; m.renderOrder = 1; g.add(m);
     });
     // decals: one instanced sheet per kind
@@ -226,7 +228,7 @@ export function buildScenery(scene, W, C) {
     for (let i = 0; i < (S.banks || 0); i++) {
       const pg = keep(new THREE.PlaneGeometry(1, 1)); pg.rotateX(-Math.PI / 2);
       const m = layer1(new THREE.Mesh(pg, keep(new THREE.MeshBasicMaterial({ map: blob, transparent: true, opacity: 0, depthWrite: false, color: S.fog }))));
-      const b = { m, x: rng.range(-half, half), z: rng.range(-half, half), sx: rng.range(34, 56), sz: rng.range(22, 36), sp: rng.range(0.6, 1.3), ph: rng.range(0, 6.283), o: (horror ? 0.5 : 0.34) * rng.range(0.7, 1) };
+      const b = { m, x: rng.range(-half, half), z: rng.range(-half, half), sx: rng.range(34, 56), sz: rng.range(22, 36), sp: rng.range(0.6, 1.3), ph: rng.range(0, 6.283), o: (horror ? 0.5 : 0.34) * (W.indoor ? 0.45 : 1) * rng.range(0.7, 1) }; // (indoors it is steam, and thin: a 50-wide bank used to wash out the far wall)
       m.position.y = 2.2 + i * 0.5; m.renderOrder = 5; Wx.banks.push(b); g.add(m);
     }
     // anything built with flexible vertices (awnings, bunting, flags) leans with the wind
@@ -251,12 +253,12 @@ export function buildScenery(scene, W, C) {
   let Sk = null; // the large buildings, skyline and horizon behind the edge band (skyline.js)
   if (F.backdrop !== false) {
     const g = grp('backdrop'), CH = 64, B = new Map();
-    if (F.skyline !== false) { try { Sk = W.skyline = buildSkyline(scene, W, C, { S, night, isWater: isWater && W.rimWater !== false, add, keep, far: g, layer1, blob }); } catch (e) { console.warn('[skyline]', e); Sk = null; } }
+    if (F.skyline !== false) { try { Sk = W.skyline = buildSkyline(scene, W, C, { S, night, isWater: isWater && W.rimWater !== false, add, keep, far: g, layer1, blob }); } catch (e) { report('scenery:skyline', e); Sk = null; } }
     const bOf = (x, z) => { const k = Math.floor(x / CH) + ':' + Math.floor(z / CH); let b = B.get(k); if (!b) B.set(k, (b = { b: new Builder(P), x: (Math.floor(x / CH) + 0.5) * CH, z: (Math.floor(z / CH) + 0.5) * CH, n: 0 })); b.n++; return b.b; };
     const wall = horror ? [0x1a1c22, 0x22242c, 0x16181e, 0x2a2228] : [0xf0d8b8, 0xe8c0a0, 0xd8e0e8, 0xf4e4c8, 0xe0b8b0];
     const roof = horror ? [0x0e0f14, 0x14161c] : [0xc8583a, 0x6a8aa8, 0x8a6a4a, 0xd88a4a];
     const win = horror ? [S.accent, 0xff3a2a, 0xffb02a] : [0xffe8a0, 0xfff4d0, 0xbfe8ff];
-    const R = half + 58;
+    const R = W.indoor ? -1 : half + 58; // indoors (a kitchen) nothing stands beyond the walls
     for (let gz = -R; gz <= R; gz += 6.5) for (let gx = -R; gx <= R; gx += 6.5) {
       const h0 = hsh(gx * 3.1, gz * 2.7), x = gx + (h0 - 0.5) * 3.4, z = gz + (hsh(gz, gx) - 0.5) * 3.4, s = sdf(x, z);
       if (s > -11 || s < -62) continue;
@@ -298,11 +300,13 @@ export function buildScenery(scene, W, C) {
     for (const c of B.values()) { if (!c.n) continue; const m = c.b.build(); m.userData.keepOutside = true; m.userData.dyn = true; m.traverse((o) => { o.castShadow = false; o.frustumCulled = true; }); g.add(m); Back.chunks.push({ m, x: c.x, z: c.z }); }
     // things that move out there: a distant tram and, in the market, hot-air balloons; patrol lights in the war layer
     const mk = (fn) => { const b = new Builder(P); fn(b); const m = b.build(); m.traverse((o) => { o.castShadow = false; }); g.add(m); return m; };
-    for (let i = 0; i < (isWater ? 0 : 2); i++) { // no distant trams out over open water
+    // indoors the town, its skyline and horizon are not seen at all (the skyline object stays: the far-edge building's upper storeys come from it)
+    if (W.indoor) { g.visible = false; if (Sk) { for (const q of Sk.groups) if (q) q.visible = false; if (Sk.bays) Sk.bays.length = 0; } } // (and no facade falls in from a town that is not there)
+    for (let i = 0; i < (isWater || W.indoor ? 0 : 2); i++) { // no distant trams out over open water
       const tram = mk((b) => { for (let k = 0; k < 3; k++) { b.box(horror ? 0x1c1e24 : [0xff8a5a, 0x3ac8b8][i], 1.8, 1.6, 4.4, 0, 1.2, k * 4.8); b.box(horror ? 0x0e0f14 : 0xfff4e4, 1.9, 0.2, 4.5, 0, 2.1, k * 4.8); b.gbox(horror ? 0xff3a2a : 0xffe8a0, 1.8, 1.84, 0.5, 3.2, 0, 1.4, k * 4.8); } });
       Back.movers.push({ m: tram, kind: 'tram', axis: i, off: (half + 22 + i * 9) * (i ? -1 : 1), t: rng.range(0, 300), sp: 9 + i * 3, y: Sk ? Sk.viaductY : 0 });
     }
-    if (!horror) for (let i = 0; i < 5; i++) {
+    if (!horror && !W.indoor) for (let i = 0; i < 5; i++) {
       const c = [0xff5a7a, 0x4ac8ff, 0xffd84a, 0x8dff6a, 0xc890ff][i];
       const bal = mk((b) => { b.ball(c, 2.2, 1, 0, 4.2, 0, 1, 1.15, 1); b.ball(0xffffff, 2.24, 1, 0, 4.2, 0, 1, 0.3, 1); b.box(0x8a6a4a, 0.8, 0.6, 0.8, 0, 0.9, 0); for (const [sx, sz] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) b.cyl(0x5a4a3a, 0.02, 0.02, 2, 3, sx, 2.1, sz); });
       const a = rng.range(0, 6.283); Back.movers.push({ m: bal, kind: 'balloon', a, r: half * rng.range(0.9, 1.3), y: rng.range(9, 15), sp: rng.range(0.008, 0.02) * (i % 2 ? 1 : -1), ph: rng.range(0, 6) });
@@ -314,7 +318,7 @@ export function buildScenery(scene, W, C) {
   const Sky = { clouds: [], birds: null, bx: null, beams: [], flakes: null, fx: null, flakT: 2 };
   if (F.sky !== false) {
     const g = grp('sky');
-    const nC = horror ? 5 : night > 0.6 ? 2 : 5;
+    const nC = W.indoor ? 0 : horror ? 5 : night > 0.6 ? 2 : 5; // (no clouds or birds indoors)
     for (let i = 0; i < nC; i++) {
       const pg = keep(new THREE.PlaneGeometry(1, 1)); pg.rotateX(-Math.PI / 2);
       const m = layer1(new THREE.Mesh(pg, keep(new THREE.MeshBasicMaterial({ map: blob, transparent: true, opacity: horror ? 0.2 : 0.14, depthWrite: false, depthTest: false, color: horror ? mixHex(0x08080c, S.fog, 0.5) : 0xffffff }))));
@@ -325,7 +329,7 @@ export function buildScenery(scene, W, C) {
     bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0.18, -0.55, 0, -0.12, 0, 0, -0.05, 0, 0, 0.18, 0, 0, -0.05, 0.55, 0, -0.12]), 3)); bg.computeVertexNormals();
     Sky.birds = layer1(new THREE.InstancedMesh(bg, keep(new THREE.MeshBasicMaterial({ color: horror ? 0x0a0a10 : 0xfff8f0, side: THREE.DoubleSide })), BN));
     Sky.bx = []; for (let i = 0; i < BN; i++) Sky.bx.push({ x: rng.range(-50, 50), z: rng.range(-50, 50), a: rng.range(0, 6.283), sp: rng.range(5, 9), ph: rng.range(0, 6), y: rng.range(8, 13), turn: rng.range(-0.25, 0.25) });
-    Sky.birds.renderOrder = 8; g.add(Sky.birds);
+    Sky.birds.renderOrder = 8; Sky.birds.visible = !W.indoor; g.add(Sky.birds);
     if (horror) for (let i = 0; i < 3; i++) {
       const pg = keep(new THREE.PlaneGeometry(1, 1)); pg.rotateX(-Math.PI / 2);
       const m = layer1(new THREE.Mesh(pg, keep(new THREE.MeshBasicMaterial({ map: blob, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, color: mixHex(0xdcecff, S.accent, 0.3) }))));
@@ -349,9 +353,9 @@ export function buildScenery(scene, W, C) {
   function update(dt, time, focus, fx, game) {
     const fxx = focus ? focus.x : 0, fzz = focus ? focus.z : 0;
     const px = game && game.px;
-    if (px && !applied) { applied = true; try { if (typeof px.addParallax === 'function' && G.backdrop && !plx) { plx = true; px.addParallax(G.backdrop, 0.06); } } catch (e) { /* optional */ } }
+    if (px && !applied) { applied = true; try { if (typeof px.addParallax === 'function' && G.backdrop && !plx) { plx = true; px.addParallax(G.backdrop, 0.06); } } catch (e) { report('scenery:parallax', e); /* optional */ } }
     // the colour script reaches the screen as a grade, unless the time-of-day arc is driving the grade this frame
-    if (px && typeof px.setGrade === 'function' && F.grade !== false) { const driven = px._todFresh > 0; try { if (driven && graded) { px.setGrade(null); graded = false; } else if (!driven && !graded) { px.setGrade({ high: S.grade, shadow: [2 - S.grade[0], 2 - S.grade[1], 2 - S.grade[2]], amt: 0.6, contrast: horror ? 1.08 : 1, paper: horror ? 0 : 0.05, outline: horror ? 1 : 0.82 }); graded = true; } } catch (e) { /* optional */ } }
+    if (px && typeof px.setGrade === 'function' && F.grade !== false) { const driven = px._todFresh > 0; try { if (driven && graded) { px.setGrade(null); graded = false; } else if (!driven && !graded) { px.setGrade({ high: S.grade, shadow: [2 - S.grade[0], 2 - S.grade[1], 2 - S.grade[2]], amt: 0.6, contrast: horror ? 1.08 : 1, paper: horror ? 0 : 0.05, outline: horror ? 1 : 0.82 }); graded = true; } } catch (e) { report('scenery:grade', e); /* optional */ } }
     if (px && px.quality !== undefined) q = typeof px.quality === 'number' ? Math.max(0.3, Math.min(1, px.quality)) : px.quality === 'low' ? 0.4 : px.quality === 'medium' ? 0.7 : 1;
     for (const k in G) { const on = F[k] !== false; if (G[k].visible !== on) G[k].visible = on; }
     const reduce = !!(px && px.reduce && (px.reduce === true || px.reduce.flash));

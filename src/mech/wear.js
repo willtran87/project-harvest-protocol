@@ -4,8 +4,6 @@
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const CREAM = 0xfff6e8, STRAW = 0xe8c878, STRAW_D = 0xc8a050;
 
-export const WEAR_KINDS = ['straw', 'beret', 'bobble', 'chef', 'scarf', 'crown'];
-
 function scarf(b, o, long) {
   const { ny, nr, cz, col, alt } = o, t = Math.max(0.055, nr * 0.2);
   b.torus(col, nr, t, 0, ny, cz, H, 0, 0, 12);

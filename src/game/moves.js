@@ -339,6 +339,77 @@ const MOVES = {
   },
 };
 
+// ---------------------------------------------------------------------------------------------
+// Lobbed answers to cover. A hostile that has had no line to its target for `wait` seconds throws something over whatever is
+// in the way, so nothing low is a place to stand for ever. Always marked first: the landing circle is drawn when the wind-up
+// begins and fills for wind + T seconds (never less than 1.2), it does not follow you, and one step takes you out of it.
+// A toss is a marked move like any other: it takes a place in the big-move budget and starts on its own beat.
+// What stops one (combat.js lobPath): anything taller than `over` on the line, and every roof. So a tall building is still
+// cover, indoors is still cover, and so is the underside of a bridge deck (the shell lands on the deck).
+// n = shells in a row across your line (elites throw one more), r = each circle's radius, dmg = at tier 0 at the centre.
+// The blast itself is 1.1 short of the circle (a blast reaches the edge of a frame; a mark is read from the middle of it),
+// so a frame whose centre is outside the circle when it fills takes nothing.
+// Measured (two of a kind behind a low wall, 40 s, tier 0): standing still costs 0.6 to 2.3 hull a second per thrower;
+// stepping out of every mark costs nothing. Their ordinary gunfire was trimmed by 1 to 2% to pay for it (enemies.js).
+export const TOSS = {
+  grunt: { wait: 3, min: 4, max: 19, n: 1, r: 2.3, wind: 0.45, T: 0.8, dmg: 15, h: 5, over: 3.7, cd: [4.5, 6.5] }, // a small charge over the wall
+  flak: { wait: 3.5, min: 4, max: 15, n: 3, gap: 2.6, r: 1.8, wind: 0.5, T: 0.75, dmg: 10, h: 4, over: 3.7, cd: [5.5, 7.5] }, // its burst, arced: three small ones in a row
+  heavy: { wait: 4, min: 7, max: 26, n: 1, r: 4.2, wind: 0.7, T: 1.25, dmg: 34, h: 7, over: 8, cd: [7, 9], shake: 0.25 }, // one slow, big shell that clears all but towers
+  shield: { wait: 4.5, min: 4, max: 14, n: 1, r: 2.6, wind: 0.5, T: 0.8, dmg: 12, h: 4.5, over: 3.7, cd: [6, 8], zone: { type: 'slow', t: 3 } }, // a sticky pot: slows where it lands
+  flamer: { wait: 3.5, min: 4, max: 15, n: 1, r: 2.7, wind: 0.5, T: 0.85, dmg: 9, h: 5, over: 3.7, cd: [6, 8], zone: { type: 'burn', t: 3, dmg: 12 } }, // a bottle of what it sprays: burns where it lands
+  turret: { wait: 4, min: 6, max: 24, n: 1, r: 2.6, wind: 0.6, T: 1.1, dmg: 16, h: 6.5, over: 8, cd: [5, 7] }, // it cannot walk round: it has a mortar tube instead
+  a_wall: { wait: 4.5, min: 4, max: 14, n: 2, gap: 3.4, r: 2.2, wind: 0.5, T: 0.8, dmg: 12, h: 4.5, over: 3.7, cd: [6, 8] }, // the pair throw one each
+  a_hook: { wait: 4, min: 5, max: 18, n: 1, r: 2.8, wind: 0.6, T: 0.9, dmg: 16, h: 5.5, over: 3.7, cd: [6, 8] },
+  a_tether: { wait: 4, min: 4, max: 16, n: 1, r: 2.5, wind: 0.5, T: 0.85, dmg: 8, h: 5, over: 3.7, cd: [6, 8], zone: { type: 'slow', t: 4 } },
+};
+const tossClear = (e, g, t, TS) => !t.covered && !t.riding && !!g.proj && g.proj.lobClear(e.x, e.z, t.x, t.z, TS.over);
+MOVES.toss = {
+  cd: [5, 7], expose: 0,
+  start(e, g, t, M) {
+    const TS = (M.ts = TOSS[e.def.ai]), el = !!e.def.elite, n = TS.n + (el ? 1 : 0), r = TS.r * (el ? 1.15 : 1), gap = TS.gap || r * 1.7;
+    M.a = aimAt(e, t); M.pts = [];
+    const px = Math.cos(M.a), pz = -Math.sin(M.a), s0 = Math.random() < 0.5 ? 1 : -1;
+    for (let i = 0; i < n; i++) { // the first on where you stand, the rest stepping out to either side across the thrower's line
+      const off = (n % 2 ? Math.ceil(i / 2) * (i % 2 ? 1 : -1) : i - (n - 1) / 2) * gap * s0, x = t.x + px * off, z = t.z + pz * off, T = TS.T + i * 0.12;
+      M.pts.push({ x, z, r, T, h: tele(g).circle(x, z, r, TS.wind + T, 'blast', e) });
+    }
+    g.audio.playAt('charge', e.x, e.z, { dur: TS.wind, vol: 0.3 });
+  },
+  run(e, g, dt, t, M) {
+    const TS = M.ts; face(e, M.a); hold(e, dt);
+    if (M.t < TS.wind) { wind(e, 0.8); return false; }
+    if (!M.thrown) {
+      M.thrown = true;
+      const x = e.x + Math.sin(M.a) * e.radius * 0.6, y = (e.mech ? 2.3 : 1.7) * (e.def.scale || 1) + (e.gy || 0), z = e.z + Math.cos(M.a) * e.radius * 0.6; // from the shoulder, over its own cover
+      if (e.mech) e.mech.kick(1, 1);
+      const dmg = TS.dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1);
+      for (const p of M.pts) {
+        p.h.owner = null; // in the air: it lands whatever becomes of the thrower
+        const L = g.proj.lob({ team: 1, x0: x, y0: y, z0: z, x1: p.x, z1: p.z, T: p.T, dmg, aoe: p.r, hitR: Math.max(0.9, p.r - 1.1), height: TS.h, over: TS.over, mark: p.h, size: clamp(0.3 + p.r * 0.1, 0.4, 0.8), zone: TS.zone ? { ...TS.zone, r: p.r * 0.8, team: 1 } : null });
+        if (!L) p.h.cancel(); p.h = null;
+      }
+      g.audio.playAt('mortar', e.x, e.z, { vol: 0.45 }); g.fx.smoke(x, y, z, 2, 0.4);
+      if (TS.shake) g.fx.shake(TS.shake * 0.4);
+    }
+    return M.t > TS.wind + 0.25;
+  },
+};
+// Budget and beat shared by every marked move: a few in flight round the player at most, never two starting together.
+function mayStart(g) { let busy = 0, n = 0; for (const o of g.enemies) if (o.alive) { n++; if (o.mv) busy++; } return busy < MOVE.budget + (n >= MOVE.crowd ? 1 : 0) && g.time >= (g._mvNext || 0); }
+// Called from sigMove each frame for a kind that can toss. True when it has just begun one.
+function tossTick(e, g, dt, tgt, dist, active) {
+  const TS = TOSS[e.def.ai];
+  if (g.noToss) return false; // for tests: a battle with this set plays as it did before hostiles answered cover (tests/bot NOTOSS=1)
+  if (e.tossCd > 0) e.tossCd -= dt;
+  if (e.los || !active || e.blindT > 0) { if (e.los) e.noLosT = 0; return false; }
+  if (dist > TS.min && dist < TS.max) e.noLosT = (e.noLosT || 0) + dt;
+  if (!(e.noLosT >= TS.wait) || e.tossCd > 0 || !ready(e) || e.lockT > 0 || dist <= TS.min || dist >= TS.max) return false;
+  if (!mayStart(g) || !tossClear(e, g, tgt, TS)) { e.noLosT = TS.wait - rand(0.4, 0.9); return false; } // no room in the budget, or something tall (or a roof) in the way: look again shortly
+  g._mvNext = g.time + MOVE.gap;
+  begin(e, g, tgt, 'toss');
+  return true;
+}
+
 // Elites follow their move with something larger.
 const NOVA = {
   start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 8.5, 1.1, 'blast', e); g.audio.playAt('charge', e.x, e.z, { dur: 1.0, vol: 0.5 }); cam(g, 0.25, 2); },
@@ -363,6 +434,10 @@ function finish(e, g, M, cut) {
   if (M.h && M.h.cancel && cut) M.h.cancel();
   if (M.front) M.front.cancel(); if (M.arc) M.arc.cancel();
   e.mv = null; e.y = 0;
+  if (M.key === 'toss') { // a toss is the answer to cover, not the kind's signature: no follow-up, no punish window, and its own pause
+    if (cut && M.pts) for (const p of M.pts) if (p.h) p.h.cancel();
+    e.tossCd = rand(M.ts.cd[0], M.ts.cd[1]) * (e.def.elite ? 0.8 : 1); e.noLosT = 0; return;
+  }
   const base = MOVES[e.def.ai];
   if (!cut && e.alive && e.def.elite && !M.second && SECOND[e.def.ai] !== null) { // the larger follow-up
     const k = SECOND[e.def.ai] === 'again' ? e.def.ai : 'nova';
@@ -406,6 +481,7 @@ export function sigMove(e, dt, tgt, dist, active) {
     const dx = px - e.x, dz = pz - e.z, l = Math.hypot(dx, dz);
     if (l > 0.6) { e._move(dt, dx / l, dz / l, 1.9); e.aim += clamp(angDiff(e.aim, Math.atan2(tgt.x - e.x, tgt.z - e.z)), -6 * dt, 6 * dt); return true; }
   }
+  if (TOSS[e.def.ai] && tossTick(e, g, dt, tgt, dist, active)) return true; // no line to the target for a while: something comes over the top
   if (e.def.ai === 'charger') e.cd = Math.max(e.cd, 1); // the marked rush replaces the old unmarked one
   if (e.mcd === undefined) e.mcd = rand(1.6, 4.6) * (g.tier > 3 ? 0.8 : 1);
   e.mcd -= dt;

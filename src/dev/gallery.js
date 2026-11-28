@@ -43,7 +43,8 @@ export async function render(o = {}) {
   const set = o.set || 'head', layer = +(o.layer ?? 0), size = +(o.size || 110), angles = +(o.angles || 3), per = +(o.per || 60), page = +(o.page || 0);
   Theme.idx = layer; Theme.name = layer ? 'horror' : 'cozy'; document.body.className = layer ? 'war' : '';
   const t = {}; if (o.tier) for (const p of PART_LIST) t[p.id] = +o.tier; setTiers(t);
-  const all = await cells(set, o), list = all.slice(page * per, page * per + per);
+  const want = o.only ? String(o.only).split(',') : null; // only=axolotl,walrus keeps cells whose label or part id contains one of the words
+  const all = (await cells(set, o)).filter((c) => !want || want.some((w) => String(c.label).toLowerCase().includes(w) || (c.part && String(c.part.id || c.part).includes(w)))), list = all.slice(page * per, page * per + per);
   const grid = document.getElementById('grid'); grid.innerHTML = '';
   const cols = +(o.cols || Math.max(1, Math.floor(1260 / (size * angles + 6)))); grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   let bad = 0;

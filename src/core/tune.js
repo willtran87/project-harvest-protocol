@@ -6,8 +6,10 @@ export const TUNE_DEFAULTS = {
   moveSnap: 1.25, stopGrip: 1.7, reverseGrip: 1.5, turnSnap: 1.15, aimSnap: 1.2, aimEase: 0.22, dashBuffer: 0.14,
   // effects: how many cosmetic particles a busy fight may hold before they are thinned
   fxDensity: 1,
+  // war layer: how many remains may lie on the field at once; past that the oldest sinks away, out of sight first (game/remains.js)
+  remainsMax: 20,
 };
-export const TUNE_RANGE = { twist: [0.8, 3.14], moveSnap: [0.6, 2.5], stopGrip: [0.6, 3], reverseGrip: [0.6, 3], turnSnap: [0.6, 2], aimSnap: [0.6, 2.5], aimEase: [0.05, 0.6], dashBuffer: [0, 0.4], fxDensity: [0.3, 2] };
+export const TUNE_RANGE = { twist: [0.8, 3.14], moveSnap: [0.6, 2.5], stopGrip: [0.6, 3], reverseGrip: [0.6, 3], turnSnap: [0.6, 2], aimSnap: [0.6, 2.5], aimEase: [0.05, 0.6], dashBuffer: [0, 0.4], fxDensity: [0.3, 2], remainsMax: [6, 30] };
 export const TUNE = { ...TUNE_DEFAULTS };
 const KEY = 'harvest-protocol-tune-v1';
 try { Object.assign(TUNE, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* ignore */ }
