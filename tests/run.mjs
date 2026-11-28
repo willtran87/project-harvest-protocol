@@ -13,13 +13,14 @@ const noBrowser = process.argv.includes('--no-browser');
 const FAST = [
   ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
   ['balance-sim.mjs', '--check'], ['fx-smoke.mjs'], ['gait-audit.mjs'], ['layout.test.mjs'], ['attachment-audit.mjs', '--only=cable', '--quick'],
-  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'], ['arrivals.browser.mjs'],
+  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'],
   ['supports.browser.mjs', '--missions=m4'],
 ];
 const LONG = [
   ['attachment-audit.mjs'], ['layout.test.mjs', '--seeds', '30'], ['attachment-audit.mjs', '--only=stow'],
   ['smoke.browser.mjs', '--seconds=20', '--missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10'], ['ui/layout-stability.browser.mjs', '--all'],
   ['flat-stack.browser.mjs', '--missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10'],
+  ['arrivals.browser.mjs'], // needs real drawing: over 12 minutes on a hosted runner's software renderer, so it runs nightly, not on every push
   ['supports.browser.mjs', '--missions=m1,m2,m3,m5,m6,m7,m8,m9,m10'], ['supports.browser.mjs', '--all', '--missions=m3,m7'],
 ];
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and
