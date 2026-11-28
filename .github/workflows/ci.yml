@@ -1,0 +1,36 @@
+name: Checks
+
+# The fast suite: runs on every push and pull request, and the Pages deploy waits for it (deploy.yml calls this workflow).
+on:
+  push:
+    branches-ignore: [main] # on main the deploy workflow calls this one, so it is not run twice
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HP_SOFTWARE_GL: '1' # hosted runners have no GPU: the browser smoke test uses the software renderer and the stepped clock
+      HP_SEED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Install the headless browser
+        run: npx playwright install --with-deps chromium
+      - name: Fast suite
+        run: npm test

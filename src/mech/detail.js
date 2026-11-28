@@ -117,7 +117,7 @@ export function fuse(node, b, mat, stop) {
 
 // ---------------------------------------------------------------------------------------------
 // A node's own surface, in its frame: triangles for placing detail, with how far each one flexes.
-export function surface(node, stop) {
+export function surface(node, stop, extra) {
   node.updateMatrixWorld(true); _i.copy(node.matrixWorld).invert();
   const tris = []; let total = 0; const V = [];
   const walk = (o) => {
@@ -134,7 +134,7 @@ export function surface(node, stop) {
     }
     for (const c of o.children) walk(c);
   };
-  walk(node);
+  walk(node); if (extra) for (const e of extra) if (e) { e.updateMatrixWorld(true); walk(e); } // extra: other nodes measured in this node's frame (things worn over it)
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < V.length; i += 4) for (let q = 0; q < 3; q++) { const v = V[i + q]; if (v < min[q]) min[q] = v; if (v > max[q]) max[q] = v; }
   return { tris, total, V, min, max, node };
@@ -142,7 +142,7 @@ export function surface(node, stop) {
 export function rng(seed) { let h = 2166136261; for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
 
 // box-shaped piece with its long side along `tx`, its width along `ty` and its thickness along the outward `tz`
-function oriented(b, kind, col, L, w, th, p, tx, ty, tz, bv) {
+export function oriented(b, kind, col, L, w, th, p, tx, ty, tz, bv) {
   _bx.copy(tx).normalize(); _bz.copy(tz).addScaledVector(_bx, -tz.dot(_bx)).normalize(); _by.crossVectors(_bz, _bx);
   if (_by.dot(ty) < 0) { _by.negate(); _bx.negate(); }
   _m.makeBasis(_bx, _by, _bz); _e.setFromRotationMatrix(_m, 'XYZ');
@@ -241,7 +241,7 @@ export function plates(S, b, o = {}) {
 // ---------------------------------------------------------------------------------------------
 // The standard layers for a whole frame. Player frames get the full set; hostiles a lighter one (there are a dozen on screen).
 const H = Math.PI / 2;
-export const DETAIL = { on: true }; // switch for measuring what the layers cost (and a quality lever)
+export const DETAIL = { on: true, lite: false }; // switch for measuring what the layers cost (and a quality lever)
 export function layerFrame(m, pal, mat) {
   if (!DETAIL.on) return;
   const war = !!Theme.idx, full = !!m.useTiers, N = full ? 16 : 10, lo = m.loadout;
@@ -255,14 +255,14 @@ export function layerFrame(m, pal, mat) {
     if (a.limb && a.elbow) {
       safe(() => { // forearm: wrist cuff and the wrist joint itself
         const S = surface(a.elbow, (o) => o === hand), b = nb(), zH = a.limb.zH;
-        const ring = band(S, b, 2, zH * 0.5, { n: N, w: 0.07, th: 0.028, col: strap, buckle: full ? { at: a.side > 0 ? 0 : Math.PI, col: metal } : null, studs: war && full ? { col: metal, every: 4 } : null });
+        const ring = band(S, b, 2, zH * 0.5, { n: N, w: 0.07, th: 0.028, col: strap, buckle: full && !war ? { at: a.side > 0 ? 0 : Math.PI, col: metal } : null }); // war: a plain cuff (studs and buckles were noise at any size)
         const R = ring ? ring.med : 0.16, cx = ring ? ring.c.x : 0, cy = ring ? ring.c.y : 0;
         if (war) { b.ball('K', R * 0.74, 1, cx, cy, zH - 0.02); b.torus('L', R * 0.8, 0.022, cx, cy, zH - 0.09, 0, 0, 0, 10); if (full) b.axle('L', R * 0.2, R * 1.9, 6, cx, cy, zH - 0.02); }
         else { b.ball('S', R * 0.8, 1, cx, cy, zH - 0.03); b.torus(cloth, R * 0.92, 0.035, cx, cy, zH - 0.14, 0, 0, 0, 10); }
         fuse(a.elbow, b, mat, (o) => o === hand);
         a.wristR = R;
       });
-      if (full) safe(() => { // upper arm
+      if (full && !war) safe(() => { // upper arm (market only: in the war layer the upper arm stays a clean plane under the shoulder drape)
         const S = surface(a.upper, (o) => o === a.elbow), b = nb(), yE = a.limb.yE;
         band(S, b, 1, yE * 0.34, { n: N, w: 0.07, th: 0.028, col: strap, buckle: { at: a.side > 0 ? 0 : Math.PI, col: metal }, hang: war ? { col: plate, len: Math.abs(yE) * 0.3, every: 2, rivet: 'L', th: 0.03 } : null, arc: war ? (a.side > 0 ? [-1.6, 1.6] : null) : null });
         fuse(a.upper, b, mat, (o) => o === a.elbow);
@@ -281,12 +281,12 @@ export function layerFrame(m, pal, mat) {
     let R = (leg.r ?? L2 * 0.2) * 0.95;
     safe(() => {
       const S = surface(leg.lower), b = nb();
-      const ring = band(S, b, 1, -L2 * 0.78, { n: N, w: 0.075, th: 0.03, col: strap, buckle: full ? { at: H, col: metal } : null, studs: war ? { col: metal, every: full ? 2 : 5 } : null, edge: !war && full ? 'cream' : null });
+      const ring = band(S, b, 1, -L2 * 0.78, { n: N, w: 0.075, th: 0.03, col: strap, buckle: full && !war ? { at: H, col: metal } : null, edge: !war && full ? 'cream' : null });
       if (ring) R = ring.med;
-      if (full && war) band(S, b, 1, -L2 * 0.26, { n: N, w: 0.06, th: 0.026, col: strap, hang: { col: plate, len: L2 * 0.22, every: 2, rivet: 'L' }, arc: [0.2, Math.PI - 0.2] });
+      if (false) band(S, b, 1, -L2 * 0.26, { n: N, w: 0.06, th: 0.026, col: strap, hang: { col: plate, len: L2 * 0.22, every: 2, rivet: 'L' }, arc: [0.2, Math.PI - 0.2] });
       fuse(leg.lower, b, mat);
     });
-    if (full) safe(() => {
+    if (full && !war) safe(() => {
       const S = surface(leg.upper), b = nb();
       band(S, b, 1, -L1 * 0.5, { n: N, w: 0.08, th: 0.03, col: strap, buckle: { at: H, col: metal }, hang: war ? { col: plate, len: L1 * 0.2, every: 2, rivet: 'L' } : null, arc: war ? [0.3, Math.PI - 0.3] : null });
       fuse(leg.upper, b, mat);
@@ -305,9 +305,9 @@ export function layerFrame(m, pal, mat) {
   if (!m.sleeper) safe(() => {
     const S = surface(C.group), b = nb(), BP = m.bodyProfile, y = (BP.beltY + (war ? 0.12 : 0.16)) / fk;
     if (war) {
-      band(S, b, 1, y, { n: full ? 20 : 12, w: 0.09 / fk, th: 0.035, col: 'K', tol: 0.06, cap: 1.25, buckle: { at: H - 0.6, col: 'L', w: 0.16, h: 0.15 }, studs: { col: 'L', every: 2 },
-        hang: full ? { col: 'PD', len: 0.2 / fk, every: 1, rivet: 'L', trim: 'B', th: 0.03 } : null });
-      if (full) plates(S, b, { n: 4, seed: lo.core, w: 0.3, h: 0.19, th: 0.035, rows: 3, col: 'PD', col2: 'P', bolt: 'L', keep: (p, n) => Math.abs(n.y) < 0.5 && n.z < 0.35 && p.y > y + 0.25 && Math.abs(n.x) > 0.3 });
+      band(S, b, 1, y, { n: full ? 20 : 12, w: 0.09 / fk, th: 0.035, col: 'K', tol: 0.06, cap: 1.25, buckle: { at: H - 0.6, col: 'L', w: 0.16, h: 0.15 },
+        hang: full ? { col: 'PD', len: 0.22 / fk, every: 2, th: 0.03 } : null }); // a skirt of plain tassets: one bold break at the waist, no studs, rivets or trim
+      if (full) plates(S, b, { n: 2, seed: lo.core, w: 0.34, h: 0.22, th: 0.035, rows: 2, col: 'PD', col2: 'P', bolt: 'L', keep: (p, n) => Math.abs(n.y) < 0.5 && n.z < 0.35 && p.y > y + 0.25 && Math.abs(n.x) > 0.3 });
     } else if (full) {
       band(S, b, 1, y, { n: 20, w: 0.08 / fk, th: 0.03, col: 'B', tol: 0.06, cap: 1.0, edge: 'cream', bow: { at: H + 0.3, col: 'B', knot: 'butter', s: 0.11 } }); // drawn in to the body's own girth: a ribbon never makes the body wider
     }
@@ -326,8 +326,57 @@ export function layerFrame(m, pal, mat) {
     if (u.kind === 'none' || !u.group.children.length) continue;
     safe(() => {
       const stop = (o) => !!(o.userData && o.userData.moving), S = surface(u.group, stop), b = nb(), y = S.min[1] + (S.max[1] - S.min[1]) * 0.36;
-      band(S, b, 1, y, { n: N, w: 0.07, th: 0.03, col: strap, cap: 1.3, buckle: { at: -H, col: metal }, studs: war && full ? { col: metal, every: 2 } : null, bow: !war && full ? { at: -H + 0.9, col: cloth, s: 0.1 } : null });
+      band(S, b, 1, y, { n: N, w: 0.07, th: 0.03, col: strap, cap: 1.3, buckle: { at: -H, col: metal }, bow: !war && full ? { at: -H + 0.9, col: cloth, s: 0.1 } : null });
       fuse(u.group, b, mat, stop);
     });
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Weapons: a second and third layer on every weapon build, measured off the weapon's own body and merged into the piece its
+// fittings already are (no new mesh). War: clamp bands with studs, bolted side housings, rivet lines. Market: twine wraps,
+// a ribbon with a bow, a stitched gingham label and a scatter of sprinkles. Where they land is drawn from the weapon's id, so no two match.
+// Nothing here touches the muzzle point or anything the rig moves.
+export function rivets(S, b, o = {}) {
+  const r = rng(o.seed ?? 'r'), n = o.n ?? 6, s = o.s ?? 0.026, cols = o.cols || ['L']; let made = 0;
+  const p = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
+  for (let tries = 0; tries < n * 30 && made < n; tries++) {
+    const T = pick(S, r), u0 = r(), v0 = r(), u = u0 + v0 > 1 ? 1 - u0 : u0, v = u0 + v0 > 1 ? 1 - v0 : v0;
+    p.copy(T.a).addScaledVector(_a.subVectors(T.b, T.a), u).addScaledVector(_b.subVectors(T.c, T.a), v);
+    if (o.keep && !o.keep(p, T.n)) continue;
+    t1.crossVectors(Math.abs(T.n.y) > 0.9 ? FW : UP, T.n).normalize(); t2.crossVectors(T.n, t1).normalize(); p.addScaledVector(T.n, s * 0.3);
+    if (o.ball) b.ball(cols[made % cols.length], s * 0.6, 0, p.x, p.y, p.z); else oriented(b, 'box', cols[made % cols.length], s, s, s, p, t1, t2, T.n);
+    made++;
+  }
+  return made;
+}
+// points spread evenly over a surface's triangles (stride 4, like S.V): what a strap is wrapped round when the faces are big and flat
+function spread(S, sp = 0.045) {
+  const V = [];
+  for (const T of S.tris) { const e = Math.max(T.a.distanceTo(T.b), T.b.distanceTo(T.c), T.c.distanceTo(T.a)), k = Math.min(14, Math.max(1, Math.ceil(e / sp)));
+    for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) { const s = u / k, t = v / k, w = 1 - s - t; V.push(T.a.x * w + T.b.x * s + T.c.x * t, T.a.y * w + T.b.y * s + T.c.y * t, T.a.z * w + T.b.z * s + T.c.z * t, T.fw); } }
+  return V;
+}
+const WSURF = new Map();
+export function layerWeapon(id, W, b, fit = '') {
+  if (!DETAIL.on || !W || !W.group) return;
+  try {
+    const war = !!Theme.idx, G = W.group; let nv = 0; G.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) nv += o.geometry.attributes.position.count; });
+    const key = id + '|' + Theme.idx + '|' + nv; let S = WSURF.get(key);
+    if (!S) { const s0 = surface(G); S = { tris: s0.tris, total: s0.total, V: spread(s0), min: s0.min, max: s0.max }; WSURF.set(key, S); if (WSURF.size > 200) WSURF.delete(WSURF.keys().next().value); }
+    if (S.tris.length < 8) return;
+    const r = rng('w' + id), mz = W.muzzle ? W.muzzle[2] : S.max[2], z0 = Math.max(S.min[2], -0.05), z1 = Math.min(S.max[2], mz), len = z1 - z0; if (len < 0.45) return;
+    const lite = DETAIL.lite, melee = lite || /^pommel/.test(fit), t1 = z0 + len * (melee ? 0.1 : 0.2 + r() * 0.12), t2 = z0 + len * (0.52 + r() * 0.22), side = r() < 0.5 ? 1 : -1;
+    const body = (p) => p.z > z0 + 0.04 && p.z < z1 - 0.12;
+    if (war) {
+      band(S, b, 2, t1, { n: 8, w: 0.05, th: 0.022, tol: 0.035, cap: 1.05, col: 'K' }); r(); // hierarchy pass: one clamp band and one bolted housing per weapon; studs, the second band, rivet lines and hazard pips are gone
+      plates(S, b, { n: 1, seed: 'wp' + id, w: 0.24 + r() * 0.06, h: 0.1, th: 0.022, rows: 2, col: 'M', col2: 'K', bolt: 'L', boltS: 0.022, keep: (p, n) => Math.abs(n.x) > 0.6 && body(p) });
+    } else {
+      for (const dz of [0, 0.05]) band(S, b, 2, t1 + dz, { n: 8, w: 0.026, th: 0.02, tol: 0.035, cap: 1.0, col: 'woodD' });
+      if (!melee) band(S, b, 2, t2, { n: 8, w: 0.05, th: 0.02, tol: 0.035, cap: 1.0, col: r() < 0.5 ? 'tomato' : 'butter', bow: { at: Math.PI / 2 + side * 0.9, col: 'tomato', knot: 'butter', s: 0.07 } });
+      plates(S, b, { n: 1, seed: 'wp' + id, w: 0.17, h: 0.075, th: 0.018, rows: 2, col: 'cream', col2: 'tomato', bolt: 'woodD', boltS: 0.02, patch: true, keep: (p, n) => n.x * side > 0.6 && body(p) });
+      rivets(S, b, { n: melee ? 4 : 6, seed: 'ws' + id, s: 0.03, cols: ['butter', 'tomato', 'icing', 'leaf'], keep: (p, n) => n.y > 0.4 && body(p) });
+    }
+    b.flex(0, false);
+  } catch (e) { /* decoration only */ }
 }

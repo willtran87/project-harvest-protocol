@@ -1,0 +1,51 @@
+// Browser smoke test: the built game loads, missions start in both layers, the clock can be stepped, and nothing throws.
+//   npm run build && node tests/smoke.browser.mjs            (serves ./dist itself)
+//   node tests/smoke.browser.mjs --url=http://127.0.0.1:5199/ (against a running server)
+//   options: --missions=m1,m5  --seconds=10  --dir=dist
+// Uses the deterministic clock (__hp.step), so it does not depend on frame rate and runs under software rendering in CI.
+import { open, serve } from './lib/headless.mjs';
+
+const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
+const missions = arg('missions', 'm1,m5').split(',');
+const seconds = +arg('seconds', '10');
+const site = arg('url', null) ? null : await serve(arg('dir', 'dist'));
+const url = arg('url', null) || site.url;
+
+const { page, errors, close } = await open(url);
+let failed = 0;
+const fail = (msg) => { failed++; console.log('FAIL  ' + msg); };
+try {
+  const boot = await page.evaluate(() => ({ state: __hp.app.state, faults: window.__hpFaults ? { ...window.__hpFaults.count } : null }));
+  if (boot.state !== 'title') fail('expected the title screen at boot, got ' + boot.state);
+  if (boot.faults && Object.keys(boot.faults).length) fail('faults at boot: ' + JSON.stringify(boot.faults));
+  console.log('ok    boots to the title with no faults');
+
+  for (const layer of ['cozy', 'horror']) for (const id of missions) {
+    const r = await page.evaluate(async ([layer, id, seconds]) => {
+      __hp.hold(false); __hp.theme(layer); __hp.start(id);
+      // the level is built behind a short fade: wait (in real time) until the battle exists, then take over the clock
+      for (let i = 0; i < 400 && !(__hp.app.battle && __hp.app.state === 'battle'); i++) await new Promise((r) => setTimeout(r, 100));
+      const b = __hp.app.battle; if (!b || __hp.app.state !== 'battle') return { err: 'no battle after 40 s (state ' + __hp.app.state + ')' };
+      __hp.hold(true);
+      const p = b.player, keep = () => { p.hp = p.maxHp; };
+      const steps = Math.round(seconds * 60);
+      for (let i = 0; i < steps; i += 30) { keep(); __hp.step(1 / 60, 30); if (__hp.app.dead) break; }
+      const pos = [p.x, p.z, b.time];
+      return { state: b.state, time: +b.time.toFixed(2), nan: pos.some((v) => !Number.isFinite(v)), enemies: b.enemies.filter((e) => e.alive).length, dead: !!__hp.app.dead, layout: (__hp.layout() || []).length, faults: { ...window.__hpFaults.count }, first: window.__hpFaults.first };
+    }, [layer, id, seconds]);
+    const tag = layer + ' ' + id;
+    if (r.err) { fail(tag + ': ' + r.err); continue; }
+    if (r.dead) fail(tag + ': the game stopped on a fatal fault');
+    if (r.nan) fail(tag + ': NaN in the player position or the clock');
+    if (r.time < seconds * 0.5) fail(tag + ': the clock only reached ' + r.time + ' s of ' + seconds);
+    const tags = Object.keys(r.faults);
+    if (tags.length) fail(tag + ': faults reported: ' + tags.map((t) => t + ' x' + r.faults[t] + ' — ' + String(r.first[t]).split('\n')[0]).join('; '));
+    if (!failed) console.log(`ok    ${tag}: ${r.time} s stepped, state ${r.state}, ${r.enemies} hostiles alive`);
+    await page.evaluate(() => { for (const k of Object.keys(window.__hpFaults.count)) { delete window.__hpFaults.count[k]; delete window.__hpFaults.first[k]; delete window.__hpFaults.off[k]; } __hp.app.gotoHub('hangar'); __hp.step(1 / 60, 5); });
+  }
+  const real = errors.filter((e) => e.startsWith('pageerror'));
+  if (real.length) fail('page errors: ' + real.slice(0, 3).join(' | '));
+} catch (err) { fail('the test itself threw: ' + (err.stack || err.message)); }
+await close(); if (site) await site.close();
+if (failed) { console.log(failed + ' smoke check(s) failed'); process.exit(1); }
+console.log('browser smoke ok');

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { Theme, tx, LOOKS } from '../core/theme.js';
 import { rand, clamp } from '../core/util.js';
+import { sideReward } from '../data/economy.js';
 import { EVENTS, HAZARDS, MECHANICS } from './events.js';
 import { MACHINES, NEUTRALS } from './machines.js';
 
@@ -18,10 +19,10 @@ export const PLAN = {
   m3: { side: ['landmark', 'course', 'ingredients'], events: ['lightsout', 'parade'], mech: 'fog', machines: ['turret', 'vending'], hazards: ['tram'], neutrals: ['rival'], bleed: 1 },
   m4: { side: ['course', 'rescue', 'landmark'], events: ['truck', 'derail'], mech: 'trolleys', machines: ['catapult', 'repair'], hazards: ['conveyor'], neutrals: ['flock'], bleed: 2 },
   m5: { side: ['ingredients'], events: ['lightsout'], mech: 'spotlights', machines: ['vending', 'repair'], hazards: [], neutrals: [], bleed: 3 },
-  m6: { side: ['ingredients', 'rescue', 'course'], events: ['parade', 'derail'], mech: 'updraft', machines: ['turret', 'crane'], hazards: ['conveyor'], neutrals: ['flock', 'rival'], bleed: 1 },
-  m7: { side: ['landmark', 'ingredients'], events: ['flood', 'truck'], mech: 'cheer', machines: ['vending', 'turret'], hazards: [], neutrals: ['flock'], bleed: 2 },
+  m6: { side: ['ingredients', 'rescue', 'course'], events: ['parade', 'derail'], mech: 'updraft', machines: ['turret', 'crane', 'repair'], hazards: ['conveyor'], neutrals: ['flock', 'rival'], bleed: 1 },
+  m7: { side: ['landmark', 'ingredients'], events: ['flood', 'truck'], mech: 'cheer', machines: ['vending', 'turret', 'repair'], hazards: [], neutrals: ['flock'], bleed: 2 },
   m8: { side: ['rescue', 'course', 'ingredients'], events: ['lightsout', 'derail'], mech: 'ovens', machines: ['repair', 'catapult'], hazards: ['vents', 'conveyor'], neutrals: ['rival'], bleed: 2 },
-  m9: { side: ['landmark', 'rescue', 'course'], events: ['flood', 'parade', 'truck'], mech: 'lastorders', machines: ['turret', 'crane', 'vending'], hazards: ['vents', 'tram'], neutrals: ['flock', 'rival'], bleed: 3 },
+  m9: { side: ['landmark', 'rescue', 'course'], events: ['flood', 'parade', 'truck'], mech: 'lastorders', machines: ['turret', 'crane', 'vending', 'repair'], hazards: ['vents', 'tram'], neutrals: ['flock', 'rival'], bleed: 3 },
   m10: { side: ['ingredients'], events: ['lightsout'], mech: 'wells', machines: ['repair', 'vending'], hazards: [], neutrals: [], bleed: 3 },
 };
 const attempts = new Map(); // per session fallback if the save cannot hold the count
@@ -31,7 +32,14 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = 
 // ---------------------------------------------------------------------
 // Side objectives
 // ---------------------------------------------------------------------
-const SIDE = {
+// what is said, once, when a hazard is first in play: [market, war]
+const HAZ_SAY = {
+  conveyor: ['Mind the moving belts: they carry whatever stands on them.', 'CONVEYORS LIVE // FOOTING MOVES'],
+  vents: ['Steam vents ahead: step off when they hiss.', 'PRESSURE VENTS // CLEAR ON THE HISS'],
+  tide: ['The tide comes and goes: low ground gets slippery.', 'TIDE CYCLE // LOW GROUND SLICK'],
+  tram: ['The tram stops for nobody: mind the line.', 'TRANSIT LINE LIVE // KEEP CLEAR'],
+};
+export const SIDE = {
   // Three hidden things tucked away around the level.
   ingredients(C) {
     const g = C.g, items = []; let got = 0;
@@ -42,7 +50,7 @@ const SIDE = {
       const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
       items.push({ x: p.x, z: p.z, m, mk: C.marker(p.x, p.z, 1.1, C.war ? 0x2ee6ff : 0xffd84a, 0.5), live: true });
     }
-    return { reward: 90, name: ['Find three secret ingredients', 'RECOVER 3 DATA SHARDS'],
+    return { reward: 90, pos: items[items.length - 1] || null, name: ['Find three secret ingredients', 'RECOVER 3 DATA SHARDS'],
       text: () => `${got}/3`,
       update(dt) {
         const pl = g.player;
@@ -64,7 +72,7 @@ const SIDE = {
       gates.push({ x: prev.x, z: prev.z, grp, ring });
     }
     let i = 0, t = 0, tries = 3, best = null;
-    return { reward: 80, name: ['Beat the dash course', 'RUN THE DASH COURSE'],
+    return { reward: 80, pos: gates[gates.length - 1] || null, name: ['Beat the dash course', 'RUN THE DASH COURSE'],
       text: () => (i === 0 ? C.tx(['touch the first hoop', 'ENTER FIRST GATE']) : `${i}/${gates.length}  ${t.toFixed(1)}s`),
       update(dt) {
         const pl = g.player, gt = gates[i]; if (!gt) return 'done';
@@ -135,10 +143,11 @@ export class Content {
   constructor(game) {
     const g = (this.g = game), W = (this.W = game.world); this.war = game.horror; this.P = W.pal;
     const id = game.mission.id, save = game.app.save;
-    save.plays = save.plays || {}; const n = (save.plays[id] = (save.plays[id] || attempts.get(id) || 0) + 1); attempts.set(id, n);
+    const bare = !!game.mission.bare; // the test range: no side objective, event, machines, hazards or neutrals, and no play counted
+    save.plays = save.plays || {}; const n = bare ? 1 : (save.plays[id] = (save.plays[id] || attempts.get(id) || 0) + 1); if (!bare) attempts.set(id, n);
     this.attempt = n; this.first = n <= 1;
     this.rng = mulberry((game.mission.seed || 1) * 7919 + n * 104729);
-    this.plan = PLAN[id] || PLAN.m1;
+    this.plan = bare ? { side: [], events: [], machines: [], hazards: [], neutrals: [] } : PLAN[id] || PLAN.m1;
     this.side = null; this.sideState = null; this.event = null; this.eventAt = 0; this.eventDone = false;
     this.mech = null; this.hazards = []; this.machines = []; this.neutrals = []; this.bleeds = []; this.secret = null;
     this.meshes = []; this.notes = {}; this.sideText = ''; this.promptText = ''; this.stage = 0; this.tipT = 3.5;
@@ -158,6 +167,8 @@ export class Content {
   spot(min, max, from) {
     const g = this.g, W = this.W, t = g.obj && g.obj.type, bossy = t === 'giraffe' || t === 'overmind', c = W.center || [0, 0];
     this.taken = this.taken || [];
+    // a side objective is set down out in the far quarters, not beside the drop point (setSide lists them, furthest first)
+    if (this._anchors && this._anchors.length && from === g.player) { const A = this._anchors.shift(); from = { x: A.x, z: A.z }; min = 2; max = Math.max(9, A.r * 0.7); }
     let best = null;
     for (let k = 0; k < 14; k++) {
       let p = null;
@@ -197,9 +208,9 @@ export class Content {
     // one mechanic of the mission's own
     this.mech = safe(() => MECHANICS[pl.mech] && MECHANICS[pl.mech](this));
     // hazards and machines: a first play gets the listed ones, repeats shuffle which and where
-    for (const h of pl.hazards) if (this.first || this.rng() < 0.75) { const o = safe(() => HAZARDS[h](this)); if (o) this.hazards.push(o); }
+    for (const h of pl.hazards) if (this.first || this.rng() < 0.75) { const n0 = (this.taken || []).length, o = safe(() => HAZARDS[h](this)); if (o) { o._id = h; const q = (this.taken || [])[n0]; if (q) o._at = { x: q.x, z: q.z }; o._sayAt = 6 + this.hazards.length * 5; this.hazards.push(o); } } // each is announced once, with a marker over it (update)
     const ms = this.first ? pl.machines.slice(0, 2) : [...pl.machines].sort(() => this.rng() - 0.5).slice(0, 2);
-    for (const k of ms) safe(() => { const p = this.spot(11, 28, g.player); const m = MACHINES[k](this, p); m.id = k; m.ring = this.marker(p.x, p.z, m.r ? 2.2 : 2.6, this.war ? 0x2ee6ff : 0xffffff, 0.35); this.machines.push(m); });
+    for (const k of ms) safe(() => { const p = this.spot(11, 28, g.player); const m = MACHINES[k](this, p); m.id = k; m.ring = this.marker(p.x, p.z, m.r ? 2.2 : 2.6, this.war ? 0x2ee6ff : 0xffffff, 0.35); this.sign(p.x, p.z, k); this.machines.push(m); });
     for (const k of pl.neutrals) if (this.first ? k !== 'rival' || g.tier >= 2 : this.rng() < 0.7) { const o = safe(() => NEUTRALS[k](this)); if (o) { o.id = k; this.neutrals.push(o); } }
     // side objective
     const sk = this.pick(pl.side);
@@ -210,7 +221,34 @@ export class Content {
     safe(() => this.buildBleeds(pl.bleed));
     safe(() => this.chasePath());
   }
-  setSide(k) { if (this.side && this.side.dispose) this.side.dispose(); this.side = null; this.sideState = null; try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { console.warn('[content] side', e); } }
+  setSide(k) {
+    const g = this.g, pl = g.player;
+    if (this.side && this.side.dispose) this.side.dispose(); this.side = null; this.sideState = null; this._dropSideBeacon();
+    const type = g.obj && g.obj.type, far = (this.W.districts || []).filter((d) => d.id > 0 && Math.hypot(d.x - pl.x, d.z - pl.z) > 34).map((d) => ({ x: d.x, z: d.z, r: d.r, dd: Math.hypot(d.x - pl.x, d.z - pl.z) })).sort((a, b) => b.dd - a.dd);
+    this._anchors = type === 'giraffe' || type === 'overmind' ? null : far.slice(0, 3);
+    try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { console.warn('[content] side', e); }
+    this._anchors = null;
+    // a beacon stands over it until the player first gets there
+    const q = this.sidePos(); if (q && g.level && g.level.beacon) { try { this.sideBeacon = g.level.beacon(q.x, q.z, this.war ? 0x2ee6ff : 0xffd84a, 3.2); this.sideBeaconAt = { x: q.x, z: q.z }; } catch (e) { this.sideBeacon = null; } }
+  }
+  _dropSideBeacon() { if (this.sideBeacon && this.g.level && this.g.level.dropBeacon) { try { this.g.level.dropBeacon(this.sideBeacon); } catch (e) { /* gone */ } } this.sideBeacon = null; }
+  // Where things are, for the compass and the minimap:
+  //   sidePos() -> { x, z, name, state } or null;  points() -> [{ kind: 'side' | 'machine' | 'hazard', id, x, z, done, label }]
+  sidePos() { const s = this.side, p = s && (typeof s.pos === 'function' ? s.pos() : s.pos); return p && typeof p.x === 'number' ? { x: p.x, z: p.z, name: s.name, state: this.sideState || null } : null; }
+  points() {
+    const out = [], q = this.sidePos(); if (q) out.push({ kind: 'side', id: this.side.id, x: q.x, z: q.z, done: !!this.sideState, label: q.name });
+    for (const m of this.machines) if (typeof m.x === 'number' && !(m.gone && m.gone())) out.push({ kind: 'machine', id: m.id, x: m.x, z: m.z, done: !m.ready(), label: m.label });
+    for (const h of this.hazards) if (h._at) out.push({ kind: 'hazard', id: h._id, x: h._at.x, z: h._at.z, done: false, label: h.name || HAZ_SAY[h._id] });
+    return out;
+  }
+  // a tall lit sign beside a machine, in the colour of what it does: they could not be told from props (and not seen at all in the war layer)
+  sign(x, z, kind) {
+    const col = { turret: 0xff7a3a, catapult: 0xb07aff, crane: 0xffd84a, vending: 0x6ae08a, repair: 0x4ad8ff }[kind] || 0xffffff, b = new Builder(this.P), w = this.war;
+    b.cyl(w ? this.P.metalD : this.P.woodD, 0.09, 0.12, 4.4, 6, 0, 2.2, 0); b.cbox(w ? this.P.metal : 0xfaf3e4, 1.7, 1.2, 0.16, 0, 4.7, 0, 0.05); b.gbox(col, w ? 2.6 : 1.5, 1.4, 0.9, 0.2, 0, 4.7, 0);
+    if (kind === 'repair') { b.gbox(0xffffff, 2, 0.9, 0.24, 0.24, 0, 4.7, 0); b.gbox(0xffffff, 2, 0.24, 0.66, 0.24, 0, 4.7, 0); } else if (kind === 'turret') b.gbox(0xffffff, 2, 0.5, 0.5, 0.24, 0, 4.7, 0, 0, 0, 0.785); else if (kind === 'vending') b.gcyl(0xffffff, 2, 0.26, 0.26, 0.24, 10, 0, 4.7, 0, Math.PI / 2, 0, 0); else if (kind === 'crane') b.gbox(0xffffff, 2, 0.16, 0.7, 0.24, 0, 4.7, 0); else b.gbox(0xffffff, 2, 0.7, 0.16, 0.24, 0, 4.7, 0, 0, 0, 0.5);
+    b.gball(col, w ? 2.8 : 1.8, 0.2, 0, 0, 5.6, 0);
+    const m = b.build(undefined, { shadow: false }); m.position.set(x + 1.9, 0, z - 1.9); m.rotation.y = Math.PI / 4; this.g.scene.add(m); this.meshes.push(m); return m;
+  }
   // for tests and the tuning console: force('event'|'side'|'machine'|'hazard'|'neutral'|'mech', id)
   force(kind, id) {
     const g = this.g;
@@ -321,7 +359,7 @@ export class Content {
   finishSide(r) {
     const g = this.g, s = this.side; if (!s || this.sideState) return;
     this.sideState = r;
-    if (r === 'done') { const bonus = Math.round(s.reward * (1 + g.tier * 0.08)); s.reward = bonus; g.stats.scrap += bonus; g.stats.sideBonus = bonus; g.audio.play('buy'); g.banner([`Extra credit! +${bonus} coins`, `SECONDARY COMPLETE +${bonus}`], 'good', 2.2); }
+    if (r === 'done') { const bonus = sideReward(s.reward, g); /* worth the detour: a real share of a part's price, scaled by mission and difficulty (data/economy.js) */ s.reward = bonus; g.stats.scrap += bonus; g.stats.sideBonus = bonus; g.audio.play('buy'); g.banner([`Extra credit! +${bonus} coins`, `SECONDARY COMPLETE +${bonus}`], 'good', 2.2); }
     else g.banner(['Extra credit missed.', 'SECONDARY FAILED'], 'warn', 1.6);
     if (s.dispose && !s.atWin) s.dispose();
   }
@@ -333,7 +371,10 @@ export class Content {
     const lines = [];
     // mechanic
     if (this.mech) { safe(() => this.mech.update(dt)); if (this.tipT > 0 && g.state === 'play') { this.tipT -= rawDt; if (this.tipT <= 0 && this.mech.tip) g.banner(this.mech.tip, 'info', 3.4); } const t = this.mech.text && this.mech.text(); if (t) lines.push(t); }
-    for (const h of this.hazards) { safe(() => h.update(dt)); const t = h.text && h.text(); if (t) lines.push(t); }
+    for (const h of this.hazards) { safe(() => h.update(dt)); const t = h.text && h.text(); if (t) lines.push(t);
+      if (h._sayAt && g.state === 'play' && g.time > h._sayAt) { h._sayAt = 0; const say = HAZ_SAY[h._id]; if (say) g.banner(say, 'warn', 2.8); if (h._at && g.level && g.level.beacon) { const bc = g.level.beacon(h._at.x, h._at.z, this.war ? 0xff7a2a : 0xff9a4a, 2.6); h._mark = { bc, until: g.time + 14 }; } }
+      if (h._mark && g.time > h._mark.until) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { /* gone */ } h._mark = null; } }
+    if (this.sideBeacon) { const q = this.sideBeaconAt; if (this.sideState || (pl.alive && Math.hypot(pl.x - q.x, pl.z - q.z) < 13)) { if (!this.sideState) { g.audio.play('chime', { pitch: 1.2 }); g.fx.ring(q.x, q.z, 0.5, 6, 0.6, this.war ? 0x2ee6ff : 0xffd84a, 2); g.floatText(q.x, 3.4, q.z, tx(this.side.name), this.war ? 'grim' : 'cozy'); } this._dropSideBeacon(); } }
     for (const n of this.neutrals) safe(() => n.update(dt));
     // event
     if (!this.eventDone && this.eventKind && g.state === 'play' && g.time > this.eventAt) { this.eventDone = true; this.event = safe(() => EVENTS[this.eventKind](this)); if (this.event === true) this.event = null; if (g.camPull) g.camPull(4, 3); }
@@ -383,6 +424,7 @@ export class Content {
   dispose() {
     const g = this.g;
     for (const o of [this.mech, this.event, this.side, ...this.hazards, ...this.neutrals]) if (o && o.dispose) { try { o.dispose(); } catch (e) { /* already gone */ } }
+    this._dropSideBeacon(); for (const h of this.hazards) if (h._mark) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { /* gone */ } }
     for (const m of this.machines) { if (m.mesh && m.mesh.parent) g.scene.remove(m.mesh); for (const x of m.extra || []) if (x.parent) g.scene.remove(x); }
     for (const b of this.bleeds) { g.scene.remove(b.disc); this.drop(b.disc); }
     for (const m of this.meshes) { if (m.parent) g.scene.remove(m); this.drop(m); }

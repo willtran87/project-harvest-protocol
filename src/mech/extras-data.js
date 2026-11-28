@@ -26,13 +26,14 @@ export const EXTRA_PARTS = [
   E('sh_bell', 'shoulder', ['Tip Bell', 'Ding! Thank you!'], ['Salvage Beacon', '+8% scrap.'], 900, { weight: 5, power: 5, mod: { scrapMul: 1.08 } }),
   // ---- weapon mods (one per hand) ----
   E('m_none', 'wmod', ['Plain', 'As it comes.'], ['Stock', 'No modification.'], 0),
-  E('m_heavy', 'wmod', ['Extra Helping', 'Bigger portions, served slower.'], ['Heavy Load', '+30% damage, -20% fire rate.'], 900, { wm: { dmg: 1.3, rate: 0.8 } }),
-  E('m_rapid', 'wmod', ['Quick Hands', 'Smaller portions, served faster.'], ['Rapid Feed', '+22% fire rate, -12% damage.'], 900, { wm: { rate: 1.22, dmg: 0.88 } }),
-  E('m_cool', 'wmod', ['Mild', 'Easier on the palate.'], ['Heat Sink', '-28% heat per shot.'], 800, { wm: { heat: 0.72 } }),
-  E('m_long', 'wmod', ['Long Spoon', 'Reaches the far end of the table.'], ['Long Barrel', '+25% range, +15% shot speed.'], 800, { wm: { range: 1.25, speed: 1.15 } }),
-  E('m_wide', 'wmod', ['Generous Scatter', 'A bit of everything, everywhere.'], ['Wide Choke', '+70% spread, +18% damage.'], 700, { wm: { spread: 1.7, dmg: 1.18, spreadAdd: 0.03 } }),
-  E('m_sticky', 'wmod', ['Syrup Glaze', 'Whatever it hits gets sticky.'], ['Cryo Rounds', 'Hits slow the target for 1.2 s.'], 1100, { wm: { rider: { slow: 1.2 } } }),
-  E('m_pierce', 'wmod', ['Skewered', 'Goes through one, on to the next.'], ['AP Rounds', 'Shots pass through targets; -15% damage.'], 1300, { wm: { dmg: 0.85, rider: { pierce: true } } }),
+  // Each mod is one clear gain bought with one clear loss (the build screen shows both through the weapon's own numbers).
+  E('m_heavy', 'wmod', ['Extra Helping', 'Much bigger portions, served slower and hotter. Big enough to knock a pot lid off.'], ['Heavy Load', '+45% damage per shot, -25% fire rate, +20% heat per shot. Bigger single hits break plates.'], 900, { wm: { dmg: 1.45, rate: 0.75, heat: 1.2 } }),
+  E('m_rapid', 'wmod', ['Quick Hands', 'A third more portions a minute, each a little smaller, and the hand shakes.'], ['Rapid Feed', '+32% fire rate, -10% damage per shot, +35% spread. About +19% damage and +32% heat per second.'], 900, { wm: { rate: 1.32, dmg: 0.9, spread: 1.35, spreadAdd: 0.012 } }),
+  E('m_cool', 'wmod', ['Mild', 'Much easier on the palate, a little less of it.'], ['Heat Sink', '-42% heat per shot, -10% damage.'], 800, { wm: { heat: 0.58, dmg: 0.9 } }),
+  E('m_long', 'wmod', ['Long Spoon', 'Reaches the far end of the table, one unhurried spoonful at a time.'], ['Long Barrel', '+30% range, +20% shot speed, -14% fire rate.'], 800, { wm: { range: 1.3, speed: 1.2, rate: 0.86 } }),
+  E('m_wide', 'wmod', ['Generous Scatter', 'A bit more of everything, everywhere nearby.'], ['Wide Choke', '+25% damage, +70% spread, -22% range.'], 700, { wm: { spread: 1.7, dmg: 1.25, range: 0.78, spreadAdd: 0.03 } }),
+  E('m_sticky', 'wmod', ['Syrup Glaze', 'Whatever it lands on gets properly sticky. A touch less in each portion.'], ['Cryo Rounds', 'Hits slow the target for 1.8 s; -12% damage.'], 1100, { wm: { dmg: 0.88, rider: { slow: 1.8 } } }),
+  E('m_pierce', 'wmod', ['Skewered', 'Goes through one and on to the next, pot lids and jelly domes included.'], ['AP Rounds', 'Shots pass through targets, ignore front plates and walls, and burst screens 2.5x as fast; -20% damage.'], 1300, { wm: { dmg: 0.8, rider: { pierce: true, ap: true } } }),
   // ---- dash drives (override what the legs come with) ----
   E('d_none', 'dash', ['As They Come', 'Whatever the legs do naturally.'], ['Factory Drive', 'Use the chassis default.'], 0),
   E('d_boost', 'dash', ['Belly Slide', 'A long, fast, steerable skid.'], ['Boost Drive', 'Persistent steerable boost.'], 900, { dash: BOOST }),

@@ -1,0 +1,70 @@
+# Changelog
+
+Newest first. Version numbers follow `package.json`; the build id on the title screen adds the commit and date.
+
+## 0.2.0 — unreleased (working tree, November 2026)
+
+Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
+
+### Robustness
+- Faults are reported, not swallowed: `report()` and `guard()` (`src/core/report.js`). A subsystem that keeps throwing
+  is switched off with a notice; three thrown frames in a row stop the game with a "Something broke" panel and the save
+  untouched. A lost graphics context pauses, explains, and reloads when it returns. A browser without WebGL 2 gets a
+  readable message.
+- Fixed: before the first battle every scene node was skipping its unforced world-matrix update (an
+  `undefined === undefined` comparison in the held-subtree patch). Found by the new patch self-test.
+- Saves: version 5; mission records validated; a corrupt save or one from a newer build is kept aside, not replaced;
+  a refused write is reported once; three slots; export and import; reset per slot.
+- Debug hooks are gated to development builds, localhost and `?debug`.
+- Tests: `npm test`, `npm run test:long`, `npm run lint`; a browser smoke test and a soak test; seeded randomness;
+  CI on every push with the deploy waiting for it; a nightly long suite. Harnesses moved into `tests/`.
+- Build id and an About panel on the title and pause screens; loading splash; web manifest and page metadata;
+  Latin-only fonts.
+
+### Review fixes (in progress in parallel workstreams)
+- Weapons can hit flying targets; card figures computed from real behaviour; boss and mini-boss health.
+- In-battle display: banner queue, floating-text cap, ability bar, low-health warning, interact on a controller.
+- Audio: music level, priority voice stealing, music states, stereo and distance.
+- Story: Tabs was fooled too; forty-one hatchlings; a correct epilogue; debriefs for missions 7 and 9; new portraits.
+- Levels: distinct places for missions 7–10, dressed districts, visible side objectives and hazards.
+
+### Interface
+- The kitchen / frame bay rebuilt: grouped stats with capacity on top, live before-and-after figures, compact part rows,
+  compare, try-on previews, sell-back within a visit, named outfits, quick picks, a test range, keyboard and pad.
+- The mission list rebuilt: level preview, who you will meet, build card, difficulty, replay goals.
+
+### Vehicles
+- A shared vehicle kit; the tram, convoy, runaway truck, trolleys, couriers, floats and parked vehicles rebuilt on it.
+- Eight hostile vehicles; ferries, boats, a cable car, a gun truck, a scooter, a supply drone, a recovery skiff, traffic.
+- Set-pieces: the express run on the tram, a convoy ambush, the Siege Crawler boss.
+
+### Arrivals
+- Frames come down packed in drop pods and unfold in stages; ejection on defeat; lift-off on a win.
+
+### The border
+- Lower water with banks, real bridges with boat lanes, a skyline of large buildings, ten border themes, and a layout
+  check that nothing on the camera side hides the floor.
+
+### Hostiles and missions
+- A director: caps scaled to level size, garrisons, patrols, pacing, announced reinforcements.
+- Three swarm kinds, surges and nests; thirteen archetypes; squads that use cover and flank; modifiers; a mini-boss per
+  mission. Fewer bullets, more marked moves. Rebalanced so a dodging bot that can lose wins all ten missions.
+- Difficulty settings that scale numbers as well as damage.
+
+### War-layer defeats
+- A defeated frame splits open in stages and what was inside spills out; about one pilot in five survives, crawls out
+  and can be recovered. A setting controls how graphic this is.
+
+### Frames
+- Wiring, plated armour, markings and lamps in the war layer, then a readability pass (big shapes, few bold features,
+  one Chorus pink). Attachment audit extended to cables and the stowed pose.
+
+### Camera
+- No zoom of any kind during play.
+
+### Earlier in the session
+- Sequel story (the Chorus, the Long Table, a trustworthy Tabs); the cozy pass; pixel-art rendering at 720 rows;
+  shaped levels with districts, full destructibility, side objectives, events and machines; performance work
+  (one-pass colour and normals, skinned hostile frames).
+
+## 0.1.0 — first public build

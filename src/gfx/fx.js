@@ -489,9 +489,9 @@ export class Fx {
     const [c0, c1, c2] = opts.colors || this.fireColors, hz = this.horror, q = this.q(), sq = Math.sqrt(r);
     // 0: the flash
     this.hitFrame(x, y + 0.2, z, 0.7 + r * 0.8, 0xffffff, hz ? 'burst' : 'splat', 0.08);
-    this.ball(x, y, z, r * 0.45, 0.1, 0xffffff, hz ? c0 : 0xfff6e8, hz ? 3.2 : 1.7);
-    this.light(x, y + 1.2, z, hz ? c1 : 0xffd0a0, (hz ? 26 : 13) + r * (hz ? 15 : 7), 0.4);
-    this._L(x, y + 0.6, z, hz ? c1 : 0xffd8b0, clamp(0.5 + r * 0.3, 0.6, 2.2), 4 + r * 3.2, 0.34 + r * 0.05);
+    this.ball(x, y, z, r * 0.45, 0.1, hz ? 0xffffff : 0xfffafc, hz ? c0 : 0xfdeef4, hz ? 3.2 : 1.05); // market: a puff of flour and cream, never a hot core
+    this.light(x, y + 1.2, z, hz ? c1 : 0xffeaf4, (hz ? 26 : 6) + r * (hz ? 15 : 3.5), 0.4);
+    this._L(x, y + 0.6, z, hz ? c1 : 0xfff0f6, clamp(0.5 + r * 0.3, 0.6, 2.2) * (hz ? 1 : 0.5), 4 + r * 3.2, 0.34 + r * 0.05);
     if (r >= 1.5) this._shock(x, y, z, clamp(r * 0.2, 0.2, 1) * (hz ? 1 : 0.6), 2 + r * 2.6);
     if (r >= 2.6) this.whiteFlash(clamp((r - 2) * 0.06, 0.04, 0.18) * (hz ? 1 : 0.55));
     this.shake(clamp(r * (hz ? 0.13 : 0.08), hz ? 0.06 : 0.04, hz ? 0.7 : 0.45) * (opts.shake ?? 1));
@@ -502,8 +502,8 @@ export class Fx {
         this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.46, 0.34, c0, c2, 2.4);
         this.ball(x + rand(-0.4, 0.4) * r, y + rand(0.5, 0.9) * r, z + rand(-0.4, 0.4) * r, r * 0.34, 0.5, c1, 0x3a0a04, 1.8);
       } else {
-        this.ball(x, y, z, r * 0.6, 0.24, 0xffffff, 0xffd0e4, 1.5);
-        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.38, 0.32, 0xfffbe0, c1, 1.5);
+        this.ball(x, y, z, r * 0.6, 0.24, 0xfffafc, 0xffd8e8, 1.0);
+        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.38, 0.32, 0xfff6ec, c1, 1.0);
         for (let i = 0; i < (4 + r * 2) * q; i++) { const a = rand(6.28), d = rand(0.2, 0.8) * r; this.lit.spawn(x + Math.cos(a) * d, y + rand(0, 0.6), z + Math.sin(a) * d, Math.cos(a) * rand(1, 3), rand(0.8, 2.2), Math.sin(a) * rand(1, 3), rand(0.45, 0.9), 0.3 + r * 0.12, 0.6 + r * 0.22, 0xffffff, 0xffe6f0, -0.4, 2.4); }
       }
     });

@@ -4,10 +4,30 @@ import { Mech } from '../mech/mech.js';
 import { BUILDERS } from '../mech/builders.js';
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand } from '../core/util.js';
+import { WING_LINES } from '../data/story.js';
 import * as THREE from 'three';
 
 // the Wingmate back unit borrows the sentry pack's model until it has one of its own
 if (BUILDERS && !BUILDERS.b_wing) BUILDERS.b_wing = (pal, mat) => BUILDERS.b_sentry(pal, mat);
+
+// Line 22, the wingmate. From mission `from` on it is simply there: it joins a few seconds in, stays for the whole mission,
+// and comes back after a rest if it is put down. The Wingmate Beacon back unit no longer summons it on those missions; it
+// calls a burst of focused fire from it instead. Numbers here are balance data.
+export const WING = {
+  from: 6,                       // first mission number with Line 22 on your wing without being called
+  joinAt: 3.5,                   // seconds into play
+  dmg: 9, dmgTier: 0.04,        // per shot, and growth per mission
+  burst: 4, cd: [0.8, 1.1],      // shots per burst, pause between bursts (about 40 a second on paper against one target in the open; a starter gun is about 112)
+  hp: 420, hpShare: 0.3,         // hull: flat plus a share of the player's
+  back: 26,                      // seconds out of the fight after being put down
+  rescue: { at: 0.22, barrier: 0.3, dur: 6 }, // once a mission: when you fall under `at` of your hull it throws you a barrier worth this share of it
+  focus: { T: 10, rate: 0.5, dmg: 1.25 },     // the Beacon, when Line 22 is already there: faster bursts and harder shots for T seconds
+  lineGap: 28,                   // seconds between its spoken lines, so it never chatters
+  loadout: { legs: 'legs_biped', core: 'core_bento', head: 'head_radar', arms: 'arms_bao', wl: 'w_auto', wr: 'w_burst' }, // its own frame: a sous chef's lunchbox on legs
+  scale: 0.8,
+};
+export const wingNumber = (g) => { const id = g && g.mission && g.mission.id; return id ? +String(id).slice(1) || 0 : 0; };
+export const wingStanding = (g) => !!g && !g.bare && !(g.mission && g.mission.bare) && wingNumber(g) >= WING.from;
 
 const LOADOUTS = [
   { legs: 'legs_biped', core: 'core_berry', head: 'head_std', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle' },
@@ -16,16 +36,22 @@ const LOADOUTS = [
 const _v = new THREE.Vector3();
 
 class Ally {
-  constructor(game, x, z, T, slot, dmg) {
+  constructor(game, x, z, T, slot, dmg, standing = false) {
     const pl = game.player;
     this.game = game; this.team = 0; this.isAlly = true; this.alive = true; this.untargetable = false;
     this.x = x; this.z = z; this.y = 14; this.vx = 0; this.vz = 0; this.radius = 0.8;
-    this.maxHp = this.hp = 260 + pl.maxHp * 0.25; this.t = T; this.slot = slot; this.dmg = dmg;
+    this.standing = standing; this.focusT = 0; this.marked = null; this.guarding = false;
+    this.maxHp = this.hp = standing ? WING.hp + pl.maxHp * WING.hpShare : 260 + pl.maxHp * 0.25; this.t = standing ? Infinity : T; this.slot = slot; this.dmg = dmg;
     this.heading = pl.heading; this.aim = pl.aim; this.cd = rand(0.4, 1); this.burst = 0; this.burstT = 0; this.side = 1; this.strafe = slot ? -1 : 1; this.strafeT = 2;
-    const m = (this.mech = new Mech(LOADOUTS[slot % LOADOUTS.length], pl.mech.pal, { scale: 0.7 }));
+    let m; try { m = new Mech(standing ? WING.loadout : LOADOUTS[slot % LOADOUTS.length], pl.mech.pal, { scale: standing ? WING.scale : 0.7 }); } catch (e) { m = new Mech(LOADOUTS[0], pl.mech.pal, { scale: 0.7 }); }
+    this.mech = m;
     game.scene.add(m.root); m.place(x, z, this.heading);
+    if (game.vehFriendly && game.vehFriendly.wingRide(this)) { /* rides in on its sled (vehicles-friendly.js) */ } else
+    if (game.drops) { try { game.drops.ally(this); } catch (e) { console.warn('[drops]', e); } } else // comes down packed in its own small pod and unfolds (drops.js)
     game.fx.spawnBeam(x, z, pl.mech.pal.G);
-    game.floatText(x, 3.4, z, Theme.idx ? 'WINGMATE ON STATION' : 'Here to help!', Theme.idx ? 'grim' : 'cozy');
+    this.name = ['Line 22', 'LINE 22']; // the sous chef from mission 4, awake, on your wing (data/story.js)
+    game.floatText(x, 3.4, z, Theme.idx ? 'LINE 22' : 'Line 22', Theme.idx ? 'grim' : 'cozy');
+    try { game.banner(WING_LINES.arrive, 'info', 2.6); } catch (e) { /* presentation only */ }
   }
   takeDamage(d, info = {}) {
     if (!this.alive) return 0;
@@ -38,7 +64,7 @@ class Ally {
     if (!this.alive) return;
     const g = this.game, fx = g.fx;
     this.alive = false;
-    if (down) { fx.explosion(this.x, 1.2, this.z, 1.6, { debris: [this.mech.pal.A, this.mech.pal.B] }); g.audio.play('explode', { size: 0.8, vol: 0.5 }); g.floatText(this.x, 3.4, this.z, Theme.idx ? 'WINGMATE DOWN' : 'Off for a nap!', 'warn'); }
+    if (down) { fx.explosion(this.x, 1.2, this.z, 1.6, { debris: [this.mech.pal.A, this.mech.pal.B] }); g.audio.play('explode', { size: 0.8, vol: 0.5 }); g.floatText(this.x, 3.4, this.z, Theme.idx ? 'LINE 22 DOWN' : 'Off for a nap!', 'warn'); if (this.standing && g.allies) g.allies.say('leave'); }
     else { fx.spawnBeam(this.x, this.z, this.mech.pal.G); g.floatText(this.x, 3.4, this.z, Theme.idx ? 'WINGMATE RTB' : 'Bye for now!', Theme.idx ? 'grim' : 'cozy'); }
     this.mech.dispose();
   }
@@ -47,11 +73,21 @@ class Ally {
     const g = this.game, pl = g.player, fx = g.fx;
     this.t -= dt;
     if (this.t <= 0 || !pl.alive || g.state === 'won') { this.leave(false); return; }
-    if (this.y > 0) { this.y = Math.max(0, this.y - dt * 34); if (this.y === 0) { fx.land(this.x, this.z, 0.8); if (this.mech.walker) this.mech.walker.reset(this.mech.root); } }
+    if (this.y > 0) { this.y = Math.max(0, this.y - dt * 34); if (this.y === 0) { if (!(this.game.drops && this.game.drops.busy(this))) fx.land(this.x, this.z, 0.8); if (this.mech.walker) this.mech.walker.reset(this.mech.root); } }
     // hold a slot beside the player, drift round a target when there is one
     const sa = Math.sin(pl.heading), ca = Math.cos(pl.heading), side = this.slot % 2 ? -1 : 1;
-    const hx = pl.x - sa * 2.5 + ca * side * 3.6, hz = pl.z - ca * 2.5 - sa * side * 3.6;
-    const tgt = g.nearestEnemy(this.x, this.z, 22);
+    let hx = pl.x - sa * 2.5 + ca * side * 3.6, hz = pl.z - ca * 2.5 - sa * side * 3.6;
+    { const gp = g.tactics && g.tactics.wingPost(this); if (gp) { hx = gp.x; hz = gp.z; if (!this.guarding) { this.guarding = true; if (g.allies) g.allies.say('guard'); } } else this.guarding = false; } // standing over a pilot who has just woken
+    const pick = g.tactics && g.tactics.wingTarget(this);
+    if (pick && pick !== this.marked) { this.marked = pick; if (g.allies) g.allies.say('mark'); }
+    const big = this.standing && g.boss && g.boss.alive && !g.boss.untargetable && Math.hypot(g.boss.x - this.x, g.boss.z - this.z) < 26 ? g.boss : null; // the thing the mission is about comes first: a boss, or the courier you are chasing
+    const tgt = pick || big || g.nearestEnemy(this.x, this.z, 22);
+    if (this.focusT > 0) this.focusT -= dt;
+    // once a mission, when you are nearly done for, it puts a barrier round you and takes the heat
+    if (this.standing && g.allies && !g.allies.rescued && pl.alive && pl.hp > 0 && pl.hp < pl.maxHp * WING.rescue.at) {
+      g.allies.rescued = true; pl.barrier = Math.max(pl.barrier || 0, 0) + Math.round(pl.maxHp * WING.rescue.barrier); pl.jellyT = Math.max(pl.jellyT || 0, WING.rescue.dur);
+      g.audio.play('shield'); fx.ring(pl.x, pl.z, 1, 5, 0.4, this.mech.pal.G, 2); g.floatText(pl.x, 3.8, pl.z, Theme.idx ? 'COVERED' : 'Got you!', Theme.idx ? 'grim' : 'cozy'); g.allies.say('low', true);
+    }
     let mx = hx - this.x, mz = hz - this.z; const hd = Math.hypot(mx, mz) || 1;
     const speed = hd > 12 ? 16 : 9.5;
     if (hd > 14) { this.x = hx; this.z = hz; fx.spawnBeam(hx, hz, this.mech.pal.G); } // never get left behind
@@ -70,13 +106,13 @@ class Ally {
     this.aim += clamp(angDiff(this.aim, want), -9 * dt, 9 * dt);
     // short bursts at whatever is nearest
     this.cd -= dt;
-    if (tgt && this.y === 0 && pl.control && this.cd <= 0 && this.burst <= 0 && Math.abs(angDiff(this.aim, want)) < 0.25 && g.world.los(this.x, this.z, tgt.x, tgt.z)) { this.burst = 4; this.burstT = 0; this.cd = rand(1.0, 1.5); }
+    if (tgt && this.y === 0 && pl.control && this.cd <= 0 && this.burst <= 0 && Math.abs(angDiff(this.aim, want)) < 0.25 && g.world.los(this.x, this.z, tgt.x, tgt.z)) { const fo = this.focusT > 0 ? WING.focus.rate : 1; this.burst = this.standing ? WING.burst : 4; this.burstT = 0; this.cd = (this.standing ? rand(WING.cd[0], WING.cd[1]) : rand(1.0, 1.5)) * fo; }
     if (this.burst > 0) {
       this.burstT -= dt;
       if (this.burstT <= 0) {
         this.burstT = 0.1; this.burst--; this.side = -this.side;
         const m = this.mech.muzzle(this.side, _v);
-        g.proj.spawn({ team: 0, kind: 'bullet', x: m.x, y: Math.max(1.2, m.y), z: m.z, ang: this.aim + rand(-0.05, 0.05), speed: 42, life: 0.6, dmg: this.dmg, color: this.mech.pal.G, wid: 0.11, len: 0.8, style: 'w_auto' });
+        g.proj.spawn({ team: 0, kind: 'bullet', x: m.x, y: Math.max(1.2, m.y), z: m.z, ang: this.aim + rand(-0.05, 0.05), speed: 42, life: 0.6, dmg: this.dmg * (this.focusT > 0 ? WING.focus.dmg : 1), color: this.mech.pal.G, wid: 0.11, len: 0.8, style: 'w_auto' });
         fx.muzzle(m.x, m.y, m.z, this.aim, this.mech.pal.G, 0.6); this.mech.kick(this.side, 0.5);
         g.audio.play('chain', { vol: 0.3 });
       }
@@ -88,16 +124,44 @@ class Ally {
 }
 
 export class Allies {
-  constructor(game) { this.game = game; this.list = []; }
+  constructor(game) { this.game = game; this.list = []; this.joined = false; this.backT = 0; this.rescued = false; this.lineT = 0; this.said = {}; }
   get count() { let n = 0; for (const a of this.list) if (a.alive) n++; return n; }
+  get wing() { for (const a of this.list) if (a.alive && a.standing) return a; return null; }
+  // Line 22 speaks through the ordinary banner, rarely: each line at most twice a mission and never back to back (`now` skips the gap, for the rescue)
+  say(key, now = false) {
+    const g = this.game, line = WING_LINES[key]; if (!line) return;
+    if ((this.said[key] || 0) >= 2 || (!now && this.lineT > 0)) return;
+    this.said[key] = (this.said[key] || 0) + 1; this.lineT = WING.lineGap;
+    try { g.banner(line, 'info', 2.6); } catch (e) { /* presentation only */ }
+  }
+  // the standing wingmate comes in beside the player (its pod or sled is chosen in the Ally constructor)
+  join() {
+    const g = this.game, pl = g.player, a = pl.heading + 1.6;
+    const dmg = WING.dmg * (1 + (g.tier || 0) * WING.dmgTier);
+    const ally = new Ally(g, pl.x + Math.sin(a) * 3.4, pl.z + Math.cos(a) * 3.4, Infinity, 0, dmg, true);
+    this.list.push(ally); this.joined = true; return ally;
+  }
   summon(T, dmg, n = 1) {
     const g = this.game, pl = g.player;
+    const w = this.wing;
+    if (w) { // Line 22 is already here: the Beacon calls focused fire instead of a second frame
+      w.focusT = Math.min(T, WING.focus.T); w.hp = w.maxHp; w.mech.setDamage(1); w.cd = 0;
+      g.fx.ring(w.x, w.z, 1, 4.5, 0.4, w.mech.pal.G, 2); g.floatText(w.x, 3.6, w.z, Theme.idx ? 'FOCUS FIRE' : 'All hands!', Theme.idx ? 'grim' : 'cozy'); g.audio.play('beep');
+      return;
+    }
     for (const a of this.list) a.leave(false);
     this.list.length = 0;
     for (let i = 0; i < n; i++) { const a = pl.heading + (i ? -1.6 : 1.6); this.list.push(new Ally(g, pl.x + Math.sin(a) * 3.4, pl.z + Math.cos(a) * 3.4, T, i, dmg)); }
   }
   targets(out) { for (const a of this.list) if (a.alive && a.y < 1) out.push(a); }
   nearest(x, z, maxR) { let best = null, bd = maxR * maxR; for (const a of this.list) { if (!a.alive) continue; const d = (a.x - x) ** 2 + (a.z - z) ** 2; if (d < bd) { bd = d; best = a; } } return best; }
-  update(dt) { for (let i = this.list.length - 1; i >= 0; i--) { const a = this.list[i]; a.update(dt); if (!a.alive) this.list.splice(i, 1); } }
+  update(dt) {
+    const g = this.game; if (this.lineT > 0) this.lineT -= dt;
+    for (let i = this.list.length - 1; i >= 0; i--) { const a = this.list[i]; a.update(dt); if (!a.alive) { if (a.standing && g.state === 'play') this.backT = WING.back; this.list.splice(i, 1); } }
+    if (wingStanding(g) && g.state === 'play' && g.player && g.player.alive && g.player.control !== false && !this.wing) {
+      if (!this.joined) { if ((g.time || 0) >= WING.joinAt) { try { this.join(); } catch (e) { this.joined = true; console.warn('[allies] wingmate', e); } } }
+      else if (this.backT > 0) { this.backT -= dt; if (this.backT <= 0) { try { this.join(); } catch (e) { console.warn('[allies] wingmate', e); } } }
+    }
+  }
   dispose() { for (const a of this.list) if (a.alive) { a.alive = false; a.mech.dispose(); } this.list.length = 0; }
 }

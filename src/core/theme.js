@@ -48,5 +48,5 @@ export const w = (k) => (WORDS[k] ? WORDS[k][Theme.idx] : k);
 
 export const LOOKS = {
   cozy: { tint: [1.03, 1.0, 0.95], sat: 1.14, contrast: 1.02, lift: [0.02, 0.014, 0.0], outline: 0x4a3038, outlineMix: 0.82, crease: 0.34, bloom: 0.72, vignette: 0.2, levels: 44, scan: 0, grain: 0, aber: 0, hurt: 0xff8ab4, sticker: 1, atmo: [0.13, 0.07, 0], atmoColor: 0xfff0d0 },
-  horror: { tint: [0.96, 1.02, 0.98], sat: 0.98, contrast: 1.07, lift: [0.014, 0.02, 0.026], outline: 0x09070d, outlineMix: 0.95, crease: 0.46, bloom: 1.05, vignette: 0.46, levels: 34, scan: 0.09, grain: 0.045, aber: 0.001, hurt: 0x8a0606, atmo: [0.08, 0, 0.2], atmoColor: 0x2c4a44 },
+  horror: { tint: [0.96, 1.02, 0.98], sat: 0.98, contrast: 1.07, lift: [0.014, 0.02, 0.026], outline: 0x09070d, outlineMix: 0.95, crease: 0.46, bloom: 1.05, vignette: 0.36, levels: 34, scan: 0.07, grain: 0.038, aber: 0.001, hurt: 0x8a0606, sticker: 0.3, stickerColor: 0xa8bcd8, atmo: [0.08, 0, 0.2], atmoColor: 0x2c4a44 }, // sticker: a thin cold edge round every frame, so a dark machine separates from the dark ground
 };

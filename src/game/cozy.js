@@ -28,7 +28,7 @@ function card(lines, war) { // a little standing card with writing on it
 }
 
 // A villager: a round little food animal in an apron (war: a dormant pod on a stand).
-function villager(b, war, i, small = 1) {
+export function villager(b, war, i, small = 1) {
   if (war) { b.cyl(GRIM.metalD, 0.26, 0.32, 0.5, 8, 0, 0.25, 0); b.rbox(GRIM.metal, 0.5, 0.9, 0.5, 0, 0.95, 0, 0.16); b.gbox(GRIM.cyan, 1.6, 0.3, 0.12, 0.04, 0, 1.1, 0.26); return; }
   const body = [WARM.peach, WARM.butter, WARM.sage, WARM.sky, WARM.cream][i % 5], k = small;
   b.ball(body, 0.42 * k, 1, 0, 0.5 * k, 0, 1, 1.05, 0.95); b.ball(body, 0.3 * k, 1, 0, 1.08 * k, 0.03);
@@ -141,6 +141,10 @@ export class Cozy {
       for (let i = 0; i < 4; i++) want('cat', 0.7, { data: { v: i } });
       for (let i = 0; i < 2; i++) want('flock', 3.2, { data: { v: i } });
       for (let i = 0; i < 3; i++) want('folk', 1.4, { data: { v: i, n: 3 } });
+      // people where the player actually goes: two little groups in sight of the drop point, and one in every quarter near its centre
+      // (three groups scattered over a level this size were never on screen)
+      for (let i = 0; i < 2; i++) want('folk', 1.4, { near: { x: sp[0], z: sp[1] }, minD: 9, maxD: 24, data: { v: 7 + i, n: 2 + i } });
+      D.forEach((d, di) => want('folk', 1.4, { near: { x: d.x, z: d.z }, minD: 5, maxD: Math.min(d.r || 16, 15), data: { v: 11 + di, n: 2 + (di % 2) } }));
       if (this.tier >= 1) want('card', 1.2, { near: { x: sp[0], z: sp[1] }, minD: 7, maxD: 16 });
       if (this.tier >= 3) want('seat', 1.4, { near: { x: sp[0], z: sp[1] }, minD: 9, maxD: 20 });
       if (save.broke && D[1]) (want('table', 3.7, { district: { x: D[1].x, z: D[1].z, r: Math.min(D[1].r || 16, 20) }, tries: 220, data: { n: 4 } }) || want('table', 3.7, { tries: 220, data: { n: 4 } }));

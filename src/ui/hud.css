@@ -1,0 +1,123 @@
+/* in-battle display, second half (ui/hudx.js): banner strip, merged numbers, low-health edge, prompts, guide, result extras */
+
+/* ---- banners: one at a time, in a strip under the objective panel instead of across the middle of the fight ---- */
+#banner { left: 16px; top: 148px; transform: none; align-items: flex-start; max-width: min(34vw, 460px); }
+.bn { font-size: calc(17px * var(--ts, 1)); padding: 7px 14px; white-space: normal; line-height: 1.25; text-align: left; }
+body[data-theme='horror'] .bn { font-family: var(--font-body); font-size: calc(14px * var(--ts, 1)); text-transform: uppercase; letter-spacing: 0.03em; } /* sentences in the plainer face */
+
+/* ---- floating text ---- */
+.ft.merged { font-size: 1.25em; }
+.ft.grim { font-size: 13px; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; }
+
+/* ---- text floor: nothing in the battle display under 13px at 720p, and the comfort text size applies here too ---- */
+#hud .obj .t1 { font-size: calc(13px * var(--ts, 1)); }
+body[data-theme='horror'] #hud .obj .t2 { font-size: calc(14px * var(--ts, 1)); font-family: var(--font-body); letter-spacing: 0.04em; }
+#hud .subgoal { font-size: calc(14px * var(--ts, 1)); color: var(--ink2); margin-top: 2px; }
+#hud .sidegoal { font-size: calc(13px * var(--ts, 1)) !important; border-top: 1px dashed var(--line); padding-top: 3px; margin-top: 5px !important; opacity: 1 !important; color: var(--ink2); }
+#hud .obj .t3 { margin-top: 2px; }
+.wslot .key { font-size: calc(13px * var(--ts, 1)); }
+.wslot .key span:first-child { color: var(--ink); font-weight: 700; }
+body[data-theme='horror'] .wslot .nm { font-family: var(--font-body); font-size: calc(13px * var(--ts, 1)); text-transform: uppercase; letter-spacing: 0.03em; }
+.vrow { font-size: calc(13px * var(--ts, 1)); }
+/* numbers in a face where 2, 5 and 8 cannot be mistaken for each other */
+.vrow .n, #hud .tr .scrap span, #hud .obj .t3, .wslot .key .cdn, .wslot .key .bn, .buff b, .lines .a { font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif; font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0.02em; }
+.vrow .n { font-size: calc(15px * var(--ts, 1)); white-space: nowrap; }
+.vrow { grid-template-columns: 58px 1fr 72px; }
+#hud .vitals { width: min(320px, 26vw); }
+/* six slots now: the bar starts to the right of the vitals panel instead of sitting on it */
+#hud .arms { left: calc(min(320px, 26vw) + 28px); transform: none; gap: 6px; }
+.wslot { min-width: 96px; padding: 6px 9px 7px; } .wslot.small { min-width: 82px; } .wslot.xs { min-width: 62px; }
+.wslot .nm { max-width: 128px; }
+@media (max-width: 1180px) { .wslot { min-width: 78px; padding: 5px 7px 6px; } .wslot.small { min-width: 66px; } .wslot .nm { max-width: 92px; } .wslot .wi { display: none; } #hud .help { display: none; } }
+@media (min-width: 1500px) { #hud .arms { left: 50%; transform: translateX(-50%); } }
+body[data-theme='horror'] #hud .boss .nm { font-size: 13px; }
+#hud .boss.mini .nm { font-size: 13px; }
+body[data-theme='horror'] .kcap { font-size: 13px; font-family: var(--font-body); }
+.buff, body[data-theme='horror'] .buff { font-size: calc(14px * var(--ts, 1)); font-family: var(--font-body); padding: 3px 10px; }
+.buff.bad { background: var(--bad); color: #fff; } .buff.bad b { color: #fff; }
+body[data-theme='horror'] #hud .tut { font-family: var(--font-body); font-size: 15px; }
+#hud .help { font-size: calc(13px * var(--ts, 1)); }
+
+/* ---- the ability bar: cooldown sweeps, and slots for vent and use ---- */
+.wslot .meter { height: 6px; }
+.wslot:not(.ready) .nm { opacity: 0.6; }
+.wslot.ready { border-color: var(--good); }
+.wslot.xs { min-width: 78px; }
+.wslot.xs .nm { max-width: 120px; }
+#h-use.live { border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 45%, transparent); animation: usepulse 0.9s ease-in-out infinite; }
+#h-use.live .nm { max-width: 220px; opacity: 1; }
+@keyframes usepulse { 50% { transform: translateY(-3px); } }
+body.noshake #h-use.live { animation: none; }
+#hud .arms { align-items: flex-end; flex-wrap: nowrap; }
+
+/* ---- the big bar is for bosses: anything else gets a compact tracker ---- */
+#hud .boss.target { width: min(260px, 22vw); padding: 4px 10px 6px; }
+#hud .boss.target .nm { font-size: 13px; margin-bottom: 2px; }
+#hud .boss.target .meter { height: 7px; }
+
+/* ---- low health: a red edge that breathes, on top of the pulsing bar ---- */
+.lowvig { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; background: radial-gradient(ellipse at center, transparent 52%, rgba(200, 20, 20, 0.5) 100%); }
+body[data-theme='cozy'] .lowvig { background: radial-gradient(ellipse at center, transparent 55%, rgba(226, 97, 74, 0.42) 100%); }
+.lowvig.on { opacity: calc(0.55 + 0.45 * var(--k, 0)); animation: lowbreath 1.5s ease-in-out infinite; }
+@keyframes lowbreath { 50% { opacity: 0.3; } }
+body.noshake .lowvig.on { animation: none; }
+.vrow.hp.low .meter { outline: 2px solid var(--bad); outline-offset: 1px; }
+
+/* ---- off-screen threats: larger, outlined, and a different shape while a big move is winding up ---- */
+.tarrow { border-top-width: 12px; border-bottom-width: 12px; border-left-width: 22px; opacity: 0.8; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff) drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
+.tarrow.near { opacity: 1; border-left-width: 26px; }
+.tarrow.big { border-left-color: #ffd21a; border-left-width: 30px; border-top-width: 16px; border-bottom-width: 16px; opacity: 1; animation: blink 0.35s steps(2) infinite; }
+body[data-theme='cozy'] .tarrow { border-left-color: #e0527a; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff) drop-shadow(0 0 2px rgba(120, 70, 60, 0.7)); }
+body[data-theme='cozy'] .tarrow.big { border-left-color: #f2a02e; }
+body.cb .tarrow { border-left-color: #2aa0ff; } body.cb .tarrow.big { border-left-color: #ffd21a; } body.cb .tarrow.boss { border-left-color: #ffffff; }
+
+/* ---- the minimap can grow (M, or hold Tab) ---- */
+#hud .map.big canvas { width: 264px; height: 264px; }
+
+/* ---- prompts: first steps (centre, low) and one-time moments (smaller, to the side) ---- */
+#hud .tut { bottom: 132px; font-size: calc(16px * var(--ts, 1)); }
+#hud .tut.moment { left: auto; right: 16px; bottom: 132px; transform: none; max-width: min(360px, 30vw); font-size: calc(14px * var(--ts, 1)); padding: 8px 12px; }
+#hud .tut.moment.done { transform: translateY(-8px); }
+.newmark { position: absolute; left: 0; top: 0; pointer-events: none; text-align: center; font: 700 13px/1.1 var(--font-body); color: var(--gold); text-shadow: 0 1px 0 #000, 0 -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000; will-change: transform; }
+.newmark i { display: block; margin: 0 auto 2px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 13px solid var(--gold); animation: usepulse 0.8s ease-in-out infinite; }
+.newmark span { display: block; white-space: nowrap; }
+
+.pstat { position: absolute; left: 0; top: 0; pointer-events: none; padding: 3px 9px; background: var(--bad); color: #fff; font: 700 14px/1.1 var(--font-body); border-radius: 4px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.04em; box-shadow: 0 0 0 2px #000; will-change: transform; }
+.lines.notes { font-size: clamp(12px, 1.8vh, 15px) !important; margin: 0 0 6px !important; opacity: 0.9; }
+/* the first outing: the controls box is a proper card until the first few actions are done */
+#hud .help { font-size: calc(15px * var(--ts, 1)); line-height: 1.7; padding: 12px 16px; border-width: 3px; bottom: 210px; }
+#hud .help b { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 2px solid var(--line); border-bottom-width: 3px; border-radius: 4px; background: var(--bg2); text-align: center; }
+
+/* ---- captions for sound cues ---- */
+.capstrip { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; font: 700 13px/1 var(--font-body); color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.capstrip span { background: rgba(0, 0, 0, 0.55); padding: 4px 8px; border-radius: 3px; }
+
+/* ---- colour-blind palette: hostile marks and health do not share one red ---- */
+body.cb { --bad: #2a7fd8; }
+body.cb .vrow.hp .meter i { background: #ffd21a; }
+body.cb #hud .boss .meter i { background: #2aa0ff; }
+
+/* ---- pause: the field guide ---- */
+.guide { max-height: 56vh; overflow-y: auto; text-align: left; width: min(560px, 80vw); margin: 0 auto 14px; pointer-events: auto; font-size: 15px; }
+.guide .gh { font-family: var(--font-head); font-weight: 700; text-transform: var(--caps); color: var(--accent); margin: 10px 0 6px; font-size: 15px; }
+.guide .gr { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); line-height: 1.3; }
+.guide .gr span:only-child { grid-column: 1 / -1; }
+.guide .pausekeys { margin: 0 0 8px; width: auto; font-size: 14px; }
+body[data-theme='horror'] .guide .gr span { text-transform: uppercase; font-size: 13px; letter-spacing: 0.02em; }
+
+/* ---- result and defeat cards: always fit the window, and say what the run opened up ---- */
+.card.result { max-height: calc(94vh / var(--ts, 1)); overflow-y: auto; padding: 16px 24px; min-width: min(420px, 92vw); }
+.card.result h1 { font-size: clamp(22px, 4.6vh, 40px); }
+.card.result .lines { font-size: clamp(13px, 2.1vh, 18px); gap: 3px 22px; margin: 6px 0 8px; }
+.card.result .lines .tot { font-size: clamp(17px, 2.9vh, 24px); padding-top: 5px; }
+.card.result .postcard img { max-height: 18vh; width: auto; }
+.card.result .thankrow { margin: 4px 0; }
+.card.result .tnote { font-size: clamp(12px, 1.9vh, 15px); padding: 4px 8px; margin: 3px 0; }
+.card.result .tipjar .jar { height: clamp(60px, 12vh, 110px); }
+@media (max-height: 760px) { .card.result .tnote:nth-child(n + 4) { display: none; } .card.result .postcard img { max-height: 14vh; } .card.result .subt { margin-bottom: 6px; } }
+.card.result .btns { position: sticky; bottom: -16px; padding: 8px 0 10px; margin-top: 4px; background: var(--bg); z-index: 2; } /* the way on is always in view, even when the card has to scroll */
+.resx { display: flex; flex-direction: column; gap: 3px; font-size: clamp(13px, 2vh, 15px); color: var(--ink2); border-top: 1px dashed var(--line); padding-top: 6px; margin-bottom: 6px; }
+.resx b { color: var(--ink); } .resx.bad b { color: var(--bad); }
+
+/* ---- settings: the extra comfort and controller rows ---- */
+.settings .sethead { grid-column: 1 / -1; }

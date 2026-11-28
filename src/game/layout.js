@@ -167,10 +167,17 @@ export class Plan {
     for (let i = 0; i < nodes.length; i++) { const near = nodes.map((n, j) => [Math.hypot(n.x - nodes[i].x, n.z - nodes[i].z), j]).filter((q) => q[1] !== i && q[0] > 4).sort((a, b) => a[0] - b[0]).slice(0, i === 0 ? 1 : 2); for (const [, j] of near) pairs.add(i < j ? i + ':' + j : j + ':' + i); }
     const dist = new Float64Array(N * N), from = new Int32Array(N * N);
     for (const key of pairs) {
-      const [i, j] = key.split(':').map(Number), src = nodes[i].c, dst = nodes[j].c;
-      dist.fill(1e9); from.fill(-1); const H = new Heap(); dist[src] = 0; H.push(0, src);
-      while (H.size) { const c = H.pop(); if (c === dst) break; const dc = dist[c], x = c % N;
-        for (const k of [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, c - N, c + N]) { if (k < 0 || k >= N * N || blk[k]) continue; const cl = clr[k], nd = dc + 1 + (cl < 5.5 ? (5.5 - cl) * (cl < 3.6 ? 14 : 5) : 0) + (soft[k] ? 5 : 0) + ((this.g[k] & R.ROUTE) ? -0.6 : 0); if (nd < dist[k]) { dist[k] = nd; from[k] = c; H.push(nd, k); } } }
+      // a node that stands on something solid (a centrepiece) is joined on the side the other end is on, so the way never wraps round it
+      const toward = (n, m) => { const c0 = this.cell(n.x, n.z); if (!blk[c0] && clr[c0] >= 2) return c0; for (let r = 1; r < 30; r++) { let best = -1, bd = 1e9; for (let k = 0; k < 24; k++) { const a = (k / 24) * 6.283, x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r, c = this.cell(x, z); if (blk[c] || clr[c] < 2) continue; const d = Math.hypot(x - m.x, z - m.z); if (d < bd) { bd = d; best = c; } } if (best >= 0) return best; } return n.c; };
+      const [i, j] = key.split(':').map(Number), src = toward(nodes[i], nodes[j]), dst = toward(nodes[j], nodes[i]);
+      // A way that keeps its full width is looked for first: ground closer than that to a wall is simply not used (except where the
+      // route arrives, which is measured separately). Only if there is no such way is a tighter one accepted.
+      const ex = (k) => { const x = (k % N) + 0.5 - h, z = ((k / N) | 0) + 0.5 - h; return Math.hypot(x - nodes[i].x, z - nodes[i].z) < 14 || Math.hypot(x - nodes[j].x, z - nodes[j].z) < 14; };
+      { const need = 4.4;
+        dist.fill(1e9); from.fill(-1); const H = new Heap(); dist[src] = 0; H.push(0, src);
+        while (H.size) { const c = H.pop(); if (c === dst) break; const dc = dist[c], x = c % N;
+          for (const k of [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, c - N, c + N]) { if (k < 0 || k >= N * N || blk[k]) continue; const cl = clr[k]; const nd = dc + 1 + (cl < 5.5 ? (5.5 - cl) * (cl < 3.6 ? 14 : 5) : 0) + (cl < need && !ex(k) ? (need - cl) * 60 : 0) + (soft[k] ? 5 : 0) + ((this.g[k] & R.ROUTE) ? -0.6 : 0); if (nd < dist[k]) { dist[k] = nd; from[k] = c; H.push(nd, k); } } }
+      }
       if (from[dst] < 0 && dst !== src) { this.pinch.push({ a: nodes[i].name, b: nodes[j].name, sealed: true }); continue; }
       const cells = []; for (let c = dst; c >= 0 && cells.length < 4000; c = from[c]) { cells.push(c); if (c === src) break; }
       const pts = []; let minC = 9;
@@ -178,7 +185,7 @@ export class Plan {
       // a grid path steps round corners: slide each point to the middle of the way where a step left it near a side
       for (const q of pts) for (let it = 0; it < 3; it++) { const c0 = this.cell(q[0], q[1]); if (clr[c0] >= CLEAR + 1.6) break; let bc = c0; for (const d of [1, -1, N, -N]) { const c = c0 + d; if (c >= 0 && c < N * N && clr[c] > clr[bc]) bc = c; } if (bc === c0) break; q[0] = (bc % N) + 0.5 - h; q[1] = ((bc / N) | 0) + 0.5 - h; }
       for (let k = 0; k + 1 < pts.length; k++) { const s = { x0: pts[k][0], z0: pts[k][1], x1: pts[k + 1][0], z1: pts[k + 1][1], w: CLEAR + 1 }; this._each(s, 0, (c) => { if (!blk[c]) this.g[c] |= R.ROUTE; }); s.w = CLEAR + 0.8; this._each(s, 0, (c) => { this.g[c] |= R.CORE; }); }
-      this.routes.push({ pts, a: nodes[i].name, b: nodes[j].name, clear: minC });
+      this.routes.push({ pts, a: nodes[i].name, b: nodes[j].name, clear: minC, ends: [[nodes[i].x, nodes[i].z], [nodes[j].x, nodes[j].z]] });
       if (minC < 2) this.pinch.push({ a: nodes[i].name, b: nodes[j].name, clear: minC });
     }
   }
@@ -199,7 +206,7 @@ export class Plan {
     const out = { min: 99, route: '', x: 0, z: 0, what: '' }, E = this.edgeDist();
     // a route ends AT something (a centrepiece, a stall, the drop pad): the width is measured along the way, not at the two places it joins
     for (const r of this.routes) { const A = r.pts[0], B = r.pts[r.pts.length - 1]; for (let pi = skipEnds; pi < r.pts.length - skipEnds; pi++) {
-      const [x, z] = r.pts[pi]; if (Math.hypot(x - A[0], z - A[1]) < 14 || Math.hypot(x - B[0], z - B[1]) < 14) continue; let d = E[this.cell(x, z)], what = 'the edge';
+      const [x, z] = r.pts[pi]; if (Math.hypot(x - A[0], z - A[1]) < 14 || Math.hypot(x - B[0], z - B[1]) < 14) continue; if (r.ends && r.ends.some((q) => Math.hypot(x - q[0], z - q[1]) < 14)) continue; let d = E[this.cell(x, z)], what = 'the edge';
       for (const o of obs) { const dx = Math.max(0, Math.abs(o.x - x) - o.hx), dz = Math.max(0, Math.abs(o.z - z) - o.hz), q = Math.hypot(dx, dz); if (q < d) { d = q; what = (o.kind || (o.post ? 'bridge post' : o.explosive ? 'barrel' : o.hp === undefined ? 'a wall' : 'object')) + ' at ' + o.x.toFixed(0) + ',' + o.z.toFixed(0); } }
       if (d * 2 < out.min) { out.min = d * 2; out.route = r.a + ' - ' + r.b; out.x = x; out.z = z; out.what = what; }
     } }
@@ -261,7 +268,7 @@ export class Plan {
     for (const zl of (S && S.zips) || []) { pts.push(['zip tower', zl.a.x, zl.a.z, 1]); pts.push(['zip tower', zl.b.x, zl.b.z, 1]); if (zl.gated) F.push('zip line: crosses a locked gate'); }
     for (const p of (game && game.zones && game.zones.pads) || []) { pts.push(['bounce pad', p.x, p.z]); if (this.at(p.x, p.z) & R.GATE) F.push(`bounce pad: at a gate ${p.x.toFixed(0)},${p.z.toFixed(0)}`); }
     for (const d of W.districts || []) if (sdf(d.x, d.z) < 0.6) F.push(`district ${d.name}: centre is off the footprint`);
-    for (const [n, x, z, own] of pts) { if (sdf(x, z) < 0.6) { F.push(`${n}: off the footprint at ${x.toFixed(0)},${z.toFixed(0)}`); continue; } const ob = own ? null : inOb(x, z); if (ob) F.push(`${n}: inside ${ob.kind || 'an object'} at ${x.toFixed(0)},${z.toFixed(0)}`); else if (!walk(x, z) && !(own && [0, 1, 2, 3, 4, 5, 6, 7].some((a) => walk(x + Math.cos(a * 0.785) * 3.4, z + Math.sin(a * 0.785) * 3.4)))) F.push(`${n}: cannot be walked to at ${x.toFixed(0)},${z.toFixed(0)}`); }
+    for (const [n, x, z, own] of pts) { if (sdf(x, z) < 0.6) { F.push(`${n}: off the footprint at ${x.toFixed(0)},${z.toFixed(0)}`); continue; } let ob = own ? null : inOb(x, z); if (ob && ob.kind === 'vehicle' && Math.hypot(ob.x - x, ob.z - z) < 0.8) continue; /* a vehicle that is itself the machine (the gun truck) stands on its own point */ if (ob) F.push(`${n}: inside ${ob.kind || 'an object'} at ${x.toFixed(0)},${z.toFixed(0)}`); else if (!walk(x, z) && !(own && [0, 1, 2, 3, 4, 5, 6, 7].some((a) => walk(x + Math.cos(a * 0.785) * 3.4, z + Math.sin(a * 0.785) * 3.4)))) F.push(`${n}: cannot be walked to at ${x.toFixed(0)},${z.toFixed(0)}`); }
     // nothing large buried in something else, nothing off the footprint
     const big = obs.filter((o) => Math.min(o.hx, o.hz) > 1.6 && !o.gate && !o.trigger);
     for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) { const a = big[i], b = big[j]; if (Math.abs(a.x - b.x) < Math.min(a.hx, b.hx) && Math.abs(a.z - b.z) < Math.min(a.hz, b.hz) && !(Math.abs(a.x - b.x) < 0.4 && Math.abs(a.z - b.z) < 0.4) && !(a.wall && b.wall) && !a.boss && !b.boss) F.push(`overlap: ${a.kind || 'object'} and ${b.kind || 'object'} at ${a.x.toFixed(0)},${a.z.toFixed(0)}`); }

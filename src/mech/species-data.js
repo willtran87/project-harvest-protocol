@@ -2,6 +2,7 @@
 // plus trait tags, set bonuses, evolution tiers and one pilot per species.
 // REF (names, traits, rarity, forms) is generated from the reference roster.
 import { REF } from './species-ref.js';
+import { growCost } from '../data/economy.js';
 
 const W = 0xfffbe8;
 // h: sk [w,h,len] skull, sn [r0,r1,len,flat] snout, beak [r,len,colour], ears [kind,size,tilt], horns, x [feature flags], hat [kind,c1,c2,c3], skin (fixed colour)
@@ -66,25 +67,25 @@ export const LEGS = [
 // Signature weapons. g = model spec for the generic weapon builder: [body colour, trim, garnish, barrel kind].
 export const WEAPONS = [
   { id: 'w_curry', sp: 'curry_crab', n: ['Curry Ladle', 'BREACH Gun'], d: ['A good hot ladleful softens anything up.', 'Rounds strip armour: the target takes 30% more damage for 4 s.'], price: 2200, g: [0xb06a2a, 0xe8a020, 0xd8442f, 'wide'],
-    st: { weight: 95, power: 80, wk: 'bullet', dmg: 22, rate: 3.2, heat: 4, spread: 0.05, speed: 40, range: 28, color: 0xe8a020, snd: 'auto', kick: 0.7, rider: { shred: 4 } } },
-  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit.', 'Each kill with this weapon grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
-    st: { weight: 100, power: 85, wk: 'bullet', dmg: 48, rate: 1.8, heat: 6, spread: 0.03, speed: 46, range: 28, color: 0xffd27a, snd: 'auto', kick: 1.0, rider: { steal: 45 } } },
+    st: { weight: 95, power: 80, wk: 'bullet', dmg: 22, rate: 3.2, heat: 4, spread: 0.05, speed: 40, range: 28, color: 0xe8a020, snd: 'auto', kick: 0.7, dpsK: 1.3, rider: { shred: 4 } } },
+  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit. Pot lids, trays and jelly domes are no trouble to it.', 'SHIELD BREAKER: ignores front plates and walls, and bursts screens 2.5x as fast. Each kill with this weapon grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
+    st: { weight: 100, power: 85, wk: 'bullet', dmg: 56, rate: 1.8, heat: 6, spread: 0.03, speed: 46, range: 28, color: 0xffd27a, snd: 'auto', kick: 1.0, rider: { steal: 45, ap: true } } },
   { id: 'w_cleaver', sp: 'taco_tiger', n: ['Taco Cleaver', 'COLUMN Cleaver'], d: ['One swing, the whole queue.', 'Short-range slash that hits everything in a line.'], price: 2000, g: [0xc0c4cc, 0xe8b84a, 0x8fd05a, 'blade'],
     st: { weight: 90, power: 70, wk: 'rail', dmg: 82, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 7.5, color: 0xffe08a, snd: 'blade', kick: 1.2 } },
   { id: 'w_kernel', sp: 'popcorn_porcupine', n: ['Kernel Combo', 'CASCADE Repeater'], d: ['Every pop makes the next one louder.', 'Each consecutive hit on the same target adds 12% damage, up to +96%.'], price: 2400, g: [0xd8442f, 0xfffbe8, 0xffe08a, 'multi'],
-    st: { weight: 80, power: 85, wk: 'bullet', dmg: 11, rate: 8, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, rider: { combo: true } } },
+    st: { weight: 80, power: 85, wk: 'bullet', dmg: 11, rate: 8, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, dpsK: 1.8, rider: { combo: true } } },
   { id: 'w_syrup', sp: 'waffle_walrus', n: ['Syrup Pourer', 'LANE Layer'], d: ['Leaves a sticky stripe wherever it goes.', 'Slow orb that lays a slowing strip along its whole path.'], price: 2100, g: [0x8a4a1c, 0xe6ac62, 0xffd84a, 'wide'],
-    st: { weight: 100, power: 90, wk: 'plasma', dmg: 36, aoe: 2, rate: 0.9, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { trail: 'slow', slow: 2 } } },
+    st: { weight: 100, power: 90, wk: 'plasma', dmg: 62, aoe: 2, rate: 0.9, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { trail: 'slow', slow: 2 } } },
   { id: 'w_kimchi', sp: 'kimchi_chameleon', n: ['Ferment Jar', 'CONTAGION Lobber'], d: ['It spreads. Oh, it spreads.', 'Shell leaves a burning patch; anything it kills bursts into another.'], price: 2600, g: [0xdff4ff, 0xd8442f, 0xf2902a, 'short'],
     st: { weight: 115, power: 100, wk: 'shell', dmg: 50, aoe: 2.6, rate: 0.9, heat: 14, spread: 0.03, speed: 24, range: 26, color: 0xf2602a, snd: 'mortar', kick: 1.4, rider: { zone: { type: 'burn', r: 2.6, t: 4, dmg: 26 }, spread: true } } },
   { id: 'w_sour', sp: 'yogurt_yeti', n: ['Sour Scoop', 'SUPPRESSOR Caster'], d: ['One taste and they lose all enthusiasm.', 'Splash that weakens hostiles: they deal 40% less damage for 5 s.'], price: 2300, g: [0xdff4ff, 0xfffbe8, 0xff5a7a, 'wide'],
-    st: { weight: 100, power: 100, wk: 'plasma', dmg: 34, aoe: 3, rate: 1.1, heat: 10, spread: 0.03, speed: 24, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.9, rider: { weak: 5 } } },
+    st: { weight: 100, power: 100, wk: 'plasma', dmg: 56, aoe: 3, rate: 1.1, heat: 10, spread: 0.03, speed: 24, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.9, rider: { weak: 5 } } },
   { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move.', 'Hits jam the target: it cannot fire for 1.5 s.'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
-    st: { weight: 85, power: 95, wk: 'bullet', dmg: 26, rate: 2.4, heat: 5, spread: 0.02, speed: 56, range: 32, color: 0xbfefff, snd: 'rail', kick: 0.8, rider: { lock: 1.5 } } },
+    st: { weight: 85, power: 95, wk: 'bullet', dmg: 36, rate: 2.4, heat: 5, spread: 0.02, speed: 56, range: 32, color: 0xbfefff, snd: 'rail', kick: 0.8, rider: { lock: 1.5 } } },
   { id: 'w_poke', sp: 'pepper_prawn', n: ['Pepper Poke', 'LUNGE Spike'], d: ['Dart in, poke, dart out.', 'Melee jab that lunges you forward with each strike.'], price: 1900, g: [0xff7a5a, 0x3a2a22, 0xc0c4cc, 'blade'],
     st: { weight: 65, power: 55, wk: 'blade', dmg: 74, rate: 3, heat: 2.6, spread: 0, speed: 0, range: 3.6, color: 0xff9a7a, snd: 'blade', lunge: 15 } },
-  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided.', 'Precise round that deals 2.5 times damage to targets below 30% hull.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
-    st: { weight: 100, power: 100, wk: 'bullet', dmg: 64, rate: 1.3, heat: 9, spread: 0.005, speed: 70, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3 } } },
+  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided.', 'Precise round that deals 2.5 times damage to targets below 30% hull. LONG RANGE: up to +40% beyond 30 m.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
+    st: { weight: 100, power: 100, wk: 'bullet', dmg: 66, rate: 1.3, heat: 9, spread: 0.005, speed: 70, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3, far: 1.4 } } },
 ];
 // Signature back units. g = [main colour, trim, shape].
 export const BACKS = [
@@ -206,7 +207,7 @@ export function tagParts(PARTS) {
 let TIERS = {};
 export const setTiers = (t) => { TIERS = t || {}; };
 export const tierOf = (id) => Math.min(3, TIERS[id] || 0);
-export const tierCost = (p, tier) => Math.max(400, Math.round((p.price || 800) * 0.4 * (tier + 1) / 50) * 50);
+export const tierCost = (p, tier) => growCost(p, tier); // the growth curve lives in data/economy.js
 
 // Trait counts and set bonuses for a loadout's parts.
 export function traitCounts(parts) {
@@ -238,9 +239,9 @@ export function applySets(stats) {
 
 // One pilot per species. k = special kind (implemented once per kind in the player).
 const PK = {
-  guard: [['Dig In', 'BRACE'], ['Nothing bothers you for 2.2 seconds.', 'Damage immunity for 2.2 s.'], 15],
-  heal: [['Second Helping', 'FIELD MEND'], ['Mend a quarter of your health over 5 seconds.', 'Regenerate 25% hull over 5 s.'], 24],
-  barrier: [['Wrap Up', 'AEGIS'], ['Gain a 220-point barrier for 8 seconds.', '220-point barrier for 8 s.'], 18],
+  guard: [['Dig In', 'BRACE'], ['Nothing bothers you for 2.2 seconds.', 'Damage immunity for 2.2 s.'], 13],
+  heal: [['Second Helping', 'FIELD MEND'], ['Mend a quarter of your health over 5 seconds.', 'Regenerate 25% hull over 5 s.'], 19],
+  barrier: [['Wrap Up', 'AEGIS'], ['Gain a 220-point barrier for 8 seconds.', '220-point barrier for 8 s.'], 15],
   slow: [['Sticky Spill', 'STASIS'], ['Spill a wide slowing puddle around you.', 'Wide slowing field around the frame.'], 16],
   burn: [['Hot Plate', 'IGNITE'], ['Ring yourself with eight burning patches.', 'Ring of eight burning patches.'], 16],
   pull: [['Reel In', 'GRAVITY WELL'], ['Drag everyone near the cursor into a pile.', 'Gravity well at the cursor.'], 18],
@@ -249,32 +250,53 @@ const PK = {
   cool: [['Chill Out', 'COLD FLUSH'], ['Dump all spice; no new spice for 5 seconds.', 'Purge heat; none generated for 5 s.'], 20],
   crit: [['Sharp Tongue', 'WEAK POINT'], ['Every hit is critical for 4 seconds.', 'All hits critical for 4 s.'], 20],
   thorns: [['Prickle', 'RETALIATE'], ['Send back 60% of the oomph you take for 6 seconds.', 'Reflect 60% of damage for 6 s.'], 16],
-  cleanse: [['Fresh Start', 'PURGE'], ['Clear slows and spice, mend a little, shrug off hazards for 6 seconds.', 'Clear debuffs and heat; hazard immunity 6 s.'], 16],
-  gold: [['Tips!', 'SALVAGE BURST'], ['Shake loose a shower of coins.', 'Drops a burst of scrap.'], 30],
+  cleanse: [['Fresh Start', 'PURGE'], ['Clear slows and spice, mend a little, shrug off hazards for 6 seconds.', 'Clear debuffs and heat; hazard immunity 6 s.'], 13],
+  gold: [['Packed Lunch', 'FIELD RATION'], ['Eat on the go: mend 14% of your health and fill your pep at once.', 'Instant 14% hull and full energy.'], 20],
   mark: [['Season', 'DESIGNATE'], ['Mark everyone nearby: they take 30% more oomph for 6 seconds.', 'Mark hostiles within 14 m: +30% damage taken for 6 s.'], 18],
-  strike: [['Order Up', 'FIRE MISSION'], ['Call five strikes around the cursor.', 'Five delayed strikes at the cursor.'], 20],
+  strike: [['Order Up', 'FIRE MISSION'], ['Call five strikes around the cursor.', 'Five delayed strikes at the cursor.'], 22],
   sentry: [['Helper', 'DEPLOY SENTRY'], ['Drop a small turret that fights for 12 seconds.', 'Deploy a sentry for 12 s.'], 22],
   decoy: [['Lookalike', 'DECOY'], ['Leave a copy of yourself for 6 seconds.', 'Decoy for 6 s.'], 18],
   finish: [['Last Bite', 'EXECUTE'], ['Finish off everyone nearby who is below 25% health.', 'Destroys hostiles within 16 m below 25% hull.'], 22],
   brake: [['Slow Sip', 'TIME BRAKE'], ['Slow time for 3 seconds.', 'Time runs at 40% for 3 s.'], 24],
 };
+// Where two or three pilots shared one special, the later ones get their own take on it: a different shape, place or trade, not a number tweak.
+// Keyed kind:variant; the variant is the third entry of a pilot's row in PILOT_OF.
+const PKV = {
+  'crit:b': [['Pick Your Moment', 'FOCUS FIRE'], ['Mark whoever is nearest the cursor: for 5 seconds they take 60% more oomph from everything.', 'Designate the hostile nearest the cursor: it takes +60% damage from all sources for 5 s.'], 18],
+  'haste:b': [['Bristle Rush', 'SPINE RUSH'], ['Serve 30% faster for 4 seconds and send back 60% of whatever bumps you.', '+30% fire rate and 60% damage reflection for 4 s.'], 20],
+  'haste:c': [['Bolt', 'BOLT'], ['Your dash is ready at once, nothing can catch you for a moment, and you serve 30% faster for 3 seconds.', 'Dash reset, 0.8 s immunity, +30% fire rate for 3 s.'], 16],
+  'barrier:b': [['Deep Breath', 'CALM SCREEN'], ['Gain a 150-point barrier for 8 seconds and shake off slows, spice and hazards for 4.', '150-point barrier for 8 s; clears debuffs and heat, hazard immunity 4 s.'], 18],
+  'slow:b': [['Slick Throw', 'STASIS MORTAR'], ['Throw a slowing puddle to the cursor.', 'Slowing field placed at the cursor.'], 14],
+  'slow:c': [['Nap Time', 'LULL FIELD'], ['A smaller slowing puddle around you, and you mend 15% of your health while it lasts.', 'Slowing field around the frame; regenerate 15% hull over 3 s.'], 20],
+  'mark:b': [['Bitter Dressing', 'VENOM MARK'], ['Mark everyone close by and slow them for 2.5 seconds.', 'Mark hostiles within 10 m (+30% damage taken, 6 s) and slow them 2.5 s.'], 18],
+  'stun:b': [['Long Stare', 'STONE GAZE'], ['Whoever you are facing, out to 16 paces, stops still for 3 seconds.', 'Stun hostiles in a 60-degree cone out to 16 m for 3 s.'], 18],
+  'sentry:b': [['Two Little Helpers', 'TWIN SENTRIES'], ['Drop two small turrets, one either side, for 10 seconds.', 'Deploy two light sentries on the flanks for 10 s.'], 24],
+  'gold:b': [['Second Wind', 'SECOND WIND'], ['Mend 8% of your health, fill your pep, and your dash is ready at once.', 'Instant 8% hull, full energy, dash reset.'], 16],
+  'brake:b': [['Cold Sip', 'COLD BRAKE'], ['Slow time for 2 seconds and make no spice for 4.', 'Time runs at 40% for 2 s; no heat generated for 4 s.'], 24],
+  'burn:b': [['Hot Trail', 'FIRE LANE'], ['Lay six burning patches in a line ahead of you.', 'Line of six burning patches along your aim.'], 16],
+  'pull:b': [['Big Hug', 'CRUSH WELL'], ['A wider drag at the cursor that leaves everyone caught in it slowed.', 'Wide gravity well at the cursor, then a slowing field where it closed.'], 20],
+  'cleanse:b': [['Sharp and Fresh', 'CLEAN EDGE'], ['Clear slows and spice, shrug off hazards for 4 seconds, and every hit is critical for 2.', 'Clear debuffs and heat; hazard immunity 4 s; all hits critical 2 s.'], 18],
+  'strike:b': [['Chef’s Special', 'HEAVY MISSION'], ['Call three big strikes at the cursor.', 'Three heavy delayed strikes at the cursor.'], 22],
+  'strike:c': [['Sprinkle', 'SCATTER MISSION'], ['Call eight small strikes scattered round the cursor.', 'Eight light delayed strikes around the cursor.'], 18],
+  'thorns:b': [['Hard Shell', 'SPINE SCREEN'], ['Gain a 120-point barrier and send back 60% of the oomph you take for 4 seconds.', '120-point barrier; reflect 60% of damage for 4 s.'], 18],
+};
 const PM = { armor: ['+8% health.', '+8% hull.'], speed: ['+6% speed.', '+6% speed.'], cooling: ['+12% cooling.', '+12% cooling.'], regen: ['+15% pep regen.', '+15% energy regen.'], rof: ['+6% serving speed.', '+6% serving speed.'], critAdd: ['+4% critical chance.', '+4% critical chance.'], scrapMul: ['+15% coins.', '+15% scrap.'], rangeMul: ['+10% range.', '+10% range.'], energy: ['+15% pep.', '+15% energy.'] };
 const PV = { armor: 1.08, speed: 1.06, cooling: 1.12, regen: 1.15, rof: 1.06, critAdd: 0.04, scrapMul: 1.15, rangeMul: 1.1, energy: 1.15 };
 const PILOT_OF = {
   pepper_prawn: ['crit', 'speed'], hot_chip_hamster: ['haste', 'rof'], pancake_penguin: ['barrier', 'energy'], pretzel_python: ['slow', 'cooling'], curry_crab: ['mark', 'armor'],
-  popcorn_porcupine: ['haste', 'critAdd'], yogurt_yeti: ['stun', 'armor'], bagel_beaver: ['sentry', 'armor'], bao_bun_badger: ['gold', 'scrapMul'], donut_dodo: ['brake', 'speed'],
-  kimchi_chameleon: ['burn', 'critAdd'], waffle_walrus: ['slow', 'armor'], dumpling_armadillo: ['cleanse', 'regen'], lemon_meringue_lynx: ['crit', 'critAdd'], shakshuka_shark: ['burn', 'rof'],
-  saltwater_taffy_otter: ['pull', 'regen'], croissant_kraken: ['pull', 'energy'], fortune_cookie_fox: ['decoy', 'scrapMul'], mochi_mammoth: ['guard', 'armor'], gingerbread_golem: ['sentry', 'armor'],
-  boba_basilisk: ['stun', 'rangeMul'], iceberg_oyster: ['brake', 'cooling'], granola_goat: ['gold', 'speed'], breakfast_burrito_boar: ['strike', 'rof'], caesar_salamander: ['heal', 'regen'],
-  cucumber_cobra: ['cool', 'cooling'], avocado_axolotl: ['thorns', 'armor'], herb_hare: ['haste', 'speed'], green_juice_goose: ['strike', 'rangeMul'], caprese_capybara: ['barrier', 'energy'],
-  vinaigrette_viper: ['mark', 'critAdd'], kelp_koala: ['slow', 'armor'], melon_mint_mantis: ['cleanse', 'rof'], coconut_shrimp_sheep: ['finish', 'critAdd'], crab_cake_caterpillar: ['thorns', 'scrapMul'],
-  pico_de_gallo_gecko: ['strike', 'rof'],
+  popcorn_porcupine: ['haste', 'critAdd', 'b'], yogurt_yeti: ['stun', 'armor'], bagel_beaver: ['sentry', 'armor'], bao_bun_badger: ['gold', 'scrapMul'], donut_dodo: ['brake', 'speed'],
+  kimchi_chameleon: ['burn', 'critAdd'], waffle_walrus: ['slow', 'armor', 'b'], dumpling_armadillo: ['cleanse', 'regen'], lemon_meringue_lynx: ['crit', 'critAdd', 'b'], shakshuka_shark: ['burn', 'rof', 'b'],
+  saltwater_taffy_otter: ['pull', 'regen'], croissant_kraken: ['pull', 'energy', 'b'], fortune_cookie_fox: ['decoy', 'scrapMul'], mochi_mammoth: ['guard', 'armor'], gingerbread_golem: ['sentry', 'armor', 'b'],
+  boba_basilisk: ['stun', 'rangeMul', 'b'], iceberg_oyster: ['brake', 'cooling', 'b'], granola_goat: ['gold', 'speed', 'b'], breakfast_burrito_boar: ['strike', 'rof'], caesar_salamander: ['heal', 'regen'],
+  cucumber_cobra: ['cool', 'cooling'], avocado_axolotl: ['thorns', 'armor'], herb_hare: ['haste', 'speed', 'c'], green_juice_goose: ['strike', 'rangeMul', 'b'], caprese_capybara: ['barrier', 'energy', 'b'],
+  vinaigrette_viper: ['mark', 'critAdd', 'b'], kelp_koala: ['slow', 'armor', 'c'], melon_mint_mantis: ['cleanse', 'rof', 'b'], coconut_shrimp_sheep: ['finish', 'critAdd'], crab_cake_caterpillar: ['thorns', 'scrapMul', 'b'],
+  pico_de_gallo_gecko: ['strike', 'rof', 'c'],
 };
 export function speciesPilots() {
   let line = 30;
-  return Object.entries(PILOT_OF).map(([sp, [k, m]]) => {
-    const R = REF[sp], S = SPEC[sp];
-    return { id: 'p_' + (S ? S.s : sp.split('_').pop()), type: 'pilot', name: [R.name, 'LINE ' + (line++) + ' // ' + R.name], price: TIER[R.rarity][1], cd: PK[k][2], special: PK[k][0], desc: PK[k][1], passive: PM[m], sk: k, mod: { [m]: PV[m] }, species: sp };
+  return Object.entries(PILOT_OF).map(([sp, [k, m, v]]) => {
+    const R = REF[sp], S = SPEC[sp], K = (v && PKV[k + ':' + v]) || PK[k];
+    return { id: 'p_' + (S ? S.s : sp.split('_').pop()), type: 'pilot', name: [R.name, 'LINE ' + (line++) + ' // ' + R.name], price: TIER[R.rarity][1], cd: K[2], special: K[0], desc: K[1], passive: PM[m], sk: k, sv: v || '', mod: { [m]: PV[m] }, species: sp };
   });
 }
 

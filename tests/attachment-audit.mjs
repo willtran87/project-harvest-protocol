@@ -2,7 +2,8 @@
 // Flags parts that float (a visible gap), are buried, or leave the ground.
 //   node tests/attachment-audit.mjs            full run, exits 1 on any fault
 //   node tests/attachment-audit.mjs -v         list every fault
-//   node tests/attachment-audit.mjs --only=legs,arms   (legs walk arms head back pair shoulder tier crest weapon kit wear flair)
+//   node tests/attachment-audit.mjs --only=legs,arms   (legs walk arms head back pair shoulder tier crest weapon kit wear flair cable)
+//   node tests/attachment-audit.mjs --only=cable --quick   the wiring check alone, in about a minute
 //   node tests/attachment-audit.mjs --quick    one layer subset, for a fast look
 import * as THREE from 'three';
 
@@ -13,6 +14,9 @@ const { Theme } = await import(src + 'core/theme.js');
 const { Mech } = await import(src + 'mech/mech.js');
 const { PART_LIST, PARTS, DEFAULT_LOADOUT } = await import(src + 'mech/parts.js');
 const { setTiers } = await import(src + 'mech/species-data.js');
+const { WIRES, wireNode } = await import(src + 'mech/wires.js');
+const { stowState, stowClear } = await import(src + 'mech/stow.js');
+const STOW_TOL = 0.05; // share of a stowed arm's surface that may sit deeper inside another part than it does deployed
 
 const args = process.argv.slice(2), VERBOSE = args.includes('-v'), QUICK = args.includes('--quick');
 const ONLY = (args.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
@@ -86,6 +90,7 @@ function frame(lo, idx, tier = 0) {
   Theme.idx = idx;
   const t = {}; if (tier) for (const p of PART_LIST) t[p.id] = tier; setTiers(t);
   const m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, {});
+  if (process.env.MT) m.time = +process.env.MT; // a frame starts at a random point in its idle cycle (breathing, sway); MT=<seconds> pins it to reproduce a borderline fault
   for (let i = 0; i < 6; i++) m.update(1 / 60, REST);
   m.root.updateMatrixWorld(true);
   inv.copy(m.torso.matrixWorld).invert();
@@ -100,7 +105,7 @@ function bodyField(m, key) { // the body the parts hang from: the hull, and the 
 const field = (o, skip) => new Field(sample(collect(o, inv, skip)));
 const points = (o, skip) => sample(collect(o, inv, skip), 0.09);
 const by = (k) => PART_LIST.filter((p) => p.kind === k && p.id !== 'b_none' && p.id !== 'sh_none' && p.id !== 'f_none');
-const LAYERS = QUICK ? [0] : [0, 1], LN = ['market', 'war'];
+const LAYERS = QUICK ? (ONLY.includes('cable') ? (ONLY.length === 1 ? [1] : [0, 1]) : [0]) : [0, 1], LN = ['market', 'war']; // (the wiring is war-layer only)
 const results = {}; // check -> { n, faults: [...] }
 const rec = (check, n = 1) => { const r = (results[check] = results[check] || { n: 0, faults: [], worst: 0 }); r.n += n; return r; };
 const fault = (check, what, val, why) => { const r = rec(check, 0); r.faults.push({ what, val: +val.toFixed(3), why }); if (val > r.worst) r.worst = val; };
@@ -108,7 +113,10 @@ const tryFrame = (check, what, lo, idx, tier) => { try { return frame(lo, idx, t
 const box = new THREE.Box3();
 const t0 = Date.now();
 
-const cores = by('core'), legsL = by('legs'), armsL = by('arms'), heads = by('head'), backs = by('back'), shoulders = by('shoulder'), weapons = by('weapon'), flairs = by('flair');
+const CORE = (args.find((x) => x.startsWith('--core=')) || '').slice(7); // --core=core_reactor narrows every check to one body
+if (args.includes('--nodetail')) (await import(src + 'mech/detail.js')).DETAIL.on = false; // measure against the undressed parts
+if (args.includes('--nowires')) WIRES.on = false; // measure against the unwired frame (no cables, no fused neck ring)
+const cores = by('core').filter((c) => !CORE || c.id === CORE), legsL = by('legs'), armsL = by('arms'), heads = by('head'), backs = by('back'), shoulders = by('shoulder'), weapons = by('weapon'), flairs = by('flair');
 
 for (const idx of LAYERS) {
   // legs on every body: each leg meets the pelvis or hull, the pelvis meets the hull, the feet are on the ground
@@ -148,7 +156,11 @@ for (const idx of LAYERS) {
   if (want('arms')) for (const ar of armsL) for (const c of cores) {
     const what = `${LN[idx]} ${ar.id} on ${c.id}`, m = tryFrame('arms', what, { arms: ar.id, core: c.id }, idx); rec('arms'); if (!m) continue;
     const body = bodyField(m, c.id + idx);
-    m.arms.forEach((a) => { const f = fit([body], points(a.pivot, (o) => o === a.hand)); if (f.gap > FLOAT) fault('arms', what + (a.side > 0 ? ' L' : ' R'), f.gap, 'arm not joined at the shoulder'); else if (f.sunk > 0.6) fault('arms', what + (a.side > 0 ? ' L' : ' R'), f.sunk, 'arm buried in the body'); });
+    // the arm plugs into the fixed shoulder joint on the body's side (sockets.js shoulderJoint), so that joint counts as what it hangs from;
+    // the joint itself must meet the body, or it would only hide a floating arm
+    const joints = m.torso.children.filter((o) => o.name === 'shoulderJoint'), jf = joints.map((j) => field(j));
+    for (const j of joints) { const g = fit([body], points(j)); if (g.gap > FLOAT) fault('arms', what + ' joint', g.gap, 'shoulder joint off the body'); }
+    m.arms.forEach((a) => { const pts = points(a.pivot, (o) => o === a.hand), f = fit([body, ...jf], pts), s = fit([body], pts); if (f.gap > FLOAT) fault('arms', what + (a.side > 0 ? ' L' : ' R'), f.gap, 'arm not joined at the shoulder'); else if (s.sunk > 0.6) fault('arms', what + (a.side > 0 ? ' L' : ' R'), s.sunk, 'arm buried in the body'); });
   }
   // heads on every body
   if (want('head')) for (const hd of heads) for (const c of cores) {
@@ -201,6 +213,58 @@ for (const idx of LAYERS) {
     const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group)); for (const a of m.arms) fs.push(field(a.pauld));
     const f = fit(fs, points(m.flairG)); if (f.gap > FLOAT) fault('flair', what, f.gap, 'flair pole floats');
   }
+  // cables (war layer): both ends of every cable sit on the part they plug into. Frames are wired "dry" (routed, nothing merged in),
+  // so each end is measured against the bare part, not against its own socket. Every part is tried in several mixed builds
+  // (K rounds, each pairing every body with a different head, arms, legs, pack and weapons), as the player's frame and as a held one.
+  if (want('cable') && idx) {
+    const K = QUICK ? 2 : 10, at = (list, i) => list[((i % list.length) + list.length) % list.length].id, v = new THREE.Vector3();
+    const one = (what, lo, opts) => {
+      rec('cable'); let m; WIRES.dry = true;
+      try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, opts); if (process.env.MT) m.time = +process.env.MT; for (let i = 0; i < 6; i++) m.update(1 / 60, REST); m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert(); }
+      catch (e) { fault('cable', what, 9, 'build error: ' + e.message.slice(0, 60)); return; } finally { WIRES.dry = false; }
+      const W = m.wires; if (!W || !W.mesh) { fault('cable', what, 9, 'frame has no wiring'); return; }
+      results.cable.ends = (results.cable.ends || 0) + W.ends.length;
+      const fields = new Map();
+      for (const e of W.ends) {
+        const d = wireNode(m, e.key); if (!d || !d.node) { fault('cable', what + ' ' + e.key, 9, 'cable end on a part that is not there'); continue; }
+        let F = fields.get(e.key); if (!F) fields.set(e.key, (F = field(d.node, d.skip)));
+        v.set(e.x, e.y, e.z).applyMatrix4(d.node.matrixWorld).applyMatrix4(inv);
+        let gap = F.near(v.x, v.y, v.z); if (gap === Infinity) gap = F.P.length ? F.brute(v.x, v.y, v.z) : 9;
+        if (!(results.cable.far >= gap)) results.cable.far = gap;
+        if (gap > FLOAT) fault('cable', what + ' ' + e.key, gap, 'cable end off the surface');
+      }
+    };
+    for (let k = 0; k < K; k++) cores.forEach((c, i) => {
+      const lo = { core: c.id, head: at(heads, i + k * 11), arms: at(armsL, i + k * 7), legs: at(legsL, i + k * 3), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 4 === 1 ? at(backs, i + k * 9) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5) };
+      one(`war ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl}`, lo, {});
+      if (k % 2 === 0) one(`war held ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.wl}`, lo, { sleeper: true, scale: 1 });
+    });
+  }
+  // stowed pose (mech/stow.js): packed for a drop, no part may be pushed into another. Each arm with its weapon is measured against the
+  // hull, the head, the packs and the other arm, deployed and then stowed; a fault is an arm buried deeper stowed than it is deployed.
+  // The body must also stay above the ground on its folded legs. Parts are tried in rotating mixes, as for the cables.
+  if (want('stow')) {
+    const K = QUICK ? 1 : 4, at = (list, i) => list[((i % list.length) + list.length) % list.length].id;
+    const sunk = (m) => {
+      m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert();
+      const body = bodyField(m), head = field(m.head.group), packs = m.backs.filter((b) => b.group.children.length).map((b) => field(b.group));
+      const arms = m.arms.map((a) => points(a.pivot)), af = arms.map((P) => new Field(P));
+      return m.arms.map((a, i) => ({ body: fit([body], arms[i]).sunk, head: fit([head], arms[i]).sunk, pack: packs.length ? fit(packs, arms[i]).sunk : 0, arm: fit([af[1 - i]], arms[i]).sunk }));
+    };
+    for (let k = 0; k < K; k++) cores.forEach((c, i) => {
+      const lo = { core: c.id, head: at(heads, i + k * 11 + 3), arms: at(armsL, i + k * 7 + 1), legs: at(legsL, i + k * 3 + 2), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 2 === 1 ? at(backs, i + k * 9 + 4) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5), sl: k % 2 ? at(shoulders, i + k) : 'sh_none' };
+      const what = `${LN[idx]} ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl}`; rec('stow');
+      let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, {}); for (let j = 0; j < 6; j++) m.update(1 / 60, REST); } catch (e) { fault('stow', what, 9, 'build error: ' + e.message.slice(0, 60)); return; }
+      const rest = sunk(m), lowOf = () => { const rinv = new THREE.Matrix4().copy(m.root.matrixWorld).invert(), tr = collect(m.core.group, rinv); let l = Infinity; for (let j = 1; j < tr.length; j += 3) if (tr[j] < l) l = tr[j]; return l; }, low0 = lowOf();
+      stowState(m, 1); for (let j = 0; j < 40; j++) m.update(1 / 60, REST);
+      const st = sunk(m);
+      for (let s = 0; s < 2; s++) for (const key of ['body', 'head', 'pack', 'arm']) { const d = st[s][key] - rest[s][key]; if (!(results.stow.deep >= d)) results.stow.deep = d; if (d > STOW_TOL) fault('stow', what, d, `stowed arm pushed into the ${key === 'arm' ? 'other arm' : key}`); }
+      // the hull stays off the ground on its folded legs
+      { const low1 = lowOf(); if (!(results.stow.low <= low1)) results.stow.low = low1; if (low1 < -0.06 && low1 < low0 - 0.04) fault('stow', what, -low1, `stowed hull sinks into the ground (deployed ${low0.toFixed(2)}, lm ${m.stw.lm.toFixed(2)})`); }
+      stowClear(m); for (let j = 0; j < 30; j++) m.update(1 / 60, REST);
+      const again = sunk(m); for (let s = 0; s < 2; s++) if (Math.abs(again[s].body - rest[s].body) > 0.06 || Math.abs(again[s].head - rest[s].head) > 0.06 || m.stw) fault('stow', what, 1, 'frame does not return to its deployed pose');
+    });
+  }
 }
 
 // ---------- report ----------
@@ -210,7 +274,7 @@ for (const [k, r] of Object.entries(results)) {
   total += r.n; bad += r.faults.length;
   const why = {}; for (const f of r.faults) why[f.why] = (why[f.why] || 0) + 1;
   const top = Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([w, n]) => `${w} (${n})`).join('; ');
-  console.log(k.padEnd(10), String(r.n).padStart(6), String(r.faults.length).padStart(7), r.worst.toFixed(2).padStart(6), ' ', top, r.before !== undefined ? '[without seating: ' + r.before + ' faults]' + (r.note || '') : '');
+  console.log(k.padEnd(10), String(r.n).padStart(6), String(r.faults.length).padStart(7), r.worst.toFixed(2).padStart(6), ' ', top, r.before !== undefined ? '[without seating: ' + r.before + ' faults]' + (r.note || '') : '', r.ends !== undefined ? '[' + r.ends + ' cable ends measured, furthest ' + (r.far || 0).toFixed(3) + ' from its part, limit ' + FLOAT + ']' : '');
   if (VERBOSE) for (const f of r.faults.sort((a, b) => b.val - a.val)) console.log('   ', f.val.toFixed(3).padStart(6), f.why, '-', f.what);
   else for (const f of [...r.faults].sort((a, b) => b.val - a.val).slice(0, 4)) console.log('   ', f.val.toFixed(3).padStart(6), f.why, '-', f.what);
 }

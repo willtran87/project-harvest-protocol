@@ -1,5 +1,4 @@
-import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
-import { limbText, limbSig } from '../mech/limb-sigs.js';
+import { tierOf, tierCost } from '../mech/species-data.js';
 import { rebindKey } from '../core/input.js';
 import { thumb } from './thumbs.js';
 const thImg = (id, paint, cls) => { const u = thumb(id, paint); return u ? `<img class="${cls}" src="${u}" alt="">` : ''; };
@@ -7,16 +6,20 @@ const thImg = (id, paint, cls) => { const u = thumb(id, paint); return u ? `<img
 import './style.css';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
-import { PARTS, PART_LIST, SLOTS, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDps, extSlots } from '../mech/parts.js';
-import { MISSIONS, THREAT_NAMES } from '../data/missions.js';
-import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS, applyMods } from '../mech/mods.js';
-import { ARENAS } from '../game/arenas.js';
-import { ENEMY_DEFS } from '../game/enemies.js';
+import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
+import { MISSIONS } from '../data/missions.js';
+import { EXTS, applyMods } from '../mech/mods.js';
 import { STORY } from '../data/story.js';
+import { drawPortrait as drawPortraitHi } from './portraits.js';
 import { fmtTime, clamp } from '../core/util.js';
-import { REF } from '../mech/species-ref.js';
 import { modWeapon } from '../mech/extras-data.js';
-import { BIND_ACTIONS, DEFAULT_BINDS, ECON } from '../core/save.js';
+import { BIND_ACTIONS, DEFAULT_BINDS, SAVE_STATUS, slotInfo, currentSlot } from '../core/save.js';
+import { vehiclesOf } from '../game/vehkit.js';
+import { BuildScreen } from './hangar-ui.js';
+import { vocFor } from './voc-data.js';
+import { ordersScreen, ordersAction, installNav, lastMission } from './orders.js';
+import { HudX, hudSettingsHtml } from './hudx.js';
+import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -44,25 +47,20 @@ const COZY_NOTES = [
 ];
 const WOKE_NOTES = ['I was having the nicest dream. Thank you anyway.', 'Is it morning? It smells like morning.', 'Somebody had my seat. I think it was me.', 'I would like toast. And my own name back, please.', 'That was a long lunch.'];
 
-// One vocabulary per layer. Shared text (ability and set descriptions) is written once and re-worded for the layer it is shown in.
-const PAIRS = [['energy regen', 'pep regen'], ['energy', 'pep'], ['heat capacity', 'spice capacity'], ['heat', 'spice'], ['hull', 'health'], ['scrap', 'coins'], ['hostiles', 'guests'], ['armour', 'padding'],
-  ['back units', 'packs'], ['back cooldown', 'pack cooldown'], ['pilot special', 'driver special'], ['an overheat', 'a boil-over'], ['elites and bosses', 'head chefs'], ['sentries and shoulder pods', 'helpers and shakers'],
-  ['a decoy', 'a lookalike'], ['stuns', 'dazes'], ['critical hits', 'sharp hits'], ['crit damage', 'sharp-hit damage'], ['crit', 'sharp hit'], ['fire rate', 'serving speed'], ['melee', 'close-up'], ['radar', 'table map'], ['mission', 'order'], ['damage', 'oomph'], ['shots', 'servings'], ['shot', 'serving'], ['bullets', 'bites'], ['weapons', 'utensils'], ['weapon', 'utensil']];
-const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const VOC = [0, 1].map((to) => PAIRS.map(([war, cozy]) => { const from = to ? cozy : war, into = to ? war : cozy; return [new RegExp('\\b' + from.replace(/[-]/g, '\\-') + '\\b', 'gi'), into]; }));
+// One vocabulary per layer (voc-data.js). Shared text is written once and re-worded for the layer it is shown in.
 // voc(text): re-word for the current layer (market words in the market, war words in the war layer)
-const voc = (t) => { let r = String(t || ''); for (const [re, into] of VOC[Theme.idx ? 1 : 0]) r = r.replace(re, (m) => (m[0] === m[0].toUpperCase() && m[0] !== m[0].toLowerCase() ? cap1(into) : into)); return r; };
+export const voc = (t) => vocFor(t, Theme.idx === 1);
 
 // Hangar slots, grouped.
-const GROUPS = [
+export const GROUPS = [
   { id: 'frame', n: ['Frame', 'Frame'], slots: ['head', 'core', 'arms', 'legs'] },
   { id: 'weapons', n: ['Utensils', 'Weapons'], slots: ['wl', 'wr', 'ml', 'mr'] },
   { id: 'packs', n: ['Packs', 'Packs'], slots: ['bl', 'br', 'sl', 'sr', 'ext'] },
   { id: 'tuning', n: ['Tuning', 'Tuning'], slots: ['pilot', 'dash', 'tune', 'perk'] },
   { id: 'style', n: ['Style', 'Style'], slots: ['pattern', 'flair', 'paint'] },
 ];
-const groupOf = (slot) => (GROUPS.find((g) => g.slots.includes(slot)) || GROUPS[0]).id;
-const KEYNAMES = { Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', AltRight: 'R Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Enter', Backspace: 'Bksp', CapsLock: 'Caps', Backquote: '`', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
+export const groupOf = (slot) => (GROUPS.find((g) => g.slots.includes(slot)) || GROUPS[0]).id;
+const KEYNAMES = { Mouse0: 'LMB', Mouse2: 'RMB', Escape: 'Esc', Space: 'Space',ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', AltRight: 'R Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Enter', Backspace: 'Bksp', CapsLock: 'Caps', Backquote: '`', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
 const keyName = (c) => KEYNAMES[c] || String(c || '?').replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
 
 // What a part is for, in one word, so the list can be filtered by role.
@@ -70,7 +68,7 @@ const WROLE = { bullet: ['Quick', 'Rapid'], shell: ['Hefty', 'Heavy'], laser: ['
 const BROLE = { strike: ['Punchy', 'Strike'], guard: ['Protective', 'Defence'], help: ['Helpful', 'Support'], auto: ['Always on', 'Passive'] };
 const BKIND = { missile: 'strike', mortar: 'strike', mines: 'strike', barrage: 'strike', ring: 'strike', pulse: 'strike', ventburst: 'strike', sentry: 'strike', beacon: 'strike', shield: 'guard', armor: 'guard', jelly: 'guard', thorns: 'guard', taunt: 'guard', decoy: 'guard', opening: 'guard', blink: 'guard', repair: 'help', cleanse: 'help', chrono: 'help', field: 'help', over: 'help', copy: 'help', cool: 'auto', boost: 'auto', scale: 'auto', income: 'auto', drone: 'auto' };
 const THIRDS = {};
-function roleOf(p) {
+export function roleOf(p) {
   if (p.kind === 'weapon') return WROLE[p.wk] || null;
   if (p.kind === 'back') return p.bk === 'none' ? null : BROLE[BKIND[p.bk] || 'help'];
   if (!['head', 'core', 'arms', 'legs'].includes(p.kind)) return null;
@@ -80,7 +78,7 @@ function roleOf(p) {
 }
 
 // The numbers the stat sheet shows: parts, sets, tiers, species abilities, pilot, extensions and weapon mods all applied.
-function sheetStats(lo, pilot, exts) {
+export function sheetStats(lo, pilot, exts) {
   const S = applyMods(computeStats(lo), pilot, exts), P = S.parts;
   const critK = 1 + clamp(S.crit, 0, 1) * ((S.critMul || 2) - 1);
   const dps = (wp, mod) => { const m = modWeapon(wp, mod); return weaponDps(m) * (m.wk === 'blade' ? S.melee : S.rof) * critK; };
@@ -160,6 +158,10 @@ export class UI {
     for (let i = 0; i < 46; i++) { const d = el('<div class="ft hidden"></div>'); this.floats.append(d); this.ftPool.push({ d, life: 0, x: 0, y: 0, z: 0, T: 1 }); }
     this.dlg = null; this.hubState = { tab: 'hangar', slot: 'wl', group: 'weapons', mission: null, filt: { own: 'all', sp: '', role: '' }, filtKind: '' };
     this.rebind = null; this.pauseSettings = false;
+    this.build = new BuildScreen(this); // the Kitchen / Frame Bay build screen
+    this.hudx = new HudX(this); this._tmpV = _v; this._tmpS = _s; this.partsRef = PARTS; this.missionsRef = MISSIONS; this.padRebind = null; // banner queue, prompts, field guide, comfort settings (ui/hudx.js)
+    // a mouse button can be given to an action too while the settings panel is waiting
+    window.addEventListener('mousedown', (e) => { if (!this.rebind || e.button > 2 || e.button === 1 || (e.target.closest && e.target.closest('[data-a]'))) return; e.preventDefault(); e.stopImmediatePropagation(); const a = this.rebind, st = this.app.save.settings; this.rebind = null; const nb = rebindKey({ ...DEFAULT_BINDS, ...(st.binds || {}) }, a, 'Mouse' + e.button); if (nb) { st.binds = nb; this.app.applySettings(); } this._refreshSettings(); }, true);
     // while the settings panel is waiting for a key, that key goes nowhere else
     window.addEventListener('keydown', (e) => {
       if (!this.rebind) return;
@@ -180,8 +182,10 @@ export class UI {
     this.root.addEventListener('mouseout', (e) => this._hover(e, false));
     this.root.addEventListener('input', (e) => this._input(e));
     window.addEventListener('keydown', (e) => {
-      if (this.dlg && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); this._advance(); }
+      if (this.dlg && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); if (!e.repeat) this._advance(); }
+      else if (this.dlg && e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); this._endDialogue(); } // Escape closes a scene, same as Skip
     });
+    installNav(this); // arrows / D-pad through the menus, with the focus kept across redraws (ui/orders.js)
   }
 
   // ---------------- events ----------------
@@ -191,6 +195,7 @@ export class UI {
     if (!t) return;
     const a = t.dataset.a, v = t.dataset.v, app = this.app;
     app.audio.init();
+    if (ordersAction(this, a, v, t)) return; // mission list: locked rows, difficulty, launch feedback (ui/orders.js)
     app.audio.play('click');
     switch (a) {
       case 'start': app.startGame(); break;
@@ -200,10 +205,21 @@ export class UI {
       case 'rebind': this.rebind = this.rebind === v ? null : v; this._refreshSettings(); break;
       case 'calm': { const st = app.save.settings; st.calm = st.calm ? 0 : 1; Object.assign(st, st.calm ? { shake: 0.3, fxq: 1, calmFlash: 1, calmWarp: 1, speed: 0.85 } : { shake: 1, fxq: 2, calmFlash: 0, calmWarp: 0, speed: 1 }); app.applySettings(); this._refreshSettings(); break; }
       case 'bindreset': this.app.save.settings.binds = { ...DEFAULT_BINDS }; this.rebind = null; this.app.applySettings(); this._refreshSettings(); break;
+      // saved games (title menu only): three slots, a copyable export, import, and starting over
+      case 'slot': this.app.switchSlot(+v); break;
+      case 'saveexport': { const line = this.app.exportText(); const done = () => { this.saveMsg = 'Copied. Paste it somewhere safe.'; this._refreshSettings(); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(line).then(done, () => { window.prompt('Copy this line and keep it somewhere safe:', line); }); else window.prompt('Copy this line and keep it somewhere safe:', line); break; }
+      case 'savefile': { const blob = new Blob([this.app.exportText()], { type: 'text/plain' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'harvest-protocol-save.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); break; }
+      case 'saveimport': { const text = window.prompt('Paste a saved game line here. It replaces the game in this slot.'); if (text == null) break; try { this.app.importText(text); } catch (err) { this.saveMsg = err.message || 'That did not work.'; this._refreshSettings(); } break; }
+      case 'savereset': if (window.confirm('Start this slot over? Coins, parts and cleared missions in it are deleted. This cannot be undone.')) this.app.resetSave(); this.saveMsg = ''; this._refreshSettings(); break;
+      case 'padreset': this.app.save.settings.padBinds = {}; this.padRebind = null; this.app.input.padWait = null; this.app.applySettings(); this._refreshSettings(); break;
+      case 'padrebind': { const st = this.app.save.settings, inp = this.app.input; if (this.padRebind === v) { this.padRebind = null; inp.padWait = null; } else { this.padRebind = v; inp.padWait = (i) => { const nb = rebindPad({ ...PAD_DEFAULTS, ...(st.padBinds || {}) }, v, i); this.padRebind = null; if (nb) { st.padBinds = nb; this.app.applySettings(); } this._refreshSettings(); }; } this._refreshSettings(); break; }
+      case 'guide': this.pauseGuide = !this.pauseGuide; this.pauseSettings = false; this.showPause(); break;
+      case 'easier': { const st = this.app.save.settings; st.diff = Math.max(0, (st.diff ?? 1) - 1); this.app.applySettings(); app.retry(); break; }
       case 'group': this.hubState.group = v; this.hubState.slot = (GROUPS.find((g) => g.id === v) || GROUPS[0]).slots[0]; this.renderHub(); break;
       case 'fown': this.hubState.filt.own = v; this.renderHub(); break;
       case 'fclear': this.hubState.filt = { own: 'all', sp: '', role: '' }; this.renderHub(); break;
-      case 'tab': this.hubState.tab = v; this.renderHub(); break;
+      case 'tab': if (v === 'missions' && this.hubState.tab === 'hangar' && this.build && this.build.go) { this.build.go(); break; } // same check as the launch button: an over-packed frame or unkept outfit changes
+        this.hubState.tab = v; this.renderHub(); break;
       case 'slot': this.hubState.slot = v; this.hubState.group = groupOf(v); this.renderHub(); break;
       case 'layer': app.toggleLayer(); break;
       case 'photo': app.photoMode(true); break;
@@ -216,7 +232,6 @@ export class UI {
       case 'pose': app.photoPose(); break;
       case 'bsave': app.saveBuild(+v); break;
       case 'bload': app.loadBuild(+v); break;
-      case 'part': app.pickPart(this.hubState.slot, v); break;
       case 'paint': app.setPaint(t.dataset.k, Number(v)); this.renderHub(); break;
       case 'pilot': app.pickPilot(v); break;
       case 'ext': app.toggleExt(v); break;
@@ -234,10 +249,6 @@ export class UI {
     const t = e.target.closest('[data-a]');
     if (!t) return;
     if (on && !t.contains(e.relatedTarget)) this.app.audio.play('hover');
-    if (t.dataset.a === 'part') {
-      if (on) { this.app.previewPart(this.hubState.slot, t.dataset.v); this._renderSheet(t.dataset.v); }
-      else if (!t.contains(e.relatedTarget)) { this.app.previewPart(null); this._renderSheet(null); }
-    }
   }
   _input(e) {
     const fk = e.target.dataset.f;
@@ -254,19 +265,34 @@ export class UI {
     const st = this.app.save.settings, b = { ...DEFAULT_BINDS, ...(st.binds || {}) }, ti = Theme.idx;
     const binds = BIND_ACTIONS.map(([a, , lab]) => `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${this.rebind === a ? 'wait' : ''}" data-a="rebind" data-v="${a}">${this.rebind === a ? 'Press a key…' : esc(keyName(b[a]))}</button>`).join('');
     return `<div class="settings">
-      <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume">
-      <label>Music</label><input type="range" min="0" max="1" step="0.05" value="${st.music}" data-set="music">
+      <div class="sethead">Sound</div>
+      <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume" aria-label="Sound volume">
+      <label>Music</label><input type="range" min="0" max="1" step="0.05" value="${st.music}" data-set="music" aria-label="Music volume">
+      <label>Effects</label><input type="range" min="0" max="1" step="0.05" value="${st.fx ?? 0.7}" data-set="fx" aria-label="Effects volume">
+      <div class="sethead">Play</div>
+      <label>Difficulty</label><select data-set="diff">${[[0, tx(['Gentle', 'Recruit'])], [1, 'Standard'], [2, tx(['Spicy', 'Veteran'])]].map(([v, n]) => `<option value="${v}" ${(st.diff ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label>Arrival sequences</label><select data-set="arrive">${[[1, 'Full'], [0, 'Short']].map(([v, n]) => `<option value="${v}" ${(st.arrive ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <div class="sethead">Look and comfort</div>
       <label>Screen shake</label><input type="range" min="0" max="1.5" step="0.1" value="${st.shake}" data-set="shake">
       <label>Effects</label><select data-set="fxq">${[[2, 'Full'], [1, 'Lighter'], [0, 'Minimal']].map(([v, n]) => `<option value="${v}" ${(st.fxq ?? 2) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>Flashes</label><select data-set="calmFlash"><option value="0" ${st.calmFlash ? '' : 'selected'}>Normal</option><option value="1" ${st.calmFlash ? 'selected' : ''}>Reduced</option></select>
+      <label>War-layer remains</label><select data-set="gore">${[[2, 'Full'], [1, 'Reduced'], [0, 'Off']].map(([v, n]) => `<option value="${v}" ${(st.gore ?? 2) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>Screen warping</label><select data-set="calmWarp"><option value="0" ${st.calmWarp ? '' : 'selected'}>Normal</option><option value="1" ${st.calmWarp ? 'selected' : ''}>Off</option></select>
-      <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>Text size</label><select data-set="text">${[[1, 'Normal'], [1.15, 'Large'], [1.3, 'Larger']].map(([v, n]) => `<option value="${v}" ${(st.text ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>${ti ? 'Comfort preset' : 'Take it easy'}</label><button class="btn alt small" data-a="calm">${st.calm ? 'Back to normal' : 'Calm everything'}</button>
       ${full ? `<label>Pixel size</label><select data-set="rows"><option value="900" ${st.rows == 900 ? 'selected' : ''}>Finest (900)</option><option value="810" ${st.rows == 810 ? 'selected' : ''}>Finer (810)</option><option value="720" ${st.rows == 720 ? 'selected' : ''}>Fine (720)</option><option value="540" ${st.rows == 540 ? 'selected' : ''}>Chunky (540)</option></select>` : ''}
+      ${hudSettingsHtml(st, this)}
+      ${full ? `<div class="sethead">Saved games</div>
+      <label>Slot</label><span class="saveslots">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="slot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}">${i + 1}${s ? (s.broken ? ' !' : ' · ' + s.cleared + '/10') : ' · new'}</button>`).join(' ')}</span>
+      <label>Keep a copy</label><span><button class="btn alt small" data-a="saveexport">Copy as text</button> <button class="btn alt small" data-a="savefile">Save a file</button></span>
+      <label>Bring one back</label><button class="btn alt small" data-a="saveimport">Paste a saved game</button>
+      <label>Start over</label><button class="btn alt small" data-a="savereset">Reset this slot</button>
+      ${SAVE_STATUS.writeFailed ? '<div class="bindnote">This browser is not storing saved games (private window or full storage). Use "Copy as text" to keep your progress.</div>' : ''}${SAVE_STATUS.corrupt ? '<div class="bindnote">A saved game here could not be read. It was kept aside in this browser, not deleted.</div>' : ''}${this.saveMsg ? `<div class="bindnote">${esc(this.saveMsg)}</div>` : ''}
+      <div class="bindnote">Saved games stay in this browser. Nothing is sent anywhere.</div>` : ''}
       <div class="bindhead">${ti ? 'Key bindings' : 'Keys'} <button class="btn alt small" data-a="bindreset">Reset</button></div>
       ${binds}
-      <div class="bindnote">Weapons are always the left and right mouse buttons. Arrow keys also move; L Shift and the middle mouse button also fire the left pack.<br>Gamepad: left stick move · right stick aim · LT / RT weapons · A dash · X vent · Y special · LB / RB packs · Start pause.</div>
+      <div class="bindnote">Click a row, then press a key or a mouse button. Arrow keys also move; L Shift and the middle mouse button also use the left pack. M, or holding Tab, enlarges the map.</div>
     </div>`;
   }
   keys() { const b = { ...DEFAULT_BINDS, ...(this.app.save.settings.binds || {}) }, o = {}; for (const k of Object.keys(b)) o[k] = keyName(b[k]); return o; }
@@ -322,7 +348,8 @@ export class UI {
   showHub(tab) {
     if (tab) this.hubState.tab = tab;
     const s = this.app.save;
-    if (!this.hubState.mission || !MISSIONS.find((m) => m.id === this.hubState.mission)) this.hubState.mission = this.app.nextMissionId();
+    if (!this.hubState.mission || !MISSIONS.find((m) => m.id === this.hubState.mission)) { const lm = lastMission(), li = MISSIONS.findIndex((m) => m.id === lm); this.hubState.mission = li >= 0 && this.unlocked(li) && this.app.save.missions[this.app.nextMissionId()]?.cleared ? lm : this.app.nextMissionId(); } // a fresh order comes first; once all are served, the last one looked at
+    installNav(this);
     this.renderHub();
   }
   unlocked(i) { return i === 0 || !!this.app.save.missions[MISSIONS[i - 1].id]?.cleared; }
@@ -338,92 +365,20 @@ export class UI {
         <button class="tab ${hs.tab === 'missions' ? 'on' : ''}" data-a="tab" data-v="missions">${esc(w('missions'))}</button>
         <div class="spacer"></div>
         <div class="scrap" id="hubscrap"><i class="coin"></i>${s.scrap.toLocaleString()} <small>${esc(w('scrap'))}</small></div>
-        ${s.broke || s.theme === 'horror' ? `<button class="btn alt small" data-a="layer" title="F9">${ti ? 'Market Layer' : 'War Layer'}</button>` : ''}${hs.tab === 'hangar' ? `<button class="btn alt small" data-a="photo" title="Hide the panels and take a picture">${ti ? 'Capture' : 'Photo'}</button><button class="btn alt small" data-a="zoom" title="Look at the frame pixel by pixel: 1x, 2x, 4x">${ti ? 'Inspect' : 'Peek'} ${this.app.px.inspect > 1 ? this.app.px.inspect + 'x' : ''}</button>` : ''}<button class="btn alt small" data-a="totitle">${ti ? 'Exit' : 'Menu'}</button>
+        ${(() => { // top-bar tools: a small picture, a label that drops away on narrow windows, and a tip on hover or keyboard focus
+          const tb = (a, pic, label, tip) => `<button class="btn alt small tbtn" data-a="${a}" data-tip="${esc(tip)}" aria-label="${esc(label + '. ' + tip)}"><i class="tbi" aria-hidden="true">${pic}</i><span class="tbl">${esc(label)}</span></button>`;
+          return (s.broke || s.theme === 'horror' ? tb('layer', '◐', ti ? 'Market Layer' : 'War Layer', ti ? 'Switch to the market layer (F9)' : 'Switch to the war layer (F9)') : '')
+            + (hs.tab === 'hangar' ? tb('photo', '◉', ti ? 'Capture' : 'Photo', ti ? 'Hide the panels and capture the frame. Esc to return.' : 'Hide the panels and take a picture. Esc to come back.')
+              + tb('zoom', '⊕', 'Magnify' + (this.app.px.inspect > 1 ? ' ' + this.app.px.inspect + 'x' : ''), 'Magnify the frame pixel by pixel: 2x, 4x, then back to normal. To hide the panels instead, press H.') : '')
+            + tb('totitle', '☰', ti ? 'Exit' : 'Menu', ti ? 'Back to the title screen: calibration, key bindings' : 'Back to the front page: settings and keys');
+        })()}
       </div>
     </div>`);
     if (hs.tab === 'hangar') {
-      if (hs.slot) hs.group = groupOf(hs.slot);
-      const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
-      const slotName = (k) => (k === 'pilot' ? (ti ? 'Pilot' : 'Driver') : k === 'ext' ? `${ti ? 'Extensions' : 'Extras'} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
-      const slotHas = (k) => (k === 'pilot' ? PILOTS[s.pilot].name[ti] : k === 'ext' ? (s.exts.length ? s.exts.map((id) => EXTS[id].name[ti]).join(', ') : '–') : k === 'paint' ? '' : (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti]);
-      const slotBtns = `<div class="groups">${GROUPS.map((g) => `<button class="grp ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}">${esc(g.n[ti])}</button>`).join('')}</div>`
-        + `<div class="slotrow">${G.slots.map((k) => `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}">${esc(slotName(k))}<small>${esc(slotHas(k))}</small></button>`).join('')}</div>`;
-      let body;
-      if (hs.slot === 'paint') {
-        const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-a="paint" data-k="${k}" data-v="${c}"></button>`).join('')}</div>`;
-        body = `<div class="parts"><div class="paintbox">${sw('A', ti ? 'Primary plating' : 'Main colour')}${sw('B', ti ? 'Secondary plating' : 'Trim colour')}${sw('G', ti ? 'Sensor glow' : 'Lights')}</div></div>`;
-      } else if (hs.slot === 'pilot') {
-        body = `<div class="parts">${PILOT_LIST.map((p) => {
-          const owned = s.owned.includes(p.id), eq = s.pilot === p.id;
-          const status = eq ? `<span class="st use">${ti ? 'Seated' : 'Driving'}</span>` : owned ? `<span class="st own">${ti ? 'Available' : 'On call'}</span>` : `<span class="st ${s.scrap >= p.price ? 'price' : 'cant'}">${p.price.toLocaleString()}</span>`;
-          return `<button class="part ${eq ? 'eq' : ''}" data-a="pilot" data-v="${p.id}"><span class="nm">${esc(p.name[ti])}</span>${status}
-            <span class="ds"><b style="color:var(--accent)">[F] ${esc(p.special[ti])}</b> · ${p.cd}s — ${esc(p.desc[ti])}</span>
-            <span class="chips"><span>${ti ? 'Passive' : 'Always'} <b>${esc(p.passive[ti])}</b></span></span></button>`;
-        }).join('')}</div>`;
-      } else if (hs.slot === 'ext') {
-        body = `<div class="parts"><div class="ds" style="padding:2px 4px 6px;color:var(--ink2);font-size:13.5px">${ti ? `Install up to ${extSlots(s.loadout)} extensions (bigger bodies have more sockets). They change how the frame plays, not how it looks.` : `Pack up to ${EXT_SLOTS} extras. Click one to put it in or take it out.`}</div>${EXT_LIST.map((p) => {
-          const owned = s.owned.includes(p.id), eq = s.exts.includes(p.id);
-          const status = eq ? `<span class="st use">${ti ? 'Installed' : 'Packed'}</span>` : owned ? `<span class="st own">${esc(w('owned'))}</span>` : `<span class="st ${s.scrap >= p.price ? 'price' : 'cant'}">${p.price.toLocaleString()}</span>`;
-          return `<button class="part ${eq ? 'eq' : ''}" data-a="ext" data-v="${p.id}"><span class="nm">${esc(p.name[ti])}</span>${status}<span class="ds">${esc(p.desc[ti])}</span></button>`;
-        }).join('')}</div>`;
-      } else {
-        const kind = SLOT_KIND[hs.slot];
-        const all = PART_LIST.filter((p) => p.kind === kind).sort((a, b) => a.price - b.price);
-        const F = hs.filt;
-        if (hs.filtKind !== kind) { hs.filtKind = kind; F.sp = ''; F.role = ''; } // species and role lists differ per kind
-        const species = [...new Set(all.map((p) => p.species).filter((x) => x && REF[x]))].sort((a, b) => REF[a].name.localeCompare(REF[b].name));
-        const roles = [...new Set(all.map((p) => { const r = roleOf(p); return r ? r[ti] : ''; }).filter(Boolean))];
-        if (F.sp && !species.includes(F.sp)) F.sp = ''; if (F.role && !roles.includes(F.role)) F.role = '';
-        const list = all.filter((p) => {
-          const owned = s.owned.includes(p.id);
-          if (s.loadout[hs.slot] === p.id) return true; // what you are wearing always shows
-          if (F.own === 'owned' && !owned) return false;
-          if (F.own === 'shop' && (owned || s.scrap < p.price)) return false;
-          if (F.sp && p.species !== F.sp) return false;
-          if (F.role) { const r = roleOf(p); if (!r || r[ti] !== F.role) return false; }
-          return true;
-        });
-        const on = F.own !== 'all' || F.sp || F.role;
-        const fbar = all.length > 6 ? `<div class="filters">
-          ${[['all', 'All'], ['owned', ti ? 'In stock' : 'In pantry'], ['shop', ti ? 'Affordable' : 'Can buy']].map(([v, n]) => `<button class="fbtn ${F.own === v ? 'on' : ''}" data-a="fown" data-v="${v}">${n}</button>`).join('')}
-          ${species.length > 1 ? `<select data-f="sp"><option value="">${ti ? 'Any line' : 'Any animal'}</option>${species.map((x) => `<option value="${x}" ${F.sp === x ? 'selected' : ''}>${esc(REF[x].name)}</option>`).join('')}</select>` : ''}
-          ${roles.length > 1 ? `<select data-f="role"><option value="">${ti ? 'Any role' : 'Any kind'}</option>${roles.map((x) => `<option ${F.role === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}
-          <span class="fcount">${list.length}/${all.length}${on ? ' <button class="fbtn" data-a="fclear">×</button>' : ''}</span></div>` : '';
-        body = `${fbar}<div class="parts">${list.map((p) => this._partCard(p)).join('') || `<div class="ds" style="padding:10px;color:var(--ink2)">${ti ? 'Nothing matches these filters.' : 'Nothing like that on the shelf.'}</div>`}</div>`;
-      }
-      hub.append(el(`<div class="panel left"><div class="slots">${slotBtns}</div><div class="builds">${[0, 1, 2, 3].map((i) => `<span class="bd"><button class="slot ${s.builds && s.builds[i] ? '' : 'empty'}" data-a="bload" data-v="${i}">${ti ? 'Build' : 'Outfit'} ${i + 1}</button><button class="slot sv" data-a="bsave" data-v="${i}" title="${ti ? 'Save current build here' : 'Keep what you are wearing here'}">${ti ? 'SAVE' : 'Keep'}</button></span>`).join('')}</div>${body}</div>`));
-      hub.append(el(`<div class="panel right sheet" id="sheet"></div>`));
-      const st = computeStats(s.loadout);
-      hub.append(el(`<div class="deploybar"><button class="btn" data-a="tab" data-v="missions" ${st.valid ? '' : 'disabled'}>${esc(w('missions'))} ▸</button></div>`));
+      this.build.render(hub); // the build screen: parts, stats, outfits (hangar-ui.js)
     } else {
-      const cards = MISSIONS.map((m, i) => {
-        const un = this.unlocked(i), rec = s.missions[m.id];
-        const tag = !un ? '<span class="tag" style="color:var(--ink2)">Locked</span>' : rec?.cleared ? `<span class="tag">✔ ${rec.best ? fmtTime(rec.best) : ''}</span>` : '<span class="tag new">New</span>';
-        return `<button class="mission ${hs.mission === m.id ? 'on' : ''} ${un ? '' : 'locked'}" data-a="mission" data-v="${m.id}">
-          <span class="nm">${un ? esc(tx(m.name)) : `${esc(w('mission'))} ${i + 1} // ???`}</span>${tag}
-          <span class="ar">${un ? esc(tx(ARENAS[m.arena].name)) : '—'}</span></button>`;
-      }).join('');
-      hub.append(el(`<div class="panel left"><div class="parts">${cards}</div></div>`));
-      const m = MISSIONS.find((q) => q.id === hs.mission) || MISSIONS[0];
-      const A = ARENAS[m.arena], rec = s.missions[m.id];
-      const threats = m.threats.map((id) => esc(tx(ENEMY_DEFS[id]?.name || THREAT_NAMES[id] || [id, id]))).join(', ');
-      const st = computeStats(s.loadout);
-      const kind = { exterminate: ['Clear-out', 'Search and destroy'], demolish: ['Clean-up', 'Demolition'], survive: ['Rush hour', 'Hold out'], defend: ['Table service', 'Escort defence'], hunt: ['Inspection', 'Assassination'], giraffe: ['Special order', 'Boss'], overmind: ['Special order', 'Final boss'], deliver: ['Delivery round', 'Supply run'], hold: ['Stall cover', 'Point capture'], chase: ['Runaway order', 'Pursuit'], escort: ['Parade duty', 'Convoy escort'], rush: ['Dinner rush', 'Assault waves'] }[m.obj.type] || ['Order', 'Operation'];
-      hub.append(el(`<div class="panel right detail">
-        <h2 class="h">${esc(tx(m.name))}</h2>
-        <div class="arena">${esc(tx(A.name))}</div>
-        <p class="mood">${esc(tx(A.mood))}</p>
-        <p>${esc(tx(m.brief))}</p>
-        <div class="kv">
-          <span>${esc(w('objective'))}</span><span>${esc(tx(m.goal))}</span>
-          <span>Type</span><span>${esc(tx(kind))}${m.obj.time ? ` · ${fmtTime(m.obj.time)}` : ''}</span>
-          <span>${ti ? 'Contacts' : 'Guests'}</span><span>${threats}</span>
-          <span>${esc(w('payout'))}</span><span style="color:var(--gold)">${rec?.cleared ? Math.round(m.reward * ECON.payout * ECON.repeat) + ' (repeat)' : Math.round(m.reward * ECON.payout)}</span>
-          ${m.par ? `<span>Par time</span><span>${fmtTime(m.par)}</span>` : ''}
-        </div>
-        ${st.valid ? '' : `<div class="warnbox">${ti ? 'FRAME INVALID — check load and power in the Frame Bay.' : 'Your frame is over-packed! Fix it in the Kitchen first.'}</div>`}
-      </div>`));
-      hub.append(el(`<div class="deploybar"><button class="btn alt" data-a="tab" data-v="hangar">◂ ${esc(w('hangar'))}</button><button class="btn" data-a="launch" ${st.valid ? '' : 'disabled'}>${esc(w('deploy'))}</button></div>`));
+      // the mission list: rows, level preview, who you will meet, difficulty and the build summary (ui/orders.js)
+      { const t = document.createElement('template'); t.innerHTML = ordersScreen(this); hub.append(...t.content.children); }
     }
     this.screen.append(hub);
     const pl = this.screen.querySelector('.parts');
@@ -431,88 +386,7 @@ export class UI {
     if (hs.tab === 'hangar') this._renderSheet(null);
   }
 
-  _partCard(p) {
-    const s = this.app.save, ti = Theme.idx, slot = this.hubState.slot;
-    const owned = s.owned.includes(p.id), eq = s.loadout[slot] === p.id;
-    const status = eq ? `<span class="st use">${esc(w('equipped'))}</span>` : owned ? `<span class="st own">${esc(w('owned'))}</span>`
-      : `<span class="st ${s.scrap >= p.price ? 'price' : 'cant'}">${p.price.toLocaleString()}</span>`;
-    const c = [];
-    // every number carries an arrow against the part in this slot right now (cost-type numbers: lower is better)
-    const q = eq ? null : PARTS[s.loadout[slot]];
-    const chip = (k, v, a, b, lower) => { let d = ''; if (q && typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) > 1e-6) { const up = (a > b) !== !!lower; d = ` <i class="${up ? 'up' : 'dn'}">${a > b ? '▲' : '▼'}</i>`; } c.push(`<span>${k} <b>${v}</b>${d}</span>`); };
-    const Q = q || {};
-    const heatOf = (x) => (x.wk === 'laser' ? x.heat : x.wk === 'flame' ? Math.round(x.heat * x.rate) : x.heat);
-    if (p.armor || Q.armor) chip(L('Health', 'Hull'), p.armor || 0, p.armor || 0, Q.armor || 0);
-    if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
-    if (p.kind === 'core') { chip(L('Appetite', 'Output'), p.powerOut, p.powerOut, Q.powerOut); chip(w('energy'), p.energy, p.energy, Q.energy); chip(L('Refill', 'Regen'), p.regen, p.regen, Q.regen); chip(L('Cool-down', 'Cooling'), p.cooling, p.cooling, Q.cooling); chip(L('Spice cap', 'Heat cap'), p.heatCap, p.heatCap, Q.heatCap); }
-    if (p.kind === 'arms') { chip(L('Serving speed', 'Fire rate'), '×' + p.rof, p.rof, Q.rof); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
-    if (p.kind === 'legs') { chip(L('Carries', 'Carry'), p.load, p.load, Q.load); chip(w('speed'), p.speed, p.speed, Q.speed); chip('Dash', { boost: L('Slide', 'Boost'), jump: L('Hop', 'Jump'), ram: L('Barge', 'Ram') }[p.dash.type]); }
-    if (p.kind === 'weapon') {
-      const dp = weaponDps(p), dq = q ? weaponDps(q) : undefined;
-      chip(L('Per second', 'DPS'), Math.round(dp), dp, dq);
-      chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) : undefined);
-      chip(L('Reach', 'Range'), p.range, p.range, Q.range); chip(w('heat'), p.wk === 'laser' ? p.heat + '/s' : p.wk === 'flame' ? Math.round(p.heat * p.rate) + '/s' : p.heat, heatOf(p), q ? heatOf(Q) : undefined, true);
-    }
-    if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true);
-    if (p.weight || Q.weight) chip(w('weight'), p.weight || 0, p.weight || 0, Q.weight || 0, true);
-    { const r = roleOf(p); if (r) c.push(`<span class="role">${esc(r[ti])}</span>`); }
-    if (p.kind !== 'head' && p.kind !== 'core' && p.mod) c.push(`<span class="tr">${esc(voc(modText(p.mod)))}</span>`);
-    if (limbText(p.id)) c.push(`<span class="tr up">${esc(limbText(p.id, Theme.idx))}</span>`);
-    if (p.sig && p.mod) c.push(`<span class="tr up">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))} ${esc(voc(modText(p.mod)))}</span>`);
-    if (p.traits) c.push(`<span class="tr">${p.traits.map((t) => (TRAITS[t] ? TRAITS[t].n[ti] : t)).join(' · ')}</span>`);
-    if (p.forms) { const t = tierOf(p.id); c.push(`<span class="tr">${esc(p.forms[t] || '')} ${'★'.repeat(t)}${'☆'.repeat(3 - t)}</span>`); if (eq && t < 3) c.push(`<span class="tr up">${ti ? 'CLICK TO UPGRADE' : 'Click to grow'} · ${tierCost(p, t)}</span>`); }
-    if (p.power || Q.power) chip(w('power'), p.power || 0, p.power || 0, Q.power || 0, true);
-    return `<button class="part ${eq ? 'eq' : ''}" data-a="part" data-v="${p.id}">${thImg(p.id, s.paint, 'th')}
-      <span class="nm">${esc(p.name[ti])}</span>${status}
-      <span class="ds">${esc(p.desc[ti])}</span><span class="chips">${c.join('')}</span></button>`;
-  }
-
-  _renderSheet(previewId) {
-    const sheet = this.screen.querySelector('#sheet');
-    if (!sheet) return;
-    const s = this.app.save, ti = Theme.idx, slot = this.hubState.slot;
-    const partSlot = slot !== 'paint' && slot !== 'pilot' && slot !== 'ext';
-    const base = sheetStats(s.loadout, s.pilot, s.exts);
-    const cur = previewId && partSlot ? sheetStats({ ...s.loadout, [slot]: previewId }, s.pilot, s.exts) : base;
-    const pilot = PILOTS[s.pilot];
-    const row = (label, key, max, fmt = (v) => Math.round(v), lowerBetter = false) => {
-      const a = base[key], b = cur[key];
-      let d = '';
-      if (Math.abs(b - a) > 1e-6) { const up = (b > a) !== lowerBetter; d = ` <span class="${up ? 'up' : 'dn'}">${b > a ? '▲' : '▼'}</span>`; }
-      return `<div class="row"><span class="k">${label}</span><div class="meter"><i class="ghost" style="width:${clamp((Math.max(a, b) / max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / max) * 100, 0, 100)}%"></i></div><span class="v">${fmt(b)}${d}</span></div>`;
-    };
-    const cap = (label, used, max) => `<div class="row"><span class="k">${label}</span><div class="meter ${used > max ? 'over' : ''}"><i style="width:${clamp((used / max) * 100, 0, 100)}%"></i></div><span class="v ${used > max ? 'dn' : ''}" style="${used > max ? 'color:var(--bad)' : ''}">${used}/${max}</span></div>`;
-    const warn = [];
-    if (cur.overweight) warn.push(ti ? 'OVERWEIGHT — legs cannot carry this load.' : 'Too heavy! Those legs cannot carry all that.');
-    if (cur.overpower) warn.push(ti ? 'POWER DEFICIT — core output exceeded.' : 'Too hungry! The body cannot feed all that.');
-    sheet.innerHTML = `<h3 class="h">${esc(w('frame'))}${previewId && previewId !== s.loadout[slot] ? ' <span style="color:var(--gold);font-size:0.7em">preview</span>' : ''}</h3>
-      ${row(w('armor'), 'armor', 2100)}
-      ${row(w('speed'), 'speed', 14, (v) => v.toFixed(1))}
-      ${row(w('energy'), 'energy', 180)}
-      ${row(L('Refill', 'Regen'), 'regen', 60, (v) => v.toFixed(0) + '/s')}
-      ${row(L('Cool-down', 'Cooling'), 'cooling', 34, (v) => v.toFixed(0) + '/s')}
-      ${row(L('Spice cap', 'Heat cap'), 'heatCap', 220)}
-      ${row(L('Left /s', 'L DPS'), 'dpsL', 420)}
-      ${row(L('Right /s', 'R DPS'), 'dpsR', 420)}
-      ${row(L('Reach', 'Range'), 'reach', 70, (v) => v.toFixed(0) + ' m')}
-      ${row(L('Scatter', 'Spread'), 'spread', 1.4, (v) => '×' + v.toFixed(2), true)}
-      ${row(L('Sharp hits', 'Crit'), 'crit', 0.4, (v) => Math.round(v * 100) + '% ×' + (cur.critMul || 2))}
-      ${row(w('radar'), 'radar', 90)}
-      ${row(w('scrap'), 'scrapMul', 2, (v) => '×' + v.toFixed(2))}
-      ${cur.backCdMul !== 1 || base.backCdMul !== 1 ? row(L('Pack wait', 'Back CD'), 'backCdMul', 1.2, (v) => '×' + v.toFixed(2), true) : ''}
-      <div style="height:8px"></div>
-      ${cap(w('weight'), cur.weight, cur.load)}
-      ${cap(w('power'), cur.power, cur.powerOut)}
-      <div class="row"><span class="k">Dash</span><span style="font-weight:700">${{ boost: L('Belly slide', 'Boost dash'), jump: L('Big hop (dodges)', 'Jump (evades fire)'), ram: L('Shoulder barge', 'Armoured ram') }[cur.dash.type]} · ${Math.round(cur.dash.cost)} ${esc(w('energy')).toLowerCase()}</span><span class="v">${cur.dash.cd.toFixed(1)}s</span></div>
-      <div class="row" style="grid-template-columns:92px 1fr"><span class="k">${ti ? 'Pilot' : 'Driver'}</span><span style="font-weight:700">${esc(pilot.name[ti])} · <span style="color:var(--accent)">${esc(pilot.special[ti])}</span></span></div>
-      <div class="row" style="grid-template-columns:92px 1fr;align-items:start"><span class="k">${ti ? 'Ext.' : 'Extras'}</span><span style="font-weight:700;line-height:1.35">${s.exts.length ? s.exts.map((id) => esc(EXTS[id].name[ti])).join('<br>') : '—'}</span></div>
-      ${(() => { const sg = Object.entries(cur.sigs || {}); if (!sg.length) return ''; const P = cur.parts; return `<div class="row" style="grid-template-columns:92px 1fr;align-items:start"><span class="k">${L('Talents', 'Abilities')}</span><span style="line-height:1.3">${sg.map(([k, n]) => { const src = [P.head, P.core].find((x) => x.sigKey === k); return `<b style="color:var(--accent)">${esc(voc(src ? src.sig : k))}${n > 1 ? ' ×2' : ''}</b><br><span style="font-size:12.5px;color:var(--ink2)">${esc(voc(SIG_DESC[k] || ''))}</span>`; }).join('<br>')}</span></div>`; })()}
-      ${(() => { const ls = [cur.parts.arms, cur.parts.legs].filter((x) => x && limbSig(x.id)); if (!ls.length) return ''; return `<div class="row" style="grid-template-columns:92px 1fr;align-items:start"><span class="k">${L('Limbs', 'Limb sys')}</span><span style="line-height:1.3">${ls.map((x) => { const s = limbSig(x.id); return `<b style="color:var(--accent)">${esc(s.n)}</b> <span style="font-size:12px;color:var(--ink2)">(${esc(x.name[ti])})</span><br><span style="font-size:12.5px;color:var(--ink2)">${esc(voc(s.d[ti]))}</span>`; }).join('<br>')}</span></div>`; })()}
-      ${(() => { const wm = [['ml', L('Left', 'L')], ['mr', L('Right', 'R')]].filter(([k]) => cur.parts[k] && cur.parts[k].wm); return wm.length ? `<div class="row" style="grid-template-columns:92px 1fr"><span class="k">${L('Seasoning', 'Wpn mods')}</span><span style="font-weight:700">${wm.map(([k, n]) => n + ': ' + esc(cur.parts[k].name[ti])).join(' · ')}</span></div>` : ''; })()}
-      ${(() => { const st = cur, on = st.sets.filter((x) => x.n >= 2 && TRAITS[x.t]); return `<div class="row" style="grid-template-columns:92px 1fr;align-items:start"><span class="k">${ti ? 'Sets' : 'Flavours'}</span><span style="font-weight:700;line-height:1.35">${on.length ? on.map((x) => `<span style="${x.k ? 'color:var(--accent)' : 'opacity:.6'}">${TRAITS[x.t].n[ti]} ${x.n}${x.k ? ' (' + esc(voc(TRAITS[x.t].t[x.k - 1])) + ')' : '/4'}</span>`).join(' · ') : '–'}${st.kit ? ' · <span style="color:var(--gold)">' + (ti ? 'FULL KIT +5% hull' : 'Matching set! +5% health') + '</span>' : ''}</span></div>`; })()}
-      ${warn.map((x) => `<div class="warnbox">${x}</div>`).join('')}
-      ${previewId ? '' : `<div class="tabsay"><b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(this._tabsLine(base))}</div>`}`;
-  }
+  _renderSheet(previewId) { this.build.sheet(previewId); } // the stat sheet lives with the build screen (hangar-ui.js)
 
   // Tabs has an opinion about your last outing and about what you are wearing.
   _tabsLine(S) {
@@ -522,7 +396,7 @@ export class UI {
     if (S.overpower) return T('That body cannot feed all those gadgets. A hungrier body, or fewer gadgets.', 'Power draw exceeds core output. Fit a larger core or shed systems.');
     if (last && !last.win && last.fails >= 2) return T(`${mName(last.id)} again? Try a pack on your back, or something that reaches further. I will keep the kettle on.`, `${last.fails} failed sorties on ${mName(last.id)}. Recommend a loadout change: range, armour or a back unit.`);
     if (last && !last.win) return T('Everyone drops a tray now and then. You kept half the tips, and I pulled you out before it could seat you. Try again.', 'Frame lost. Pilot extracted. Half salvage retained. Redeploy when ready.');
-    if (s.finished && !this._saidDone) { this._saidDone = true; return T('Everyone is awake and somebody is setting a real table. Cook whatever you like now.', 'Chorus severed. All pilots accounted for. The manifest remains open for training sorties.'); }
+    if (s.finished && !this._saidDone) { this._saidDone = true; return T('The ones who could wake are awake, and somebody is setting a real table. Cook whatever you like now.', 'Chorus severed. Recovered pilots counted by hand. The manifest remains open for training sorties.'); }
     const lines = [];
     if (last && last.win && last.hp >= 0.92) lines.push(T('Not a scratch on you last time. I counted. Twice.', 'Last sortie: no significant hull loss. Noted.'));
     else if (last && last.win && last.par) lines.push(T('Served hot and ahead of time. The regulars noticed.', 'Last sortie: under par time.'));
@@ -573,9 +447,10 @@ export class UI {
         <button class="btn alt small skip" data-a="skip">Skip ▸▸</button>
         <canvas></canvas>
         <div><div class="who"></div><div class="txt"></div></div>
-        <div class="hint">click / space ▸</div>
+        <div class="hint">click / space ▸ · esc skips</div>
       </div></div>`);
     this.overlayEl.append(node);
+    document.body.classList.add('talking'); // dims the kitchen interface under the scene (style.css)
     this.dlg = { sc, i: -1, n: 0, acc: 0, node, onDone, cv: node.querySelector('canvas'), who: node.querySelector('.who'), txt: node.querySelector('.txt') };
     this._nextBeat();
   }
@@ -583,10 +458,12 @@ export class UI {
     const d = this.dlg;
     d.i++;
     if (d.i >= d.sc.beats.length) { this._endDialogue(); return; }
-    const b = d.sc.beats[d.i];
+    const raw = d.sc.beats[d.i], b = Array.isArray(raw.t) ? { ...raw, t: tx(raw.t) } : raw; // a line may differ by layer
+    const turned = b.s === 'T.A.B.S.' && d.last === 'Tabs'; d.last = b.s; // the moment Tabs changes voice: mark it
     d.n = 0; d.acc = 0; d.beat = b;
     d.who.textContent = b.s;
-    d.who.className = 'who' + (b.s === 'You' ? ' you' : '');
+    d.who.className = 'who' + (b.s === 'You' ? ' you' : '') + (b.s === 'The Chorus' ? ' chorus' : '') + (turned ? ' turned' : '');
+    if (turned) { d.cv.classList.remove('turned'); void d.cv.offsetWidth; d.cv.classList.add('turned'); this.app.audio.play('chime', { vol: 0.5, pitch: 0.7 }); }
     d.txt.className = 'txt' + (b.s === 'SYSTEM' ? ' glitch' : '');
     d.txt.textContent = '';
     if (b.s === 'SYSTEM' || b.m === 'glitch') this.app.audio.play('glitch', { vol: 0.4 });
@@ -595,13 +472,16 @@ export class UI {
   _advance() {
     const d = this.dlg;
     if (!d) return;
-    if (d.n < d.beat.t.length) { d.n = d.beat.t.length; d.txt.textContent = d.beat.t; }
+    // one press per line: the text types quickly, and a press moves on. Only a press in the first moments of a line
+    // (a double tap) fills the line in instead, so nothing is skipped unread by accident.
+    if (d.n < d.beat.t.length && d.n < 14) { d.n = d.beat.t.length; d.txt.textContent = d.beat.t; }
     else { this.app.audio.play('click', { pitch: 1.3 }); this._nextBeat(); }
   }
   _endDialogue() {
     const d = this.dlg;
     if (!d) return;
     this.dlg = null;
+    document.body.classList.remove('talking');
     d.node.remove();
     if (d.onDone) d.onDone();
   }
@@ -615,6 +495,7 @@ export class UI {
     this.hudEl.innerHTML = `
       <div class="panel obj"><div class="t1">${esc(tx(game.mission.name))}</div><div class="t2" id="h-goal"></div><div class="t3 hidden" id="h-timer"></div><div class="meter hidden" id="h-prog"><i></i></div></div>
       <div class="panel boss hidden" id="h-boss"><div class="nm"></div><div class="meter"><b class="gh"></b><i></i></div></div>
+      <div class="panel boss mini hidden" id="h-mini"><div class="nm"></div><div class="meter"><i></i></div></div>
       <div class="tr"><div class="panel map"><canvas width="75" height="75" id="h-map"></canvas></div><div class="panel scrap" id="h-scrap"><i class="coin"></i><span>0</span></div></div>
       <div class="panel vitals">
         <div class="vrow hp" id="h-hp"><span class="k">${esc(w('armor'))}</span><div class="meter"><b class="gh"></b><i></i></div><span class="n"></span></div>
@@ -634,13 +515,15 @@ export class UI {
       <div class="panel help" id="h-help"><b>${esc(K.up + K.left + K.down + K.right)}</b> move · <b>Mouse</b> aim<br><b>LMB / RMB</b> ${L('utensils', 'weapons')} · <b>${esc(K.dash)}</b> dash<br><b>${esc(K.special)}</b> ${L('driver', 'pilot')} special · <b>${esc(K.packL)}</b> / <b>${esc(K.packR)}</b> ${L('packs', 'back units')}<br><b>${esc(K.vent)}</b> ${L('cool off', 'vent heat')} · <b>Esc</b> pause</div>`;
     const q = (id) => this.hudEl.querySelector(id);
     this.h = {
-      goal: q('#h-goal'), timer: q('#h-timer'), prog: q('#h-prog'), boss: q('#h-boss'), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'),
+      goal: q('#h-goal'), timer: q('#h-timer'), prog: q('#h-prog'), boss: q('#h-boss'), mini: q('#h-mini'), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'),
       buffs: q('#h-buffs'), tut: q('#h-tut'), arrows: [...this.hudEl.querySelectorAll('.tarrow')], spec: q('#h-spec'), hp: q('#h-hp'), en: q('#h-en'), ht: q('#h-ht'), wl: q('#h-wl'), wr: q('#h-wr'), dash: q('#h-dash'), back: [q('#h-back0'), q('#h-back1')], help: q('#h-help'),
     };
     this.helpT = this.app.save.missions.m1?.cleared ? 6 : 9;
     this.mapT = 0; this.buffT = 0; this.buffKey = ''; this._ha = {};
     this.tut = { id: null, hold: 0, moved: 0, lx: p.x, lz: p.z, doneT: 0, wait: 2.5 };
     this.app.save.tut = this.app.save.tut || {};
+    if (this.app.save.missions.m1?.cleared || game.mission.id !== 'm1') { this.helpT = 0; this.h.help.style.display = 'none'; } // the controls box is for the very first outing only
+    this.hudx.show(game);
   }
   hideHud() {
     document.body.classList.remove('battle');
@@ -649,6 +532,7 @@ export class UI {
     this.hudEl.innerHTML = '';
     this.bannerEl.innerHTML = '';
     for (const f of this.ftPool) { f.life = 0; f.d.classList.add('hidden'); }
+    this.hudx.hide();
     this.h = null;
   }
   updateHud(game, dt) {
@@ -680,12 +564,22 @@ export class UI {
       const cdLeft = b.cd && b.bk !== 'shield' && p.backCds[i] > 0 ? Math.ceil(p.backCds[i]) + 's' : '';
       el.querySelector('.bn').textContent = (b.bk === 'repair' ? '×' + p.chargesArr[i] + ' ' : '') + (cdLeft || (['drone', 'boost', 'armor', 'cool', 'scale', 'income'].includes(b.bk) ? 'auto' : b.bk === 'repair' ? '' : r >= 1 ? L('ready', 'RDY') : ''));
     }
-    h.goal.textContent = O.text + (O.sub ? '  ' + O.sub : '');
+    { // the goal with its distance, and the sub-goal on a line of its own
+      const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '', gt = O.text + gd;
+      if (h.goal._t !== gt) { h.goal._t = gt; h.goal.textContent = gt; }
+      if (!h.sub && h.goal.parentNode) { h.sub = document.createElement('div'); h.sub.className = 'subgoal'; h.goal.after(h.sub); }
+      if (h.sub && h.sub._t !== (O.sub || '')) { h.sub._t = O.sub || ''; h.sub.textContent = O.sub || ''; h.sub.style.display = O.sub ? '' : 'none'; }
+    }
     { const st = (game.content && game.content.sideText) || ''; if (!h.side && h.goal.parentNode) { h.side = document.createElement('div'); h.side.className = 'sidegoal'; h.side.style.cssText = 'font-size:11px;opacity:.85;margin-top:3px;white-space:normal;max-width:520px'; h.goal.parentNode.appendChild(h.side); } if (h.side && h.side._t !== st) { h.side._t = st; h.side.textContent = st; h.side.style.display = st ? '' : 'none'; } }
     if (O.timer !== null) { h.timer.classList.remove('hidden'); h.timer.textContent = fmtTime(Math.ceil(O.timer)); }
     if (O.progress !== null) { h.prog.classList.remove('hidden'); h.prog.querySelector('i').style.width = clamp(O.progress, 0, 1) * 100 + '%'; }
-    const boss = game.dyingBoss || (game.boss && game.boss.alive ? game.boss : game.convoy && game.convoy.alive ? game.convoy : null);
+    const boss = game.dyingBoss || (game.boss && game.boss.alive ? game.boss : game.convoy && game.convoy.alive ? game.convoy : game.tactics ? game.tactics.barTarget() : null);
     h.boss.classList.toggle('hidden', !boss);
+    if (boss) h.boss.classList.toggle('target', !(boss.isBoss === true || (boss.def && boss.def.boss) || boss === game.dyingBoss) || (game.runners || []).includes(boss)); // the full bar is for bosses: a courier, the convoy or a guard gets the compact tracker
+    { // a mini-boss met while a boss or the convoy owns the main bar gets a compact bar of its own underneath
+      const mb = game.tactics && game.tactics.barTarget ? game.tactics.barTarget() : null, show = mb && boss && mb !== boss && mb.alive !== false;
+      if (h.mini) { h.mini.classList.toggle('hidden', !show); if (show) { h.mini.querySelector('.nm').textContent = tx(mb.name); h.mini.querySelector('i').style.width = clamp(mb.hp / mb.maxHp, 0, 1) * 100 + '%'; } }
+    }
     if (boss) { h.boss.querySelector('.nm').textContent = tx(boss.name); const i = h.boss.querySelector('i'); i.style.width = clamp(boss.hp / boss.maxHp, 0, 1) * 100 + '%'; i.style.background = boss.team === 0 ? 'var(--good)' : ''; }
     h.scrap.querySelector('span').textContent = Math.round(game.stats.scrap) + (p.combo > 0 ? '  ×' + p.combo : '');
     { // the HUD reacts: bars jolt when you are hit, slots flare when they come ready, numbers pop when they jump
@@ -703,7 +597,7 @@ export class UI {
     }
     this.helpT -= dt;
     if (this.helpT <= 0) h.help.style.opacity = 0;
-    this._hudBuffs(p, dt); this._hudArrows(game); this._hudGoal(game); this._hudTutorial(game, dt);
+    this._hudBuffs(p, dt); this._hudArrows(game); this._hudGoal(game); this.hudx.tutorial(game, dt); this.hudx.update(game, dt);
     this.mapT -= dt;
     if (this.mapT <= 0) { this.mapT = 0.06; this._drawMap(game); }
   }
@@ -733,15 +627,17 @@ export class UI {
       const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 70 && !e.isBoss) continue;
       _v.set(e.x, 1.5, e.z); px.worldToScreen(_v, _s);
       if (_s.x > 8 && _s.x < W - 8 && _s.y > 8 && _s.y < H - 8) continue;
-      list.push({ x: _s.x, y: _s.y, d: e.isBoss ? -1 : d, boss: !!e.isBoss, near: d < 26 });
+      list.push({ x: _s.x, y: _s.y, d: e.isBoss ? -1 : d, boss: !!e.isBoss, near: d < 26, big: (e.tellT || 0) > 0.15 });
     }
     list.sort((a, b) => a.d - b.d);
     for (let i = 0; i < A.length; i++) {
       const a = A[i], t = list[i];
       if (!t) { if (!a.classList.contains('hidden')) a.classList.add('hidden'); continue; }
-      const dx = t.x - cx, dy = t.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - m) / Math.max(1, Math.abs(dy)));
-      a.className = 'tarrow' + (t.boss ? ' boss' : t.near ? ' near' : '');
-      a.style.transform = `translate(${Math.round(cx + dx * k)}px, ${Math.round(cy + dy * k)}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+      const dx = t.x - cx, dy = t.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? 150 : 84)) / Math.max(1, Math.abs(dy))); // kept clear of the bars along the bottom and the panels along the top
+      a.className = 'tarrow' + (t.boss ? ' boss' : t.near ? ' near' : '') + (t.big ? ' big' : '');
+      let ax = cx + dx * k, ay = cy + dy * k;
+      if (ax < 390 && ay < 170) ay = 176; else if (ax > W - 210 && ay < 250) ax = W - 216; // never drawn over the objective panel or the map
+      a.style.transform = `translate(${Math.round(ax)}px, ${Math.round(ay)}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
     }
   }
   // First steps, one at a time: a prompt appears when the thing can be done and clears when the player does it.
@@ -784,7 +680,11 @@ export class UI {
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const x = x0 + (i + 0.5) * cs, z = z0 + (j + 0.5) * cs, o = (j * nx + i) * 4;
       const inside = W.inside ? W.inside(x, z) : Math.abs(x) < half && Math.abs(z) < half;
-      if (!inside) { D[o + 3] = 0; continue; }
+      if (!inside) { // beyond the footprint: water, the drop, or the town terrace
+        const wet = W.waterY != null && Math.abs(x) < half + 1.3 && Math.abs(z) < half + 1.3 || (W.waterY != null && W.arena && W.arena.rimGround && W.arena.rimGround[ti] === 'water');
+        if (wet) { const sh = W.sdLand && W.sdLand(x, z) > -3.5; D[o] = ti ? (sh ? 18 : 8) : (sh ? 150 : 112); D[o + 1] = ti ? (sh ? 52 : 34) : (sh ? 214 : 186); D[o + 2] = ti ? (sh ? 46 : 32) : (sh ? 226 : 210); D[o + 3] = 255; } else D[o + 3] = 0;
+        continue; }
+      if (W.bridges && W.bridges.at(x, z)) { const s = W.bridges.at(x, z), up = !s.gone; D[o] = ti ? (up ? 96 : 20) : (up ? 176 : 120); D[o + 1] = ti ? (up ? 132 : 40) : (up ? 124 : 190); D[o + 2] = ti ? (up ? 120 : 36) : (up ? 76 : 212); D[o + 3] = 255; continue; }
       let k = 0; if (W.districtAt) { const d = W.districtAt(x, z); if (d != null) { if (typeof d === 'number') k = d; else { k = ds.indexOf(d); if (k < 0) { if (!idx.has(d.id ?? d.name ?? d)) idx.set(d.id ?? d.name ?? d, idx.size); k = idx.get(d.id ?? d.name ?? d); } } } }
       const t = tints[((k % tints.length) + tints.length) % tints.length], edge = W.inside && !(W.inside(x + cs, z) && W.inside(x - cs, z) && W.inside(x, z + cs) && W.inside(x, z - cs));
       D[o] = edge ? (ti ? 47 : 150) : t[0]; D[o + 1] = edge ? (ti ? 107 : 120) : t[1]; D[o + 2] = edge ? (ti ? 76 : 92) : t[2]; D[o + 3] = 255;
@@ -807,8 +707,8 @@ export class UI {
     el.style.transform = `translate(${Math.round(cx + dx * k)}px, ${Math.round(cy + dy * k)}px) translate(-50%, -50%)`;
   }
   _drawMap(game) {
-    const g = this.h.map, S = 75, c = S / 2, px = this.app.px, p = game.player, ti = Theme.idx;
-    const R = p.stats.radar, k = c / R;
+    const g = this.h.map, S = g.canvas.width, c = S / 2, px = this.app.px, p = game.player, ti = Theme.idx;
+    const R = p.stats.radar * (S > 80 ? 1.5 : 1), k = c / R; // the enlarged map also sees further
     const rx = px.right.x, rz = px.right.z, rl = Math.hypot(rx, rz) || 1;
     const ux = -px.viewDir.x, uz = -px.viewDir.z, ul = Math.hypot(ux, uz) || 1;
     const P = (x, z) => { const dx = x - p.x, dz = z - p.z; return [c + ((dx * rx + dz * rz) / rl) * k, c - ((dx * ux + dz * uz) / ul) * k]; };
@@ -829,7 +729,14 @@ export class UI {
       g.setLineDash([]);
     }
     g.fillStyle = ti ? '#1d3a2c' : '#c9b79a';
-    for (const o of W.obstacles) { if (!o.alive || o.h < 1.2) continue; const [oa, ob] = P(o.x, o.z); g.fillRect(oa - 1, ob - 1, 2, 2); }
+    for (const o of W.obstacles) { if (!o.alive || o.h < 1.2 || o.kind === 'gap') continue; const [oa, ob] = P(o.x, o.z); g.fillRect(oa - 1, ob - 1, 2, 2); }
+    // border landmarks: docks, gates and tunnel mouths, and any boats on the lanes
+    g.fillStyle = ti ? '#7fd8b0' : '#8a5a3a'; for (const gw of W.gateways || []) { const [oa, ob] = P(gw.x, gw.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillRect(oa - 1.5, ob - 1.5, 3, 3); }
+    { const sv = game.zones && game.zones.tramSvc, TL = W.tramLine; // the tram: where it is, or how long until the next one
+      if (sv && TL && !sv.wrecked) { const t = sv.tram, [ha, hb] = P(TL.ax + TL.dx * sv.haltU, TL.az + TL.dz * sv.haltU); g.fillStyle = ti ? '#ffb02a' : '#d8442f'; g.fillRect(ha - 1, hb - 1, 2, 2);
+        if (t) { const [oa, ob] = P(t.x, t.z); g.fillRect(oa - 2, ob - 2, 4, 4); } else if (sv.eta() < 99) { g.font = '7px monospace'; g.fillText(Math.ceil(sv.eta()) + 's', Math.min(S - 16, ha + 3), Math.max(8, hb + 2)); } } }
+    for (const v of vehiclesOf(game)) { if (!v.alive || v.x === undefined || !v.active) continue; const [oa, ob] = P(v.x, v.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillStyle = v.team === 1 ? '#ff4a5a' : v.team === 0 ? (ti ? '#2ee6ff' : '#3aa85a') : (ti ? '#b8b8c0' : '#8a6a4a'); g.fillRect(oa - 1.5, ob - 1, 3, 2); }
+    if (W.waterLife) { g.fillStyle = ti ? '#c8fff0' : '#ffffff'; for (const bt of W.waterLife.boats) { if (bt.x === undefined) continue; const [oa, ob] = P(bt.x, bt.z); g.fillRect(oa - 1, ob - 0.5, 2, 1.5); } }
     { // the current goal: a pulsing marker, pinned to the rim when it is out of radar range
       const gl = st && st.goal ? st.goal() : null; this._goal = gl;
       if (gl) { let [ga, gb] = P(gl.x, gl.z); const dd = Math.hypot(ga - c, gb - c), lim = c - 4; if (dd > lim) { ga = c + ((ga - c) / dd) * lim; gb = c + ((gb - c) / dd) * lim; }
@@ -840,18 +747,26 @@ export class UI {
       if (!e.alive) continue;
       let [a, b] = P(e.x, e.z);
       const out = a < 1 || b < 1 || a > S - 2 || b > S - 2;
+      if (out && e.post && e.post.asleep) continue; // a garrison at its post, out of radar range, is not on the scope
       a = clamp(a, 1, S - 2); b = clamp(b, 1, S - 2);
       g.fillStyle = e.isBoss ? '#ff2e88' : out ? (ti ? '#8a2f25' : '#e8a0b0') : (ti ? '#ff3b2a' : '#e0527a');
-      const sz = e.isBoss ? 5 : 2;
-      g.fillRect(Math.round(a - sz / 2), Math.round(b - sz / 2), sz, sz);
+      // shape as well as colour: a boss is a diamond, a vehicle a bar, everything else a point-up triangle
+      if (e.isBoss) { g.beginPath(); g.moveTo(a, b - 3.5); g.lineTo(a + 3.5, b); g.lineTo(a, b + 3.5); g.lineTo(a - 3.5, b); g.closePath(); g.fill(); }
+      else if (e.def && e.def.vehicle) g.fillRect(Math.round(a - 2), Math.round(b - 1), 4, 2);
+      else { g.beginPath(); g.moveTo(a, b - 1.9); g.lineTo(a + 1.8, b + 1.5); g.lineTo(a - 1.8, b + 1.5); g.closePath(); g.fill(); }
     }
-    g.fillStyle = ti ? '#fff' : '#4a2f2a'; g.fillRect(c - 1.5, c - 1.5, 3, 3);
+    for (const q of game.pings || []) { // where reinforcements are coming in: an expanding ring, pinned to the rim when out of range
+      let [a, b] = P(q.x, q.z); const dd = Math.hypot(a - c, b - c), lim = c - 3; if (dd > lim) { a = c + ((a - c) / dd) * lim; b = c + ((b - c) / dd) * lim; }
+      const k = (q.t * 1.6) % 1; g.strokeStyle = ti ? '#ffb02e' : '#ff7a3a'; g.globalAlpha = (1 - k) * Math.min(1, (q.T - q.t) * 2); g.lineWidth = q.big ? 2 : 1.5; g.beginPath(); g.arc(a, b, 2 + k * (q.big ? 9 : 6), 0, 6.283); g.stroke(); g.globalAlpha = 1;
+    }
+    g.fillStyle = ti ? '#fff' : '#4a2f2a'; g.beginPath(); g.arc(c, c, 2, 0, 6.283); g.fill(); // you: a round dot
     const [ax, ay] = P(p.x + Math.sin(p.aim) * R * 0.3, p.z + Math.cos(p.aim) * R * 0.3);
     g.strokeStyle = ti ? '#3ddc84' : '#d8553a'; g.beginPath(); g.moveTo(c, c); g.lineTo(ax, ay); g.stroke();
   }
   pulseScrap() { const n = this.h?.scrap; if (!n) return; n.classList.remove('pulse'); void n.offsetWidth; n.classList.add('pulse'); }
 
   banner(text, kind = 'info', dur = 2) {
+    if (this.hudx) { this.hudx.banner(text, kind, dur); return; } // queued: one at a time, off the centre of the screen (ui/hudx.js)
     const b = el(`<div class="panel bn ${kind}">${esc(text)}</div>`);
     if (!Theme.idx && /^Tabs\b/.test(String(text))) this.app.audio.play('tabs', { mood: kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     this.bannerEl.append(b);
@@ -859,10 +774,12 @@ export class UI {
     setTimeout(() => { b.classList.add('out'); setTimeout(() => b.remove(), 320); }, dur * 1000);
   }
   floatText(x, y, z, text, cls = 'dmg') {
+    if (this.hudx && this.hudx.float(x, y, z, text, cls)) return; // merged into a live number, capped, or a [G] prompt sent to its slot
     let f = this.ftPool.find((q) => q.life <= 0);
     if (!f) f = this.ftPool[0];
     f.life = f.T = cls === 'crit' ? 0.9 : 0.7; f.x = x; f.y = y; f.z = z;
     f.d.textContent = text; f.d.className = 'ft ' + cls;
+    if (this.hudx) this.hudx.noteFloat(f, text, cls);
   }
 
   // ---------------- overlays ----------------
@@ -872,25 +789,30 @@ export class UI {
     this.overlayEl.append(el(`<div class="overlay"><div class="panel card">
       <h1 class="h">${esc(w('paused'))}</h1><div class="subt">${esc(tx(this.app.battle.mission.goal))}</div>
       ${Theme.idx || this.pauseSettings ? '' : this._noteHtml()}
-      ${this.pauseSettings ? `<div class="setwrap" style="margin:0 auto 14px">${this._settingsHtml(false)}</div>` : `<div class="pausekeys">${(() => { const k = this.keys(); return [[k.up + k.left + k.down + k.right, 'Move'], ['LMB / RMB', L('Utensils', 'Weapons')], [k.dash, 'Dash'], [k.special, L('Driver special', 'Pilot special')], [k.packL + ' / ' + k.packR, L('Packs', 'Back units')], [k.vent, L('Cool off', 'Vent heat')]].map(([a, b]) => `<span class="kcap">${esc(a)}</span><span>${esc(b)}</span>`).join(''); })()}</div>`}
-      <div class="btns"><button class="btn" data-a="resume">Resume</button><button class="btn alt" data-a="psettings">${this.pauseSettings ? 'Back' : Theme.idx ? 'Calibration' : 'Settings'}</button><button class="btn alt" data-a="retry">${esc(w('retry'))}</button><button class="btn danger" data-a="abort">${Theme.idx ? 'Abort' : 'Go Home'}</button></div>
+      ${this.pauseGuide ? this.hudx.guideHtml() : this.pauseSettings ? `<div class="setwrap" style="margin:0 auto 14px">${this._settingsHtml(false)}</div>` : `<div class="pausekeys">${(() => { const k = this.keys(); return [[k.up + k.left + k.down + k.right, 'Move'], ['LMB / RMB', L('Utensils', 'Weapons')], [k.dash, 'Dash'], [k.special, L('Driver special', 'Pilot special')], [k.packL + ' / ' + k.packR, L('Packs', 'Back units')], [k.vent, L('Cool off', 'Vent heat')]].map(([a, b]) => `<span class="kcap">${esc(a)}</span><span>${esc(b)}</span>`).join(''); })()}</div>`}
+      <div class="btns"><button class="btn" data-a="resume">Resume</button><button class="btn alt" data-a="psettings">${this.pauseSettings ? 'Back' : Theme.idx ? 'Calibration' : 'Settings'}</button><button class="btn alt" data-a="guide">${this.pauseGuide ? 'Back' : Theme.idx ? 'Field guide' : 'Guide'}</button><button class="btn alt" data-a="retry">${esc(w('retry'))}</button><button class="btn danger" data-a="abort">${Theme.idx ? 'Abort' : 'Go Home'}</button></div>
     </div></div>`));
     document.body.classList.remove('battle'); this.cursor.classList.add('hidden');
   }
-  hidePause() { this.overlayEl.innerHTML = ''; this.pauseSettings = false; this.rebind = null; document.body.classList.add('battle'); this.cursor.classList.remove('hidden'); }
+  hidePause() { this.overlayEl.innerHTML = ''; this.pauseSettings = false; this.pauseGuide = false; this.rebind = null; this.padRebind = null; this.app.input.padWait = null; document.body.classList.add('battle'); this.cursor.classList.remove('hidden'); }
 
   showResult(r, onContinue) {
     this.overlayEl.innerHTML = '';
     this.onContinue = onContinue;
     const ti = Theme.idx;
-    const lines = r.lines.map((l) => `<span class="${l.mute ? 'mute' : ''}">${esc(l.k)}</span><span class="a ${l.mute ? 'mute' : ''}">${l.v}</span>`).join('');
-    this.overlayEl.append(el(`<div class="overlay"><div class="panel card">
+    // what paid first, then the total; the notes (time, counts, extras) sit apart underneath
+    const row = (l) => `<span class="${l.mute ? 'mute' : ''}">${esc(l.k)}</span><span class="a ${l.mute ? 'mute' : ''}">${l.v}</span>`;
+    const lines = r.lines.filter((l) => !l.mute).map(row).join(''), notesHtml = r.lines.filter((l) => l.mute).map(row).join('');
+    this.overlayEl.append(el(`<div class="overlay"><div class="panel card result">
       <h1 class="h ${r.win ? '' : 'bad'}">${esc(r.win ? w('win') : w('lose'))}</h1>
       <div class="subt">${esc(r.sub)}</div>
       ${r.postcard ? `<div class="postcard"><img src="${r.postcard}" alt=""><span>${esc(r.cap || '')}</span></div>` : ''}
-      <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot">+${r.total.toLocaleString()}</span></div>
-      <div class="btns">${r.win ? '' : `<button class="btn" data-a="retry">${esc(w('retry'))}</button>`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
+      <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot" id="r-tot">+${r.total.toLocaleString()}</span></div>
+      ${notesHtml ? `<div class="lines notes">${notesHtml}</div>` : ''}
+      ${this.hudx.resultExtras(r)}
+      <div class="btns">${r.win ? '' : `<button class="btn" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
     </div></div>`));
+    this.hudx.animateTotal(this.overlayEl.querySelector('#r-tot'), r.total);
     if (!ti && r.win) {
       const says = ['Would queue again.', 'Compliments to the chef!', 'Lively atmosphere. Bring a napkin.', 'Generous portions.', 'Best lunch rush in years.', 'Everyone left full.'][(Math.random() * 6) | 0];
       const sub = this.overlayEl.querySelector('.subt'), card = this.overlayEl.querySelector('.card'), S = r.stats || {};
@@ -916,42 +838,64 @@ export class UI {
     this.onContinue = onDone;
     const t = save.totals || { kills: 0, time: 0, sorties: 0, earned: 0 };
     const owned = save.owned.filter((id) => PARTS[id] && PARTS[id].price > 0).length;
-    const lines = [['Pilots who woke up', t.kills.toLocaleString()], ['Sorties flown', t.sorties], ['Time at the controls', fmtTime(t.time)], ['Parts in the pantry', owned], ['Hatchlings carried out', 'forty-one, counted']];
+    // What is claimed here has to match the story: about one in five woke, the Chorus had already spent the rest, and Tabs
+    // counts only what somebody walked to. "recovered" is that hand count (pilots picked up alive in the war layer).
+    const rec = save.recovered || 0;
+    const lines = [
+      [tx(['Frames and machines stopped', 'Frames and machines silenced']), t.kills.toLocaleString()],
+      [tx(['Sleepers carried out awake', 'Pilots recovered alive']), rec > 0 ? rec.toLocaleString() + tx([', counted by hand', ', counted by hand']) : tx(['Tabs is still counting', 'count in progress'])],
+      [tx(['Hatchlings awake', 'Hatchlings awake']), tx(['forty-one, counted twice', 'forty-one, counted twice'])],
+      [tx(['Shifts worked', 'Sorties flown']), t.sorties], [tx(['Time at the pass', 'Time at the controls']), fmtTime(t.time)], [tx(['Parts in the pantry', 'Parts in the bay']), owned]];
     const n = el(`<div class="overlay epi"><div class="panel card">
-      <h1 class="h">The Table Remains</h1>
-      <div class="subt">The Chorus is severed. The Long Table is closed. Everyone is awake.</div>
-      <p class="epitxt">Every frame you broke had a sleeper inside, and every one of them got up afterwards. Most are glad. Some chose the dream and are still angry, and they will be asked again in the morning, awake. Tabs is making toast for seven hundred and fifty-three.</p>
+      <h1 class="h">${esc(tx(['The Table Remains', 'The Table Remains']))}</h1>
+      <div class="subt">${esc(tx(['The Chorus has let go. The Long Table is closed. The ones who could wake are awake.', 'The Chorus is severed. The Long Table is closed. Those who could wake are awake.']))}</div>
+      <p class="epitxt">${esc(tx([
+        'Not every sleeper got up. About one in five did, and the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still cross, and they will be asked again in the morning, awake. Tabs is making toast, and he has counted the plates himself.',
+        'Not every pilot woke. About one in five did, and the Chorus had already spent the rest before you reached them. You stopped it being done to the hundreds still seated. Most of those are glad. Some chose the dream and are still angry, and they will be asked again in the morning, awake. T.A.B.S. has counted every canopy in person.']))}</p>
       <div class="lines">${lines.map(([k, v]) => `<span>${esc(k)}</span><span class="a">${esc(v)}</span>`).join('')}</div>
-      <p class="epitxt mute">The order sheet stays open. Both layers are yours to visit now: use the layer button in the kitchen, or F9.</p>
-      <div class="btns"><button class="btn" data-a="continue">Set the table</button></div>
+      <p class="epitxt mute">${esc(tx(['The order sheet stays open. The market is still there to look at: the dream, kept on purpose. Use the layer button in the kitchen, or F9.', 'The manifest stays open. The market layer is still there to look at: the dream, kept on purpose. Use the layer button in the bay, or F9.']))}</p>
+      <p class="epitxt">${esc(tx(['The survivors choose. The table remains.', 'The survivors choose. The table remains.']))}</p>
+      <div class="btns"><button class="btn" data-a="continue">${esc(tx(['Set the table', 'Stand down']))}</button></div>
     </div></div>`);
     this.overlayEl.append(n);
+    document.body.classList.add('talking');
+    const done = this.onContinue; this.onContinue = () => { document.body.classList.remove('talking'); done && done(); };
   }
 
   reveal(onDone) {
     this.overlayEl.innerHTML = '';
-    const n = el(`<div id="reveal"><div class="big">DREAM FAILURE</div><div class="sm">LONG TABLE BROADCAST LOST // WAR LAYER EXPOSED</div></div>`);
+    // Four beats: the market interface tears away in strips over the last thing the dream said; everything goes black and
+    // quiet; the title lands; the plain statement of what happened. Then the bay.
+    const strips = Array.from({ length: 11 }, (_, i) => `<i class="tear" style="top:${i * 9.1}vh;--i:${i};--d:${i % 2 ? 1 : -1}"></i>`).join('');
+    const n = el(`<div id="reveal">${strips}<div class="was">It is nice in here.</div><div class="big">DREAM FAILURE</div><div class="sm">LONG TABLE BROADCAST LOST // WAR LAYER EXPOSED</div></div>`);
     this.overlayEl.append(n);
-    setTimeout(() => { n.remove(); onDone(); }, 3600);
+    document.body.classList.add('breaking');
+    const A = this.app.audio, at = (ms, f) => setTimeout(f, ms);
+    at(30, () => n.classList.add('s1'));
+    at(1300, () => { n.classList.remove('s1'); n.classList.add('s2'); A.setMusic('none'); A.play('rumble', { vol: 0.9 }); });
+    at(2700, () => { n.classList.remove('s2'); n.classList.add('s3'); A.play('alarm', { vol: 0.5 }); });
+    at(5200, () => { n.remove(); document.body.classList.remove('breaking'); onDone(); });
   }
 
   // ---------------- per frame ----------------
   update(dt) {
     this.t += dt;
+    this.build.tick(dt);
     const d = this.dlg;
     if (d) {
       const b = d.beat;
       if (d.n < b.t.length) {
-        d.acc += dt * 52;
+        d.acc += dt * 90;
         const add = Math.floor(d.acc);
         if (add > 0) {
           d.acc -= add; d.n = Math.min(b.t.length, d.n + add);
           d.txt.textContent = b.t.slice(0, d.n);
           const ch = b.t[d.n - 1];
-          if (ch && ch !== ' ') this.app.audio.play('talk', b.s === 'You' ? { f: 300, wave: 'triangle' } : b.s === 'Tabs' ? { f: 640 } : { f: 180, wave: 'sawtooth' });
+          if (ch && ch !== ' ' && (d.n & 1)) this.app.audio.play('talk', b.s === 'You' ? { f: 300, wave: 'triangle' } : b.s === 'Tabs' ? { f: 640 } : b.s === 'The Chorus' ? { f: 420 + ((d.n * 37) % 5) * 45, wave: 'sine', who: 'chorus' } : b.s === 'Line 22' ? { f: 380, wave: 'triangle' } : { f: 180, wave: 'sawtooth' }); // the Chorus: several soft voices, never quite the same note
         }
       }
-      drawPortrait(d.cv, b.s, b.m, this.t, this.app.save.paint);
+      const sv = this.app.save;
+      drawPortraitHi(d.cv, b.s, b.m, this.t, { paint: sv.paint, head: sv.loadout && sv.loadout.head, knowsChorus: !!(sv.seen && sv.seen.m9), text: b.t });
     }
     const px = this.app.px;
     for (const f of this.ftPool) {

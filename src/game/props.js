@@ -300,25 +300,46 @@ export function explosiveBarrel(b, P, horror) {
 }
 
 // Decor outside the play area.
-export function rimDecor(b, P, r, arenaId, horror, half) {
+// The camera looks down along (-0.61, -0.5, -0.61): anything standing beyond the +x / +z sides hides floor 1.224 x its height back
+// into the level. NEAR_K is that reach; a camera-side piece must stand NEAR_K x height (+ a margin) clear of the square.
+export const NEAR_K = 1.224, NEAR_PAD = 2.2;
+export function rimDecor(b, P, r, arenaId, horror, half, baseY = 0) {
   const band = 18;
-  const place = (fn, count, minD = 3, maxD = band, tall = true) => {
+  const place = (fn, count, minD = 3, maxD = band, tall = true, hEst = 0, farOnly = false) => {
     for (let i = 0; i < count; i++) {
-      const side = r.int(0, 3), along = r.range(-half - 6, half + 6);
+      let side = r.int(0, 3); const along = r.range(-half - 6, half + 6);
+      if (farOnly) side = side === 0 ? 1 : side === 2 ? 3 : side; // towers, cranes and wheels stand on the far sides only
       const near = side === 0 || side === 2; // sides facing the camera: keep tall decor well back
-      const d = half + (near && tall ? r.range(13, maxD + 8) : r.range(minD, maxD));
+      let d = half + (near && tall ? r.range(13, maxD + 8) : r.range(minD, maxD));
+      if (near && hEst) d = Math.max(d, half + (hEst + baseY) * NEAR_K + NEAR_PAD + 1.5); // low pieces too: far enough out that they hide no floor
       const x = side === 0 ? along : side === 1 ? along : side === 2 ? d : -d;
       const z = side === 0 ? d : side === 1 ? -d : along;
-      const yaw = [Math.PI, 0, -H, H][side];
-      b.at(x, 0, z, yaw).fade(Math.min(0.55, (d - half) / band * 0.6), P.bgc);
-      fn(x, z, d - half);
+      const yaw = near ? (side === 0 ? 0 : H) : [Math.PI, 0, -H, H][side]; // camera-side pieces show their fronts to the camera, not blank backs
+      b.at(x, baseY, z, yaw).fade(Math.min(horror ? 0.28 : 0.55, (d - half) / band * (horror ? 0.3 : 0.6)), P.bgc);
+      fn(x, z, d - half, near ? (side === 0 ? 1 : 2) : 0);
     }
     b.at().fade(0);
   };
-  const building = () => {
-    const w = r.range(3.5, 7), h = r.range(3.5, 9), d = r.range(3.5, 6);
-    b.box(P.bldg, w, h, d, 0, h / 2, 0);
-    b.tbox(P.roof, w + 0.5, 0.9, d + 0.5, 0.86, 0.6, 0, h + 0.45, 0);
+  // war layer: the palette's building and roof colours are near-black, which turned the border into black masses.
+  // Lift them to a readable mid-dark (walls cold grey, roofs rust) and give every roof a pale edge.
+  const mixHex = (a, c, k) => { const ar = a >> 16, ag = (a >> 8) & 255, ab = a & 255, cr = c >> 16, cg = (c >> 8) & 255, cb = c & 255; return (Math.round(ar + (cr - ar) * k) << 16) | (Math.round(ag + (cg - ag) * k) << 8) | Math.round(ab + (cb - ab) * k); };
+  const BL = horror ? mixHex(P.bldg, 0x7a8494, 0.5) : P.bldg, RF = horror ? mixHex(P.roof, 0x8a6a5c, 0.5) : P.roof, EDGE_C = horror ? mixHex(P.roof, 0xb0b8c8, 0.5) : P.cloth2;
+  const building = (bx, bz, out, near) => {
+    const w = r.range(3.5, 7); let h = r.range(3.5, 9); const d = r.range(3.5, 6);
+    // camera side: the whole building (roof included) stays under the sightline to the edge of the level
+    if (near) h = Math.max(2.4, Math.min(h, (out - d / 2 - 0.4 - NEAR_PAD) / NEAR_K - 0.9 - baseY));
+    b.box(BL, w, h, d, 0, h / 2, 0);
+    b.tbox(RF, w + 0.5, 0.9, d + 0.5, 0.86, 0.6, 0, h + 0.45, 0);
+    b.box(EDGE_C, w + 0.56, 0.1, d + 0.56, 0, h + 0.05, 0); // eaves: a pale line under the roof so the block reads as a building
+    if (near) { // the roof is what the camera sees most of: a ridge, a skylight, a tank or a planter
+      const rt = h + 0.92;
+      b.box(horror ? P.metalD : P.cloth2, w * 0.62, 0.1, 0.22, 0, rt, 0);
+      if (horror) { b.gbox(P.glow, 1.6, 0.9, 0.06, 0.6, -w * 0.18, rt + 0.02, d * 0.12); b.cyl(P.metal, 0.42, 0.42, 0.5, 6, w * 0.22, rt + 0.22, -d * 0.16); b.box(P.accent, w * 0.5, 0.08, 0.08, 0, rt + 0.06, d * 0.3); }
+      else { b.gbox(0xfff2c0, 0.9, 0.9, 0.06, 0.6, -w * 0.18, rt + 0.02, d * 0.12); b.box(P.wood, 1.1, 0.24, 0.5, w * 0.2, rt + 0.1, -d * 0.16); b.ball(P.plant, 0.26, 0, w * 0.2 - 0.25, rt + 0.34, -d * 0.16); b.ball(P.food1, 0.2, 0, w * 0.2 + 0.22, rt + 0.32, -d * 0.16); }
+      // and the side wall that faces the camera gets a row of windows of its own
+      const sr = Math.max(1, Math.floor(h / 1.9)), sc = Math.max(1, Math.floor(d / 1.6));
+      for (let i = 0; i < sc; i++) for (let j = 0; j < sr; j++) { const wz = -d / 2 + (i + 0.5) * (d / sc), wy = 1.4 + j * 1.8; if (wy > h - 0.5) continue; const sx = near === 2 ? -1 : 1; if ((i + j) % 3 !== 2) b.gbox(P.win, horror ? 1.7 : 1.2, 0.08, 0.8, 0.6, sx * (w / 2 + 0.02), wy, wz); else b.box(P.metalD, 0.08, 0.8, 0.6, sx * (w / 2 + 0.02), wy, wz); }
+    }
     const cols = Math.floor(w / 1.4), rows = Math.floor(h / 1.9);
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
       const lit = r.chance(horror ? 0.25 : 0.7);
@@ -330,9 +351,10 @@ export function rimDecor(b, P, r, arenaId, horror, half) {
     b.box(horror ? P.metalD : P.wood, 0.9, 1.5, 0.1, -w * 0.25, 0.75, d / 2 + 0.03); b.box(horror ? P.accent : P.cloth2, 1.0, 0.1, 0.14, -w * 0.25, 1.56, d / 2 + 0.05);
     b.box(P.roof, w + 0.2, 0.14, 0.2, 0, h - 0.1, d / 2 + 0.06);
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) { const wx = -w / 2 + (i + 0.5) * (w / cols), wy = 1.4 + j * 1.8; b.box(horror ? P.metalD : P.cloth2, 0.76, 0.08, 0.14, wx, wy - 0.46, d / 2 + 0.05); if (!horror && (i + j) % 2 === 0) { b.box(P.wood, 0.7, 0.14, 0.2, wx, wy - 0.56, d / 2 + 0.1); b.ball(P.plant, 0.14, 0, wx - 0.16, wy - 0.44, d / 2 + 0.12); b.ball(P.food1, 0.08, 0, wx + 0.14, wy - 0.4, d / 2 + 0.12); } if (horror && (i * 3 + j) % 4 === 0) { b.box(P.woodD, 0.8, 0.1, 0.05, wx, wy + 0.1, d / 2 + 0.08, 0, 0, 0.3); b.box(P.woodD, 0.8, 0.1, 0.05, wx, wy - 0.14, d / 2 + 0.08, 0, 0, -0.2); } }
-    if (horror) { b.cyl(P.metalD, 0.1, 0.1, h * 0.8, 5, w / 2 + 0.12, h * 0.45, d * 0.2); b.box(P.metalD, 0.5, 0.4, 0.4, w * 0.2, h + 0.9, -d * 0.2); for (let i = 0; i < 3; i++) b.box(0x101114, 0.52, 0.04, 0.3, w * 0.2, h + 0.78 + i * 0.1, -d * 0.2); }
-    else { b.box(P.bldg, 0.6, 1.2, 0.6, w * 0.3, h + 1.2, -d * 0.2); b.box(P.roof, 0.7, 0.14, 0.7, w * 0.3, h + 1.84, -d * 0.2); }
-    if (horror && r.chance(0.5)) { b.cyl(P.metalD, 0.08, 0.08, 3, 5, w * 0.3, h + 2, 0); b.gbox(P.glow, 2.4, 0.2, 0.2, 0.2, w * 0.3, h + 3.5, 0); }
+    if (horror && near) { b.cyl(P.metalD, 0.1, 0.1, h * 0.8, 5, -w / 2 - 0.12, h * 0.45, d * 0.2); }
+    else if (horror) { b.cyl(P.metalD, 0.1, 0.1, h * 0.8, 5, w / 2 + 0.12, h * 0.45, d * 0.2); b.box(P.metalD, 0.5, 0.4, 0.4, w * 0.2, h + 0.9, -d * 0.2); for (let i = 0; i < 3; i++) b.box(0x101114, 0.52, 0.04, 0.3, w * 0.2, h + 0.78 + i * 0.1, -d * 0.2); }
+    else if (!near) { b.box(P.bldg, 0.6, 1.2, 0.6, w * 0.3, h + 1.2, -d * 0.2); b.box(P.roof, 0.7, 0.14, 0.7, w * 0.3, h + 1.84, -d * 0.2); }
+    if (horror && r.chance(0.5) && !near) { b.cyl(P.metalD, 0.08, 0.08, 3, 5, w * 0.3, h + 2, 0); b.gbox(P.glow, 2.4, 0.2, 0.2, 0.2, w * 0.3, h + 3.5, 0); }
     if (!horror && r.chance(0.5)) for (let i = 0; i < 5; i++) b.box(i % 2 ? P.cloth2 : P.cloth1, w / 5, 0.08, 1.2, -w / 2 + (i + 0.5) * w / 5, 2.4, d / 2 + 0.55, 0.3);
   };
   const tree = () => {
@@ -363,5 +385,5 @@ export function rimDecor(b, P, r, arenaId, horror, half) {
     peak: [[pine, 30], [building, 8], [stack, 2]],
     kitchen: [[building, 22], [stack, 6]],
   }[arenaId];
-  for (const [fn, n] of sets) place(fn, n, fn === wheel || fn === crane ? 6 : 3.5, fn === wheel ? 12 : band, fn !== bigStall && fn !== tree);
+  for (const [fn, n] of sets) place(fn, n, fn === wheel || fn === crane ? 6 : 3.5, fn === wheel ? 12 : band, fn !== bigStall && fn !== tree, fn === tree ? 4.5 : fn === bigStall ? 3.4 : fn === pine ? 7 : 0, fn === wheel || fn === crane || fn === stack);
 }

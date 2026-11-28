@@ -203,6 +203,7 @@ export class Destruct {
   }
   // Area damage to the level itself: stomps, charges, big shots, events.
   wreckArea(x, z, r, dmg, src) {
+    { const sk = this.game && this.game.world && this.game.world.skyline; if (sk) try { sk.blast(x, z, r, dmg, this.game); } catch (e) { /* the fronts beyond the edge are optional */ } }
     const g = this.game, list = [];
     for (const o of this.world.obstacles) if (o.alive && o.hp !== undefined && o.hp < 1e8 && Math.abs(o.x - x) < o.hx + r && Math.abs(o.z - z) < o.hz + r) list.push(o);
     this._src = src || { x, z };

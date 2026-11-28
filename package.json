@@ -1,12 +1,20 @@
 {
   "name": "harvest-protocol",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "node tests/lint.mjs",
+    "test": "node tests/run.mjs fast",
+    "test:quick": "node tests/run.mjs fast --no-browser",
+    "test:long": "node tests/run.mjs long",
+    "test:smoke": "node tests/smoke.browser.mjs"
   },
   "dependencies": {
     "@fontsource/pixelify-sans": "^5.1.0",
@@ -14,6 +22,7 @@
     "three": "0.170.0"
   },
   "devDependencies": {
+    "playwright": "^1.65.1",
     "vite": "^6.0.0"
   }
 }

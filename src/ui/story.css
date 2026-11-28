@@ -1,0 +1,51 @@
+/* ================= story scenes: dialogue, epilogue, the reality break, boss cards ================= */
+/* while a scene plays, the kitchen / bay interface under it goes dark and stops taking clicks */
+body.talking #hub { opacity: 0.12; filter: saturate(0.4); pointer-events: none; transition: opacity 0.25s; }
+body.talking #dialog { background: linear-gradient(0deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0.45)); }
+.overlay.epi { background: rgba(0, 0, 0, 0.82); }
+.overlay.epi .card { max-width: 640px; max-height: 92vh; overflow: auto; }
+.dbox .skip { top: -44px; }
+.dbox .who.chorus { color: #c48aff; letter-spacing: 0.06em; }
+body[data-theme='horror'] .dbox .who.chorus { color: #ff78dc; }
+/* the line where Tabs becomes T.A.B.S.: the portrait frame flares once and the name slides in */
+@keyframes turned-cv { 0% { filter: brightness(3) saturate(0); transform: scale(1.08); } 60% { filter: brightness(1.4); } 100% { filter: none; transform: none; } }
+@keyframes turned-who { 0% { letter-spacing: 0.6em; opacity: 0; } 100% { letter-spacing: normal; opacity: 1; } }
+.dbox canvas.turned { animation: turned-cv 0.9s ease-out 1; }
+.dbox .who.turned { animation: turned-who 0.7s ease-out 1; }
+
+/* the reality break (mission 5): staged in four beats by ui.reveal() */
+#reveal { background: rgba(0, 0, 0, 0); transition: background 0.5s; overflow: hidden; }
+#reveal.s1 { background: rgba(0, 0, 0, 0.25); }
+#reveal.s2 { background: rgba(0, 0, 0, 0.92); }
+#reveal.s3 { background: rgba(0, 0, 0, 0.78); }
+#reveal .big { font-size: clamp(34px, 7.5vw, 110px); line-height: 1; opacity: 0; letter-spacing: 0.04em; }
+#reveal .sm { font-size: clamp(13px, 1.7vw, 22px); opacity: 0; transition: opacity 0.4s; }
+#reveal .was { font-family: var(--font-body, sans-serif); font-size: clamp(16px, 2.2vw, 30px); color: #fbe6b8; opacity: 0; transition: opacity 0.6s, filter 0.6s; }
+#reveal.s1 .was { opacity: 1; }
+#reveal.s2 .was { opacity: 0.5; filter: blur(3px) saturate(0); text-decoration: line-through; }
+#reveal.s3 .was { opacity: 0; }
+#reveal.s2 .big, #reveal.s3 .big { opacity: 1; }
+#reveal.s3 .sm { opacity: 1; }
+#reveal .tear { position: absolute; left: 0; right: 0; height: 9vh; background: linear-gradient(90deg, #fbe6b8, #f7b4a0 40%, #c48aff); opacity: 0; }
+#reveal.s1 .tear { opacity: 0.85; animation: tear-off 0.9s steps(7) forwards; animation-delay: calc(var(--i) * 0.07s); }
+@keyframes tear-off { 0% { transform: translateX(0); } 100% { transform: translateX(calc(var(--d) * 110vw)); opacity: 0; } }
+/* nothing of the market interface shows under the break */
+body.breaking #hud, body.breaking #banner, body.breaking #floats, body.breaking #cine { opacity: 0 !important; transition: opacity 0.35s; }
+
+/* the opening fly-over: no interface until the frame is on the ground */
+body.flyover #hud, body.flyover #floats { opacity: 0; pointer-events: none; }
+#hud { transition: opacity 0.35s; }
+
+/* boss cards: a strip along the bottom with a portrait inset of the boss, so neither the player nor the boss is covered */
+#cine.inset .bar.t { height: 0 !important; }
+#cine.inset .card { top: auto; bottom: 12vh; left: 4vw; right: auto; transform: none; text-align: left; display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; max-width: 62vw; }
+#cine.inset .card .cn { font-size: clamp(18px, 2.6vw, 34px); }
+#cine.inset .card .cs { grid-column: 2; }
+#cine.inset .lab { opacity: 0.85; }
+#cine.inset .skip { font-size: 0; }
+#cine.inset .skip::after { content: 'space to continue'; font-size: 12px; }
+/* while a boss card is up, the objective panel, boss bar and banners stand down: the name is said once */
+body.bosscard #banner, body.bosscard #hud, body.bosscard #floats { opacity: 0; transition: opacity 0.2s; }
+/* the Chorus speaking mid-fight: quieter than a Tabs banner, in its own colour */
+.bn.chorus { border-color: #c48aff; color: #7a4aa8; font-style: italic; opacity: 0.92; }
+body[data-theme='horror'] .bn.chorus { border-color: #ff78dc; color: #ffb0ea; font-style: normal; letter-spacing: 0.05em; }

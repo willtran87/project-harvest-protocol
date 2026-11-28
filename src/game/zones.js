@@ -5,6 +5,7 @@ import { toonMat } from '../gfx/build.js';
 import { buildTurret, BUILDERS } from '../mech/builders.js';
 import { PARTS } from '../mech/parts.js';
 import { Builder } from '../gfx/build.js';
+import { TramService } from './tram.js';
 
 const LOOK = {
   // [market colour, war colour]
@@ -161,33 +162,7 @@ export class Zones {
     const g = this.game, fx = g.fx, pl = g.player, hz = this.horror;
     // ---- the tram: every so often something comes down the rails, and it does not stop ----
     const TL = g.world.tramLine;
-    if (g.state === 'play' && !g.convoy && !g.boss && TL) {
-      const nx = TL.dz, nz = -TL.dx; // across the line
-      if (!this.tram) {
-        this.tramT -= dt;
-        if (this.tramT <= 0) {
-          const b = new Builder();
-          if (hz) { b.cbox(0x3c4148, 2.2, 1.6, 5.4, 0, 1.1, 0, 0.1); b.cbox(0x23262b, 2.4, 0.4, 5.8, 0, 0.4, 0, 0.06); b.gbox(0xff5a1a, 2, 1.6, 0.2, 0.06, 0, 1.4, 2.72); for (const z of [-1.8, 0, 1.8]) for (const x of [-1, 1]) b.cyl(0x121316, 0.4, 0.4, 0.3, 8, x, 0.4, z, 0, 0, Math.PI / 2); b.cbox(0xe9b22a, 2.3, 0.3, 0.4, 0, 0.8, 2.7, 0.04); }
-          else { b.rbox(0xd8442f, 2.0, 1.2, 5.2, 0, 1.0, 0, 0.2); b.rbox(0xfffbe8, 2.04, 0.7, 5.24, 0, 1.9, 0, 0.16); b.rbox(0xd8442f, 2.2, 0.16, 5.5, 0, 2.3, 0, 0.06); for (let i = -2; i <= 2; i++) for (const x of [-1.03, 1.03]) b.box(0x9fd8f0, 0.04, 0.44, 0.7, x, 1.9, i * 1.0); for (const z of [-1.7, 1.7]) for (const x of [-0.9, 0.9]) b.cyl(0x5a3a22, 0.36, 0.36, 0.24, 10, x, 0.36, z, 0, 0, Math.PI / 2); b.gbox(0xffe08a, 1.6, 0.3, 0.3, 0.06, 0, 1.2, 2.62); b.ball(0xffd84a, 0.16, 0, 0, 2.5, 2.2); }
-          const m = b.build(); m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-          const dir = Math.random() < 0.5 ? 1 : -1;
-          m.rotation.y = TL.yaw + (dir > 0 ? 0 : Math.PI); g.scene.add(m);
-          const u0 = dir > 0 ? 1.6 : TL.len - 1.6;
-          this.tram = { m, u: u0, x: TL.ax + TL.dx * u0, z: TL.az + TL.dz * u0, dir, hit: new Set(), ding: 0, line: TL };
-          m.position.set(this.tram.x, 0, this.tram.z);
-          g.banner(['Mind the tram!', 'CONVOY CROSSING'], 'warn', 1.6); g.audio.play('chime', { pitch: 1.4 }); g.audio.play('chime', { pitch: 1.1 });
-          { const ut = dir > 0 ? 8 : TL.len - 8; fx.telegraph(TL.ax + TL.dx * ut, TL.az + TL.dz * ut, 3, 1.4, hz ? 0xff7a2a : 0xffd84a); }
-        }
-      } else {
-        const t = this.tram; t.u += t.dir * 17 * dt; t.x = TL.ax + TL.dx * t.u; t.z = TL.az + TL.dz * t.u; t.m.position.set(t.x, 0, t.z); t.ding -= dt;
-        const fwx = TL.dx * t.dir, fwz = TL.dz * t.dir;
-        if (t.ding <= 0) { t.ding = 0.5; fx.ring(t.x + fwx * 5, t.z + fwz * 5, 0.4, 2.2, 0.3, hz ? 0xff7a2a : 0xffd84a, 1.6, 0.1); if (hz) fx.sparks(t.x + nx, 0.2, t.z + nz, 3, 0xffb060, 6); else fx.lit.spawn(t.x - fwx * 2.4, 2.8, t.z - fwz * 2.4, 0, 2, 0, 0.9, 0.3, 0.8, 0xffffff, 0xfff0f0, -0.3, 1.5); }
-        const shove = (e, dmg) => { const rx = e.x - t.x, rz = e.z - t.z, la = rx * nx + rz * nz, al = rx * TL.dx + rz * TL.dz; if (t.hit.has(e) || Math.abs(la) > 1.6 + (e.radius || 1) || Math.abs(al) > 3.4 || (e.gy || 0) > 2.2) return false; t.hit.add(e); const s = la >= 0 ? 1 : -1; if (e.knock) e.knock(s * 15 * nx + fwx * 6, s * 15 * nz + fwz * 6); fx.ring(e.x, e.z, 0.3, 2.4, 0.25, 0xffffff, 1.8, 1); fx.shake(0.2); return s; };
-        for (const e of g.enemyTargets) if (e.alive && !(e.def && e.def.fly) && shove(e, 0)) g.damage(e, 70, { x: e.x, z: e.z, y: 1.5, dx: fwx, dz: fwz, kind: 'ram' });
-        if (pl.alive && pl.y < 1) { const s = shove(pl, 0); if (s) { pl.vx += s * 16 * nx; if (pl.vz !== undefined) pl.vz += s * 16 * nz; pl.x += s * 1.2 * nx; pl.z += s * 1.2 * nz; pl.takeDamage(22, { dx: s * nx, dz: s * nz }); if (!hz) g.floatText(pl.x, 3, pl.z, 'Ding ding!', 'cozy'); } }
-        if (t.u > TL.len - 1.4 || t.u < 1.4) { g.scene.remove(t.m); t.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; this.tramT = rand(32, 46); }
-      }
-    }
+    if (TL) { if (!this.tramSvc) this.tramSvc = new TramService(g); this.tramSvc.update(dt, g.state === 'play' && !g.convoy && !g.boss); this.tram = this.tramSvc.tram; }
     // ---- market ambience: a murmuring crowd, and now and then a passing shower ----
     const snd = g.audio.ctx && g.audio.vol > 0;
     if (!hz && g.state === 'play') {
@@ -382,7 +357,7 @@ export class Zones {
     for (const o of this.orbs) { g.scene.remove(o.m); o.m.material.dispose(); }
     for (const m of this.props) { g.scene.remove(m); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     this.props.length = 0; this.pads.length = 0; this.bits.length = 0;
-    if (this.tram) { g.scene.remove(this.tram.m); this.tram = null; }
+    if (this.tramSvc) { this.tramSvc.dispose(); this.tramSvc = null; } this.tram = null;
     for (const d of this.dishes) this._dropDish(d);
     if (this.hot && this.hot.ring) { this.hot.ring.live = false; if (this.hot.ring.mesh) this.hot.ring.mesh.visible = false; }
     this.dishes.length = 0; this.pending.length = 0; this.hot = null;

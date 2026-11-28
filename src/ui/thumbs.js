@@ -93,6 +93,13 @@ export function partThumb(id, o = {}) {
   g.traverse((x) => { if (x.geometry) x.geometry.dispose(); }); mat.dispose();
   return url;
 }
+// Any built model (a small machine, a vehicle): rendered once, its geometry freed afterwards.
+export function objThumb(group, o = {}) {
+  const g = new THREE.Group(); g.add(group);
+  const url = shoot(g, o.size || 128, o.yaw ?? 0.78, o.pitch ?? 0.5, o.bg);
+  g.traverse((x) => { if (x.geometry) x.geometry.dispose(); });
+  return url;
+}
 // A whole frame, standing: lo is a loadout (missing slots take the defaults).
 export function frameThumb(lo = {}, o = {}) {
   const m = new Mech(lo, o.paint || {}, o.opts || {});

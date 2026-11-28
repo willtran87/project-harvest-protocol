@@ -1,4 +1,6 @@
 import { SPECIES_BUILDERS } from './species-build.js';
+import { layerWeapon } from './detail.js';
+import { smallWar } from './warsurf.js';
 // Weapon, back-unit and drone models. Chassis parts (legs, cores, heads, arms) live in animal.js.
 // Forward is +Z, up is +Y. Food colour keys (wood, crust, pot, ...) resolve to plate in the war layer.
 import * as THREE from 'three';
@@ -528,6 +530,7 @@ export function buildRoller(pal, mat) {
     b.sym((s) => { b.ball('cheek', 0.09, 0, s * 0.56, 0.02, 0.26, 0.5, 0.7, 1); });
     b.ball('eye', 0.09, 0, 0.6, -0.06, 0.12, 0.4, 0.5, 1); b.ball('eye', 0.09, 0, -0.6, -0.06, 0.12, 0.4, 0.5, 1);
   }
+  smallWar(b, mat, 'roller');
   const ball = b.build(mat);
   ball.position.y = 0.72;
   group.add(ball);
@@ -564,6 +567,7 @@ export function buildTurret(pal, mat) {
     b.ball(0xffe066, 0.2, 0, -1.25, 0.1, 0.5, 1.5, 0.6, 0.8); b.ball(0xfff6c0, 0.14, 0, -1.25, 0.15, 0.5, 1.5, 0.45, 0.8);
     b.tbox('B', 0.5, 0.26, 0.36, 0.1, 1, -0.4, 0.13, -1.3, 0, 0.4, 0); b.torus('L', 0.62, 0.03, 0, 1.18, 0);
   }
+  smallWar(b, mat, 'turret');
   group.add(b.build(mat));
   const h = nb(pal);
   if (hz()) {
@@ -620,6 +624,7 @@ export function buildDrone(pal, mat) {
     b.sym((s) => { b.flex(0.5, true); b.cyl('K', 0.012, 0.012, 0.3, 3, s * 0.1, 0.36, 0.22, 0.3, 0, s * -0.3); b.ball('B', 0.045, 0, s * 0.15, 0.5, 0.27); b.flex(0); for (let i = 0; i < 3; i++) b.cyl('K', 0.015, 0.015, 0.2, 3, s * 0.2, -0.26, 0.14 - i * 0.14, 0, 0, s * 0.4); b.box('B', 0.3, 0.012, 0.02, s * 0.5, 0.222, -0.02, 0, 0, s * 0.3); b.box('B', 0.02, 0.012, 0.22, s * 0.56, 0.24, -0.05, 0, 0, s * 0.3); });
     b.ball('leaf', 0.08, 0, 0, 0.27, -0.02, 1.4, 0.4, 1); b.box('eye', 0.1, 0.02, 0.03, 0, -0.08, 0.345); b.ball(0xffffff, 0.035, 0, 0.05, 0.03, 0.47);
   }
+  smallWar(b, mat, 'drone');
   group.add(b.build(mat));
   const rotors = [1, -1].map((s) => {
     const r = nb(pal);
@@ -1022,7 +1027,7 @@ function fitWeapon(id, W, b) {
 for (const id of Object.keys(BUILDERS)) {
   if (!id.startsWith('w_')) continue;
   const f = BUILDERS[id];
-  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); W.group.add(b.build(mat)); return W; };
+  BUILDERS[id] = (pal, mat) => { const W = f(pal, mat), b = nb(pal); fitWeapon(id, W, b); layerWeapon(id, W, b, FIT[id]); W.group.add(b.build(mat)); return W; };
 }
 
 // Back units that shared a model with another get their own piece: the swarm rack its drone roost, the repair pot its ladle arm, the overcharger its gauge.

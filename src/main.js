@@ -1,18 +1,26 @@
+import './data/economy-apply.js'; // shop prices are set before anything reads one
+import { ECONOMY, CARDS, grantRewards, scoreCards, firstClear, noteClear, fieldFloor, diffFor, secondOn } from './data/economy.js';
 import { setTiers, tierOf, tierCost } from './mech/species-data.js';
 import './ui/tunepanel.js';
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/700.css';
-import '@fontsource/silkscreen/400.css';
-import '@fontsource/silkscreen/700.css';
+// Latin only: the game has no Cyrillic or extended-Latin text, and the full stylesheets ship those subsets too
+import '@fontsource/pixelify-sans/latin-400.css';
+import '@fontsource/pixelify-sans/latin-700.css';
+import '@fontsource/silkscreen/latin-400.css';
+import '@fontsource/silkscreen/latin-700.css';
 import { PixelRenderer } from './core/pixel.js';
+import { DEBUG, FAULTS, report, installHandlers, capability, setNotice } from './core/report.js';
+import { toast, panel, buildTag } from './ui/faultui.js';
+import { selfTest as patchSelfTest } from './core/three-patches.js';
 import { Input } from './core/input.js';
 import { AudioSys } from './core/audio.js';
-import { loadSave, writeSave, wipeSave, freshSave, ECON } from './core/save.js';
+import { loadSave, writeSave, wipeSave, freshSave, ECON, DIFFICULTY, SAVE_STATUS, currentSlot, setSlot, exportSave, importSave } from './core/save.js';
 import { STORY } from './data/story.js';
 import { setTheme, Theme, LOOKS, tx, w } from './core/theme.js';
+import { followBattle } from './core/music.js';
 import { buildHangar, buildDiorama } from './game/hangar.js';
 import { Battle } from './game/battle.js';
 import { Mech } from './mech/mech.js';
+import { Unfold, stowClear, boltOn } from './mech/stow.js';
 import { PARTS, PART_LIST, computeStats } from './mech/parts.js';
 import { MODS, PILOT_LIST, EXT_LIST, EXT_SLOTS, PILOTS, EXTS } from './mech/mods.js';
 import { extSlots, SLOTS as ALL_SLOTS } from './mech/parts.js';
@@ -48,7 +56,7 @@ class App {
     this.canvas.addEventListener('pointerup', endDrag); this.canvas.addEventListener('pointercancel', endDrag);
     window.addEventListener('keydown', (e) => {
       if (this.ui.rebind) return; // the settings panel is waiting for a key
-      if (e.code === 'Escape' && this.state === 'battle' && this.battle.state === 'play') this.togglePause();
+      if (this.input.logical(e.code) === 'Escape' && this.state === 'battle' && this.battle.state === 'play') this.togglePause(); // pause is an action like any other: whichever key it is bound to
       if (e.code === 'Escape' && this.photo) this.photoMode(false);
       if (e.code === 'F9') { e.preventDefault(); this.toggleLayer(); }
       if (e.code === 'F8') { e.preventDefault(); toggleOverlay(this); } // the level plan: routes, reserved ground, faults
@@ -58,34 +66,66 @@ class App {
     this.input.onPad = (b) => {
       this.audio.init();
       if (b === 'start') { if (this.state === 'battle' && this.battle.state === 'play') this.togglePause(); else if (this.state === 'title') this.startGame(); }
-      else if (b === 'a') { if (this.ui.dlg) this.ui._advance(); else if (this.paused) this.togglePause(false); else if (this.state === 'result' || this.state === 'epilogue') this.ui.padConfirm(); else if (this.state === 'title') this.startGame(); }
+      else if (b === 'a') { const f = document.activeElement; if (performance.now() - (this.ui._padAt || 0) < 200) return; /* the menu navigation just pressed a focused button with this same A (ui/orders.js) */ if (this.state === 'title' && f && f.tagName === 'BUTTON' && this.ui.root.contains(f)) return; /* it presses that button, not "start" */ if (this.ui.dlg) this.ui._advance(); else if (this.paused) this.togglePause(false); else if (this.state === 'result' || this.state === 'epilogue') this.ui.padConfirm(); else if (this.state === 'title') this.startGame(); }
       else if (b === 'b' && this.paused) this.togglePause(false);
     };
+    // sound cues that carry information also go to the optional caption strip (ui/hudx.js); its own wording wins where it has one
+    import('./ui/hudx.js').then(async (H) => { const G = await import('./ui/guide-data.js').catch(() => ({})); if (H.captions) this.audio.caption = (text, name) => H.captions.show(name, G.CAPTIONS && G.CAPTIONS[name] ? undefined : text || undefined); }).catch(() => {});
     const wake = () => this.audio.init();
     window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'battle' && !this.paused && this.battle.state === 'play') this.togglePause(true); });
+    document.addEventListener('visibilitychange', () => this.audio.suspend(document.hidden || (this.paused && this.state === 'battle'))); // a hidden tab is silent; coming back resumes unless the game is paused
+    // faults: anything uncaught is counted and logged once; a subsystem switched off after repeated throws tells the player
+    installHandlers();
+    for (const problem of patchSelfTest()) report('three-patches', new Error(problem)); // three.js still behaves as the patches assume?
+    setNotice((text, kind) => toast(kind === 'off' ? w('Part of the game has stopped working and was switched off (' + text + '). You can carry on.', 'A SUBSYSTEM FAILED AND WAS DISABLED (' + text + '). PLAY CONTINUES.') : text));
+    // the graphics context can be taken away (driver reset, laptop sleep): stop drawing, say so, and start clean when it comes back
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); this.ctxLost = true;
+      try { if (this.state === 'battle' && !this.paused && this.battle && this.battle.state === 'play') this.togglePause(true); this.audio.suspend(true); } catch (err) { report('ctxlost', err); }
+      panel(w('The picture went away', 'GRAPHICS CONTEXT LOST'), w('Your computer took the graphics away for a moment. Your saved progress is safe. The game will start again when the picture comes back, or you can reload now.', 'The graphics device was reset. Saved progress is intact. The game restarts when the device returns, or reload now.'), [[w('Reload', 'RELOAD'), () => location.reload()]]);
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => location.reload());
+    this._saveNotices();
     this.gotoTitle();
     this.last = performance.now();
     if (q.get('m') && MISSION_BY_ID[q.get('m')]) { this.skipCine = q.get('cine') !== '1'; this._startBattle(MISSION_BY_ID[q.get('m')]); }
     requestAnimationFrame((n) => this.frame(n));
   }
 
-  saveNow() { writeSave(this.save); }
+  saveNow() {
+    if (writeSave(this.save) || SAVE_STATUS.told) return;
+    SAVE_STATUS.told = true; // say it once: private windows and full storage both end up here
+    toast(w('Your progress cannot be saved in this browser. You can keep playing, but it will be gone when you close the page. (Private windows do this.)', 'PROGRESS CANNOT BE SAVED IN THIS BROWSER. PLAY CONTINUES; NOTHING WILL PERSIST. (PRIVATE WINDOWS CAUSE THIS.)'), 14000);
+  }
+  // what loading found (core/save.js): a save that could not be read, or one from a newer build. Both were kept aside.
+  _saveNotices() {
+    if (SAVE_STATUS.corrupt) toast(w('Your saved game could not be read, so this is a fresh start. The old data was kept aside in this browser and has not been deleted.', 'SAVE DATA UNREADABLE: STARTING FRESH. THE OLD DATA WAS KEPT ASIDE, NOT DELETED.'), 16000);
+    if (SAVE_STATUS.newer) toast(w('This save came from a newer version of the game. A copy was kept aside before loading it here.', 'SAVE IS FROM A NEWER BUILD. A COPY WAS KEPT ASIDE BEFORE LOADING.'), 12000);
+  }
+  // ---- slots, export, import, reset (the settings panel calls these) ----
+  switchSlot(n) { if (n === currentSlot()) return; this.saveNow(); setSlot(n); location.reload(); }
+  exportText() { return exportSave(this.save); }
+  importText(text) { const s = importSave(text); this.save = s; writeSave(s); location.reload(); } // throws a readable Error on junk; the caller shows it
   applySettings(silent) {
     const s = this.save.settings;
-    this.audio.setVolumes(s.volume, s.music);
+    this.audio.setVolumes(s.volume, s.music, s.fx ?? 0.7);
     this.input.setBinds(s.binds);
     if (this.px.targetRows !== s.rows) this.px.setQuality(s.rows);
     document.body.classList.toggle('noshake', (s.shake ?? 1) <= 0 || !!(this.px.reduce && this.px.reduce.shake));
     if (this.px.applySettings) this.px.applySettings(s);
     document.documentElement.style.setProperty('--ts', String(s.text || 1)); // text size (comfort setting)
+    if (this.ui && this.ui.hudx) this.ui.hudx.applySettings(); // pad feel and buttons, latching, captions, colour-blind palette, fringing
     if (!silent) this.saveNow();
   }
 
   _buildHangar() {
+    if (this.hangarFx && this.hangarFx.sp && this.hangarFx.sp.dispose) this.hangarFx.sp.dispose(); // its sprite sheet is a texture of its own
     if (this.hangar) { if (this.showMech) this.hangar.anchor.remove(this.showMech.root); this.hangar.dispose(); }
-    this.hangar = buildHangar();
-    if (!this.showMech) this.showMech = new Mech(this.save.loadout, this.save.paint);
+    this.hangarProg = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
+    this.hangarRec = this.save.recovered || 0;
+    this.hangar = buildHangar(this.hangarProg, this.hangarRec);
+    if (!this.showMech) { this.showMech = new Mech(this.save.loadout, this.save.paint); this.showMech.deferWires = true; } // a part swap shows at once; its wiring follows two frames later
     this.hangar.anchor.add(this.showMech.root);
     this.showMech.place(0, 0, 0);
     setTiers(this.save.tiers);
@@ -93,7 +133,7 @@ class App {
     this.hangarFx = new Fx(this.hangar.scene, { horror: Theme.idx === 1, maxLit: 300, maxGlow: 400 });
   }
   _hangarView() {
-    if (this.hangarTheme !== Theme.name) this._buildHangar();
+    if (this.hangarTheme !== Theme.name || this.hangarRec !== (this.save.recovered || 0) || this.hangarProg !== MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length) this._buildHangar(); // the wall gains a ticket per order served
     if (this.showMech.root.parent !== this.hangar.anchor) { this.hangar.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0); }
     if (this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; }
     this.px.applyLook(this.hangar.look ? { ...LOOKS[Theme.name], ...this.hangar.look } : LOOKS[Theme.name]);
@@ -237,6 +277,7 @@ class App {
     this.hangar.flourish(1); this.audio.play(Theme.idx ? 'beep' : 'chime', { vol: 0.3 }); if (!Theme.idx) this.audio.play('purr', { vol: 0.5 });
     // fit check: the frame tries out whatever was just bolted on
     this.fitT = 1.0; this.fitSlot = slot;
+    try { boltOn(this.showMech, slot); this.boltT = 0.3; } catch (e) { /* pose only */ } // the new part slides home on its mount, then the clamp and the lamp (below)
     const m = this.showMech, hy = m.legs.hipY;
     m.sq = 0.14;
     if (slot === 'wl' || slot === 'wr') { const sd = slot === 'wl' ? 1 : -1; m.kick(sd, 1.3); m.spin(sd, 44); }
@@ -295,9 +336,14 @@ class App {
     } else this._startBattle(m);
   }
   _startBattle(m) {
-    this.ui.fade(true);
+    // the frame on the hangar floor folds into its packed form before the screen goes (the same sequence it unfolds from on landing)
+    const fold = this.state === 'hub' && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
+    if (fold) { try { document.querySelectorAll('#bleft, #sheet, .left.orders, .right.odetail, .ocard').forEach((n) => { n.style.transition = 'transform 0.2s ease, opacity 0.2s'; n.style.opacity = '0'; n.style.pointerEvents = 'none'; }); } catch (e) { /* no panels up */ } } // the panels clear away so the fold can be seen
+    if (fold) { try { this.launchFold = new Unfold(this.showMech, 0.45, (n) => { if (n === 'arms') this.audio.play('equip', { vol: 0.5, pitch: 0.7 }); else if (n === 'legs') this.audio.play('vent', { vol: 0.4 }); }, -1); } catch (e) { this.launchFold = null; } setTimeout(() => this.ui.fade(true), fold); }
+    else this.ui.fade(true);
     this.state = 'loading';
     setTimeout(() => {
+      if (this.launchFold) { this.launchFold = null; try { stowClear(this.showMech); } catch (e) { /* already clear */ } }
       this._endBattle();
       this.ui.clearScreen();
       this.battle = new Battle(this, m);
@@ -308,18 +354,20 @@ class App {
       this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
       this.ui.fade(false);
       if (this.query.get('god')) { this.battle.player.maxHp = this.battle.player.hp = 99999; }
-    }, 380);
+    }, 380 + fold);
   }
   _endBattle() {
     if (!this.battle) return;
     this.battle.dispose();
     this.battle = null;
+    if (this.ui) this.ui._mapBake = null;
     this.input.captureKeys = false;
     this.px.fx.glitch = 0; this.px.fx.flash = 0; this.px.fx.hurt = 0;
   }
   // Switch between the market layer and the war layer (hangar only; a mission keeps the layer it started in).
   toggleLayer() {
     if (this.state !== 'hub') return;
+    if (!this.save.broke && !this.save.finished) return; // until the broadcaster falls (mission 5) there is only the market: the key cannot spoil the break
     const n = Theme.name === 'horror' ? 'cozy' : 'horror';
     this.save.theme = n; setTheme(n); this.saveNow();
     this.audio.play('glitch', { vol: 0.4 }); this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.5);
@@ -331,6 +379,7 @@ class App {
     if (this.state !== 'battle') return;
     this.paused = force ?? !this.paused;
     if (this.paused) { this.ui.showPause(); this.audio.stopLoops(); } else this.ui.hidePause();
+    this.audio.suspend(this.paused); // sound stops with the game; the pause menu's own clicks are silent by design
     this.input.endFrame();
   }
   abortMission() { this.paused = false; this.gotoHub('missions'); }
@@ -346,27 +395,39 @@ class App {
     this.ui.hideHud();
     const lines = [];
     let total = 0;
+    if (Theme.idx && r.stats && r.stats.recovered > 0) s.recovered = (s.recovered || 0) + r.stats.recovered; // pilots brought back alive: the bay's cots fill up
     if (r.win) {
-      const first = !s.missions[m.id]?.cleared;
-      const base = Math.round(m.reward * ECON.payout * (first ? 1 : ECON.repeat));
+      const first = firstClear(s, m.id), dPay = diffFor(DIFFICULTY, s).pay; // second service counts each mission as new once; harder settings pay more (data/economy.js)
+      const base = Math.round(m.reward * ECON.payout * (first ? 1 : ECON.repeat) * dPay);
+      if (dPay !== 1) lines.push({ k: secondOn(s) ? tx(ECONOMY.second.name) : tx(['How it was served', 'Difficulty']), v: '×' + dPay.toFixed(2).replace(/0$/, ''), mute: true });
       lines.push({ k: first ? tx(['Order complete', 'Objective complete']) : tx(['Repeat order', 'Repeat sortie']), v: '+' + base }); total += base;
       if (m.par && r.time <= m.par) { const b = Math.round(base * ECON.par); lines.push({ k: tx(['Served hot', 'Under par time']) + ` (${fmtTime(r.time)})`, v: '+' + b }); total += b; }
       else lines.push({ k: tx(['Time', 'Time']), v: fmtTime(r.time), mute: true });
-      if (r.hpFrac >= 0.6) { const b = Math.round(base * ECON.hull); lines.push({ k: tx(['Spotless apron', 'Hull integrity']) + ` (${Math.round(r.hpFrac * 100)}%)`, v: '+' + b }); total += b; }
+      // staying healthy pays once: the better of the two, not both (a sturdy build used to collect twice)
       if (r.hpFrac >= 0.92) { const b = Math.round(base * ECON.flawless); lines.push({ k: tx(['Not a crumb out of place', 'Flawless sortie']), v: '+' + b }); total += b; }
+      else if (r.hpFrac >= 0.6) { const b = Math.round(base * ECON.hull); lines.push({ k: tx(['Spotless apron', 'Hull integrity']) + ` (${Math.round(r.hpFrac * 100)}%)`, v: '+' + b }); total += b; }
       { const ms = r.stats.mess || 0; if (ms <= 6) { const b = Math.round(base * 0.08); lines.push({ k: tx(['Left the place tidy', 'Minimal collateral']), v: '+' + b }); total += b; } else if (ms >= 40) { const b = Math.round(base * Math.min(0.12, 0.04 + ms * 0.0006)); lines.push({ k: tx(['Cleaning bill', 'Collateral charge']) + ` (${ms})`, v: '-' + b }); total -= b; } else lines.push({ k: tx(['Mess made', 'Collateral']), v: ms, mute: true }); }
       { const sd = r.stats.side;
         if (sd) lines.push({ k: tx(['Extra credit: ', 'Secondary: ']) + sd.name, v: sd.done ? '+' + (r.stats.sideBonus || sd.reward || 0) + tx([' (in tips)', ' (in salvage)']) : tx(['missed', 'FAILED']), mute: true });
         if (r.stats.secret) lines.push({ k: tx(['Found the hidden pantry', 'Sealed cache breached']), v: '\u2605', mute: true });
         if (Number.isFinite(r.stats.tidy)) lines.push({ k: tx(['Stalls still standing', 'Structures intact']), v: Math.round(r.stats.tidy) + '%', mute: true }); }
       lines.push({ k: tx(['Tips collected', 'Salvage recovered']), v: '+' + r.stats.scrap }); total += r.stats.scrap;
-      lines.push({ k: tx(['Sleepers sent home', 'Pilots woken']), v: r.stats.kills, mute: true });
+      { const fl = fieldFloor(m, dPay); if (r.stats.scrap < fl) { const b = fl - r.stats.scrap; lines.push({ k: tx(['Swept up afterwards', 'Site sweep']), v: '+' + b }); total += b; } } // a quiet mission still pays a fair share from the floor
+      { // things given for play (data/economy.js): each mission's five reward slots, and its challenge cards
+        const nameOf = (id) => { const it = PARTS[id] || MODS[id]; return it ? tx(it.name) : id; };
+        let got = []; try { got = grantRewards(s, m, r); } catch (e) { got = []; }
+        for (const g of got) lines.push({ k: tx(['A present: ', 'AWARDED: ']) + nameOf(g.id), v: g.dupe ? '+' + g.coins + tx([' (you had one)', ' (DUPLICATE)']) : '★', gift: g.id });
+        let cards = []; try { cards = scoreCards(s, m, r, ECON.payout); } catch (e) { cards = []; }
+        for (const c of cards) lines.push({ k: tx(['Card: ', 'CHALLENGE: ']) + tx(CARDS[c.id].name), v: '+' + c.coins, card: c.id });
+        r.rewards = got; r.cards = cards; noteClear(s, m.id);
+      }
+      lines.push({ k: tx(['Sleepers sent home', 'Frames silenced']), v: r.stats.kills, mute: true }); if (Theme.idx) lines.push({ k: 'Pilots recovered alive', v: r.stats.recovered || 0, mute: true });
       const prev = s.missions[m.id]?.best;
-      s.missions[m.id] = { cleared: true, best: prev ? Math.min(prev, r.time) : r.time };
+      s.missions[m.id] = { cleared: true, best: prev ? Math.min(prev, r.time) : r.time, side: !!(s.missions[m.id]?.side || r.stats.sideBonus), diff: Math.max(s.missions[m.id]?.diff ?? -1, [0, 1, 2].includes(s.settings.diff) ? s.settings.diff : 1) }; // side: the side objective has been done at least once (shown on the mission list)
     } else {
       const sal = Math.round(r.stats.scrap * ECON.loseKeep);
       lines.push({ k: tx(['Tips kept', 'Salvage retained']), v: '+' + sal }); total += sal;
-      lines.push({ k: tx(['Sleepers sent home', 'Pilots woken']), v: r.stats.kills, mute: true });
+      lines.push({ k: tx(['Sleepers sent home', 'Frames silenced']), v: r.stats.kills, mute: true }); if (Theme.idx) lines.push({ k: 'Pilots recovered alive', v: r.stats.recovered || 0, mute: true });
     }
     s.scrap += total;
     const prevLast = s.last || {};
@@ -375,9 +436,10 @@ class App {
     s.totals.kills += r.stats.kills; s.totals.time += Math.round(r.time); s.totals.sorties++; s.totals.earned += total;
     this.saveNow();
     const sub = r.win ? tx(m.name) : tx(r.failText || ['The Cater-Frame needs a lie down.', 'War-frame lost. Pilot recovered.']);
-    this.audio.setMusic('none');
+    this.audio.mood = r.win ? 1 : -1; this.audio.setMusic(Theme.name + '-debrief'); // a slow version of the mission's tune under the result: brighter for a win, lower for a loss
     const cn = this.battle.cine;
-    this.ui.showResult({ win: r.win, lines, total, sub, stats: r.stats, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
+    const why = (() => { try { if (r.win || !this.battle) return {}; const B = this.battle, P = B.player; let near = null, nd = 1e9; for (const e of B.enemies) { if (!e.alive || !e.def || !e.def.name) continue; const d = Math.abs(e.x - P.x) + Math.abs(e.z - P.z); if (d < nd) { nd = d; near = e; } } return { cause: near && nd < 40 ? tx(['Closest at the end: ', 'Closest hostile at the end: ']) + tx(near.def.name) : '', progress: B.obj && B.obj.text ? B.obj.text + (B.obj.progress != null ? ' (' + Math.round(B.obj.progress * 100) + '%)' : '') : '' }; } catch (e) { return {}; } })();
+    this.ui.showResult({ id: m.id, first: !!(r.win && typeof first !== 'undefined' && first), ...why, win: r.win, lines, total, sub, stats: r.stats, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
   }
   _afterResult(m, r) {
     this.ui.clearScreen();
@@ -397,7 +459,7 @@ class App {
       this.px.fx.glitch = 1; this.px.fx.flash = 1; this.audio.play('glitch'); this.audio.play('rumble');
       setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 500); setTimeout(() => { this.audio.play('win'); this.audio.play('chime'); }, 1300);
       this.ui.dialogue('m10_post', () => {
-        this.state = 'epilogue';
+        this.state = 'epilogue'; this.audio.setMusic(Theme.name + '-epilogue');
         this.ui.showEpilogue(this.save, () => { this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU'])); this.gotoHub('hangar'); });
       });
       return;
@@ -406,8 +468,8 @@ class App {
   }
   _realityBreak() {
     this.state = 'reveal';
-    this.px.fx.glitch = 1; this.glitchHold = 3.4;
-    this.audio.play('glitch'); setTimeout(() => this.audio.play('glitch'), 700); setTimeout(() => this.audio.play('alarm'), 1500); setTimeout(() => this.audio.play('glitch'), 2400);
+    this.px.fx.glitch = 1; this.glitchHold = 5.0;
+    this.audio.play('glitch'); setTimeout(() => this.audio.play('glitch'), 700); setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 3400); // the staging and the cut to silence are in ui.reveal()
     this.ui.reveal(() => {
       this.save.theme = 'horror'; this.save.broke = true; setTheme('horror'); this.saveNow();
       this._endBattle();
@@ -446,7 +508,7 @@ class App {
     if (st.low && frac > 0.7) { st.low = false; say(['There. Good as reheated.', 'HULL RESTORED. RESUME.'], 'good', 14); }
     if (b.stats.kills > st.kills) { st.streak += b.stats.kills - st.kills; st.kills = b.stats.kills; st.streakT = 3.5; }
     if (st.streakT > 0) { st.streakT -= dt; if (st.streakT <= 0) st.streak = 0; }
-    if (st.streak >= 6) { if (say([['Six awake in one go! I am counting every one.', 'That whole table just woke up at once!', 'Service like that gets a plaque.'][(Math.random() * 3) | 0], 'MULTIPLE PILOTS WAKING. EFFICIENT.'], 'good', 20)) st.streak = 0; }
+    if (st.streak >= 6) { if (say([['Six sent home in one go!', 'That whole table just went home at once!', 'Service like that gets a plaque.'][(Math.random() * 3) | 0], 'MULTIPLE FRAMES DOWN. EFFICIENT.'], 'good', 20)) st.streak = 0; }
     if (p.overheated && !st.wasHot) { st.heat++; if (st.heat === 2) say(['Too spicy again! R cools you off before it boils over.', 'SECOND OVERHEAT. VENT EARLIER.'], 'warn', 18); }
     st.wasHot = p.overheated;
     if (st.clean > 40 && st.t > 45) { if (say(['Not a mark on you. Are you even trying to look busy?', 'NO DAMAGE TAKEN IN 40 S.'], 'good', 30)) st.clean = 0; }
@@ -456,10 +518,25 @@ class App {
 
   // ---------------- loop ----------------
   frame(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); // clamped: coming back from a hidden tab is one ordinary step, never a jump
     this.last = now;
-    this.step(dt);
+    // held: the clock only moves when a script steps it (__hp.step). Hidden, without a graphics context, or after a fatal fault: nothing runs.
+    if (!this.hold && !this.dead && !this.ctxLost && !document.hidden) {
+      try { this.step(dt); this._faultRun = 0; } catch (err) { this._frameFault(err); }
+    }
     requestAnimationFrame((n) => this.frame(n));
+  }
+  // A throw from the frame. One bad frame is skipped; three in a row means something is broken for good: stop, keep the save
+  // exactly as it last was written, and offer the way back.
+  _frameFault(err) {
+    report('frame', err);
+    try { this.input.endFrame(); } catch (e) { /* input is the least of it */ }
+    this._faultRun = (this._faultRun || 0) + 1;
+    if (this._faultRun < 3 || this.dead) return;
+    this.dead = true;
+    try { this.audio.stopLoops(); this.audio.suspend(true); } catch (e) { report('audio:stop', e); }
+    panel(w('Something broke', 'SOMETHING BROKE'), w('The game hit a fault it could not carry on from. Your saved progress is safe: nothing from this mission was written over it.', 'The game hit a fault it could not recover from. Saved progress is intact: nothing from this sortie overwrote it.') + (DEBUG ? '\n\n' + String(err && (err.stack || err.message) || err).slice(0, 600) : ''),
+      [[w('Back to the kitchen', 'RETURN TO THE HANGAR'), () => location.reload()]]);
   }
   step(dt) {
     this.t += dt;
@@ -468,7 +545,7 @@ class App {
     this._bleed(dt);
     if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
+      if (this.state === 'battle') { if (!this.paused) { b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);
@@ -478,12 +555,15 @@ class App {
       if (dio) dio.update(dt); else this.hangar.update(dt);
       this.hangarFx.update(dt);
       const m = this.showMech;
+      if (this.launchFold) this.launchFold.update(dt);
+      { const off = !title && !this.photo && !this.launchFold && this.state === 'hub' && this.ui.hubState.tab === 'missions'; // on the mission list the floor is clear: the frame is pictured in the build card, and it steps back out to fold on launch
+        if (m.root.visible === off) { m.root.visible = !off; if (m.blob) m.blob.visible = !off; if (m.footBlobs) for (const f of m.footBlobs) f.visible = !off; } }
       const slot = !title && !this.photo && this.ui.hubState.tab === 'hangar' ? this.ui.hubState.slot : null;
       const Q = Math.PI / 4;
       // where the camera looks, how close, and which side of the frame faces it, for each slot
       const hy = m.legs.hipY;
       const V = { head: [hy + m.core.head[1] + 0.5, 7.2, Q + 0.3], core: [hy + 1.0, 8.4, Q + 0.4], arms: [hy + 0.9, 8.8, Q], legs: [hy * 0.5 + 0.6, 8.4, Q + 0.5],
-        wl: [hy + 0.8, 8.6, -Q + 0.5], wr: [hy + 0.8, 8.6, 3 * Q - 0.5], bl: [hy + 1.1, 8.8, Q + Math.PI - 0.7], br: [hy + 1.1, 8.8, Q + Math.PI - 0.1], pilot: [hy + m.core.head[1] + 0.3, 7.6, Q + 0.2] }[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : [2.6, 11.5, null]);
+        wl: [hy + 0.8, 8.6, -Q + 0.5], wr: [hy + 0.8, 8.6, 3 * Q - 0.5], bl: [hy + 1.1, 8.8, Q + Math.PI - 0.7], br: [hy + 1.1, 8.8, Q + Math.PI - 0.1], pilot: [hy + m.core.head[1] + 0.3, 7.6, Q + 0.2] }[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : !title && this.ui.hubState.tab === 'missions' ? [5.6, 15.5, null] : [2.6, 11.5, null]); // on the mission list the frame stands smaller and lower, under the level preview
       if (this.photo) { const ks = this.input.keys; if (ks.has('KeyW')) this.photo.y = Math.min(7, this.photo.y + dt * 2.4); if (ks.has('KeyS')) this.photo.y = Math.max(0.4, this.photo.y - dt * 2.4); }
       if (slot !== this.lastSlot) { this.lastSlot = slot; this.userSpin = false; this.spinIdle = 9; }
       this.spinIdle += dt;
@@ -493,6 +573,7 @@ class App {
       }
       // fit check and idle fidgets
       let ox = 0, vv = 0;
+      if (this.boltT > 0 && (this.boltT -= dt) <= 0) { this.audio.play('click', { vol: 0.8, pitch: 0.8 }); this.audio.play('beep', { vol: 0.35, pitch: 1.7 }); m.sq = Math.max(m.sq || 0, 0.08); m.flash = Math.max(m.flash || 0, 0.25); } // clamped: lamp to green
       if (this.fitT > 0) { this.fitT -= dt; if (this.fitSlot === 'legs') { ox = Math.sin(this.fitT * 9) * 0.45; vv = Math.cos(this.fitT * 9) * 0.45 * 9; } }
       this.idleT -= dt;
       if (this.idleT <= 0) { this.idleT = rand(3.5, 7); const r = Math.random(); if (title && m.idleFlourish && r > 0.5) m.idleFlourish(); if (r < 0.35) { const sd = Math.random() < 0.5 ? 1 : -1; m.kick(sd, 0.5); m.spin(sd, 24); } else if (r < 0.65) m.flP = 0.16; else m.sq = 0.07; }
@@ -500,9 +581,11 @@ class App {
       const pose = { x: fx_ * ox, z: fz_ * ox, y: 0, heading: h, aim: h + Math.sin(this.t * 0.8) * (slot ? 0.16 : 0.42), vx: fx_ * vv, vz: fz_ * vv };
       m.update(dt, pose);
       this.viewTarget = V;
-      this.camShift = damp(this.camShift, title ? 2.7 : 0, 5, dt);
-      px.viewHeight = damp(px.viewHeight, title ? (dio ? 9.4 : 7.6) : this.viewTarget[1], 5, dt);
-      this.camY = damp(this.camY, title ? 2.0 : this.viewTarget[0], 5, dt);
+      // build screen: the whole frame stays inside the gap between the panels (hFit, from ui/hangar-ui.js), whichever slot is in view
+      const hf = !title && !this.photo ? this.hFit : null, whole = hf && hf.vh > this.viewTarget[1];
+      this.camShift = damp(this.camShift, title ? 2.7 : hf ? hf.shift : 0, 5, dt);
+      px.viewHeight = damp(px.viewHeight, title ? (dio ? 9.4 : 7.6) : whole ? hf.vh : this.viewTarget[1], 5, dt);
+      this.camY = damp(this.camY, title ? 2.0 : (whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0), 5, dt);
       px.target.set(0, this.camY, 0).addScaledVector(px.right, -this.camShift);
       this.canvas.style.cursor = this.dragging ? 'grabbing' : 'grab';
       px.fx.glitch = Math.max(0, px.fx.glitch - dt * 0.35);
@@ -534,10 +617,21 @@ class App {
   }
 }
 
-const app = new App();
+// The renderer needs WebGL 2 with two draw buffers. Without them, say so plainly instead of showing a dead canvas.
+const MISSING = capability();
+if (MISSING.length) panel('This browser cannot run Harvest Protocol', 'The game needs ' + MISSING.join(', ') + ', which this browser or graphics driver does not offer.\n\nA current version of Chrome, Edge or Firefox with hardware acceleration switched on should work.', []);
+const app = MISSING.length ? null : new App();
+{ const boot = document.getElementById('boot'); if (boot) boot.remove(); } // the static splash from index.html
+// build id and credits, bottom-left of the title and pause screens
+if (app) buildTag(typeof __BUILD__ !== 'undefined' ? __BUILD__ : null, () => app.state === 'title' || (app.paused && app.state === 'battle'));
 
 // ---- debug / automation hooks ----
-window.__hp = {
+// Only on a development build, on localhost, or with ?debug in the address: the published game does not hand out coins.
+if (app && DEBUG) window.__hpFaults = FAULTS;
+if (app && DEBUG) window.__hp = {
+  // deterministic capture: hold(true) stops the frame loop, step(dt, n) advances the game exactly n fixed steps and draws
+  hold(on = true) { app.hold = !!on; },
+  step(dt = 1 / 60, n = 1) { app.hold = true; for (let i = 0; i < n; i++) app.step(dt); },
   layout: () => (app.battle && app.battle.world.plan ? app.battle.world.plan.check(app.battle) : ['no level']),
   topDown: (size = 1024) => (app.battle && app.battle.world.plan ? app.battle.world.plan.topDown(app.battle, size).toDataURL('image/png') : null),
   app,
@@ -549,7 +643,7 @@ window.__hp = {
   win() { if (app.battle) app.battle._win(); },
   advance(ms) { const n = Math.ceil(ms / (1000 / 60)); for (let i = 0; i < n; i++) app.step(1 / 60); },
 };
-window.render_game_to_text = () => {
+if (app && DEBUG) window.render_game_to_text = () => {
   const b = app.battle;
   return JSON.stringify({
     state: app.state, theme: Theme.name, scrap: app.save.scrap, paused: app.paused,

@@ -2,7 +2,9 @@ node_modules/
 dist/
 .playwright-mcp/
 *.log
+# screenshots from checks (any workstream): shots/, shots-anything/
 shots/
-shots-models/
+shots-*/
 tests/tmp/
 tests/attachment-audit.json
+bot-*.txt

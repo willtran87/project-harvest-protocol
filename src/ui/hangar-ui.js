@@ -1,0 +1,719 @@
+// The build screen (the Kitchen / the Frame Bay): parts browser, stat sheet, outfits, frame markers, keyboard and pad navigation.
+// ui.js owns the hub shell (top bar, mission list); this owns everything between the two side panels on the hangar tab.
+import './hangar.css';
+import * as THREE from 'three';
+import { Theme, tx, w } from '../core/theme.js';
+import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDps, extSlots } from '../mech/parts.js';
+import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
+import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
+import { limbText, limbSig } from '../mech/limb-sigs.js';
+import { REF } from '../mech/species-ref.js';
+import { thumb, frameThumb } from './thumbs.js';
+import { clamp } from '../core/util.js';
+import { DEFAULT_BINDS, ECON } from '../core/save.js';
+import { MISSIONS } from '../data/missions.js';
+import { GROUPS, groupOf, roleOf, sheetStats, voc } from './ui.js';
+
+// The test range's level: flagged `bare`, so content, tram boarders and the rest leave it alone. It is not in MISSIONS and saves nothing.
+const RANGE = { id: 'range', bare: true, arena: 'patio', seed: 7, reward: 0, par: 0, layout: 'open', shape: 'arena', sets: ['statue', 'gazebo'], name: ['Test kitchen', 'Test range'], brief: ['', ''],
+  goal: ['Try the outfit. Nothing is spent or earned.', 'TEST RANGE // NO STAKES'], threats: [], roster: { lean: [], slots: [] }, obj: { type: 'range' } };
+
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const L = (cozy, war) => (Theme.idx ? war : cozy);
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const keyName = (c) => ({ Space: 'Space', ShiftLeft: 'L Shift', ControlLeft: 'L Ctrl' }[c] || String(c || '?').replace(/^Key|^Digit/, ''));
+const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
+
+// category glyphs for the rail
+// drawn on a 16-unit grid in the current ink: a body, a utensil (market) or a gun (war), a pack, a dial and a paintbrush
+const svg = (d) => `<svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true" fill="currentColor" shape-rendering="crispEdges">${d}</svg>`;
+const ICON = {
+  frame: () => svg('<rect x="6" y="1" width="4" height="3"/><rect x="4" y="5" width="8" height="6"/><rect x="1" y="6" width="2" height="5"/><rect x="13" y="6" width="2" height="5"/><rect x="5" y="12" width="2" height="3"/><rect x="9" y="12" width="2" height="3"/>'),
+  weapons: () => (Theme.idx ? svg('<rect x="1" y="6" width="11" height="3"/><rect x="12" y="7" width="3" height="1"/><rect x="3" y="9" width="3" height="5"/><rect x="7" y="9" width="2" height="2"/><rect x="2" y="4" width="3" height="2"/>')
+    : svg('<rect x="3" y="1" width="1" height="5"/><rect x="5" y="1" width="1" height="5"/><rect x="7" y="1" width="1" height="5"/><rect x="3" y="6" width="5" height="2"/><rect x="5" y="8" width="1" height="7"/><rect x="11" y="1" width="2" height="8"/><rect x="12" y="9" width="1" height="6"/>')),
+  packs: () => svg('<rect x="3" y="4" width="10" height="10"/><rect x="5" y="1" width="6" height="2"/><rect x="5" y="2" width="1" height="3"/><rect x="10" y="2" width="1" height="3"/><rect x="5" y="8" width="6" height="1" fill="var(--bg2)"/><rect x="7" y="9" width="2" height="2" fill="var(--bg2)"/>'),
+  tuning: () => svg('<rect x="4" y="2" width="8" height="1"/><rect x="2" y="4" width="1" height="8"/><rect x="13" y="4" width="1" height="8"/><rect x="4" y="13" width="8" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="12" y="3" width="1" height="1"/><rect x="3" y="12" width="1" height="1"/><rect x="12" y="12" width="1" height="1"/><rect x="7" y="7" width="2" height="2"/><rect x="9" y="5" width="1" height="2"/><rect x="10" y="4" width="1" height="1"/>'),
+  style: () => svg('<rect x="11" y="1" width="3" height="3"/><rect x="9" y="3" width="3" height="3"/><rect x="7" y="5" width="3" height="3"/><rect x="5" y="8" width="3" height="3"/><rect x="2" y="10" width="4" height="4"/><rect x="1" y="13" width="2" height="2"/>'),
+};
+// Stat sheet: blocks of rows. n: [market, war] label, max: meter scale, f: format, low: lower is better, tip: plain meaning (re-worded per layer).
+const r0 = (v) => Math.round(v), f1 = (v) => v.toFixed(1), ps = (v) => v.toFixed(0) + '/s', mul = (v) => '×' + v.toFixed(2);
+const BLOCKS = [
+  { n: ['Staying up', 'Survival'], rows: [
+    { k: 'armor', n: ['Health', 'Hull'], max: 2100, f: r0, tip: 'How much punishment the frame takes before it is out.' },
+    { k: 'energy', n: ['Pep', 'Energy'], max: 180, f: r0, tip: 'The pool that dashes, back units and the pilot special draw from.' },
+    { k: 'regen', n: ['Refill', 'Regen'], max: 60, f: ps, tip: 'How quickly energy comes back each second.' },
+    { k: 'cooling', n: ['Cool-down', 'Cooling'], max: 34, f: ps, tip: 'How quickly heat drains away each second.' },
+    { k: 'heatCap', n: ['Spice cap', 'Heat cap'], max: 220, f: r0, tip: 'How much heat builds up before an overheat locks the weapons.' }] },
+  { n: ['Getting about', 'Movement'], rows: [
+    { k: 'speed', n: ['Hustle', 'Speed'], max: 14, f: f1, tip: 'Walking speed, in units per second.' },
+    { k: 'radar', n: ['Table map', 'Radar'], max: 90, f: r0, tip: 'How far the corner map sees.' }] },
+  { n: ['Serving', 'Weapons'], rows: [
+    { k: 'dpsL', n: ['Left /s', 'L DPS'], max: 420, f: r0, tip: 'Damage per second from the left weapon, with every bonus applied.' },
+    { k: 'dpsR', n: ['Right /s', 'R DPS'], max: 420, f: r0, tip: 'Damage per second from the right weapon, with every bonus applied.' },
+    { k: 'heatUp', n: ['Both hands', 'Pair heat'], max: 60, low: true, f: (v, S) => v.toFixed(0) + '/s' + (v > S.cooling ? ' ▲' : ' ✓'), tip: 'Heat made each second with both weapons going. Above your cool-down rate (▲) the pair will overheat in a long burst; at or below it (✓) it never will.' },
+    { k: 'reach', n: ['Reach', 'Range'], max: 70, f: (v) => v.toFixed(0) + ' m', tip: 'How far the longer of the two weapons carries.' },
+    { k: 'spread', n: ['Scatter', 'Spread'], max: 1.4, f: mul, low: true, tip: 'How much shots wander. Lower is tighter.' },
+    { k: 'crit', n: ['Sharp hits', 'Crit'], max: 0.4, f: (v, S) => Math.round(v * 100) + '% ×' + (S.critMul || 2), tip: 'The chance of a critical hit, and how much harder one lands.' }] },
+];
+const CAPS = [
+  { n: ['Portion', 'Load'], used: 'weight', max: 'load', tip: 'What every part weighs against what the legs can carry. Over the limit, the frame cannot go out.' },
+  { n: ['Appetite', 'Power'], used: 'power', max: 'powerOut', tip: 'What every part draws against what the core puts out. Over the limit, the frame cannot go out.' }];
+const SORTS = [['price', 'Price'], ['weight', L('Portion', 'Load')], ['stat', 'Best'], ['new', 'Newest']];
+const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br']; // slots you can point at on the frame
+// what "best" sorts by, for each kind of part
+const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99) };
+const ROLE_SCORE = { tough: (S) => S.armor + S.energy, fast: (S) => S.speed * 160 + S.regen * 4 + S.armor * 0.1, hitter: (S) => (S.dpsL + S.dpsR) * 4 + S.armor * 0.1 };
+const ROLE_NAME = { tough: ['Sturdy', 'Tough'], fast: ['Nippy', 'Fast'], hitter: ['Big servings', 'Heavy hitter'] };
+
+export class BuildScreen {
+  constructor(ui) {
+    this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
+    window.addEventListener('keydown', (e) => this._key(e));
+    const cv = this.app.canvas; // a click (not a drag) on a part of the frame selects its slot
+    if (cv) { cv.addEventListener('pointerdown', (e) => { this._dn = [e.clientX, e.clientY]; });
+      cv.addEventListener('pointerup', (e) => { const d = this._dn; this._dn = null; if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 5) this._pick(e.clientX, e.clientY); }); }
+    document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-b="rangeexit"]')) this.rangeExit(); });
+    // the test range pays nothing and always comes back here
+    const app = this.app, end = app.endMission.bind(app), ab = app.abortMission.bind(app);
+    app.endMission = (r) => (app.rangeMode ? this.rangeExit() : end(r));
+    app.abortMission = () => (app.rangeMode ? this.rangeExit() : ab());
+  }
+  get on() { const a = this.app; return a.state === 'hub' && this.ui.hubState.tab === 'hangar' && !this.ui.dlg && !a.photo && !!document.getElementById('bleft'); }
+  hs() { const h = this.ui.hubState; if (!h.b) h.b = { sel: null, hov: null, pin: null, sort: 'price', q: '', drawer: '', scroll: {}, kb: -1, hide: false, undo: [], base: null, outfit: null, ask: false, prop: null }; return h; }
+
+  // ---------------- data ----------------
+  // everything listed for the current slot, as { id, type, p, name, desc, price, owned, eq }
+  items() {
+    const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, slot = hs.slot;
+    if (slot === 'paint') return [];
+    if (slot === 'pilot') return PILOT_LIST.map((p) => ({ id: p.id, type: 'pilot', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.pilot === p.id }));
+    if (slot === 'ext') return EXT_LIST.map((p) => ({ id: p.id, type: 'ext', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.exts.includes(p.id) }));
+    const kind = SLOT_KIND[slot], F = hs.filt, q = (B.q || '').trim().toLowerCase();
+    if (hs.filtKind !== kind) { hs.filtKind = kind; F.sp = ''; F.role = ''; }
+    let all = PART_LIST.filter((p) => p.kind === kind);
+    this.all = all;
+    let list = all.filter((p) => {
+      const owned = s.owned.includes(p.id);
+      if (s.loadout[slot] === p.id) return true; // what you are wearing always shows
+      if (F.own === 'owned' && !owned) return false;
+      if (F.own === 'shop' && (owned || s.scrap < p.price)) return false;
+      if (F.sp && p.species !== F.sp) return false;
+      if (F.role) { const r = roleOf(p); if (!r || r[ti] !== F.role) return false; }
+      if (q && !(p.name[ti] + ' ' + p.desc[ti] + ' ' + (p.species && REF[p.species] ? REF[p.species].name : '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const main = MAIN[kind] || (() => 0), isNew = (p) => (this.isNew(p.id) ? 1 : 0);
+    const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[B.sort] || ((a, b) => a.price - b.price);
+    list = list.sort(by);
+    // what you own comes first; the shelf below it is grouped by what each thing is for
+    const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); };
+    const out = list.map((p) => ({ id: p.id, type: 'part', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.loadout[slot] === p.id, sec: secOf(p) }));
+    const order = []; for (const it of out) if (!order.includes(it.sec)) order.push(it.sec);
+    order.sort((a, b) => (a === L('Yours', 'In stock') ? -1 : b === L('Yours', 'In stock') ? 1 : 0));
+    return out.map((it, i) => [it, i]).sort((a, b) => order.indexOf(a[0].sec) - order.indexOf(b[0].sec) || a[1] - b[1]).map((x) => x[0]);
+  }
+  // rows under collapsible section headers; data-i counts only the rows drawn, so keys and pad walk what is on screen
+  listHtml(list) {
+    const B = this.hs().b, fold = B.fold || (B.fold = {}); let h = '', sec = null, i = 0; const n = {};
+    for (const it of list) n[it.sec || ''] = (n[it.sec || ''] || 0) + 1;
+    const many = Object.keys(n).length > 1;
+    for (const it of list) {
+      if (many && it.sec !== sec) { sec = it.sec; h += `<button class="bsec" data-b="fold" data-v="${esc(sec)}" aria-expanded="${fold[sec] ? 'false' : 'true'}"><span>${fold[sec] ? '▸' : '▾'} ${esc(sec)}</span><em>${n[sec]}</em></button>`; }
+      if (many && fold[it.sec] && !it.eq) continue;
+      h += this.rowHtml(it, i++);
+    }
+    return h || `<div class="bnote">${L('Nothing like that on the shelf.', 'Nothing matches these filters.')}</div>`;
+  }
+  // NEW: something you could not afford the last time you looked, and can now
+  isNew(id) { const s = this.app.save, p = PARTS[id]; return !!p && Array.isArray(s.seenParts) && !s.owned.includes(id) && p.price <= s.scrap && !s.seenParts.includes(id); }
+  seen(id) { const s = this.app.save; if (Array.isArray(s.seenParts) && this.isNew(id)) { s.seenParts.push(id); this.app.saveNow(); } }
+  // the numbers on a part, each against the part in the slot now: { k, v, a, b, low }
+  chips(p) {
+    const s = this.app.save, slot = this.hs().slot, c = [];
+    if (!p || !p.kind) return c;
+    const q = s.loadout[slot] === p.id ? null : PARTS[s.loadout[slot]], Q = q || {};
+    const chip = (k, v, a, b, low) => c.push({ k, v, a, b: q ? b : undefined, low });
+    const heatOf = (x) => (x.wk === 'laser' ? x.heat : x.wk === 'flame' ? Math.round(x.heat * x.rate) : x.heat);
+    if (p.kind === 'weapon') {
+      const dp = weaponDps(p);
+      chip(L('Per second', 'DPS'), Math.round(dp), dp, q ? weaponDps(q) : undefined);
+      chip(L('Reach', 'Range'), p.range, p.range, Q.range);
+      chip(w('heat'), p.wk === 'laser' ? p.heat + '/s' : p.wk === 'flame' ? Math.round(p.heat * p.rate) + '/s' : p.heat, heatOf(p), q ? heatOf(Q) : undefined, true);
+      chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) : undefined);
+    }
+    if (p.kind === 'legs') { chip(L('Carries', 'Carry'), p.load, p.load, Q.load); chip(w('speed'), p.speed, p.speed, Q.speed); chip('Dash', { boost: L('Slide', 'Boost'), jump: L('Hop', 'Jump'), ram: L('Barge', 'Ram') }[p.dash.type]); }
+    if (p.kind === 'core') { chip(L('Feeds', 'Output'), p.powerOut, p.powerOut, Q.powerOut); chip(w('energy'), p.energy, p.energy, Q.energy); }
+    if (p.armor || Q.armor) chip(L('Health', 'Hull'), p.armor || 0, p.armor || 0, Q.armor || 0);
+    if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
+    if (p.kind === 'core') { chip(L('Refill', 'Regen'), p.regen, p.regen, Q.regen); chip(L('Cool-down', 'Cooling'), p.cooling, p.cooling, Q.cooling); chip(L('Spice cap', 'Heat cap'), p.heatCap, p.heatCap, Q.heatCap); }
+    if (p.kind === 'arms') { chip(L('Serving speed', 'Rate'), '×' + p.rof, p.rof, Q.rof); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
+    if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true);
+    if (p.weight || Q.weight) chip(L('Portion', 'Load'), p.weight || 0, p.weight || 0, Q.weight || 0, true);
+    if (p.power || Q.power) chip(L('Appetite', 'Power'), p.power || 0, p.power || 0, Q.power || 0, true);
+    return c;
+  }
+  chipHtml(c) { let d = ''; if (typeof c.a === 'number' && typeof c.b === 'number' && Math.abs(c.a - c.b) > 1e-6) { const up = (c.a > c.b) !== !!c.low; d = `<i class="${up ? 'up' : 'dn'}">${c.a > c.b ? '▲' : '▼'}</i>`; } return `<span class="bc">${esc(c.k)} <b>${esc(c.v ?? '')}</b>${d}</span>`; }
+  // owned / in use / can buy / cannot: one badge, a glyph as well as a colour
+  badge(it) {
+    const s = this.app.save, ti = Theme.idx;
+    if (it.eq) return `<span class="bdg use">✔ ${esc(it.type === 'pilot' ? L('Driving', 'Seated') : it.type === 'ext' ? L('Packed', 'Fitted') : w('equipped'))}</span>`;
+    if (it.owned) return `<span class="bdg own">● ${esc(w('owned'))}</span>`;
+    return s.scrap >= it.price ? `<span class="bdg buy"><i class="coin"></i>${it.price.toLocaleString()}</span>` : `<span class="bdg lock" title="${ti ? 'Not enough scrap' : 'Not enough coins'}">✕ ${it.price.toLocaleString()}</span>`;
+  }
+  // why this cannot simply be worn, in words
+  reason(it) {
+    const s = this.app.save, ti = Theme.idx, out = [];
+    if (!it.owned && s.scrap < it.price) { const short = it.price - s.scrap;
+      // which order would cover it: the next one not yet served that pays enough, else the best-paying one open and how many times
+      const open = MISSIONS.filter((m, i) => i === 0 || (s.missions[MISSIONS[i - 1].id] || {}).cleared), pay = (m) => Math.round((m.reward || 0) * ECON.payout * ((s.missions[m.id] || {}).cleared ? ECON.repeat : 1));
+      const one = open.filter((m) => pay(m) >= short).sort((a, b) => ((s.missions[a.id] || {}).cleared ? 1 : 0) - ((s.missions[b.id] || {}).cleared ? 1 : 0) || pay(a) - pay(b))[0], top = open.slice().sort((a, b) => pay(b) - pay(a))[0];
+      const how = one ? (ti ? `${tx(one.name)} pays about ${pay(one)}.` : `${tx(one.name)} tips about ${pay(one)}.`) : top && pay(top) > 0 ? (ti ? `About ${Math.ceil(short / pay(top))} runs of ${tx(top.name)}.` : `About ${Math.ceil(short / pay(top))} servings of ${tx(top.name)}.`) : '';
+      out.push((ti ? `${short} short (costs ${it.price}, you hold ${s.scrap}). ` : `${short} coins short (costs ${it.price}, you have ${s.scrap}). `) + how); }
+    if (it.type === 'ext' && !it.eq && s.exts.length >= extSlots(s.loadout)) out.push(ti ? 'Every socket is in use. Remove one first.' : 'Every pocket is full. Take one out first.');
+    if (it.type === 'part' && !it.eq) { const st = computeStats({ ...s.loadout, [this.hs().slot]: it.id }); if (st.overweight) out.push(ti ? `Too heavy with this fitted: load ${st.weight}/${st.load}.` : `Too heavy with this on: portion ${st.weight}/${st.load}.`); if (st.overpower) out.push(ti ? `Core cannot feed this: power ${st.power}/${st.powerOut}.` : `The body cannot feed this: appetite ${st.power}/${st.powerOut}.`); }
+    return out;
+  }
+
+  // ---------------- render ----------------
+  render(hub) {
+    const app = this.app, s = app.save, hs = this.hs(), B = hs.b, ti = Theme.idx;
+    if (!Array.isArray(s.seenParts)) s.seenParts = PART_LIST.filter((p) => !s.owned.includes(p.id) && p.price <= s.scrap).map((p) => p.id); // first visit: nothing is news
+    if (!B.base) B.base = this.snapshot();
+    if (hs.slot) hs.group = groupOf(hs.slot);
+    const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
+    const slotName = (k) => (k === 'pilot' ? L('Driver', 'Pilot') : k === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
+    const slotHas = (k) => (k === 'pilot' ? PILOTS[s.pilot].name[ti] : k === 'ext' ? (s.exts.length ? s.exts.map((id) => EXTS[id].name[ti]).join(', ') : '–') : k === 'paint' ? '' : (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti]);
+    const rail = GROUPS.map((g) => `<button class="rb ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}" data-tip="${esc(g.n[ti])}"><i>${ICON[g.id] ? ICON[g.id]() : '•'}</i><span>${esc(g.n[ti])}</span></button>`).join('')
+      + `<span class="rsp"></span>`
+      + `<button class="rb sm ${B.drawer === 'pick' ? 'on' : ''}" data-b="pickme" data-tip="${L('Let Tabs pick an outfit for a job. You see it, and what it costs, before anything is bought. (P)', 'Best affordable build for a role, previewed with its cost before anything is bought. (P)')}"><i>✨</i><span>${L('Pick for me', 'Quick pick')}</span></button>`
+      + `<button class="rb sm ${B.drawer === 'outfits' ? 'on' : ''}" data-b="drawer" data-tip="${L('Kept outfits and quick picks (O)', 'Saved builds and quick picks (O)')}"><i>☰</i><span>${L('Outfits', 'Builds')}</span></button>`
+      + `<button class="rb sm" data-b="undo" ${B.undo.length ? '' : 'disabled'} data-tip="${L('Put back the last change (Z)', 'Undo the last change (Z)')}"><i>↶</i><span>Undo</span></button>`
+      + `<button class="rb sm" data-b="reset" data-tip="${L('Back to how you walked in', 'Revert to the build you arrived with')}"><i>⟲</i><span>Reset</span></button>`;
+    const slots = `<div class="bslots">${G.slots.map((k) => `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}">${esc(slotName(k))}<small>${esc(slotHas(k))}</small></button>`).join('')}</div>`;
+    let tools = '', body;
+    if (hs.slot === 'paint') {
+      const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-a="paint" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
+      body = `<div class="parts blist"><div class="paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div></div>`;
+    } else {
+      const list = this.items(); this.list = list;
+      if (SLOT_KIND[hs.slot] && this.all && this.all.length > 6) {
+        const F = hs.filt, all = this.all;
+        const species = [...new Set(all.map((p) => p.species).filter((x) => x && REF[x]))].sort((a, b) => REF[a].name.localeCompare(REF[b].name));
+        const roles = [...new Set(all.map((p) => { const r = roleOf(p); return r ? r[ti] : ''; }).filter(Boolean))];
+        const nf = (F.own !== 'all' ? 1 : 0) + (F.sp ? 1 : 0) + (F.role ? 1 : 0), on = nf || B.q;
+        const sortN = (SORTS.find((x) => x[0] === B.sort) || SORTS[0]), sortL = B.sort === 'weight' ? L('Portion', 'Load') : sortN[1];
+        tools = `<div class="btools">
+          <div class="trow"><input class="bq" data-bq type="search" placeholder="${L('Find ( / )', 'Search ( / )')}" value="${esc(B.q)}" aria-label="Search"><button class="fbtn" data-b="sort" data-tip="${L('Change the order: price, portion, best numbers, newest', 'Change the order: price, load, best stat, newest')}">⇅ ${esc(sortL)}</button><button class="fbtn ${nf ? 'on' : ''}" data-b="filt" aria-expanded="${B.filt ? 'true' : 'false'}">${L('Filter', 'Filter')}${nf ? ' ' + nf : ''} ${B.filt ? '▴' : '▾'}</button><span class="fcount">${list.length}/${all.length}${on ? ' <button class="fbtn" data-b="fclear" aria-label="Clear filters">×</button>' : ''}</span></div>
+          ${B.filt || nf ? `<div class="trow sp">${[['all', 'All'], ['owned', L('In pantry', 'In stock')], ['shop', L('Can buy', 'Affordable')]].map(([v, n]) => `<button class="fbtn ${F.own === v ? 'on' : ''}" data-a="fown" data-v="${v}">${n}</button>`).join('')}<span class="sep"></span>${roles.map((x) => `<button class="fbtn ${F.role === x ? 'on' : ''}" data-b="frole" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+          ${species.length > 1 ? (() => { const cap = 4, shown = B.fmore ? species : species.filter((x, i) => i < cap || x === F.sp), rest = species.length - shown.length; // every chip is on screen or counted: no row that scrolls off sideways unannounced
+            return `<div class="trow sp">${shown.map((x) => `<button class="fbtn ${F.sp === x ? 'on' : ''}" data-b="fsp" data-v="${x}">${esc(REF[x].name)}</button>`).join('')}${rest > 0 || B.fmore ? `<button class="fbtn more" data-b="fmore">${B.fmore ? L('Fewer ▴', 'Fewer ▴') : `+${rest} ${L('more animals ▾', 'more lines ▾')}`}</button>` : ''}</div>`; })() : ''}` : ''}</div>`;
+      }
+      const note = hs.slot === 'ext' ? `<div class="bnote">${ti ? `Fit up to ${extSlots(s.loadout)} extensions. Bigger bodies have more sockets.` : `Pack up to ${EXT_SLOTS} extras. Pick one to put it in or take it out.`}</div>` : '';
+      body = `<div class="parts blist" id="blist">${note}${this.listHtml(list)}</div><div class="bdetail" id="bdetail"></div>`;
+    }
+    const tut = s.tut || (s.tut = {});
+    hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain">${slots}${tools}${body}</div></div>`));
+    if (B.drawer) hub.append(el(this.drawerHtml())); // a pop-over beside the panel: the list stays in view
+    hub.append(el(`<div class="panel bright sheet ${B.hide ? 'away' : ''}" id="sheet"></div>`));
+    hub.append(el(`<div class="bhint">${B.hide ? `<button class="fbtn on" data-b="hide">${L('Show the panels (H)', 'Show panels (H)')}</button>` : `${tut.hangarHint ? '' : `<span class="coach">${L('Drag to turn · click a part to pick it', 'Drag to rotate · click a part to select it')} <button class="fbtn" data-b="hintok">${L('Got it', 'OK')}</button></span>`}<button class="fbtn" data-b="hide" data-tip="${L('Tuck the panels away and look at the frame', 'Hide the panels and look at the frame')}">${L('Hide panels (H)', 'Hide panels (H)')}</button><button class="fbtn" data-b="view" data-tip="${L('Turn it back to face you', 'Reset the view')}">${L('Face me (R)', 'Reset (R)')}</button>`}</div>`));
+    hub.append(el(`<div class="bmark hidden" id="bmark"><i></i><span></span></div>`));
+    hub.append(el(`<div class="btabs panel hidden" id="btabs"></div>`));
+    hub.append(el(`<div class="btip panel hidden" id="btip"></div>`));
+    const st = computeStats(s.loadout);
+    hub.append(el(`<div class="deploybar bgo">${B.ask ? `<div class="panel bask">${esc(B.ask)}<span class="brw"><button class="fbtn on" data-b="askkeep">${L('Keep and go', 'Save and go')}</button><button class="fbtn" data-b="askgo">${L('Go anyway', 'Go anyway')}</button><button class="fbtn" data-b="askno">${L('Stay', 'Stay')}</button></span></div>` : ''}<button class="btn alt" data-b="range" data-tip="${L('Try this outfit on some practice dummies. Nothing is spent or earned.', 'Try this build against dummies. Nothing is spent or earned.')}">${L('Test kitchen', 'Test range')}</button><button class="btn ${st.valid ? '' : 'warn'}" data-b="go" data-tip="${L('On to the order sheet, to choose where this outfit is going.', 'On to the manifest, to choose where this build deploys.')}">${st.valid ? '' : '⚠ '}${L('Choose an order', 'Choose a mission')} ▸</button></div>`));
+    if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
+    // listeners live on what was just built
+    for (const n of hub.querySelectorAll('#bleft, #sheet, .bhint, .bgo, #bdrawer, #bcoach')) { n.addEventListener('click', (e) => this._click(e)); n.addEventListener('mouseover', (e) => this._over(e, true)); n.addEventListener('mouseout', (e) => this._over(e, false)); n.addEventListener('focusin', (e) => this._over(e, true)); n.addEventListener('input', (e) => this._input(e)); n.addEventListener('change', (e) => this._change(e)); }
+    if (B.drawer === 'outfits') setTimeout(() => this._fillThumbs(), 30);
+    setTimeout(() => { this._fillLooks(); this._placeTour(); }, 40);
+  }
+  // first visit: three steps, each pinned beside the thing it is about. Skippable; shown once (save.tut.hangarTour).
+  tourHtml() {
+    const B = this.hs().b, i = B.tour || 0, ti = Theme.idx;
+    const T = [
+      [L('1 of 3 · Pick a spot', '1/3 · PICK A SLOT'), L('These are the places on your frame. Pick one, or click that part of the frame itself.', 'These are the slots on the frame. Pick one here, or click that part of the frame.'), '.bslots'],
+      [L('2 of 3 · Try things on', '2/3 · TRY A PART'), L('Point at anything on the list to try it on. Click to wear what is yours. The button on the card buys.', 'Hover any part to preview it. Click to equip what you own. The button on the card buys.'), '#blist'],
+      [L('3 of 3 · Mind the room', '3/3 · CHECK CAPACITY'), ti ? 'Load and Power must stay under their limits, or the frame cannot deploy. Changes show here as you hover.' : 'Portion and Appetite must stay under their limits, or the frame cannot go out. Changes show here as you point.', '.capb'],
+    ][i];
+    return `<div class="panel bcoach" id="bcoach" data-at="${T[2]}" role="dialog" aria-label="${esc(T[0])}"><b>${esc(T[0])}</b><p>${esc(T[1])}</p><span class="brw"><button class="fbtn on" data-b="tournext">${i < 2 ? L('Next', 'Next') : L('Done', 'Done')}</button><button class="fbtn" data-b="tourskip">${L('Skip', 'Skip')}</button></span></div>`;
+  }
+  _placeTour() {
+    const c = document.getElementById('bcoach'); if (!c) return; const a = document.querySelector(c.dataset.at); if (!a) return;
+    const r = a.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, cw = c.offsetWidth, ch = c.offsetHeight;
+    const right = r.right + 12 + cw < W; // beside its subject, on whichever side has the room
+    c.style.left = clamp(right ? r.right + 12 : r.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
+    for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat'); a.classList.add('tourat');
+  }
+  // style rows show the frame wearing that coat or flair: drawn one at a time in idle moments, then kept
+  _fillLooks() {
+    const s = this.app.save, slot = this.hs().slot; if (slot !== 'pattern' && slot !== 'flair') return;
+    const todo = [...document.querySelectorAll('#blist .prow .th[data-look]')].filter((n) => !n.firstChild); if (!todo.length) return;
+    const n = todo[0], id = n.dataset.look, k = 'look' + Theme.idx + id + JSON.stringify(s.paint) + s.loadout.core + s.loadout.head; let u = this.thumbs.get(k);
+    if (u === undefined) { try { u = frameThumb({ ...s.loadout, [slot]: id }, { paint: s.paint, size: 96 }); } catch (e) { u = ''; } this.thumbs.set(k, u); }
+    n.innerHTML = u ? `<img src="${u}" alt="">` : '<i></i>';
+    if (todo.length > 1) setTimeout(() => this._fillLooks(), 60);
+  }
+  rowHtml(it, i) {
+    const B = this.hs().b, slot = this.hs().slot; let c = it.type === 'part' ? this.chips(it.p) : [];
+    if (B.sort === 'weight') { const k = L('Portion', 'Load'); c = [...c.filter((x) => x.k === k), ...c.filter((x) => x.k !== k)]; } // the number the list is ordered by leads
+    c = c.slice(0, 3);
+    if (slot === 'pattern' || slot === 'flair') return `<button class="prow look ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}"><span class="th" data-look="${it.id}"></span><span class="nm">${esc(it.name)}</span>${this.badge(it)}<span class="ks"><span class="bc one">${esc(it.desc)}</span></span></button>`;
+    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((this.app.save.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? `<span class="bc one">${esc(it.desc)}</span>` : c.map((x) => this.chipHtml(x)).join('');
+    const th = it.type === 'part' ? thumb(it.id, this.app.save.paint) : '';
+    return `<button class="prow ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${th ? `<img class="th" src="${th}" alt="">` : '<span class="th"></span>'}<span class="nm">${esc(it.name)}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it)}<span class="ks">${mid}</span></button>`;
+  }
+  // the card under the list: whatever is under the pointer, else what is selected, else what is worn
+  detail() {
+    const box = document.getElementById('bdetail'); if (!box) return;
+    const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, list = this.list || [];
+    const it = list.find((x) => x.id === B.hov) || list.find((x) => x.id === B.sel) || list.find((x) => x.eq) || list[0];
+    if (!it) { box.innerHTML = ''; return; }
+    const p = it.p, extra = [];
+    let chips = '', act = '';
+    if (it.type === 'part') {
+      chips = this.chips(p).map((x) => this.chipHtml(x)).join('');
+      const r = roleOf(p); if (r) extra.push(`<span class="tg role">${L('Kind', 'Role')}: ${esc(r[ti])}</span>`);
+      if (p.kind !== 'head' && p.kind !== 'core' && p.mod) extra.push(`<span class="tg">${esc(voc(modText(p.mod)))}</span>`);
+      if (limbText(p.id)) extra.push(`<span class="tg hi">${esc(limbText(p.id, ti))}</span>`);
+      if (p.sig && p.mod) extra.push(`<span class="tg hi">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))} ${esc(voc(modText(p.mod)))}</span>`);
+      if (p.forms) { const t = tierOf(p.id); extra.push(`<span class="tg">${esc(p.forms[t] || '')} ${'★'.repeat(t)}${'☆'.repeat(3 - t)}</span>`); }
+      // sets and the matching kit, counted as if this were fitted
+      if (p.traits || p.kind === 'head' || p.kind === 'core') { const now = sheetStats(s.loadout, s.pilot, s.exts), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
+        for (const t of p.traits || []) { if (!TRAITS[t]) continue; const a = (now.sets.find((x) => x.t === t) || { n: 0 }).n, b = then.sets.find((x) => x.t === t) || { n: 0, k: 0 }; extra.push(`<span class="tg set ${b.k ? 'hi' : ''}">${esc(TRAITS[t].n[ti])} ${L('set', 'set')}: ${b.n} ${L('of', 'of')} 4${b.n > a ? ' ▲' : ''} — ${b.k ? esc(voc(TRAITS[t].t[b.k - 1])) : L('wear two for a bonus', 'fit two for a bonus')}</span>`); }
+        if (then.kit && !now.kit) extra.push(`<span class="tg hi">${L('Matching set! +5% health', 'FULL KIT +5% hull')}</span>`); }
+      const t = p.forms ? tierOf(p.id) : 3;
+      if (it.eq && p.forms && t < 3) { const cost = tierCost(p, t); act += `<button class="fbtn act ${s.scrap >= cost ? 'on' : 'no'}" data-b="grow" data-v="${it.id}" data-tip="${L('Grows it into its next form: better numbers, same part.', 'Upgrades it to the next tier: better numbers, same part.')}">${L('Grow into', 'Upgrade to')} ${esc(p.forms[t + 1] || '')} · <i class="coin"></i>${cost}</button>`; }
+    } else if (it.type === 'pilot') { chips = `<span class="bc">${L('Always', 'Passive')} <b>${esc(p.passive[ti])}</b></span><span class="bc">${L('Ready every', 'Cooldown')} <b>${p.cd}s</b></span>`; }
+    if (!it.eq) act = `<button class="fbtn act ${it.owned || s.scrap >= it.price ? 'on' : 'no'}" data-b="take" data-v="${it.id}">${it.owned ? (it.type === 'ext' ? L('Pack it', 'Fit it') : L('Wear it', 'Equip')) : `${L('Buy and wear', 'Buy and equip')} · <i class="coin"></i>${it.price.toLocaleString()}`}</button>` + act;
+    else if (it.type === 'ext') act = `<button class="fbtn act" data-b="take" data-v="${it.id}">${L('Take it out', 'Remove')}</button>` + act;
+    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" data-tip="${L('Hold this one up beside another (C)', 'Pin this to compare against another (C)')}">${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</button>`;
+    // bought on this visit: it can go back for what was paid, until you leave
+    const bt = (B.bought || []).find((x) => x.id === it.id);
+    if (bt) act += `<button class="fbtn" data-b="sell" data-v="${it.id}" data-tip="${L('Bought on this visit, so the shop takes it back for what you paid. Once you leave the kitchen it is yours for good.', 'Bought this visit: returnable at full price until you leave the bay.')}">${L('Hand it back', 'Return')} · +<i class="coin"></i>${bt.price.toLocaleString()}</button>`;
+    const why = this.reason(it).map((x) => `<div class="why">⚠ ${esc(x)}</div>`).join('');
+    const pinned = it.type === 'part' && B.pin && PARTS[B.pin] && PARTS[B.pin].kind === p.kind ? PARTS[B.pin] : null;
+    const pin = pinned && B.pin !== it.id ? this.compare(pinned, p) : '';
+    const pinBar = pinned ? `<div class="bpin">📌 <b>${esc(pinned.name[ti])}</b> ${B.pin === it.id ? L('is held up. Point at another to compare.', 'pinned. Pick another to compare.') : L('against this one:', 'versus this:')}<button class="fbtn" data-b="pin" data-v="${B.pin}">${L('Unpin', 'Unpin')}</button></div>` : '';
+    const previewing = it.type === 'part' && !it.eq && B.hov === it.id;
+    const big = it.type === 'part' && thumb(it.id, s.paint) ? `<img class="bigth" src="${thumb(it.id, s.paint)}" alt="">` : '';
+    const rule = it.eq ? '' : `<div class="brule">${it.owned ? L('Point: try it on · Click: wear it', 'Hover: preview · Click: equip') : L('Point: try it on · Click: keep it in view · Button: buy', 'Hover: preview · Click: select · Button: buy')}</div>`;
+    box.innerHTML = `${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}${previewing ? `<span class="pv">${L('Trying on', 'PREVIEW')}</span>` : ''}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}${pin || `<div class="dchips">${chips}</div>`}<div class="dact">${act}</div>${rule}<div class="dtags">${extra.join('')}</div>`;
+  }
+  compare(a, b) {
+    const ti = Theme.idx, slot = this.hs().slot, save = this.app.save.loadout[slot];
+    const of = (p) => { const q = this.app.save.loadout; q[slot] = '__none'; const c = this.chips(p); q[slot] = save; return c; }; // raw numbers, no arrows
+    const A = of(a), Bc = of(b), keys = [...new Set([...A, ...Bc].map((x) => x.k))];
+    const rows = keys.map((k) => { const x = A.find((q) => q.k === k), y = Bc.find((q) => q.k === k); let d = ''; if (x && y && typeof x.a === 'number' && typeof y.a === 'number' && Math.abs(x.a - y.a) > 1e-6) { const up = (y.a > x.a) !== !!y.low; d = `<i class="${up ? 'up' : 'dn'}">${y.a > x.a ? '▲' : '▼'}</i>`; } return `<span class="k">${esc(k)}</span><span>${esc(x ? x.v : '–')}</span><span><b>${esc(y ? y.v : '–')}</b>${d}</span>`; }).join('');
+    return `<div class="cmp"><span></span><span class="h">${esc(a.name[ti])}</span><span class="h">${esc(b.name[ti])}</span>${rows}</div>`;
+  }
+  // the stat sheet; previewId shows what would change with that part fitted
+  sheet(previewId) {
+    const sheet = document.getElementById('sheet'); if (!sheet) return;
+    const app = this.app, s = app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, slot = hs.slot;
+    const lo0 = s.loadout, prop = B.prop && B.prop.lo;
+    const base = sheetStats(lo0, s.pilot, s.exts);
+    const cur = prop ? sheetStats(prop, s.pilot, s.exts) : previewId && SLOT_KIND[slot] && PARTS[previewId] ? sheetStats({ ...lo0, [slot]: previewId }, s.pilot, s.exts) : base;
+    const changed = cur !== base;
+    const tip = (r) => `data-tip="${esc(voc(r.tip))} ${ti ? `(Market: ${esc(r.n[0])})` : `(Other layer: ${esc(r.n[1])})`}" tabindex="0"`;
+    const row = (r) => { const a = base[r.k], b = cur[r.k]; let v = esc(r.f(b, cur)), cls = '';
+      if (Math.abs(b - a) > 1e-6) { const up = (b > a) !== !!r.low; cls = up ? 'up' : 'dn'; v = `<s>${esc(r.f(a, base))}</s> → <b>${esc(r.f(b, cur))}</b> ${b > a ? '▲' : '▼'}`; }
+      const bv = best && best[r.k], mk = Number.isFinite(bv) && Math.abs(bv - a) > 1e-6 ? `<u class="mk" style="left:${clamp((bv / r.max) * 100, 0, 100)}%" title="${esc(L('Best this spot can do with what is on the list', 'Best this slot can reach with any listed part'))}: ${esc(r.f(bv, cur))}"></u>` : '';
+      const pn = plain && r.n[1] !== r.n[0] ? `<small>${esc(r.n[1])}</small>` : '';
+      return `<div class="srow ${cls}"><span class="k" ${tip(r)}>${esc(r.n[ti])}${pn}</span><div class="meter"><i class="ghost" style="width:${clamp((Math.max(a, b) / r.max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / r.max) * 100, 0, 100)}%"></i>${mk}</div><span class="v">${v}</span></div>`; };
+    const plain = !ti && !!s.settings.plain; // plain names under the market's own, for anyone who would rather not learn them
+    // scale reference: the best each number can reach by changing only this slot (worked out once per slot and build)
+    let best = null;
+    if (SLOT_KIND[slot] && groupOf(slot) !== 'style') { const bk = slot + JSON.stringify(lo0) + s.pilot + s.exts.join(); if (this._bestK !== bk) { this._bestK = bk; const o = {};
+      for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot]) continue; const S = sheetStats({ ...lo0, [slot]: p.id }, s.pilot, s.exts); if (S.overweight || S.overpower) continue; for (const blk of BLOCKS) for (const r of blk.rows) { const v = S[r.k]; if (!Number.isFinite(v)) continue; if (o[r.k] === undefined || (r.low ? v < o[r.k] : v > o[r.k])) o[r.k] = v; } }
+      this._best = o; } best = this._best; }
+    const cap = (c) => { const u = cur[c.used], m = cur[c.max], u0 = base[c.used], over = u > m;
+      return `<div class="srow cap ${over ? 'over' : ''}"><span class="k" ${tip(c)}>${over ? '⚠ ' : ''}${esc(c.n[ti])}</span><div class="meter ${over ? 'over' : ''}"><i style="width:${clamp((u / m) * 100, 0, 100)}%"></i></div><span class="v">${u !== u0 ? `<s>${u0}</s> → ` : ''}<b>${u}</b>/${m}${over ? ` <em>${L('over by', 'over by')} ${u - m}</em>` : ''}</span></div>`; };
+    const binds = { ...DEFAULT_BINDS, ...(s.settings.binds || {}) }, P = cur.parts, pilot = PILOTS[s.pilot];
+    const key = (k, what, sub) => `<span class="bkey" data-tip="${esc(k)}: ${esc(what)}${sub ? ' · ' + esc(sub) : ''}" tabindex="0"><kbd>${esc(k)}</kbd><span>${esc(what)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></span>`;
+    const dashN = { boost: L('Belly slide', 'Boost dash'), jump: L('Big hop', 'Jump'), ram: L('Shoulder barge', 'Ram') }[cur.dash.type];
+    const keys = [key(L('Left click', 'LMB'), P.wl.name[ti]), key(L('Right click', 'RMB'), P.wr.name[ti]), key(keyName(binds.dash), dashN, cur.dash.cd.toFixed(1) + 's · ' + Math.round(cur.dash.cost)), key(keyName(binds.special), pilot.special[ti], pilot.cd + 's')];
+    if (P.bl && P.bl.bk !== 'none') keys.push(key(keyName(binds.packL), P.bl.name[ti], P.bl.cd ? P.bl.cd + 's' : ''));
+    if (P.br && P.br.bk !== 'none') keys.push(key(keyName(binds.packR), P.br.name[ti], P.br.cd ? P.br.cd + 's' : ''));
+    // talents and sets, each with what it does in a line: nothing to hover for
+    const tal = [], sets = [], tr = (n, d, hi) => `<div class="trait ${hi ? 'hi' : ''}"><b>${esc(n)}</b> <span>${esc(d)}</span></div>`;
+    for (const id of s.exts) tal.push(tr(EXTS[id].name[ti], EXTS[id].desc[ti]));
+    for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
+    for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
+    for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) sets.push(tr(`${TRAITS[x.t].n[ti]} ${x.n}/4`, x.k ? voc(TRAITS[x.t].t[x.k - 1]) : L('One more for a bonus.', 'One more for a bonus.'), !!x.k));
+    if (cur.kit) sets.push(tr(L('Matching set', 'Full kit'), L('Head and body from the same animal: +5% health, and your driver special comes round a fifth sooner.', 'Head and core of one line: +5% hull, pilot special cooldown -20%.'), true));
+    if (Math.abs((cur.scrapMul || 1) - 1) > 1e-6) tal.push(tr(w('scrap'), `×${cur.scrapMul.toFixed(2)} ${L('from every order', 'from every mission')}`));
+    if (Math.abs((cur.backCdMul || 1) - 1) > 1e-6) tal.push(tr(L('Pack wait', 'Back unit cooldown'), `×${cur.backCdMul.toFixed(2)}`));
+    // one line for the whole build
+    const word = (v, lo, hi, a, b, c) => (v < lo ? a : v > hi ? c : b);
+    const read = [word(cur.armor, 1000, 1500, L('Light', 'Light'), L('Solid', 'Solid'), L('Sturdy', 'Tough')), word(cur.speed, 7.5, 10, L('slow', 'slow'), L('steady', 'steady'), L('nippy', 'fast')),
+      word(cur.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(cur.dpsL + cur.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower'))].join(', ');
+    const grp = groupOf(slot || 'head');
+    const warn = [];
+    if (cur.overweight) warn.push(L('Too heavy! Those legs cannot carry all that.', 'OVERWEIGHT — legs cannot carry this load.'));
+    if (cur.overpower) warn.push(L('Too hungry! The body cannot feed all that.', 'POWER DEFICIT — core output exceeded.'));
+    const say = this.say && this.say.t > 0 ? this.say.text : this.ui._tabsLine(base);
+    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa</button>`}</h3><div class="bread">${changed ? `<span class="pv">${prop ? L('suggested', 'SUGGESTED') : L('trying on', 'PREVIEW')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>`;
+    const traits = `${tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : ''}${sets.length ? `<div class="sblk"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : ''}`;
+    const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>`;
+    const kitB = `<div class="sblk kit"><h4>${L('At your fingertips', 'Controls')}</h4><div class="bkeys">${keys.join('')}</div></div>`;
+    let mid;
+    if (grp === 'style') { // looks, not numbers: the colours are always to hand, and the stats step aside
+      const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-b="paintset" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
+      const nm = (k) => (PARTS[lo0[k]] ? PARTS[lo0[k]].name[ti] : '–');
+      mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Flair')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Nothing here changes how the frame serves. Point at a coat or a flair to see it on.', 'Cosmetic only: no stat changes. Hover a finish or flair to preview it.')}</div></div>
+        <div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
+    } else {
+      const tune = grp === 'tuning' ? `<div class="sblk"><h4>${L('What this spot changes', 'What this slot changes')}</h4>${slot === 'pilot' ? tr(pilot.special[ti], `${keyName(binds.special)} · ${pilot.cd}s`, true) + tr(L('Always', 'Passive'), pilot.passive[ti]) : slot === 'dash' ? tr(dashN, `${keyName(binds.dash)} · ${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}`, true) : tr(SLOT_LABEL[slot] ? SLOT_LABEL[slot][ti] : '', PARTS[lo0[slot]] ? PARTS[lo0[slot]].desc[ti] : '', true)}</div>` : '';
+      mid = tune + BLOCKS.map((b) => `<div class="sblk"><h4>${esc(b.n[ti])}</h4>${b.rows.map(row).join('')}</div>`).join('');
+    }
+    // Numbers first, then controls, talents and sets. Where the window is too short for both, they become two pages with a switch:
+    // every effect is still written out, and nothing scrolls out of sight.
+    const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length + sets.length;
+    sheet.innerHTML = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit">${L('Buttons and talents', 'Controls and talents')}${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
+    sheet.classList.remove('split', 'pnum', 'pkit');
+    if (grp !== 'style' && sheet.scrollHeight > sheet.clientHeight + 1) sheet.classList.add('split', pg === 'kit' ? 'pkit' : 'pnum');
+    else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages'); // looks only: the talents wait on the other tabs
+    const tb = document.getElementById('btabs'); // Tabs has one home: a strip along the top of the gap between the panels, clear of the frame and the buttons
+    if (tb) { tb.classList.toggle('hidden', changed || B.hide); tb.innerHTML = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`; }
+    // the list keeps its place per slot
+    const bl = document.getElementById('blist');
+    if (bl && B.at !== slot) { B.at = slot; bl.scrollTop = B.scroll[slot] || 0; B.kb = -1; }
+    if (bl && !bl._sc) { bl._sc = 1; bl.addEventListener('scroll', () => { B.scroll[this.hs().slot] = bl.scrollTop; }); }
+    this.detail();
+    if (B.pop) setTimeout(() => { B.pop = null; }, 0);
+  }
+
+  // ---------------- outfits and quick picks ----------------
+  drawerHtml() {
+    const s = this.app.save, ti = Theme.idx, B = this.hs().b;
+    const slots = [0, 1, 2, 3].map((i) => { const b = s.builds && s.builds[i]; let sum = L('Empty hook', 'EMPTY');
+      if (b) { const st = computeStats(b.loadout); sum = `${st.valid ? '✔' : '⚠'} ${L('Portion', 'Load')} ${st.weight}/${st.load} · ${L('Appetite', 'Power')} ${st.power}/${st.powerOut}`; }
+      if (!b) return `<div class="ofit empty"><span class="oth plus">+</span><span class="osum">${L('Empty hook', 'Empty slot')} ${i + 1}</span><span class="obtn"><button class="fbtn on" data-b="osave" data-v="${i}">${L('Keep current outfit here', 'Save current build here')}</button></span></div>`;
+      return `<div class="ofit ${B.outfit === i ? 'on' : ''}"><span class="oth" data-oth="${i}"></span><input class="oname" data-bn="${i}" maxlength="22" value="${esc(b.name ? b.name : `${L('Outfit', 'Build')} ${i + 1}`)}" aria-label="Name"><span class="osum">${esc(sum)}</span><span class="obtn"><button class="fbtn on" data-b="oload" data-v="${i}">${L('Wear', 'Load')}</button><button class="fbtn" data-b="osave" data-v="${i}">${L('Keep current here', 'Overwrite')}</button></span></div>`; }).join('');
+    const prop = B.prop ? `<div class="oprop"><b>${esc(ROLE_NAME[B.prop.role][ti])}</b> ${B.prop.cost ? `${L('buys', 'buys')} ${B.prop.buys} · <i class="coin"></i>${B.prop.cost}` : L('uses what you own', 'uses stock on hand')} · ${B.prop.changes} ${L('swaps', 'changes')}<span class="obtn"><button class="fbtn on" data-b="propyes" ${B.prop.changes ? '' : 'disabled'}>${L('Wear it', 'Apply')}</button><button class="fbtn" data-b="propno">${L('No thanks', 'Cancel')}</button></span></div>` : '';
+    const x = `<button class="fbtn" data-b="${B.drawer === 'pick' ? 'pickme' : 'drawer'}" aria-label="Close">×</button>`;
+    if (B.drawer === 'pick') return `<div class="panel bdrawer pick" id="bdrawer"><div class="dh"><b class="nm">${L('Pick for me', 'Quick picks')}</b>${x}</div><div class="bnote">${L('The best you own or can pay for right now, for one kind of job. You see it on the frame, and what it costs, before anything is bought.', 'Best affordable build for a role. Shown on the frame with its cost before anything is bought.')}</div><div class="obtn roles">${Object.keys(ROLE_NAME).map((k) => `<button class="fbtn ${B.prop && B.prop.role === k ? 'on' : ''}" data-b="suggest" data-v="${k}">${esc(ROLE_NAME[k][ti])}</button>`).join('')}</div>${prop}</div>`;
+    return `<div class="panel bdrawer" id="bdrawer"><div class="dh"><b class="nm">${L('Kept outfits', 'Saved builds')}</b>${x}</div>${slots}</div>`;
+  }
+  _fillThumbs() {
+    const s = this.app.save;
+    for (const n of document.querySelectorAll('[data-oth]')) { const b = s.builds && s.builds[+n.dataset.oth]; if (!b) continue; const k = Theme.idx + JSON.stringify([b.loadout, b.paint]); let u = this.thumbs.get(k);
+      if (!u) { try { u = frameThumb(b.loadout, { paint: b.paint, size: 96 }); } catch (e) { u = ''; } this.thumbs.set(k, u); }
+      if (u) n.innerHTML = `<img src="${u}" alt="">`; }
+  }
+  snapshot() { const s = this.app.save, B = this.hs().b; return JSON.stringify({ loadout: s.loadout, paint: s.paint, pilot: s.pilot, exts: s.exts, bought: (B.bought || []).map((x) => x.id) }); }
+  // Hand back something bought on this visit, for what was paid. Whatever it replaced goes back on.
+  refund(id, quiet) {
+    const app = this.app, s = app.save, B = this.hs().b, i = (B.bought || []).findIndex((x) => x.id === id); if (i < 0) return false;
+    const bt = B.bought[i]; B.bought.splice(i, 1);
+    s.scrap += bt.price; s.owned = s.owned.filter((x) => x !== id);
+    if (bt.type === 'part') { for (const k of Object.keys(s.loadout)) if (s.loadout[k] === id) s.loadout[k] = bt.prev && bt.prev[k] && s.owned.includes(bt.prev[k]) ? bt.prev[k] : (Object.entries(bt.prev || {}).find(([q]) => q === k) || [0, null])[1] || s.loadout[k];
+      for (const k of Object.keys(s.loadout)) if (s.loadout[k] === id) { const alt = PART_LIST.find((p) => p.kind === SLOT_KIND[k] && s.owned.includes(p.id)); if (alt) s.loadout[k] = alt.id; }
+      for (const b of s.builds || []) if (b && b.loadout) for (const k of Object.keys(b.loadout)) if (b.loadout[k] === id && bt.prev && bt.prev[k]) b.loadout[k] = bt.prev[k];
+      if (s.tiers && s.tiers[id]) delete s.tiers[id]; }
+    else if (bt.type === 'pilot') { if (s.pilot === id) s.pilot = bt.prev && s.owned.includes(bt.prev) ? bt.prev : s.owned.find((x) => PILOTS[x]) || s.pilot; }
+    else if (bt.type === 'ext') s.exts = s.exts.filter((x) => x !== id);
+    while (s.exts.length > extSlots(s.loadout)) s.exts.pop();
+    if (!quiet) { app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.audio.play('buy'); app.saveNow(); this.tabs(L('Back on the shelf, and your coins back in the jar.', 'Returned to stock. Scrap refunded.')); this.ui.renderHub(); }
+    return true;
+  }
+  push() { const B = this.hs().b, k = this.snapshot(); if (B.undo[B.undo.length - 1] !== k) B.undo.push(k); if (B.undo.length > 30) B.undo.shift(); }
+  restore(k) {
+    const app = this.app, s = app.save, b = JSON.parse(k), B = this.hs().b;
+    for (const x of (B.bought || []).slice()) if (!(b.bought || []).includes(x.id)) this.refund(x.id, true); // undoing a purchase made on this visit gives the coins back
+    for (const [slot, id] of Object.entries(b.loadout)) if (PARTS[id] && s.owned.includes(id)) s.loadout[slot] = id;
+    Object.assign(s.paint, b.paint); if (PILOTS[b.pilot] && s.owned.includes(b.pilot)) s.pilot = b.pilot;
+    s.exts = b.exts.filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
+    app.previewKey = ''; app.showMech.setPaint(s.paint); app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.3; app.audio.play('equip'); app.saveNow(); this.ui.renderHub();
+  }
+  outfitChanged() { const B = this.hs().b, s = this.app.save, b = B.outfit !== null && s.builds && s.builds[B.outfit]; if (!b) return false; return JSON.stringify([b.loadout, b.pilot, b.exts]) !== JSON.stringify([s.loadout, s.pilot, s.exts]); }
+  // best build for a role from what is owned or affordable: one slot at a time, never leaving the frame illegal
+  suggest(role) {
+    const s = this.app.save, score = ROLE_SCORE[role], lo = { ...s.loadout }; let budget = s.scrap; const paid = {};
+    const val = (l) => { const st = computeStats(l); return st.valid ? score(sheetStats(l, s.pilot, s.exts)) : -1e9; };
+    for (let pass = 0; pass < 2; pass++) for (const slot of ['core', 'legs', 'head', 'arms', 'wl', 'wr']) {
+      let best = lo[slot], bv = val(lo);
+      for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot] || p.id === lo[slot]) continue; const cost = s.owned.includes(p.id) ? 0 : p.price; if (cost > budget + (paid[slot] || 0)) continue; const v = val({ ...lo, [slot]: p.id }); if (v > bv + 1e-6) { bv = v; best = p.id; } }
+      if (best !== lo[slot]) { budget += paid[slot] || 0; paid[slot] = s.owned.includes(best) ? 0 : PARTS[best].price; budget -= paid[slot]; lo[slot] = best; }
+    }
+    const diff = Object.keys(lo).filter((k) => lo[k] !== s.loadout[k]), buy = diff.filter((k) => !s.owned.includes(lo[k]));
+    return { role, lo, changes: diff.length, buys: new Set(buy.map((k) => lo[k])).size, cost: [...new Set(buy.map((k) => lo[k]))].reduce((a, id) => a + PARTS[id].price, 0) };
+  }
+  applyProp() {
+    const app = this.app, s = app.save, B = this.hs().b, pr = B.prop; if (!pr) return;
+    if (pr.cost > s.scrap) { app.audio.play('error'); return; }
+    this.push();
+    for (const id of new Set(Object.values(pr.lo))) if (!s.owned.includes(id)) { s.scrap -= PARTS[id].price; s.owned.push(id); }
+    Object.assign(s.loadout, pr.lo); while (s.exts.length > extSlots(s.loadout)) s.exts.pop();
+    B.prop = null; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.4; app.audio.play(pr.cost ? 'buy' : 'equip'); app.saveNow();
+    this.tabs(L('There. That suits the job. I folded the old one away.', 'Build applied. Previous configuration retained in undo.'));
+    this.ui.renderHub();
+  }
+  tabs(text) { this.say = { text, t: 6 }; }
+
+  // ---------------- actions ----------------
+  take(id) { // wear, pack, buy: through the app's own paths, which also save and redraw
+    const app = this.app, s = app.save, hs = this.hs(), B = hs.b, it = (this.list || []).find((x) => x.id === id); if (!it) return;
+    if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(L('A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.')); this.shake(id); this.sheet(null); return; }
+    this.push(); const bought = !it.owned; B.sel = id; B.pop = id; B.hov = null; B.ask = false;
+    if (bought) (B.bought || (B.bought = [])).push({ id, price: it.price, type: it.type, prev: it.type === 'part' ? { ...s.loadout } : it.type === 'pilot' ? s.pilot : null });
+    if (bought) this.tabs(L(`A new ${it.name}! I will put the wrapping away.`, `ACQUIRED: ${it.name}. Logged.`));
+    if (it.type === 'pilot') app.pickPilot(id); else if (it.type === 'ext') app.toggleExt(id); else app.pickPart(hs.slot, id);
+  }
+  shake(id) { const n = document.querySelector(`.prow[data-v="${id}"]`); if (n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); } }
+  _click(e) {
+    const iT = e.target.closest('input, select'); if (iT) return;
+    const t = e.target.closest('[data-b]'); if (!t || t.disabled) return;
+    const a = t.dataset.b, v = t.dataset.v, app = this.app, ui = this.ui, hs = this.hs(), B = hs.b, s = app.save;
+    app.audio.init(); app.audio.play('click');
+    switch (a) {
+      case 'row': { const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +t.dataset.i;
+        if (it.type === 'ext' && it.owned) { this.take(v); break; }
+        if (it.owned && !it.eq) { this.take(v); break; } // owned: one click wears it
+        // not owned: a click only keeps it in view. Buying is the button on the card, and nothing else.
+        B.sel = v; this.seen(v); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); t.classList.add('sel'); this.detail(); break; }
+      case 'take': this.take(v); break;
+      case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); if (s.scrap < cost) { app.audio.play('error'); this.tabs(L(`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`)); this.sheet(null); break; } this.tabs(L('Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.')); B.pop = v; app.pickPart(hs.slot, v); break; }
+      case 'pin': B.pin = B.pin === v ? null : v; this.detail(); break;
+      case 'sort': B.sort = SORTS[(SORTS.findIndex((x) => x[0] === B.sort) + 1) % SORTS.length][0]; ui.renderHub(); break;
+      case 'filt': B.filt = !B.filt; ui.renderHub(); break;
+      case 'frole': hs.filt.role = hs.filt.role === v ? '' : v; ui.renderHub(); break;
+      case 'fsp': hs.filt.sp = hs.filt.sp === v ? '' : v; ui.renderHub(); break;
+      case 'fclear': hs.filt = { own: 'all', sp: '', role: '' }; B.q = ''; ui.renderHub(); break;
+      case 'drawer': B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; if (B.prop) { B.prop = null; app.previewPart(null); } ui.renderHub(); break;
+      case 'pickme': B.drawer = B.drawer === 'pick' ? '' : 'pick'; if (B.drawer !== 'pick' && B.prop) { B.prop = null; app.previewPart(null); } ui.renderHub(); break;
+      case 'sell': this.push(); this.refund(v); break;
+      case 'fold': { const f = B.fold || (B.fold = {}); f[v] = !f[v]; B.kb = -1; ui.renderHub(); break; }
+      case 'fmore': B.fmore = !B.fmore; ui.renderHub(); break;
+      case 'hintok': (s.tut || (s.tut = {})).hangarHint = true; app.saveNow(); ui.renderHub(); break;
+      case 'tournext': if ((B.tour || 0) >= 2) { (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); } else B.tour = (B.tour || 0) + 1; ui.renderHub(); break;
+      case 'tourskip': (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); ui.renderHub(); break;
+      case 'spage': B.spage = v; this.sheet(B.hov); break;
+      case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(B.hov); break;
+      case 'paintset': { const k = t.dataset.k; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
+      case 'undo': if (B.undo.length) this.restore(B.undo.pop()); break;
+      case 'reset': if (B.base && B.base !== this.snapshot()) { this.push(); this.restore(B.base); } break;
+      case 'hide': B.hide = !B.hide; ui.renderHub(); break;
+      case 'view': this.resetView(); break;
+      case 'oload': this.push(); B.outfit = +v; B.ask = false; app.loadBuild(+v); break;
+      case 'osave': { const old = s.builds && s.builds[+v]; app.saveBuild(+v); if (old && old.name) s.builds[+v].name = old.name; app.saveNow(); B.outfit = +v; B.ask = false; this.thumbs.clear(); ui.renderHub(); break; }
+      case 'suggest': B.prop = this.suggest(v); app.previewKey = ''; app.showMech.setLoadout(B.prop.lo); app.previewKey = JSON.stringify(B.prop.lo); ui.renderHub(); break;
+      case 'propyes': this.applyProp(); break;
+      case 'propno': B.prop = null; app.previewPart(null); ui.renderHub(); break;
+      case 'go': this.go(); break;
+      case 'askkeep': { const i = B.outfit, old = s.builds[i]; app.saveBuild(i); if (old && old.name) s.builds[i].name = old.name; app.saveNow(); B.ask = false; this.leave(); break; }
+      case 'askgo': B.ask = false; this.leave(); break;
+      case 'askno': B.ask = false; ui.renderHub(); break;
+      case 'range': this.range(); break;
+    }
+  }
+  // leaving for the order sheet: say what is wrong, or that an outfit has changes not kept
+  go() {
+    const app = this.app, B = this.hs().b, st = computeStats(app.save.loadout), ti = Theme.idx;
+    if (!st.valid) { app.audio.play('error'); const cb = document.querySelector('.capb'); if (cb) { cb.classList.remove('shake'); void cb.offsetWidth; cb.classList.add('shake'); }
+      this.ui.toast(st.overweight ? L('Too heavy to go out. Lighten the load first.', 'OVERWEIGHT // CANNOT DEPLOY') : L('Too hungry to go out. Fewer gadgets, or a bigger body.', 'POWER DEFICIT // CANNOT DEPLOY')); return; }
+    if (this.outfitChanged() && !B.ask) { const b = app.save.builds[B.outfit]; B.ask = `${b.name || `${L('Outfit', 'Build')} ${B.outfit + 1}`}: ${ti ? 'changes not saved.' : 'you changed it and have not kept the changes.'}`; this.ui.renderHub(); return; }
+    this.leave();
+  }
+  leave() { const hs = this.hs(); hs.b.base = null; hs.b.undo = []; hs.b.bought = []; hs.b.drawer = ''; hs.tab = 'missions'; this.ui.renderHub(); } // out of the kitchen: what was bought is now yours for good
+  // keys and pad: Enter or A on a row. An owned part is worn; an unowned one is picked first, and a second press is the card's Buy button.
+  activate(n) { if (!n) return false; const B = this.hs().b, it = (this.list || []).find((x) => x.id === n.dataset.v); if (it && !it.owned && B.sel === it.id) { const b = document.querySelector('#bdetail [data-b="take"]'); if (b) { b.click(); return true; } } n.click(); return true; }
+  _over(e, on) {
+    const B = this.hs().b, tp = e.target.closest('[data-tip]'), tipEl = document.getElementById('btip');
+    if (tipEl) { if (on && tp) { tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
+    const t = e.target.closest('[data-b="row"]'); if (!t) return;
+    if (on) { if (B.hov !== t.dataset.v) this.hover(t.dataset.v); } else if (e.type === 'mouseout' && !t.contains(e.relatedTarget)) this.hover(null);
+  }
+  // show a part on the frame and in the numbers without wearing it
+  hover(id) {
+    const app = this.app, hs = this.hs(), B = hs.b; if (B.prop) return;
+    B.hov = id; const it = id && (this.list || []).find((x) => x.id === id);
+    if (it && it.type === 'part') { this.seen(id); app.previewPart(hs.slot, id); this.sheet(id); if (!it.eq) this.demo(hs.slot); }
+    else { app.previewPart(null); this.sheet(null); }
+  }
+  // the part shows what it does: a kick from the utensil, a nod from the lid, a shuffle from the feet
+  demo(slot) {
+    const app = this.app, m = app.showMech; if (!m || this.demoT > 0) return; this.demoT = 0.9; // throttled: one show at a time
+    const fx = app.hangarFx, ti = Theme.idx, G = (m.pal && m.pal.G) || 0xffd060, v = this._dv || (this._dv = new THREE.Vector3());
+    const later = (ms, f) => setTimeout(() => { try { if (app.state === 'hub' && app.showMech === m) f(); } catch (e) { /* the frame was rebuilt meanwhile */ } }, ms);
+    // one harmless shot from the real muzzle: recoil, barrel spin, a flash and sparks in the frame's glow colour
+    const shot = (sd, amt) => { m.kick(sd, amt); m.spin(sd, 30); if (m.anim && m.arms) m.anim.shot(m.arms[sd > 0 ? 0 : 1], amt);
+      if (fx && m.muzzle) { m.muzzle(sd, v); fx.sparks(v.x, v.y, v.z, ti ? 7 : 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.1, 0.9, 0.16, G, 1.4, v.y); }
+      const wd = PARTS[(app.previewKey && this.hs().b.hov && PARTS[this.hs().b.hov] && PARTS[this.hs().b.hov].kind === 'weapon' ? this.hs().b.hov : app.save.loadout[sd > 0 ? 'wl' : 'wr'])]; // its own sound, quietly
+      if (wd && wd.snd) app.audio.play(wd.snd, { wid: wd.id, dmg: wd.dmg, vol: 0.3 }); };
+    try {
+      if (slot === 'wl' || slot === 'wr' || slot === 'ml' || slot === 'mr') { const sd = slot === 'wl' || slot === 'ml' ? 1 : -1; for (let i = 0; i < 3; i++) later(i * 130, () => shot(sd, 1)); }
+      else if (slot === 'arms') { later(0, () => shot(1, 0.7)); later(160, () => shot(-1, 0.7)); }
+      else if (slot === 'head') { m.flP = 0.28; if (m.anim) m.anim.play('scan', 1.2); } // the lid looks about
+      else if (slot === 'legs' || slot === 'dash') { app.fitT = 0.9; app.fitSlot = 'legs'; m.sq = 0.16; if (fx) { fx.ring(0, 0, 0.5, 2.6, 0.3, ti ? 0x9fb4c8 : 0xffe2b0, 1.2, 0.2); if (fx.dust) fx.dust(0, 0, 6, 0.5, 1.4); } later(220, () => { m.sq = 0.08; }); }
+      else if (slot === 'bl' || slot === 'br') { const i = slot === 'bl' ? 0 : 1; if (m.backAct) m.backAct(i); later(260, () => { if (m.backFire) m.backFire(1, i); }); later(520, () => { if (m.backFire) m.backFire(0.6, i); }); } // the pack opens and runs its mover
+      else if (slot === 'core') { m.sq = 0.1; if (m.anim) m.anim.joyful(0.8); }
+    } catch (e) { /* pose only */ }
+  }
+  _input(e) { const t = e.target; if (t.dataset.bq === undefined) return; const hs = this.hs(); hs.b.q = t.value; const bl = document.getElementById('blist'); if (!bl) return; const list = this.items(); this.list = list; bl.innerHTML = this.listHtml(list); setTimeout(() => this._fillLooks(), 40); const fc = document.querySelector('.fcount'); if (fc && this.all) fc.firstChild.textContent = `${list.length}/${this.all.length}`; hs.b.kb = -1; this.detail(); }
+  _change(e) { const t = e.target, i = t.dataset.bn; if (i === undefined) return; const s = this.app.save, b = s.builds && s.builds[+i]; if (b) { b.name = t.value.trim().slice(0, 22); this.app.saveNow(); } }
+  resetView() { const a = this.app; a.userSpin = false; a.spinIdle = 9; a.px.inspect = 1; if (this.hs().b.hide) { this.hs().b.hide = false; this.ui.renderHub(); } }
+
+  // ---------------- keyboard and pad ----------------
+  // The top bar belongs to the shared menu navigation (orders.js); everything below it on this tab is ours.
+  inTop() { const f = document.activeElement; return !!(f && f.closest && f.closest('.topbar')); }
+  padOwner() { return this.on && !this.inTop(); }
+  _key(e) {
+    if (!this.on || this.ui.rebind || this.inTop()) return;
+    const inField = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+    if (inField) { if (e.code === 'Escape' || e.code === 'ArrowDown' || e.code === 'Enter') { e.target.blur(); if (e.code !== 'Escape') this.nav('ArrowDown'); e.preventDefault(); } return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.nav(e.code)) e.preventDefault();
+  }
+  // one place for keys and pad buttons; returns true when it did something
+  nav(code) {
+    const ui = this.ui, hs = this.hs(), B = hs.b, rows = [...document.querySelectorAll('#blist .prow')];
+    const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
+    const move = (d) => { if (!rows.length) return; B.kb = clamp(B.kb + d, 0, rows.length - 1); for (const n of rows) n.classList.remove('kbf'); const n = rows[B.kb]; n.classList.add('kbf'); n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest' }); this.app.audio.play('hover'); this.hover(n.dataset.v); };
+    switch (code) {
+      case 'ArrowDown': move(1); return true;
+      case 'ArrowUp': if (B.kb <= 0) { const t = document.querySelector('.topbar .tab.on, .topbar button'); if (t) { B.kb = -1; for (const n of rows) n.classList.remove('kbf'); document.body.classList.add('navkeys'); t.focus(); this.hover(null); return true; } } move(-1); return true; // off the top of the list: up into the top bar
+      case 'ArrowLeft': case 'ArrowRight': { const i = G.slots.indexOf(hs.slot), n = G.slots[(i + (code === 'ArrowRight' ? 1 : G.slots.length - 1)) % G.slots.length]; hs.slot = n; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
+      case 'BracketLeft': case 'BracketRight': case 'PageUp': case 'PageDown': { const i = GROUPS.indexOf(G), g = GROUPS[(i + (code === 'BracketRight' || code === 'PageDown' ? 1 : GROUPS.length - 1)) % GROUPS.length]; hs.group = g.id; hs.slot = g.slots[0]; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
+      case 'Enter': case 'NumpadEnter': { const n = rows[B.kb]; if (document.activeElement && document.activeElement !== n && document.activeElement.matches && document.activeElement.matches('button')) return false; if (n) return this.activate(n); return false; }
+      case 'KeyP': B.drawer = B.drawer === 'pick' ? '' : 'pick'; if (B.prop && !B.drawer) { B.prop = null; this.app.previewPart(null); } ui.renderHub(); return true;
+      case 'KeyC': { const id = B.hov || B.sel; if (id && PARTS[id]) { B.pin = B.pin === id ? null : id; this.detail(); } return true; }
+      case 'KeyH': B.hide = !B.hide; ui.renderHub(); return true;
+      case 'KeyR': this.resetView(); return true;
+      case 'KeyZ': if (B.undo.length) this.restore(B.undo.pop()); return true;
+      case 'KeyO': B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; ui.renderHub(); return true;
+      case 'Slash': { const q = document.querySelector('.bq'); if (q) { q.focus(); q.select(); } return true; }
+      case 'Escape': if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) B.sel = null; else return false; ui.renderHub(); return true;
+    }
+    return false;
+  }
+  // standard-mapping pad: d-pad moves, A selects, B backs, bumpers change category, X compares, Y outfits, Start goes
+  _pad(dt) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [], p = [...pads].find((q) => q && q.connected); if (!p) return;
+    if (this.inTop()) { this.pad = {}; for (let k = 0; k < 16; k++) this.pad[k] = !!(p.buttons[k] && p.buttons[k].pressed); return; } // the shared menu navigation has it
+    const MAP = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', 0: 'Enter', 1: 'Escape', 2: 'KeyC', 3: 'KeyO', 4: 'BracketLeft', 5: 'BracketRight' };
+    const ax = p.axes || [], stick = Math.abs(ax[1] || 0) > 0.6 ? (ax[1] > 0 ? 13 : 12) : Math.abs(ax[0] || 0) > 0.6 ? (ax[0] > 0 ? 15 : 14) : -1;
+    this.padT -= dt;
+    for (const k of [12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 9]) { const down = !!(p.buttons[k] && p.buttons[k].pressed) || stick === k, was = this.pad[k]; this.pad[k] = down;
+      const repeat = down && was && k >= 12 && k <= 15 && this.padT <= 0;
+      if ((down && !was) || repeat) { this.padT = was ? 0.12 : 0.32; if (k === 9) this.go(); else if (k === 0) { const rows = document.querySelectorAll('#blist .prow'), n = rows[this.hs().b.kb]; if (n) this.activate(n); } else this.nav(MAP[k]); } }
+  }
+
+  // ---------------- the frame ----------------
+  anchor(slot, out) {
+    const m = this.app.showMech; if (!m) return null;
+    try {
+      if (slot === 'head' || slot === 'pilot') return m.head.group.getWorldPosition(out);
+      if (slot === 'wl' || slot === 'ml') return m.muzzle(1, out); if (slot === 'wr' || slot === 'mr') return m.muzzle(-1, out);
+      if (slot === 'arms') return m.arms[0].pivot.getWorldPosition(out);
+      if (slot === 'sl' || slot === 'sr') { m.arms[slot === 'sl' ? 0 : 1].pivot.getWorldPosition(out); out.y += 0.5; return out; }
+      if (slot === 'legs' || slot === 'dash') { m.root.getWorldPosition(out); out.y += 0.7; return out; }
+      if (slot === 'bl' || slot === 'br') { const u = m.backs && m.backs[slot === 'bl' ? 0 : 1] && m.backs[slot === 'bl' ? 0 : 1].unit; if (u && u.getWorldPosition && u.parent) return u.getWorldPosition(out); const h = this.app.turn || 0; m.torso.getWorldPosition(out); out.x -= Math.sin(h) * 0.9; out.z -= Math.cos(h) * 0.9; out.y += 0.6; return out; }
+      if (slot === 'core' || slot === 'ext' || slot === 'tune' || slot === 'perk') { m.torso.getWorldPosition(out); out.y += 0.5; return out; }
+    } catch (e) { /* mid-rebuild */ }
+    return null;
+  }
+  _pick(x, y) {
+    if (!this.on) return; let best = null, bd = 80 * 80; const px = this.app.px;
+    for (const k of PICK) { const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (d < bd) { bd = d; best = k; } }
+    const hs = this.hs(); if (best && best !== hs.slot) { hs.slot = best; hs.group = groupOf(best); hs.b.kb = -1; this.app.audio.play('click'); this.ui.renderHub(); }
+  }
+  // Frame the whole mech in the gap between the two panels (under Tabs's strip, above the launch bar). main.js reads app.hFit:
+  // shift: how far to slide the view sideways, lift: how far up, vh: the least view height that shows all of it.
+  _fit(dt, hub) {
+    const app = this.app, px = app.px, m = app.showMech, B = this.hs().b, W = window.innerWidth, H = window.innerHeight; if (!m || !m.root) return;
+    const mag = px.inspect > 1; if (hub) hub.classList.toggle('mag', mag); // magnified: the panels step aside so the bigger picture is not behind them
+    this.fitT = (this.fitT || 0) - dt;
+    if (this.fitT <= 0 || !this.fitR) { this.fitT = 0.25;
+      const l = document.getElementById('bleft'), r = document.getElementById('sheet'), tb = document.getElementById('btabs'), go = document.querySelector('.bgo'), top = document.querySelector('.topbar');
+      const away = B.hide || mag, x0 = !away && l ? l.getBoundingClientRect().right : 0, x1 = !away && r ? r.getBoundingClientRect().left : W;
+      let y0 = top ? top.getBoundingClientRect().bottom : 0; if (tb && !tb.classList.contains('hidden')) y0 = Math.max(y0, tb.getBoundingClientRect().bottom);
+      const y1 = go ? go.getBoundingClientRect().top : H;
+      this.fitR = { x0, x1, y0, y1 };
+      const k = (app.previewKey || '') + JSON.stringify(app.save.loadout); // the frame's size only changes when a part does
+      if (this.fitK !== k) { this.fitK = k; try { const bx = (this._bx || (this._bx = new THREE.Box3())).setFromObject(m.root), sz = bx.getSize(_v); this.fitE = { w: Math.hypot(sz.x, sz.z), h: sz.y, cy: (bx.min.y + bx.max.y) / 2 }; } catch (e) { this.fitE = { w: 6, h: 5, cy: 2.5 }; } }
+    }
+    const R = this.fitR, E = this.fitE || { w: 6, h: 5, cy: 2.5 }, fw = Math.max(120, R.x1 - R.x0), fh = Math.max(120, R.y1 - R.y0);
+    const tall = E.h * 0.82 + E.w * 0.42; // on screen: height seen from above, plus the depth of the footprint
+    const vh = Math.max((E.w * 1.04 * H) / (fw * 0.94), (tall * H) / (fh * 0.92));
+    const upp = Math.max(px.viewHeight, 1) / H; // world units per screen pixel, at the view as it is now
+    app.hFit = { vh, shift: ((R.x0 + R.x1) / 2 - W / 2) * upp, lift: ((R.y0 + R.y1) / 2 - H / 2) * upp * 1.15, cy: E.cy };
+    if (mag) { m.root.getWorldPosition(_v); _v.y += E.cy; px.worldToScreen(_v, _s); px.inspectAt.set(clamp(_s.x / W, 0.2, 0.8), clamp(1 - _s.y / H, 0.2, 0.8)); } // magnify about the frame, wherever it stands
+  }
+  tick(dt) {
+    const app = this.app;
+    if (app.rangeMode) this._rangeTick(dt);
+    if (this.say && this.say.t > 0) this.say.t -= dt;
+    this.demoT = Math.max(0, this.demoT - dt);
+    if (!this.on) { app.hFit = null; return; }
+    this._pad(dt);
+    const hub = document.getElementById('hub'), mk = document.getElementById('bmark'), hs = this.hs();
+    if (hub) hub.classList.toggle('turning', !!app.dragging);
+    this._fit(dt, hub);
+    if (!mk) return;
+    const a = this.anchor(hs.slot, _v);
+    if (!a || app.dragging) { mk.classList.add('hidden'); return; }
+    app.px.worldToScreen(a, _s);
+    mk.classList.remove('hidden'); mk.style.left = _s.x + 'px'; mk.style.top = _s.y + 'px';
+    const lab = SLOT_LABEL[hs.slot] ? SLOT_LABEL[hs.slot][Theme.idx] : ''; if (mk.lastChild.textContent !== lab) mk.lastChild.textContent = lab;
+  }
+
+  // ---------------- test range ----------------
+  // A bare practice ground (RANGE below): no objective, banners, story, director or rewards. Five dummies stand where they are put:
+  // three still ones at short, middle and long reach, one that paces side to side, and one that marks a lane so the dash can be tried.
+  range() {
+    const app = this.app; if (app.state !== 'hub') return;
+    app.rangeMode = true; app.skipCine = true; this.rg = null;
+    app._startBattle(RANGE);
+  }
+  _rangeTick(dt) {
+    const app = this.app, b = app.battle; if (!b || app.state !== 'battle') return;
+    let bar = document.getElementById('brange');
+    if (!bar) { bar = el(`<div id="brange" class="panel"><b>${L('Test kitchen', 'TEST RANGE')}</b> <span id="brdps"></span> <button class="fbtn on" data-b="rangeexit">${L('Back to the kitchen', 'Return to bay')}</button></div>`); this.ui.overlayEl.append(bar); }
+    const p = b.player; if (!p) return; p.hp = p.maxHp;
+    if (b.state !== 'play') return;
+    if (!this.rg) {
+      b.banner = () => {}; if (b.director) b.director.update = () => {}; // nothing announces itself and nobody is sent in
+      const W = b.world, ok = (x, z) => !W.inside || W.inside(x, z);
+      // lay the line out along whichever of four directions has the most room
+      let dir = [0, 1], best = -1; for (const d of [[0, 1], [1, 0], [0, -1], [-1, 0], [0.7, 0.7], [-0.7, 0.7]]) { let n = 0; for (let r = 4; r <= 30; r += 2) { if (!ok(p.x + d[0] * r, p.z + d[1] * r)) break; n++; } if (n > best) { best = n; dir = d; } }
+      const sx = -dir[1], sz = dir[0], at = (r, s) => ({ x: p.x + dir[0] * r + sx * s, z: p.z + dir[1] * r + sz * s });
+      this.rg = { t: 0, log: [], peak: 0, dir, side: [sx, sz], lane: 0, spots: [
+        { type: 'grunt', home: at(7, 0), tag: L('Near', 'NEAR') }, { type: 'heavy', home: at(15, -3), tag: L('Middle', 'MID') }, { type: 'grunt', home: at(25, 2), tag: L('Far', 'FAR') },
+        { type: 'grunt', home: at(12, 0), move: 6, tag: L('Pacing', 'MOVING') }, { type: 'charger', home: at(14, 8), lane: true, tag: L('Marks a lane: dash aside', 'MARKS A LANE // DASH') }] };
+      for (const s of this.rg.spots) s.wait = 0.2;
+    }
+    const R = this.rg; R.t += dt;
+    let lost = 0;
+    for (const s of R.spots) {
+      const e = s.e;
+      if (e && e.alive) {
+        if (s.hp !== undefined && e.hp < s.hp) lost += s.hp - e.hp; s.hp = e.hp;
+        if (s.lane) { // every few seconds it is let go for one marked charge, then put back
+          R.lane -= dt;
+          if (R.lane <= 0 && !s.free) { s.free = 2.6; R.lane = 6; e.stunT = 0; try { if (e.forceMove) e.forceMove(); } catch (err) { /* no move this time */ } }
+          if (s.free) { s.free -= dt; if (s.free <= 0) { s.free = 0; e.x = s.home.x; e.z = s.home.z; e.vx = e.vz = 0; } continue; }
+        }
+        const off = s.move ? Math.sin(R.t * 1.1) * s.move : 0;
+        e.x = s.home.x + R.side[0] * off; e.z = s.home.z + R.side[1] * off; e.vx = e.vz = 0;
+        e.stunT = Math.max(e.stunT || 0, 0.5); if (e.cd !== undefined) e.cd = Math.max(e.cd, 1); if (e.moveCd !== undefined) e.moveCd = Math.max(e.moveCd, 1);
+      } else {
+        if (e && s.hp > 0) { lost += s.hp; s.hp = 0; } // the finishing hit counts too
+        s.e = null; s.wait -= dt;
+        if (s.wait <= 0 && !s.pend) { s.pend = true; s.wait = 1.6; b.pending.push({ t: 0.05, type: s.type, x: s.home.x, z: s.home.z, opts: { noSquad: true, noMod: true, noDrop: true, range: s } }); }
+        if (s.pend) { const f = b.enemies.find((q) => q.alive && !R.spots.some((o) => o.e === q) && Math.hypot(q.x - s.home.x, q.z - s.home.z) < 3.5 && q.type === s.type); if (f) { s.e = f; s.pend = false; s.hp = f.hp; s.free = 0; f.noDrop = true; } }
+      }
+    }
+    for (const q of b.enemies) if (q.alive && !R.spots.some((o) => o.e === q) && !R.spots.some((o) => o.pend)) { try { q.alive = false; if (q.dispose) q.dispose(); } catch (err) { /* already gone */ } } // strays (a tram passenger, a parked alarm)
+    if (lost > 0) R.log.push([R.t, lost]);
+    while (R.log.length && R.log[0][0] < R.t - 3) R.log.shift();
+    let sum = 0; for (const q of R.log) sum += q[1];
+    const dps = sum / 3; if (dps > R.peak) R.peak = dps;
+    const out = document.getElementById('brdps'); if (out) { const txt = `${L('Per second', 'DPS')} ${Math.round(dps)} · ${L('best', 'PEAK')} ${Math.round(R.peak)}`; if (out.textContent !== txt) out.textContent = txt; }
+  }
+  rangeExit() {
+    const app = this.app; app.rangeMode = false; const n = document.getElementById('brange'); if (n) n.remove();
+    app.paused = false; app.skipCine = false; this.ui.hideHud(); app.gotoHub('hangar');
+  }
+}

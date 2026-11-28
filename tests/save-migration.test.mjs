@@ -15,6 +15,10 @@ t('v1: single back slot moves to the left pack', () => {
   validLoadout(s.loadout);
   assert.equal(s.loadout.bl, 'b_missile'); assert.equal(s.loadout.br, 'b_none'); assert.equal(s.loadout.wl, 'w_cannon');
   assert.equal(s.scrap, 900); assert.equal(s.settings.volume, 0.2); assert.equal(s.settings.shake, 1);
+  assert.equal(s.settings.diff, 1); assert.equal(migrate({ settings: { diff: 2 } }).settings.diff, 2); assert.equal(migrate({ settings: { diff: 'max' } }).settings.diff, 1); // difficulty: standard unless a valid choice was saved
+  assert.equal(s.settings.gore, 2); // an old save gets the full war-layer remains; a saved choice is kept, nonsense is not
+  assert.equal(migrate({ settings: { gore: 0 } }).settings.gore, 0); assert.equal(migrate({ settings: { gore: 1 } }).settings.gore, 1); assert.equal(migrate({ settings: { gore: 'lots' } }).settings.gore, 2);
+  assert.equal(s.settings.arrive, 1); assert.equal(migrate({ settings: { arrive: 0 } }).settings.arrive, 0); assert.equal(migrate({ settings: { arrive: 'x' } }).settings.arrive, 1); // arrival sequences: full unless the player chose short
   assert.deepEqual(s.settings.binds, DEFAULT_BINDS);
 });
 
@@ -51,6 +55,114 @@ t('key binds: bad entries dropped, missing ones restored', () => {
   assert.equal(s.settings.binds.dash, 'ShiftRight'); assert.equal(s.settings.binds.vent, 'KeyR'); assert.equal(s.settings.binds.bogus, undefined);
 });
 
+t('outfit names and the seen-parts list: kept when valid, cleaned when not', () => {
+  const s = migrate({ builds: [{ loadout: {}, name: '  Sunday best with far too long a name  ' }, { loadout: {}, name: 7 }], seenParts: ['w_auto', 'nope', 'w_auto'] });
+  assert.equal(s.builds[0].name, 'Sunday best with far t'); assert.equal(s.builds[1].name, undefined);
+  assert.deepEqual(s.seenParts, ['w_auto']); assert.equal(migrate({ seenParts: 'x' }).seenParts, null);
+});
+
+t('mission records keep the side-objective marker', () => {
+  const s = migrate({ missions: { m2: { cleared: true, best: 95, side: true }, m3: { cleared: true, best: 120 } } });
+  assert.equal(s.missions.m2.side, true); assert.equal(s.missions.m2.best, 95); assert.ok(!s.missions.m3.side);
+});
+
+t('level charts and the cleared-difficulty marker: kept when well formed, dropped when not', () => {
+  const s = migrate({ survey: { m2: { t: [1, 2, 3, 4], g: [[5, 6, 1], ['x', 2], [7, 8, 0]], o: [[1, 1]], s: [3, 4], sn: ['Find it', 'FIND IT'], mb: [9, 9, 1], sp: ['chase', 7] }, m3: 'junk', nope: { t: [1, 2, 3, 4] }, m4: { t: [1, 2], sn: ['a'] } }, missions: { m2: { cleared: true, best: 9, diff: 2 }, m3: { cleared: true, best: 9, diff: 7 } } });
+  assert.deepEqual(s.survey.m2, { t: [1, 2, 3, 4], g: [[5, 6, 1], [7, 8, 0]], o: [[1, 1]], s: [3, 4], mb: [9, 9, 1], sn: ['Find it', 'FIND IT'], sp: ['chase'] });
+  assert.equal(s.survey.m3, undefined); assert.equal(s.survey.nope, undefined); assert.equal(s.survey.m4.t, null); assert.equal(s.survey.m4.sn, null);
+  assert.equal(s.missions.m2.diff, 2); assert.equal(s.missions.m3.diff, undefined);
+  assert.deepEqual(migrate({}).survey, {});
+});
+
+t('plain stat names default off and the kitchen walkthrough flags survive', () => {
+  const s = migrate({ settings: { volume: 0.2 }, tut: { hangarHint: true, hangarTour: true } });
+  assert.equal(s.settings.plain, 0); assert.equal(s.settings.volume, 0.2); assert.equal(s.tut.hangarTour, true); assert.equal(s.tut.hangarHint, true);
+  assert.equal(migrate({ settings: { plain: 1 } }).settings.plain, 1);
+  assert.equal(migrate({}).recovered, 0); assert.equal(migrate({ recovered: 7.4 }).recovered, 7); assert.equal(migrate({ recovered: 'lots' }).recovered, 0);
+});
+
+t('a save from an older telling of the story keeps its progress and hears the story again', () => {
+  const old = migrate({ scrap: 4200, owned: [], missions: { m1: { cleared: true }, m10: { cleared: true } }, seen: { intro: true, m1: true, m5_post: true, m10_post: true }, finished: true, theme: 'horror' });
+  assert.equal(old.scrap, 4200); assert.equal(old.missions.m10.cleared, true); assert.equal(old.broke, true); // parts, coins, missions and the reached layer stay
+  assert.deepEqual(old.seen, {}); assert.equal(old.finished, false); assert.equal(old.story, freshSave().story); // scenes and the ending play again
+  const cur = migrate({ story: freshSave().story, seen: { intro: true }, finished: true });
+  assert.equal(cur.seen.intro, true); assert.equal(cur.finished, true); // a save already on this telling is left alone
+});
+
+t('effects volume: older saves get the default, bad values are clamped', () => {
+  assert.equal(migrate({ settings: { volume: 0.3, music: 0.2 } }).settings.fx, 0.7);
+  assert.equal(migrate({ settings: { fx: 0.25 } }).settings.fx, 0.25); assert.equal(migrate({ settings: { fx: 9 } }).settings.fx, 1); assert.equal(migrate({ settings: { fx: 'loud' } }).settings.fx, 0.7);
+});
+
+t('comfort and controller settings: older saves get defaults, bad values are cleaned', () => {
+  const o = migrate({ settings: { volume: 0.3 } }).settings;
+  assert.equal(o.cb, 0); assert.equal(o.fringe, 1); assert.equal(o.captions, 0); assert.equal(o.assist, 1); assert.equal(o.rumble, 1); assert.equal(o.padDz, 0.22); assert.deepEqual(o.padBinds, {});
+  const b = migrate({ settings: { cb: 'yes', fringe: 0, rumble: 7, padDz: 3, padSens: 'x', padBinds: { dash: 4, vent: 'B', special: 99 } }, met: ['x'], tut: { fire: true } });
+  assert.equal(b.settings.cb, 0); assert.equal(b.settings.fringe, 0); assert.equal(b.settings.rumble, 1); assert.equal(b.settings.padDz, 0.5); assert.equal(b.settings.padSens, 1); assert.deepEqual(b.settings.padBinds, { dash: 4 });
+  assert.deepEqual(b.met, {}); assert.equal(b.tut.fire, true);
+  assert.equal(migrate({ met: { grunt: 1 } }).met.grunt, 1); // the field guide's list survives
+  assert.ok('interact' in migrate({}).settings.binds && 'pause' in migrate({}).settings.binds); // the newer actions have keys
+});
+
 t('a current save round-trips unchanged', () => { const f = freshSave(); assert.deepEqual(migrate(JSON.parse(JSON.stringify(f))), f); });
+
+// ---- storage: slots, backups, export and import (a small stand-in for localStorage) ----
+{
+  const S = await import('../src/core/save.js');
+  const mem = new Map(); let refuse = false;
+  globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (refuse) throw new Error('quota'); mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+  const KEY = 'harvest-protocol-save-v1';
+
+  t('mission records: unknown ids and junk fields are dropped, good ones kept', () => {
+    const s = migrate({ missions: { m1: { cleared: 1, best: 42.5, side: 1, diff: 2, junk: 'x' }, m99: { cleared: true }, m3: 'nope', m10: { cleared: false, best: 'fast', diff: 7 } } });
+    assert.deepEqual(s.missions, { m1: { cleared: true, best: 42.5, side: true, diff: 2 }, m10: { cleared: false, best: 0 } });
+  });
+
+  t('a corrupt save is kept under a backup key and reported, not silently replaced', () => {
+    mem.clear(); S.SAVE_STATUS.corrupt = false; mem.set(KEY, '{"scrap": 900, "owned": [');
+    const s = S.loadSave(0);
+    assert.equal(s.scrap, freshSave().scrap); assert.equal(S.SAVE_STATUS.corrupt, true); assert.equal(mem.get(KEY + '-corrupt'), '{"scrap": 900, "owned": [');
+  });
+
+  t('a save from a newer build is backed up before this build rewrites it', () => {
+    mem.clear(); S.SAVE_STATUS.newer = false; const raw = JSON.stringify({ v: 99, scrap: 4321, futureField: [1, 2, 3] }); mem.set(KEY, raw);
+    const s = S.loadSave(0);
+    assert.equal(s.scrap, 4321); assert.equal(s.v, SAVE_VERSION); assert.equal(S.SAVE_STATUS.newer, true); assert.equal(mem.get(KEY + '-newer'), raw);
+  });
+
+  t('a refused write is reported, and a later good write succeeds', () => {
+    mem.clear(); S.SAVE_STATUS.writeFailed = false; refuse = true;
+    assert.equal(S.writeSave(freshSave(), 0), false); assert.equal(S.SAVE_STATUS.writeFailed, true);
+    refuse = false; assert.equal(S.writeSave(freshSave(), 0), true);
+  });
+
+  t('three slots are independent; wipe clears one slot and the loose keys beside it', () => {
+    mem.clear();
+    const a = freshSave(); a.scrap = 111; const b = freshSave(); b.scrap = 222;
+    S.writeSave(a, 0); S.writeSave(b, 2); mem.set('hp.ui.mission', 'm4');
+    assert.equal(S.loadSave(0).scrap, 111); assert.equal(S.loadSave(1).scrap, freshSave().scrap); assert.equal(S.loadSave(2).scrap, 222);
+    const info = S.slotInfo(); assert.equal(info[0].scrap, 111); assert.equal(info[1], null); assert.equal(info[2].scrap, 222);
+    S.setSlot(2); assert.equal(S.currentSlot(), 2); assert.equal(S.loadSave().scrap, 222); S.setSlot(0);
+    S.wipeSave(0); assert.equal(mem.has(KEY), false); assert.equal(mem.has('hp.ui.mission'), false); assert.equal(S.loadSave(2).scrap, 222);
+  });
+
+  t('export and import round-trip; junk is refused with a message', () => {
+    const f = freshSave(); f.scrap = 777; f.missions.m2 = { cleared: true, best: 61 };
+    const line = S.exportSave(f); assert.ok(line.startsWith('HP1:'));
+    assert.deepEqual(S.importSave(line), migrate(JSON.parse(JSON.stringify(f))));
+    assert.equal(S.importSave(JSON.stringify(f)).scrap, 777); // plain JSON is accepted too
+    for (const bad of ['', 'hello', 'HP1:not-base64!!', '[1,2,3]', '{"x":1}']) assert.throws(() => S.importSave(bad), /save|import/i);
+  });
+
+  t('rewards claimed, challenge cards and second service survive, and junk in them is dropped', () => {
+    const f = freshSave(); assert.deepEqual(f.claims, {}); assert.deepEqual(f.cards, {}); assert.deepEqual(f.second, { on: false, cleared: {} });
+    const old = migrate({ v: 4, scrap: 4321, owned: ['w_auto'] }); assert.deepEqual(old.claims, {}); assert.equal(old.second.on, false); assert.equal(old.scrap, 4321); // an older save keeps its coins and gains empty lists
+    const m = migrate({ missions: { m10: { cleared: true, best: 200 } }, claims: { m1: ['clear', 'clear', 7, 'par'], m99: ['clear'], m2: 'x' }, cards: { m3: ['par'], zz: ['par'] }, second: { on: true, cleared: { m1: true, m2: 'yes', q: true } } });
+    assert.deepEqual(m.claims, { m1: ['clear', 'par'], m2: [] }); assert.deepEqual(m.cards, { m3: ['par'] }); assert.deepEqual(m.second, { on: true, cleared: { m1: true } });
+    assert.equal(migrate({ second: { on: true } }).second.on, false); // second service cannot be on before mission 10 is cleared
+  });
+
+  t('the version is stamped and has been bumped for this shape', () => { assert.ok(SAVE_VERSION >= 5); assert.equal(migrate({ v: 2 }).v, SAVE_VERSION); });
+}
 
 console.log(n + ' save migration checks passed');

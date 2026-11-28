@@ -41,7 +41,7 @@ export const LIMB_SIG = {
   legs_ostrich: { k: 'sprint', v: 0.2, n: 'Sprint', d: ['Running in a straight line builds speed.', 'Up to +20% speed after 2 s of continuous movement.'] },
   legs_paddle: { k: 'wake', v: 1, n: 'Wake', d: ['Your dash leaves a wake that slows.', 'Dash leaves a slowing trail.'] },
   legs_pillar: { k: 'quake', v: 14, n: 'Heavy Tread', d: ['Every few steps shakes guests nearby.', 'Every fourth step: 14 damage in 3.5 m.'] },
-  legs_slab: { k: 'anchor', v: 1, n: 'Anchor', d: ['Nothing pushes you around, and no single knock hurts too much.', '+10% hull; no single hit exceeds 25% of hull; immune to shockwave shoves.'] },
+  legs_slab: { k: 'anchor', v: 1, n: 'Anchor', d: ['Nothing pushes you around, and the really big knocks land softer.', '+10% hull; the part of any single hit above 6% of hull is halved; immune to shockwave shoves.'] },
   legs_tentacle: { k: 'cling', v: 0.5, n: 'Cling', d: ['Guests that touch you get stuck.', 'Hostiles within 3 m are slowed.'] },
   legs_waddle: { k: 'toboggan', v: 0.25, n: 'Toboggan', d: ['After a knock, your next dash is free.', 'After taking damage the next dash costs nothing.'] },
 };

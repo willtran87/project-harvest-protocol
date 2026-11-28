@@ -1,0 +1,395 @@
+// The encounter director: who is on the level, where they come from, and when.
+// Levels are large now, so hostiles are spread over the districts instead of dropping beside the player:
+//   - garrisons hold districts and objective spots and sleep until they notice you;
+//   - patrols walk the district loop and can be ambushed or avoided;
+//   - reinforcements arrive at entry points (tram ends, doorways, the perimeter, a drop-in) out of sight, announced and pinged;
+//   - the pace alternates quiet travel, skirmish and a set-piece peak, with a rest after each peak.
+// All counts are data (src/data/missions.js): director.cap is FULL FRAMES alive at once at the reference level area,
+// director.swarmCap is the cheap bodies on top. The frame budget is what the renderer holds at 60 fps.
+import { ENEMY_DEFS, Enemy } from './enemies.js';
+import { tx } from '../core/theme.js';
+import { clamp, lerp, rand } from '../core/util.js';
+import { localThreat, ARCH_TABLE } from './archetypes.js';
+import { dormantPose } from '../mech/stow.js';
+import { vehicleLoad } from './vehkit.js';
+const missionNo = (id) => parseInt(String(id || 'm0').slice(1), 10) || 0;
+const ARCH_FIRST = {}; for (const a of ARCH_TABLE) ARCH_FIRST[a.id] = missionNo(a.first);
+
+export const BUDGET = {
+  frames: 16,        // hard ceiling on full hostile frames engaged at once (measured: ~16 holds 60 fps, 25 does not)
+  margin: 2,         // room() keeps this much free below the ceiling for arrivals it cannot hold back (with 1, forced stress still peaked at 16.5-17)
+  floor: 8,          // the smallest cap a level is scaled down to
+  areaRef: 30000,    // level area (square units) at which director.cap applies unscaled
+  swarmCap: 12,      // default cheap bodies ('swarm') on top of the frame cap
+  offscreen: 28,     // reinforcements never appear closer to the player than this
+  entryMax: 78,      // nor further than this, or the walk in takes too long
+  noticeNear: 11,    // noticed without line of sight
+  notice: 27,        // noticed with line of sight (long-range types see further: 1.1x their gun range, up to noticeMax)
+  noticeMax: 42,
+  leash: 44,         // an alerted garrison turns back once it is this far beyond its district...
+  giveUp: 52,        // ...and the player is this far from every member
+  near: 85,          // garrisons further than this are not posed or drawn
+};
+
+// How much of the frame budget one hostile of this type costs: a full walking frame 1, a small machine half, swarm none.
+export const weightOf = (type) => { const d = ENEMY_DEFS[type]; if (!d) return 1; if (d.weight !== undefined) return d.weight; if ((d.base || type) === 'swarm' || d.ai === 'swarm') return 0; return d.lo && !d.small ? 1 : 0.5; };
+const isSwarm = (type) => { const d = ENEMY_DEFS[type]; return !!d && ((d.base || type) === 'swarm' || d.ai === 'swarm'); };
+
+const ENTRY_TEXT = {
+  tram: ['More of them on the tram!', 'REINFORCEMENTS // TRAM ARRIVAL'],
+  door: ['Someone is at the door!', 'REINFORCEMENTS // DOORWAY'],
+  tunnel: ['More coming up the lane!', 'REINFORCEMENTS // PERIMETER'],
+  drop: ['Dropping in!', 'REINFORCEMENTS // DROP-IN'],
+};
+const PEAK_TEXT = {
+  tram: ['A full tram is pulling in!', 'ASSAULT // TRAM ARRIVAL'],
+  door: ['They are all coming out at once!', 'ASSAULT // FROM THE DOORWAYS'],
+  tunnel: ['A crowd is coming up the lane!', 'ASSAULT // PERIMETER BREACH'],
+  drop: ['A whole table is dropping in!', 'ASSAULT // MASS DROP-IN'],
+};
+const _o = { x: 0, z: 0 };
+
+export class Director {
+  constructor(game) {
+    this.g = game; this.m = game.mission; this.cfg = (this.m.obj && this.m.obj.director) || null;
+    const W = game.world;
+    // level area from the walkable mask
+    let cells = 0; const MG = W.maskGrid; if (MG) { const d = MG.data; for (let i = 0; i < d.length; i++) cells += d[i]; }
+    this.area = cells || 4 * W.half * W.half;
+    this.scale = clamp(Math.sqrt(this.area / BUDGET.areaRef), 0.7, 1.15);
+    const base = (this.cfg && this.cfg.cap) || this.m.cap || 12;
+    const dk = (game.diff && game.diff.count) || 1; // difficulty scales how many are kept awake; the renderer's ceiling still holds
+    this.cap = clamp(Math.round(base * this.scale * dk), Math.min(BUDGET.floor, Math.round(BUDGET.floor * dk)), BUDGET.frames);
+    this.swarmCap = Math.round(((this.cfg && this.cfg.swarmCap) ?? this.m.swarmCap ?? BUDGET.swarmCap) * dk);
+    this.squads = []; this.entries = []; this.pings = (game.pings = []); this.queue = []; this.qT = 0;
+    this.phase = 'quiet'; this.phT = 7; this.spT = 3; this.peakN = 0; this.log = [{ t: 0, phase: 'quiet' }];
+    this.intro = null; this.introT = 0; this.peakLoad = 0; this.peakAll = 0; this.t = 0; this.sayT = 0;
+    this.stats = { garrisons: 0, patrols: 0, cleared: 0, reinforce: 0, peaks: 0, alerts: 0, returns: 0, held: 0, entry: {} };
+  }
+
+  // ---------------------------------------------------------------- counting
+  load() { // frame budget in use: everything awake (or arriving), bosses apart
+    const g = this.g; let n = 0;
+    for (const e of g.enemies) if (e.alive && !e.isBoss && !(e.post && e.post.asleep)) n += weightOf(e.rtype || e.type);
+    for (const s of g.pending) if (!s.boss) n += weightOf(s.type);
+    // frames that are drawn but are not on the roster count too: a mini-boss that has left its post, and the wingmate
+    const T = g.tactics; if (T && T.minis) for (const e of T.minis) if (e.alive && e.mini && e.mini.state === 'fight') n += 1;
+    if (g.allies && g.allies.count) n += g.allies.count;
+    return n;
+  }
+  swarm() { const g = this.g; let n = 0; for (const e of g.enemies) if (e.alive && isSwarm(e.rtype || e.type)) n++; for (const s of g.pending) if (isSwarm(s.type)) n++; return n; }
+  awake() { let n = 0; for (const e of this.g.enemies) if (e.alive && !(e.post && e.post.asleep)) n++; return n + this.g.pending.length + this.queue.length; }
+  // The hard frame budget. A group that does not fit is held back and follows on as room frees up.
+  // Kinds that put more bodies on the field after they arrive (a splitter's halves, a carrier's drones) hold a frame of room each
+  // in reserve, and so does a mini-boss that has joined: the ceiling is on what is drawn, however it got there.
+  room() {
+    let res = 0; for (const e of this.g.enemies) if (e.alive && !(e.post && e.post.asleep)) { const b = (e.def && e.def.base) || e.rtype || e.type; if (b === 'a_split' || b === 'carrier') res += 1; }
+    // posts asleep close to the player are about to wake and cannot be held back: their frames are spoken for as well
+    const pl = this.g.player; if (pl) for (const S of this.squads) if (!S.cleared && S.asleep) for (const e of S.members) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 46) res += weightOf(e.rtype || e.type);
+    // a mini-boss waiting at its post near the player will join without asking, and so will the next newcomer
+    const T = this.g.tactics; if (T && T.minis && pl) for (const e of T.minis) if (e.alive && e.mini && e.mini.state !== 'fight' && Math.hypot(e.x - pl.x, e.z - pl.z) < 46) res += 1;
+    if (this.intro && this.intro.state === 0 && this.introT < 6) res += 1;
+    // one frame of margin for arrivals nothing here can hold back (a newcomer's first appearance, a boss's own summons, a post woken by a hit)
+    return BUDGET.frames - BUDGET.margin - this.load() - res - vehicleLoad(this.g); // vehicles in play are drawn too (vehkit.js)
+  }
+  weight(type) { return weightOf(type); }
+  hold(type, opts) { if (this.queue.length < 40) this.queue.push({ type, opts: { ...opts, big: false, delay: 0.9 } }); this.stats.held++; }
+  // true while anything awake is still up: wave missions wait on this, not on sleeping garrisons
+  busy() { return this.awake() > 0; }
+
+  // ---------------------------------------------------------------- set-up (objective is in place, level is standing)
+  setup() {
+    const g = this.g, W = g.world, m = this.m, pl = g.player, sx = pl.x, sz = pl.z;
+    this._entries();
+    const O = g.obj || {};
+    if (O.type === 'giraffe' || O.type === 'overmind') return; // boss arenas bring their own company
+    // where squads stand: objective spots first, then districts from the far end inward
+    const anchors = [];
+    for (const it of O.items || []) anchors.push({ x: it.x, z: it.z, r: 9, name: null });
+    for (const p of O.pts || []) anchors.push({ x: p.x, z: p.z, r: 9 });
+    const ds = (W.districts || []).slice().sort((a, b) => Math.hypot(b.x - sx, b.z - sz) - Math.hypot(a.x - sx, a.z - sz));
+    for (const d of ds) if (!anchors.some((a) => Math.hypot(a.x - d.x, a.z - d.z) < 16)) anchors.push({ x: d.x, z: d.z, r: Math.min(14, d.r * 0.5), d });
+    const far = anchors.filter((a) => Math.hypot(a.x - sx, a.z - sz) > 42 && (!W.reachable || W.reachable(a.x, a.z, sx, sz)));
+    const list = m.garrison || [];
+    for (let i = 0; i < list.length && far.length; i++) {
+      const a = far[i % far.length], lap = (i / far.length) | 0;
+      const dist = a.d || (W.districtAt && W.districtAt(a.x, a.z));
+      let comp = list[i];
+      // the district's own threat stands with up to two garrisons, once that archetype has been met in an earlier mission
+      if (dist && (this._locals || 0) < (m.locals ?? 2)) {
+        const lt = localThreat(dist), mn = missionNo(m.id);
+        if (lt && ENEMY_DEFS[lt.id] && mn > (ARCH_FIRST[lt.id] || 99) && !comp.some((q) => q[0] === lt.id)) { comp = comp.concat([[lt.id, lt.count || 1]]); this._locals = (this._locals || 0) + 1; this.stats.locals = (this.stats.locals || 0) + 1; }
+      }
+      this._squad('garrison', comp, a.x, a.z, 3 + lap * 7, Math.max(6, a.r) + lap * 7, dist);
+    }
+    // patrols walk the district loop (in order round the centre), starting well away from the player
+    const loop = (W.districts || []).filter((d) => !W.reachable || W.reachable(d.x, d.z, sx, sz));
+    if (loop.length >= 2) {
+      const c = W.center || [0, 0]; loop.sort((a, b) => Math.atan2(a.z - c[1], a.x - c[0]) - Math.atan2(b.z - c[1], b.x - c[0]));
+      const pat = m.patrol || [];
+      for (let i = 0; i < pat.length; i++) {
+        let k = 0, bd = -1; for (let j = 0; j < loop.length; j++) { const d = Math.hypot(loop[j].x - sx, loop[j].z - sz) - (i ? Math.abs(j - this._lastK) < 1 ? 60 : 0 : 0); if (d > bd) { bd = d; k = j; } }
+        this._lastK = k;
+        if (bd < 38) continue;
+        const S = this._squad('patrol', pat[i], loop[k].x, loop[k].z, 2, 7, loop[k]);
+        if (S) { S.loop = loop; S.k = k; S.dir = i % 2 ? -1 : 1; S.flow = W.makeFlow(); this._nextWp(S); }
+      }
+    }
+    // travel tools on purpose: a bounce pad at the near end of each long leg from the start to a far objective spot
+    try {
+      const legs = far.slice(0, 4).map((a) => ({ a, L: Math.hypot(a.x - sx, a.z - sz) })).filter((q) => q.L > 60).sort((p, q) => q.L - p.L).slice(0, 3);
+      const pts = legs.map(({ a, L }) => [sx + (a.x - sx) / L * 16, sz + (a.z - sz) / L * 16]);
+      if (pts.length && g.structs && g.structs._pads) g.structs._pads(pts);
+    } catch (e) { console.warn('[director] pads', e); }
+    // one new face per mission, met alone first
+    // m.newcomers: further types met the same way, one at a time, each `wait` seconds after the last was dealt with
+    this.introQ = [m.intro].concat(m.newcomers || []).filter((q) => q && ENEMY_DEFS[q.type]).map((q) => ({ type: q.type, say: q.say, wait: q.wait ?? 28, e: null, state: 0 }));
+    if (this.introQ.length) { this.intro = this.introQ.shift(); this.introT = 3.5; }
+  }
+
+  _squad(kind, comp, cx, cz, r0, r1, district) {
+    const g = this.g, W = g.world, members = [];
+    const S = { kind, members, home: { x: cx, z: cz, r: Math.max(10, (district && district.r) || 14) }, district, asleep: true, returning: false, alertT: 0, farT: 0, losT: rand(0.3), n: 0, cleared: false };
+    for (const [type, count] of comp) {
+      if (!ENEMY_DEFS[type]) continue;
+      for (let k = 0; k < count; k++) {
+        const p = W.freePoint(cx, cz, r0, r1);
+        if (W.reachable && !W.reachable(p.x, p.z, g.player.x, g.player.z) && !ENEMY_DEFS[type].fly) continue;
+        let e; try { e = new Enemy(g, type, p.x, p.z, { noDrop: true }); } catch (err) { console.warn('[director] spawn', type, err); continue; }
+        e.post = S; e.rtype = type; e.heading = e.aim = rand(6.283); e.px0 = p.x; e.pz0 = p.z;
+        g.enemies.push(e); members.push(e);
+      }
+    }
+    if (!members.length) return null;
+    S.n = members.length; this.squads.push(S); this.stats[kind === 'patrol' ? 'patrols' : 'garrisons']++;
+    return S;
+  }
+  _nextWp(S) { const L = S.loop; S.k = (S.k + S.dir + L.length) % L.length; const d = L[S.k]; S.wp = this.g.world.freePoint(d.x, d.z, 0, 5); this.g.world.computeFlow(S.flow, S.wp.x, S.wp.z); S.home.x = S.wp.x; S.home.z = S.wp.z; S.home.r = Math.max(10, d.r); }
+
+  // ---------------------------------------------------------------- entry points
+  _entries() {
+    const g = this.g, W = g.world, E = this.entries, pl = g.player;
+    const ok = (x, z) => W.inside(x, z) && (!W.reachable || W.reachable(x, z, pl.x, pl.z));
+    const TL = W.tramLine;
+    if (TL) for (const [x, z, sx, sz] of [[TL.ax, TL.az, TL.dx, TL.dz], [TL.bx, TL.bz, -TL.dx, -TL.dz]]) { const q = W.freePoint(x + sx * 9 - sz * 4, z + sz * 9 + sx * 4, 0, 5); if (ok(q.x, q.z)) E.push({ x: q.x, z: q.z, kind: 'tram' }); }
+    for (const B of (g.structs && g.structs.buildings) || []) for (const d of (B.doors || []).slice(0, 1)) { const x = d.x + d.nx * 3.2, z = d.z + d.nz * 3.2; if (ok(x, z)) E.push({ x, z, kind: 'door' }); }
+    for (const d of W.districts || []) { const q = W.edgePoint(d.x, d.z, 6); if (q && ok(q.x, q.z)) E.push({ x: q.x, z: q.z, kind: 'tunnel' }); }
+    // the gateways dressed into the border (docks, gates, loading bays, tunnel mouths): reinforcements come in by a place
+    for (const gw of W.gateways || []) { if (gw.kind === 'rail') continue; const q = W.freePoint(gw.x - gw.nx * 4, gw.z - gw.nz * 4, 0, 5); if (q && ok(q.x, q.z)) E.push({ x: q.x, z: q.z, kind: 'tunnel', gate: gw.kind }); }
+  }
+  // Where the next group comes in: out of sight, reachable, ahead of the player when there is somewhere to be.
+  entry(close) {
+    const g = this.g, W = g.world, pl = g.player, goal = this._goal();
+    let best = null, bs = -1e9;
+    for (const e of this.entries) {
+      const d = Math.hypot(e.x - pl.x, e.z - pl.z); if (d < BUDGET.offscreen || d > BUDGET.entryMax) continue;
+      let s = -Math.abs(d - 38) * (close ? 2 : 0.8) + (close ? 0 : rand(12)); if (goal && !close) s -= Math.hypot(e.x - goal.x, e.z - goal.z) * 0.2; if (e === this._lastE) s -= 10;
+      if (s > bs) { bs = s; best = e; }
+    }
+    if (!best) { const p = W.spawnPoint(pl.x, pl.z, BUDGET.offscreen + 2, BUDGET.offscreen + 18); if (Math.hypot(p.x - pl.x, p.z - pl.z) < BUDGET.offscreen - 6) { const q = W.randomSpot({ from: pl, minDist: BUDGET.offscreen, reach: pl }); p.x = q.x; p.z = q.z; } best = { x: p.x, z: p.z, kind: 'drop' }; }
+    this._lastE = best;
+    return best;
+  }
+  announce(E, big) {
+    const g = this.g, pl = g.player;
+    this.pings.push({ x: E.x, z: E.z, t: 0, T: big ? 7 : 4.5, big: !!big }); this.stats.entry[E.kind] = (this.stats.entry[E.kind] || 0) + 1;
+    if (big) { g.banner((PEAK_TEXT[E.kind] || PEAK_TEXT.drop), 'warn', 2.4); g.audio.play('warn2', { vol: 0.7 }); }
+    else if (this.sayT <= 0) { this.sayT = 5; g.floatText(pl.x, 4.6, pl.z, tx(ENTRY_TEXT[E.kind] || ENTRY_TEXT.drop), g.horror ? 'grim' : 'cozy'); }
+  }
+  _goal() { const g = this.g; try { return (g.goalPoint && g.goalPoint()) || (g.structs && g.structs.goal && g.structs.goal()) || null; } catch (e) { return null; } }
+  // Far end of the level for a hunted boss: the furthest reachable district from the player.
+  bossSpot() {
+    const g = this.g, W = g.world, pl = g.player; let best = null, bd = 30;
+    for (const d of W.districts || []) { const q = Math.hypot(d.x - pl.x, d.z - pl.z); if (q > bd && (!W.reachable || W.reachable(d.x, d.z, pl.x, pl.z))) { bd = q; best = d; } }
+    const p = best ? W.freePoint(best.x, best.z, 0, 6) : W.spawnPoint(pl.x, pl.z, 30, 44);
+    this.pings.push({ x: p.x, z: p.z, t: 0, T: 9, big: true });
+    return p;
+  }
+  // Compass target when the fight has gone quiet but squads are still at their posts (clear-them-all missions).
+  goal() {
+    const g = this.g, O = g.obj || {}; if (O.type !== 'exterminate' && O.type !== 'hunt') return null;
+    if ((g.boss && g.boss.alive) || this.busy()) return null;
+    const pl = g.player; let best = null, bd = 1e9;
+    for (const S of this.squads) { if (S.cleared) continue; for (const e of S.members) if (e.alive) { const d = (e.x - pl.x) ** 2 + (e.z - pl.z) ** 2; if (d < bd) { bd = d; best = e; } } }
+    return best ? { x: best.x, z: best.z } : null;
+  }
+
+  // ---------------------------------------------------------------- reinforcements and pace (called by the objective with its progress 0..1)
+  reinforce(dt, p, cfg) {
+    const D = this.cfg; if (!D) return;
+    const g = this.g, steady = D.pace === 'steady';
+    const ld = this.load();
+    if (!steady) {
+      this.phT -= dt;
+      const P = D.pace || {}, q = P.quiet || [13, 8], s = P.skirmish || [26, 34];
+      if (this.phase === 'quiet' && this.phT <= 0) this._phase('skirmish', lerp(s[0], s[1], p));
+      else if (this.phase === 'skirmish' && this.phT <= 0) { this._phase('peak', 34); this.peakN = 0; this.spT = 0; this.stats.peaks++; }
+      else if (this.phase === 'peak' && ((this.peakN >= 2 && ld <= 3) || this.phT <= 0)) {
+        this._phase('quiet', lerp(q[0], q[1], p));
+        const pl = g.player, c = g.world.freePoint(pl.x, pl.z, 5, 9); g.zones.orb(c.x, c.z, 'mend'); // a breather, and something to mend with
+        if (this.sayT <= 0) { this.sayT = 4; g.floatText(pl.x, 4.6, pl.z, g.horror ? 'LULL // REARM' : 'A quiet moment', g.horror ? 'grim' : 'cozy'); }
+      }
+      if (this.phase === 'quiet') return;
+    }
+    this.spT -= dt; if (this.spT > 0) return;
+    const ev = D.every, sz = D.size, peak = this.phase === 'peak' && !steady;
+    this.spT = peak ? 7 : lerp(ev[0], ev[1], p);
+    let lim = steady || peak ? this.cap : Math.max(4, Math.round(this.cap * 0.55));
+    { // squads asleep close by are about to wake: leave room for them inside the frame budget
+      const pl = g.player; let risk = 0; for (const S of this.squads) if (!S.cleared && S.asleep) for (const e of S.members) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 48) risk += weightOf(e.rtype || e.type);
+      lim = Math.max(3, Math.min(lim, BUDGET.frames - risk));
+    }
+    if (ld >= lim) return;
+    if (peak && this.peakN >= 2) return;
+    const want = peak ? Math.min(lim - ld, 7) : Math.min(lim - ld, Math.round(lerp(sz[0], sz[1], p)));
+    const counts = this.pick(p, want);
+    if (!counts.length) return;
+    if (peak) this.peakN++;
+    this.stats.reinforce++;
+    if (!peak && g.hveh && g.hveh.tryCarrier(counts, { goalShare: cfg && cfg.goalShare }, D.carrier)) return; // entry type 'carrier': the group is driven in from a gateway and let out (hvehicles.js; D.carrier = chance, default HVEH.carrier.chance)
+    g.spawnGroup(counts, { goalShare: cfg && cfg.goalShare, big: peak && this.peakN === 1 });
+  }
+  _phase(name, T) { this.phase = name; this.phT = T; this.log.push({ t: +this.g.time.toFixed(1), phase: name }); }
+  // A group worth `want` frames from the mission's pool (and its archetype slots), honouring the swarm cap and the unmet newcomer.
+  pick(p, want) {
+    const D = this.cfg, slots = (this.m.roster && this.m.roster.slots) || [];
+    const held = []; if (this.intro && this.intro.state < 2) held.push(this.intro.type); for (const q of this.introQ || []) held.push(q.type);
+    const pool = D.pool.concat(slots).filter((q) => ENEMY_DEFS[q[0]] && (q[2] || 0) <= p && !held.includes(q[0]) && !held.includes(ENEMY_DEFS[q[0]].base || q[0]));
+    if (!pool.length) return [];
+    let total = 0; for (const q of pool) total += q[1];
+    const counts = {}; let budget = want, sw = this.swarmCap - this.swarm(), guard = 40;
+    while (budget > 0.01 && guard-- > 0) {
+      let r = Math.random() * total, pk = pool[0];
+      for (const q of pool) { r -= q[1]; if (r <= 0) { pk = q; break; } }
+      const t = pk[0];
+      if (isSwarm(t)) { const n = Math.min(4, sw); if (n <= 0) continue; counts[t] = (counts[t] || 0) + n; sw -= n; budget -= 0.5; continue; }
+      const w = weightOf(t); if (w > budget + 0.5 && Object.keys(counts).length) { budget -= 0.5; continue; }
+      counts[t] = (counts[t] || 0) + 1; budget -= w;
+    }
+    return Object.entries(counts);
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt) {
+    const g = this.g, pl = g.player, W = g.world; this.t += dt; if (this.sayT > 0) this.sayT -= dt;
+    for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt; if (p.t > p.T) this.pings.splice(i, 1); }
+    if (g.state !== 'play') return;
+    { const ld = this.load(); if (ld > this.peakLoad) this.peakLoad = ld; const a = this.awake(); if (a > this.peakAll) this.peakAll = a; }
+    // whoever was held back by the frame budget follows on, a few at a time
+    if (this.queue.length) {
+      this.qT -= dt;
+      if (this.qT <= 0) {
+        this.qT = 1.2; let room = this.room() - 1; const first = this.queue[0], take = {};
+        for (let i = 0; i < this.queue.length && room > 0;) { const q = this.queue[i]; if (q.opts.near !== first.opts.near) { i++; continue; } const w = weightOf(q.type); if (w > room) break; room -= w; take[q.type] = (take[q.type] || 0) + 1; this.queue.splice(i, 1); }
+        const list = Object.entries(take); if (list.length) g.spawnGroup(list, first.opts);
+      }
+    }
+    // the newcomer: one of them, alone, with a word from Tabs; the type is held back until it has been met
+    const I = this.intro;
+    if (I && I.state === 0) {
+      this.introT -= dt;
+      if (this.introT <= 0) {
+        const E = this.entry(true), p = W.freePoint(E.x, E.z, 0.5, 4);
+        try { const e = new Enemy(g, I.type, p.x, p.z, {}); e.rtype = I.type; g.enemies.push(e); I.e = e; } catch (err) { console.warn('[director] intro', err); }
+        I.state = 1; I.t = 0; this.pings.push({ x: p.x, z: p.z, t: 0, T: 8, big: true });
+        if (I.say) g.banner(I.say, 'info', 4.2);
+        { const hx = g.app && g.app.ui && g.app.ui.hudx; if (hx && hx.newcomer) hx.newcomer(I); } // how to beat it, and a marker over the first one (ui/hudx.js)
+      }
+    } else if (I && I.state === 1) { I.t += dt; if (!I.e || !I.e.alive || I.t > 32) I.state = 2; }
+    else if (I && I.state === 2 && this.introQ && this.introQ.length && !(g.boss && g.boss.alive && g.boss.isBoss !== false && g.obj && (g.obj.type === 'giraffe' || g.obj.type === 'overmind'))) { this.intro = this.introQ.shift(); this.introT = this.intro.wait; }
+    // squads: notice, give up the chase, go home, and what clearing one is worth
+    for (const S of this.squads) {
+      if (S.cleared) continue;
+      let alive = 0, near = 1e9, hurt = false, cx = 0, cz = 0, hp = 0;
+      for (const e of S.members) if (e.alive) { alive++; cx += e.x; cz += e.z; hp += e.hp; const d = Math.hypot(e.x - pl.x, e.z - pl.z); if (d < near) near = d; }
+      if (S.hp !== undefined && (hp < S.hp - 0.5 || alive < S.aliveN)) hurt = true; // somebody has just been hit (or lost)
+      S.hp = hp; S.aliveN = alive;
+      if (!alive) {
+        S.cleared = true; this.stats.cleared++;
+        if (S.kind === 'garrison') { const lx = S.lx ?? S.home.x, lz = S.lz ?? S.home.z; const give = () => { g.zones.orb(lx, lz, 'mend'); g.dropScrap(lx, lz, 10 + S.n * 5); }; if (g.drops) g.drops.supply(lx, lz, give); else give(); /* Tabs sends the reward down in a supply pod */ g.floatText(lx, 3.6, lz, g.horror ? 'POST CLEARED' : 'All sent home!', g.horror ? 'grim' : 'cozy'); }
+        continue;
+      }
+      S.lx = cx / alive; S.lz = cz / alive; S.nearP = near;
+      if (S.asleep || S.returning) {
+        S.losT -= dt;
+        let see = hurt || near < BUDGET.noticeNear || (S.wantWake && near < BUDGET.noticeMax); // a post held down by the budget keeps trying while the player is about
+        if (S.calmT > 0) S.calmT -= dt; // just gave up a chase: only a shot or a near miss turns it round again
+        if (!see && S.losT <= 0 && pl.alive && !(S.calmT > 0)) {
+          S.losT = 0.3;
+          for (const e of S.members) { if (!e.alive) continue; const d = Math.hypot(e.x - pl.x, e.z - pl.z), R = clamp((e.def.range || 0) * 1.1, BUDGET.notice, BUDGET.noticeMax) * (S.returning ? 0.7 : 1); if (d < R && (e.def.fly || W.los(e.x, e.z, pl.x, pl.z))) { see = true; break; } }
+        }
+        if (see && pl.alive) {
+          // a post that has only caught sight of the player stays put while the field is full: it wakes when hit, when the player is on top of it, or when there is room
+          let w = 0; for (const e of S.members) if (e.alive) w += weightOf(e.rtype || e.type);
+          if (!hurt && near >= BUDGET.noticeNear && this.load() + w > BUDGET.frames) S.losT = 0.6; else this.alert(S);
+        }
+      } else {
+        // awake: has the player left them behind, and are they off their patch?
+        const off = Math.hypot(S.lx - S.home.x, S.lz - S.home.z) > S.home.r + BUDGET.leash;
+        if (near > BUDGET.giveUp || (off && near > BUDGET.offscreen + 8)) S.farT += dt; else S.farT = 0;
+        if (S.farT > 3.5) { this.stats.returns++; S.calmT = 9; S.returning = true; S.asleep = true; S.farT = 0; if (S.kind !== 'patrol') { S.flow = S.flow || W.makeFlow(); W.computeFlow(S.flow, S.home.x, S.home.z); } else W.computeFlow(S.flow, S.wp.x, S.wp.z); }
+      }
+      if (S.kind === 'patrol' && S.asleep && !S.returning) { if (Math.hypot(S.lx - S.wp.x, S.lz - S.wp.z) < 7) { S.restT = (S.restT || 0) + dt; if (S.restT > 5) { S.restT = 0; this._nextWp(S); } } }
+      if (S.returning && Math.hypot(S.lx - S.home.x, S.lz - S.home.z) < 7) S.returning = false;
+    }
+    // over the frame budget (posts woken by a hit, a splitter's halves, arrivals that could not be held): the awake post furthest from the player stands down
+    this.overT = (this.overT || 0) - dt;
+    if (this.overT <= 0) {
+      this.overT = 0.25;
+      let over = this.load() - BUDGET.frames;
+      for (let guard = 0; over > 0 && guard < 8; guard++) {
+        let pick = null;
+        for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 14 && g.time - (S.alertT || 0) > 0.6 && (!pick || S.nearP > pick.nearP)) pick = S;
+        if (!pick) for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 7 && g.time - (S.alertT || 0) > 0.6 && (!pick || S.nearP > pick.nearP)) pick = S; // nothing further off: the hard limit still holds, so the furthest post that is not in the player's face goes
+        if (!pick) break;
+        this.stats.returns++; pick.calmT = 6; pick.returning = true; pick.asleep = true; pick.farT = 0;
+        for (const e of pick.members) if (e.alive) over -= weightOf(e.rtype || e.type);
+        if (pick.kind !== 'patrol') { pick.flow = pick.flow || W.makeFlow(); W.computeFlow(pick.flow, pick.home.x, pick.home.z); } else W.computeFlow(pick.flow, pick.wp.x, pick.wp.z);
+      }
+    }
+  }
+  alert(S, quiet) {
+    if (!S.asleep && !S.returning) return;
+    const g = this.g;
+    // the frame budget is a hard limit: a post that would push the field over it stays down, powering up, until there is room
+    // (a hit, the player on top of it, a car alarm and alertAll() all come through here)
+    { let w = 0; for (const e of S.members) if (e.alive) w += weightOf(e.rtype || e.type);
+      if (this.load() + w > BUDGET.frames) {
+        if (!S.powerT || g.time - S.powerT > 4) { S.powerT = g.time; this.stats.powering = (this.stats.powering || 0) + 1; const e = S.members.find((q) => q.alive); if (e && !quiet) { g.fx.icon && g.fx.icon('warn', e.x, 3.4, e.z); g.floatText(e.x, 4, e.z, g.horror ? 'POWERING UP' : 'Stirring…', g.horror ? 'grim' : 'cozy'); } }
+        S.losT = 0.4; S.wantWake = true; return;
+      } }
+    S.wantWake = false;
+    S.asleep = false; S.returning = false; S.farT = 0; S.alertT = this.g.time; this.stats.alerts++;
+    for (const e of S.members) if (e.alive) { if (e.mech) dormantPose(e.mech, false); e.cd = Math.max(e.cd, rand(0.5, 1.1)); if (!quiet) g.fx.icon && g.fx.icon('warn', e.x, 3.4, e.z); }
+    if (!quiet) { g.audio.play('spawn', { vol: 0.5 }); const e = S.members.find((q) => q.alive); if (e) g.floatText(e.x, 4, e.z, g.horror ? 'CONTACT' : 'Oh! Company!', g.horror ? 'grim' : 'cozy'); }
+  }
+  alertAll() { for (const S of this.squads) if (!S.cleared) this.alert(S, true); }
+
+  // Called from Enemy.update for a squad member: true when the director has moved it this frame (asleep at its post, walking a beat, or heading home).
+  idle(e, dt) {
+    const S = e.post; if (!S || !(S.asleep || S.returning)) return false;
+    if (e.mech && S.kind === 'garrison') dormantPose(e.mech, S.asleep && !S.returning); // a sleeping garrison stands powered down: head sunk, weapons drawn in, packs shut (stow.js)
+    const g = this.g, W = g.world, pl = g.player;
+    const far = Math.hypot(e.x - pl.x, e.z - pl.z) > BUDGET.near;
+    let mx = 0, mz = 0, sp = 0;
+    if (!e.def.static && e.def.speed > 0) {
+      if (S.kind === 'patrol' || S.returning) {
+        const tx_ = S.kind === 'patrol' ? S.wp.x : S.home.x, tz_ = S.kind === 'patrol' ? S.wp.z : S.home.z, d = Math.hypot(tx_ - e.x, tz_ - e.z);
+        if (d > 4.5) {
+          if (!e.def.fly && S.flow && W.flowDir(S.flow, e.x, e.z, _o)) { mx = _o.x; mz = _o.z; } else { mx = (tx_ - e.x) / d; mz = (tz_ - e.z) / d; }
+          sp = Math.min(e.def.speed, S.returning ? 5.5 : 3.4);
+        }
+      } else { // at a post: shuffle about a little
+        e.idleT = (e.idleT || rand(2, 6)) - dt;
+        if (e.idleT <= 0) { e.idleT = rand(3, 8); const a = rand(6.283), r = rand(1, 3.5); e.ix = (e.px0 ?? e.x) + Math.cos(a) * r; e.iz = (e.pz0 ?? e.z) + Math.sin(a) * r; }
+        if (e.ix !== undefined) { const d = Math.hypot(e.ix - e.x, e.iz - e.z); if (d > 0.5) { mx = (e.ix - e.x) / d; mz = (e.iz - e.z) / d; sp = Math.min(e.def.speed, 1.8); } }
+      }
+    }
+    e.vx = mx * sp; e.vz = mz * sp;
+    if (sp > 0) { e.x += e.vx * dt; e.z += e.vz * dt; if (!e.def.fly) W.collide(e); const a = Math.atan2(mx, mz); let da = a - e.heading; da = Math.atan2(Math.sin(da), Math.cos(da)); e.heading += da * Math.min(1, dt * 5); e.aim = e.heading; }
+    e.burst = 0;
+    if (far) { e._farT = (e._farT || 0) - dt; if (e._farT > 0) return true; e._farT = 0.5; e._pose(0.016); return true; }
+    e._pose(dt);
+    return true;
+  }
+}

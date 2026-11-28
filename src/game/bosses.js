@@ -11,7 +11,7 @@ const _v = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 
 // ---------------------------------------------------------------------
-// Structures: relays (hostile objectives), convoy (friendly), nodes (Overmind pylons)
+// Structures: relays (hostile objectives), convoy (friendly), nodes (the Chorus's place settings / choir nodes)
 // ---------------------------------------------------------------------
 export class Structure {
   constructor(game, kind, x, z, opts = {}) {
@@ -21,8 +21,9 @@ export class Structure {
     this.radius = kind === 'convoy' ? 2.6 : kind === 'node' ? 1.5 : 1.7;
     this.maxHp = this.hp = opts.hp || 400;
     this.alive = true; this.untargetable = false; this.static = true;
-    this.name = { relay: ['Spoiled Stockpot', 'Command Relay'], convoy: ['Buffet Table', 'Nursery Convoy'], node: ['Garnish Pylon', 'Brainstem Node'] }[kind];
+    this.name = { relay: ['Lullaby Pot', 'Dream Relay'], convoy: ['Buffet Table', 'Nursery Convoy'], node: ['Place Setting', 'Choir Node'] }[kind];
     this.mat = toonMat();
+    if (horror && this.team === 1) { this.mat.userData.rim.value = 1.1; this.mat.userData.rimColor.value.set(0xffa070); } // a hot rim: the war relay was a dark lump
     const P = game.world.pal;
     const b = new Builder(P);
     if (kind === 'relay') {
@@ -150,9 +151,9 @@ export class Structure {
       this.cd -= dt;
       const pl = g.player;
       if (this.cd <= 0 && pl.alive) {
-        this.cd = rand(2.2, 3.0);
+        this.cd = rand(3.2, 4.2);
         const a = Math.atan2(pl.x - this.x, pl.z - this.z);
-        for (let i = -1; i <= 1; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: this.x, y: 1.7, z: this.z, ang: a + i * 0.18, speed: 13, life: 3, dmg: 9 * g.dmgMul, color: g.shotColor, wid: 0.36, len: 0.5, r: 0.28, k: 2.2 });
+        for (let i = -1; i <= 1; i += 2) g.proj.spawn({ team: 1, kind: 'bullet', x: this.x, y: 1.7, z: this.z, ang: a + i * 0.12, speed: 13, life: 3, dmg: 15 * g.dmgMul, color: g.shotColor, wid: 0.48, len: 0.6, r: 0.34, k: 2.2 });
         g.audio.play('eshot', { vol: 0.5, pitch: 0.7 });
       }
     }
@@ -169,7 +170,7 @@ export class Giraffe {
     this.name = ['Banana Split Giraffe', 'DREAM BROADCASTER GIRAFFE'];
     this.x = x; this.z = z; this.y = 0; this.vx = 0; this.vz = 0;
     this.radius = 2.5;
-    this.maxHp = this.hp = 5200 * (1 + game.tier * 0.04);
+    this.maxHp = this.hp = 11500 * (1 + game.tier * 0.04);
     this.alive = true; this.untargetable = false;
     this.heading = Math.PI; this.aim = Math.PI;
     this.state = 'intro'; this.t = 0; this.st = 2.2; this.next = 0; this.phase = 0;
@@ -272,6 +273,7 @@ export class Giraffe {
 
   takeDamage(d) {
     if (!this.alive || this.untargetable) return 0;
+    if (this.openUntil > (this.game.time || 0)) d *= 1.6; // a cut trunk line leaves it wide open for a few seconds
     this.hp -= d;
     this.mat.emissive.setScalar(0.6);
     { const hf = this.hp / this.maxHp; this.mat.userData.damage.value = hf < 0.3 ? 1 : hf < 0.6 ? 0.5 : 0; }
@@ -289,7 +291,13 @@ export class Giraffe {
   finish() {
     const g = this.game;
     this.gone = true;
-    g.fx.explosion(this.x, 4, this.z, 8); g.fx.debris(this.x, 4, this.z, 40, [this.pal.A, this.pal.B, this.pal.M], 16);
+    if (g.remains) { g.fx.explosion(this.x, 8, this.z, 4.5); g.fx.debris(this.x, 6, this.z, 16, [this.pal.A, this.pal.B, this.pal.M], 16); } // war layer: kept high and small, the fall is the show
+    else { g.fx.explosion(this.x, 4, this.z, 8); g.fx.debris(this.x, 4, this.z, 40, [this.pal.A, this.pal.B, this.pal.M], 16); }
+    if (g.remains) { // war layer: the Broadcaster is felled and what it was built round pours out
+      const rp = g.remains.plan({ x: this.x, z: this.z, radius: 3.2 }); g.dropScrap(rp.dx, rp.dz, 420);
+      g.remains.addSimple(this.root, this.mat, { x: this.x, y: 0, z: this.z, r: 3.2, aim: this.aim || this.root.rotation.y || 0, boss: true, tall: true, recipe: 'giraffe', pal: this.pal, plan: rp, pilots: 1, head: 'head_giraffe', wires: 12, pileR: 2.4 });
+      this._husked = true; return;
+    }
     g.dropScrap(this.x, this.z, 420);
     this.root.traverse((o) => o.geometry && o.geometry.dispose());
     g.scene.remove(this.root);
@@ -347,9 +355,9 @@ export class Giraffe {
     } else if (this.state === 'rings') {
       this.subT -= dt;
       if (this.subT <= 0) {
-        this.subT = 0.55;
-        const n = rage ? 24 : 18, h = this.headPos(_v);
-        for (let i = 0; i < n; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: this.x, y: 1.6, z: this.z, ang: (i / n) * 6.283 + this.sub * 0.17, speed: 8.5 + this.sub * 0.8, life: 4.5, dmg: 10 * g.dmgMul, color: [0xff7ab0, 0xfff09a, 0x8ad4d8][this.sub % 3], wid: 0.36, len: 0.36, r: 0.28, k: 2.3, ...(Theme.idx ? { color: this.shotColor } : {}) });
+        this.subT = 0.85;
+        const n = rage ? 13 : 10, h = this.headPos(_v);
+        for (let i = 0; i < n; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: this.x, y: 1.6, z: this.z, ang: (i / n) * 6.283 + this.sub * 0.17, speed: 8.5 + this.sub * 0.8, life: 4.5, dmg: 16 * g.dmgMul, color: [0xff7ab0, 0xfff09a, 0x8ad4d8][this.sub % 3], wid: 0.52, len: 0.52, r: 0.36, k: 2.3, ...(Theme.idx ? { color: this.shotColor } : {}) });
         fx.ring(this.x, this.z, 1, 5, 0.3, this.shotColor, 2); g.audio.play('plasma', { vol: 0.7 });
         this.sub++; fx.light(h.x, h.y, h.z, this.shotColor, 10, 0.2);
       }
@@ -418,14 +426,14 @@ export class Giraffe {
 }
 
 // ---------------------------------------------------------------------
-// Boss 2: the Neural Overmind
+// Boss 2: the Chorus (class name kept from the first game)
 // ---------------------------------------------------------------------
 export class Overmind {
   constructor(game) {
     this.game = game; this.team = 1; this.isBoss = true; this.static = true;
-    this.name = ['The Maitre d\'', 'THE CHORUS'];
-    this.x = 0; this.z = 0; this.y = 0; this.radius = 3.4;
-    this.maxHp = this.hp = 9000;
+    this.name = ['The Maître d’', 'THE CHORUS'];
+    this.x = 0; this.z = 0; this.y = 0; this.radius = 4.9; // the drawn table / plinth is 4.8-4.9 across: frames stop at its edge and shots land on it
+    this.maxHp = this.hp = 5600; // 9000 at first, then 6400: the dodging bot still lost one run in three and spent 163-261% of its hull on the wins
     this.alive = true; this.untargetable = false;
     this.def = { fly: false, speed: 0 };
     this.shielded = true; this.nodes = []; this.links = [];
@@ -497,11 +505,13 @@ export class Overmind {
     root.add(b.build(this.mat));
     // the heart of it (a brain in the war layer, a pudding in the market): turns slowly and pulses
     this.brain = bb.build(this.mat);
-    this.brain.position.y = 4.4;
+    this.brain.position.y = Theme.idx ? 4.4 : 3.5; // market: the pudding sits on the table, a centrepiece and not a dome over it
     root.add(this.brain);
     this.halo = hb.build(this.mat); this.halo.position.y = 7.1; root.add(this.halo);
-    const sm = new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 1), new THREE.MeshBasicMaterial({ wireframe: true, toneMapped: false, transparent: true, depthWrite: false, color: 0x4ad8ff }));
-    sm.material.color.multiplyScalar(1.5); sm.layers.set(1); sm.position.y = 3.2;
+    // the shield: a wire lattice in the war layer; in the market a glass cloche set down over the table (it read as a cage)
+    const sm = Theme.idx ? new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 1), new THREE.MeshBasicMaterial({ wireframe: true, toneMapped: false, transparent: true, depthWrite: false, color: 0x4ad8ff }))
+      : new THREE.Mesh(new THREE.SphereGeometry(5.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.16, depthWrite: false, color: 0xeaf6ff, side: THREE.DoubleSide }));
+    if (Theme.idx) sm.material.color.multiplyScalar(1.5); sm.layers.set(1); sm.position.y = Theme.idx ? 3.2 : 0.95;
     root.add(sm);
     this.shieldMesh = sm;
     game.scene.add(root);
@@ -531,6 +541,7 @@ export class Overmind {
       if (this.blockT <= 0) { this.blockT = 1.4; this.game.floatText(this.x, 6, this.z, Theme.idx ? 'SHIELDED' : 'Covered!', 'warn'); }
       return 0;
     }
+    if (this.openUntil > (this.game.time || 0)) d *= 1.6; // a cut trunk line leaves it wide open for a few seconds
     this.hp -= d;
     this.mat.emissive.setScalar(0.5);
     bossPhase(this, this.game);
@@ -541,8 +552,10 @@ export class Overmind {
   finish() {
     const g = this.game;
     this.gone = true;
-    g.fx.explosion(0, 4, 0, 11); g.fx.debris(0, 4, 0, 50, [0xff6aa0, 0x4a5160, 0x9aa3b2], 18);
+    if (g.remains) { g.fx.explosion(0, 8, 0, 5.5); g.fx.debris(0, 6, 0, 20, [0xff6aa0, 0x4a5160, 0x9aa3b2], 18); } // war layer: the heap and who wakes in it must not be buried under the blast
+    else { g.fx.explosion(0, 4, 0, 11); g.fx.debris(0, 4, 0, 50, [0xff6aa0, 0x4a5160, 0x9aa3b2], 18); }
     this.brain.visible = false; this.shieldMesh.visible = false;
+    if (g.remains) g.remains.addHeap({ x: 0, y: 0, z: 0, r: 4.2, recipe: 'chorus', pal: { A: 0xf6a8c4, B: 0xff6aa0 }, H: 2.4, pileR: 3.0, wires: 16, anchorR: 3.4, anchorY: 3.2, heads: ['head_capybara', 'head_axolotl', 'head_beaver', 'head_cheetah', 'head_badger'] }); // the Chorus comes apart; the hatchlings it began with wake
     g.dropScrap(0, 0, 600);
   }
 
@@ -554,7 +567,7 @@ export class Overmind {
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
     this.brain.rotation.y += dt * 0.4;
-    this.brain.scale.setScalar(1 + Math.sin(this.t * 3.2) * 0.04);
+    this.brain.scale.setScalar((Theme.idx ? 1 : 0.68) * (1 + Math.sin(this.t * 3.2) * 0.04));
     if (this.halo) { const hurt = 1 - this.hp / this.maxHp; this.halo.rotation.y -= dt * (0.5 + hurt * 1.6); this.halo.rotation.x = Math.sin(this.t * 0.7) * (0.04 + hurt * 0.08); this.halo.position.y = (this.alive ? 7.1 : Math.max(1.5, this.halo.position.y - dt * 2.5)) + (this.alive ? Math.sin(this.t * 1.4) * 0.12 : 0); if (!Theme.idx) { const w = Math.sin(this.t * 5.2) * 0.025; this.brain.scale.set(1 + w, 1 - w * 1.4, 1 + w); } } // the ring quickens as it is hurt; the pudding wobbles
     if (!this.alive) { if (Math.random() < dt * 12) { fx.explosion(rand(-4, 4), rand(1, 7), rand(-4, 4), rand(1.5, 3.5)); g.audio.play('explode', { size: 1.5, vol: 0.7 }); } this.brain.position.y -= dt * 0.6; return; }
     this.blockT = (this.blockT || 0) - dt;
@@ -568,22 +581,23 @@ export class Overmind {
     this.shielded = this.links.length > 0;
     this.shieldMesh.visible = this.shielded;
     this.shieldMesh.rotation.y -= dt * 0.5;
-    if (was && !this.shielded) { g.banner(['The table is cleared!', 'CHOIR SHIELD DOWN'], 'good', 2.2); fx.ring(0, 0, 2, 10, 0.5, 0x4ad8ff, 2); g.audio.play('glitch'); fx.shake(0.5); }
+    if (was && !this.shielded) { try { const pl = g.player, c = g.world.freePoint(pl.x, pl.z, 4, 8); g.zones.orb(c.x, c.z, 'mend'); } catch (e) { /* no orb */ } // clearing the nodes earns something to mend with: the arena has no posts to clear for one
+      g.banner(['The table is cleared!', 'CHOIR SHIELD DOWN'], 'good', 2.2); fx.ring(0, 0, 2, 10, 0.5, 0x4ad8ff, 2); g.audio.play('glitch'); fx.shake(0.5); }
     const frac = this.hp / this.maxHp;
     const active = pl.alive && g.state === 'play';
     if (!active) return;
-    if (!this.regrown && frac < 0.5 && !this.shielded) { this.regrown = true; this.spawnNodes(3); g.banner(['It is laying new places!', 'CHOIR NODES REGROWN'], 'warn', 2.2); g.audio.play('alarm'); this._endAttack(); }
+    if (!this.regrown && frac < 0.5 && !this.shielded) { this.regrown = true; this.spawnNodes(3); g.banner(['It is laying new places!', 'CHOIR NODES REGROWN'], 'warn', 2.2); g.audio.play('warn2'); this._endAttack(); }
     const rage = frac < 0.5;
     // constant spiral
     this.spT -= dt;
     if (this.spT <= 0) {
-      this.spT = rage ? 0.13 : 0.19;
-      this.spiral += rage ? 0.21 : 0.17;
+      this.spT = rage ? 0.3 : 0.42;
+      this.spiral += rage ? 0.46 : 0.38;
       const arms = this.shielded ? 2 : rage ? 4 : 3;
-      for (let i = 0; i < arms; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: 0, y: 1.6, z: 0, ang: this.spiral + (i / arms) * 6.283, speed: 7.5, life: 5.5, dmg: 9 * g.dmgMul, color: g.shotColor, wid: 0.34, len: 0.34, r: 0.27, k: 2.2 });
+      for (let i = 0; i < arms; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: 0, y: 1.6, z: 0, ang: this.spiral + (i / arms) * 6.283, speed: 7.5, life: 5.5, dmg: 16 * g.dmgMul, color: g.shotColor, wid: 0.5, len: 0.5, r: 0.36, k: 2.2 });
     }
     this.summonT -= dt;
-    if (this.summonT <= 0) { this.summonT = rage ? 9 : 12; if (g.enemies.filter((q) => q.alive).length < 9) g.spawnGroup(rage ? [['roller', 4], ['grunt', 2]] : [['drone', 4], ['grunt', 1]], {}); }
+    if (this.summonT <= 0) { this.summonT = rage ? 12.5 : 15; if (g.enemies.filter((q) => q.alive).length < 8) g.spawnGroup(rage ? [['roller', 3], ['grunt', 2]] : [['drone', 3], ['grunt', 1]], {}); }
     if (this.shielded) return;
     // attack cycle (shield down)
     this.st -= dt;
@@ -630,9 +644,9 @@ export class Overmind {
     } else if (this.state === 'burst') {
       this.subT -= dt;
       if (this.subT <= 0) {
-        this.subT = 0.5;
-        const n = rage ? 30 : 22;
-        for (let i = 0; i < n; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: 0, y: 1.6, z: 0, ang: (i / n) * 6.283 + this.sub * 0.1, speed: 10 + (this.sub % 2) * 2, life: 4.5, dmg: 10 * g.dmgMul, color: 0xff4a9a, wid: 0.4, len: 0.4, r: 0.3, k: 2.3 });
+        this.subT = 0.8;
+        const n = rage ? 16 : 12;
+        for (let i = 0; i < n; i++) g.proj.spawn({ team: 1, kind: 'bullet', x: 0, y: 1.6, z: 0, ang: (i / n) * 6.283 + this.sub * 0.1, speed: 10 + (this.sub % 2) * 2, life: 4.5, dmg: 16 * g.dmgMul, color: 0xff4a9a, wid: 0.54, len: 0.54, r: 0.38, k: 2.3 });
         this.sub++; fx.ring(0, 0, 2, 7, 0.3, 0xff4a9a, 2); g.audio.play('plasma', { vol: 0.8 });
       }
       if (this.st <= 0) this._endAttack();

@@ -159,7 +159,7 @@ export class Projectiles {
       const pr = p.kind === 'flame' ? 0.3 + (1 - p.life / p.life0) * 0.9 : p.r;
       for (let j = 0; j < targets.length; j++) {
         const t = targets[j];
-        if (!t.alive || t.untargetable || (p.hitSet && p.hitSet.has(t))) continue;
+        if (!t.alive || t.untargetable || t === p.skip || (p.hitSet && p.hitSet.has(t))) continue; // skip: the target a cluster shell burst on (its fragments fly outward)
         if (t.covered && p.gy > 2.2) continue; // under a bridge: cover from what is up on it
         const tx = t.x - p.x, tz = t.z - p.z;
         const u = clamp(tx * dx + tz * dz, 0, hitT);
@@ -264,9 +264,10 @@ export class Projectiles {
   _foodCol(p) { const F = FOOD[p.style]; if (!F) return p.color; return Array.isArray(F[0]) ? F[0][(p.fs || 0) % F[0].length] : F[0]; }
 
   // cluster shells throw a ring of fragments where they burst
-  _frag(p) {
+  _frag(p, on) {
     const n = p.frag, a0 = Math.random() * 6.283;
-    for (let i = 0; i < n; i++) this.spawn({ team: p.team, kind: 'bullet', x: p.x, y: Math.max(1.1, p.y), z: p.z, ang: a0 + (i / n) * 6.283, speed: 24, life: 0.3, dmg: p.dmg * 0.4, color: p.color, wid: 0.14, len: 0.5, crit: p.crit, style: p.style });
+    // the fragments used to spawn inside whatever the shell hit and all eight struck it: 4.2x the listed damage on one target
+    for (let i = 0; i < n; i++) this.spawn({ team: p.team, kind: 'bullet', skip: on || null, x: p.x, y: Math.max(1.1, p.y), z: p.z, ang: a0 + (i / n) * 6.283, speed: 24, life: 0.3, dmg: p.dmg * 0.4, color: p.color, wid: 0.14, len: 0.5, crit: p.crit, style: p.style });
     this.game.fx.ring(p.x, p.z, 0.4, 5.5, 0.3, p.color, 1.8, 0.4);
   }
 
@@ -307,6 +308,20 @@ export class Projectiles {
     if (p.dmg0 === undefined) p.dmg0 = p.dmg;
     if (p.combo) { if (this._comboT !== t) { if (this._comboT) this._comboT.comboN = 0; this._comboT = t; } t.comboN = Math.min(8, (t.comboN || 0) + 1); p.dmg = p.dmg0 * (1 + (t.comboN - 1) * 0.12); if (t.comboN >= 4) this.game.fx.sparks(t.x, 2, t.z, 2, 0xffe08a, 5 + t.comboN); }
     if (p.execute && t.maxHp && t.hp / t.maxHp < p.execute) { p.dmg = p.dmg0 * 2.5; this.game.fx.ring(t.x, t.z, 1.6, 0.2, 0.2, 0xff8a6a, 2, 1.6); }
+    // role riders (damage only, no change to what a shot hits): ap = goes through plates, walls and screens; air = extra against flyers;
+    // flank = extra from behind or the side; far = extra the further the target is from you
+    if (p.ap) t.apT = (this.game.time || 0) + 0.15;
+    if (p.air || p.flank || p.far) {
+      const pl = this.game.player; let rk = 1;
+      if (p.air && ((t.def && t.def.fly) || t.kind === 'gunship')) rk *= p.air;
+      if (pl && (p.flank || p.far)) {
+        const ddx = pl.x - t.x, ddz = pl.z - t.z, l = Math.hypot(ddx, ddz) || 1;
+        if (p.far) rk *= 1 + Math.min(1, Math.max(0, (l - 14) / 16)) * (p.far - 1);
+        if (p.flank) { const fa = t.heading !== undefined ? t.heading : t.aim; if (fa !== undefined && (Math.sin(fa) * ddx + Math.cos(fa) * ddz) / l < 0.3) { rk *= p.flank; if (!(t._flkT > this.game.time)) { t._flkT = (this.game.time || 0) + 0.5; this.game.fx.ring(t.x, t.z, 0.3, 1.3, 0.16, 0xffe08a, 1.6, 1.8); } } }
+      }
+      if (p._rkD !== undefined && p.dmg === p._rkD) p.dmg /= p._rk; // a piercing shot keeps its own damage between targets
+      p.dmg *= rk; p._rk = rk; p._rkD = p.dmg;
+    }
     if (p.stun && !t.isBoss && t.def && !t.static) { t.stunT = Math.max(t.stunT || 0, p.stun); this.game.fx.ring(t.x, t.z, 0.3, 1.6, 0.2, 0xffffff, 1.6, 1.4); }
   }
 
@@ -331,7 +346,7 @@ export class Projectiles {
       if (wgt > 0.45) g.hitstop(0.018 + wgt * 0.02);
     }
     if (this.food && g.audio.ctx && g.audio.vol > 0 && (this._sfxT || 0) < g.time) { this._sfxT = g.time + 0.08; g.audio.tone('sine', 300 + rand(220), 110, 0.07, 0.04); g.audio.noise(0.06, 0.03, { type: 'lowpass', f0: 900, f1: 300 }); } // a soft splat
-    if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z }); if (p.frag) this._frag(p); if (p.aoe && (p.weak || p.slow || p.shred || p.spread)) this._aoeStatus(p);
+    if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z }); if (p.frag) this._frag(p, target); if (p.aoe && (p.weak || p.slow || p.shred || p.spread)) this._aoeStatus(p);
     if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
     else {
       if (target) this._status(p, target);

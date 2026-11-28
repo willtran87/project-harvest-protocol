@@ -19,20 +19,51 @@ const HOST = {};
 for (const m of src.matchAll(/^  (\w+): \{ name: \[[^\]]*\], hp: ([\d.]+), speed: ([\d.]+), radius: ([\d.]+), ai: '(\w+)', scrap: ([\d.]+)[^\n]*?cost: ([\d.]+)(?:, range: ([\d.]+))?/gm)) HOST[m[1]] = { hp: +m[2], speed: +m[3], radius: +m[4], ai: m[5], scrap: +m[6], cost: +m[7], range: +(m[8] || 0), boss: /boss: true/.test(m[0]) };
 const hpTier = +(src.match(/1 \+ tier \* ([\d.]+)\) \* \(opts\.hpMul/) || [0, 0.11])[1], dmgTier = +(src.match(/this\.dmgMul = \(1 \+ tier \* ([\d.]+)\)/) || [0, 0.06])[1];
 const eliteHp = +(src.match(/hp: d\.hp \* ([\d.]+), scrap/) || [0, 2.3])[1];
-// Damage per second each hostile deals to a stationary baseline frame at tier 0, including its signature move.
-// ESTIMATES read off the attack numbers in enemies.js and moves.js. tests/threat-measure.browser.js measures them in the running
-// game; save its result as tests/threat-measured.json and it replaces this table. A moving player takes a fraction of this (DODGE).
-export const THREAT = { drone: 3.2, grunt: 7.5, flak: 9.5, roller: 6.5, sniper: 8.5, heavy: 17, mortar: 11, turret: 9, swarm: 1.6, shield: 8, bomber: 10, flamer: 13, medic: 2, charger: 11, blinker: 8.5, carrier: 9, holo: 3, elite: 30, warden: 34 };
-try { Object.assign(THREAT, JSON.parse(readFileSync(new URL('./threat-measured.json', import.meta.url), 'utf8'))); } catch (e) { /* use the table above */ }
-const DODGE = 0.38; // share of stationary-target damage a moving, dashing player is assumed to take
-const threat = (t) => { const b = t.replace(/^x_/, ''); return (THREAT[b] ?? 8) * (t.startsWith('x_') ? 1.7 : 1); };
-const hull = (t) => { const b = t.replace(/^x_/, ''); return (HOST[b] ? HOST[b].hp : 150) * (t.startsWith('x_') ? eliteHp : 1); };
+// Damage per second one hostile deals to the baseline frame at tier 0, MEASURED in the running game by stepping real fights
+// (two of the type for 20 s, war layer): STILL against a frame that never moves, DODGE against a bot that steps out of every marked
+// shape and dashes. Re-measure after touching fire rates or moves (the harness is described in tests/threat-measure.browser.js);
+// tests/threat-measured.json, when present, replaces both tables: { still: {...}, dodge: {...} }.
+export const STILL = { drone: 2.5, grunt: 13.3, flak: 11.4, roller: 1.2, sniper: 12.2, heavy: 12.1, mortar: 12.9, turret: 8.1, swarm: 0.7, scuttler: 1, hopper: 1.2, shield: 9.6, bomber: 19.2, flamer: 13.3, medic: 0, charger: 6.2, blinker: 10.2, carrier: 3, holo: 3, elite: 12.8, warden: 62.9,
+  a_burrow: 2.7, a_tether: 0, a_miner: 2.2, a_mine: 0, a_jump: 3.6, a_wall: 3.7, a_hook: 1.1, a_stalk: 5.6, a_spot: 4.2, a_split: 4.1, a_split_s: 2, a_hazard: 3, a_conduct: 2.2, a_relink: 0, a_lull: 3,
+  // hostile vehicles (hvehicles.js): ESTIMATES from short runs on a noisy level, not the 20 s harness. Not in any roster yet; re-measure before using.
+  v_bike: 1.0, v_ram: 5.5, v_gunship: 4.6, v_crawler: 4, v_harvest: 0.5, v_van: 3, v_carrier: 0.5, v_relay: 0 }; // vehicles: measured on a quiet m1, 22 s each (bikes as a pack of three, van with its swarm; a carrier is its cargo)
+export const DODGED = { drone: 1.5, grunt: 5.5, flak: 5.7, roller: 1.2, sniper: 5.3, heavy: 11.1, mortar: 8.1, turret: 3.4, swarm: 0, scuttler: 0, hopper: 0, shield: 7, bomber: 5.4, flamer: 7.6, medic: 0, charger: 0, blinker: 6.3, carrier: 2.2, holo: 1.5, elite: 9.6, warden: 50.8,
+  a_burrow: 0, a_tether: 0, a_miner: 0.7, a_mine: 0, a_jump: 0, a_wall: 0, a_hook: 0, a_stalk: 1.3, a_spot: 0.4, a_split: 0, a_split_s: 0, a_hazard: 0, a_conduct: 0, a_relink: 0, a_lull: 1.7,
+  v_bike: 0.4, v_ram: 1.4, v_gunship: 0, v_crawler: 0.5, v_harvest: 0, v_van: 0.5, v_carrier: 0, v_relay: 0 }; // measured with the dodging bot, as above (crawler rounded up from 0)
+// What a kind adds without hitting anyone itself (mending, holding the player still, hurrying the others, bringing them back).
+const SUPPORT = { medic: 2.5, a_tether: 3, a_conduct: 3, a_relink: 1.5, a_lull: 1.5, shield: 1, carrier: 2 };
+try { const J = JSON.parse(readFileSync(new URL('./threat-measured.json', import.meta.url), 'utf8')); if (J.still) Object.assign(STILL, J.still); if (J.dodge) Object.assign(DODGED, J.dodge); } catch (e) { /* use the tables above */ }
+const SKILL = 0.6; // how much of the time the player is assumed to dodge like the bot; the rest they stand and take it
+export const THREAT = {}; for (const k of Object.keys(STILL)) THREAT[k] = +(STILL[k] * (1 - SKILL) + (DODGED[k] ?? STILL[k]) * SKILL + (SUPPORT[k] || 0)).toFixed(2);
+const threat = (t) => { const b = t.replace(/^x_/, ''); return (THREAT[b] ?? 6) * (t.startsWith('x_') ? 1.7 : 1); };
+// hull of the kinds defined outside enemies.js: the archetypes and the swarm tier
+const XHULL = {};
+try { for (const m of readFileSync(new URL('../src/game/archetypes.js', import.meta.url), 'utf8').matchAll(/^  (a_\w+): \{ name: \[[^\]]*\][^\n]*?hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2]; } catch (e) { /* none */ }
+const hordeSrc = (() => { try { return readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
+for (const m of hordeSrc.matchAll(/^  (\w+): \{ kind: '\w+', name: \[[^\]]*\], hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2];
+const { HORDES = {} } = await import('../src/data/hordes.js').catch(() => ({}));
+const hull = (t) => { const b = t.replace(/^x_/, ''); return (HOST[b] && !XHULL[b] ? HOST[b].hp : XHULL[b] || 150) * (t.startsWith('x_') ? eliteHp : 1); };
+const GARRISON_MET = 0.6, PATROL_MET = 0.5;
+// UP: the share of a mission's clock spent under its peak pressure, by objective. Fetching and chasing are mostly travel; a
+// float or a rush cannot be walked away from; a boss arena is the fight and nothing else.
+const UP = { exterminate: 0.12, deliver: 0.1, hold: 0.3, hunt: 0.17, giraffe: 0.3, chase: 0.28, escort: 0.28, rush: 0.75, overmind: 1.0 };
+// Line 22 is on the player's wing from mission WING_FROM without being called (src/game/allies.js WING.from): it draws fire, adds
+// about 60% of a starter gun and throws a barrier once. Bot runs with it lose about a third less hull than the same data without.
+const WING_FROM = 6, WING_K = 0.65;
+const DIR_FILL = 0.45, SAT = 18; // calibrated against scripted playthroughs of all ten missions (a bot that dodges marked moves and mends)
+// Last fitted to tests/bot runs after the review fixes (3 war + 2 market runs a mission, median hull lost, war / market):
+// m1 24/31, m2 24/7, m3 60/39, m4 71/55, m5 90/95, m6 59/-, m7 66/48, m8 89/118, m9 110/103, m10 154/186. Single runs spread by +-40%.
+// modifiers.js, read from the source text: the average extra threat and hull across a mission's spawns
+const modSrc = (() => { try { return readFileSync(new URL('../src/game/modifiers.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
+const MODT = {}; for (const m of modSrc.matchAll(/^  (\w+): \{ name: \[[^\]]*\][^\n]*?threat: ([\d.]+) \}/gm)) MODT[m[1]] = +m[2];
+const MODC = (modSrc.match(/MOD_CHANCE = \[([^\]]*)\]/) || [0, ''])[1].split(',').map(Number);
+const modMul = (tier) => { const c = MODC[Math.min(tier, MODC.length - 1)] || 0, ks = Object.keys(MODT); if (!c || !ks.length) return { threat: 1, hull: 1 }; const avg = ks.reduce((s, k) => s + MODT[k], 0) / ks.length; return { threat: 1 + c * (avg - 1) * 0.5, hull: 1 + c * (avg - 1) * 0.5 }; };
 
 // ---------- weapons ----------
 const HEAT_CAP = BASE.heatCap, COOL = BASE.cooling;
 export function weaponRow(w) {
   const beam = w.wk === 'laser', melee = w.wk === 'blade';
-  const dps = beam ? w.dmg : w.dmg * (w.pellets || 1) * (w.burst || 1) * w.rate;
+  const dps = beam ? w.dmg : w.dmg * (w.pellets || 1) * (w.burst || 1) * (w.charge ? 1 / (1 / w.rate + w.charge) : w.rate); // a charge-up lengthens the cycle (same rule as weaponDps)
   const heatRate = beam ? w.heat : w.heat * w.rate; // heat is charged once per trigger pull, whatever the salvo size
   let duty = 1;
   if (heatRate > COOL) { const t1 = HEAT_CAP / (heatRate - COOL), t2 = 1.5 + (HEAT_CAP * 0.7) / (COOL * 1.6); duty = t1 / (t1 + t2); }
@@ -68,23 +99,55 @@ export function missionReport(rows) {
     const O = m.obj || {}, groups = [];
     for (const w of O.waves || []) groups.push(w);
     if (O.escorts) groups.push(O.escorts);
+    // director.js: squads holding the level (met one at a time, asleep until noticed) and patrols on the routes
+    // Garrisons and patrols are NOT waves: they sleep at their posts and are met one squad at a time, and only those on the
+    // way to the objective have to be fought at all. GARRISON_MET / PATROL_MET is the share assumed met on a normal run
+    // (clear-them-all missions meet every one).
+    const known = (g) => g.filter((e) => THREAT[String(e[0]).replace(/^x_/, '')] !== undefined);
+    const optional = [], all = O.type === 'exterminate' || O.type === 'hunt';
+    for (const s of m.garrison || []) optional.push({ g: known(s), share: all ? 1 : GARRISON_MET });
+    for (const s of m.patrol || []) optional.push({ g: known(s), share: all ? 0.8 : PATROL_MET });
+    for (const q of [m.intro].concat(m.newcomers || [])) if (q && THREAT[q.type] !== undefined) groups.push([[q.type, 1]]);
+    // surges (src/data/hordes.js): swarm bodies in dozens, with a few frames alongside
+    let hordeHull = 0, hordeThreat = 0;
+    for (const h of HORDES[m.id] || []) for (const w of h.waves || []) { const l = (w.list || []).concat(w.with || []); hordeHull += l.reduce((q, e) => q + hull(e[0]) * e[1], 0); hordeThreat = Math.max(hordeThreat, l.reduce((q, e) => q + threat(e[0]) * Math.min(e[1], 12), 0)); }
     let dirHull = 0, dirThreat = 0, cap = 0;
-    if (O.director) { const D = O.director, pool = D.pool, tw = pool.reduce((s, p) => s + p[1], 0); // weights
+    if (O.director) { const D = O.director, pool = D.pool.concat((m.roster && m.roster.slots) || []), tw = pool.reduce((s, p) => s + p[1], 0); // weights
       const avgHull = pool.reduce((s, p) => s + hull(p[0]) * p[1], 0) / tw, avgThreat = pool.reduce((s, p) => s + threat(p[0]) * p[1], 0) / tw;
       cap = D.cap || 8; const every = (D.every[0] + D.every[1]) / 2, size = (D.size[0] + D.size[1]) / 2, dur = m.par || 180;
-      const spawned = Math.min((dur / every) * size, cap * (dur / 14)); dirHull = spawned * avgHull; dirThreat = Math.min(cap, size * 2.2) * avgThreat; }
-    const waveHull = groups.reduce((s, g) => s + g.reduce((q, e) => q + hull(e[0]) * e[1], 0), 0);
-    const peakWave = groups.reduce((mx, g) => Math.max(mx, g.reduce((q, e) => q + threat(e[0]) * e[1], 0)), 0);
-    const bossHull = O.boss ? hull(O.boss) : m.breaksReality ? 5200 : m.id === 'm10' ? 9000 : 0, bossThreat = O.boss ? threat(O.boss) + 14 : m.breaksReality ? 62 : bossHull ? 78 : 0; // bosses bring arena attacks and reinforcements
-    const hpK = 1 + tier * hpTier, dmgK = 1 + tier * dmgTier;
+      // cap is full frames awake at once (director.js scales it by level area, ceiling 16). Unless the pace is 'steady' the
+      // director rests: quiet -> skirmish (to 55% of cap) -> a peak (to cap, two pulses of up to 7) -> quiet.
+      const steady = D.pace === 'steady', P = (!steady && D.pace) || {}, q = P.quiet || [13, 8], sk = P.skirmish || [26, 34], qa = (q[0] + q[1]) / 2, sa = (sk[0] + sk[1]) / 2;
+      const cycle = qa + sa + 30, act = steady ? 1 : sa / cycle, peaks = steady ? 0 : dur / cycle;
+      // DIR_FILL: the share of those timed groups that actually arrive. The director skips a beat whenever the field is at its
+      // limit, holds overflow in its queue, and leaves room for posts about to wake (calibrated on scripted playthroughs).
+      const spawned = Math.min((dur * act / every) * size + peaks * Math.min(cap, 11), cap * (dur / 14)) * DIR_FILL; dirHull = spawned * avgHull;
+      dirThreat = (steady ? Math.min(cap, size * 2.2) : Math.min(cap * 0.75, size * 2.6)) * avgThreat; }
+    const gHull = (g) => g.reduce((q, e) => q + hull(e[0]) * e[1], 0), gThreat = (g) => g.reduce((q, e) => q + threat(e[0]) * e[1], 0);
+    const waveHull = groups.reduce((s, g) => s + gHull(g), 0) + optional.reduce((s, o) => s + gHull(o.g) * o.share, 0) + hordeHull;
+    const metGroups = groups.length + optional.reduce((s, o) => s + o.share, 0);
+    // pressure while a group is up: the forced waves at full weight, a woken post at 0.8 (it is fought on the player's terms)
+    const peakWave = Math.max(groups.reduce((mx, g) => Math.max(mx, gThreat(g)), 0), optional.reduce((mx, o) => Math.max(mx, gThreat(o.g) * 0.8), 0), hordeThreat * 0.7);
+    // bosses bring arena attacks and reinforcements; figures are against a dodging player, like the tables
+    const bossHull = O.boss ? hull(O.boss) : m.breaksReality ? 11500 : m.id === 'm10' ? 5600 : 0, bossThreat = O.boss ? threat(O.boss) * ((O.bossOpts && O.bossOpts.dmgMul) || 1) + 5 : m.breaksReality ? 24 : bossHull ? 30 : 0;
+    const mod = modMul(tier); // modifiers.js: a share of ordinary frames arrive plated, quick, shielded...
+    const hpK = (1 + tier * hpTier) * mod.hull, dmgK = (1 + tier * dmgTier) * mod.threat;
     const totalHull = (waveHull + dirHull) * hpK + bossHull * (1 + tier * 0.05);
     // the player's guns improve as they buy: assume the median sustained output of what the mission's cumulative reward can afford
     const budget = MISSIONS.slice(0, tier).reduce((s, q) => s + q.reward * 1.35, 0) + 300;
     const afford = rows.filter((r) => r.price <= Math.max(700, budget * 0.45)), gun = Math.max(rows.find((r) => r.id === 'w_auto').sustained, med(afford.map((r) => r.sustained)));
     const dps = gun * 2 * 0.62; // two arms, ~62% of shots land
-    const clear = totalHull / dps + groups.length * 6 + 15;
-    const pressure = (Math.max(peakWave * 0.75, dirThreat) + bossThreat) * dmgK * DODGE;
-    const taken = pressure * clear * 0.55; // not every second is at peak
+    let clear = totalHull / dps + metGroups * 6 + 15;
+    // some objectives set their own clock: a rush lasts as long as its timers, an escort as long as the float takes to arrive
+    if (O.type === 'rush' && O.rushes) clear = O.rushes.reduce((s, r) => s + r.time, 0) + (O.rest || 8) * (O.rushes.length - 1);
+    if (O.type === 'escort') clear = Math.max(clear, (m.par || 240) * 0.7);
+    const UPTIME = UP[O.type] ?? 0.3;
+    // Only a few ordinary hostiles hold a fire turn at once and big moves are budgeted (enemies.js FIRE, moves.js MOVE), so
+    // pressure does not grow in step with the head count: past SAT it rises at a third of the rate.
+    const sat = (p) => (p <= SAT ? p : SAT + (p - SAT) * 0.33);
+    const pressure = (sat(Math.max(peakWave * 0.75, dirThreat)) + bossThreat) * dmgK;
+    const wing = (parseInt(m.id.slice(1), 10) || 0) >= WING_FROM ? WING_K : 1;
+    const taken = pressure * clear * UPTIME * wing; // not every second is at peak, and travel between fights is quiet
     out.push({ id: m.id, type: O.type, tier, hull: totalHull, dps, clear, pressure, taken, takenPct: taken / (BASE.armor * (1 + tier * 0.06)), reward: m.reward });
   });
   return out;
@@ -114,5 +177,23 @@ for (const m of miss) { const bossy = /hunt|giraffe|overmind/.test(m.type || '')
 console.log('\n' + pad('ability', 18), 'worth');
 for (const a of abil.sort((x, y) => y.worth - x.worth)) { console.log(pad(a.k, 18), (a.worth * 100).toFixed(1) + '%' + (a.flag ? '  ' + a.flag : '')); if (a.flag) bad++; }
 console.log('\n' + Object.keys(LIMB_SIG).length + ' limb signatures listed in src/mech/limb-sigs.js (not modelled here).');
+// ---------- modifiers and mini-bosses (src/game/modifiers.js, miniboss.js): read from the source text, reported apart ----------
+// Neither is folded into the mission curve above: modifiers are a per-spawn chance, the mini-boss is an optional fight beside the side objective.
+try {
+  const ms = readFileSync(new URL('../src/game/modifiers.js', import.meta.url), 'utf8'), bs = readFileSync(new URL('../src/game/miniboss.js', import.meta.url), 'utf8');
+  const MT = {}; for (const m of ms.matchAll(/^  (\w+): \{ name: \[[^\]]*\][^\n]*?threat: ([\d.]+) \}/gm)) MT[m[1]] = +m[2];
+  const chance = (ms.match(/MOD_CHANCE = \[([^\]]*)\]/) || [0, ''])[1].split(',').map(Number);
+  const pools = [...(ms.match(/pool: \[(.*)\] \};/) || [0, ''])[1].matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].split(',').map((s) => s.trim().replace(/'/g, '')).filter(Boolean));
+  const all = Object.keys(MT), num = (k, d) => +((bs.match(new RegExp(k + ': ([\\d.]+)')) || [0, d])[1]);
+  const mini = { hp: num('hp', 5.5), minHp: num('minHp', 1100), threat: num('threat', 3.2) };
+  const bases = {}; for (const m of bs.matchAll(/^  (m\d+): \{ base: '(\w+)', name: \['([^']*)'/gm)) bases[m[1]] = [m[2], m[3]];
+  console.log('\n' + pad('mission', 8), pad('mod chance', 11), pad('pool', 44), pad('threat x', 9), pad('mini-boss', 18), pad('hull', 6), 'threat/s (optional)');
+  MISSIONS.forEach((m, tier) => {
+    const c = chance[Math.min(tier, chance.length - 1)] || 0, pool = pools[tier] || all, avg = pool.length ? pool.reduce((s, k) => s + (MT[k] || 1), 0) / pool.length : 1, mul = 1 + c * (avg - 1);
+    const mb = bases[m.id], h = mb ? Math.max(mini.minHp, hull(mb[0]) * mini.hp) * (1 + tier * hpTier) : 0, th = mb ? threat(mb[0]) * mini.threat * (1 + tier * dmgTier) : 0;
+    console.log(pad(m.id, 8), pad((c * 100).toFixed(0) + '%', 11), pad(pool.join(',') || '-', 44), pad(mul.toFixed(3), 9), pad(mb ? mb[1] : '-', 18), pad(Math.round(h), 6), f1(th));
+    if (tier === 0 && c > 0) { console.log('  FLAG: mission 1 must have no modifiers'); bad++; }
+  });
+} catch (e) { console.log('\n(modifiers / mini-bosses not readable: ' + e.message + ')'); }
 console.log(bad ? bad + ' flags' : 'no flags');
 if (check && bad) process.exit(1);

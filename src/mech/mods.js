@@ -17,7 +17,7 @@ export const PILOT_LIST = [
   P('p_seal', ['Sushi Seal', 'LINE 09 // Sushi Seal'], 1500, 20,
     ['Cold Snap', 'CRYO FLUSH'], ['Dump all your spice. For 5 seconds your utensils make no spice and work 25% faster.', 'Purge all heat. For 5 s weapons generate none and fire 25% faster.'],
     ['+15% cooling.', '+15% cooling.']),
-  P('p_newt', ['Noodle Newt', 'LINE 11 // Noodle Newt'], 1600, 26,
+  P('p_newt', ['Noodle Newt', 'LINE 11 // Noodle Newt'], 1600, 20,
     ['Regrow', 'REGROWTH'], ['Grow back a quarter of your health over 5 seconds.', 'Regenerate 25% hull over 5 s.'],
     ['Slowly heals when not hit for 4 seconds.', 'Passive hull regeneration after 4 s without damage.']),
   P('p_giraffe', ['Sundae Giraffe', 'LINE 22 // Sundae Giraffe'], 1800, 18,

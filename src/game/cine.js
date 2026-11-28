@@ -4,16 +4,20 @@
 import * as THREE from 'three';
 import { Theme, tx } from '../core/theme.js';
 import { clamp, lerp, rand } from '../core/util.js';
+import { CHORUS_LINES } from '../data/story.js';
 
 // What the name card says under a boss's name.
 const TAG = {
   Giraffe: ['Today’s special. Very tall. It holds the dream up.', 'BROADCAST UNIT // SOURCE OF THE LONG TABLE'],
-  Overmind: ['The Maitre d’. “We kept your seat warm.”', 'THE CHORUS // HUNDREDS OF PILOTS HELD // IT BEGAN AS 40 HATCHLINGS'],
-  elite: ['The Sous Chef. Best sleeper at the table.', 'HELD ACE // BRING IT DOWN, WAKE THE PILOT'],
+  Overmind: ['“We kept your seat warm.”', 'FORTY-ONE SMALL SIGNATURES // HUNDREDS HELD'],
+  elite: ['The Sous Chef. Best sleeper at the table.', 'HELD ACE // LINE 22 // BRING IT DOWN'],
   warden: ['The Stockpot will not leave the stove.', 'WARDEN FRAME // LINE 07 // IT CHOSE TO STAY'],
 };
 const smooth = (t) => t * t * (3 - 2 * t);
 const anyPress = (input) => !!input && (input.pressed.size > 0 || input.mPressed[0] || input.mPressed[2]);
+// a boss card is dismissed on purpose (Space, Enter or Escape), not by whatever the trigger finger was already doing
+const skipPress = (input) => !!input && (input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('NumpadEnter') || input.pressed.has('Escape'));
+const flag = (name, on) => { if (typeof document !== 'undefined') document.body.classList.toggle(name, !!on); };
 
 export class Cine {
   constructor(game) {
@@ -40,6 +44,7 @@ export class Cine {
     g.cam.set(pts[0].x, 0, pts[0].z);
     const px = g.px; px.zoom = 2.3; px.zoomTo = 2.3; px.zoomHold = this.fly.T - 1.0;
     this.app.ui.nameCard(tx(g.mission.name), tx(g.mission.goal), this.fly.T - 0.4, 'open');
+    flag('flyover', true); // no health bars, weapon bar or map over the opening pass (ui/story.css)
   }
   get flying() { return !!this.fly; }
 
@@ -51,12 +56,12 @@ export class Cine {
       const f = this.fly; f.t += rawDt;
       if ((f.t > 0.35 && anyPress(input)) || this.app.skipCine) f.t = f.T;
       for (const s of g.pending) s.t += dt * 0.75; // nobody arrives while the camera is away
-      if (f.t >= f.T) { this.fly = null; g.px.zoomHold = 0; this.app.ui.nameCard(null); }
+      if (f.t >= f.T) { this.fly = null; g.px.zoomHold = 0; this.app.ui.nameCard(null); flag('flyover', false); }
       return dt * 0.25;
     }
     if (this.boss) {
       const b = this.boss; b.t += rawDt;
-      if ((b.t > 0.4 && anyPress(input)) || this.app.skipCine) b.t = b.T;
+      if ((b.t > 0.5 && skipPress(input)) || this.app.skipCine) b.t = b.T;
       if (b.t >= b.T) this._bossEnd();
       return dt * 0.05;
     }
@@ -75,34 +80,41 @@ export class Cine {
     const g = this.g, pl = g.player;
     // a boss walks on
     const boss = g.boss && g.boss.alive ? g.boss : null;
-    if (boss && boss !== this.seenBoss && g.state === 'play' && !(g.runners && g.runners.includes(boss)) && boss !== g.convoy && boss.team !== 0) {
+    if (boss && boss !== this.seenBoss && g.state === 'play' && !(g.runners && g.runners.includes(boss)) && boss !== g.convoy && boss.team !== 0 && !boss.dropping) { // (a boss still unfolding from its pod gets its card as the weapons lock)
       this.seenBoss = boss; this.phase = boss.phase || 0;
       if (!this.skip) this._bossStart(boss);
     }
     // a boss changes phase
     if (boss && boss === this.seenBoss && (boss.phase || 0) > this.phase) { this.phase = boss.phase; this.finish(boss.x, boss.z, 0.9, true); this.shot(25, tx(['The special fights back', 'PHASE SHIFT'])); }
+    this._chorus(rawDt);
     // the closer
     if (g.state === 'won' && !g.flip) this._victory(rawDt);
   }
 
   _bossStart(boss) {
     const g = this.g, pl = g.player, ti = Theme.idx;
-    const key = boss.constructor && TAG[boss.constructor.name] ? boss.constructor.name : boss.type && TAG[boss.type] ? boss.type : null;
-    const tag = key ? TAG[key][ti] : tx(g.mission.name);
-    this.boss = { t: 0, T: 2.5, who: boss, ctl: pl.control };
+    // class names do not survive the production build's minifier, so the boss is recognised by its name as well
+    const nm = String(Array.isArray(boss.name) ? boss.name.join(' ') : boss.name || '');
+    const key = boss.constructor && TAG[boss.constructor.name] ? boss.constructor.name : boss.type && TAG[boss.type] ? boss.type : /giraffe/i.test(nm) ? 'Giraffe' : /chorus|ma[iî]tre/i.test(nm) ? 'Overmind' : null;
+    const tag = key ? TAG[key][ti] : '';
+    this.boss = { t: 0, T: 2.8, who: boss, ctl: pl.control, x0: g.cam.x, z0: g.cam.z };
+    if (g.drops && !boss.mech) { try { g.drops.reveal(boss, 2.2); } catch (e) { /* effects only */ } } // a boss that was here all along powers up in stages under its card (drops.js)
     pl.control = false; pl.vx *= 0.2; pl.vz *= 0.2;
     this.dim = 0.5;
-    g.px.pull(1.22, 2.4);
     if (!this.calm()) g.px.fx.flash = Math.max(g.px.fx.flash, 0.35);
     g.px.fx.glitch = Math.max(g.px.fx.glitch, ti ? 0.5 : 0.2);
-    g.audio.play('alarm', { vol: 0.5 }); g.audio.play('rumble');
+    g.audio.play('warn3', { vol: 0.7 }); g.audio.play('rumble');
     g.fx.shake(0.5);
     const m = boss.mech;
     if (m) { if (m.pose) m.pose('roar'); if (m.emote) m.emote('roar', 1.6); }
-    this.app.ui.nameCard(tx(boss.name), tag, 2.3, 'boss');
+    // The card is a strip along the bottom-left and the view pans across to the boss and back (no zoom), so the card covers
+    // neither the boss nor the player. While it is up the objective panel, boss bar and banners stand down, so the name is said once.
+    this.app.ui.nameCard(tx(boss.name), tag, 2.3, 'boss inset');
+    flag('bosscard', true);
   }
   _bossEnd() {
     const g = this.g, b = this.boss; this.boss = null; this.dim = null;
+    flag('bosscard', false);
     if (g.state === 'play' && g.player.alive) g.player.control = b.ctl !== false;
     this.app.ui.nameCard(null);
     this.finCd = Math.max(this.finCd, 2);
@@ -112,7 +124,7 @@ export class Cine {
   finish(x, z, power = 1, force = false) {
     if (this.fly || this.boss || (this.finCd > 0 && !force)) return false;
     this.finCd = 9;
-    this.fin = { t: 0, T: 0.55 + power * 0.35, slow: 0.22, push: 0.1 + power * 0.06, x, z };
+    this.fin = { t: 0, T: 0.55 + power * 0.35, slow: 0.22, push: 0, x, z }; // no camera push on the last kill: the view holds still in a fight
     this.g.audio.play('dash', { vol: 0.25, pitch: 0.5 });
     if (!this.calm()) this.g.px.fx.flash = Math.max(this.g.px.fx.flash, 0.12 * power);
     return true;
@@ -143,7 +155,7 @@ export class Cine {
       this.vhMul = 0.86;
       const m = pl.mech;
       if (pl.alive && m) { if (m.victory) m.victory(); else if (m.emote) m.emote('roar', 1.4); }
-      if (ti) g.audio.play('alarm', { vol: 0.3 });
+      if (ti) g.audio.play('podReady', { vol: 0.6 });
     }
     this.vicT += dt;
     if (this.vicT > 0.35 + this.vicN * 0.3 && this.vicN < 9) {
@@ -172,9 +184,23 @@ export class Cine {
       return;
     }
     const pull = (x, z, k) => { cam.x = lerp(cam.x, x, 1 - Math.exp(-k * rawDt)); cam.z = lerp(cam.z, z, 1 - Math.exp(-k * rawDt)); };
-    if (this.boss) { const w = this.boss.who, pl = g.player; pull(lerp(pl.x, w.x, 0.72), lerp(pl.z, w.z, 0.72), 4); }
+    if (this.boss) { // across to the boss and home again before control returns. Set outright: Battle's own follow camera would otherwise hold it half way
+      const b = this.boss, w = b.who, pl = g.player, out = clamp(b.t / 0.7, 0, 1), home = clamp((b.T - b.t) / 0.6, 0, 1), k = 0.96 * smooth(Math.min(out, home));
+      cam.x = lerp(pl.x, w.x, k); cam.z = lerp(pl.z, w.z, k);
+    }
     else if (this.fin) { const f = this.fin, pl = g.player; pull(lerp(pl.x, f.x, 0.4), lerp(pl.z, f.z, 0.4), 6); }
   }
 
-  dispose() { this.app.ui.nameCard(null); this.vhMul = 1; }
+  // ---- the Chorus talks during a fight: kind early, asking in the middle missions, pleading at the end ----
+  _chorus(rawDt) {
+    const g = this.g; if (g.state !== 'play' || this.boss || this.fly || g.bare) return;
+    if (this.chT === undefined) { this.chT = rand(26, 40); this.chN = 0; }
+    this.chT -= rawDt; if (this.chT > 0) return;
+    this.chT = rand(48, 72); // rate-limited: at most about once a minute
+    const n = parseInt(String(g.mission && g.mission.id || 'm1').slice(1), 10) || 1, band = CHORUS_LINES[n >= 9 ? 2 : n >= 5 ? 1 : 0];
+    const line = band[Math.min(band.length - 1, this.chN++)]; if (this.chN >= band.length) this.chN = band.length - 2; // climbs through the set, then alternates the last two
+    try { g.banner(line, 'chorus', 3.2); g.audio.play('talk', { f: 420, wave: 'sine', vol: 0.5 }); } catch (e) { /* presentation only */ }
+  }
+
+  dispose() { this.app.ui.nameCard(null); this.vhMul = 1; flag('flyover', false); flag('bosscard', false); }
 }

@@ -1,0 +1,64 @@
+name: Nightly long checks
+
+# The slow set: full attachment audit (about 80 minutes on a desktop), seeded layouts, a stepped run of all ten missions in
+# both layers, the playthrough bot, a memory check and screenshots. Hosted runners have no GPU, so nothing here measures
+# frames per second: time budgets use the deterministic clock (__hp.step) instead.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      HP_SEED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - name: Full attachment audit
+        run: node --import ./tests/lib/seed.mjs tests/attachment-audit.mjs
+      - name: Layouts, 30 seeds per level
+        if: always()
+        run: node tests/layout.test.mjs --seeds 30
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HP_SOFTWARE_GL: '1'
+      HP_SEED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Every mission, both layers, 20 stepped seconds, no faults
+        run: node tests/smoke.browser.mjs --seconds=20 --missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10
+      - name: Memory over 20 start-and-leave cycles, and step-time budget
+        if: always()
+        run: node tests/soak.browser.mjs --cycles=20 --shots=shots-nightly
+      - name: Playthrough bot, all ten missions (each must be winnable)
+        if: always()
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          sleep 5
+          PORT=4173 PAR=2 node tests/bot/run.mjs play horror m1,m2,m3,m4,m5,m6,m7,m8,m9,m10 8 900 | tee bot-war.txt
+          ! grep -E '"state":"(lost|play)"' bot-war.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-${{ github.run_id }}
+          path: |
+            shots-nightly/
+            bot-war.txt
+            tests/attachment-audit.json
+          if-no-files-found: ignore

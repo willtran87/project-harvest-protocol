@@ -1,0 +1,484 @@
+// Hostile vehicles. Eight kinds that drive (or fly) rather than walk, each with one marked action, a weak point and a counter:
+//   v_carrier  brings a squad in from a gateway and lets it out; stop it first and the squad never arrives
+//   v_crawler  slow armoured mini-boss: front shrugs hits off, tracks can be thrown, the rear is soft
+//   v_relay    parks, raises a mast, and every hostile near it hits harder until the mast is shot off
+//   v_harvest  war: collects what the fallen left, and whoever is lying out alive; market: a tidy-up cart worth stopping
+//   v_bike     outriders: a pack that circles, drops timed charges and throws a line
+//   v_gunship  crosses overhead along a marked lane; lose both engines and it comes down as cover
+//   v_ram      marks a lane and runs it; into a wall it stuns itself, and it flattens hostiles in the way
+//   v_van      a mobile nest for the swarm tier
+// They sit in battle.enemies with the same surface an Enemy has (x, z, radius, hp, alive, takeDamage, die, update, knock, stunT...),
+// so shots, blasts, abilities, the minimap, the director's frame budget and wave objectives treat them as hostiles.
+// They have no `mech`, so squads (tactics.js) and modifiers leave them alone.
+// Models come from buildVehicle() below, which follows the shared vehicle-kit contract ({ group, body, wheels, lights, parts, footprint }).
+import * as THREE from 'three';
+import { Builder, toonMat } from '../gfx/build.js';
+import { Theme } from '../core/theme.js';
+import { clamp, angDiff, rand } from '../core/util.js';
+import { tele } from './telegraph.js';
+import { mvKit as K, MOVE } from './moves.js';
+import { buildVehicle as buildKit } from './vehkit.js';
+import { detail, buildGunship, lift } from './hvehicle-models.js';
+import { warSurface } from '../mech/warsurf.js';
+import { claimSurvivor, releaseSurvivor } from './vehicles-friendly.js'; // a survivor goes to whichever of the harvester and the recovery skiff reaches them first
+
+const war = () => Theme.idx === 1;
+const hyp = Math.hypot;
+const O = { x: 0, z: 0 };
+const PAL = (mA, mB, wA, wB) => [{ A: mA, B: mB, M: 0x9a8f98 }, { A: wA, B: wB, M: 0x474c56 }];
+const CH = 0xff78dc; // the Chorus's colour (war)
+
+// weight: share of the renderer's frame budget (director.js). cost/threat: for the balance pass.
+export const HVEH_DEFS = {
+  v_carrier: { name: ['Lunch Wagon', 'Troop Carrier'], ai: 'vehicle', vehicle: 'carrier', hp: 620, speed: 6.2, turn: 1.9, radius: 1.9, scrap: 40, weight: 1, cost: 5, pal: PAL(0xfff2d8, 0xe2579a, 0x565c4a, 0xd8a020) },
+  v_crawler: { name: ['Banquet Roller', 'Siege Crawler'], ai: 'vehicle', vehicle: 'crawler', hp: 2600, speed: 2.3, turn: 0.55, radius: 2.5, scrap: 160, weight: 2, cost: 16, mini: true, pal: PAL(0xf2c8a0, 0xc8553d, 0x4a4f46, 0xd84a20) },
+  v_relay: { name: ['Music Van', 'Relay Truck'], ai: 'vehicle', vehicle: 'relay', hp: 520, speed: 5.4, turn: 1.8, radius: 1.7, scrap: 45, weight: 1, cost: 6, pal: PAL(0xd8f0ff, 0x7a5ad8, 0x4c4a58, 0xff78dc) },
+  v_harvest: { name: ['Tidy Cart', 'Harvester'], ai: 'vehicle', vehicle: 'harvest', hp: 1400, speed: 3.6, turn: 1.1, radius: 2.2, scrap: 110, weight: 1.5, cost: 10, mini: true, pal: PAL(0xfff6dc, 0x58b8a8, 0x54503e, 0xd0c020) },
+  v_bike: { name: ['Delivery Scooter', 'Outrider'], ai: 'vehicle', vehicle: 'bike', hp: 95, speed: 11.5, turn: 3.4, radius: 0.75, scrap: 14, weight: 0.5, cost: 2.5, small: true, pal: PAL(0xff8ab0, 0xfff2d8, 0x50545c, 0xffd020) },
+  v_gunship: { name: ['Kite Blimp', 'Gunship'], ai: 'vehicle', vehicle: 'gunship', fly: true, hp: 460, speed: 10.5, turn: 1.2, radius: 1.8, scrap: 60, weight: 1, cost: 8, pal: PAL(0xffd84a, 0xff8ab0, 0x484c58, 0xff4030) },
+  v_ram: { name: ['Hurry Truck', 'Ram Truck'], ai: 'vehicle', vehicle: 'ram', hp: 540, speed: 5.2, turn: 2.2, radius: 1.6, scrap: 42, weight: 1, cost: 6, pal: PAL(0xff9a4a, 0xfff2d8, 0x5a4a40, 0xff6a20) },
+  v_van: { name: ['Sweet Van', 'Dispenser Van'], ai: 'vehicle', vehicle: 'van', hp: 480, speed: 4.6, turn: 1.7, radius: 1.7, scrap: 44, weight: 1, cost: 6, pal: PAL(0xffc8e0, 0x9ad8ff, 0x4a5048, 0x8ad840) },
+};
+// For the mission-uses work and the balance pass. `threat` is in the balance sim's unit; `first` is a suggestion only.
+export const HVEH_TABLE = [
+  { id: 'v_bike', names: HVEH_DEFS.v_bike.name, weight: 0.5, threat: 3, first: 'm3', missions: ['m3', 'm4', 'm6', 'm8'], note: 'spawn in threes' },
+  { id: 'v_ram', names: HVEH_DEFS.v_ram.name, weight: 1, threat: 6, first: 'm4', missions: ['m4', 'm6', 'm8', 'm9'], note: 'needs walls or other hostiles nearby to be fun' },
+  { id: 'v_carrier', names: HVEH_DEFS.v_carrier.name, weight: 1, threat: 3, first: 'm2', missions: ['m2', 'm3', 'm4', 'm6', 'm7', 'm8', 'm9'], note: 'director entry type; threat is its cargo' },
+  { id: 'v_van', names: HVEH_DEFS.v_van.name, weight: 1, threat: 5, first: 'm4', missions: ['m4', 'm6', 'm7', 'm9'], note: 'respects swarmCap' },
+  { id: 'v_relay', names: HVEH_DEFS.v_relay.name, weight: 1, threat: 4, first: 'm6', missions: ['m6', 'm7', 'm8', 'm9'], note: 'threat scales with company' },
+  { id: 'v_gunship', names: HVEH_DEFS.v_gunship.name, weight: 1, threat: 7, first: 'm6', missions: ['m6', 'm8', 'm9'], note: 'open ground' },
+  { id: 'v_harvest', names: HVEH_DEFS.v_harvest.name, weight: 1.5, threat: 5, first: 'm7', missions: ['m7', 'm9'], note: 'mission centrepiece: stop it to save who is lying out' },
+  { id: 'v_crawler', names: HVEH_DEFS.v_crawler.name, weight: 2, threat: 16, first: 'm8', missions: ['m8', 'm9'], note: 'mini-boss / mission centrepiece' },
+];
+// Data for the balance pass.
+export const HVEH = {
+  carrier: { chance: 0.14, minTier: 1, min: 3, unloadAt: 21, ramp: 1.0, rampDmg: 16, giveUp: 16 },
+  crawler: { front: 0.35, rear: 1.6, track: 0.16, trackT: 6, lane: 26, ram: 34, mortar: 24 },
+  relay: { r: 14, buff: 1.25, mast: 0.35, stun: 1.6 },
+  harvest: { scoop: 22, bonus: 3, leave: 46 },
+  bike: { orbit: 11, mine: [6, 9], lasso: [9, 13], pull: 13, dmg: 8 },
+  gunship: { lane: 34, wid: 3.4, dmg: 22, every: [7, 10], crash: 40 },
+  ram: { len: 24, wid: 3.0, dmg: 30, crush: 70, stun: 2.4, exposed: 1.8 },
+  van: { every: [7, 9], batch: 4, charge: 1.5, interrupt: 0.12 },
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Models. Forward is +z. One merged body, a wheel mesh per axle, and at most two moving parts.
+let MAT; // the material of the vehicle being built (one per vehicle: its own hit flash and damage look)
+function part(fn, x = 0, y = 0, z = 0) { const b = new Builder(); fn(b); const m = b.build(MAT); m.position.set(x, y, z); return m; }
+
+// Ground vehicles are built on the shared kit (vehkit.js): its chassis, cab, driver, headlights, tail lights and axles, with this
+// vehicle's own bold pieces added through spec.dress and its moving parts hung on the body afterwards.
+const KSPEC = {
+  carrier: { len: 6.2, wid: 2.5, hgt: 1.9, wheels: 6, cab: true, driver: true, style: 'box', lamp: true },
+  crawler: { len: 6.6, wid: 4.2, hgt: 1.6, wheels: 'tracks', wheelR: 0.6, cab: false, driver: false, style: 'box' },
+  relay: { len: 5.0, wid: 2.3, hgt: 1.9, wheels: 4, cab: true, driver: true, style: 'flat' },
+  harvest: { len: 6.0, wid: 3.3, hgt: 2.0, wheels: 6, wheelR: 0.6, cab: true, driver: true, style: 'box', lamp: true },
+  bike: { len: 1.9, wid: 0.55, hgt: 0.55, wheels: 2, inline: true, wheelR: 0.36, cab: false, driver: false, style: 'box' },
+  ram: { len: 4.6, wid: 2.3, hgt: 1.5, wheels: 4, wheelR: 0.52, cab: true, driver: true, style: 'box' },
+  van: { len: 4.6, wid: 2.3, hgt: 2.0, wheels: 4, cab: true, driver: true, style: 'box' },
+};
+export function buildHostile(kind, pal, P, W, mat) {
+  if (kind === 'gunship') return buildGunship(pal, W, mat);
+  MAT = mat;
+  const A = W ? lift(pal.A, 1.5) : pal.A, B = pal.B, M = W ? lift(pal.M, 1.5) : pal.M, D = W ? 0x3a3e46 : 0x6a5a55, L = W ? 0x9aa2b0 : 0xfff6dc, G = W ? CH : 0xffe9a0, H2 = Math.PI / 2;
+  const dress = (b, S, war_, d) => {
+    const f = d.floor, Hh = d.H, Ln = d.L, Wd = d.W, top = f + Hh;
+    if (kind === 'carrier') { if (W) { for (const s of [-1, 1]) b.gbox(G, 1.6, 0.08, 0.3, Ln * 0.5, s * (Wd / 2 + 0.02), f + Hh * 0.55, -Ln * 0.14); b.box(D, Wd * 1.04, 0.5, 0.2, 0, f + 0.3, Ln / 2 + 0.12); } else { b.cbox(B, Wd * 1.08, 0.12, Ln * 0.74, 0, top + 0.1, -Ln * 0.13, 0.04); for (let i = 0; i < 4; i++) b.box(i % 2 ? 0xfff6dc : B, Wd * 0.27, 0.06, Ln * 0.745, -Wd * 0.405 + i * Wd * 0.27, top + 0.17, -Ln * 0.13); } }
+    else if (kind === 'crawler') {
+      b.tbox(A, Wd, 1.4, 1.8, 0.85, 0.3, 0, f + 0.75, Ln / 2 + 0.6, 0, 0, 0, 0, -0.5); b.cbox(M, Wd * 0.76, 0.9, Ln * 0.5, 0, top + 0.45, -0.4, 0.12); // raked glacis, upper deck
+      b.cbox(D, 2.2, 0.9, 0.7, 0, f + 0.6, -Ln / 2 - 0.2, 0.06); for (const s of [-1, 1]) b.gcyl(W ? 0xff6a20 : 0xffd84a, 2.2, 0.3, 0.3, 0.5, 8, s * 0.6, f + 0.6, -Ln / 2 - 0.6, H2); // exhausts: the soft rear
+      if (W) { b.box(0xffd020, Wd * 1.01, 0.2, 0.5, 0, f + 0.2, Ln / 2 + 0.2); for (const s of [-1, 1]) b.gbox(G, 1.6, 0.1, 0.24, 2.4, s * Wd * 0.385, top + 0.6, -0.4); } else { b.cyl(0xfff6dc, 1.5, 1.6, 0.3, 14, 0, top + 1.05, -0.4); b.cyl(B, 1.1, 1.2, 0.3, 14, 0, top + 1.35, -0.4); b.ball(0xff5a6a, 0.3, 1, 0, top + 1.75, -0.4); }
+    } else if (kind === 'relay') { b.cbox(D, 1.5, 0.5, 1.5, 0, f + Hh * 0.3 + 0.3, -1.2, 0.08); for (const s of [-1, 1]) b.gbox(G, 1.8, 0.08, 0.2, 2.0, s * (Wd / 2 + 0.02), f + Hh * 0.2, -1.0); }
+    else if (kind === 'harvest') {
+      if (W) { for (const s of [-1, 1]) { b.cyl(D, 0.2, 0.2, 1.6, 6, s * 1.3, top + 0.7, -Ln * 0.4); b.gbox(0xd0f040, 1.6, 0.1, 0.9, 0.5, s * (Wd / 2 + 0.03), f + Hh * 0.5, -0.8); } }
+      else { b.box(0xfff6dc, Wd * 1.03, 0.5, Ln * 0.6, 0, f + Hh * 0.55, -0.9); for (let i = 0; i < 3; i++) b.cyl(0xfff6dc, 0.6 - i * 0.05, 0.6 - i * 0.05, 0.08, 10, -0.9 + i * 0.9, top + 0.06 + i * 0.09, -0.6); }
+    } else if (kind === 'bike') {
+      b.cbox(B, 0.7, 0.6, 0.6, 0, f + 0.55, -0.7, 0.1); b.cyl(D, 0.05, 0.05, 0.9, 5, 0, f + 0.85, 0.6, 0.4); b.box(D, 0.8, 0.06, 0.06, 0, f + 1.2, 0.78);
+      b.cbox(W ? M : 0x7a5a48, 0.4, 0.6, 0.4, 0, f + 1.05, -0.1, 0.1); b.ball(W ? D : 0xfff2d8, 0.24, 1, 0, f + 1.57, -0.05); if (W) b.gbox(G, 1.8, 0.3, 0.08, 0.1, 0, f + 1.57, 0.16); // the rider
+    } else if (kind === 'ram') {
+      b.tbox(W ? D : 0xfff6dc, Wd * 1.22, 1.5, 1.0, 0.8, 0.3, 0, f + 0.6, Ln / 2 + 0.45, 0, 0, 0, 0, -0.35); b.box(W ? 0xffd020 : B, Wd * 1.24, 0.24, 0.3, 0, f, Ln / 2 + 0.95); // the plough
+      for (const s of [-1, 1]) { b.cyl(D, 0.16, 0.2, 1.3, 6, s * 0.9, top + 0.5, -Ln * 0.3); b.gcyl(W ? 0xff6a20 : 0xfff0b0, 1.8, 0.12, 0.12, 0.1, 6, s * 0.9, top + 1.18, -Ln * 0.3); }
+    } else { // van
+      if (W) { for (let i = 0; i < 3; i++) for (const s of [-1, 1]) b.gcyl(0x8ad840, 1.6, 0.26, 0.26, 0.14, 8, s * (Wd / 2 + 0.02), f + 0.7 + (i % 2) * 0.6, -1.7 + i * 0.9, 0, 0, H2); b.cbox(D, 1.6, 0.5, 2.0, 0, top + 0.25, -0.9, 0.08); }
+      else { b.cone(0xf2a65a, 0.5, 1.1, 8, 0, top + 0.55, -0.6, Math.PI); b.ball(0xff8ab0, 0.56, 1, 0, top + 1.2, -0.6); b.ball(0xfff6dc, 0.44, 1, 0.1, top + 1.75, -0.6); }
+    }
+    detail(kind, b, W, d, S, { A, B, M, D, L, G }); // the second and third reads (hvehicle-models.js)
+  };
+  const S = KSPEC[kind];
+  const built = buildKit({ kind: 'h_' + kind, ...S, lamp: S.lamp && W, palette: [A, W ? M : kind === 'van' || kind === 'carrier' ? 0xfff2d8 : B], accents: [B, W ? G : 0xffd84a], mat, dress }, P, W);
+  const d = built.dims, f = d.floor, top = f + d.H, parts = built.parts;
+  if (kind === 'carrier') parts.ramp = part((q) => { q.cbox(W ? D : B, d.W * 0.88, 1.5, 0.14, 0, 0.75, 0, 0.04); q.box(L, d.W * 0.7, 0.1, 0.16, 0, 1.2, 0); }, 0, f + 0.05, -d.L / 2 - 0.12);
+  if (kind === 'crawler') parts.turret = part((q) => { q.cbox(M, 1.6, 0.8, 1.8, 0, 0.4, 0, 0.1); q.cyl(D, 0.24, 0.3, 3.0, 8, 0, 0.5, 1.9, H2); q.cyl(W ? 0xffd020 : B, 0.36, 0.36, 0.4, 8, 0, 0.5, 3.3, H2); }, 0, top + 0.9, 0.2);
+  if (kind === 'relay') parts.mast = part((q) => { q.cyl(D, 0.14, 0.2, 3.4, 6, 0, 1.7, 0); q.cyl(L, 0.9, 0.2, 0.4, 10, 0, 3.5, 0); q.gbox(G, 2.4, 0.2, 0.2, 0.2, 0, 3.9, 0); for (const s of [-1, 1]) q.gbox(G, 1.6, 0.06, 0.7, 0.06, s * 0.3, 2.4, 0); if (!W) q.torus(0xffd84a, 0.6, 0.08, 0, 3.0, 0, 0.3); }, 0, f + d.H * 0.3 + 0.55, -1.2);
+  if (kind === 'harvest') parts.scoop = part((q) => { q.cbox(D, d.W * 1.03, 0.5, 0.3, 0, 0, 1.3, 0.04); for (const s of [-1, 1]) q.box(M, 0.2, 0.2, 1.5, s * 1.5, 0.1, 0.6); for (let i = 0; i < 6; i++) q.cone(L, 0.14, 0.5, 5, -1.4 + i * 0.56, -0.2, 1.5, H2 + 0.5); }, 0, f + 0.25, d.L / 2 - 0.2);
+  if (kind === 'van') parts.hatch = part((q) => { q.cbox(W ? D : B, d.W * 0.86, 1.5, 0.12, 0, -0.75, 0, 0.04); }, 0, top - 0.1, -d.L / 2 - 0.1);
+  for (const k of ['ramp', 'turret', 'mast', 'scoop', 'hatch']) if (parts[k]) { parts[k].traverse((o) => { if (o.isMesh) o.castShadow = true; }); built.body.add(parts[k]); }
+  return built;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+class HVeh {
+  constructor(sys, type, x, z, opts = {}) {
+    const g = sys.g, def = HVEH_DEFS[type];
+    this.game = g; this.sys = sys; this.def = def; this.type = type; this.rtype = type; this.kind = def.vehicle; this.team = 1; this.isVehicle = true;
+    this.name = def.name[Theme.idx]; this.pal = def.pal[Theme.idx];
+    this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0; this.spd = 0;
+    this.radius = def.radius; this.maxHp = this.hp = def.hp * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.035) * (opts.dmgMul || 1);
+    this.alive = true; this.isBoss = false; this.los = true; this.stunT = 0; this.slowT = 0; this.weakT = 0; this.shredT = 0; this.tellT = 0;
+    const pl = g.player; this.heading = this.aim = Math.atan2((pl ? pl.x : 0) - x, (pl ? pl.z : 0) - z);
+    this.t = rand(6); this.cd = rand(3, 5); this.st = 'go'; this.mv = null; this.M = null; this.pop = 0; this.stage = 0; this.smokeT = 0; this.lean = 0; this.opts = opts;
+    this.mat = toonMat(); { const U = this.mat.userData; if (U.rim) { U.rim.value = war() ? 1.5 : 0.42; if (war()) U.rimColor.value.set(CH); } if (U.char) U.char.value = 0.5; if (U.dmgColor) U.dmgColor.value.set(war() ? 0x100e12 : 0x6a3a22); }
+    if (war()) warSurface(this.mat, true, 3 + ((Math.random() * 90) | 0), true); // the frames' painted plating, so the big planes read as armour
+    this.built = buildHostile(this.kind, this.pal, g.world.pal, war(), this.mat);
+    this.root = this.built.group; this.P = this.built.parts; this.root.position.set(x, 0, z); this.root.rotation.y = this.heading; g.scene.add(this.root);
+    if (this.kind === 'gunship') { this.y = 5.2; this.eng = 2; this.st = 'out'; this.cd = 1.2; }
+    if (this.kind === 'crawler') { this.trackHp = this.maxHp * HVEH.crawler.track; this.trackT = 0; this.nextMv = 0; }
+    if (this.kind === 'relay') { this.mastHp = this.maxHp * HVEH.relay.mast; this.mast = 0; this.P.mast.scale.y = 0.25; this.buffed = new Set(); }
+    if (this.kind === 'harvest') { this.hold = 0; this.life = 0; this.took = 0; }
+    if (this.kind === 'bike') { this.orb = pl ? Math.atan2(x - pl.x, z - pl.z) : rand(6.28); this.dir = Math.random() < 0.5 ? 1 : -1; this.cd = rand(...HVEH.bike.mine); this.cd2 = rand(...HVEH.bike.lasso); }
+    if (this.kind === 'van') { this.cd = rand(3, 5); }
+    if (this.kind === 'carrier') { this.cargo = opts.cargo || [['grunt', 3]]; this.cargoOpts = opts.cargoOpts || {}; this.life = 0; }
+  }
+  dispose() { if (!this.root) return; this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.mat.dispose(); if (this.root.parent) this.root.parent.remove(this.root); if (this.tap) this.tap.ob.alive = false; this.root = null; }
+  knock(vx, vz) { const k = this.kind === 'bike' ? 0.8 : this.kind === 'crawler' || this.kind === 'harvest' ? 0.04 : 0.25; this.kx += vx * k; this.kz += vz * k; }
+
+  // ---- damage ----------------------------------------------------------------------------------------------
+  takeDamage(d, info = {}) {
+    if (!this.alive || this.untargetable) return 0;
+    const g = this.game, fx = g.fx, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+    if (this.shredT > 0) d *= 1.3;
+    if (this.exposedT > 0) d *= HVEH.ram.exposed;
+    if (this.kind === 'crawler' && info.dx !== undefined) {
+      const f = -(info.dx * sx + info.dz * sz), side = Math.abs(info.dx * sz - info.dz * sx); // f > 0: the shot came in through the front
+      if (f > 0.45) { d *= this.apT > (g.time || 0) ? 0.8 : HVEH.crawler.front; this._note(['Thick crust!', 'FRONT ARMOUR'], 6); fx.sparks(info.x ?? this.x, 1.8, info.z ?? this.z, 2, 0xffffff, 6); }
+      else if (f < -0.45) { d *= HVEH.crawler.rear; this._note(['Soft spot!', 'REAR HIT'], 4); }
+      else if (side > 0.6 && this.trackT <= 0) { this.trackHp -= d; if (this.trackHp <= 0) { this.trackHp = this.maxHp * HVEH.crawler.track; this.trackT = HVEH.crawler.trackT; g.floatText(this.x, 4, this.z, ['Wheel off!', 'TRACK THROWN'][Theme.idx], 'warn'); fx.sparks(this.x, 0.6, this.z, 14, 0xffd27a, 10); fx.debris(this.x, 0.8, this.z, 6, [0x24272d, this.pal.B], 7); g.audio.play('clank', { vol: 0.6 }); } }
+    }
+    if (this.kind === 'relay' && this.mast > 0.9 && this.mastHp > 0) { this.mastHp -= d; d *= 0.4; if (this.mastHp <= 0) this._mastDown(); }
+    if (this.kind === 'van' && this.M && this.M.k === 'batch') { this.M.took += d; if (this.M.took > this.maxHp * HVEH.van.interrupt) { this._end(); this.cd = 4; g.floatText(this.x, 3.6, this.z, ['Jammed!', 'DISPENSER JAMMED'][Theme.idx], 'warn'); fx.sparks(this.x, 2, this.z, 8, 0xffffff, 8); } }
+    if (this.kind === 'gunship') { const e = this.hp - d < this.maxHp * 0.5 ? 1 : 2; if (e < this.eng && this.hp - d > 0) { this.eng = e; const p = this.P.eng0; if (p) p.visible = false; fx.explosion(this.x, this.y, this.z, 1.2); g.floatText(this.x, 4.4, this.z, ['One fan down!', 'ENGINE OUT'][Theme.idx], 'warn'); } }
+    this.hp -= d; this.pop = 0.3; this.lastHitK = info.kind || 'shot'; if (this.mat.emissive) this.mat.emissive.setScalar(0.7);
+    { const U = this.mat.userData, h = this.hp / this.maxHp; if (U.damage) U.damage.value = h < 0.33 ? 1 : h < 0.66 ? 0.5 : 0; }
+    if (info.dx !== undefined) this.knock(info.dx * Math.min(6, d * 0.05), info.dz * Math.min(6, d * 0.05));
+    const hf = this.hp / this.maxHp, s = hf < 0.33 ? 2 : hf < 0.66 ? 1 : 0;
+    if (s > this.stage) { this.stage = s; fx.debris(this.x, this.y + 1.4, this.z, 5, [this.pal.A, this.pal.M], 7); fx.sparks(this.x, this.y + 1.6, this.z, 8, 0xffd27a, 9); if (s === 2 && this.P.ramp && this.st !== 'unload') this.P.ramp.rotation.x = -0.3; }
+    if (this.hp <= 0) this.die();
+    return d;
+  }
+  _note(t, every) { const g = this.game; if (g.time < (this._nT || 0)) return; this._nT = g.time + every; g.floatText(this.x, 3.8, this.z, t[Theme.idx], 'warn'); }
+
+  die(silent) {
+    if (!this.alive) return;
+    this.alive = false; this._end();
+    const g = this.game, fx = g.fx, r = this.radius;
+    if (this.kind === 'relay') this._mastDown(true);
+    if (this.kind === 'gunship' && !silent && !this.left) { this.sys.crash(this); } // it comes down where it was heading
+    else if (this.left) { this.dispose(); }
+    else if (g.horror) { fx.explosion(this.x, this.y + 1.2, this.z, 1.2 + r, { debris: [this.pal.A, this.pal.M, this.pal.B] }); fx.wreck(this.x, this.z, r); g.audio.play('explode', { size: r, vol: silent ? 0.4 : 1 }); if (r > 1.6) g.hitstop(0.05); this.sys.wreck(this); }
+    else { fx.smoke(this.x, 2, this.z, 8, 0.9, 0xffffff); if (fx._stars) fx._stars(this.x, 2.4, this.z, 5, 1.2); g.audio.play('death', { vol: 0.5, pitch: 0.8 }); if (!silent) g.floatText(this.x, 3.6, this.z, 'Out of puff', 'cozy'); this.sys.park(this); } // market: it rolls to a stop and is wheeled away
+    if (this.left || silent) return;
+    if (this.kind === 'carrier' && this.st !== 'away' && this.st !== 'done') { g.floatText(this.x, 4.4, this.z, ['Nobody got out!', 'SQUAD LOST WITH CARRIER'][Theme.idx], 'warn'); if (g.remains) { try { g.remains.addHeap({ x: this.x - Math.sin(this.heading) * 3, z: this.z - Math.cos(this.heading) * 3, r: 1.5, wires: 4 }); g.remains.setPiece = false; } catch (e) { /* the wreck alone will do */ } } }
+    if (this.kind === 'harvest') { if (g.horror && this.hold > 0) { g.stats.recovered = (g.stats.recovered || 0) + this.hold; g.floatText(this.x, 4.4, this.z, `${this.hold} RECOVERED FROM HARVESTER`, 'grim'); } else if (!g.horror) { for (let i = 0; i < HVEH.harvest.bonus; i++) g.dropScrap(this.x + rand(-2, 2), this.z + rand(-2, 2), this.def.scrap * 0.5); } }
+    if (g.player && g.player.onKill) g.player.onKill(this);
+    g.stats.kills++; g.dropScrap(this.x, this.z, this.def.scrap * (1 + g.tier * 0.06));
+    g.onEnemyDeath(this);
+  }
+  // gone without being stopped (a carrier driving off, a harvester leaving with its load)
+  leave() { this.left = true; this.die(true); }
+
+  // ---- driving -----------------------------------------------------------------------------------------------
+  _drive(dt, mx, mz, k = 1, turnK = 1) {
+    const g = this.game, def = this.def, l = hyp(mx, mz);
+    const sp = def.speed * k * (this.slowT > 0 ? 0.5 : 1) * (this.trackT > 0 ? 0.3 : 1) * (this.kind === 'gunship' && this.eng < 2 ? 0.6 : 1);
+    let tr = 0;
+    if (l > 0.05) { const want = Math.atan2(mx, mz), dA = angDiff(this.heading, want), lim = def.turn * turnK * (this.trackT > 0 ? 0.25 : 1) * dt; tr = clamp(dA, -lim, lim); this.heading += tr; this.spdT = sp * Math.max(def.fly ? 0.6 : 0.15, Math.cos(dA)) * Math.min(1, l); } else this.spdT = 0;
+    this.spd += (this.spdT - this.spd) * (1 - Math.exp(-(this.kind === 'bike' ? 5 : 2.4) * dt));
+    this.vx = Math.sin(this.heading) * this.spd; this.vz = Math.cos(this.heading) * this.spd;
+    const e = Math.exp(-5 * dt); this.kx *= e; this.kz *= e;
+    this.x += (this.vx + this.kx) * dt; this.z += (this.vz + this.kz) * dt;
+    if (def.fly) { const lim = g.world.half + 24; this.x = clamp(this.x, -lim, lim); this.z = clamp(this.z, -lim, lim); } else g.world.collide(this);
+    this.lean += ((dt > 0 ? tr / dt : 0) * 0.06 * Math.min(1, this.spd / 6) - this.lean) * Math.min(1, dt * 6);
+  }
+  _hold(dt) { this._drive(dt, 0, 0); }
+  _to(tx, tz, out, flow) {
+    const g = this.game, dx = tx - this.x, dz = tz - this.z, d = hyp(dx, dz) || 1;
+    if (!this.def.fly && (d > 12 || !g.world.los(this.x, this.z, tx, tz)) && flow && g.world.flowDir(flow, this.x, this.z, out)) return d;
+    out.x = dx / d; out.z = dz / d; return d;
+  }
+  _dest(x, z) { const W = this.game.world; if (!this.flow) this.flow = W.makeFlow(); if (!this.dst || hyp(this.dst.x - x, this.dst.z - z) > 3) { this.dst = { x, z }; W.computeFlow(this.flow, x, z); } return this.flow; }
+  // the big-move budget (moves.js): a few marked moves in flight at most, never two starting on one beat
+  _may() { const g = this.game; let busy = 0, n = 0; for (const o of g.enemies) if (o.alive) { n++; if (o.mv) busy++; } return busy < MOVE.budget + (n >= MOVE.crowd ? 1 : 0) && g.time >= (g._mvNext || 0); }
+  _begin(k, o = {}) { const g = this.game; g._mvNext = g.time + MOVE.gap; this.M = { k, t: 0, took: 0, ...o }; this.mv = this.M; this.bigMove = true; return this.M; }
+  _end() { if (this.M && this.M.h && this.M.h.cancel) this.M.h.cancel(); if (this.M && this.M.hs) for (const h of this.M.hs) h.cancel(); this.M = null; this.mv = null; this.bigMove = false; this.tellT = 0; }
+  forceMove(key) { this._force = key || true; this.cd = 0; this.cd2 = 0; this.nextMv = key === 'ram' ? 1 : key === 'mortar' ? 2 : 0; return true; }
+
+  // ---- per frame ---------------------------------------------------------------------------------------------
+  update(dt) {
+    if (!this.alive) return;
+    const g = this.game, pl = g.player, fx = g.fx;
+    this.t += dt; this.slowT -= dt; this.weakT -= dt; this.shredT -= dt; if (this.exposedT > 0) this.exposedT -= dt; if (this.trackT > 0) this.trackT -= dt;
+    const tx = pl.x, tz = pl.z, dist = hyp(tx - this.x, tz - this.z) || 1;
+    this.aim = Math.atan2(tx - this.x, tz - this.z);
+    if (this.stunT > 0) { this.stunT -= dt; if (this.M && this.kind !== 'ram') this._end(); this._hold(dt); if (Math.random() < dt * 6) fx.sparks(this.x, this.y + 1.8, this.z, 1, 0x9ae8ff, 4); }
+    else if (g.state === 'play' || g.state === 'intro') this['_' + this.kind](dt, pl, dist);
+    else this._hold(dt);
+    if (this.M) { this.M.t += dt; this.tellT = this.M.t; }
+    // damage shows: smoke, then fire
+    if (this.stage > 0 && (this.smokeT -= dt) <= 0) { this.smokeT = this.stage > 1 ? 0.12 : 0.3; fx.smoke(this.x - Math.sin(this.heading) * 0.6, this.y + 1.8, this.z - Math.cos(this.heading) * 0.6, 1, 0.5, g.horror ? 0x1a1a1e : 0xffffff); if (this.stage > 1 && g.horror && Math.random() < 0.4) fx.fire(this.x, this.y + 1.6, this.z, 1, 0.4); }
+    this._pose(dt);
+  }
+  _pose(dt) {
+    const r = this.root, W = this.game.world; if (!r) return;
+    this.gy = this.def.fly ? 0 : (W.heightAt ? W.heightAt(this.x, this.z) || 0 : 0);
+    this.pop = Math.max(0, this.pop - dt * 2); if (this.mat.emissive && this.mat.emissive.r > 0) this.mat.emissive.setScalar(Math.max(0, this.mat.emissive.r - dt * 5));
+    r.position.set(this.x, this.gy + this.y + (this.def.fly ? Math.sin(this.t * 1.7) * 0.25 : 0), this.z); r.rotation.y = this.heading;
+    const b = this.built.body; b.rotation.z = -this.lean * (this.kind === 'bike' ? 5 : 1); b.rotation.x = (this.spdT - this.spd) * -0.012 + (this.kind === 'gunship' ? 0.12 : 0); b.position.y = Math.sin(this.t * 9) * 0.02 * Math.min(1, this.spd / 3); const s = 1 + this.pop * 0.12; b.scale.set(s, 1 - this.pop * 0.08, s);
+    for (const w of this.built.wheels) { const n = w.node || w; n.rotation.x += (this.spd / (w.r || 0.5)) * dt; if (w.steer) n.rotation.y = clamp(this.lean * 6, -0.5, 0.5); } // kit axles: { node, r, steer }
+    const tl = this.built.lights && this.built.lights.tail; if (tl && tl[0]) tl[0].visible = this.spdT < this.spd - 0.4; // brake lights
+    if (this.kind === 'gunship') for (const k of ['eng0', 'eng1']) { const e = this.P[k]; if (e && e.visible) e.rotation.z += dt * 30; }
+    if (this.P.turret) this.P.turret.rotation.y = angDiff(this.heading, this.tAim ?? this.aim);
+  }
+
+  // ---- 21 carrier: in from a gateway, stops short of the player, drops its ramp, lets the squad out, drives away ----
+  _carrier(dt, pl, dist) {
+    const g = this.game, C = HVEH.carrier, P = this.P; this.life += dt;
+    if (this.st === 'go') {
+      this._to(pl.x, pl.z, O, g.flow); this._drive(dt, O.x, O.z);
+      if ((dist < C.unloadAt && g.world.los(this.x, this.z, pl.x, pl.z)) || dist < 12 || this.life > C.giveUp || this._force) { this._force = 0; this.st = 'unload'; const bx = this.x - Math.sin(this.heading) * 4.6, bz = this.z - Math.cos(this.heading) * 4.6; const M = this._begin('ramp', { x: bx, z: bz }); M.h = tele(g).circle(bx, bz, 3.4, C.ramp, 'blast', this); g.audio.play('charge', { dur: C.ramp, vol: 0.3 }); K.say(g, this, 'All out!', 'UNLOADING'); }
+    } else if (this.st === 'unload') {
+      this._hold(dt); const M = this.M; if (!M) { this.st = 'away'; return; }
+      P.ramp.rotation.x = -Math.min(1, M.t / C.ramp) * 1.75;
+      if (M.t >= C.ramp) {
+        K.land(g, { shape: 'c', x: M.x, z: M.z, r: 3.4, dmg: C.rampDmg, push: 7, src: this, shake: 0.2, sound: 'land' });
+        let i = 0; const key = 'car' + ((g._carN = (g._carN || 0) + 1));
+        for (const [type, n] of this.cargo) for (let k = 0; k < n; k++) {
+          const D = g.director; if (D && D.room() - i < D.weight(type)) { D.hold(type, this.cargoOpts); continue; }
+          const p = g.world.freePoint(M.x, M.z, 0.4, 2.6 + i * 0.5); g.pending.push({ t: 0.15 + i * 0.3, type, x: p.x, z: p.z, opts: { squad: key, ...(this.cargoOpts.goal ? { goal: this.cargoOpts.goal } : {}) }, via: 'door', ex: M.x, ez: M.z }); i++;
+        }
+        this._end(); this.st = 'away'; this.life = 0; this.cargo = [];
+      }
+    } else { // away: back the way it came, then gone
+      if (this.life > 1.2) { const h = this.home || { x: this.x - Math.sin(this.heading) * 60, z: this.z - Math.cos(this.heading) * 60 }; const d = this._to(h.x, h.z, O, this._dest(h.x, h.z)); this._drive(dt, O.x, O.z, 1.15); P.ramp.rotation.x *= 1 - Math.min(1, dt * 3); if (d < 5 || this.life > 16) { this.st = 'done'; this.leave(); } } else this._hold(dt);
+    }
+  }
+
+  // ---- 22 crawler: three marked moves in turn; tracks and rear are the way in ----
+  _crawler(dt, pl, dist) {
+    const g = this.game, C = HVEH.crawler, M = this.M;
+    if (!M) {
+      this._to(pl.x, pl.z, O, g.flow); this._drive(dt, dist > 9 ? O.x : 0, dist > 9 ? O.z : 0); if (dist <= 9) this.heading += clamp(angDiff(this.heading, this.aim), -this.def.turn * dt, this.def.turn * dt) * (this.trackT > 0 ? 0.25 : 1);
+      this.tAim = this.aim; this.cd -= dt;
+      if (this.cd <= 0 && (this._may() || this._force) && this.trackT <= 0 && dist < 40) {
+        const k = ['lane', 'ram', 'mortar'][this.nextMv % 3]; this.nextMv++; this._force = 0;
+        if (k === 'lane') { const m = this._begin('lane', { a: this.aim, hs: [] }); for (const o of [-0.34, 0, 0.34]) m.hs.push(tele(g).lane(this.x, this.z, this.aim + o, 26, 2.2, 1.0, 'rush', this)); K.say(g, this, 'Serving three!', 'TRIPLE BARRAGE'); g.audio.play('charge', { dur: 1, vol: 0.4 }); }
+        else if (k === 'ram') { if (Math.abs(angDiff(this.heading, this.aim)) > 0.5 || dist < 6) { this.nextMv--; this.cd = 0.6; return; } const m = this._begin('ram', { a: this.heading, len: Math.min(20, g.world.rayHit(this.x, this.z, Math.sin(this.heading), Math.cos(this.heading), 20) + 1), d: 0, hit: new Set() }); m.h = tele(g).lane(this.x, this.z, m.a, m.len + 2.5, 5.2, 1.1, 'rush', this); K.say(g, this, 'Coming through!', 'RAMMING'); g.audio.play('charge', { dur: 1.1, vol: 0.45, pitch: 0.7 }); }
+        else { this._begin('mortar', { n: 0, nt: 0.3 }); K.say(g, this, 'Dumplings away!', 'MORTARS'); }
+        this.cd = rand(4.5, 6.5);
+      }
+      return;
+    }
+    if (M.k === 'lane') { this._hold(dt); this.tAim = M.a; if (M.t >= 1.0) { for (const o of [-0.34, 0, 0.34]) K.land(g, { shape: 'l', x: this.x, z: this.z, a: M.a + o, len: 26, wid: 2.2, dmg: C.lane, push: 6, src: this, wreck: 220 }); g.fx.shake(0.3); g.audio.play('cannon', { vol: 0.7 }); this._end(); } }
+    else if (M.k === 'ram') {
+      if (M.t < 1.1) { this._hold(dt); return; }
+      if (!M.go) { M.go = 1; M.h = tele(g).lane(this.x, this.z, M.a, M.len + 2.5, 5.2, M.len / 22 + 0.1, 'rush', this); M.h.full = true; } // the lane stays marked while it is being run
+      const st = 22 * dt; M.d += st; this.x += Math.sin(M.a) * st; this.z += Math.cos(M.a) * st; g.world.collide(this); this.spd = 22; g.fx.dust(this.x, this.z, 2, 0.7, 2);
+      K.strike(g, this, C.ram, K.inCircle(this.x + Math.sin(M.a) * 2, this.z + Math.cos(M.a) * 2, 2.5), 12, undefined, undefined, M.hit); if (g.wreckArea) g.wreckArea(this.x + Math.sin(M.a) * 3, this.z + Math.cos(M.a) * 3, 2.6, 300, this);
+      if (M.d >= M.len) { this.spd = 0; g.fx.shake(0.35); this._end(); this.cd = Math.max(this.cd, 2.5); }
+    } else { // mortar: three rounds, each where you are; keep moving
+      this._hold(dt); this.tAim = this.aim; M.nt -= dt;
+      if (M.nt <= 0 && M.n < 3) { M.n++; M.nt = 0.55; const p = g.world.freePoint(pl.x + (pl.vx || 0) * 0.5, pl.z + (pl.vz || 0) * 0.5, 0, 1); K.sched(g, { shape: 'c', x: p.x, z: p.z, r: 3.2, t: 1.25, dmg: C.mortar, src: this, boom: true, keep: true, shake: 0.2 }); g.audio.play('mortar', { vol: 0.5 }); g.fx.smoke(this.x, 4, this.z, 3, 0.6); }
+      if (M.n >= 3 && M.t > 3) this._end();
+    }
+  }
+
+  // ---- 23 relay: parks near the fight, mast up, everyone near it hits harder; shoot the mast off ----
+  _relay(dt, pl, dist) {
+    const g = this.game, R = HVEH.relay, P = this.P;
+    if (this.st === 'go') {
+      const far = dist > 22 || !g.world.los(this.x, this.z, pl.x, pl.z); this._to(pl.x, pl.z, O, g.flow); this._drive(dt, far ? O.x : 0, far ? O.z : 0);
+      if ((!far && this.spd < 0.6) || this._force) { this._force = 0; this.st = 'up'; this.upT = 0; tele(g).circle(this.x, this.z, R.r, 1.2, 'wall', this); K.say(g, this, 'Turn it up!', 'RELAY DEPLOYING'); g.audio.play('charge', { dur: 1.2, vol: 0.3, pitch: 1.4 }); }
+    } else if (this.st === 'up') {
+      this._hold(dt); this.upT += dt; this.mast = Math.min(1, this.upT / 1.2); P.mast.scale.y = 0.25 + 0.75 * this.mast;
+      if (this.mast >= 1) { this.st = 'on'; this.pulse = 0; const T = g.trunks; if (T && T.taps && g.horror) { this.tap = { x: this.x, z: this.z, ob: { alive: true }, n: 0 }; T.taps.push(this.tap); } }
+    } else if (this.st === 'on') {
+      this._hold(dt); P.mast.rotation.y += dt * 1.5; this.pulse -= dt;
+      for (const e of g.enemies) { if (e === this || !e.alive || e.isVehicle || e.type === 'swarm' || e.isBoss) continue; const inR = hyp(e.x - this.x, e.z - this.z) < R.r; if (inR && !this.buffed.has(e)) { this.buffed.add(e); e.dmgMul = (e.dmgMul || 1) * R.buff; e._relay = this; } else if (!inR && this.buffed.has(e)) this._unbuff(e); }
+      if (this.pulse <= 0) { this.pulse = 2.2; g.fx.ring(this.x, this.z, 1, R.r, 0.7, g.horror ? CH : 0xffd84a, 1.4); for (const e of this.buffed) if (e.alive) g.fx.sparks(e.x, 2.6, e.z, 2, g.horror ? CH : 0xffd84a, 3); }
+      if (dist > 34) { this.st = 'go'; this._drop(false); } // the fight has moved on: pack up and follow
+    } else { // mast gone: nothing left to do but run
+      const h = this.home || { x: this.x * 1.6, z: this.z * 1.6 }; this._to(h.x, h.z, O, this._dest(h.x, h.z)); this._drive(dt, O.x, O.z, 1.2); this.runT = (this.runT || 0) + dt; if (this.runT > 14) this.leave();
+    }
+  }
+  _unbuff(e) { if (!this.buffed.delete(e)) return; if (e._relay === this) { e.dmgMul = (e.dmgMul || 1) / HVEH.relay.buff; e._relay = null; } }
+  _drop(stun) { const g = this.game; for (const e of [...this.buffed]) { this._unbuff(e); if (stun && e.alive) { e.stunT = Math.max(e.stunT || 0, HVEH.relay.stun); g.fx.sparks(e.x, 2, e.z, 6, 0x9ae8ff, 7); } } if (this.tap) { this.tap.ob.alive = false; this.tap = null; } this.mast = 0; if (this.P.mast) this.P.mast.scale.y = 0.25; }
+  _mastDown(quiet) {
+    if (this.st === 'run') return; const g = this.game, n = this.buffed.size; this._drop(true); this.st = 'run'; this.mastHp = 0;
+    if (this.P.mast) this.P.mast.visible = false; g.fx.debris(this.x, 4, this.z, 6, [0x24272d, this.pal.B], 8); g.fx.sparks(this.x, 4, this.z, 12, 0x9ae8ff, 9);
+    if (!quiet) { g.floatText(this.x, 4.6, this.z, [n ? 'The music stopped!' : 'Mast down!', n ? 'SIGNAL LOST' : 'MAST DOWN'][Theme.idx], 'warn'); g.audio.play('glitch', { vol: 0.4 }); }
+  }
+
+  // ---- 24 harvester: war — takes what the fallen left and whoever is lying out; market — a tidy-up cart ----
+  _harvest(dt, pl, dist) {
+    const g = this.game, H = HVEH.harvest, R = g.remains, P = this.P; this.life += dt;
+    P.scoop.rotation.x = Math.sin(this.t * 3) * 0.08 + (this.M ? -0.5 * Math.min(1, this.M.t / 0.5) : 0);
+    if (this.M) {
+      this._hold(dt); const M = this.M;
+      if (M.t >= 1.3) {
+        K.land(g, { shape: 'c', x: M.x, z: M.z, r: 3.2, dmg: H.scoop, push: 8, src: this, shake: 0.25, sound: 'land' });
+        if (R) { for (const q of R.pilots || []) if (q.st === 3 && hyp(q.g.position.x - M.x, q.g.position.z - M.z) < 3.6 && claimSurvivor(g, { x: q.g.position.x, z: q.g.position.z }, this)) { releaseSurvivor(g, { x: q.g.position.x, z: q.g.position.z }, this); R._freePilot(q); this.hold++; this.took++; g.floatText(M.x, 3.4, M.z, 'SURVIVOR TAKEN', 'warn'); } for (const q of R.list || []) if (!q.sink && !q.boss && hyp(q.x - M.x, q.z - M.z) < 3.6) { q.sink = 1.4; this.took++; } }
+        else { this.took++; if (g.fx._stars) g.fx._stars(M.x, 1, M.z, 4, 1.5); }
+        this._end(); this.cd = 2.5; this.tgt = null;
+      }
+      return;
+    }
+    if (this.life > H.leave && !this._force) { const h = this.home || { x: this.x * 1.6, z: this.z * 1.6 }; const d = this._to(h.x, h.z, O, this._dest(h.x, h.z)); this._drive(dt, O.x, O.z); if (d < 5 || this.life > H.leave + 16) { if (g.horror && this.hold) g.floatText(pl.x, 4.6, pl.z, `HARVESTER AWAY WITH ${this.hold}`, 'warn'); this.leave(); } return; }
+    this.cd -= dt;
+    if (!this.tgt || (this.tgtT -= dt) <= 0) { // nearest thing worth taking: someone alive first, then remains; failing that it trundles after the fight
+      let best = null, bd = 1e9; const near = (x, z, w) => { const d = hyp(x - this.x, z - this.z) * w; if (d < bd) { bd = d; best = { x, z }; } };
+      if (this.tgt && this.tgt.surv) releaseSurvivor(g, this.tgt.surv, this);
+      let sv = null; if (R) { for (const s of R.survivors()) { if (!claimSurvivor(g, s, this)) continue; const was = best; near(s.x, s.z, 0.5); if (best !== was) { if (sv) releaseSurvivor(g, sv, this); sv = s; best.surv = s; } else releaseSurvivor(g, s, this); } for (const q of R.list || []) if (!q.sink && !q.boss && !q.small) { const was = best; near(q.x, q.z, 1); if (best !== was && sv) { releaseSurvivor(g, sv, this); sv = null; } } }
+      if (!best) { const p = g.world.freePoint(pl.x, pl.z, 8, 14); best = { x: p.x, z: p.z, idle: !R }; }
+      this.tgt = best; this.tgtT = 4;
+    }
+    const d = this._to(this.tgt.x, this.tgt.z, O, this._dest(this.tgt.x, this.tgt.z)); this._drive(dt, d > 3.4 ? O.x : 0, d > 3.4 ? O.z : 0);
+    if ((d <= 3.6 || this._force) && this.cd <= 0 && (this._may() || this._force)) { this._force = 0; const M = this._begin('scoop', { x: this.x + Math.sin(this.heading) * 3.2, z: this.z + Math.cos(this.heading) * 3.2 }); M.h = tele(g).circle(M.x, M.z, 3.2, 1.3, 'blast', this); g.audio.play('charge', { dur: 1.3, vol: 0.35, pitch: 0.8 }); K.say(g, this, 'Clearing up!', 'HARVESTING'); }
+  }
+
+  // ---- 25 outriders: circle the player; one in the pack drops timed charges, one throws a line ----
+  _bike(dt, pl, dist) {
+    const g = this.game, B = HVEH.bike, M = this.M;
+    if (M) { // the line: a lane, then a pull
+      this._hold(dt); if (M.t < 0.5) { M.a += clamp(angDiff(M.a, this.aim), -2.6 * dt, 2.6 * dt); M.h.a = M.a; } M.h.x = this.x; M.h.z = this.z; this.heading += clamp(angDiff(this.heading, M.a), -6 * dt, 6 * dt);
+      if (M.t >= 0.8) { const sx = Math.sin(M.a), sz = Math.cos(M.a); g.fx.beam(this.x, 1.6, this.z, this.x + sx * 15, 1.4, this.z + sz * 15, g.horror ? 0xffd020 : 0xff8ab0, 0.14, 0.2, 2.4); g.audio.play('dash', { vol: 0.4, pitch: 1.5 });
+        if (pl.alive && !(pl.dashT > 0) && K.inLane(this.x, this.z, M.a, 15, 1.8)(pl) && g.world.los(this.x, this.z, pl.x, pl.z)) { g.damage(pl, B.dmg * this.dmgMul, { x: pl.x, z: pl.z, y: 1.5, dx: -sx, dz: -sz, kind: 'ram' }); pl.vx -= sx * B.pull; pl.vz -= sz * B.pull; g.floatText(pl.x, 3.6, pl.z, ['Lassoed!', 'HOOKED'][Theme.idx], 'warn'); }
+        this._end(); this.cd2 = rand(...B.lasso); }
+      return;
+    }
+    this.orb += this.dir * dt * (this.def.speed / B.orbit) * 0.9;
+    const ox = pl.x + Math.sin(this.orb) * B.orbit, oz = pl.z + Math.cos(this.orb) * B.orbit;
+    if (!g.world.inside(ox, oz)) { this.dir = -this.dir; this.orb += this.dir * 0.4; }
+    const far = dist > B.orbit * 2.2; this._to(far ? pl.x : ox, far ? pl.z : oz, O, far ? g.flow : null); this._drive(dt, O.x, O.z);
+    if (this.spd > 6 && Math.random() < dt * 8) g.fx.dust(this.x, this.z, 1, 0.3, 0.5);
+    this.cd -= dt; this.cd2 -= dt;
+    if ((this.cd <= 0 || this._force === 'mine') && dist < B.orbit * 1.6) { this.cd = rand(...B.mine) + rand(4); if (this._force === 'mine') this._force = 0; g.pending.push({ t: 0.05, type: 'a_mine', x: this.x - Math.sin(this.heading) * 1.2, z: this.z - Math.cos(this.heading) * 1.2, opts: { noDrop: true, plain: true, dmgMul: 0.8 } }); K.say(g, this, 'Special delivery!', 'CHARGE DROPPED'); }
+    else if ((this.cd2 <= 0 || this._force) && dist < 14 && g.world.los(this.x, this.z, pl.x, pl.z) && (this._may() || this._force)) { this._force = 0; const m = this._begin('lasso', { a: this.aim }); m.h = tele(g).lane(this.x, this.z, m.a, 15, 1.8, 0.8, 'wall', this); g.audio.play('charge', { dur: 0.7, vol: 0.3 }); }
+  }
+
+  // ---- 26 gunship: out past the edge, turn, cross the player's position along a marked lane ----
+  _gunship(dt, pl, dist) {
+    const g = this.game, G = HVEH.gunship, M = this.M;
+    if (this.st === 'out') { // loiter away from the player until the next pass is due
+      const a = this.aim + Math.PI + this.dirA(); this._drive(dt, dist < 30 ? Math.sin(a) : -Math.sin(a), dist < 30 ? Math.cos(a) : -Math.cos(a), 0.8);
+      this.cd -= dt; if ((this.cd <= 0 && dist > 17 && dist < 44 && this._may()) || (this._force && dist > 8)) { this._force = 0; this.st = 'run'; const a2 = this.aim, m = this._begin('strafe', { a: a2, x: pl.x - Math.sin(a2) * G.lane * 0.45, z: pl.z - Math.cos(a2) * G.lane * 0.45, d: 0 }); m.h = tele(g).lane(m.x, m.z, a2, G.lane, G.wid, 1.3, 'rush', this); K.say(g, this, 'Look up!', 'STRAFING RUN'); g.audio.play('charge', { dur: 1.3, vol: 0.4, pitch: 1.2 }); }
+      return;
+    }
+    if (!M) { this.st = 'out'; this.cd = 3; return; } // knocked out of its run
+    // the run: fly the lane; the ground under it is hit as the ship passes over
+    const sx = Math.sin(M.a), sz = Math.cos(M.a), u = (this.x - M.x) * sx + (this.z - M.z) * sz;
+    this._drive(dt, sx + ((M.x + sx * u) - this.x) * 0.3, sz + ((M.z + sz * u) - this.z) * 0.3, M.t < 1.3 ? 0.5 : 1.5, 3);
+    if (M.t >= 1.3) { while (M.d < Math.min(G.lane, u + 3) && M.d < G.lane) { const x = M.x + sx * (M.d + 2), z = M.z + sz * (M.d + 2); K.land(g, { shape: 'c', x, z, r: G.wid * 0.6, dmg: G.dmg, src: this, wreck: 140, quiet: true }); g.fx.beam(this.x, this.y, this.z, x, 0.3, z, g.horror ? 0xff4030 : 0xffd84a, 0.1, 0.1, 2); if ((M.d / 4 | 0) % 2 === 0) g.audio.play('eshot', { vol: 0.4, pitch: 0.7 }); M.d += 4; } }
+    if (u > G.lane + 4 || M.t > 7) { this._end(); this.st = 'out'; this.cd = rand(...G.every) * (this.eng < 2 ? 1.4 : 1); }
+  }
+  dirA() { return Math.sin(this.t * 0.3) * 0.8; }
+
+  // ---- 27 ram truck: marks a lane, runs it; a wall stops it cold ----
+  _ram(dt, pl, dist) {
+    const g = this.game, R = HVEH.ram, M = this.M;
+    if (!M) {
+      const los = g.world.los(this.x, this.z, pl.x, pl.z); this._to(pl.x, pl.z, O, g.flow); const hold = los && dist < 14 && dist > 7; this._drive(dt, hold ? 0 : dist < 7 ? -O.x : O.x, hold ? 0 : dist < 7 ? -O.z : O.z);
+      if (hold) this.heading += clamp(angDiff(this.heading, this.aim), -this.def.turn * dt, this.def.turn * dt);
+      this.cd -= dt;
+      if ((this.cd <= 0 || this._force) && los && dist > 5 && dist < 22 && Math.abs(angDiff(this.heading, this.aim)) < 0.5 && (this._may() || this._force)) { this._force = 0; const m = this._begin('run', { a: this.aim, d: 0, hit: new Set(), hitE: new Set() }); m.h = tele(g).lane(this.x, this.z, m.a, R.len, R.wid, 0.9, 'rush', this); K.say(g, this, 'No brakes!', 'RAM RUN'); g.audio.play('charge', { dur: 0.9, vol: 0.4, pitch: 0.8 }); }
+      return;
+    }
+    if (M.t < 0.9) { this._hold(dt); if (M.t < 0.5) { M.a += clamp(angDiff(M.a, this.aim), -1.8 * dt, 1.8 * dt); M.h.a = M.a; } M.h.x = this.x; M.h.z = this.z; this.heading += clamp(angDiff(this.heading, M.a), -5 * dt, 5 * dt); if (M.t + dt >= 0.9) { M.h.cancel(); M.h = tele(g).lane(this.x, this.z, M.a, R.len, R.wid, R.len / 27 + 0.1, 'rush', this); M.h.full = true; M.wall = g.world.rayHit(this.x, this.z, Math.sin(M.a), Math.cos(M.a), R.len + 1); } return; }
+    const sx = Math.sin(M.a), sz = Math.cos(M.a), st = 27 * dt; M.d += st; this.heading = M.a; this.spd = 27; this.x += sx * st; this.z += sz * st; g.world.collide(this);
+    g.fx.dust(this.x - sx, this.z - sz, 2, 0.5, 1.2);
+    K.strike(g, this, R.dmg, K.inCircle(this.x + sx * 1.2, this.z + sz * 1.2, R.wid / 2), 12, sx, sz, M.hit); // no wider than the lane that was marked
+    for (const e of g.enemies) if (e !== this && e.alive && !M.hitE.has(e) && !e.isBoss && hyp(e.x - this.x - sx * 1.4, e.z - this.z - sz * 1.4) < 1.7 + e.radius * 0.5) { M.hitE.add(e); e.takeDamage(R.crush, { x: e.x, z: e.z, dx: sx, dz: sz, kind: 'ram' }); if (e.alive) e.stunT = Math.max(e.stunT || 0, 0.8); }
+    const wall = M.wall < R.len && M.d >= M.wall - this.radius - 0.4;
+    if (wall || M.d >= R.len) {
+      this.spd = 0; this._end(); this.cd = rand(4, 6);
+      if (wall) { this.stunT = R.stun; this.exposedT = R.stun + 0.6; g.fx.shake(0.4); g.fx.sparks(this.x + sx * 1.6, 1.2, this.z + sz * 1.6, 16, 0xffd27a, 11); g.fx.dust(this.x + sx * 1.6, this.z + sz * 1.6, 8, 0.8, 2); g.floatText(this.x, 3.8, this.z, ['Bonk!', 'STUNNED // EXPOSED'][Theme.idx], 'warn'); g.audio.play('clank', { vol: 0.8 }); if (g.wreckArea) g.wreckArea(this.x + sx * 2.2, this.z + sz * 2.2, 2, 500, this); }
+    }
+  }
+
+  // ---- 28 van: keeps its distance and puts out swarm in batches, never past the swarm cap ----
+  _van(dt, pl, dist) {
+    const g = this.game, V = HVEH.van, M = this.M, P = this.P, S = g.swarm;
+    if (M) {
+      this._hold(dt); P.hatch.rotation.x = Math.min(1, M.t / V.charge) * 1.3; M.h.x = M.x; M.h.z = M.z; if (Math.random() < dt * 20) this.pop = Math.max(this.pop, 0.12);
+      if (M.t >= V.charge) { const D = g.director, capN = D ? D.swarmCap - D.swarm() : V.batch, n = Math.max(0, Math.min(V.batch, capN)); const kinds = ['scuttler', 'hopper', 'swarm']; const kind = kinds[(this.batchN = (this.batchN || 0) + 1) % 3];
+        for (let i = 0; i < n; i++) { const p = g.world.freePoint(M.x, M.z, 0, 2.2); if (S) S.add(kind, p.x, p.z, { noDrop: true }); }
+        g.fx.dust(M.x, M.z, 8, 0.6, 2.4); g.audio.play('land', { vol: 0.4, pitch: 1.4 }); this._end(); this.cd = rand(...V.every); P.hatch.rotation.x = 0; }
+      return;
+    }
+    const los = g.world.los(this.x, this.z, pl.x, pl.z); this._to(pl.x, pl.z, O, g.flow);
+    const k = dist > 24 || !los ? 1 : dist < 15 ? -1 : 0; this._drive(dt, O.x * k, O.z * k);
+    this.cd -= dt;
+    if ((this.cd <= 0 || this._force) && S && Math.abs(this.spd) < 2.5 && (!g.director || g.director.swarm() < g.director.swarmCap || this._force)) { this._force = 0; const m = this._begin('batch', { x: this.x - Math.sin(this.heading) * 3.6, z: this.z - Math.cos(this.heading) * 3.6 }); m.h = tele(g).circle(m.x, m.z, 2.6, V.charge, 'wall', this); this.mv = null; g.audio.play('charge', { dur: V.charge, vol: 0.3, pitch: 1.3 }); K.say(g, this, 'Free samples!', 'DISPENSING'); } // not a damaging move: it does not take a slot in the big-move budget
+    else if (this.cd <= 0) this.cd = 1.5;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+export class HostileVehicles {
+  constructor(g) { this.g = g; this.list = []; this.wrecks = []; g.hveh = this; }
+  is(type) { return !!HVEH_DEFS[type]; }
+  // battle.pending hands vehicle types here (battle.js); also the way to place one by hand
+  make(type, x, z, opts = {}) {
+    if (!HVEH_DEFS[type]) return null;
+    const g = this.g, v = new HVeh(this, type, x, z, opts); v.home = opts.home || { x, z };
+    this.list.push(v); g.enemies.push(v);
+    if (g.state === 'play' && v.kind !== 'bike') { const big = v.kind === 'crawler' || v.kind === 'harvest'; if (big) { g.banner([`${v.name} rolling in!`, `${v.name.toUpperCase()} // INBOUND`], 'warn', 2.2); g.audio.play('vehHorn', { vol: 0.8 }); } if (g.pings) g.pings.push({ x, z, t: 0, T: big ? 7 : 4.5, big }); }
+    return v;
+  }
+  // director.reinforce: now and then a group comes by carrier from a gateway instead of walking in. Returns true if it took the group.
+  tryCarrier(counts, opts = {}, chance) {
+    const g = this.g, C = HVEH.carrier, D = g.director; if (!D || !counts || !counts.length) return false;
+    let n = 0, sw = false; for (const [t, k] of counts) { n += k; if (D.weight(t) === 0 || HVEH_DEFS[t]) sw = true; }
+    if (sw || n < C.min || g.tier < C.minTier || Math.random() >= (chance ?? C.chance) || D.room() < 1 + n || this.list.some((v) => v.alive && v.kind === 'carrier')) return false;
+    const E = D.entry(); if (!E || E.kind === 'drop' || E.kind === 'door') return false;
+    D.pings.push({ x: E.x, z: E.z, t: 0, T: 6, big: false }); D.stats.entry.carrier = (D.stats.entry.carrier || 0) + 1;
+    g.floatText(g.player.x, 4.6, g.player.z, ['A lunch wagon is pulling up!', 'REINFORCEMENTS // CARRIER INBOUND'][Theme.idx], g.horror ? 'grim' : 'cozy');
+    g.pending.push({ t: 0.6, type: 'v_carrier', x: E.x, z: E.z, opts: { cargo: counts.map((c) => [c[0], c[1]]), cargoOpts: { goal: opts.goalShare && g.convoy && Math.random() < opts.goalShare ? g.convoy : null }, home: { x: E.x, z: E.z } } });
+    return true;
+  }
+  // war: the hull stays a while, burnt out and listing, then sinks
+  wreck(v) { if (!v.root) return; v.root.rotation.z = rand(-0.14, 0.14); v.root.rotation.x = rand(-0.08, 0.08); v.root.scale.y = 0.82; if (v.P.mast) v.P.mast.visible = false; if (v.P.turret) v.P.turret.rotation.x = 0.2; this.wrecks.push({ v, t: 0, T: 26, smoke: 0 }); }
+  // market: it is wheeled off
+  park(v) { if (!v.root) return; this.wrecks.push({ v, t: 0, T: 2.4, shrink: true }); }
+  // a gunship without engines: it comes down ahead of itself onto a marked circle, and stays as cover where the level allows
+  crash(v) {
+    const g = this.g, W = g.world, G = HVEH.gunship; let x = v.x + Math.sin(v.heading) * 6, z = v.z + Math.cos(v.heading) * 6;
+    if (!W.inside(x, z)) { const p = W.freePoint(v.x, v.z, 0, 6); x = p.x; z = p.z; }
+    let spot = null; try { spot = W.plan && W.plan.findSpot ? W.plan.findSpot({ near: { x, z }, minD: 0, maxD: 7, r: 2.2, pad: 1.2, tries: 40 }) : null; } catch (e) { spot = null; }
+    if (spot) { x = spot.x; z = spot.z; }
+    const h = tele(g).circle(x, z, 3.4, 1.0, 'blast', null); g.floatText(v.x, 5, v.z, ['Coming down!', 'GOING DOWN'][Theme.idx], 'warn');
+    this.wrecks.push({ v, t: 0, T: 1.0, fall: true, x0: v.x, z0: v.z, y0: v.y, x, z, spot: !!spot, h });
+    g.fx.explosion(v.x, v.y, v.z, 1.6); g.audio.play('explode', { size: 1.2 });
+    void G;
+  }
+  update(dt) {
+    const g = this.g, fx = g.fx;
+    for (let i = this.list.length - 1; i >= 0; i--) if (!this.list[i].alive) this.list.splice(i, 1);
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const w = this.wrecks[i], v = w.v; w.t += dt; if (!v.root) { this.wrecks.splice(i, 1); continue; }
+      if (w.fall) {
+        const k = Math.min(1, w.t / w.T); v.root.position.set(w.x0 + (w.x - w.x0) * k, w.y0 * (1 - k * k) + 0.2, w.z0 + (w.z - w.z0) * k); v.root.rotation.z = k * 0.5; v.root.rotation.x = k * 0.3; if (Math.random() < dt * 30) fx.smoke(v.root.position.x, v.root.position.y, v.root.position.z, 1, 0.6, 0x1a1a1e);
+        if (k >= 1) {
+          g.explode(w.x, w.z, 3.4, HVEH.gunship.crash, -1, { top: true }); fx.shake(0.4); fx.wreck(w.x, w.z, 2);
+          w.fall = false; w.t = 0; v.root.scale.y = 0.8;
+          if (w.spot && g.horror) { try { v.ob = g.world.addObstacle({ x: w.x, z: w.z, hx: 1.6, hz: 1.6, h: 1.6, alive: true, hp: 500, kind: 'wreck', mesh: v.root, colors: [v.pal.A, v.pal.M], sparks: true }); v.root.userData.dyn = true; if (g.world.navDirty) g.world.navDirty(); v.root = null; } catch (e) { w.T = 26; } } // cover from now on; the level owns it
+          else if (g.horror) w.T = 26; else { w.T = 2.4; w.shrink = true; }
+        }
+        continue;
+      }
+      if (w.shrink) { const k = Math.max(0, 1 - Math.max(0, w.t - 1.2) / 1.2); v.root.scale.setScalar(Math.max(0.01, k)); if (w.t < 1.2 && Math.random() < dt * 8) fx.smoke(v.x, 2.2, v.z, 1, 0.5, 0xffffff); }
+      else { if ((w.smoke -= dt) <= 0 && w.t < 14) { w.smoke = 0.35; fx.smoke(v.x, 1.8, v.z, 1, 0.6, 0x1a1a1e); } if (w.t > w.T - 3) v.root.position.y -= dt * 0.9; }
+      if (w.t >= w.T) { v.dispose(); this.wrecks.splice(i, 1); }
+    }
+  }
+  dispose() { for (const v of this.list) v.dispose(); for (const w of this.wrecks) w.v.dispose(); this.list.length = 0; this.wrecks.length = 0; }
+}

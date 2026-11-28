@@ -2,6 +2,7 @@
 // shaped by a compact spec. Also the evolution-tier decorations added to grown heads and bodies.
 import * as THREE from 'three';
 import { SPEC, ARMS, LEGS, WEAPONS, BACKS } from './species-data.js';
+import { skirtPlates } from './warsurf.js';
 import { mouth, nb, hz, skull, snout, ear, eye, neck, waist, belly, forelimb, walkerLeg, tail, drips, seeds, bolts, LIMB, nails, put, pr } from './animal.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
@@ -447,7 +448,7 @@ export function warKit(coreId, C, pal, mat) {
     case 'T':
       b.cbox('PD', sx * 1.5, 0.56, 0.1, 0, 0.5, fz - 0.14, 0.03, -0.5); b.box('W', sx * 1.5, 0.08, 0.04, 0, 0.28, fz + 0.0);
       b.sym((s) => {
-        b.cbox('PD', 0.1, 0.9, len * 0.8, s * (sx - 0.02), sy - 0.5, (fz + bz) / 2 - 0.1, 0.03); for (let i = 0; i < 3; i++) b.box('L', 0.04, 0.07, 0.07, s * (sx + 0.04), sy - 0.2, fz - 0.5 - i * 0.3);
+        skirtPlates(b, s, sx, sy, fz, bz); for (let i = 0; i < 3; i++) b.box('L', 0.04, 0.07, 0.07, s * (sx + 0.04), sy - 0.2, fz - 0.5 - i * 0.3);
         b.cyl('K', 0.09, 0.09, 0.9, 6, s * sx * 0.5, sy + 0.5, bz + 0.2, -0.3); b.gcyl('R', 2, 0.07, 0.07, 0.05, 6, s * sx * 0.5, sy + 0.93, bz + 0.07, -0.3);
         for (let i = 0; i < 3; i++) b.tube('K', 0.05, 0.2, 5, s * (sx * 0.3 + i * 0.12), sy + 0.5, fz - 0.4);
       });

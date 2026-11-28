@@ -58,7 +58,7 @@ export const MACHINES = {
     const mark = C.marker(tx, tz, 4.2, C.war ? 0xffb040 : 0xffd84a, 0.5);
     let cd = 0, fall = -1, o = null;
     return { x: p.x, z: p.z, mesh: m, label: ['Drop the crane load', 'RELEASE CRANE LOAD'], ready: () => cd <= 0 && fall < 0,
-      use() { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('alarm', { vol: 0.3 }); },
+      use() { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('warn1', { vol: 0.6 }); },
       update(dt) {
         cd -= dt;
         if (fall >= 0) { fall += dt; load.position.y = Math.max(0.8, 6.4 - fall * fall * 22);
@@ -122,7 +122,7 @@ export const NEUTRALS = {
       herds.push({ list, x: p.x, z: p.z, run: 0, dx: 0, dz: 0, cool: 0, hit: new Map() });
     }
     return {
-      startle(x, z) { for (const h of herds) if (h.run <= 0 && h.cool <= 0 && Math.hypot(h.x - x, h.z - z) < 11) { const a = Math.atan2(h.x - x, h.z - z) + rand(-0.4, 0.4); h.dx = Math.sin(a); h.dz = Math.cos(a); h.run = 3.6; g.banner(['Stampede!', 'VERMIN SWARM // SCATTER'], 'warn', 1.2); g.audio.play('alarm', { vol: 0.25 }); } },
+      startle(x, z) { for (const h of herds) if (h.run <= 0 && h.cool <= 0 && Math.hypot(h.x - x, h.z - z) < 11) { const a = Math.atan2(h.x - x, h.z - z) + rand(-0.4, 0.4); h.dx = Math.sin(a); h.dz = Math.cos(a); h.run = 3.6; g.banner(['Stampede!', 'VERMIN SWARM // SCATTER'], 'warn', 1.2); g.audio.play('warn2', { vol: 0.5 }); } },
       update(dt) {
         const pl = g.player;
         for (const h of herds) {
@@ -159,7 +159,7 @@ export const NEUTRALS = {
         if (state === 0) {
           if (g.state !== 'play' || g.time < 26 + C.rng() * 0.01) return true;
           state = 1; const p = g.world.spawnPoint(g.player.x, g.player.z, 16, 24);
-          g.fx.spawnBeam(p.x, p.z, C.war ? 0xb07aff : 0xffd84a); g.audio.play('alarm', { vol: 0.5 });
+          g.fx.spawnBeam(p.x, p.z, C.war ? 0xb07aff : 0xffd84a); g.audio.play('warn1', { vol: 0.8 });
           g.banner(['A sleepwalker wanders in, half awake!', 'ROGUE FRAME // HALF WOKEN // HOSTILE TO ALL'], 'warn', 2.6);
           const type = g.tier >= 6 ? 'heavy' : 'grunt';
           try { e = new Enemy(g, type, p.x, p.z, { rival: true }); } catch (err) { e = null; state = 3; return true; }

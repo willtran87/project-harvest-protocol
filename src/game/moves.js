@@ -4,6 +4,7 @@
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand } from '../core/util.js';
 import { tele } from './telegraph.js';
+import { impact } from './drops.js';
 
 const war = () => Theme.idx === 1;
 const say = (g, e, a, b, cls = 'warn') => g.floatText(e.x, 4.2, e.z, war() ? b : a, cls);
@@ -26,7 +27,7 @@ function strike(g, src, dmg, test, push = 0, px, pz, skip) {
   const sy = src.gy !== undefined ? src.gy : g.levelAt ? g.levelAt(src.x, src.z) : 0;
   for (const t of g.allyTargets) {
     if (!t.alive || t.untargetable || (skip && skip.has(t)) || !test(t)) continue;
-    if (Math.abs((t.gy || 0) - sy) > 2.2) continue; // up on a deck (or under one): out of reach
+    if (!t.riding && Math.abs((t.gy || 0) - sy) > 2.2) continue; // up on a deck (or under one): out of reach. Someone riding a ferry, lift or truck is never out of reach: a ride is not cover
     let dx = px, dz = pz;
     if (dx === undefined) { dx = t.x - src.x; dz = t.z - src.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; }
     g.damage(t, dmg * (src.dmgMul || 1) * (src.weakT > 0 ? 0.6 : 1), { x: t.x, z: t.z, y: 1.5, dx, dz, kind: 'ram' });
@@ -63,6 +64,7 @@ function land(g, o) {
 }
 // Called once a frame by the battle.
 export function sigTick(g, dt) {
+  for (const f of TICKS) f(g, dt);
   tele(g).update(dt);
   const L = g._strikes; if (!L) return;
   for (let i = L.length - 1; i >= 0; i--) {
@@ -91,23 +93,23 @@ const MOVES = {
   // Raider: a lane is marked, then a fast volley goes down it.
   grunt: {
     cd: [7, 10], expose: 0.9, can: (e, t, d) => e.los && d > 6 && d < 20,
-    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 19, 1.8, 0.8, 'rush', e); M.n = 7; g.audio.play('charge', { dur: 0.7, vol: 0.3 }); },
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 21, 2.8, 0.85, 'rush', e); M.n = 3; g.audio.playAt('charge', e.x, e.z, { dur: 0.7, vol: 0.3 }); },
     run(e, g, dt, t, M) {
       face(e, M.a); hold(e, dt);
-      if (M.t < 0.8) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
+      if (M.t < 0.85) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
       M.st = (M.st || 0) - dt;
-      if (M.st <= 0) { M.st = 0.07; M.n--; e.shoot(M.a + rand(-0.02, 0.02), { dmg: 7, speed: 30, life: 0.65, wid: 0.3, len: 0.9 }); }
+      if (M.st <= 0) { M.st = 0.13; M.n--; e.shoot(M.a + rand(-0.015, 0.015), { dmg: 19, speed: 30, life: 0.7, wid: 0.6, len: 1.5, r: 0.5 }); }
       return M.n <= 0;
     },
   },
   // Breacher: a cone, then one wide blast that shoves.
   flak: {
     cd: [7, 10], expose: 1.0, can: (e, t, d) => e.los && d < 10,
-    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).cone(e.x, e.z, M.a, 9.5, 0.55, 0.8, 'sweep', e); g.audio.play('charge', { dur: 0.7, vol: 0.35 }); },
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).cone(e.x, e.z, M.a, 11.5, 0.66, 0.85, 'sweep', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.7, vol: 0.35 }); },
     run(e, g, dt, t, M) {
       face(e, M.a); hold(e, dt);
-      if (M.t < 0.8) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
-      land(g, { shape: 'k', x: e.x, z: e.z, a: M.a, r: 9.5, half: 0.55, dmg: 26, push: 12, src: e, wreck: 120, shake: 0.2, sound: 'flak' });
+      if (M.t < 0.85) { wind(e); M.h.x = e.x; M.h.z = e.z; return false; }
+      land(g, { shape: 'k', x: e.x, z: e.z, a: M.a, r: 11.5, half: 0.66, dmg: 34, push: 12, src: e, wreck: 120, shake: 0.2, sound: 'flak' });
       if (e.mech) { e.mech.kick(1, 1.2); e.mech.kick(-1, 1.2); }
       e.kx -= Math.sin(M.a) * 8; e.kz -= Math.cos(M.a) * 8;
       return true;
@@ -116,10 +118,10 @@ const MOVES = {
   // Rolling mine: marks a short lane and sprints it; pops on contact, sits dizzy if it misses.
   rusher: {
     cd: [5, 7], expose: 1.4, can: (e, t, d) => e.los && d > 5 && d < 15,
-    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 15; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 1.7, 0.55, 'rush', e); g.audio.play('beep', { pitch: 2.6, vol: 0.3 }); },
+    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 15; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 2.2, 0.7, 'rush', e); g.audio.play('beep', { pitch: 2.6, vol: 0.3 }); },
     run(e, g, dt, t, M) {
       face(e, M.a);
-      if (M.t < 0.55) { wind(e); hold(e, dt); return false; }
+      if (M.t < 0.7) { wind(e); hold(e, dt); return false; }
       const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 30; e.vz = sz * 30; e.x += sx * 30 * dt; e.z += sz * 30 * dt; g.world.collide(e);
       M.go = (M.go || 0) + 30 * dt;
       for (const p of g.allyTargets) if (p.alive && !p.untargetable && Math.hypot(p.x - e.x, p.z - e.z) < e.radius + p.radius + 0.3) { g.explode(e.x, e.z, 3.2, 26 * e.dmgMul, 1); e.hp = 0; e.die(true); return true; }
@@ -131,7 +133,7 @@ const MOVES = {
   sniper: {
     cd: [8, 11], expose: 1.4, can: (e, t, d) => e.los && d > 10,
     start(e, g, t, M) {
-      M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 42, 3, 1.3, 'rush', e); g.audio.play('charge', { dur: 1.2, vol: 0.45 });
+      M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 42, 3, 1.3, 'rush', e); g.audio.playAt('charge', e.x, e.z, { dur: 1.2, vol: 0.45 });
       // a nearby bulwark steps in to cover the shot
       let best = null, bd = 18; for (const o of g.enemies) if (o.alive && o.def.ai === 'shield' && !o.mv) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; best = o; } }
       if (best) { best.escort = e; best.escortT = 3.2; e.guard = best; e.guardT = 3.2; say(g, best, 'Covering!', 'SCREENING'); }
@@ -146,7 +148,7 @@ const MOVES = {
       }
       const sx = Math.sin(M.a), sz = Math.cos(M.a), len = Math.min(42, g.world.rayHit(e.x, e.z, sx, sz, 42));
       g.fx.beam(e.x, 1.6, e.z, e.x + sx * len, 1.6, e.z + sz * len, war() ? 0xff5a2a : 0xffffff, 0.3, 0.3, 3);
-      strike(g, e, 34, inLane(e.x, e.z, M.a, len, 0.9), 6, sx, sz);
+      strike(g, e, 44, inLane(e.x, e.z, M.a, len, 1.1), 6, sx, sz);
       wreck(g, e.x + sx * len, e.z + sz * len, 1.2, 160);
       g.audio.play('rail', { vol: 0.7 }); g.fx.shake(0.15); if (e.mech) { e.mech.kick(1, 1.5); e.mech.kick(-1, 1.5); }
       return true;
@@ -158,7 +160,7 @@ const MOVES = {
     start(e, g, t, M) {
       const d = Math.hypot(t.x - e.x, t.z - e.z) || 1, k = Math.min(1, 14 / d);
       M.x0 = e.x; M.z0 = e.z; M.tx = e.x + (t.x - e.x) * k; M.tz = e.z + (t.z - e.z) * k;
-      M.h = tele(g).circle(M.tx, M.tz, 5.5, 1.05, 'blast', e); g.audio.play('charge', { dur: 0.4, vol: 0.4 }); cam(g, 0.25, 2.2);
+      M.h = tele(g).circle(M.tx, M.tz, 5.5, 1.05, 'blast', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.4, vol: 0.4 }); cam(g, 0.25, 2.2);
     },
     run(e, g, dt, t, M) {
       const fx = g.fx;
@@ -167,7 +169,8 @@ const MOVES = {
       if (M.t < 1.05) { const u = (M.t - 0.4) / 0.65; e.x = M.x0 + (M.tx - M.x0) * u; e.z = M.z0 + (M.tz - M.z0) * u; e.y = Math.sin(Math.PI * u) * 5.5; e.vx = e.vz = 0; return false; }
       if (!M.down) {
         M.down = true; e.y = 0; g.world.collide(e);
-        g.explode(e.x, e.z, 5.5, 38 * e.dmgMul, 1, { noFx: true }); wreck(g, e.x, e.z, 5.5, 500);
+        g.explode(e.x, e.z, 5.5, 46 * e.dmgMul, 1, { noFx: true }); wreck(g, e.x, e.z, 5.5, 500);
+        impact(g, e.x, e.z, (e.radius || 1) * 1.5, { noShake: true, quiet: true }); // the shared landing: ring, dust and scorch (drops.js)
         fx.ring(e.x, e.z, 0.6, 5.5, 0.3, war() ? 0xff4030 : 0xff8ab8, 2.4); fx.ring(e.x, e.z, 5.5, 11.5, 0.55, war() ? 0xffb02a : 0xffffff, 2); fx.dust(e.x, e.z, 16, 0.7, 6); fx.shake(0.45); fx.splat(e.x, e.z, 2);
         g.audio.play('land'); g.audio.play('rumble', { vol: 0.5 }); if (g.level && g.level.crater) g.level.crater(e.x, e.z, 4);
         if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root);
@@ -175,7 +178,7 @@ const MOVES = {
       }
       // the shock ring travels outward; being mid-dash carries you through it
       M.wave += dt; const r = 5.5 + (M.wave / 0.55) * 6; hold(e, dt);
-      strike(g, e, 14, (p) => Math.abs(Math.hypot(p.x - e.x, p.z - e.z) - r) < 1 && !(p.dashT > 0), 9, undefined, undefined, M.hit);
+      strike(g, e, 18, (p) => Math.abs(Math.hypot(p.x - e.x, p.z - e.z) - r) < 1 && !(p.dashT > 0), 9, undefined, undefined, M.hit);
       return M.wave >= 0.55;
     },
   },
@@ -184,7 +187,7 @@ const MOVES = {
     cd: [9, 12], expose: 1.2, can: (e, t, d) => d > 10,
     start(e, g, t, M) {
       const a = aimAt(e, t), d = Math.hypot(t.x - e.x, t.z - e.z);
-      for (let i = 0; i < 6; i++) { const u = d - 10 + i * 4.4; sched(g, { shape: 'c', x: e.x + Math.sin(a) * u, z: e.z + Math.cos(a) * u, r: 2.9, t: 0.95 + i * 0.24, dmg: 24, boom: true, wreck: 200, src: e, keep: true }); }
+      for (let i = 0; i < 6; i++) { const u = d - 10 + i * 4.4; sched(g, { shape: 'c', x: e.x + Math.sin(a) * u, z: e.z + Math.cos(a) * u, r: 3.4, t: 0.95 + i * 0.24, dmg: 30, boom: true, wreck: 200, src: e, keep: true }); }
       g.audio.play('mortar'); if (e.mech) e.mech.backFire(1.2);
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.2; },
@@ -194,7 +197,7 @@ const MOVES = {
     cd: [8, 11], expose: 1.2, can: (e, t, d) => d < 26,
     start(e, g, t, M) {
       const n = e.def.elite ? 12 : 8;
-      for (let i = 0; i < n; i++) { const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 8 : 0; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.6, t: 1.0 + i * 0.11, dmg: 22, boom: true, wreck: 160, src: e, keep: true, zone: e.def.elite ? { type: 'slow', t: 5 } : null }); }
+      for (let i = 0; i < n; i++) { const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 8 : 0; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 3.1, t: 1.0 + i * 0.11, dmg: 27, boom: true, wreck: 160, src: e, keep: true, zone: e.def.elite ? { type: 'slow', t: 5 } : null }); }
       g.audio.play('mortar', { pitch: 1.3 }); if (e.mech) { e.mech.swing(1); e.mech.swing(-1); }
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.1; },
@@ -202,13 +205,13 @@ const MOVES = {
   // Scout drone: marks a strafing run, then flies it with guns down.
   drone: {
     cd: [7, 10], expose: 0.8, can: (e, t, d) => d > 6 && d < 16,
-    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 18; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 2.2, 0.65, 'rush', e); g.audio.play('beep', { pitch: 2, vol: 0.25 }); },
+    start(e, g, t, M) { M.a = aimAt(e, t); M.len = 18; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 3.0, 0.75, 'rush', e); g.audio.play('beep', { pitch: 2, vol: 0.25 }); },
     run(e, g, dt, t, M) {
       face(e, M.a);
-      if (M.t < 0.65) { wind(e); hold(e, dt); return false; }
+      if (M.t < 0.75) { wind(e); hold(e, dt); return false; }
       const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 24; e.vz = sz * 24; e.x += sx * 24 * dt; e.z += sz * 24 * dt; M.go = (M.go || 0) + 24 * dt;
       M.st = (M.st || 0) - dt;
-      if (M.st <= 0) { M.st = 0.09; strike(g, e, 6, inCircle(e.x, e.z, 1.2), 0); g.fx.dust(e.x, e.z, 1, 0.4, 1); g.fx.sparks(e.x, 0.4, e.z, 2, e.shotColor, 5); if ((M.sn = (M.sn || 0) + 1) % 3 === 0) g.audio.play('eshot', { vol: 0.3, pitch: 1.6 }); }
+      if (M.st <= 0) { M.st = 0.09; strike(g, e, 9, inCircle(e.x, e.z, 1.6), 0); g.fx.dust(e.x, e.z, 1, 0.4, 1); g.fx.sparks(e.x, 0.4, e.z, 2, e.shotColor, 5); if ((M.sn = (M.sn || 0) + 1) % 3 === 0) g.audio.play('eshot', { vol: 0.3, pitch: 1.6 }); }
       return M.go >= M.len;
     },
   },
@@ -225,28 +228,28 @@ const MOVES = {
   // Sentry turret: shows the arc, then drags a beam across it.
   turret: {
     cd: [9, 12], expose: 1.6, can: (e, t, d) => e.los && d < 24,
-    start(e, g, t, M) { M.c = aimAt(e, t); M.dir = e.strafe; M.h = tele(g).cone(e.x, e.z, M.c, 22, 0.7, 0.9, 'sweep', e); g.audio.play('charge', { dur: 0.9, vol: 0.4 }); },
+    start(e, g, t, M) { M.c = aimAt(e, t); M.dir = e.strafe; M.h = tele(g).cone(e.x, e.z, M.c, 22, 0.7, 0.9, 'sweep', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.9, vol: 0.4 }); },
     run(e, g, dt, t, M) {
       if (M.t < 0.9) { wind(e); e.aim = M.c - M.dir * 0.7; return false; }
       const u = (M.t - 0.9) / 1.5, a = M.c + M.dir * (-0.7 + 1.4 * u), sx = Math.sin(a), sz = Math.cos(a); e.aim = a;
       const len = Math.min(22, g.world.rayHit(e.x, e.z, sx, sz, 22));
       g.fx.beam(e.x, 1.5, e.z, e.x + sx * len, 1.5, e.z + sz * len, war() ? 0xff3020 : 0xff8ab8, 0.16, 0.06, 3);
       M.st = (M.st || 0) - dt;
-      if (M.st <= 0) { M.st = 0.12; strike(g, e, 7, inLane(e.x, e.z, a, len, 0.9), 0, sx, sz); g.fx.sparks(e.x + sx * len, 1, e.z + sz * len, 2, 0xffd27a, 5); }
+      if (M.st <= 0) { M.st = 0.12; strike(g, e, 9, inLane(e.x, e.z, a, len, 1.1), 0, sx, sz); g.fx.sparks(e.x + sx * len, 1, e.z + sz * len, 2, 0xffd27a, 5); }
       return u >= 1;
     },
   },
   // Bulwark: a wall-wide front is marked, then the tray comes across it.
   shield: {
     cd: [8, 11], expose: 1.4, can: (e, t, d) => e.los && d > 4 && d < 15,
-    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).wall(e.x, e.z, M.a, 14, 7, 0.9, e); g.audio.play('shield', { vol: 0.6 }); g.audio.play('charge', { dur: 0.8, vol: 0.3 }); },
+    start(e, g, t, M) { M.a = aimAt(e, t); M.h = tele(g).wall(e.x, e.z, M.a, 14, 7, 0.9, e); g.audio.play('shield', { vol: 0.6 }); g.audio.playAt('charge', e.x, e.z, { dur: 0.8, vol: 0.3 }); },
     run(e, g, dt, t, M) {
       face(e, M.a);
       if (M.t < 0.9) { wind(e, 1.2); hold(e, dt); return false; }
       if (!M.hit) { M.hit = new Set(); M.front = tele(g).wall(e.x, e.z, M.a, 2.4, 7, 1.0, e); M.front.full = true; g.audio.play('dash', { vol: 0.6, pitch: 0.7 }); }
       const sx = Math.sin(M.a), sz = Math.cos(M.a); e.vx = sx * 13; e.vz = sz * 13; e.x += sx * 13 * dt; e.z += sz * 13 * dt; g.world.collide(e);
       M.front.x = e.x; M.front.z = e.z;
-      strike(g, e, 24, inLane(e.x, e.z, M.a, 2.4, 7), 17, sx, sz, M.hit);
+      strike(g, e, 31, inLane(e.x, e.z, M.a, 2.4, 7), 17, sx, sz, M.hit);
       M.st = (M.st || 0) - dt; if (M.st <= 0) { M.st = 0.1; wreck(g, e.x + sx * 1.5, e.z + sz * 1.5, 3.4, 220); g.fx.dust(e.x - sz * rand(-3, 3), e.z + sx * rand(-3, 3), 2, 0.5, 2); }
       if (M.t > 1.9) { M.front.cancel(); e.vx = e.vz = 0; return true; }
       return false;
@@ -261,7 +264,7 @@ const MOVES = {
       if (M.t < 0.85) { wind(e); face(e, M.a); M.h.x = M.arc.x = e.x; M.h.z = M.arc.z = e.z; return false; }
       if (!M.front) { M.front = tele(g).cone(e.x, e.z, M.a, 10.5, 0.4, 1.6, 'sweep', e); M.front.full = true; g.audio.play('flame', { vol: 0.5 }); }
       const u = (M.t - 0.85) / 1.6, a = M.c + M.dir * M.sw * (-1 + 2 * u); face(e, a); M.front.a = a; M.front.x = e.x; M.front.z = e.z;
-      M.st = (M.st || 0) - dt; if (M.st <= 0) { M.st = 0.05; e.shoot(a + rand(-0.35, 0.35), { kind: 'flame', dmg: 4.5, speed: 15, life: 0.7, color: war() ? 0xff7a2a : 0xffc2dc }); }
+      M.st = (M.st || 0) - dt; if (M.st <= 0) { M.st = 0.13; e.shoot(a + rand(-0.3, 0.3), { kind: 'flame', dmg: 12, speed: 15, life: 0.7, r: 0.6, color: war() ? 0xff7a2a : 0xffc2dc }); }
       if (u >= 1) { M.front.cancel(); return true; }
       return false;
     },
@@ -296,7 +299,7 @@ const MOVES = {
   charger: {
     cd: [6, 9], expose: 1.3, can: (e, t, d) => e.los && d > 7 && d < 30,
     start(e, g, t, M) {
-      M.a = aimAt(e, t); M.len = 28; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 3.2, 0.95, 'rush', e); g.audio.play('charge', { dur: 0.9, vol: 0.5 }); cam(g, 0.2, 2);
+      M.a = aimAt(e, t); M.len = 28; M.h = tele(g).lane(e.x, e.z, M.a, M.len, 4.0, 0.95, 'rush', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.9, vol: 0.5 }); cam(g, 0.2, 2);
       if (!M.partner) for (const o of g.enemies) if (o !== e && o.alive && o.def.ai === 'charger' && !o.mv && !(o.exposeT > 0) && ready(o) && Math.hypot(o.x - e.x, o.z - e.z) < 32) { begin(o, g, t, 'charger', { partner: true }); say(g, o, 'Together!', 'PINCER'); break; } // two chargers cross
     },
     run(e, g, dt, t, M) {
@@ -307,7 +310,7 @@ const MOVES = {
       wreck(g, e.x + sx * 1.2, e.z + sz * 1.2, e.radius + 1.3, 900);
       e.x += sx * 32 * dt; e.z += sz * 32 * dt; e.vx = sx * 32; e.vz = sz * 32; const hit = g.world.collide(e); M.go = (M.go || 0) + 32 * dt;
       if (Math.random() < dt * 40) { g.fx.dust(e.x, e.z, 2, 0.6, 2); g.fx.skid(e.x, e.z, M.a, 0.3, 1.2); }
-      strike(g, e, 36, inCircle(e.x, e.z, e.radius + 0.9), 22, sx, sz, M.hit);
+      strike(g, e, 44, inCircle(e.x, e.z, e.radius + 1.3), 22, sx, sz, M.hit);
       if (hit && Math.hypot(e.x - ox, e.z - oz) < 32 * dt * 0.45) { e.exposeBonus = 1.2; g.fx.dust(e.x, e.z, 12, 0.7, 4); g.fx.shake(0.3); g.audio.play('land', { vol: 0.6 }); say(g, e, 'Bonk!', 'IMPACT'); e.vx = e.vz = 0; return true; }
       if (M.go >= M.len) { e.vx = e.vz = 0; return true; }
       return false;
@@ -316,11 +319,11 @@ const MOVES = {
   // Phantom: three marked spots; it blinks to each and pops.
   blinker: {
     cd: [8, 11], expose: 1.5, can: (e, t, d) => d < 20,
-    start(e, g, t, M) { M.pts = []; const a0 = rand(6.283); for (let i = 0; i < 3; i++) { const a = a0 + i * 2.1, p = { x: t.x + Math.cos(a) * 4, z: t.z + Math.sin(a) * 4, t: 0.75 + i * 0.45 }; M.pts.push(p); tele(g).circle(p.x, p.z, 3.1, p.t, 'blast', e); } M.i = 0; g.audio.play('beep', { pitch: 1.8, vol: 0.3 }); },
+    start(e, g, t, M) { M.pts = []; const a0 = rand(6.283); for (let i = 0; i < 3; i++) { const a = a0 + i * 2.1, p = { x: t.x + Math.cos(a) * 4, z: t.z + Math.sin(a) * 4, t: 0.75 + i * 0.45 }; M.pts.push(p); tele(g).circle(p.x, p.z, 3.7, p.t, 'blast', e); } M.i = 0; g.audio.play('beep', { pitch: 1.8, vol: 0.3 }); },
     run(e, g, dt, t, M) {
       hold(e, dt); wind(e, 0.5);
       const p = M.pts[M.i];
-      if (M.t >= p.t) { g.fx.sparks(e.x, 1.5, e.z, 8, e.shotColor, 8); e.x = p.x; e.z = p.z; g.world.collide(e); g.explode(e.x, e.z, 3.1, 18 * e.dmgMul, 1); if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root); M.i++; }
+      if (M.t >= p.t) { g.fx.sparks(e.x, 1.5, e.z, 8, e.shotColor, 8); e.x = p.x; e.z = p.z; g.world.collide(e); g.explode(e.x, e.z, 3.7, 23 * e.dmgMul, 1); if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root); M.i++; }
       return M.i >= 3;
     },
   },
@@ -329,7 +332,7 @@ const MOVES = {
     cd: [10, 13], expose: 1.0, can: (e, t, d) => d < 26,
     start(e, g, t, M) {
       const n = e.def.elite ? 7 : 4, a0 = rand(6.283);
-      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.283, r = i % 2 ? 5.5 : 3.5; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.2, t: 1.2 + i * 0.15, dmg: 14, src: e, sound: 'land', then: (o) => g.pending.push({ t: 0.01, type: 'swarm', x: o.x, z: o.z, opts: { noDrop: true } }) }); }
+      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.283, r = i % 2 ? 5.5 : 3.5; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.6, t: 1.2 + i * 0.15, dmg: 18, src: e, sound: 'land', then: (o) => g.pending.push({ t: 0.01, type: 'swarm', x: o.x, z: o.z, opts: { noDrop: true } }) }); }
       say(g, e, 'Chicks, go!', 'LAUNCHING'); g.audio.play('spawn'); if (e.mech) e.mech.backFire(1.2);
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.6) wind(e); return M.t > 1.0; },
@@ -338,11 +341,11 @@ const MOVES = {
 
 // Elites follow their move with something larger.
 const NOVA = {
-  start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 8.5, 1.1, 'blast', e); g.audio.play('charge', { dur: 1.0, vol: 0.5 }); cam(g, 0.25, 2); },
+  start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 8.5, 1.1, 'blast', e); g.audio.playAt('charge', e.x, e.z, { dur: 1.0, vol: 0.5 }); cam(g, 0.25, 2); },
   run(e, g, dt, t, M) {
     hold(e, dt); M.h.x = e.x; M.h.z = e.z;
     if (M.t < 1.1) { wind(e, 1.5); return false; }
-    land(g, { shape: 'c', x: e.x, z: e.z, r: 8.5, dmg: 30, push: 14, src: e, wreck: 400, shake: 0.4, sound: 'explode' });
+    land(g, { shape: 'c', x: e.x, z: e.z, r: 8.5, dmg: 38, push: 14, src: e, wreck: 400, shake: 0.4, sound: 'explode' });
     g.fx.ring(e.x, e.z, 1, 8.5, 0.35, war() ? 0xffb02a : 0xffffff, 2.4);
     return true;
   },
@@ -367,10 +370,14 @@ function finish(e, g, M, cut) {
     if (k === 'nova' || e.chainN < (e.def.ai === 'heavy' ? 3 : 2)) { const tg = e._tgt; if (tg && tg.alive) { begin(e, g, tg, k, { second: k === 'nova' || e.chainN >= (e.def.ai === 'heavy' ? 2 : 1), partner: true }); return; } }
   }
   e.chainN = 0;
-  e.mcd = rand(base.cd[0], base.cd[1]) * (e.def.elite ? 0.8 : 1);
+  e.mcd = rand(base.cd[0], base.cd[1]) * MOVE.cd * (e.def.elite ? 0.8 : 1);
   const ex = cut ? 0 : base.expose + (e.exposeBonus || 0); e.exposeBonus = 0;
   if (ex > 0 && e.alive) { e.exposeT = ex; e.markT = Math.max(e.markT || 0, ex); if (e.mech) e.mech.slump(0.45); if (ex > 1.1) say(g, e, 'Open!', 'EXPOSED', war() ? 'grim' : 'cozy'); }
 }
+
+// How often marked moves come: `cd` scales every pause between them, `budget` is how many may be in flight at once,
+// (one more once `crowd` hostiles are on the field), `gap` the least time between two starting.
+export const MOVE = { cd: 0.55,budget: 3, crowd: 9, gap: 0.55 };
 
 // Called from Enemy.update. Returns true while a move (or its recovery) has control of the hostile.
 export function sigMove(e, dt, tgt, dist, active) {
@@ -400,12 +407,13 @@ export function sigMove(e, dt, tgt, dist, active) {
     if (l > 0.6) { e._move(dt, dx / l, dz / l, 1.9); e.aim += clamp(angDiff(e.aim, Math.atan2(tgt.x - e.x, tgt.z - e.z)), -6 * dt, 6 * dt); return true; }
   }
   if (e.def.ai === 'charger') e.cd = Math.max(e.cd, 1); // the marked rush replaces the old unmarked one
-  if (e.mcd === undefined) e.mcd = rand(2.5, 6) * (g.tier > 3 ? 0.8 : 1);
+  if (e.mcd === undefined) e.mcd = rand(1.6, 4.6) * (g.tier > 3 ? 0.8 : 1);
   e.mcd -= dt;
   if (active && e.mcd <= 0 && ready(e) && !(e.lockT > 0) && def.can(e, tgt, dist, g)) {
-    // keep big moves from stacking: at most three in flight around the player
-    let busy = 0; for (const o of g.enemies) if (o.alive && o.mv) busy++;
-    if (busy >= 3) { e.mcd = rand(0.6, 1.4); return false; }
+    // the big-move budget: a few in flight around the player at most, and never two starting on the same beat
+    let busy = 0, n = 0; for (const o of g.enemies) if (o.alive) { n++; if (o.mv) busy++; }
+    if (busy >= MOVE.budget + (n >= MOVE.crowd ? 1 : 0) || g.time < (g._mvNext || 0)) { e.mcd = rand(0.3, 0.9); return false; }
+    g._mvNext = g.time + MOVE.gap;
     begin(e, g, tgt, e.def.ai);
     return true;
   }
@@ -439,9 +447,18 @@ const B = {
   fan(g, b, pl) { const a = Math.atan2(pl.x - b.x, pl.z - b.z) + rand(-0.12, 0.12); for (let i = -1; i <= 1; i++) sched(g, { shape: 'k', x: b.x, z: b.z, a: a + i * 0.62, r: 30, half: 0.2, t: 1.25 + Math.abs(i) * 0.25, dmg: 34, push: 10, src: b, wreck: 700, shake: 0.3, sound: 'explode' }); },
   // a wall of lanes sweeping across a whole district
   sweep(g, b, pl) { const a = Math.atan2(pl.x - b.x, pl.z - b.z), nx = Math.cos(a), nz = -Math.sin(a); for (let i = -2; i <= 2; i++) sched(g, { shape: 'l', x: b.x + nx * i * 7.5, z: b.z + nz * i * 7.5, a, len: 44, wid: 6, t: 1.3 + (i + 2) * 0.32, dmg: 32, push: 10, src: b, wreck: 900, shake: 0.3, sound: 'explode' }); },
+  // one attack each boss keeps to itself, so the four fights read differently at range
+  // Giraffe: six spokes from its feet, landing one after another round the clock; stand in a gap and step back into a spent one
+  spokes(g, b, pl) { const a0 = Math.atan2(pl.x - b.x, pl.z - b.z) + 0.26; for (let i = 0; i < 6; i++) sched(g, { shape: 'l', x: b.x, z: b.z, a: a0 + i * 1.047, len: 40, wid: 5, t: 1.25 + i * 0.34, dmg: 34, push: 9, src: b, wreck: 700, shake: 0.25, sound: 'explode' }); },
+  // Furnace Hull: three craters walking from it to you; move off the line, not along it
+  chase(g, b, pl) { const dx = pl.x - b.x, dz = pl.z - b.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d; for (let i = 0; i < 3; i++) { const k = Math.min(d + 5, 8 + i * Math.max(6, (d - 4) / 2)); sched(g, { shape: 'c', x: b.x + ux * k, z: b.z + uz * k, r: 5.2, t: 1.15 + i * 0.5, dmg: 38, push: 10, src: b, wreck: 900, zone: { type: 'burn', t: 5, dmg: 14 }, zr: 3.6, shake: 0.35, sound: 'explode' }); } },
+  // Lancer Prime: a pincer, two lanes closing from either side that leave only the strip you were standing on
+  pincer(g, b, pl) { const a = Math.atan2(pl.x - b.x, pl.z - b.z), nx = Math.cos(a), nz = -Math.sin(a), sx = Math.sin(a), sz = Math.cos(a); for (const s of [-1, 1]) for (let i = 0; i < 2; i++) sched(g, { shape: 'l', x: pl.x + nx * s * (9.5 - i * 5) - sx * 20, z: pl.z + nz * s * (9.5 - i * 5) - sz * 20, a, len: 40, wid: 5, t: 1.2 + i * 0.55, dmg: 30, push: 8, src: b, wreck: 600, shake: 0.25, sound: 'explode' }); },
+  // the Chorus: breathe in, breathe out. A ring round you lands first (stay in the middle), then the middle (step out to the spent ring)
+  inout(g, b, pl) { const x = pl.x, z = pl.z; for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; sched(g, { shape: 'c', x: x + Math.cos(a) * 9, z: z + Math.sin(a) * 9, r: 3.6, t: 1.3, dmg: 28, src: b, wreck: 400, boom: true }); } sched(g, { shape: 'c', x, z, r: 5.6, t: 2.5, dmg: 42, push: 10, src: b, wreck: 900, zone: { type: 'slow', t: 8 }, zr: 4.5, shake: 0.4, sound: 'land' }); },
 };
-const SETS = { elite: ['fan', 'cross', 'carpet'], warden: ['pit', 'fan', 'lane', 'carpet'], Giraffe: ['sweep', 'pit', 'carpet', 'fan'], Overmind: ['fan', 'cross', 'carpet', 'pit'] };
-const BNAMES = { lane: ['Clean sweep!', 'LANE STRIKE'], cross: ['Criss-cross!', 'CROSS STRIKE'], pit: ['Big stomp!', 'CRATER STRIKE'], carpet: ['Table for ten!', 'SATURATION'], fan: ['Fan of knives!', 'FAN BURST'], sweep: ['Tidy the whole floor!', 'DISTRICT SWEEP'] };
+const SETS = { elite: ['pincer', 'fan', 'cross', 'carpet'], warden: ['chase', 'pit', 'fan', 'lane', 'carpet'], Giraffe: ['spokes', 'sweep', 'pit', 'carpet', 'fan'], Overmind: ['inout', 'fan', 'cross', 'carpet', 'pit'] };
+const BNAMES = { lane: ['Clean sweep!', 'LANE STRIKE'], cross: ['Criss-cross!', 'CROSS STRIKE'], pit: ['Big stomp!', 'CRATER STRIKE'], carpet: ['Table for ten!', 'SATURATION'], fan: ['Fan of knives!', 'FAN BURST'], sweep: ['Tidy the whole floor!', 'DISTRICT SWEEP'], spokes: ['Round the clock!', 'SPOKE BARRAGE'], chase: ['Hot footsteps!', 'WALKING BARRAGE'], pincer: ['Mind the gap!', 'PINCER STRIKE'], inout: ['Breathe in... and out.', 'CHORUS BREATH'] };
 
 export function bossMoves(b, dt, kind) {
   const g = b.game, pl = g.player;
@@ -450,14 +467,22 @@ export function bossMoves(b, dt, kind) {
   S.cd -= dt;
   if (S.cd > 0) return;
   const ph = b.phase || 0;
-  S.cd = 9.5 - ph * 1.6 + rand(0, 2.5);
+  // the marked attacks are the fight: they come often, and the field commanders (elite, warden) chain two
+  const duo = S.set === SETS.elite || S.set === SETS.warden;
+  if (duo && !S.ch) { S.ch = 1; S.cd = 2.5; } else { S.ch = 0; S.cd = 7.2 - ph * 1.2 + rand(0, 2); }
   const k = S.force || S.set[S.i++ % S.set.length]; S.force = null;
   B[k](g, b, pl);
   if (ph >= 2 && k !== 'carpet') B.carpet(g, b, pl); // the last phase doubles up
   g.floatText(b.x, 7, b.z, BNAMES[k][war() ? 1 : 0], 'warn');
-  g.audio.play('charge', { dur: 1.2, vol: 0.6 }); g.audio.play('rumble', { vol: 0.4 });
+  g.audio.playAt('charge', b.x, b.z, { dur: 1.2, vol: 0.6 }); g.audio.play('rumble', { vol: 0.4 });
   cam(g, 0.4, 3);
   if (b.mech) { b.mech.emote('roar', 1.2); b.mech.dip = 0.4; }
 }
 // For tests: make a boss use a named attack on its next update ('lane','cross','pit','carpet','fan','sweep').
 export function forceBoss(b, key) { bossMoves(b, 0); if (b._bm) { b._bm.force = key && B[key] ? key : null; b._bm.cd = 0; } }
+
+// Other modules (archetypes.js) add their own kinds' moves to the table, and a once-a-frame tick of their own.
+// The same budget, gap, punish window and forceMove then apply to them. `mvKit` is the toolkit the moves above are written with.
+const TICKS = [];
+export function registerMoves(m, tick) { Object.assign(MOVES, m); if (tick) TICKS.push(tick); }
+export const mvKit = { strike, sched, land, wind, face, hold, aimAt, inCircle, inLane, inCone, say, cam, begin };

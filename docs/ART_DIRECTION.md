@@ -96,3 +96,58 @@ joined (gap 0) while reading as detached, because the join was a thin waist. Loo
 - **Eyes** in the market are larger with two highlights and a lash line.
 
 Re-run: `node tests/attachment-audit.mjs` (fit), `node tests/gait-audit.mjs` (gait and muzzle), `/gallery.html?set=...` (sheets).
+
+## The hierarchy rule (everything, both layers)
+
+Several rounds of "add detail" made war frames read as noise. The rule that fixed it applies to every model:
+
+1. **Primary:** big forms in one or two base values with clean, large planes. The silhouette must read at fight zoom.
+2. **Secondary:** five to eight bold features per frame (a cable trunk, a hazard band, a plate break, a lamp cluster).
+3. **Tertiary:** fine detail only where the eye rests — head, weapon muzzle, chest — and faded elsewhere.
+
+Judge at the small size first (310 px sheet, then a 1280×720 fight screenshot), and delete a feature before shrinking it.
+Two or three accent colours per model, one of them dominant.
+
+## War layer
+
+- **Palette:** the player is olive and gunmetal with a species accent, amber lamps and a cyan rim. Hostiles keep a lifted
+  palette with a fill term so their shadow side never goes black.
+- **One Chorus colour:** pink `0xff78dc`, and only for what the Chorus controls — control wires and their beads, hostile
+  status lamps, the hostile rim light, cabling in the level, Choir Taps. If it is pink, the Chorus is holding it.
+- **Plating** (`src/mech/warsurf.js`, "WAR SURFACE" in `src/gfx/build.js`): a shader layer, no geometry. Bolted plates
+  with dark seams and a lit top edge; scattered features (seepage, hazard bands, unit numbers, lamps, grilles) on about a
+  tenth of plates; grime that gathers near the ground and around vents.
+- **Wiring** (`src/mech/wires.js`): three cable types with fixed looks — ribbed red conduit (the only accent, used for
+  key runs: spine, deck trunk, shoulder drapes), neutral tubes, wire bundles — every end in a socket, clipped along
+  runs, slack loops across joints. On hover legs cables ride the skirt's own node. The audit's `cable` check measures
+  every end against its part (limit 0.08).
+- **Remains** (`src/game/remains.js`): a defeated frame splits in stages and the spill grows out of the split over
+  seconds. The spill is a mixture — the species' food blended with tissue forms (sacs, loops, membrane), raw reds,
+  yellowed fat, bile green — and is the brightest thing in the group; the husk behind it is dark with lit torn edges.
+  Three settings: Full, Reduced (no eyes, teeth or red; muted colour), Off (a plain wreck and scorch).
+
+## Vehicles (`src/game/vehkit.js`)
+
+One builder for bodies, wheels, lights, drivers and cargo, so vehicles read as one family. Big clear shapes; a cab you
+can see into; working head and tail lights; wheels that turn and steer; damage in four stages (dented, smoking,
+burning, wreck). Hostile vehicles add one or two bold pieces that say what they do (the harvester's crane and cage,
+the relay's mast, the ram's plough) and one pink conduit. Market versions are the same machine made friendly: an
+ice-cream van, a tidy cart, a kite blimp.
+
+## The border
+
+- **Water** sits well below the play level with a visible bank: quay, sea wall, beach, rocks or reeds, drawn from a
+  smooth contour. Pale shallows, darker depths; clear in the market, oily and lit from below in war.
+- **Bridges** are real spans on piers with clearance for boats; six types.
+- **Skyline:** three rows — a street wall, a tall row, far slabs in haze — themed per mission (`src/data/borders.js`).
+- **Nothing on the camera side may hide the floor.** Anything near-side is capped under the sightline (a low parapet,
+  a hedge, a roof seen from above). `tests/layout.test.mjs` checks this point by point.
+
+## The two interface skins
+
+- **Market ("The Kitchen"):** cream panels with dashed inner borders, rounded corners, a warm red accent, a rounded
+  display face for headings and a plain face for sentences. Friendly words: Portion, Appetite, Hustle, Pep.
+- **War ("Frame Bay"):** dark green-black panels with thin bright edges, square corners, a pixel face in capitals for
+  labels only — full sentences use the plainer face. Plain words: Load, Power, Speed, Energy.
+- **Both:** text is at least 13 px at 720p; colour is never the only signal (arrows on stat changes, icons on states);
+  every stat name has a tooltip giving the plain meaning and the other skin's word.

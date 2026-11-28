@@ -10,8 +10,13 @@ import * as THREE from 'three';
 import { Theme } from '../core/theme.js';
 
 const PAL = [
-  { rush: 0xffb38a, blast: 0xff8ab8, sweep: 0xffe08a, wall: 0xc9a8ff, heal: 0x9ae8b0, edge: 0xffffff },
+  { rush: 0xff6a4a, blast: 0xff6a4a, sweep: 0xff6a4a, wall: 0xc9a8ff, heal: 0x9ae8b0, edge: 0xffffff }, // market: one coral for everything that hurts, so marked ground is never mistaken for food in the air
   { rush: 0xff7a1a, blast: 0xff2a20, sweep: 0xffc21a, wall: 0xff3ad0, heal: 0x3aff8a, edge: 0 },
+];
+// Colour-blind safe set (comfort setting): yellow, blue and white read apart under red-green deficiency, and the edge blinks.
+const PAL_CB = [
+  { rush: 0xffd24a, blast: 0x4aa8ff, sweep: 0xffffff, wall: 0x9a6aff, heal: 0x9ae8b0, edge: 0x1a2a4a },
+  { rush: 0xffd21a, blast: 0x2aa0ff, sweep: 0xffffff, wall: 0xb07aff, heal: 0x3aff8a, edge: 0xffffff },
 ];
 const MAX = 72;
 const mat = (o) => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
@@ -67,21 +72,21 @@ export class Telegraphs {
 
   _place(h) {
     const s = h.s, w = this.game.world, y = (w && w.heightAt ? w.heightAt(h.x, h.z) || 0 : 0) + 0.1;
-    const f = h.full ? 1 : Math.min(1, h.t / h.T), P = PAL[h.war], c = P[h.kind] || P.blast;
+    const f = h.full ? 1 : Math.min(1, h.t / h.T), P = (this.cb ? PAL_CB : PAL)[h.war], c = P[h.kind] || P.blast;
     s.group.position.set(h.x, y, h.z); s.group.rotation.y = h.a;
     if (h.k === 'c') { s.base.scale.setScalar(h.r); s.edge.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
     else if (h.k === 'r') { s.base.scale.set(h.wid, 1, h.len); s.line.scale.set(h.wid, 1, h.len); s.fill.scale.set(h.wid, 1, Math.max(0.01, h.len * f)); }
     else { s.base.scale.setScalar(h.r); s.line.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
     const left = h.T - h.t, blink = !h.full && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 9 + h.x);
-    s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.16 : 0.34) + pulse * 0.07;
-    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.75 : h.war ? 0.4 + f * 0.2 : 0.5 + f * 0.2;
+    s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.1 : 0.2) + pulse * 0.05; // light fills and a strong outline: overlapping marks no longer hide the floor
+    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2;
     const ec = P.edge || c; s.edge.material.color.set(ec); s.line.material.color.set(ec);
     if (h.t > h.T) { const k = Math.max(0, 1 - (h.t - h.T) / 0.14); s.base.material.opacity *= k; s.fill.material.opacity = 0.8 * k; s.fill.material.color.set(0xffffff); s.edge.material.opacity = 0.9 * k; s.line.material.opacity = 0.9 * k; }
-    else { s.edge.material.opacity = 0.9; s.line.material.opacity = 0.9; }
+    else { const eo = this.cb && Math.sin(this.time * 16) < -0.2 ? 0.45 : 1; s.edge.material.opacity = eo; s.line.material.opacity = eo; }
   }
   update(dt) {
-    this.time += dt;
+    this.time += dt; this.cb = typeof document !== 'undefined' && document.body.classList.contains('cb');
     for (let i = this.live.length - 1; i >= 0; i--) {
       const h = this.live[i];
       h.t += dt;

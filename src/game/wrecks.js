@@ -39,6 +39,8 @@ export class Wrecks {
         c.vy -= 26 * dt;
         o.position.x += c.vx * dt; o.position.y += c.vy * dt; o.position.z += c.vz * dt;
         o.rotation.x += c.wx * dt; o.rotation.y += c.wy * dt; o.rotation.z += c.wz * dt;
+        // over open water there is no floor: the piece drops to the surface, throws up spray and is gone
+        if (o.position.y < c.floor && this.world && this.world.waterLife && this.world.waterLife.sink(o.position.x, o.position.z)) { if (o.position.y < this.world.waterY + 0.1) { this.world.splash(o.position.x, o.position.z, 0.8); this._finish(c); this.list.splice(i, 1); } continue; }
         if (o.position.y < c.floor) {
           o.position.y = c.floor;
           if (Math.abs(c.vy) > 3) { fx.dust(o.position.x, o.position.z, 3, 0.4, 2); if (this.horror) fx.sparks(o.position.x, 0.3, o.position.z, 3, 0xffb060, 5); }

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Builder, toonMat } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
+import { buildCourier, courierTick } from './vehkit.js';
 import { Destruct } from './destruct.js';
 
 const H = Math.PI / 2;
@@ -317,7 +318,8 @@ export class Runner {
       for (let i = 0; i < tiers; i++) { b.cyl(i % 2 ? 0xfff2c8 : 0xffffff, 0.8 - i * 0.18, 0.84 - i * 0.18, 0.5, 12, 0, 1.16 + i * 0.5, 0); b.cyl([P.food1, 0xff8ab0, P.cloth3, 0xffd84a][i], 0.82 - i * 0.18, 0.82 - i * 0.18, 0.08, 12, 0, 1.42 + i * 0.5, 0); }
       b.ball(0xd8442f, 0.2, 0, 0, 1.2 + tiers * 0.5, 0); b.box(P.woodD, 0.08, 0.9, 0.08, 0.6, 1.3, -1.3); b.box(P.woodD, 0.08, 0.9, 0.08, -0.6, 1.3, -1.3); b.box(P.woodD, 1.3, 0.08, 0.08, 0, 1.76, -1.3);
     }
-    this.mat = toonMat(); this.root = b.build(this.mat); this.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.mat = toonMat(); this.kit = buildCourier(P, horror, idx, this.mat); this.root = this.kit.group; // a scooter, a three-wheeler or a hover-pod from the vehicle kit (the old trolley model above is no longer built)
+    this.name = [['Runaway Delivery Scooter', 'Signal Courier'], ['Runaway Parcel Trike', 'Signal Courier II'], ['Runaway Floating Tray', 'Key Courier']][idx % 3];
     game.scene.add(this.root);
     // start on the far side of the loop from the player
     const pl = game.player, lp = { x: 0, z: 0, dx: 0, dz: 0 }; let best = 0, bd = -1;
@@ -366,6 +368,7 @@ export class Runner {
     this.x = lp.x; this.z = lp.z;
     this.root.position.set(this.x, Math.abs(Math.sin(this.t * 11)) * 0.06, this.z);
     this.root.rotation.y = Math.atan2(lp.dx * this.dir, lp.dz * this.dir); this.root.rotation.z = Math.sin(this.t * 8) * 0.04;
+    if (this.kit) courierTick(this, dt, sp, near); // wheels, lean, and this courier's own way of getting away
     // it flattens whatever is in the road
     for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && o.hp < 1e8 && !o.sturdy && Math.abs(o.x - this.x) < o.hx + 1.2 && Math.abs(o.z - this.z) < o.hz + 1.2) g.damageObstacle(o, 999);
     // it leaves a slick behind and whistles for help

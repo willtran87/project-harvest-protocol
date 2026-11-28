@@ -6,31 +6,32 @@ import * as THREE from 'three';
 import { Builder, toonMat } from '../gfx/build.js';
 import { floorPattern, decalTexture, FLOOR_KINDS } from '../gfx/textures.js';
 import { makeRng } from '../core/util.js';
+import { buildSkyline } from './skyline.js';
 
 // ---- colour scripts: one dominant mood per mission, keyed by mission seed; [market, war] ----
 // grade: screen tint; fog: haze / void colour; accent: floor art and trim; rain 0..1 standing drizzle; banks: fog banks; wind 0..1;
 // flakes: what drifts down; gloss: floor that is always a little wet (polished steel, a hosed-down dock)
 export const SCRIPT = {
   11: [{ mood: 'Butter morning', grade: [1.05, 1.0, 0.92], fog: 0xfff0d2, accent: 0xff8a5a, ink: 0xc86a3a, rain: 0, banks: 0, wind: 0.45, flakes: 'petal', gloss: 0 },
-    { mood: 'Cold start', grade: [0.9, 0.98, 1.1], fog: 0x1c3038, accent: 0x2ee6ff, ink: 0x0c5a6a, rain: 0, banks: 2, wind: 0.35, flakes: 'ash', gloss: 0.1 }],
+    { mood: 'Cold start', grade: [0.84, 0.98, 1.17], fog: 0x2a4854, accent: 0x2ee6ff, ink: 0x0c5a6a, rain: 0, banks: 2, wind: 0.35, flakes: 'ash', gloss: 0.1 }],
   23: [{ mood: 'Seaside picnic', grade: [1.04, 1.01, 0.95], fog: 0xfdf0dc, accent: 0x5ab8b0, ink: 0x3a8a84, rain: 0.14, banks: 1, wind: 0.55, flakes: null, gloss: 0.3 },
-    { mood: 'Oil tide', grade: [0.86, 1.02, 0.98], fog: 0x0c2420, accent: 0x4affc0, ink: 0x0a5a44, rain: 0.5, banks: 3, wind: 0.7, flakes: 'ash', gloss: 0.45 }],
+    { mood: 'Oil tide', grade: [0.8, 1.07, 0.95], fog: 0x143a32, accent: 0x4affc0, ink: 0x0a5a44, rain: 0.5, banks: 3, wind: 0.7, flakes: 'ash', gloss: 0.45 }],
   37: [{ mood: 'Candyfloss noon', grade: [1.06, 0.98, 1.04], fog: 0xffe4f0, accent: 0xff6aa8, ink: 0xc8487a, rain: 0, banks: 0, wind: 0.5, flakes: 'confetti', gloss: 0 },
-    { mood: 'Carnival lockdown', grade: [1.04, 0.9, 1.1], fog: 0x241430, accent: 0xff3ad8, ink: 0x6a1a7a, rain: 0, banks: 2, wind: 0.4, flakes: 'ash', gloss: 0.15 }],
+    { mood: 'Carnival lockdown', grade: [1.1, 0.84, 1.17], fog: 0x3a204c, accent: 0xff3ad8, ink: 0x6a1a7a, rain: 0, banks: 2, wind: 0.4, flakes: 'ash', gloss: 0.15 }],
   41: [{ mood: 'Copper kitchen', grade: [1.06, 1.0, 0.9], fog: 0xf4e0c0, accent: 0xe8a23a, ink: 0x9a6a2a, rain: 0, banks: 1, wind: 0.15, flakes: 'flour', gloss: 0.4 },
-    { mood: 'Sterile line', grade: [0.92, 1.04, 1.02], fog: 0x14221e, accent: 0x8dff6a, ink: 0x2a6a3a, rain: 0, banks: 2, wind: 0.1, flakes: null, gloss: 0.55 }],
+    { mood: 'Sterile line', grade: [0.92, 1.1, 0.94], fog: 0x24382c, accent: 0x8dff6a, ink: 0x2a6a3a, rain: 0, banks: 2, wind: 0.1, flakes: null, gloss: 0.55 }],
   53: [{ mood: 'Winter market', grade: [1.04, 0.99, 0.98], fog: 0xfff0e4, accent: 0xe8a0b4, ink: 0xb8687a, rain: 0, banks: 1, wind: 0.45, flakes: 'snow', gloss: 0.15 },
-    { mood: 'Signal peak', grade: [0.9, 0.94, 1.14], fog: 0x121a34, accent: 0x6a8aff, ink: 0x2a3a9a, rain: 0, banks: 3, wind: 0.9, flakes: 'snow', gloss: 0.2 }],
+    { mood: 'Signal peak', grade: [0.84, 0.92, 1.22], fog: 0x1e2a52, accent: 0x6a8aff, ink: 0x2a3a9a, rain: 0, banks: 3, wind: 0.9, flakes: 'snow', gloss: 0.2 }],
   67: [{ mood: 'Saffron dusk', grade: [1.1, 0.98, 0.86], fog: 0xffd8a8, accent: 0xe85a2a, ink: 0xa83a1a, rain: 0, banks: 1, wind: 0.6, flakes: 'spice', gloss: 0 },
-    { mood: 'Ember market', grade: [1.12, 0.92, 0.84], fog: 0x2a1408, accent: 0xff7a1a, ink: 0x8a3a0a, rain: 0, banks: 2, wind: 0.5, flakes: 'ember', gloss: 0 }],
-  71: [{ mood: 'Parade evening', grade: [1.06, 0.98, 0.98], fog: 0xffe0d0, accent: 0x3ac8b8, ink: 0x1a8a7a, rain: 0, banks: 0, wind: 0.55, flakes: 'confetti', gloss: 0 },
-    { mood: 'Convoy night', grade: [0.88, 1.0, 1.06], fog: 0x10242c, accent: 0x2ee6ff, ink: 0x0c5a6a, rain: 0.35, banks: 2, wind: 0.6, flakes: 'ash', gloss: 0.3 }],
-  83: [{ mood: 'Jade steam', grade: [1.02, 1.03, 0.94], fog: 0xf0f4dc, accent: 0x2ab88a, ink: 0x1a7a5a, rain: 0, banks: 2, wind: 0.15, flakes: 'flour', gloss: 0.45 },
-    { mood: 'Pressure hall', grade: [1.06, 0.96, 0.88], fog: 0x241a10, accent: 0xff9a2a, ink: 0x8a4a0a, rain: 0, banks: 3, wind: 0.1, flakes: 'ember', gloss: 0.5 }],
-  97: [{ mood: 'Lantern night', grade: [1.08, 0.97, 0.94], fog: 0xffe2c8, accent: 0xd87aa0, ink: 0x9a4a6a, rain: 0.12, banks: 1, wind: 0.45, flakes: 'confetti', gloss: 0.2 },
-    { mood: 'Acid festival', grade: [0.96, 1.06, 0.9], fog: 0x14240c, accent: 0x9aff3a, ink: 0x3a7a0a, rain: 0.45, banks: 2, wind: 0.6, flakes: 'ash', gloss: 0.35 }],
-  101: [{ mood: 'The long table', grade: [1.07, 0.98, 0.96], fog: 0xffeadc, accent: 0xe08aa8, ink: 0xa8587a, rain: 0, banks: 1, wind: 0.5, flakes: 'snow', gloss: 0.2 },
-    { mood: 'Final gate', grade: [1.1, 0.88, 1.08], fog: 0x200a28, accent: 0xff2a9a, ink: 0x7a0a5a, rain: 0, banks: 3, wind: 1.0, flakes: 'ember', gloss: 0.25 }],
+    { mood: 'Ember market', grade: [1.16, 0.9, 0.8], fog: 0x40200c, accent: 0xff7a1a, ink: 0x8a3a0a, rain: 0, banks: 2, wind: 0.5, flakes: 'ember', gloss: 0 }],
+  71: [{ mood: 'Parade evening', grade: [1.1, 0.96, 0.92], fog: 0xffd4b8, accent: 0x3ac8b8, ink: 0x1a8a7a, rain: 0, banks: 0, wind: 0.55, flakes: 'confetti', gloss: 0 },
+    { mood: 'Convoy night', grade: [0.95, 0.94, 1.16], fog: 0x1c2046, accent: 0x2ee6ff, ink: 0x0c5a6a, rain: 0.35, banks: 2, wind: 0.6, flakes: 'ash', gloss: 0.3 }],
+  83: [{ mood: 'Jade steam', grade: [0.98, 1.06, 0.96], fog: 0xe4f4e0, accent: 0x2ab88a, ink: 0x1a7a5a, rain: 0, banks: 2, wind: 0.15, flakes: 'flour', gloss: 0.45 },
+    { mood: 'Pressure hall', grade: [1.12, 0.98, 0.82], fog: 0x3a2a14, accent: 0xff9a2a, ink: 0x8a4a0a, rain: 0, banks: 3, wind: 0.1, flakes: 'ember', gloss: 0.5 }],
+  97: [{ mood: 'Lantern night', grade: [1.04, 0.94, 1.06], fog: 0xe8d0f0, accent: 0xd87aa0, ink: 0x9a4a6a, rain: 0.12, banks: 1, wind: 0.45, flakes: 'confetti', gloss: 0.2 },
+    { mood: 'Acid festival', grade: [1.0, 1.12, 0.78], fog: 0x24380e, accent: 0x9aff3a, ink: 0x3a7a0a, rain: 0.45, banks: 2, wind: 0.6, flakes: 'ash', gloss: 0.35 }],
+  101: [{ mood: 'Candlelit vault', grade: [1.1, 0.95, 1.02], fog: 0xf6dcf0, accent: 0xc87ad8, ink: 0x8a4a9a, rain: 0, banks: 2, wind: 0.2, flakes: 'petal', gloss: 0.4 },
+    { mood: 'Final gate', grade: [1.16, 0.82, 1.1], fog: 0x34103e, accent: 0xff2a9a, ink: 0x7a0a5a, rain: 0, banks: 3, wind: 1.0, flakes: 'ember', gloss: 0.25 }],
 };
 const FLAKES = { // [colours, size, fall speed, flutter, glow-ish (brighter)]
   petal: [[0xffb0c8, 0xffd8e4, 0xfff0a0], 0.13, 0.9, 1.4], confetti: [[0xff5a7a, 0x4ac8ff, 0xffd84a, 0x8dff6a], 0.11, 1.1, 1.8], flour: [[0xfff6e8, 0xf4e8d0], 0.07, 0.4, 0.8],
@@ -152,6 +153,8 @@ export function buildScenery(scene, W, C) {
     for (let i = 0; i < 36000 && pts.length < MAX; i++) {
       const x = rng.range(-half, half), z = rng.range(-half, half), s = sdf(x, z);
       if (s < 0.5) continue;
+      // nothing grows on bridge decks, plank piers or jetties: only on drawn land at ground level
+      if ((W.sdLand && W.sdLand(x, z) < 0.8) || (W.heightAt && Math.abs(W.heightAt(x, z) || 0) > 0.12)) { rng(); continue; }
       let ok = s < 2.4 && rng() < 0.5; // verges along every edge
       if (!ok) for (const p of patches) if (Math.hypot(x - p[0], z - p[1]) < p[2]) { ok = true; break; }
       if (ok) pts.push([x, z]);
@@ -245,8 +248,10 @@ export function buildScenery(scene, W, C) {
   // =================================================================================================
   // the world beyond the edge
   const Back = { chunks: [], movers: [], cullT: 0 };
+  let Sk = null; // the large buildings, skyline and horizon behind the edge band (skyline.js)
   if (F.backdrop !== false) {
     const g = grp('backdrop'), CH = 64, B = new Map();
+    if (F.skyline !== false) { try { Sk = W.skyline = buildSkyline(scene, W, C, { S, night, isWater: isWater && W.rimWater !== false, add, keep, far: g, layer1, blob }); } catch (e) { console.warn('[skyline]', e); Sk = null; } }
     const bOf = (x, z) => { const k = Math.floor(x / CH) + ':' + Math.floor(z / CH); let b = B.get(k); if (!b) B.set(k, (b = { b: new Builder(P), x: (Math.floor(x / CH) + 0.5) * CH, z: (Math.floor(z / CH) + 0.5) * CH, n: 0 })); b.n++; return b.b; };
     const wall = horror ? [0x1a1c22, 0x22242c, 0x16181e, 0x2a2228] : [0xf0d8b8, 0xe8c0a0, 0xd8e0e8, 0xf4e4c8, 0xe0b8b0];
     const roof = horror ? [0x0e0f14, 0x14161c] : [0xc8583a, 0x6a8aa8, 0x8a6a4a, 0xd88a4a];
@@ -255,11 +260,13 @@ export function buildScenery(scene, W, C) {
     for (let gz = -R; gz <= R; gz += 6.5) for (let gx = -R; gx <= R; gx += 6.5) {
       const h0 = hsh(gx * 3.1, gz * 2.7), x = gx + (h0 - 0.5) * 3.4, z = gz + (hsh(gz, gx) - 0.5) * 3.4, s = sdf(x, z);
       if (s > -11 || s < -62) continue;
+      if (Sk && Sk.blocked(x, z, s)) continue;
       if (Math.abs(z - (half + 22)) < 5 || Math.abs(x + (half + 31)) < 5) continue; // the distant tram lines stay clear
       const far = (-s - 11) / 51, h1 = hsh(gx + 77, gz - 31), h2 = hsh(gx - 13, gz + 59);
       if (isWater) {
         if (h1 > 0.16) continue; // open water mostly: a few islets, boats and marks
-        const b = bOf(x, z); b.at(x, 0, z, h2 * 6.283);
+        if (W.waterAt && W.waterAt(x, z) == null) continue; // a basin level: beyond its wall there is ground, and an islet has no business on it
+        const b = bOf(x, z); b.at(x, (W.waterAt && W.waterAt(x, z)) || 0, z, h2 * 6.283); // out on the water, which sits below the land (water.js)
         if (h2 < 0.3) { // islet with a tree or a ruin
           b.ball(horror ? 0x14181a : 0xe8d8a8, 2.6 + h0 * 2, 1, 0, 0.1, 0, 1.3, 0.22, 1); b.ball(horror ? 0x1a2420 : 0x7ab85a, 1.6 + h0, 1, 0, 0.5, 0, 1.2, 0.3, 1);
           if (horror) { b.box(wall[0], 0.5, 3 + h0 * 3, 0.5, 0.4, 2, 0, 0, 0, 0.12); b.gbox(win[0], 2, 0.2, 0.2, 0.2, 0.4, 3.6 + h0 * 3, 0); } else { b.cyl(0x8a6a4a, 0.14, 0.2, 2.4, 5, 0, 1.4, 0, 0, 0, 0.1); for (let i = 0; i < 5; i++) b.cone(0x4f9a3a, 0.5, 1.9, 4, Math.cos(i * 1.256) * 0.8, 2.6, Math.sin(i * 1.256) * 0.8, Math.sin(i * 1.256) * 1.2, 0, -Math.cos(i * 1.256) * 1.2); }
@@ -293,7 +300,7 @@ export function buildScenery(scene, W, C) {
     const mk = (fn) => { const b = new Builder(P); fn(b); const m = b.build(); m.traverse((o) => { o.castShadow = false; }); g.add(m); return m; };
     for (let i = 0; i < (isWater ? 0 : 2); i++) { // no distant trams out over open water
       const tram = mk((b) => { for (let k = 0; k < 3; k++) { b.box(horror ? 0x1c1e24 : [0xff8a5a, 0x3ac8b8][i], 1.8, 1.6, 4.4, 0, 1.2, k * 4.8); b.box(horror ? 0x0e0f14 : 0xfff4e4, 1.9, 0.2, 4.5, 0, 2.1, k * 4.8); b.gbox(horror ? 0xff3a2a : 0xffe8a0, 1.8, 1.84, 0.5, 3.2, 0, 1.4, k * 4.8); } });
-      Back.movers.push({ m: tram, kind: 'tram', axis: i, off: (half + 22 + i * 9) * (i ? -1 : 1), t: rng.range(0, 300), sp: 9 + i * 3 });
+      Back.movers.push({ m: tram, kind: 'tram', axis: i, off: (half + 22 + i * 9) * (i ? -1 : 1), t: rng.range(0, 300), sp: 9 + i * 3, y: Sk ? Sk.viaductY : 0 });
     }
     if (!horror) for (let i = 0; i < 5; i++) {
       const c = [0xff5a7a, 0x4ac8ff, 0xffd84a, 0x8dff6a, 0xc890ff][i];
@@ -384,12 +391,15 @@ export function buildScenery(scene, W, C) {
       Wx.gust = 0.55 + 0.3 * Math.sin(time * 0.37) + 0.15 * Math.sin(time * 1.9 + 1.3) + Wx.rain * 0.3;
       const wx = Wx.wind.x * Wx.gust, wz = Wx.wind.y * Wx.gust;
       if (Wx.wetMesh) { const u = Wx.wetMesh.material.uniforms; u.uWet.value = Wx.wet; u.time.value = time; Wx.wetMesh.visible = Wx.wet > 0.02; }
+      const fk = (W.scenery && W.scenery.fightK) || 0;
+      // rain makes raised decks and bridges slick (unless the mission already has its own footing rule)
+      if (game && game.env && game.player) { const up = (game.player.gy || 0) > 0.4 && Wx.rain > 0.25; if (up && !Wx.slick && (game.env.grip ?? 1) > 0.99) { Wx.slick = true; game.env.grip = 0.55; } else if (!up && Wx.slick) { Wx.slick = false; game.env.grip = 1; } }
       const rm = Wx.rainMesh;
       if (rm) {
-        const n = Math.floor(rm.instanceMatrix.count * Math.min(1, Wx.rain) * q); rm.count = n;
+        const n = Math.floor(rm.instanceMatrix.count * Math.min(1, Wx.rain) * q * (1 - 0.6 * fk)); rm.count = n; // thinner while hostiles are close
         if (n) { const a = Wx.rx, sl = 0.35, fall = 30; tmpQ.setFromEuler(dummy.rotation.set(wz * sl, 0, -wx * sl)); for (let i = 0; i < n; i++) { let y = a[i * 3 + 1] - fall * dt; let x = a[i * 3] + wx * 9 * dt, z = a[i * 3 + 2] + wz * 9 * dt; if (y < 0) { y += 24; x = (Math.random() - 0.5) * 68; z = (Math.random() - 0.5) * 68; } a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.quaternion.copy(tmpQ); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rm.setMatrixAt(i, dummy.matrix); } rm.instanceMatrix.needsUpdate = true; }
       }
-      for (const b of Wx.banks) { b.x += wx * b.sp * 2.4 * dt + 0.25 * dt; b.z += wz * b.sp * 2.4 * dt; if (b.x - fxx > 75) b.x -= 150; else if (b.x - fxx < -75) b.x += 150; if (b.z - fzz > 75) b.z -= 150; else if (b.z - fzz < -75) b.z += 150; const k = 0.75 + 0.25 * Math.sin(time * 0.2 + b.ph); b.m.position.x = b.x; b.m.position.z = b.z; b.m.scale.set(b.sx * k, 1, b.sz * k); b.m.material.opacity = b.o * (0.7 + 0.3 * Math.sin(time * 0.13 + b.ph * 2)) * (reduce ? 0.5 : 1); }
+      for (const b of Wx.banks) { b.x += wx * b.sp * 2.4 * dt + 0.25 * dt; b.z += wz * b.sp * 2.4 * dt; if (b.x - fxx > 75) b.x -= 150; else if (b.x - fxx < -75) b.x += 150; if (b.z - fzz > 75) b.z -= 150; else if (b.z - fzz < -75) b.z += 150; const k = 0.75 + 0.25 * Math.sin(time * 0.2 + b.ph); b.m.position.x = b.x; b.m.position.z = b.z; b.m.scale.set(b.sx * k, 1, b.sz * k); b.m.material.opacity = b.o * (0.7 + 0.3 * Math.sin(time * 0.13 + b.ph * 2)) * (reduce ? 0.5 : 1) * (0.75 + 0.6 * Math.min(1, Wx.rain)) * (1 - 0.5 * fk); } // fog rolls in with the rain, and thins in a fight
       const sw = Wx.sway; if (sw.length) { const k = 0.09 * (0.4 + S.wind), o = Math.sin(time * 2.3) * 0.35 + Math.sin(time * 5.1) * 0.12; for (let i = 0; i < sw.length; i++) { const ph = Math.sin(time * 1.7 + i * 1.3) * 0.3; sw[i].set(wx * k * (1 + o + ph), 0, wz * k * (1 + o + ph)); } }
     }
 
@@ -427,10 +437,11 @@ export function buildScenery(scene, W, C) {
     }
 
     // ---- the world beyond ----
+    if (Sk) Sk.update(dt, time, focus, fx, game, q, reduce);
     if (F.backdrop !== false) {
       if ((Back.cullT -= dt) <= 0) { Back.cullT = 0.3; for (const c of Back.chunks) { const R = q < 0.6 ? 84 : 104; c.m.visible = Math.abs(c.x - fxx) < R && Math.abs(c.z - fzz) < R; } }
       for (const m of Back.movers) {
-        if (m.kind === 'tram') { m.t += dt * m.sp; const p = ((m.t % 520) - 260); if (m.axis) m.m.position.set(m.off, 0, p); else { m.m.position.set(p, 0, m.off); m.m.rotation.y = Math.PI / 2; } m.m.visible = Math.abs(m.m.position.x - fxx) < 120 && Math.abs(m.m.position.z - fzz) < 120; }
+        if (m.kind === 'tram') { m.t += dt * m.sp; const p = ((m.t % 520) - 260); if (m.axis) m.m.position.set(m.off, m.y || 0, p); else { m.m.position.set(p, m.y || 0, m.off); m.m.rotation.y = Math.PI / 2; } m.m.visible = Math.abs(m.m.position.x - fxx) < 120 && Math.abs(m.m.position.z - fzz) < 120; }
         else { m.a += m.sp * dt; m.m.position.set(Math.cos(m.a) * m.r, m.y + Math.sin(time * 0.5 + m.ph) * 0.8, Math.sin(m.a) * m.r); m.m.rotation.y = time * 0.05 + m.ph; }
       }
     }

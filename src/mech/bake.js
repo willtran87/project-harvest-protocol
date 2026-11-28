@@ -3,12 +3,13 @@
 // Once the rig has run a few frames, anything the rig does not hold a reference to cannot be animated on its own,
 // so those meshes are merged into one mesh per material under the nearest node the rig does move.
 import * as THREE from 'three';
+import { DEBUG } from '../core/report.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SKIP_KEYS = new Set(['game', 'fx', 'world', 'scene', 'app', 'px', 'audio', 'battle', 'owner', 'mat', 'pal', 'stats', 'loadout', 'paint']);
 
 // Every Object3D the rig (or its animation state) holds on to.
-function tracked(mech) {
+export function tracked(mech) {
   const set = new Set(), seen = new Set();
   let budget = 40000;
   const walk = (v, depth) => {
@@ -103,8 +104,27 @@ const skinnable = (m, mech) => m.isMesh && !m.isSkinnedMesh && !m.isInstancedMes
   if (THREE.ShaderChunk.skinnormal_vertex.indexOf(from) >= 0) THREE.ShaderChunk.skinnormal_vertex = THREE.ShaderChunk.skinnormal_vertex.replace(from, to);
 }
 
+// Far level of detail for a skinned frame (set by the swarm's field pass, src/game/swarm.js): with many frames on the field, the
+// ones furthest from the player give up their own shadow (the blob under them stays) and their cable layer, and their rig runs
+// on alternate frames (Mech.update). `near` frames always stay whole; nothing changes until more than `full` are alive.
+// Past `mid` in the ranking the rig runs on every third frame.
+export const LOD = { on: true, near: 8, full: 10, mid: 16 };
+if (DEBUG && typeof window !== 'undefined') window.__hpLod = LOD;
+export function lodMech(mech, lod) {
+  const S = mech._skin;
+  if (!S) { mech.lod = 0; return; }
+  if (mech.lod === lod && mech._lodS === S) return;
+  if (lod && !mech.lod) mech._lodN = (Math.random() * 6) | 0; // spread the held frames across the field
+  mech.lod = lod; mech._lodS = S;
+  for (const sm of S.meshes) {
+    const U = sm.userData; if (U.cs0 === undefined) { U.cs0 = sm.castShadow; U.aux = !sm.castShadow && sm.material !== mech.mat && !!sm.material.isMeshToonMaterial; }
+    sm.castShadow = lod ? false : U.cs0;
+    if (U.aux) sm.visible = !lod;
+  }
+}
+
 export const BAKE = { skin: true }; // switch for comparing against the unskinned frame
-if (typeof window !== 'undefined') window.__hpBake = BAKE;
+if (DEBUG && typeof window !== 'undefined') window.__hpBake = BAKE;
 
 export function skinMech(mech) {
   const root = mech.root; if (!root || mech._skin) return 0;
@@ -179,4 +199,4 @@ export function unskinMech(mech) {
   for (const sm of S.meshes) { if (sm.parent) sm.parent.remove(sm); sm.geometry.dispose(); }
   S.skeleton.dispose();
 }
-if (typeof window !== 'undefined') { window.__hpSkin = skinMech; window.__hpUnskin = unskinMech; window.__hpTick = skinTick; }
+if (DEBUG && typeof window !== 'undefined') { window.__hpSkin = skinMech; window.__hpUnskin = unskinMech; window.__hpTick = skinTick; }

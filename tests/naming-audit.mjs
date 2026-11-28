@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const FORBID = /\b(weapons?|kill(s|ed|ing)?|enem(y|ies)|damag(e|ed|ing)|targets?|hull|ammo|fir(e|es|ed|ing)|shoot(s|ing)?|shots?|guns?|bombs?|missiles?|attack(s|ed|ing)?|destroy(s|ed|ing)?|dead|die[sd]?|war|hostiles?|explo(de|des|ded|sion|sions|sive)|armou?r|pilots?|soldiers?|combat|battle|wound(s|ed)?|bullets?|strike)\b/i;
 const ALLOW = /\b(fired up|on fire sale|open fire sale|shots? of (espresso|syrup)|hot shot|firefl(y|ies)|campfire|bonfire|fireworks?|firework)\b/i;
-const SKIP = new Set(['story.js', 'species-ref.js', 'parts.js']); // parts are checked from the catalogue below; story is dialogue
+const SKIP = new Set(['story.js', 'species-ref.js', 'parts.js', 'voc-data.js']); // voc-data.js is the vocabulary table itself, checked through vocFor() below; // parts are checked from the catalogue below; story is dialogue
 const files = []; const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (f.endsWith('.js') && !SKIP.has(f)) files.push(p); } }; walk(SRC);
 const STR = `(?:'((?:[^'\\\\\\n]|\\\\.)*)'|"((?:[^"\\\\\\n]|\\\\.)*)"|\`((?:[^\`\\\\$]|\\\\.)*)\`)`;
 const PAIR = new RegExp(`(?:\\[|\\bL\\()\\s*${STR}\\s*,\\s*${STR}\\s*(?:\\]|\\))`, 'g');
@@ -55,6 +55,22 @@ for (const f of files) {
   }
 }
 for (const p of PART_LIST) for (const k of ['name', 'desc']) { const a = p[k] && p[k][0]; const hit = a && a.replace(ALLOW, '').match(FORBID); if (hit) sweep.push('part.' + k + ' ' + p.id + ' | ' + hit[0] + ' :: ' + a); }
+// ---- shared single-string text: ability, set, limb and modifier descriptions are written once and re-worded for the market by vocFor().
+// They are checked as the market shows them, wherever they come from.
+{
+  const { vocFor } = await import('../src/ui/voc-data.js');
+  const { SIG_DESC, modText } = await import('../src/mech/species-data.js');
+  const { LIMB_SIG } = await import('../src/mech/limb-sigs.js');
+  let shared = 0;
+  const see = (where, text) => { if (!text || typeof text !== 'string') return; shared++; const a = vocFor(text, false); const hit = a.replace(ALLOW, '').match(FORBID); if (hit) sweep.push('shared ' + where + ' | ' + hit[0] + ' :: ' + a); };
+  for (const [k, v] of Object.entries(SIG_DESC || {})) see('SIG_DESC.' + k, Array.isArray(v) ? v[0] : v);
+  for (const [k, t] of Object.entries(TRAITS)) { for (const d of [].concat(t.t || [], t.d || [])) see('TRAITS.' + k, Array.isArray(d) ? d[0] : d); }
+  for (const [k, s] of Object.entries(LIMB_SIG || {})) { see('LIMB_SIG.' + k + '.name', s.n); see('LIMB_SIG.' + k, Array.isArray(s.d) ? s.d[0] : s.d); }
+  for (const p of PART_LIST) { if (p.sig) see('part.sig ' + p.id, p.sig); if (p.mod) { try { see('part.mod ' + p.id, modText(p.mod)); } catch (e) { /* not a text mod */ } } }
+  for (const p of PILOT_LIST) for (const k of ['special', 'desc', 'passive', 'name']) see('pilot.' + k + ' ' + p.id, p[k] && p[k][0]);
+  for (const p of EXT_LIST) for (const k of ['name', 'desc']) see('ext.' + k + ' ' + p.id, p[k] && p[k][0]);
+  console.log(shared + ' shared descriptions checked as the market shows them');
+}
 console.log(pairs + ' market/war string pairs scanned');
 for (const s of [...new Set(sweep)]) console.log('combat word in market text | ' + s);
 const bad = flags.length + same.length + dup(0).length + dup(1).length + new Set(sweep).size;

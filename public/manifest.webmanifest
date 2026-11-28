@@ -1,0 +1,14 @@
+{
+  "name": "Harvest Protocol",
+  "short_name": "Harvest Protocol",
+  "description": "An isometric mech combat game with two faces: a cozy food market and the war underneath it.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#201a22",
+  "theme_color": "#201a22",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

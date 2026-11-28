@@ -21,9 +21,20 @@ wakes, including some who had chosen to stay.
 
 ```powershell
 npm install
-npm run dev      # http://127.0.0.1:5199
-npm run build    # static build in dist/
+npm run dev        # http://127.0.0.1:5199
+npm run build      # static build in dist/
+npm run lint       # syntax pass and project rules
+npm test           # the fast suite (about five minutes; build first, it tests dist/)
+npm run test:long  # the nightly set: full attachment audit, seeded layouts, every mission
 ```
+
+Node 20 or newer. The browser tests use Playwright; run `npx playwright install chromium` once.
+
+**Privacy:** the game makes no network requests beyond loading its own files. Saved games live in this browser's
+`localStorage` and nowhere else; there are no analytics.
+
+**Licence:** TODO — not chosen yet. Until one is added, the code is public to read but carries no reuse rights.
+Third-party pieces keep their own licences: three.js (MIT), Pixelify Sans and Silkscreen (SIL Open Font Licence).
 
 ## Controls
 
@@ -37,25 +48,46 @@ npm run build    # static build in dist/
 | Q / Shift / MMB | Left back unit |
 | E | Right back unit |
 | R | Vent heat |
-| Esc | Pause (settings, key bindings) |
+| G | Use / call: machines, the tram, rides (ferry, cable car, gun truck, scooter), the convoy turret, and the supply drop |
+| M, or hold Tab | Larger map |
+| Esc | Pause (settings, key bindings, field guide) |
 
-Keys can be rebound in Settings (title screen or pause menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, A dash, X vent, Y special, LB / RB back units, Start pause.
+Every action, including the two fire buttons, interact and pause, can be rebound in Settings (title screen or pause
+menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, A dash, Y special, LB / RB back units,
+Start pause; pad buttons can be remapped in Settings, with dead zone, sensitivity, invert and stick swap.
 
-Checks that run without a browser: `node tests/save-migration.test.mjs` (old save shapes load correctly) and `node tests/naming-audit.mjs` (every catalogue entry has a market and a war name, with no borrowed vocabulary).
+Settings also hold: difficulty (Gentle / Standard / Spicy — scales hostile numbers as well as damage), how graphic the
+war layer's remains are (Full / Reduced / Off), short or full arrival sequences, text size, screen shake, flashes, a
+colour-blind palette, captions for sound cues, and three save slots with export and import.
+
+In the kitchen (frame bay): hover a part to try it on, click to wear what you own, and use the card's button to buy.
+Anything bought on this visit can be handed back for what you paid until you leave. "Test kitchen" opens a practice
+range with dummies. Outfits (O) keep four named builds; "Pick for me" (P) suggests one.
 
 ## Game shape
 
-- 10 missions across 6 large arenas (116x116), each with a cozy and a war-layer skin. Arenas are laid out as
-  market streets around an animated centerpiece, with four set pieces, entrance arches, and dozens of
-  breakable objects (`src/game/landmarks.js`). 17 hostile types plus four bosses.
-  Objective types: clear-out, demolition, hold-out, convoy defence, ace hunt, two bosses.
+- 10 missions, each with a market and a war-layer skin. Levels are shaped (trails, islands, lakes, piers, crescents…),
+  split into named districts, and edged by water with banks and bridges, a town on a terrace, or a drop, with a skyline
+  behind. Everything in them breaks.
+- Hostiles: about 20 frame types plus elite versions, 13 archetypes with a signature move each (burrower, tether, hook,
+  cloaked stalker, splitter…), three swarm kinds that arrive in dozens, eight vehicles (troop carrier, siege crawler,
+  relay truck, harvester, outriders, gunship, ram truck, dispenser van), a named mini-boss per mission, and the bosses.
+  Hostiles shoot little; their big moves are marked on the ground first, and stepping out of the mark is the game.
+- A director paces each mission (quiet, skirmish, peak), keeps squads asleep at their posts until you find them, and
+  brings reinforcements in through gates, docks, tunnels, the tram, pods from above or a troop carrier.
+- Frames arrive packed in a drop pod and unfold. In the war layer a defeated frame splits open and what was inside comes
+  out; about one pilot in five survives, and can be recovered. In the market layer the sleeper yawns, sits and goes home.
+- Vehicles: a tram you can ride and call, a convoy to escort (and one to ambush), ferries, a cable car, a gun truck, a
+  courier scooter, a supply drone, parked vans with alarms, and traffic that gets out of the way.
+  Objective types: clear-out, delivery, hold-out, convoy defence, chase, ace hunt, bosses, plus a side objective each.
 - 219 parts in 7 slots: head, core, arms, legs, left weapon, right weapon, back unit, plus paint.
   Builds are limited by leg load and core power output.
 - 8 pilots (one seated; a passive plus an active special on F) and 16 extensions (three sockets).
   These change how the frame plays, not how it looks. Defined in `src/mech/mods.js`.
 - Missions pay out a base reward, par-time and hull bonuses, and salvage collected in the field.
   Cleared missions can be replayed at half pay.
-- Progress saves to `localStorage` (`harvest-protocol-save-v1`).
+- Progress saves to `localStorage` (`harvest-protocol-save-v1`, plus `-s1` and `-s2` for the other two slots). A save
+  that cannot be read is kept under `…-corrupt`, not deleted; one from a newer build is copied to `…-newer` first.
 
 ## Code map
 
@@ -68,15 +100,58 @@ Checks that run without a browser: `node tests/save-migration.test.mjs` (old sav
   assembly and procedural animation with planted-foot IK (`mech.js`).
 - `src/game/`: arenas and props, wreckage (`wrecks.js`), per-weapon effects (`weaponfx.js`), world/collision/navigation, player, enemies, bosses,
   projectiles, and the mission runtime (`battle.js`).
-- `src/data/`: mission definitions and story script.
-- `src/ui/`: DOM interface (title, hangar/shop, missions, dialogue, HUD, results).
+- `src/data/`: mission definitions (`missions.js`, documented at the top), story script, surges, border themes.
+- `src/ui/`: DOM interface — title and settings, the build screen (`hangar-ui.js`), the mission list (`orders.js`),
+  dialogue and portraits, the in-battle display (`hudx.js`), results, and the fault notices (`faultui.js`).
 - `src/core/audio.js`: synthesised SFX and generative music; there are no audio files.
+- `src/core/report.js`: where faults go (`report`, `guard`), the debug switch, and the browser capability check.
+- `src/core/three-patches.js`: every change made to three.js itself, pinned to its version, with a boot self-test.
+- `src/core/save.js`: the save shape, its migrations, slots, export and import.
+
+Newer game modules, by what they own: `director.js` (pacing, garrisons, entries), `tactics.js` / `modifiers.js` /
+`miniboss.js` (squads, cover, modifiers, mini-bosses), `archetypes.js` and `swarm.js` (new hostiles), `moves.js` and
+`telegraph.js` (marked moves), `remains.js` (war-layer defeats), `drops.js` and `mech/stow.js` (pods and the unfold),
+`vehkit.js`, `tram.js`, `convoy.js`, `parked.js`, `hvehicles.js`, `vehicles-friendly.js`, `vehmissions.js` (vehicles),
+`water.js`, `bridges.js`, `edge.js`, `skyline.js` (the border), `trunks.js` (the Chorus's cabling), `layout.js` (what
+may stand where), `mech/wires.js`, `mech/warsurf.js`, `mech/detail.js`, `mech/gold.js` (frame dressing).
+
+Conventions: one module per system with `constructor(game)`, `update(dt)`, `dispose()`, registered in `battle.js`
+behind `guard()`; data tables at the top of the file that owns them; market text never uses combat words (the naming
+audit checks); static scenery sets `matrixAutoUpdate = false`.
+
+## Tests
+
+| Script | What it checks | Time |
+|---|---|---|
+| `save-migration.test.mjs` | old and damaged saves load; slots, backups, export/import | < 1 s |
+| `input-binds.test.mjs` | rebinding rules | < 1 s |
+| `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
+| `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |
+| `balance-sim.mjs --check` | the difficulty curve has no spikes or dips | < 1 s |
+| `fx-smoke.mjs` | effects run headless | 1 s |
+| `gait-audit.mjs` | planted feet do not slide; muzzle offsets | ~30 s |
+| `layout.test.mjs` | every level: routes, bridges, boat lanes, sightlines (`--seeds N` for more) | ~70 s |
+| `attachment-audit.mjs` | every part combination sits on its body (`--only=cable --quick` for the fast subset) | ~80 min full |
+| `smoke.browser.mjs` | the built game loads; missions start in both layers; no faults | ~1 min |
+| `soak.browser.mjs` | memory and step time over many start-and-leave cycles | ~5 min |
+| `bot/run.mjs` | a dodging bot that can lose plays missions; `ui/*.mjs` walk the menus by keyboard and pad | minutes |
+
+`npm test` runs the fast set with a seeded `Math.random` (`HP_SEED`, printed on failure). `.github/workflows/ci.yml`
+runs it on every push and the Pages deploy waits for it; `nightly.yml` runs the long set.
 
 ## Debug hooks
 
-- `?m=m3` starts a mission directly; `?theme=horror` forces the war layer; `?god=1` gives a huge hull.
-- `window.__hp`: `grant(n)`, `unlockAll()`, `start(id)`, `theme(name)`, `win()`.
+Debug hooks exist on a development build, on localhost, or with `?debug` in the address. The published game does not
+expose them otherwise.
+
+- `?m=m3` starts a mission directly; `?theme=horror` forces the war layer; `?god=1` gives a huge hull;
+  `?save=name` uses a throwaway save namespace.
+- `window.__hp`: `grant(n)`, `unlockAll()`, `start(id, { cine })`, `theme('cozy' | 'horror')`, `win()`, `layout()`,
+  `topDown(size)`, and the deterministic clock: `hold(on)` stops the frame loop, `step(dt, n)` advances exactly n steps.
+- `window.__hpFaults`: what `report()` has counted this session, with the first stack for each tag.
 - `window.render_game_to_text()` returns a JSON snapshot of the current state.
+- F8 shows the level plan (routes, reserved ground, faults). `gallery.html` (development server only) shows every
+  part and hostile on a sheet.
 
 In the hangar, drag the frame to turn it; picking a slot moves the camera to that part.
 
@@ -100,4 +175,4 @@ Back units: there are two back hardpoints, left and right. Q (or Shift, or middl
 
 More ways to build: a mount on each shoulder, a mod for each weapon, a dash drive you can pick separately from the legs, tuning presets, a knack, a coat pattern and flair carried behind the shoulders. Bigger bodies have more extension sockets (two to four). Four outfits can be kept and swapped in the hangar.
 
-Layers: once the market has broken, a button in the hangar switches between the market layer and the war layer. F9 does the same at any time, including before the break. A mission keeps the layer it started in.
+Layers: once the market has broken, a button in the hangar switches between the market layer and the war layer. F9 does the same. Before the break (mission 5) neither does anything. A mission keeps the layer it started in.

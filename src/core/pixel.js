@@ -7,6 +7,7 @@
 //    the texel grid and the sub-texel remainder is applied in the upscale, so
 //    scrolling is smooth while every pixel stays stable.
 import * as THREE from 'three';
+import './three-patches.js'; // every change made to three itself, pinned to its version, with a boot self-test
 import { FX_TIME, SHADE } from '../gfx/build.js';
 import { LightRig, GRADES } from '../gfx/lights.js';
 
@@ -73,25 +74,8 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
 }
 
 // ---- scene-graph bookkeeping ---------------------------------------------------------------------
-// Stock three recomposes every node's local matrix and re-multiplies its world matrix every frame, moved or not.
-// Most of a level never moves, so a node now recomposes only when its position, rotation or scale actually changed.
-// Re-parenting marks the node, since its world matrix depends on the new parent.
-{
-  const P = THREE.Object3D.prototype;
-  if (!P._hpLazy) {
-    P._hpLazy = true;
-    const add = P.add;
-    P.add = function (o) { if (arguments.length === 1 && o && o.isObject3D) o.matrixWorldNeedsUpdate = true; else for (let i = 0; i < arguments.length; i++) if (arguments[i] && arguments[i].isObject3D) arguments[i].matrixWorldNeedsUpdate = true; return add.apply(this, arguments); };
-    P.updateMatrix = function () {
-      const p = this.position, q = this.quaternion, s = this.scale; let c = this._hpM;
-      if (c === undefined) c = this._hpM = new Float64Array(10);
-      else if (c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q._x && c[4] === q._y && c[5] === q._z && c[6] === q._w && c[7] === s.x && c[8] === s.y && c[9] === s.z) return;
-      c[0] = p.x; c[1] = p.y; c[2] = p.z; c[3] = q._x; c[4] = q._y; c[5] = q._z; c[6] = q._w; c[7] = s.x; c[8] = s.y; c[9] = s.z;
-      this.matrix.compose(p, q, s);
-      this.matrixWorldNeedsUpdate = true;
-    };
-  }
-}
+// The lazy-matrix and held-subtree patches to Object3D live in ./three-patches.js (imported above), with the three version
+// they were written for and a self-test that runs at boot. The shader patch just above stays here beside its GLSL.
 
 // ---- dithered shadow edge ------------------------------------------------------------------------
 // The hard shadow test is replaced by five taps whose average is thresholded against a 4x4 ordered matrix, so the
@@ -515,12 +499,13 @@ export class PixelRenderer {
     u.contrast.value = look.contrast ?? 1;
     u.levels.value = look.levels ?? 40;
     u.sticker.value = look.sticker ?? 0;
+    if (look.stickerColor !== undefined) u.stickerColor.value.set(look.stickerColor); else u.stickerColor.value.setRGB(1.0, 0.94, 0.84);
     u.atmo.value.set(...(look.atmo ?? [0, 0, 0]));
     u.atmoColor.value.set(look.atmoColor ?? 0x3a5a50);
     this._look = look;
     this.finalMat.uniforms.bloom.value = look.bloom ?? 0.85;
     this.finalMat.uniforms.vignette.value = look.vignette ?? 0.35;
-    this.finalMat.uniforms.scan.value = look.scan ?? 0;
+    this.finalMat.uniforms.scan.value = this.noFringe ? 0 : (look.scan ?? 0); // noFringe: the comfort setting that turns scanlines and colour fringing off
     this.finalMat.uniforms.grain.value = look.grain ?? 0;
     this.finalMat.uniforms.aber.value = look.aber ?? 0;
     this.finalMat.uniforms.hurtColor.value.set(look.hurt ?? 0xb30d0d);
@@ -647,7 +632,7 @@ export class PixelRenderer {
     fu.frac.value.copy(this.frac);
     fu.time.value = this.fx.time;
     fu.glitch.value = this.fx.glitch * (this.reduce.distortion ? 0.3 : 1);
-    fu.aber.value = (this._look && this._look.aber ? this._look.aber : 0) * (this.reduce.distortion ? 0 : 1);
+    fu.aber.value = (this._look && this._look.aber ? this._look.aber : 0) * (this.reduce.distortion || this.noFringe ? 0 : 1);
     fu.flash.value = this.fx.flash;
     fu.bloom.value = this.fxFlags.bloom ? (this._look && this._look.bloom !== undefined ? this._look.bloom : 0.85) : 0;
     fu.hurt.value = this.fx.hurt;
@@ -717,6 +702,8 @@ export class PixelRenderer {
   // t 0..1 along the layer's day: morning to golden hour in the market, dusk to blackout in the war layer. Call every frame it should hold; it lapses otherwise.
   setTimeOfDay(t, war = false) { this._tod = t; this._todWar = !!war; this._todFresh = 2; }
   // A backdrop object that slides against the camera: factor 0 = fixed to the world, 1 = fixed to the screen.
+  // a finished battle's backdrop stays parented to its dead scene, so the list must be emptied by hand or every old scene is kept alive
+  clearParallax() { this._plx.length = 0; this._shScene = null; }
   addParallax(obj, factor = 0.5) { this._plx.push({ obj, k: factor, bx: obj.position.x, bz: obj.position.z }); return obj; }
   get quality() { return this._quality; }
   set quality(q) {

@@ -132,6 +132,16 @@ export class MechAnim {
   // puffs from hot barrels; called by whoever owns an effects system
   fume(fx, dt) {
     const m = this.m;
+    if (this.war && m.torso && m.power > 0.5) { // exhaust: a thin trail off the rear deck, thicker and darker as the frame is hurt; a shimmer over a hot one
+      this.exT = (this.exT || 0) - dt;
+      if (this.exT <= 0) {
+        const hurt = m.hurt || 0, hot = Math.max(m.heatK || 0, m.over || 0), bb = m.backBase;
+        this.exT = 0.44 - hurt * 0.3; this.exS = -(this.exS || 1);
+        const p = m.torso.localToWorld(_v.set(this.exS * 0.28, bb ? bb[1] + 0.3 : 1.2, bb ? bb[2] - 0.12 : -0.6));
+        fx.smoke(p.x, p.y, p.z, 1, 0.15 + hurt * 0.24, hurt > 0.5 ? 0x2a2624 : 0x7c828a);
+        if (hot > 0.7 && fx.px && fx.px.haze) fx.px.haze(p.x, p.y + 0.5, p.z, 0.3, 1.5, 0.5);
+      }
+    }
     for (const a of m.arms) {
       if (!(a.hot > 0.55)) continue;
       a.fumeT -= dt; if (a.fumeT > 0) continue; a.fumeT = 0.16 + (1.3 - a.hot) * 0.25;
