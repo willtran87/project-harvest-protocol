@@ -1,3 +1,4 @@
+// @ts-check
 // The encounter director: who is on the level, where they come from, and when.
 // Levels are large now, so hostiles are spread over the districts instead of dropping beside the player:
 //   - garrisons hold districts and objective spots and sleep until they notice you;
@@ -56,6 +57,13 @@ const PEAK_TEXT = {
 const _o = { x: 0, z: 0 };
 
 export class Director {
+  /** @type {number} */ _lastK = 0;
+  /** @type {number} */ _locals = 0;
+  /** @type {any} */ _lastE = null;
+  /** @type {boolean} */ _spawnQ = false;
+  /** @type {number} */ overT = 0;
+  /** @type {any[]} */ introQ = [];
+
   constructor(game) {
     this.g = game; this.m = game.mission; this.cfg = (this.m.obj && this.m.obj.director) || null;
     const W = game.world;
@@ -69,12 +77,12 @@ export class Director {
     const fl = BUDGET.floor *(TOUGH.off || TOUGH.noLift ? 1 : TOUGH.floorK); // (the smallest cap, lowered with the second pass: each frame is far sturdier and hits harder, data/tough.js floorK)
     this.cap = clamp(Math.round(base * this.scale * dk * (TOUGH.off ? 1 : TOUGH.awake || 1)), Math.min(fl, Math.round(fl * dk)), BUDGET.frames);
     this.swarmCap = Math.round(((this.cfg && this.cfg.swarmCap) ?? this.m.swarmCap ?? BUDGET.swarmCap) * dk);
-    this.squads = []; this.entries = []; this.pings = (game.pings = []); this.queue = []; this.qT = 0;
+    this.squads = /** @type {any[]} */ ([]); this.entries = /** @type {any[]} */ ([]); this.pings = (game.pings = /** @type {any[]} */ ([])); this.queue = /** @type {any[]} */ ([]); this.qT = 0;
     this.phase = 'quiet'; this.phT = 7; this.spT = 3; this.peakN = 0; this.log = [{ t: 0, phase: 'quiet' }];
-    this.intro = null; this.introT = 0; this.peakLoad = 0; this.peakAll = 0; this.t = 0; this.sayT = 0;
-    this.stats = { garrisons: 0, patrols: 0, cleared: 0, reinforce: 0, peaks: 0, alerts: 0, returns: 0, held: 0, entry: {}, formed: 0, loose: 0, tpl: {}, lulls: 0 };
+    /** @type {any} */ this.intro = null; this.introT = 0; this.peakLoad = 0; this.peakAll = 0; this.t = 0; this.sayT = 0;
+    this.stats = /** @type {any} */ ({ garrisons: 0, patrols: 0, cleared: 0, reinforce: 0, peaks: 0, alerts: 0, returns: 0, held: 0, entry: {}, formed: 0, loose: 0, tpl: {}, lulls: 0 });
     // formations (data/squads.js): the ones this mission knows, the one it teaches, and the last one sent
-    this.allowed = allowedFor(this.m.id); this.teach = teachOf(this.m.id); this.taught = !this.teach || !SQUAD_TEACH[this.m.id]; this.lastSq = null; this.lastTpl = null; this.lastAt = 0; this.lullAt = 0; this.place = null; this.placeT = 0;
+    this.allowed = allowedFor(this.m.id); this.teach = teachOf(this.m.id); this.taught = !this.teach || !SQUAD_TEACH[this.m.id]; /** @type {any} */ this.lastSq = null; /** @type {string | null} */ this.lastTpl = null; this.lastAt = 0; this.lullAt = 0; /** @type {string | null} */ this.place = null; this.placeT = 0;
   }
 
   // ---------------------------------------------------------------- counting
@@ -160,7 +168,7 @@ export class Director {
     } catch (e) { report('director:pads', e); }
     // one new face per mission, met alone first
     // m.newcomers: further types met the same way, one at a time, each `wait` seconds after the last was dealt with
-    this.introQ = [m.intro].concat(m.newcomers || []).filter((q) => q && ENEMY_DEFS[q.type]).map((q) => ({ type: q.type, say: q.say, wait: q.wait ?? 28, e: null, state: 0 }));
+    this.introQ = [m.intro].concat(m.newcomers || []).filter((q) => q && ENEMY_DEFS[q.type]).map((q) => /** @type {any} */ ({ type: q.type, say: q.say, wait: q.wait ?? 28, e: null, state: 0, due: false, t: 0 }));
     if (this.introQ.length) { this.intro = this.introQ.shift(); this.introT = 3.5; }
   }
 
@@ -284,13 +292,13 @@ export class Director {
     const fk = TOUGH.off || TOUGH.noLift ? 1 : TOUGH.fewDir; // fewer, sturdier frames per group (data/tough.js, the second pass)
     const want = peak ? Math.min(lim - ld, Math.max(2, Math.round(7 * fk))) : Math.min(lim - ld, Math.max(1, Math.round(lerp(sz[0], sz[1], p) * fk)));
     // a formation chosen on purpose (data/squads.js); a raw mixed group only when the pool has nothing that makes one
-    const first = !this.taught && !peak; if (first && this.intro && this.intro.state < 2 && SQUAD_TEACH[this.m.id].some((q) => q[0] === this.intro.type)) { this.spT = 1; return; } // the taught formation waits for its newcomer to be met alone
+    const first = !this.taught && !peak, intro = this.intro; if (first && intro && intro.state < 2 && SQUAD_TEACH[this.m.id].some((q) => q[0] === intro.type)) { this.spT = 1; return; } // the taught formation waits for its newcomer to be met alone
     let plan = null; try { plan = first ? this._teachPlan(want) : this.compose(p, Math.min(lim - ld, Math.max(want, FORM.dirMin))); } catch (err) { report('director:compose', err); } // (a formation may ask for up to FORM.dirMin frames even when the thinned group size is less, inside the frame budget: two plates and a gun are the least a wall is)
     const counts = plan ? plan.counts : this.pick(p, want);
     if (!counts.length) return;
     if (peak) this.peakN++;
     this.stats.reinforce++;
-    const o = { goalShare: cfg && cfg.goalShare, big: peak && this.peakN === 1 };
+    const o = /** @type {any} */ ({ goalShare: cfg && cfg.goalShare, big: peak && this.peakN === 1 });
     if (plan && g.tactics && g.tactics.plan) {
       o.squad = g.tactics.plan(plan.tpl, { teach: first }); o.form = g.tactics.forms && g.tactics.forms.dropForm(plan.tpl); this.lastSq = o.squad; /* form: it lands in its template's shape, entries.js */ this.lastTpl = plan.tpl; this.lastAt = g.time; this.lullAt = 0;
       this.stats.formed++; this.stats.tpl[plan.tpl] = (this.stats.tpl[plan.tpl] || 0) + 1;
@@ -333,7 +341,7 @@ export class Director {
       const T = SQUADS[id]; let kw = 0; for (const s of T.slots) for (const k of s.kinds) kw += av(k);
       if (!(kw > 0)) continue;
       if (elite && slotIndex(id, elite, []) < 0) continue;
-      let w = T.weight * (T.terrain[this.place] || 1) * Math.min(1, 0.25 + kw / total) * (id === this.lastTpl ? 0.3 : 1);
+      let w = T.weight * (T.terrain[this.place || ''] || 1) * Math.min(1, 0.25 + kw / total) * (id === this.lastTpl ? 0.3 : 1);
       if (elite && ELITE_ANCHOR[elite.slice(2)] === id) w *= 6;
       cand.push([id, w]);
     }
@@ -396,7 +404,7 @@ export class Director {
         if (!I.due) { const hx = g.app && g.app.ui && g.app.ui.hudx; if (hx && hx.newcomer) hx.newcomer(I); } // how to beat it, and a marker over the first one (ui/hudx.js)
       }
     } else if (I && I.state === 1) { I.t += dt; if ((!I.due && (!I.e || !I.e.alive)) || I.t > 32) I.state = 2; }
-    else if (I && I.state === 2 && this.introQ && this.introQ.length && !(g.boss && g.boss.alive && g.boss.isBoss !== false && g.obj && (g.obj.type === 'giraffe' || g.obj.type === 'overmind'))) { this.intro = this.introQ.shift(); this.introT = this.intro.wait; }
+    else if (I && I.state === 2 && this.introQ && this.introQ.length && !(g.boss && g.boss.alive && g.boss.isBoss !== false && g.obj && (g.obj.type === 'giraffe' || g.obj.type === 'overmind'))) { const next = this.introQ.shift(); if (next) { this.intro = next; this.introT = next.wait; } }
     // squads: notice, give up the chase, go home, and what clearing one is worth
     for (const S of this.squads) {
       if (S.cleared) continue;

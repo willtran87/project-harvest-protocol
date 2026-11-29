@@ -1,3 +1,4 @@
+// @ts-check
 // Boss fights as data. The machinery is src/game/bosskit.js; this file is every number and every attack.
 // (No imports on purpose: tests/boss-data.test.mjs loads it in node and checks the rules below against every boss.)
 //

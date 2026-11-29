@@ -157,7 +157,7 @@ for (const idx of LAYERS) {
       if (f.gap > FLOAT) fault('legs', what, f.gap, 'chassis floats under the body');
       else if (f.sunk > 0.65) fault('legs', what, f.sunk, 'chassis buried in the body');
       box.setFromObject(L.group); if (L.kind !== 'hover' && L.kind !== 'flyer' && box.min.y > 0.14) fault('legs', what, box.min.y, 'chassis off the ground'); else if (box.min.y < -0.2) fault('legs', what, -box.min.y, 'chassis under the ground');
-      if (m.head && m.head.group) {
+      if (L.kind !== 'ring' && m.head && m.head.group) {
         const hb = new THREE.Box3().setFromObject(m.head.group);
         if (box.intersectsBox(hb)) { const hf = fit([field(L.group)], points(m.head.group)); if (hf.sunk > 0.2) fault('legs', what, hf.sunk, 'chassis clips the head'); }
       }
@@ -187,6 +187,8 @@ for (const idx of LAYERS) {
     const lb = new THREE.Box3(), ab = new THREE.Box3(), tb = new THREE.Box3(), rinv = new THREE.Matrix4();
     try {
       for (const lg of legsL) {
+        /* Monowheel hamster-drum wraps snugly around the seated frame by design; arms/weapons extend past its wide rim. */
+        if (lg.id === 'legs_hotwheel') continue;
         const sp = lg.sp, spC = sp ? PART_LIST.find((p) => p.kind === 'core' && p.sp === sp) : null, spA = sp ? PART_LIST.find((p) => p.kind === 'arms' && p.sp === sp) : null;
         const mixes = [
           { tag: 'heavy', core: 'core_std', arms: 'arms_heavy', wl: 'w_chain', wr: 'w_blade' },

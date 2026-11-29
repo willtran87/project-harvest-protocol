@@ -1,3 +1,4 @@
+// @ts-check
 // The swarm tier: small hostiles that come in dozens.
 // A unit is a plain object with the same surface as an Enemy (x, z, radius, alive, takeDamage, knock, def, team, ...), and it
 // sits in battle.enemies, so shots, blasts, abilities, nearestEnemy, the minimap and the wave logic treat it as any other hostile.
@@ -74,6 +75,18 @@ export function models(kind, war) { // (exported for the mission list's guest pi
 
 // ---------------------------------------------------------------------------------------------------------------
 class Unit {
+  /** @type {any} */ called;
+  /** @type {number} */ leap = 0;
+  /** @type {number} */ hs = 0;
+  /** @type {number} */ ox = 0;
+  /** @type {number} */ oz = 0;
+  /** @type {boolean} */ quit = false;
+  /** @type {any} */ sp = false;
+  /** @type {number} */ sx = 0;
+  /** @type {number} */ sz = 0;
+  /** @type {boolean} */ eng = false;
+  /** @type {boolean} */ mobOn = false;
+
   constructor(sw, type, x, z, opts = {}) {
     const g = sw.g, def = ENEMY_DEFS[type];
     this.game = g; this.sw = sw; this.def = def; this.kind = def.kind; this.type = 'swarm'; this.swarmType = type; this.team = 1; this.name = def.name;
@@ -83,9 +96,9 @@ class Unit {
     this.heading = this.aim = Math.atan2(-x, -z); this.t = rand(10); this.flash = 0; this.pop = 0;
     this.orb = rand(6.283); this.orbR = this.kind === 'floater' ? rand(3.4, 6.2) : rand(2.6, 4.4); this.spin = Math.random() < 0.5 ? 1 : -1;
     this.tint = sw.war ? 0 : (Math.random() * TINT.length) | 0; this.hop = rand(0.2, 0.7); this.air = 0; this.hx = 0; this.hz = 0;
-    this.stunT = 0; this.slowT = 0; this.act = null; this.h = opts.horde || null; this.nest = opts.nest || null; this.hN = (Math.random() * 6) | 0;
+    this.stunT = 0; this.slowT = 0; /** @type {any} */ this.act = null; this.h = opts.horde || null; this.nest = opts.nest || null; this.hN = (Math.random() * 6) | 0;
     this.state = opts.noDrop ? 'fight' : 'drop'; this.dropT = opts.noDrop ? 0 : 0.35; this.untargetable = !opts.noDrop; this.grow = opts.noDrop ? 0 : 1;
-    this.hd = opts.handler || null; this.sqd = opts.squad && typeof opts.squad === 'object' ? opts.squad : null; this.mode = null; this.modeF = null; this.lat = rand(-1, 1); this.fleeT = 0; this.ax = x; this.az = z; // its handler and the job that gives it (Swarm._orders)
+    this.hd = opts.handler || null; this.sqd = opts.squad && typeof opts.squad === 'object' ? opts.squad : null; /** @type {any} */ this.mode = null; this.modeF = null; this.lat = rand(-1, 1); this.fleeT = 0; this.ax = x; this.az = z; // its handler and the job that gives it (Swarm._orders)
   }
   update() {} // the swarm steers all its units in one pass (Swarm.update)
   dispose() {}
@@ -118,15 +131,19 @@ class Unit {
 
 // ---------------------------------------------------------------------------------------------------------------
 export class Swarm {
+  /** @type {number} */ ordT = 0;
+  /** @type {number} */ stillT = 0;
+  /** @type {number} */ mobK = 1;
+
   constructor(g) {
-    this.g = g; this.war = Theme.idx === 1; this.units = []; this.sets = {}; this.killAcc = 0; this.acts = []; this.actT = { floater: rand(3, 5), scuttler: rand(2.5, 4), hopper: rand(3, 5) };
+    this.g = g; this.war = Theme.idx === 1; /** @type {Unit[]} */ this.units = []; /** @type {Record<string, any>} */ this.sets = {}; this.killAcc = 0; /** @type {any[]} */ this.acts = []; /** @type {Record<string, number>} */ this.actT = { floater: rand(3, 5), scuttler: rand(2.5, 4), hopper: rand(3, 5) };
     this.pal = this.war ? { A: 0x4a5160, B: 0xff4030, M: 0x3c4148 } : { A: 0xff9ac8, B: 0xd9a45c, M: 0x8fe06a };
     this.mat = toonMat();
     if (this.war) { this.mat.userData.rim.value = 1.6; this.mat.userData.rimColor.value.set(0xffa070); }
     this.mat.userData.char.value = 0.5;
     this.grid = new Map(); this.frame = 0; this.sndT = 0; this.lodT = 0;
-    this.horde_ = null; this.fired = new Set(); this.plan = HORDES[g.mission && g.mission.id] || [];
-    this.nests = [];
+    /** @type {any} */ this.horde_ = null; this.fired = new Set(); this.plan = HORDES[g.mission && g.mission.id] || [];
+    /** @type {any[]} */ this.nests = [];
     g.horde = (spec) => this.horde(spec);
     for (const k of ['floater', 'scuttler', 'hopper']) this._set(k);
     try { this._nests(); } catch (e) { report('swarm:nests', e); }
@@ -198,7 +215,7 @@ export class Swarm {
     const [b, l] = models(kind, this.war), mk = (bd, shadow) => {
       const grp = bd.build(this.mat), src = grp.userData.solid, im = new THREE.InstancedMesh(src.geometry, this.mat, MAXI);
       im.count = 0; im.castShadow = shadow; im.receiveShadow = false; im.frustumCulled = false; im.userData.dyn = true;
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, _c.setRGB(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, _c.setRGB(1, 1, 1)); if (im.instanceColor) im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       this.g.scene.add(im); return im;
     };
     S = this.sets[kind] = { body: mk(b, true), limb: mk(l, false) };
@@ -209,7 +226,7 @@ export class Swarm {
   update(dt) {
     const g = this.g, pl = g.player, W = g.world;
     this.frame++; this.sndT -= dt;
-    THREE.Object3D._hpFrame = (THREE.Object3D._hpFrame || 0) + 1; // far frames resting this frame stamped their root with this number (Mech.update); see pixel.js
+    /** @type {any} */ (THREE.Object3D)._hpFrame = (/** @type {any} */ (THREE.Object3D)._hpFrame || 0) + 1; // far frames resting this frame stamped their root with this number (Mech.update); see pixel.js
     if (g.state === 'play') { this._hordeTick(dt); this._nestTick(dt); }
     this._lod(dt);
     const U = this.units;
@@ -339,12 +356,12 @@ export class Swarm {
   // spec: { waves: [{ list: [[kind, n], ...], entries: 2, with: [[type, n], ...] }, ...] }. Returns false while another surge is running.
   horde(spec) {
     if (this.horde_ || !spec || !spec.waves || !spec.waves.length) return false;
-    this.horde_ = { spec, wave: -1, q: [], left: 0, gap: 0, told: 99, id: {} };
+    this.horde_ = { spec, wave: -1, q: /** @type {any[]} */ ([]), left: 0, gap: 0, told: 99, id: {} };
     this._wave();
     return true;
   }
   _wave() {
-    const g = this.g, H = this.horde_, pl = g.player, W = g.world; H.wave++;
+    const g = this.g, H = this.horde_, pl = g.player, W = g.world; if (!H) return; H.wave++;
     const wv = H.spec.waves[H.wave], n = H.spec.waves.length, c = this.war ? 0xff4030 : 0xff8ab8;
     const pts = [];
     for (let i = 0, tries = 0; i < (wv.entries || 2) && tries < 40; tries++) { const p = W.spawnPoint(pl.x, pl.z); if (pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 9)) continue; pts.push(p); i++; }
@@ -368,7 +385,7 @@ export class Swarm {
     for (const s of H.q) s.t -= dt;
     while (H.q.length && H.q[0].t <= 0) {
       if (this.count() >= SWARM.cap) break; // the field is full: the rest wait at the gate
-      const s = H.q.shift(), u = this.add(s.type, s.x + rand(-1.2, 1.2), s.z + rand(-1.2, 1.2), { noDrop: true, horde: H });
+      const s = H.q.shift(); if (!s) break; const u = this.add(s.type, s.x + rand(-1.2, 1.2), s.z + rand(-1.2, 1.2), { noDrop: true, horde: H });
       if (!u) { H.left--; continue; }
       u.grow = 1; if ((H.beamT -= 1) <= 0) { H.beamT = 3; g.fx.spawnBeam(s.x, s.z, this.war ? 0xff4030 : 0xffc0d8); }
     }
@@ -454,7 +471,7 @@ export class Swarm {
   dispose() {
     for (const k in this.sets) for (const im of [this.sets[k].body, this.sets[k].limb]) { if (im.parent) im.parent.remove(im); im.geometry.dispose(); im.dispose(); }
     this.sets = {}; this.mat.dispose(); this.units.length = 0; this.acts.length = 0; this.horde_ = null;
-    for (const N of this.nests) { if (N.mesh.parent) N.mesh.parent.remove(N.mesh); N.mesh.traverse((o) => o.geometry && o.geometry.dispose()); }
+    for (const N of this.nests) { if (N.mesh.parent) N.mesh.parent.remove(N.mesh); N.mesh.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); }
     this.nests.length = 0; if (this.g.horde) this.g.horde = null;
   }
 }

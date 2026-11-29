@@ -1,3 +1,4 @@
+// @ts-check
 // Entrances: how hostiles come into a fight. Nothing is ever just there.
 //
 // Every hostile that becomes active has come in by an ENTRY METHOD: a registered, announced, staged way on to the field
@@ -89,7 +90,7 @@ class Unit {
 
 // Something overhead that can be shot (a dropship, a hamper on a balloon): it stands in battle.structures as a hostile target.
 class SkyTarget {
-  constructor(game, o) { this.game = game; this.team = 1; this.kind = 'entry'; this.alive = true; this.x = o.x; this.z = o.z; this.y = o.y || 0; this.radius = o.radius || 2; this.hp = this.maxHp = o.hp || 100; this.onDown = o.onDown; this.flash = 0; this.sky = true; }
+  constructor(game, o) { this.game = game; this.team = 1; this.kind = 'entry'; this.alive = true; this.untargetable = false; /** @type {any} */ this.seq = null; this.x = o.x; this.z = o.z; this.y = o.y || 0; this.radius = o.radius || 2; this.hp = this.maxHp = o.hp || 100; this.onDown = o.onDown; this.flash = 0; this.sky = true; }
   takeDamage(d, info = {}) { if (!this.alive || this.untargetable) return 0; d = Math.min(d, this.hp); this.hp -= d; this.flash = 1; const fx = this.game.fx; if (d > 0 && fx) { if (this.game.horror) fx.sparks(this.x, this.y + 0.5, this.z, 2, 0xffd27a, 6); else fx._confetti(this.x, this.y + 0.5, this.z, 2, 4); } if (this.hp <= 0) this.die(false); return d; }
   die(silent) { if (!this.alive) return; this.alive = false; if (!silent && this.onDown) { try { this.onDown(this); } catch (e) { report('entries:targetDown', e); } } }
   update() { /* moved by whoever owns it */ }
@@ -98,7 +99,8 @@ class SkyTarget {
 
 export class Entries {
   constructor(game) {
-    this.g = game; this.jobs = []; this._open = new Map(); this.seqs = []; this.hist = []; this.n = 0; this.exp = []; this.targets = []; this.parked = []; this.scanT = 0.3; this.sayT = 0;
+    this.g = game; /** @type {any[]} */ this.jobs = []; this._open = new Map(); /** @type {any[]} */ this.seqs = []; /** @type {string[]} */ this.hist = []; this.n = 0; /** @type {any[]} */ this.exp = []; /** @type {any[]} */ this.targets = []; /** @type {any[]} */ this.parked = []; this.scanT = 0.3; this.sayT = 0;
+    /** @type {any} */
     this.stats = { by: {}, launched: 0, denied: 0, fallback: 0, none: 0, noneTypes: [], seen: 0, sited: 0, shot: 0, lz: 0, woke: 0 };
     this.sig = (game.mission && ENTRY_SIGNATURE[game.mission.id]) || [];
     for (const m of METHODS.values()) if (m.setup) { try { m.setup(game, this); } catch (e) { report('entries:setup:' + m.id, e); } } // props made behind the loading screen (they are in the scene when the warm-up runs)
@@ -227,6 +229,7 @@ export class Entries {
   // nearest the player, ranged behind, support last. Returns [{ u, x, z, row }] in arrival order: front first.
   slots(units, x, z, facing) {
     const g = this.g, pl = g.player, P = ENTRY.pod, f = facing ?? Math.atan2(pl.x - x, pl.z - z), fx = Math.sin(f), fz = Math.cos(f), rx = fz, rz = -fx;
+    /** @type {any[][]} */
     const rows = [[], [], []]; for (const u of units) rows[u.role === 'front' ? 0 : u.role === 'support' ? 2 : 1].push(u);
     if (!rows[0].length && rows[1].length) { rows[0] = rows[1]; rows[1] = []; }
     const out = []; let cluster = null, cn = 0;
@@ -289,7 +292,8 @@ export class Entries {
   *_startGen(kind, units, opts) {
     const g = this.g; units = units.filter((u) => u.state === 'wait' && g.pending.includes(u.rec)); if (!units.length) return; // (the fight ended, or the budget moved them on, before their turn)
     const group = this._group(kind, units, opts);
-    let pick = yield* this._choose(group, opts), seq = null, plan = null;
+    /** @type {any} */ let seq = null;
+    let pick = yield* this._choose(group, opts), plan = null;
     yield;
     for (let turn = 0; turn < 2 && !plan; turn++) {
       const m = pick.m;
@@ -299,7 +303,7 @@ export class Entries {
       try { plan = m.plan(group, pick.site, seq.ctx); } catch (e) { report('entries:plan:' + m.id, e); plan = null; }
       if (!plan) { const pod = METHODS.get('pod'); if (!pod || m === pod) break; pick = { m: pod, site: pick.site && this.ok(pick.site.x, pick.site.z, group, !!opts.near) ? pick.site : this._points(group, opts.near)[0] }; }
     }
-    if (!plan) { this._loose(units); return; }
+    if (!plan || !seq) { this._loose(units); return; }
     seq.steps = (Array.isArray(plan) ? plan : plan.steps || []).slice().sort((a, b) => a.at - b.at);
     if (!Array.isArray(plan)) { if (plan.lead !== undefined) seq.lead = plan.lead; seq.marks = plan.marks || null; if (plan.text) seq.text = plan.text; }
     seq.ctx.lead = seq.lead;
@@ -395,7 +399,7 @@ export class Entries {
     const g = this.g, D = g.director; if (!D) return;
     for (const S of D.squads) {
       if (S.kind !== 'garrison') { for (const e of S.members) this.stamp(e, 'patrol'); continue; } // a patrol is on the field from the start, walking its beat in the open
-      const P = { S, awake: false, t: 0, list: [] };
+      const P = { S, awake: false, t: 0, list: /** @type {any[]} */ ([]) };
       for (const e of S.members) {
         this.stamp(e, 'dormant');
         if (e.mech && g.drops && g.drops.park && !e.def.fly) { try { if (g.drops.park(e)) { e.idleT = 1e9; P.list.push(e); } } catch (err) { report('entries:park', err); } } // (idleT: a packed frame does not shuffle about its post)

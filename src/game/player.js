@@ -1,3 +1,4 @@
+// @ts-check
 // Player war-frame: momentum movement, independent torso traverse, dash variants,
 // heat + energy management, arm weapons and back units.
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import { buildDrone } from '../mech/builders.js';
 import { toonMat } from '../gfx/build.js';
 import { clamp, lerp, angDiff, rand, damp } from '../core/util.js';
 import { applyMods } from '../mech/mods.js';
-import { wfx, BEAM, RAIL } from './weaponfx.js';
+import { wfx } from './weaponfx.js';
 import { modWeapon } from '../mech/extras-data.js';
 import { Theme } from '../core/theme.js';
 import { limbSig } from '../mech/limb-sigs.js';
@@ -23,7 +24,8 @@ import { shInit, shUpdate, shDamage, shVent, shKill } from './shoulderfx.js';
 import { munitionFor } from './munitions.js';
 import { applyToppings, topTick, cleanPick } from '../data/toppings.js';
 import { control } from './control.js';
-import { wmTick, wmSpent, wmShot, wmCharge, wmBeamK, wmBeam, wmBeamIdle, wmReady } from './weaponmech.js';
+import { wmTick, wmSpent, wmShot, wmCharge, wmReady } from './weaponmech.js';
+import { rmLaser, rmRail } from './rangedmech.js';
 import { meleePlayerTick, meleeRushStep, meleeTick, meleeReady, runMelee } from './melee.js';
 import { defInit, defSoften, defWard, defDash, defTick } from './defencefx.js';
 import { fxInit, fxPre, fxPost, fxUpdate, fxGun, fxDamage, fxHit, fxKill, fxAnchor, fxDashStart, fxKick, fxLock, fxOverheat, fxVent, fxBack, fxDispose } from './framefx.js';
@@ -31,9 +33,33 @@ import { fxInit, fxPre, fxPost, fxUpdate, fxGun, fxDamage, fxHit, fxKill, fxAnch
 const _v = new THREE.Vector3(), _m = new THREE.Vector3();
 
 class Gun {
+  /** @type {number | undefined} */ fxR;
+  /** @type {number | undefined} */ fxH;
+  /** @type {number | undefined} */ fxRng;
+  /** @type {number | undefined} */ fxD;
+  /** @type {number | undefined} */ fxS;
+  /** @type {number | undefined} */ fxT;
+  /** @type {number | undefined} */ fxAoe;
+  /** @type {boolean | undefined} */ heavyShot;
+  /** @type {number | undefined} */ _lcK;
+  /** @type {number | undefined} */ _sunK;
+  /** @type {number | undefined} */ _salvoN;
+  /** @type {number | undefined} */ _cdMul;
+  /** @type {any[] | undefined} */ slLocks;
+  /** @type {number | undefined} */ stillK;
+  /** @type {boolean | undefined} */ whiff;
+  /** @type {number | undefined} */ whiffSay;
+  /** @type {number | undefined} */ bid;
+  /** @type {number | undefined} */ heldN;
+  /** @type {number | undefined} */ shotN;
+  /** @type {number | undefined} */ flN;
+  /** @type {boolean | undefined} */ _surgeCut;
+  /** @type {number | undefined} */ swN;
+  /** @type {number | undefined} */ spT;
+
   constructor(player, side, def) {
     this.p = player; this.side = side; this.def = def;
-    this.cd = 0; this.spinV = 0; this.charge = 0; this.beam = null; this.tick = 0; this.burstLeft = 0; this.burstT = 0;
+    this.cd = 0; this.spinV = 0; this.charge = 0; /** @type {any} */ this.beam = null; this.tick = 0; this.burstLeft = 0; this.burstT = 0;
     this.name = (side > 0 ? 'L' : 'R');
   }
 
@@ -55,39 +81,7 @@ class Gun {
     if (this.whiff) { this.whiff = false; if (this.cd > 0) this.cd *= d.whiff || 1; } // a blade that cut nothing takes longer to bring back (weapon data: whiff)
     if (meleeTick(P, this, dt, held, can)) return;
     if (wmTick(P, this, dt, held, can)) return; // weapon mechanics that own the hand: a reload, needles going off when the trigger is let go (weaponmech.js)
-    if (d.wk === 'laser') {
-      const on = held && can;
-      wmBeamIdle(this, dt);
-      if (on) {
-        P.addHeat(d.heat * dt * (this.fxH || 1)); P.afterShot = 0.35;
-        const m = P.clearMuzzle(P.mech.muzzle(this.side, _m));
-        const ang = P.fireAngle(m);
-        const res = g.hitscan(m.x, m.z, ang, d.range * P.stats.rangeMul * (this.fxRng || 1), 0, {});
-        const ex = m.x + Math.sin(ang) * res.dist, ez = m.z + Math.cos(ang) * res.dist;
-        const BL = !g.horror && BEAM[d.id]; // each market beam its own width, wobble, colour and bloom (weaponfx.js BEAM)
-        if (!this.beam) this.beam = fx.holdBeam(BL ? BL.c : d.color, BL ? BL.k : 2.8);
-        this.beam.set(m.x, m.y, m.z, ex, m.y, ez, BL ? BL.w * (1 + Math.sin(g.time * 23 + this.side) * BL.wob) : 0.13 + Math.random() * 0.07);
-        this.tick += dt;
-        if (this.tick >= 0.1) {
-          this.tick -= 0.1;
-          const crit = P.rollCrit();
-          if (res.hits[0]) { // the beam's touch: its damage, then what the weapon's data says it does (a ramp, a fork, a status: weaponmech.js; chill and its freeze are status.js)
-            const t = res.hits[0], bd = d.dmg * 0.1 * P.dmgMul() * (this.fxD || 1) * (crit ? P.stats.critMul : 1) * wmBeamK(this, d, t);
-            g.damage(t, bd, { x: ex, z: ez, y: m.y, crit, kind: 'laser' });
-            wmBeam(P, this, d, t, bd, m, crit);
-            P.onHit(t, crit, false);
-          }
-          if (res.ob && res.ob.hp !== undefined) g.damageObstacle(res.ob, d.dmg * 0.1);
-          if (d.leech && res.hits[0]) { P.hp = Math.min(P.maxHp, P.hp + d.dmg * 0.1 * d.leech * P.dmgMul()); for (let i = 0; i < 2; i++) { const k = Math.random(); fx.glow.spawn(ex + (m.x - ex) * k, m.y + rand(-0.2, 0.2), ez + (m.z - ez) * k, (m.x - ex) * 2.5, rand(-0.5, 0.5), (m.z - ez) * 2.5, 0.3, 0.14, 0.03, 0xffffff, g.horror ? 0x8dff6a : 0xff6a8a, 0, 0, 0, 2); } } // (pink juice specks in the market, travelling target to muzzle)
-          fx.sparks(ex, m.y, ez, 3, d.color, 6);
-          fx.light(ex, m.y + 0.5, ez, d.color, 4, 0.12);
-          wfx(d.id, 'beam', g, m, ex, ez);
-        }
-        P.mech.kick(this.side, 0.04);
-      } else if (this.beam) { this.beam.release(); this.beam = null; }
-      audio.loop('laser' + this.name + ':' + d.id, on); // (the id gives each beam its own hum: audio.js COZY_LOOP)
-      return;
-    }
+    if (d.wk === 'laser') { rmLaser(P, this, dt, held, can); return; }
     if (d.wk === 'flame') audio.loop('flame' + this.name + ':' + d.id, held && can);
     if (d.spin) {
       this.spinV = clamp(this.spinV + (held && can ? dt / d.spin : -dt * 1.4), 0, 1);
@@ -99,12 +93,13 @@ class Gun {
     }
     if (d.charge) {
       if (wmCharge(P, this, dt, held, can)) return; // a charge that may be held past full for a heavier shot (weapon data: over)
+      const chgMul = P.stats.chargeMul || 1;
       if (held && can && this.cd <= 0) {
-        if (this.charge === 0) audio.play('charge', { dur: d.charge });
-        this.charge += dt;
+        if (this.charge === 0) audio.play('charge', { dur: d.charge / chgMul });
+        this.charge += dt * chgMul;
         const m = P.mech.muzzle(this.side, _m);
         if (Math.random() < dt * 40) fx.glow.spawn(m.x + rand(-0.6, 0.6), m.y + rand(-0.6, 0.6), m.z + rand(-0.6, 0.6), 0, 0, 0, 0.12, 0.12, 0.02, d.color, d.color, 0, 0, 0, 2.2);
-        if (this.charge >= d.charge && this.aimed()) { P.addHeat(d.heat); this.fireOne(); this.charge = 0; this.cd = 1 / this.rate(); }
+        if (this.charge >= d.charge && this.aimed()) { P.addHeat(d.heat); this.fireOne(); this.charge = 0; this.cd = (this._cdMul || 1) / this.rate(); this._cdMul = undefined; }
       } else this.charge = 0;
       return;
     }
@@ -116,7 +111,8 @@ class Gun {
       if (d.burst) { this.burstLeft = d.burst; this.burstT = 0; this.bid = (this.bid || 0) + 1; }
       else this.fireOne();
       this.heldN = (this.heldN || 0) + 1; // pulls since the trigger went down (a lobbed ring closes up while it is held: weapon data `focus`)
-      this.cd = 1 / (this.rate() * (d.spin ? lerp(0.35, 1, this.spinV) : 1));
+      this.cd = (this._cdMul || 1) / (this.rate() * (d.spin ? lerp(0.35, 1, this.spinV) : 1));
+      this._cdMul = undefined;
     }
   }
 
@@ -147,62 +143,83 @@ class Gun {
       if (P.armK('doubletap') && Math.random() < 0.1 && (P.cue('doubletap', m.x, m.z), true)) g.proj.spawn({ ...o, ang: o.ang + rand(-0.05, 0.05), dmg: o.dmg * 0.6, speed: o.speed * 0.9 });
       if (split) { split = false; for (const a of [0.17, -0.17]) g.proj.spawn({ ...o, ang: o.ang + a, dmg: o.dmg * 0.55 }); }
     };
-    const base = { team: 0, x: m.x, y: m.y, z: m.z, color: d.color, crit, style: d.id, ...(d.rider || {}) };
+    const base = /** @type {any} */ ({ team: 0, x: m.x, y: m.y, z: m.z, color: d.color, crit, style: d.id, ...(d.rider || {}) });
     if (punch) base.ap = true;
     if (d.burst && base.fullMark) base.bid = this.side * 1e6 + (this.bid || 0); // which burst this round belongs to (a whole burst on one target marks it)
     if (d.pin && this.spinV >= 0.95) base.slow = d.pin; // a rotary at full spin pins down what it hits
     if (this.heavyShot) { base.wid = 0.22; base.len = 1.5; base.color = 0xffffff; }
     const aimD = Math.hypot(P.aimPoint.x - m.x, P.aimPoint.z - m.z);
+    const aoeM = S.aoeMul || 1, splM = S.splashMul || 1, bmM = S.beamMul || 1;
     switch (d.wk) {
       case 'bullet': {
         const n = d.pellets || 1;
         for (let i = 0; i < n; i++) {
-          spawn({ ...base, ...bo, kind: 'bullet', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.94, 1.06), life: (d.range / d.speed) * rand(0.9, 1.05), dmg, wid: n > 1 ? 0.12 : this.heavyShot ? 0.22 : 0.14, len: n > 1 ? 0.6 : this.heavyShot ? 1.5 : 1.0 });
+          spawn({ ...bo, ...base, pierceLeft: (base.pierceLeft || 0) + bo.pierceLeft, bounce: (base.bounce || 0) + bo.bounce, kind: 'bullet', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.94, 1.06), life: (d.range / d.speed) * rand(0.9, 1.05), dmg, aoe: (d.aoe || 0) * aoeM, wid: base.wid || (n > 1 ? 0.12 : this.heavyShot ? 0.22 : 0.14), len: base.len || (n > 1 ? 0.6 : this.heavyShot ? 1.5 : 1.0) });
         }
-        if (!(d.rider && d.rider.ret)) fx.casing(m.x - Math.sin(ang0) * 0.8, m.y, m.z - Math.cos(ang0) * 0.8, ang0 + this.side * 0.4); // (a thrown glaive leaves no brass)
+        if (!(d.rider && (d.rider.ret || d.rider.grind))) fx.casing(m.x - Math.sin(ang0) * 0.8, m.y, m.z - Math.cos(ang0) * 0.8, ang0 + this.side * 0.4); // (thrown blades and discs leave no brass)
         break;
       }
-      case 'shell': spawn({ ...base, kind: 'shell', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed, life: (d.fuse ? clamp(aimD, 4, d.range) : d.range) / d.speed, dmg, aoe: d.aoe || 0, wid: d.aoe ? 0.3 : 0.24, len: d.aoe ? 0.8 : 1.3, r: 0.3 }); fx.shake(0.14); fx.smoke(m.x, m.y, m.z, 3, 0.5); break; // fuse: it bursts at the cursor's distance, hit or not
-      case 'plasma': spawn({ ...base, kind: 'plasma', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed, life: d.range / d.speed, dmg, aoe: d.aoe, wid: 0.6, len: 0.6, r: 0.45, k: 2.6 }); break;
+      case 'shell': {
+        if (d.muzzleClear) g.proj.clearArc(m.x, m.z, ang0, d.muzzleClear, 0.85);
+        if (d.recoilBack) { P.vx -= Math.sin(ang0) * d.recoilBack; P.vz -= Math.cos(ang0) * d.recoilBack; }
+        const shAoe = (d.aoe || 0) * aoeM * (X.pierce ? 1.12 : 1);
+        const shHome = X.homing || twist ? { turn: 1.8, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 8) } : {};
+        spawn({ ...base, ...shHome, ap: !!(base.ap || X.pierce), bounce: (base.bounce || 0) + (X.bounce ? 1 : 0), chain: X.bounce ? 1 : 0, kind: 'shell', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed, life: (d.fuse ? clamp(aimD, 4, d.range) : d.range) / d.speed, dmg: dmg * (shAoe ? splM : 1), aoe: shAoe, wid: shAoe ? 0.32 : 0.25, len: shAoe ? 0.85 : 1.3, r: 0.32 });
+        if (d.fuse) fx.ring(m.x + Math.sin(ang0) * clamp(aimD, 4, d.range * R), m.z + Math.cos(ang0) * clamp(aimD, 4, d.range * R), shAoe * 0.85, shAoe, 0.22, 0xffffff, 1.3, 0.12, false);
+        fx.shake(d.recoilBack ? 0.24 : 0.14); fx.smoke(m.x, m.y, m.z, d.recoilBack ? 5 : 3, d.recoilBack ? 0.65 : 0.5);
+        break;
+      }
+      case 'plasma': {
+        const sunK = this._sunK || 0, sunS = 1 + sunK * 0.85;
+        const plAoe = (d.aoe || 0) * aoeM * (d.sunCharge ? 1 + (d.sunCharge.aoe - 1) * sunK : 1) * (X.pierce ? 1.1 : 1);
+        const plHome = X.homing || twist ? { turn: 1.8, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 9) } : {};
+        if (base.tetherPair) {
+          const TP = base.tetherPair;
+          const pA = g.proj.spawn({ ...base, kind: 'plasma', ang: ang0 - 0.18, speed: d.speed, life: (d.range * R) / d.speed, dmg: dmg * 0.55, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: -1, tetherK: TP.dmgK });
+          const pB = g.proj.spawn({ ...base, kind: 'plasma', ang: ang0 + 0.18, speed: d.speed, life: (d.range * R) / d.speed, dmg: dmg * 0.55, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: 1, tetherK: TP.dmgK, tetherMate: pA });
+          if (pA && pB) pA.tetherMate = pB;
+        } else {
+          spawn({ ...base, ...plHome, pierceLeft: (base.pierceLeft || 0) + (X.pierce ? 1 : 0) + (carry ? 1 : 0), ap: !!(base.ap || X.pierce), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, absorbR: sunK >= 0.5 ? 0.65 + sunK * 0.65 : 0, kind: 'plasma', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * (1 - 0.18 * sunK), life: d.range / (d.speed * (1 - 0.18 * sunK)), dmg: dmg * (plAoe ? splM : 1), aoe: plAoe, wid: 0.6 * sunS, len: 0.6 * sunS, r: 0.45 * sunS, k: 2.6 });
+        }
+        break;
+      }
       case 'missile': {
-        let t = (P.fx && fxLock(P)) || g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 13), seek = 1; // a multi-lock head shares homing shots out between its locks
-        if (d.seekMark) { let bd = d.seekMark.r; for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !(e.markT > 0)) continue; const q = Math.hypot(e.x - P.x, e.z - P.z); if (q < bd) { bd = q; t = e; seek = d.seekMark.turn; } } } // a mark-seeker goes for a marked hostile wherever the cursor is
-        g.proj.spawn({ ...base, kind: 'missile', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * 0.6, accel: 40, maxSpeed: d.speed * 1.5, life: 2.6, dmg, aoe: d.aoe || 0, wid: 0.2, len: 0.6, r: 0.3, target: t, turn: 5.5 * S.lock * seek, color: d.color, k: 1.4 }); // each missile keeps its weapon's colour
+        const count = this._salvoN || 1, locks = this.slLocks;
+        const msAoe = (d.aoe || 0) * aoeM, msLife = Math.max(2.2, d.range / (d.speed * 0.78));
+        for (let i = 0; i < count; i++) {
+          let t = (count > 1 && locks && locks[i]) || (P.fx && fxLock(P)) || g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 13), seek = X.homing ? 1.35 : 1;
+          if (d.seekMark) { let bd = d.seekMark.r; for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !(e.markT > 0)) continue; const q = Math.hypot(e.x - P.x, e.z - P.z); if (q < bd) { bd = q; t = e; seek *= d.seekMark.turn; } } }
+          const fanA = count > 1 ? ((i / (count - 1)) - 0.5) * 0.9 : 0;
+          const cork = d.seekMark || count > 1 ? (i % 2 ? 1.4 : -1.4) + i * 0.7 : 0;
+          spawn({ ...base, pierceLeft: (X.pierce ? 1 : 0) + (carry ? 1 : 0), ap: !!(base.ap || X.pierce), chain: X.bounce ? 1 : 0, corkscrew: cork, kind: 'missile', ang: ang0 + fanA + (Math.random() - 0.5) * 2 * spread, speed: d.speed * (base.wireGuide ? 0.75 : 0.6), accel: base.wireGuide ? 28 : 46, maxSpeed: d.speed * (base.wireGuide ? 1.25 : 1.55), life: msLife, dmg: dmg * (msAoe ? splM : 1), aoe: msAoe, wid: base.wireGuide ? 0.34 : 0.2, len: base.wireGuide ? 1.15 : 0.6, r: base.wireGuide ? 0.42 : 0.3, target: base.wireGuide ? null : t, turn: base.wireGuide ? 0 : 5.5 * S.lock * seek, color: d.color, k: 1.4 });
+        }
         break;
       }
       case 'flame': { // d.fl shapes the flame: n tongues fanned out, their size, and a patch left sizzling at the end of the reach every so many ticks
-        const F = d.fl || {}, n = F.n || 1, rngK = this.fxRng || 1;
-        for (let i = 0; i < n; i++) g.proj.spawn({ ...base, kind: 'flame', ang: ang0 + (i - (n - 1) / 2) * (F.fan || 0) + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.85, 1.1), life: (d.range * rngK) / d.speed, dmg, r: F.r || 0.4 });
-        if (F.zone && (this.flN = (this.flN || 0) + 1) % (F.every || 10) === 0) { const rr = d.range * R * rngK * 0.8; g.zones.add({ ...F.zone, x: m.x + Math.sin(ang0) * rr, z: m.z + Math.cos(ang0) * rr, style: d.id }); }
+        const F = d.fl || {}, n = F.n || 1, rngK = (this.fxRng || 1) * bmM, flLife = (d.range * R * rngK) / d.speed;
+        const hotSear = !!(d.redline && P.heat / P.heatCap >= d.redline);
+        const fBase = hotSear ? { ...base, status: { ...(base.status || {}), burn: 12 } } : base;
+        const flHome = X.homing ? { turn: 1.6, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 9) } : {};
+        for (let i = 0; i < n; i++) g.proj.spawn({ ...fBase, ...flHome, ap: !!(fBase.ap || X.pierce), chain: X.bounce && Math.random() < 0.2 ? 1 : 0, wc: d.wc, kind: 'flame', ang: ang0 + (i - (n - 1) / 2) * (F.fan || 0) + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.85, 1.1), life: flLife, dmg, r: F.r || 0.4 });
+        if (X.split) {
+          for (const sa of [-0.26, 0.26]) g.proj.spawn({ ...fBase, ap: !!(fBase.ap || X.pierce), wc: d.wc, kind: 'flame', ang: ang0 + sa + rand(-spread, spread), speed: d.speed * 0.92, life: flLife * 0.9, dmg: dmg * 0.4, r: (F.r || 0.4) * 0.85 });
+        }
+        if (F.zone && (this.flN = (this.flN || 0) + 1) % (F.every || 10) === 0) { const rr = d.range * R * rngK * 0.8; g.zones.add({ ...F.zone, r: (F.zone.r || 1.8) * aoeM, x: m.x + Math.sin(ang0) * rr, z: m.z + Math.cos(ang0) * rr, style: d.id }); }
         break;
       }
-      case 'rail': {
-        const res = g.hitscan(m.x, m.z, ang0, d.range * R, 0, { pierce: !d.single, width: 0.5 });
-        const ex = m.x + Math.sin(ang0) * res.dist, ez = m.z + Math.cos(ang0) * res.dist;
-        for (let i = 0; i < res.hits.length; i++) g.proj.railHit(d, res.hits[i], dmg, crit, Math.sin(ang0), Math.cos(ang0), i, m.y); // the rail's riders apply to each (combat.js)
-        if (d.pull && res.hits[0]) g.proj.reel(res.hits[0], Math.sin(ang0), Math.cos(ang0), d.pull, d.color); // a harpoon reels in the first it struck
-        if (res.ob && res.ob.hp !== undefined && (!res.ob.vehicle || !res.hits.includes(res.ob.vehicle))) g.damageObstacle(res.ob, dmg);
-        g.proj.ghost(d, m, ang0, res.dist); // a skewer, a cracker, a coil round: the weapon's own thrown look streaks along the line (combat.js)
-        const RL = RAIL[d.id] || RAIL.w_rail, food = !g.horror, rc = food ? RL.fc : d.color; // each rail its own flash (weaponfx.js RAIL); no white core in the market
-        if (!food) fx.beam(m.x, m.y, m.z, ex, m.y, ez, 0xffffff, RL.core[0], RL.core[1], 3);
-        fx.beam(m.x, m.y, m.z, ex, m.y, ez, rc, RL.body[0], RL.body[1], food ? 1.3 : 2);
-        fx.ring(m.x, m.z, 0.3, RL.ring, 0.25, food ? 0xffffff : d.color, 2, m.y);
-        fx.sparks(ex, m.y, ez, Math.round(6 + RL.shake * 20), rc, 12);
-        wfx(d.id, 'scar', g, m.x, m.z, ex, ez, m.y);
-        fx.shake(RL.shake); g.hitstop(RL.shake > 0.2 ? 0.04 : 0.02);
-        P.vx -= Math.sin(ang0) * 5; P.vz -= Math.cos(ang0) * 5;
+      case 'rail':
+        rmRail(P, this, d, m, ang0, dmg, crit);
         break;
-      }
       case 'lob': {
         const lbArm = (this.fxT || 1) !== 1 || (this.fxAoe || 1) !== 1; if (lbArm) P.cue('lobber', m.x, m.z);
         const lcK = this._lcK || 0, lcAoe = d.lobCharge ? 1 + d.lobCharge.aoe * lcK : 1;
-        g.proj.fireLob(P, d, m, dmg, spread, ang0, crit, R, d.focus || d.still || d.lobCharge || lbArm ? { focus: !!d.focus && this.heldN > 0, aoeK: (d.still ? 1 + d.still.aoe * (this.stillK || 0) : 1) * lcAoe * (this.fxAoe || 1), tk: this.fxT || 1, lcK } : null);
+        g.proj.fireLob(P, d, m, dmg * splM, spread, ang0, crit, R, d.focus || d.still || d.lobCharge || lbArm || aoeM !== 1 ? { focus: !!d.focus && (this.heldN || 0) > 0, aoeK: (d.still ? 1 + d.still.aoe * (this.stillK || 0) : 1) * lcAoe * (this.fxAoe || 1) * aoeM, tk: this.fxT || 1, lcK } : null);
         break;
       }
       case 'blade':
         this._surgeCut = surge;
         P.melee(this, dmg * (P.armK('haymaker') ? 1.15 : 1), crit);
-        if (!P.meleeHit && d.whiff) { this.whiff = true; if (!(this.whiffSay > g.time)) { this.whiffSay = g.time + 4; g.floatText(P.x, 3.6 + (P.gy || 0), P.z, Theme.idx ? 'WHIFF: SLOW RECOVERY' : 'Swish! Nothing there', Theme.idx ? 'grim' : 'cozy'); } }
+        if (!P.meleeHit && d.whiff) { this.whiff = true; if (!((this.whiffSay || 0) > g.time)) { this.whiffSay = g.time + 4; g.floatText(P.x, 3.6 + (P.gy || 0), P.z, Theme.idx ? 'WHIFF: SLOW RECOVERY' : 'Swish! Nothing there', Theme.idx ? 'grim' : 'cozy'); } }
         if (d.rate < 2.5 || (this.swN = (this.swN || 0) + 1) % 3 === 0) speciesFx(fx, P.species, P.x + Math.sin(P.aim) * 2.4, 1.6, P.z + Math.cos(P.aim) * 2.4, Math.sin(P.aim), Math.cos(P.aim), d.rate < 2.5 ? 5 : 3);
         if (P.sg.cleave) { P.sigFire('cleave', P.x, P.z, d.color); const cx = P.x + Math.sin(P.aim) * 3.6, cz = P.z + Math.cos(P.aim) * 3.6; g.explode(cx, cz, 2.2 + P.sg.cleave * 0.4, dmg * 0.4, 0, { noFx: true }); fx.ring(cx, cz, 0.3, 2.4, 0.2, d.color, 1.6, 1.2); }
         wfx(d.id, 'swing', g, P.x, 1.5, P.z, P.aim);
@@ -221,6 +238,94 @@ class Gun {
 }
 
 export class Player {
+  /** @type {any} */ fx;
+  /** @type {any} */ fxAim;
+  /** @type {number | undefined} */ fxCrit;
+  /** @type {number | undefined} */ fxDmgAll;
+  /** @type {number | undefined} */ fxSpeed;
+  /** @type {any} */ tm;
+  /** @type {any} */ sh;
+  /** @type {any} */ top;
+  /** @type {string[] | null} */ _topIds = null;
+  /** @type {number | undefined} */ topDmg;
+  /** @type {number} */ burnT = 0;
+  /** @type {number} */ slowT = 0;
+  /** @type {number} */ overT = 0;
+  /** @type {number} */ thornsT = 0;
+  /** @type {number} */ jellyT = 0;
+  /** @type {number} */ immuneT = 0;
+  /** @type {number} */ tauntT = 0;
+  /** @type {number} */ afterDashT = 0;
+  /** @type {number} */ fanDashT = 0;
+  /** @type {number} */ draftT = 0;
+  /** @type {number} */ gy = 0;
+  /** @type {number | undefined} */ gyHold;
+  /** @type {any} */ onTram;
+  /** @type {boolean | undefined} */ riding;
+  /** @type {any} */ meleeRush;
+  /** @type {boolean | undefined} */ meleeHit;
+  /** @type {number} */ ward = 0;
+  /** @type {boolean | undefined} */ planted;
+  /** @type {number | undefined} */ bodyK;
+  /** @type {number | undefined} */ dashTurnK;
+  /** @type {number | undefined} */ kickK;
+  /** @type {boolean | undefined} */ _kicked;
+  /** @type {boolean | undefined} */ dashAim;
+  /** @type {number | undefined} */ shSteady;
+  /** @type {number | undefined} */ lastShotT;
+  /** @type {number | undefined} */ growK;
+  /** @type {number | undefined} */ sigDmg;
+  /** @type {number | undefined} */ limbDmg;
+  /** @type {any} */ _surf;
+  /** @type {any} */ _fam;
+  /** @type {number} */ _rollT = 0;
+  /** @type {Record<string, number> | undefined} */ _limbCue;
+  /** @type {Record<string, number> | undefined} */ limbFired;
+  /** @type {Record<string, boolean> | undefined} */ _edges;
+  /** @type {number | undefined} */ _flareT;
+  /** @type {number | undefined} */ clampCd;
+  /** @type {number | undefined} */ sweepCd;
+  /** @type {number | undefined} */ _ssN;
+  /** @type {any[] | undefined} */ strikes;
+  /** @type {any[] | undefined} */ mines;
+  /** @type {number | undefined} */ _iceAt;
+  /** @type {boolean | undefined} */ _tea;
+  /** @type {number | undefined} */ _luckN;
+  /** @type {number | undefined} */ healK;
+  /** @type {boolean | undefined} */ bossShove;
+  /** @type {number} */ quillT = 0;
+  /** @type {boolean} */ freeDash = false;
+  /** @type {boolean | undefined} */ _boba;
+  /** @type {number} */ dashBuf = 0;
+  /** @type {number} */ dashHold = 0;
+  /** @type {number} */ stickyT = 0;
+  /** @type {number} */ skidT = 0;
+  /** @type {number | undefined} */ _pepAt;
+  /** @type {boolean} */ _emergeTold = false;
+  /** @type {number} */ _rear = 0;
+  /** @type {boolean} */ _straight = false;
+  /** @type {number} */ strideT = 0;
+  /** @type {number} */ _amb = 0;
+  /** @type {boolean} */ _kitInit = false;
+  /** @type {number} */ aliveT = 0;
+  /** @type {number} */ _healT = 0;
+  /** @type {number} */ sourT = 0;
+  /** @type {number | undefined} */ rowT;
+  /** @type {boolean} */ _syr = false;
+  /** @type {boolean} */ _gd = false;
+  /** @type {boolean} */ _fizz = false;
+  /** @type {number} */ _bkT = 0;
+  /** @type {boolean} */ _bkDash = false;
+  /** @type {boolean} */ _bkSlab = false;
+  /** @type {number} */ _dashHold = 0;
+  /** @type {any} */ shieldMesh;
+  /** @type {any} */ shellMesh;
+  /** @type {any} */ drone;
+  /** @type {any[] | null} */ bits = null;
+  /** @type {any} */ leap = null;
+  /** @type {any[]} */ salvo = [];
+  /** @type {any} */ mun = null;
+
   constructor(game, save) {
     this.game = game;
     this.team = 0; this.isPlayer = true;
@@ -884,7 +989,7 @@ export class Player {
       }
       if (this.dashT <= 0) {
         if (dash.type !== 'skate') { this.vx *= 0.75; this.vz *= 0.75; } // a slide comes out at full speed
-        this.afterDashT = 0.7; this.ramHit.clear(); this.kickK = 1;
+        this.afterDashT = 0.7; this.fanDashT = 1.4; this.ramHit.clear(); this.kickK = 1;
         if (this.legK('springkick') || this.legK('pounce')) { // (a jump's landing counts: measured, these never fired on the three jumping legs that carry them)
           const pn = this.legK('pounce'), dm = pn || this.legK('springkick'), rr = pn ? 3 : 3.5; this.cue(pn ? 'pounce' : 'springkick');
           g.explode(this.x, this.z, rr, dm, 0, { noFx: true, silent: true });
@@ -960,6 +1065,7 @@ export class Player {
     // limb signatures that depend on how the frame is moving
     this.stillT = this.moving || this.dashT > 0 ? 0 : this.stillT + dt; this.moveT = this.moving ? this.moveT + dt : 0;
     if (this.afterShot > 0) this.afterShot -= dt; // set where a shot leaves (Gun.fireOne, a beam's tick)
+    if (this.fanDashT > 0) this.fanDashT -= dt;
     if (this.legK('flywheel')) {
       // the chip wheel: momentum builds while it holds a line, bleeds off in a turn, and is gone when it stops
       const sp0 = this.spin, going = this.moving || this.dashT > 0;

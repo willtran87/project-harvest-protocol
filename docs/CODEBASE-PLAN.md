@@ -14,7 +14,7 @@ every open change.
 
 ## Order
 
-1. **Finish JSDoc type checking** (stage 2 and 3 in docs/TYPES.md): every file opted in with `// @ts-check`.
+1. **Finish JSDoc type checking** (stage 2 in docs/TYPES.md): **Done** — 100% of `.js`/`.mjs` files opted in with `// @ts-check` and `checkJs: true` enabled in `tsconfig.json`.
 2. **Split large files by responsibility, one file per change, no behaviour change.** Each split is checked with the
    fast suite, the long suite where relevant, the perf tests and a look at captures. Candidates:
    - src/game/player.js: movement, dash, firing, specials and limb signatures, damage intake.

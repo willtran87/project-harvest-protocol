@@ -1,3 +1,4 @@
+// @ts-check
 // Bystanders get out of a fight (src/game/bystanders.js): stepped, headless, no fixed waits.
 // On each mission and layer the player stands near a group of the market's small lives; three hostiles are set down on the far
 // side of the group and come at the player through it. It fails if, 3 s after they appear, anyone who is not tucked away
@@ -15,7 +16,7 @@ const MISSIONS = arg('missions', 'm1').split(','), LAYERS = arg('layers', 'cozy,
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const HELP = () => {
-  const hp = window.__hp, app = hp.app, S = (window.__by = {});
+  const hp = window.__hp, app = hp.app, S = (window.__by = /** @type {any} */ ({}));
   S.prep = async (id, th) => {
     hp.theme(th); await hp.start(id); hp.hold(true);
     const b = app.battle, p = b.player; for (let i = 0; i < 600 && b.state !== 'play'; i++) hp.step(1 / 60, 1, false); b.state = 'play'; hp.step(1 / 60, 10, false); p.control = true; p.y = 0;

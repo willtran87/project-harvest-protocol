@@ -19,6 +19,8 @@ export const BEAM = {
   w_snow: { w: 0.08, wob: 0.15, k: 1.15, c: 0xd8f4ff },  // snow cone: a fine pale spray
   w_tesla: { w: 0.07, wob: 0.6, k: 1.8, c: 0x4fb82a },   // wasabi arc: deeper green lightning
   w_straw: { w: 0.12, wob: 0.1, k: 1.5, c: 0xff8aa8 },   // bendy straw: a pink straw of juice
+  w_prism: { w: 0.16, wob: 0.18, k: 1.7, c: 0xff9ae8 },  // rock candy: refracting spectrum beam
+  w_brule: { w: 0.24, wob: 0.12, k: 1.55, c: 0xffb84a }, // glaze torch: caramelizing sear jet
 };
 // Instant (rail) weapons, each its own flash (player.js rail branch): core = [width, life] of the white core (war only: the
 // market has no white core), body = [width, life] of the coloured streak, fc = its market colour, ring = muzzle ring size, shake.
@@ -29,6 +31,8 @@ export const RAIL = {
   w_skewer: { core: [0.1, 0.12], body: [0.24, 0.2], fc: 0xe8c890, ring: 1.4, shake: 0.16 }, // the harpoon: a line behind the skewer
   w_cracker: { core: [0.1, 0.1], body: [0.22, 0.16], fc: 0xd89a4a, ring: 1.2, shake: 0.12 },
   w_omakase: { core: [0.08, 0.1], body: [0.18, 0.16], fc: 0xff8a6a, ring: 1.0, shake: 0.12 },
+  w_pinball: { core: [0.14, 0.12], body: [0.3, 0.2], fc: 0xd8dce4, ring: 1.3, shake: 0.14 },
+  w_gauss: { core: [0.2, 0.16], body: [0.42, 0.26], fc: 0x9a4a24, ring: 1.7, shake: 0.2 },
 };
 // Blade swings (player.melee's slash arc): market c = colour, w = width, k = brightness, core = keep the white core; war
 // warSparks = the arc is a ring of sparks instead of a streak (the saw).
@@ -211,6 +215,49 @@ Object.assign(WFX, {
     muzzle(g, x, y, z) { g.fx.ring(x, z, 0.25, 1.8, 0.18, hz() ? 0xff5a6a : 0x4fb82a, 1.8, y); tone(g, 'sine', 150, 65, 0.14, 0.22); },
     impact(g, p) { if (hz()) { g.fx.ring(p.x, p.z, 0.5, (p.aoe || 3.4) * 1.1, 0.35, 0xff5a6a, 2, 0.2); arcs(g.fx, p, 3, 0xff8a6a, 2.2); } else { g.fx.decal(p.x, p.z, (p.aoe || 3.4) * 0.65, 0xff5a7a); bits(g.fx, p, 10, [0xff4a6a, 0x3f9a2a, 0x222622], 6, 1.5, 0.14); } tone(g, 'sine', 95, 38, 0.22, 0.26); },
   },
+  w_canister: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.2, 1.3, 0.15, hz() ? 0xffb86c : 0xffffff, 1.5, y); tone(g, 'triangle', 320, 140, 0.08, 0.14); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0xffb86c, 9); else bits(g.fx, p, 5, [0x3a2a22, 0xd8442f, 0xffffff], 4, 1.2, 0.08); },
+  },
+  w_bunker: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.24, 1.8, 0.18, hz() ? 0xff8a3a : 0x6fd0ff, 1.8, y); tone(g, 'sawtooth', 180, 70, 0.12, 0.18); },
+    impact(g, p) { if (hz()) { g.fx.sparks(p.x, p.y, p.z, 8, 0xff8a3a, 12); g.fx.ring(p.x, p.z, 0.3, 3.2, 0.3, 0xff8a3a, 2, 0.2); } else bits(g.fx, p, 8, [0xff5a7a, 0x6fd0ff, 0xffd84a, 0x8dff6a], 6, 1.4, 0.12); },
+  },
+  w_siegegun: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.35, 3.2, 0.24, hz() ? 0xffb060 : 0xffffff, 2.2, y); puffs(g.fx, { x, y, z }, 6, 0.9); },
+    impact(g, p) { if (hz()) { g.fx.ring(p.x, p.z, 0.6, 5.8, 0.45, 0xffb060, 2, 0.1); arcs(g.fx, p, 3, 0xffb060, 2.6); } else { puffs(g.fx, p, 10, 1.3); g.fx.decal(p.x, p.z, 2.0, 0xfff8ec); } tone(g, 'sine', 65, 26, 0.32, 0.32); },
+  },
+  w_taro: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.2, 1.4, 0.16, 0xc48aff, 1.8, y); },
+    impact(g, p) { arcs(g.fx, p, 3, 0xc48aff, 2.0); if (!hz()) bits(g.fx, p, 6, [0xb47ae8, 0x2a1a38, 0xf2e4ff], 4, 1.3, 0.11); },
+  },
+  w_custard: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.25, 1.8, 0.2, 0xffe066, 1.9, y); },
+    impact(g, p) { g.fx.ring(p.x, p.z, 0.4, (p.aoe || 2.8) * 1.15, 0.35, 0xffc84a, 2, 0.2); if (!hz()) g.fx.decal(p.x, p.z, (p.aoe || 2.8) * 0.6, 0xffe066); },
+  },
+  w_taffy: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.18, 1.2, 0.14, hz() ? 0x7ae8ff : 0xff8ac4, 1.6, y); },
+    impact(g, p) { if (hz()) arcs(g.fx, p, 2, 0x7ae8ff, 1.4); else bits(g.fx, p, 4, [0xff8ac4, 0x7ae8ff], 4, 1.2, 0.09); },
+  },
+  w_gelato: { impact(g, p) { if (!hz() && Math.random() < 0.35) g.fx.decal(p.x, p.z, 0.45, 0xeaf8ff); } },
+  w_torch: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 3, 0x7ae8ff, 9); else if (Math.random() < 0.4) g.fx.decal(p.x, p.z, 0.4, 0xc8782a); } },
+  w_pocky: {
+    muzzle(g, x, y, z, ang) { g.fx.smoke(x - Math.sin(ang) * 0.6, y, z - Math.cos(ang) * 0.6, 1, 0.3); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xff8a6a, 8); else bits(g.fx, p, 4, [0x5a3220, 0xff9ac0, 0xf2c88a], 4, 1.1, 0.08); },
+  },
+  w_torpedo: {
+    muzzle(g, x, y, z, ang) { g.fx.smoke(x - Math.sin(ang) * 1.1, y, z - Math.cos(ang) * 1.1, 4, 0.55); tone(g, 'sine', 130, 55, 0.18, 0.24); },
+    impact(g, p) { g.fx.ring(p.x, p.z, 0.5, 5.2, 0.42, hz() ? 0xff9a4a : 0xffe08a, 2, 0.15); if (!hz()) bits(g.fx, p, 9, [0xe6b46a, 0x7fc24a, 0xd8442f], 6, 1.5, 0.13); },
+  },
+  w_prism: { beam(g, m, ex, ez) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.15, 0.15), m.z + (ez - m.z) * k, rand(-0.5, 0.5), rand(0.4, 1.4), rand(-0.5, 0.5), 0.35, 0.11, 0.03, 0xffffff, [0xff6aa8, 0xffe066, 0x6ae8ff][(Math.random() * 3) | 0], 0, 0, 0, 1.7); } },
+  w_brule: { beam(g, m, ex, ez) { if (Math.random() < 0.5) g.fx.sparks(ex, m.y, ez, 2, hz() ? 0xff9a3c : 0xffb84a, 8); } },
+  w_pinball: { scar(g, ax, az, bx, bz, y) { g.fx.beam(ax, y, az, bx, y, bz, hz() ? 0x9ae8ff : 0xffd84a, 0.06, 0.65, 1.5); } },
+  w_gauss: { scar(g, ax, az, bx, bz, y) { g.fx.beam(ax, y, az, bx, y, bz, hz() ? 0x7ae8ff : 0xffd27a, 0.08, 1.0, 1.7); } },
+  w_magnum: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.12, 0.9, 0.12, hz() ? 0xffd36b : 0xd8a878, 1.6, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0xffd36b, 11); else bits(g.fx, p, 4, [0x4a2c1a, 0xd8a878], 4, 1.0, 0.08); },
+  },
+  w_cutter: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xff6a3a, 9); else bits(g.fx, p, 3, [0xd8442f, 0xffe08a], 3, 1.0, 0.07); } },
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +318,22 @@ export const SIG = {
   w_salsa: ['drop', 'crumb', 'drip', 'splat', [0xd8442f, 0x8fd05a, 0xffe08a], 0xff8a4a],
   w_dimsum: ['puff', 'bubble', 'puff', 'steam', [0xfbf4e6, 0xe6c896, 0x8fd05a], 0xffb86c],
   w_melon: ['drop', 'bubble', 'star', 'splat', [0xff4a6a, 0x3f9a2a, 0x222622], 0xff5a6a],
+  w_canister: ['crumb', 'star', 'shard', 'pips', [0x3a2a22, 0xd8442f, 0xffffff], 0xffb86c],
+  w_bunker: ['ring', 'chevron', 'shard', 'scorch', [0xff5a7a, 0x6fd0ff, 0xffd84a], 0xff8a3a],
+  w_siegegun: ['ring', 'puff', 'ring', 'ringmark', [0xd8b078, 0xfff8ec], 0xffb060],
+  w_taro: ['bubble', 'ring', 'zap', 'ringmark', [0xb47ae8, 0x2a1a38, 0xf2e4ff], 0xc48aff],
+  w_custard: ['star', 'bubble', 'ring', 'pool', [0xffe066, 0xfff8d8, 0xd8881a], 0xffc84a],
+  w_taffy: ['drip', 'ring', 'spark', 'splat', [0xff8ac4, 0x7ae8ff], 0x7ae8ff],
+  w_gelato: ['flake', 'puff', 'flake', 'frost', [0xfff8ff, 0x9ae8ff, 0xffb8d8], 0x9ae8ff],
+  w_torch: ['spark', 'ember', 'drip', 'scorch', [0xfff4d0, 0xd8881a], 0x7ae8ff],
+  w_pocky: ['sliver', 'ember', 'crumb', 'pips', [0x5a3220, 0xff9ac0, 0xf2c88a], 0xff8a6a],
+  w_torpedo: ['puff', 'chevron', 'ring', 'pool', [0xe6b46a, 0x7fc24a, 0xd8442f], 0xff9a4a],
+  w_prism: ['shard', 'spark', 'star', 'ringmark', [0xff6aa8, 0xffe066, 0x6ae8ff], 0xff9ae8],
+  w_brule: ['ember', 'spark', 'shard', 'scorch', [0xffb84a, 0xc8782a, 0xfff4d0], 0xff9a3c],
+  w_pinball: ['spark', 'chevron', 'star', 'ringmark', [0xd8dce4, 0xffd84a, 0xff5a7a], 0x9ae8ff],
+  w_gauss: ['chevron', 'zap', 'zap', 'scorch', [0x9a4a24, 0xffd27a], 0x7ae8ff],
+  w_magnum: ['ring', 'drop', 'crumb', 'steam', [0x4a2c1a, 0xd8a878], 0xffd36b],
+  w_cutter: ['ring', 'sliver', 'crumb', 'splat', [0xd8442f, 0xffe08a, 0xd8dce4], 0xff6a3a],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1, leaf: 0 };
 const mk = (s) => ({ along: ALONG[s] ? 1 : 0 });

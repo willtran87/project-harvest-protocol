@@ -96,9 +96,8 @@ export function stance(P, L) {
   _lbox.setFromObject(src);
   const cw = Math.max(0.9, _lbox.max.x - _lbox.min.x), cd = Math.max(0.9, _lbox.max.z - _lbox.min.z);
   if (L.kind === 'ring') {
-    const yz = clamp(Math.max(1, (depth * 1.22) / 1.1, (P.beltX * 1.14) / 1.0), 1, 1.25);
-    const sx = clamp(1 + (yz - 1) * 0.2, 1, 1.04);
-    return { sx, sy: yz, sz: yz, limb: 1 };
+    const u = clamp(Math.max(1, (depth * 1.05) / 1.0, (P.beltX * 0.96) / 1.0), 1, 1.16);
+    return { sx: u, sy: u, sz: u, limb: 1 };
   }
   if (L.wheel && L.wheel.nodes && L.wheel.nodes.length === 1) {
     const u = clamp((P.beltX * 1.95) / cw, 1, 1.26);

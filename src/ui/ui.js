@@ -1,3 +1,4 @@
+// @ts-check
 import { tierOf, tierCost } from '../mech/species-data.js';
 import { rebindKey } from '../core/input.js';
 import { thumb } from './thumbs.js';
@@ -26,7 +27,8 @@ import { HudX, hudSettingsHtml } from './hudx.js';
 import { bossHud } from './bossbar.js';
 import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
 
-const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+/** @param {string} html @returns {HTMLElement} */
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 // the goal pointer (guide-fix): badge size, the label's reach below its centre, and the clamp's margins (side, top, bottom: as the hostile arrows)
@@ -102,9 +104,46 @@ export function sheetStats(lo, pilot, exts) {
 }
 
 export class UI {
+  /** @type {HTMLElement} */ root;
+  /** @type {any[]} */ ftPool = [];
+  /** @type {any} */ dlg = null;
+  /** @type {any} */ hubState;
+  /** @type {string | null} */ rebind = null;
+  /** @type {string | null} */ padRebind = null;
+  /** @type {number | undefined} */ _padAt;
+  /** @type {boolean} */ settingsOpen = false;
+  /** @type {boolean} */ pauseSettings = false;
+  /** @type {boolean} */ pauseGuide = false;
+  /** @type {string} */ saveMsg = '';
+  /** @type {any} */ onContinue = null;
+  /** @type {any} */ _veilT;
+  /** @type {number} */ _dipId = 0;
+  /** @type {number} */ _dwId = 0;
+  /** @type {number} */ _lwId = 0;
+  /** @type {number | undefined} */ _noteI;
+  /** @type {string} */ _lastHubTab = '';
+  /** @type {string} */ _lastHubTheme = '';
+  /** @type {any} */ _cineT;
+  /** @type {any} */ _bleedT;
+  /** @type {boolean} */ _saidDone = false;
+  /** @type {any} */ h = null;
+  /** @type {number} */ helpT = 0;
+  /** @type {number} */ mapT = 0;
+  /** @type {number} */ buffT = 0;
+  /** @type {string} */ buffKey = '';
+  /** @type {any} */ _ha = {};
+  /** @type {any} */ _mapBake = null;
+  /** @type {any} */ tut = null;
+  /** @type {any} */ _goal = null;
+  /** @type {any} */ _goalEl = null;
+  /** @type {number} */ _gpT = 0;
+  /** @type {DOMRect[] | undefined} */ _gpR;
+  /** @type {number} */ _psT = 0;
+  /** @type {any} */ wingEl = null;
+  /** @type {boolean} */ _wasPaused = false;
   constructor(app) {
     this.app = app;
-    this.root = document.getElementById('ui');
+    this.root = /** @type {HTMLElement} */ (document.getElementById('ui'));
     this.screen = el('<div id="screenroot" style="position:absolute;inset:0"></div>');
     this.hudEl = el('<div id="hud" class="hidden"></div>');
     this.floats = el('<div id="floats"></div>');
@@ -114,14 +153,14 @@ export class UI {
     this.cursor = el('<div id="cursor" class="hidden"><i></i></div>');
     this.cineEl = el('<div id="cine" class="hidden"><div class="bar t"></div><div class="bar b"></div><div class="card"><div class="cn"></div><div class="cs"></div></div><div class="lab"></div><div class="skip">any key to skip</div></div>');
     this.root.append(this.screen, this.hudEl, this.floats, this.bannerEl, this.cineEl, this.overlayEl, this.fadeEl, this.cursor);
-    this.ftPool = [];
+    this.ftPool = /** @type {any[]} */ ([]);
     for (let i = 0; i < 46; i++) { const d = el('<div class="ft hidden"></div>'); this.floats.append(d); this.ftPool.push({ d, life: 0, x: 0, y: 0, z: 0, T: 1 }); }
-    this.dlg = null; this.hubState = { tab: 'hangar', slot: 'wl', group: 'weapons', mission: null, filt: { own: 'all', sp: '', role: '' }, filtKind: '' };
+    this.dlg = null; this.hubState = /** @type {any} */ ({ tab: 'hangar', slot: 'wl', group: 'weapons', mission: null, filt: { own: 'all', sp: '', role: '' }, filtKind: '' });
     this.rebind = null; this.pauseSettings = false;
     this.build = new BuildScreen(this); // the Kitchen / Frame Bay build screen
     this.hudx = new HudX(this); this._tmpV = _v; this._tmpS = _s; this.partsRef = PARTS; this.missionsRef = MISSIONS; this.padRebind = null; // banner queue, prompts, field guide, comfort settings (ui/hudx.js)
     // a mouse button can be given to an action too while the settings panel is waiting
-    window.addEventListener('mousedown', (e) => { if (!this.rebind || e.button > 2 || e.button === 1 || (e.target.closest && e.target.closest('[data-a]'))) return; e.preventDefault(); e.stopImmediatePropagation(); const a = this.rebind, st = this.app.save.settings; this.rebind = null; const nb = rebindKey({ ...DEFAULT_BINDS, ...(st.binds || {}) }, a, 'Mouse' + e.button); if (nb) { st.binds = nb; this.app.applySettings(); } this._refreshSettings(); }, true);
+    window.addEventListener('mousedown', (e) => { const et = e.target instanceof HTMLElement ? e.target : null; if (!this.rebind || e.button > 2 || e.button === 1 || (et && et.closest('[data-a]'))) return; e.preventDefault(); e.stopImmediatePropagation(); const a = this.rebind, st = this.app.save.settings; this.rebind = null; const nb = rebindKey({ ...DEFAULT_BINDS, ...(st.binds || {}) }, a, 'Mouse' + e.button); if (nb) { st.binds = nb; this.app.applySettings(); } this._refreshSettings(); }, true);
     // while the settings panel is waiting for a key, that key goes nowhere else
     window.addEventListener('keydown', (e) => {
       if (!this.rebind) return;
@@ -150,10 +189,11 @@ export class UI {
 
   // ---------------- events ----------------
   _click(e) {
-    const t = e.target.closest('[data-a]');
+    const et = e.target instanceof HTMLElement ? e.target : null;
+    const t = /** @type {HTMLElement | null} */ (et && et.closest('[data-a]'));
     if (this.dlg && !t) { this._advance(); return; }
     if (!t) return;
-    const a = t.dataset.a, v = t.dataset.v, app = this.app;
+    const a = t.dataset.a || '', v = t.dataset.v || '', app = this.app;
     app.audio.init();
     if (ordersAction(this, a, v, t)) return; // mission list: locked rows, difficulty, launch feedback (ui/orders.js)
     app.audio.play('click');
@@ -209,22 +249,25 @@ export class UI {
     }
   }
   _hover(e, on) {
-    const t = e.target.closest('[data-a]');
+    const et = e.target instanceof HTMLElement ? e.target : null;
+    const t = et && et.closest('[data-a]');
     if (!t) return;
-    if (on && !t.contains(e.relatedTarget)) this.app.audio.play('hover');
+    if (on && !(e.relatedTarget instanceof Node && t.contains(e.relatedTarget))) this.app.audio.play('hover');
   }
   _input(e) {
-    const fk = e.target.dataset.f;
-    if (fk) { this.hubState.filt[fk] = e.target.value; this.renderHub(); return; }
-    const k = e.target.dataset.set;
+    const et = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (e.target instanceof HTMLElement ? e.target : null);
+    if (!et) return;
+    const fk = et.dataset.f;
+    if (fk) { this.hubState.filt[fk] = et.value; this.renderHub(); return; }
+    const k = et.dataset.set;
     if (!k) return;
     const s = this.app.save.settings;
-    s[k] = Number(e.target.value);
+    s[k] = Number(et.value);
     this.app.applySettings();
   }
 
   // the two questions the saved-games block asks, in the game's own panel (both skins)
-  _askReset(title, ok, stay) {
+  _askReset(title, ok, stay = false) {
     ask(this, { title, danger: true, ok, cancel: tx(['Keep my game', 'Keep it']),
       body: tx(['This empties the saved game in this slot: your coins, your parts and every course you have served. It cannot be undone. The other slots are not touched.', 'This deletes the record in this slot: scrap, parts and every cleared operation. It cannot be undone. Other slots are not affected.']),
       onOk: () => { this.saveMsg = ''; this.app.resetSave(); if (stay) this._refreshSettings(); } });
@@ -233,7 +276,7 @@ export class UI {
   _refreshSettings() { if (this.app.paused) this.showPause(); else if (this.app.state === 'title') this.showTitle(); }
   _settingsHtml(full) {
     const st = this.app.save.settings, b = { ...DEFAULT_BINDS, ...(st.binds || {}) }, ti = Theme.idx;
-    const binds = BIND_ACTIONS.map(([a, , lab]) => `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${this.rebind === a ? 'wait' : ''}" data-a="rebind" data-v="${a}">${this.rebind === a ? 'Press a key…' : esc(keyName(b[a]))}</button>`).join('');
+    const binds = BIND_ACTIONS.map((row) => { const a = /** @type {string} */ (row[0]), lab = /** @type {string[]} */ (row[2]); return `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${this.rebind === a ? 'wait' : ''}" data-a="rebind" data-v="${a}">${this.rebind === a ? 'Press a key…' : esc(keyName(b[a]))}</button>`; }).join('');
     return `<div class="settings">
       <div class="sethead">Sound</div>
       <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume" aria-label="Sound volume">
@@ -256,7 +299,7 @@ export class UI {
       ${hudSettingsHtml(st, this)}
       ${full ? `<div class="sethead">Saved games</div>
       <div class="savebox">
-        <span class="saveslots" role="group" aria-label="Slot">${slotInfo().map((s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}${i === currentSlot() ? ' (in use)' : ''}"><b>Slot ${i + 1}</b><small>${s ? (s.broken ? 'unreadable' : s.cleared + ' of 10') : 'new'}</small></button>`).join('')}</span>
+        <span class="saveslots" role="group" aria-label="Slot">${slotInfo().map((/** @type {any} */ s, i) => `<button class="btn alt small ${i === currentSlot() ? 'on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === currentSlot()}" title="${s ? (s.broken ? 'Unreadable' : s.cleared + ' of 10 cleared, ' + s.owned + ' parts') : 'Empty'}${i === currentSlot() ? ' (in use)' : ''}"><b>Slot ${i + 1}</b><small>${s ? (s.broken ? 'unreadable' : s.cleared + ' of 10') : 'new'}</small></button>`).join('')}</span>
         <div class="savelbl">Keep a copy of this slot</div>
         <span class="saveacts"><button class="btn alt small" data-a="saveexport">Copy as text</button><button class="btn alt small" data-a="savefile">Save a file</button></span>
         <div class="savelbl">Bring one back, or start over</div>
@@ -269,8 +312,8 @@ export class UI {
       <div class="bindnote">Click a row, then press a key or a mouse button. Arrow keys also move; L Shift and the middle mouse button also use the left pack. M, or holding Tab, enlarges the map.</div>
     </div>`;
   }
-  keys() { const b = { ...DEFAULT_BINDS, ...(this.app.save.settings.binds || {}) }, o = {}; for (const k of Object.keys(b)) o[k] = keyName(b[k]); return o; }
-  padConfirm() { const b = this.overlayEl.querySelector('.btn[data-a="continue"], .btn[data-a="retry"]'); if (b) b.click(); }
+  keys() { const b = /** @type {Record<string, string>} */ ({ ...DEFAULT_BINDS, ...(this.app.save.settings.binds || {}) }), o = /** @type {Record<string, string>} */ ({}); for (const k of Object.keys(b)) o[k] = keyName(b[k]); return o; }
+  padConfirm() { const b = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.btn[data-a="continue"], .btn[data-a="retry"]')); if (b) b.click(); }
 
   clearScreen() { this.screen.innerHTML = ''; this.overlayEl.innerHTML = ''; this._wasPaused = false; }
   fade(on, bare = false) {
@@ -486,7 +529,7 @@ export class UI {
     let count = 0;
     const pb = this.screen.querySelector('#photobar');
     if (pb) {
-      const c = pb.cloneNode(true);
+      const c = /** @type {HTMLElement} */ (pb.cloneNode(true));
       c.removeAttribute('id');
       c.classList.add('photo-ghost');
       for (const q of c.querySelectorAll('[id]')) q.removeAttribute('id');
@@ -497,7 +540,7 @@ export class UI {
       if (hub) {
         const sel = (includeTop ? '.topbar, ' : '') + '.bleft, .bright, .bgo, .left.orders, .ocol, .right.odetail, .obar';
         for (const p of hub.querySelectorAll(sel)) {
-          const c = p.cloneNode(true);
+          const c = /** @type {HTMLElement} */ (p.cloneNode(true));
           c.removeAttribute('id');
           for (const q of c.querySelectorAll('[id]')) q.removeAttribute('id');
           wrap.append(c);
@@ -533,7 +576,7 @@ export class UI {
       : '';
     const canLayer = !!(s.broke || s.finished || s.theme === 'horror');
     const curSlot = currentSlot(), slots = slotInfo();
-    const slotRow = `<div class="t-slots" role="group" aria-label="${ti ? 'Save slot' : 'Table slot'}"><span class="ts-lbl">${ti ? 'SLOT' : 'Table'}</span>${slots.map((si, i) => {
+    const slotRow = `<div class="t-slots" role="group" aria-label="${ti ? 'Save slot' : 'Table slot'}"><span class="ts-lbl">${ti ? 'SLOT' : 'Table'}</span>${slots.map((/** @type {any} */ si, i) => {
       const tag2 = si ? (si.broken ? '!' : `${si.cleared}/${MISSIONS.length}`) : (ti ? 'EMPTY' : 'new');
       return `<button class="tslot ${i === curSlot ? 'is-on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === curSlot}" title="${ti ? `Slot 0${i + 1}` : `Table #${i + 1}`} · ${esc(tag2)}"><b>${ti ? `0${i + 1}` : `#${i + 1}`}</b><small>${esc(tag2)}</small></button>`;
     }).join('')}</div>`;
@@ -577,14 +620,15 @@ export class UI {
   // A name card with letterbox bars: mission openers ('open') and boss introductions ('boss'). nameCard(null) clears it.
   nameCard(title, sub = '', dur = 2.4, kind = 'open') {
     const c = this.cineEl; clearTimeout(this._cineT);
-    if (!title) { c.classList.add('out'); this._cineT = setTimeout(() => { c.className = 'hidden'; c.querySelector('.lab').textContent = ''; }, 320); return; }
+    const lab = c.querySelector('.lab'), cn = c.querySelector('.cn'), cs = c.querySelector('.cs');
+    if (!title) { c.classList.add('out'); this._cineT = setTimeout(() => { c.className = 'hidden'; if (lab) lab.textContent = ''; }, 320); return; }
     if (c.className === kind) { c.className = 'hidden'; void c.offsetWidth; }
     c.className = kind;
-    c.querySelector('.cn').textContent = title; c.querySelector('.cs').textContent = sub || ''; c.querySelector('.lab').textContent = '';
+    if (cn) cn.textContent = title; if (cs) cs.textContent = sub || ''; if (lab) lab.textContent = '';
     this._cineT = setTimeout(() => this.nameCard(null), dur * 1000);
   }
   // the district the opening pass is crossing
-  cineLabel(text) { const l = this.cineEl.querySelector('.lab'); l.textContent = text || ''; if (l.classList.contains('in')) { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } else l.classList.add('in'); }
+  cineLabel(text) { const l = this.cineEl.querySelector('.lab'); if (!l) return; l.textContent = text || ''; if (l.classList.contains('in')) { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } else l.classList.add('in'); }
   // the war layer shows in the corners of the page for a blink
   bleed() { this.root.classList.add('bleed'); clearTimeout(this._bleedT); this._bleedT = setTimeout(() => this.root.classList.remove('bleed'), 150); }
   showPhoto() {
@@ -649,7 +693,7 @@ export class UI {
     if (hs.tab === 'hangar') {
       this._renderSheet(null);
       if (this.build && this.build._fit) {
-        this.build.fitR = null;
+        (/** @type {any} */ (this.build)).fitR = null;
         this.build._fit(0, hub);
         this.build.fitT = 0.45;
       }
@@ -683,7 +727,7 @@ export class UI {
     if (S.overloaded) lines.push(T('You are packed past the brim. It will go, but slowly, and it will not turn or hop the way you are used to.', 'Load above 100%. Deployable, but speed, turning and dash are cut hard.'));
     else if (S.weight / S.load > 0.9) lines.push(T('You are packed nearly to the brim. It will be a little slow to get going.', 'Load above 90%. Speed and dash recovery reduced.'));
     if (S.cooling < 17 && S.dpsL + S.dpsR > 260) lines.push(T('Spicy utensils, small fan. You will be pressing the cool-off key a lot.', 'High heat output, low cooling. Expect frequent venting.'));
-    const up = [P.head, P.core].find((p) => p.forms && tierOf(p.id) < 3 && s.scrap >= tierCost(p, tierOf(p.id)));
+    const up = [P.head, P.core].find((/** @type {any} */ p) => p.forms && tierOf(p.id) < 3 && s.scrap >= tierCost(p, tierOf(p.id)));
     if (up) lines.push(T(`Your ${up.name[0]} is ready to grow. Click it again.`, `${up.name[1]}: tier upgrade affordable.`));
     if (!lines.length) { const n = MISSIONS.filter((q) => s.missions[q.id]?.cleared).length; lines.push(n < 5 && !ti ? ['A tidy frame. Shall we see what is on the order sheet?', 'Nothing to fix. I checked. I always check.', 'You are humming. You only hum when the frame fits.'][n % 3] : T('Looks good to me. Orders are waiting.', 'Configuration nominal.')); }
     return lines[(s.totals ? s.totals.sorties : 0) % lines.length];
@@ -692,13 +736,13 @@ export class UI {
   // Before the break, a word on the screen slips into the other layer for a moment.
   leak(prog = 1) {
     if (Theme.idx || this.dlg) return;
-    const els = [...this.screen.querySelectorAll('.part .nm, .slot, .grp, .tab, .brand, .scrap small, .mission .nm, .sheet h3, .row .k')];
+    const els = /** @type {HTMLElement[]} */ ([...this.screen.querySelectorAll('.part .nm, .slot, .grp, .tab, .brand, .scrap small, .mission .nm, .sheet h3, .row .k')]);
     if (!els.length) return;
     const n = 1 + (prog >= 4 ? 1 : 0);
     for (let i = 0; i < n; i++) {
       const e = els[(Math.random() * els.length) | 0]; if (e.dataset.leak) continue;
-      const card = e.closest('[data-a="part"]'), mis = e.closest('[data-a="mission"]');
-      const pm = card && PARTS[card.dataset.v], mm = mis && MISSIONS.find((q) => q.id === mis.dataset.v);
+      const card = /** @type {HTMLElement | null} */ (e.closest('[data-a="part"]')), mis = /** @type {HTMLElement | null} */ (e.closest('[data-a="mission"]'));
+      const pm = card && card.dataset.v ? PARTS[card.dataset.v] : null, mm = mis && mis.dataset.v ? MISSIONS.find((q) => q.id === mis.dataset.v) : null;
       const warWord = pm ? pm.name[1] : mm && this.unlocked(MISSIONS.indexOf(mm)) ? mm.name[1] : ['HULL', 'SCRAP', 'WAR MANIFEST', 'FRAME BAY', 'SLEEPERS', 'THE CHORUS', 'LARDER NINE', 'DEPLOY', 'SEATS HELD'][(Math.random() * 9) | 0];
       const keep = e.innerHTML; e.dataset.leak = '1'; e.textContent = warWord; e.classList.add('leak');
       setTimeout(() => { if (e.isConnected) { e.innerHTML = keep; e.classList.remove('leak'); delete e.dataset.leak; } }, 180 + prog * 60);
@@ -726,7 +770,7 @@ export class UI {
       </div></div>`);
     this.overlayEl.append(node);
     document.body.classList.add('talking'); // dims the kitchen interface under the scene (style.css)
-    this.dlg = { id, sc, i: -1, n: 0, acc: 0, node, onDone, cv: node.querySelector('canvas'), who: node.querySelector('.who'), txt: node.querySelector('.txt') };
+    this.dlg = /** @type {any} */ ({ id, sc, i: -1, n: 0, acc: 0, node, onDone, cv: node.querySelector('canvas'), who: node.querySelector('.who'), txt: node.querySelector('.txt') });
     this._nextBeat();
   }
   _nextBeat() {
@@ -801,15 +845,15 @@ export class UI {
         <div class="panel wslot" id="h-wr">${thImg(parts.wr.id, this.app.save.paint, 'wi')}<div class="key"><span>RMB</span><span>${ti ? 'R' : 'Right'}</span></div><div class="nm">${esc(parts.wr.name[ti])}</div><div class="meter"><i></i></div></div>
       </div>
       <div class="panel help" id="h-help"><b>${esc(K.up + K.left + K.down + K.right)}</b> move · <b>Mouse</b> aim<br><b>LMB / RMB</b> ${L('utensils', 'weapons')} · <b>${esc(K.dash)}</b> dash<br><b>${esc(K.special)}</b> ${L('driver', 'pilot')} special · <b>${esc(K.packL)}</b> / <b>${esc(K.packR)}</b> ${L('packs', 'back units')}<br><b>${esc(K.vent)}</b> ${L('cool off', 'vent heat')} · <b>Esc</b> pause</div>`;
-    const q = (id) => this.hudEl.querySelector(id);
-    this.h = {
+    const q = (/** @type {string} */ id) => /** @type {any} */ (this.hudEl.querySelector(id));
+    this.h = /** @type {any} */ ({
       goal: q('#h-goal'), timer: q('#h-timer'), prog: q('#h-prog'), boss: q('#h-boss'), mini: q('#h-mini'), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'),
-      buffs: q('#h-buffs'), tut: q('#h-tut'), arrows: [...this.hudEl.querySelectorAll('.tarrow')], spec: q('#h-spec'), hp: q('#h-hp'), en: q('#h-en'), ht: q('#h-ht'), wl: q('#h-wl'), wr: q('#h-wr'), dash: q('#h-dash'), back: [q('#h-back0'), q('#h-back1')], help: q('#h-help'),
-    };
+      buffs: q('#h-buffs'), tut: q('#h-tut'), arrows: /** @type {HTMLElement[]} */ ([...this.hudEl.querySelectorAll('.tarrow')]), spec: q('#h-spec'), hp: q('#h-hp'), en: q('#h-en'), ht: q('#h-ht'), wl: q('#h-wl'), wr: q('#h-wr'), dash: q('#h-dash'), back: [q('#h-back0'), q('#h-back1')], help: q('#h-help'),
+    });
     this.helpT = this.app.save.missions.m1?.cleared ? 6 : 9;
     this.mapT = 0; this.buffT = 0; this.buffKey = ''; this._ha = {};
     if (game && game.world) this._mapBake = this._bakeMap(game.world, ti); // baked behind the loading screen rather than on Frame 1 of the fly-over
-    this.tut = { id: null, hold: 0, moved: 0, lx: p.x, lz: p.z, doneT: 0, wait: 2.5 };
+    this.tut = /** @type {any} */ ({ id: null, hold: 0, moved: 0, lx: p.x, lz: p.z, doneT: 0, wait: 2.5 });
     this.app.save.tut = this.app.save.tut || {};
     if (this.app.save.missions.m1?.cleared || game.mission.id !== 'm1') { this.helpT = 0; this.h.help.style.display = 'none'; } // the controls box is for the very first outing only
     this.hudx.show(game);
@@ -895,7 +939,7 @@ export class UI {
   // Timers for whatever is active on the frame right now, good or bad.
   _hudBuffs(p, dt) {
     this.buffT -= dt; if (this.buffT > 0) return; this.buffT = 0.1;
-    const B = [], add = (t, cozy, war, bad, extra) => { if (t > 0.05) B.push([L(cozy, war) + (extra || ''), t, bad]); };
+    const B = /** @type {any[]} */ ([]), add = (t, cozy, war, bad = false, extra = '') => { if (t > 0.05) B.push([L(cozy, war) + (extra || ''), t, bad]); };
     add(Math.max(p.shellT || 0, p.invulnT || 0), 'Safe', 'IMMUNE');
     add(p.immuneT || 0, 'Fresh', 'HAZARD IMMUNE');
     if ((p.barrier || 0) > 0.5) add(p.jellyT || 0, 'Wrapped', 'BARRIER', false, ' ' + Math.ceil(p.barrier));
@@ -907,7 +951,7 @@ export class UI {
     const key = B.map((b) => b[0]).join('|');
     if (key !== this.buffKey) { this.buffKey = key; this.h.buffs.innerHTML = B.map((b) => `<span class="buff ${b[2] ? 'bad' : ''} ${b[3] ? 'soon' : ''}">${esc(b[0])} <b></b></span>`).join(''); }
     const els = this.h.buffs.children;
-    for (let i = 0; i < B.length && i < els.length; i++) els[i].lastElementChild.textContent = B[i][1] < 10 ? B[i][1].toFixed(1) : Math.ceil(B[i][1]);
+    for (let i = 0; i < B.length && i < els.length; i++) { const lc = els[i].lastElementChild; if (lc) lc.textContent = String(B[i][1] < 10 ? B[i][1].toFixed(1) : Math.ceil(B[i][1])); }
   }
   // Arrows at the screen edge for hostiles you cannot see: the boss first, then whoever is closest.
   _hudArrows(game) {
@@ -939,6 +983,7 @@ export class UI {
     if (game.state !== 'play') { node.classList.add('hidden'); return; }
     const packs = p.backs.filter((b) => b.bk !== 'none' && b.cd).length, usable = (i) => p.backs[i].bk !== 'none' && p.backs[i].cd && p.backCds[i] <= 0;
     const one = packs === 1 ? (p.backs[0].bk !== 'none' ? 0 : 1) : 0;
+    /** @type {Array<[string, () => any, () => any, [string, string[]]]>} */
     const steps = [
       ['move', () => true, () => T.moved > 5, [K.up + K.left + K.down + K.right, ['Walk about. The mouse points your mitts.', 'MOVE. THE MOUSE AIMS.']]],
       ['fire', () => true, () => { if (inp.mb[0] || inp.mb[2]) T.hold += dt; return T.hold > 0.5; }, ['LMB / RMB', ['Left click serves the left utensil, right click the right.', 'LEFT AND RIGHT MOUSE FIRE THE LEFT AND RIGHT WEAPONS.']]],
@@ -965,7 +1010,7 @@ export class UI {
     const half = W.half || 58, sb = (W.shape && W.shape.bounds) || {}, x0 = sb.x0 ?? sb.minX ?? -half, x1 = sb.x1 ?? sb.maxX ?? half, z0 = sb.z0 ?? sb.minZ ?? -half, z1 = sb.z1 ?? sb.maxZ ?? half;
     const cs = Math.max(1.5, Math.max(x1 - x0, z1 - z0) / 110), nx = Math.max(2, Math.ceil((x1 - x0) / cs)), nz = Math.max(2, Math.ceil((z1 - z0) / cs));
     const cv = document.createElement('canvas'); cv.width = nx; cv.height = nz;
-    const c2 = cv.getContext('2d'), img = c2.createImageData(nx, nz), D = img.data;
+    const c2 = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')), img = c2.createImageData(nx, nz), D = img.data;
     const tints = ti ? [[20, 44, 34], [22, 38, 52], [44, 30, 46], [48, 40, 24], [24, 46, 46]] : [[236, 222, 190], [214, 232, 214], [244, 214, 204], [216, 226, 240], [244, 232, 176]];
     const ds = W.districts || [], idx = new Map();
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -1101,7 +1146,7 @@ export class UI {
     if (!key) { if (this.wingEl) { this.wingEl.remove(); this.wingEl = null; } return; }
     const ti = Theme.idx, first = key === 'arrive';
     if (this.wingEl) this.wingEl.remove();
-    const n = (this.wingEl = el(`<div id="wingcard" class="panel ${first ? 'first' : ''}"><canvas></canvas><div><b class="wn">${ti ? 'LINE 22' : 'Line 22'}</b>${first ? `<i class="wr">${ti ? 'WINGMATE // FREED ON WAVE 4' : 'your sous chef, on your wing'}</i>` : ''}<span class="wl">${esc(String(text).replace(/^LINE 22:? /, ''))}</span></div></div>`));
+    const n = (this.wingEl = /** @type {any} */ (el(`<div id="wingcard" class="panel ${first ? 'first' : ''}"><canvas></canvas><div><b class="wn">${ti ? 'LINE 22' : 'Line 22'}</b>${first ? `<i class="wr">${ti ? 'WINGMATE // FREED ON WAVE 4' : 'your sous chef, on your wing'}</i>` : ''}<span class="wl">${esc(String(text).replace(/^LINE 22:? /, ''))}</span></div></div>`)));
     n._cv = n.querySelector('canvas'); n._mood = { arrive: 'bright', mark: 'resolved', guard: 'concerned', low: 'resolved', leave: 'concerned' }[key] || 'resolved'; n._t = first ? 4.6 : 3.4;
     this.root.insertBefore(n, this.overlayEl);
     this.app.audio.play('talk', { f: 380, wave: 'triangle' });
@@ -1112,7 +1157,7 @@ export class UI {
     const b = el(`<div class="panel bn ${kind}">${esc(text)}</div>`);
     if (!Theme.idx && /^Tabs\b/.test(String(text))) this.app.audio.play('tabs', { mood: kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     this.bannerEl.append(b);
-    while (this.bannerEl.children.length > 2) this.bannerEl.firstChild.remove();
+    while (this.bannerEl.children.length > 2 && this.bannerEl.firstElementChild) this.bannerEl.firstElementChild.remove();
     setTimeout(() => { b.classList.add('out'); setTimeout(() => b.remove(), 320); }, dur * 1000);
   }
   floatText(x, y, z, text, cls = 'dmg') {
@@ -1196,9 +1241,9 @@ export class UI {
       const fill = Math.max(8, Math.min(100, Math.round((r.total / 2600) * 100)));
       if (card) card.classList.add('thanks');
       if (sub) sub.insertAdjacentHTML('afterend', `<div class="thankrow"><div class="notes"><div class="stamp">Thank you!</div>${notes.slice(0, 4).map(([t, by], i) => `<div class="tnote" style="--i:${i};--r:${[-1.2, 0.9, -0.5, 1.4][i]}deg"><i>“${esc(t)}”</i><span>— ${esc(by)}</span></div>`).join('')}</div><div class="tipjar"><div class="jar"><div class="fill" style="height:0%"></div><span>+${r.total.toLocaleString()}</span></div><small>tip jar</small></div></div>`);
-      const fl = this.overlayEl.querySelector('.tipjar .fill'); if (fl) setTimeout(() => { fl.style.height = fill + '%'; this.app.audio.play('coin'); setTimeout(() => this.app.audio.play('coin'), 180); setTimeout(() => this.app.audio.play('coin'), 360); }, 350);
+      const fl = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.tipjar .fill')); if (fl) setTimeout(() => { fl.style.height = fill + '%'; this.app.audio.play('coin'); setTimeout(() => this.app.audio.play('coin'), 180); setTimeout(() => this.app.audio.play('coin'), 360); }, 350);
       // now and then the ledger shows the wrong word for a moment
-      const first = this.overlayEl.querySelector('.lines span');
+      const first = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.lines span'));
       if (first && Math.random() < 0.4) { const keep = first.textContent; first.textContent = 'Sleepers woken'; first.style.color = '#a01818'; setTimeout(() => { first.textContent = keep; first.style.color = ''; }, 360); }
     }
   }

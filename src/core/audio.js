@@ -14,10 +14,14 @@ const COZY_LOOP = {
   w_snow: { f: 1046, f2: 1568, peak: 0.04 },                // snow cone: a thin, high, cold whistle
   w_tesla: { f: 196, f2: 294, w: 'square', wob: 13, peak: 0.035 }, // wasabi arc: a buzzy, sneezy rasp
   w_straw: { f: 330, f2: 247, wob: 3, peak: 0.06 },         // bendy straw: a slurp that rises and falls
+  w_prism: { f: 659, f2: 988, wob: 5, peak: 0.05 },         // rock candy: shimmering crystal chord
+  w_brule: { f: 392, f2: 587, w: 'sawtooth', wob: 9, peak: 0.045 }, // glaze torch: crackling sugar sear
   w_flame: { f: 2200, q: 1.2 },                             // hot sauce: a pan's sizzle
   w_chili: { f: 1500, q: 0.8, peak: 0.12 },                 // chili breath: a deeper, rougher hiss
   w_wok: { f: 4200, hp: true, peak: 0.08 },                 // wok burner: a high, crackling sear
   w_curry: { f: 1100, q: 1.6, peak: 0.09 },                 // curry ladle: a bubbling simmer
+  w_gelato: { f: 3400, hp: true, peak: 0.06 },              // frosting bag: frosty airy whip
+  w_torch: { f: 2800, q: 2.0, peak: 0.09 },                 // caramel torch: focused blowtorch hiss
 };
 // Market fire sounds of single weapons that would otherwise share their kind's voice (prt-weapons). (a = this, p pitch, v volume)
 const COZY_FIRE = {
@@ -36,6 +40,11 @@ const COZY_FIRE = {
   w_tender: (a, p, v) => { a.tone('sine', 180 * p, 72 * p, 0.16, 0.32 * v); a.noise(0.09, 0.2 * v, { type: 'lowpass', f0: 1600, f1: 360 }); },
   w_lash: (a, p, v) => { a.noise(0.11, 0.22 * v, { type: 'bandpass', f0: 900, f1: 5200, q: 2.2, attack: 0.015 }); a.tone('triangle', 980 * p, 2200 * p, 0.04, 0.09 * v, { t: 0.05 }); },
   w_slicer: (a, p, v) => { a.noise(0.075, 0.16 * v, { type: 'highpass', f0: 4600, f1: 2400 }); a.tone('sine', 1650 * p, 1150 * p, 0.05, 0.06 * v); },
+  w_siegegun: (a, p, v) => { a.tone('sine', 310 * p, 78 * p, 0.14, 0.34 * v); a.noise(0.08, 0.2 * v, { type: 'bandpass', f0: 1400, f1: 420, q: 1.6 }); }, // cork pop!
+  w_pocky: (a, p, v) => { a.tone('triangle', 920 * p, 540 * p, 0.04, 0.09 * v); a.noise(0.04, 0.08 * v, { type: 'highpass', f0: 3800 }); }, // crisp snap
+  w_pinball: (a, p, v) => { a.tone('sine', 880 * p, 1760 * p, 0.09, 0.16 * v); a.tone('triangle', 440 * p, 220 * p, 0.06, 0.1 * v); }, // plunger ding!
+  w_magnum: (a, p, v) => { a.tone('sine', 210 * p, 85 * p, 0.09, 0.26 * v); a.noise(0.05, 0.16 * v, { type: 'lowpass', f0: 2200, f1: 600 }); }, // heavy tamp
+  w_cutter: (a, p, v) => { a.noise(0.07, 0.14 * v, { type: 'highpass', f0: 5200, f1: 2600 }); a.tone('sawtooth', 780 * p, 1280 * p, 0.05, 0.07 * v); }, // spinning wheel zip
 };
 
 // Every cue the game may play: [category, priority, minimum gap in ms].

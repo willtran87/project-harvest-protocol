@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { Theme } from '../core/theme.js';
 import { clamp, rand } from '../core/util.js';
 import { inflict } from './status.js';
+import { rmTick, rmReady } from './rangedmech.js';
 
 const war = () => Theme.idx === 1;
 const say = (g, P, cozy, horror, cls) => g.floatText(P.x, 3.8 + (P.gy || 0), P.z, Theme.idx ? horror : cozy, Theme.idx ? cls || 'grim' : 'cozy');
@@ -45,11 +46,12 @@ export function wmTick(P, gun, dt, held, can) {
     beep(g, 2.5, 0.32);
     return true;
   }
+  if (rmTick(P, gun, dt, held, can, fresh)) return true;
   if (d.lobCharge) {
-    const LC = d.lobCharge;
+    const LC = d.lobCharge, chgMul = (P.stats && P.stats.chargeMul) || 1;
     if (held && can && gun.cd <= 0) {
-      if (!gun._lcOn) { gun._lcOn = true; gun.lobChg = 0; gun.lobHold = 0; g.audio.play('charge', { dur: LC.t, vol: 0.35 }); }
-      gun.lobChg = Math.min(LC.t, (gun.lobChg || 0) + dt);
+      if (!gun._lcOn) { gun._lcOn = true; gun.lobChg = 0; gun.lobHold = 0; g.audio.play('charge', { dur: LC.t / chgMul, vol: 0.35 }); }
+      gun.lobChg = Math.min(LC.t, (gun.lobChg || 0) + dt * chgMul);
       const k = clamp(gun.lobChg / LC.t, 0, 1), m = P.mech.muzzle(gun.side, _m);
       if (P.mech.cock) P.mech.cock(gun.side, 'slam', k * 0.72);
       if (Math.random() < dt * (28 + k * 48)) g.fx.glow.spawn(m.x + rand(-0.45, 0.45), m.y + rand(-0.45, 0.45), m.z + rand(-0.45, 0.45), 0, rand(0.2, 1), 0, 0.14, 0.12 + k * 0.08, 0.02, d.color, k > 0.5 ? 0xffffff : d.color, 0, 0, 0, 2);
@@ -88,9 +90,9 @@ const _m = new THREE.Vector3();
 
 // The built-up pressure goes as one fused fireball to the cursor: a wide blast that sets everything in it alight.
 function vent(P, gun, d, V) {
-  const g = P.game, m = P.clearMuzzle(P.mech.muzzle(gun.side, _m)), ang = P.fireAngle(m), sp = 24;
-  const dist = clamp(Math.hypot(P.aimPoint.x - m.x, P.aimPoint.z - m.z), 4, d.range * P.stats.rangeMul);
-  g.proj.spawn({ team: 0, kind: 'shell', x: m.x, y: m.y, z: m.z, ang, speed: sp, life: dist / sp, dmg: V.dmg * P.dmgMul(), aoe: V.aoe, wid: 0.55, len: 0.7, r: 0.45, color: war() ? 0xff7a2a : d.color, style: d.id, status: { burn: V.burn } }); // a red chili (market) / an orange fireball (war): combat.js FOOD / WAR / TRAILS w_chili
+  const g = P.game, S = P.stats, m = P.clearMuzzle(P.mech.muzzle(gun.side, _m)), ang = P.fireAngle(m), sp = 24;
+  const dist = clamp(Math.hypot(P.aimPoint.x - m.x, P.aimPoint.z - m.z), 4, d.range * S.rangeMul * (S.beamMul || 1));
+  g.proj.spawn({ team: 0, kind: 'shell', x: m.x, y: m.y, z: m.z, ang, speed: sp, life: dist / sp, dmg: V.dmg * P.dmgMul() * (S.splashMul || 1), aoe: V.aoe * (S.aoeMul || 1), wid: 0.55, len: 0.7, r: 0.45, color: war() ? 0xff7a2a : d.color, style: d.id, heavy: true, status: { burn: V.burn } }); // a red chili (market) / an orange fireball (war): combat.js FOOD / WAR / TRAILS w_chili
   P.addHeat(d.heat * 6 * (gun.fxH || 1));
   g.fx.muzzle(m.x, m.y, m.z, ang, d.color, 2); g.fx.ring(m.x, m.z, 0.3, 2.2, 0.22, d.color, 2, m.y); P.mech.kick(gun.side, 1.4);
   g.audio.play('cannon', { wid: d.id, dmg: V.dmg });
@@ -116,13 +118,19 @@ export function wmShot(P, gun, d, m, surge) {
 
 // A charged weapon that can be held past its charge (the rail). True = handled here.
 export function wmCharge(P, gun, dt, held, can) {
-  const d = gun.def, O = d.over, g = P.game;
+  const d = gun.def, O = d.over, g = P.game, chgMul = (P.stats && P.stats.chargeMul) || 1;
   if (!O) return false;
   if (held && can && gun.cd <= 0) {
-    if (gun.charge === 0) g.audio.play('charge', { dur: O.t });
-    gun.charge += dt;
+    if (gun.charge === 0) g.audio.play('charge', { dur: O.t / chgMul });
+    gun.charge += dt * chgMul;
     const m = P.mech.muzzle(gun.side, _m), k = clamp((gun.charge - d.charge) / (O.t - d.charge), 0, 1);
     if (Math.random() < dt * (40 + k * 60)) g.fx.glow.spawn(m.x + rand(-0.6, 0.6), m.y + rand(-0.6, 0.6), m.z + rand(-0.6, 0.6), 0, 0, 0, 0.12, 0.12 + k * 0.1, 0.02, d.color, k > 0.5 ? 0xffffff : d.color, 0, 0, 0, 2.2);
+    if ((gun._aimLineT = (gun._aimLineT || 0) - dt) <= 0) {
+      gun._aimLineT = 0.05;
+      const ang = P.fireAngle(m), len = d.range * ((P.stats && P.stats.rangeMul) || 1);
+      const dist = g.world.rayHit(m.x, m.z, Math.sin(ang), Math.cos(ang), len);
+      g.fx.beam(m.x, 0.22 + (P.gy || 0), m.z, m.x + Math.sin(ang) * dist, 0.22 + (P.gy || 0), m.z + Math.cos(ang) * dist, war() ? d.color : 0xffffff, 0.03 + k * 0.045, 0.06, 1.3);
+    }
     if (gun.charge >= d.charge && !gun.rdy) { gun.rdy = true; beep(g, 1.6, 0.25); g.fx.ring(m.x, m.z, 0.9, 0.3, 0.15, d.color, 1.8, m.y); }
     if (gun.charge >= O.t && gun.aimed()) release(P, gun, 1);
   } else if (gun.charge >= d.charge && can && gun.cd <= 0) { if (gun.aimed()) release(P, gun, clamp((gun.charge - d.charge) / (O.t - d.charge), 0, 1)); } // (a let-go while the arms swing fires once they are round)
@@ -190,6 +198,8 @@ function releaseLob(P, gun, k) {
 
 // How full the hand's meter is on the HUD while a mechanic owns it (null = the usual rule).
 export function wmReady(gun) {
+  const rm = rmReady(gun);
+  if (rm !== null) return rm;
   const d = gun.def;
   if (d.mag && gun.reloadT > 0) return 1 - gun.reloadT / d.mag.reload;
   if (d.over) return clamp(gun.charge / d.over.t, 0, 1);

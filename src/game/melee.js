@@ -134,12 +134,12 @@ export function meleeTick(P, gun, dt, held, can) {
   if (gun._quick && gun.cd > 0) { gun._quick = false; gun.cd *= 0.88; }
   if (!d.charge || !d.hold) return false;
 
-  const g = P.game, H = d.hold, style = d.slam ? 'slam' : d.style || 'thrust';
+  const g = P.game, H = d.hold, style = d.slam ? 'slam' : d.style || 'thrust', chgMul = (P.stats && P.stats.chargeMul) || 1;
   const rangeK = P.stats.rangeMul * (gun.fxRng || 1), splitK = P.ext && P.ext.split ? 1.25 : 1;
 
   if (held && can && gun.cd <= 0) {
-    if (gun.charge === 0) g.audio.play('charge', { dur: d.charge });
-    gun.charge += dt;
+    if (gun.charge === 0) g.audio.play('charge', { dur: d.charge / chgMul });
+    gun.charge += dt * chgMul;
     const ck = clamp(gun.charge / d.charge, 0, 1), k = clamp((gun.charge - d.charge) / Math.max(0.05, H - d.charge), 0, 1);
     if (P.mech.cock) P.mech.cock(gun.side, style, ck);
     if (d.rush && P.mech) P.mech.dip = Math.max(P.mech.dip || 0, 0.22 * ck);
@@ -150,7 +150,7 @@ export function meleeTick(P, gun, dt, held, can) {
       if (!gun._tele || gun._tele.dead) gun._tele = tele(g).lane(P.x, P.z, P.aim, len, wid, H, 'own', P);
       gun._tele.x = P.x; gun._tele.z = P.z; gun._tele.a = P.aim; gun._tele.len = len; gun._tele.wid = wid; gun._tele.t = Math.min(H * 0.96, gun.charge);
     } else if (d.slam) {
-      const dist = d.slam.dist * rangeK, sr = d.slam.r * (1 + 0.16 * k) * (gun.fxAoe || 1) * splitK;
+      const dist = d.slam.dist * rangeK, sr = d.slam.r * (1 + 0.16 * k) * (gun.fxAoe || 1) * ((P.stats && P.stats.aoeMul) || 1) * splitK;
       const sx = P.x + Math.sin(P.aim) * dist, sz = P.z + Math.cos(P.aim) * dist;
       if (!gun._tele || gun._tele.dead) gun._tele = tele(g).circle(sx, sz, sr, H, 'own', P);
       gun._tele.x = sx; gun._tele.z = sz; gun._tele.r = sr; gun._tele.t = Math.min(H * 0.96, gun.charge);

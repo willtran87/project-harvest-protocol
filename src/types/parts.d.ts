@@ -52,7 +52,8 @@ declare namespace HP {
     snd: string;
     pellets?: number; kick?: number; aoe?: number; spin?: number; burst?: number; charge?: number; hold?: number; dpsK?: number; leech?: number; heatScale?: number; chill?: number; lunge?: number; step?: number;
     fuse?: boolean; whiff?: number; pin?: number; focus?: boolean; ap?: boolean; arc?: number; deflect?: boolean; wc?: string; single?: boolean; line?: number; dashMul?: number; dashRefund?: number;
-    shove?: number; breach?: number; stun?: number; flank?: number; style?: string; laneWid?: number;
+    shove?: number; breach?: number; stun?: number; flank?: number; style?: string; laneWid?: number; wideBeam?: number; brittle?: number; dripZone?: boolean; lineCool?: number; execReset?: number;
+    recoilBack?: number; muzzleClear?: number; redline?: number; fanDash?: number;
     combo?: { n: number; win: number; mul: number; arc?: number; range?: number; shove?: number };
     rush?: { len: number; maxLen: number; wid: number; spd?: number };
     slam?: { dist: number; r: number };
@@ -68,6 +69,13 @@ declare namespace HP {
     pull?: { dist: number; t: number; open: number };
     still?: { t: number; dmg: number; aoe: number };
     lobCharge?: { t: number; mul: number; aoe: number; overHi?: number };
+    sunCharge?: { t: number; mul: number; aoe: number };
+    salvoLock?: { t: number; min: number; max: number; r: number };
+    refract?: { n: number; ang: number; r: number; k: number };
+    sweepSear?: { dmg: number; cd: number; burn: number };
+    guardPop?: { r: number; dmg: number };
+    ricochet?: { n: number; mul: number; r: number };
+    stakeArc?: { delay: number; k: number };
     /** per-weapon extras; their inner shapes differ by weapon (being edited: see the weapon entries in parts.js) */
     rider?: Record<string, any>;
     fl?: Record<string, any>;
@@ -75,7 +83,7 @@ declare namespace HP {
   }
   interface BackPart extends PartBase { kind: 'back'; weight: number; power: number; /** which back unit it is ('none', 'missile', 'mortar', 'repair', ...) */ bk: string; dmg?: number; aoe?: number; count?: number; cd?: number; heal?: number; charges?: number; rate?: number; dur?: number; range?: number; amount?: number }
   interface ShoulderPart extends PartBase { kind: 'shoulder'; auto?: string; sh?: string }
-  interface WmodPart extends PartBase { kind: 'wmod'; wm?: { dmg?: number; rate?: number; heat?: number; range?: number; speed?: number; spread?: number; spreadAdd?: number; arc?: number; rider?: Record<string, any> } }
+  interface WmodPart extends PartBase { kind: 'wmod'; wm?: { dmg?: number; rate?: number; heat?: number; range?: number; speed?: number; spread?: number; spreadAdd?: number; arc?: number; aoe?: number; aoeAdd?: number; rider?: Record<string, any> } }
   interface DashPart extends PartBase { kind: 'dash'; dash?: Dash }
   interface TunePart extends PartBase { kind: 'tune' }
   interface PerkPart extends PartBase { kind: 'perk' }

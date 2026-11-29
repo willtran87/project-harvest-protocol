@@ -7,7 +7,7 @@
 // this file on every change of shape.
 declare namespace HP {
   /** One mission's record. `side` and `diff` are only present once earned. */
-  interface MissionRecord { cleared: boolean; best: number; side?: true; /** hardest difficulty cleared on */ diff?: 0 | 1 | 2 }
+  interface MissionRecord { cleared: boolean; best: number; side?: boolean; /** hardest difficulty cleared on */ diff?: 0 | 1 | 2 }
 
   /** What a visit charted for the mission list's map (ui/orders.js). Only pictures: dropped, never repaired. */
   interface Survey { t: number[] | null; g: number[][]; o: number[][]; s: number[] | null; mb: number[] | null; sn: string[] | null; sp: string[] }
@@ -63,6 +63,7 @@ declare namespace HP {
     /** how the last mission went, for Tabs to remark on */
     last: Record<string, any> | null;
     recovered: number;
+    totals?: { kills: number; time: number; sorties: number; earned: number };
     tops: string[];
     topPick: string[];
     /** mission id -> reward slots already given ('clear', 'side', 'mini', 'par', 'spicy') */

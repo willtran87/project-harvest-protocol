@@ -1,3 +1,4 @@
+// @ts-check
 // The market made homely: comforts, food on show, small lives going on, seasonal dressing, charming mess that gets tidied,
 // and the dream's little temptations. Every piece has a war-layer counterpart built at the same spot, so the layers flip one for one.
 // Nothing here collides: frames knock things over, and when the fight moves on somebody puts them back.
@@ -17,12 +18,12 @@ const SEASON = { m1: 'spring', m2: 'seaside', m3: 'fete', m4: 'harvest', m5: 'wi
 const CHEERS = ['Ooh!', 'Bravo!', 'Lovely!', 'Hooray!', 'Encore!', 'So tidy!'];
 
 function blob() {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function card(lines, war) { // a little standing card with writing on it
-  const c = document.createElement('canvas'); c.width = 128; c.height = 80; const x = c.getContext('2d');
+  const c = document.createElement('canvas'); c.width = 128; c.height = 80; const x = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   x.fillStyle = war ? '#14181c' : '#fff6e4'; x.fillRect(0, 0, 128, 80); x.strokeStyle = war ? '#2ee6ff' : '#c86a3a'; x.lineWidth = 4; x.strokeRect(4, 4, 120, 72);
   x.fillStyle = war ? '#9ff0ff' : '#6a3a2a'; x.textAlign = 'center'; x.font = 'bold 15px Georgia, serif'; x.fillText(lines[0], 64, 30); x.font = 'bold 17px Georgia, serif'; x.fillText(String(lines[1]).slice(0, 13), 64, 56);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
@@ -121,8 +122,25 @@ const MAKE = {
 };
 
 export class Cozy {
+  /** @type {any[]} */ items;
+  /** @type {any[]} */ folk;
+  /** @type {any[]} */ spots;
+  /** @type {any} */ pool;
+  /** @type {any} */ steam;
+  /** @type {any} */ fruit;
+  /** @type {any[]} */ puffs = [];
+  /** @type {any[]} */ kettles = [];
+  /** @type {any[]} */ rolls = [];
+  /** @type {any} */ seen;
+  /** @type {any} */ _M;
+  /** @type {any} */ _C;
+  /** @type {number} */ stT = 0;
+  /** @type {number} */ scanT = 0;
+  /** @type {any} */ run = null;
+  /** @type {any} */ poolSpots;
+
   constructor(game, o = {}) {
-    this.game = game; this.war = o.war ?? !!Theme.idx; this.scene = o.scene || game.scene; this.items = []; this.folk = []; this.t = 0; this.cullT = 0; this.cheerT = 3; this.said = {};
+    this.game = game; this.war = o.war ?? !!Theme.idx; this.scene = o.scene || game.scene; this.items = []; this.folk = []; this.t = 0; this.cullT = 0; this.cheerT = 3; /** @type {Record<string, any>} */ this.said = {};
     const W = game.world, P = W && W.plan; this.world = W;
     const save = (game.app && game.app.save) || {}; this.perfect = !this.war && !!save.broke; this.tier = game.tier || 0;
     this.spots = o.spots || null; const fresh = !this.spots; if (fresh) this.spots = [];
@@ -159,7 +177,7 @@ export class Cozy {
     try { this.run = new Bystanders(this); } catch (e) { report('cozy:bystanders', e); this.run = null; } // they get out of a fight (bystanders.js)
   }
 
-  _mesh(fn) { const b = new Builder(); fn(b); const m = b.build(); m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.userData.dyn = true; return m; }
+  _mesh(fn) { const b = new Builder(); fn(b); const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.userData.dyn = true; return m; }
   _build(s, rng) {
     const w = this.war, name = (() => { const lo = (this.game.app && this.game.app.save && this.game.app.save.loadout) || {}; const p = PARTS[lo.core] || PARTS[lo.head]; return (p && (p.species ? p.species[0].toUpperCase() + p.species.slice(1) : (Array.isArray(p.name) ? p.name[this.war ? 1 : 0] : p.name))) || 'You'; })();
     let m;

@@ -9,6 +9,7 @@ import { MUN } from './munitions.js';
 import { tele, teleColor } from './telegraph.js';
 import { control, shoveK } from './control.js';
 import { inflict } from './status.js';
+import { rmProjStep, ruptureCanister, embedBunker, applySmartBounce } from './rangedmech.js';
 
 // riders a blast hands to everything inside it (combat._aoeStatus)
 const aoeRider = (p) => p.weak || p.slow || p.shred || p.spread || p.status || p.stun || p.lock;
@@ -30,15 +31,21 @@ const _c2 = new THREE.Color();
 
 // What each utensil throws in the market: [colour or colours, size, stretch along travel (1 = round, tumbling)].
 const FOOD = {
-  w_auto: [0x3a2a22, 0.8], w_needle: [0xe8c890, 0.7, 3.2], w_burst: [[0xb8c6e0, 0x7a8aaa, 0xdde4f2], 1.05], // salt crystals: blue-grey so they read on a cream floor w_flak: [[0xfffbe8, 0xfff0c0], 1.25], w_chain: [[0xffc21a, 0xffb000, 0xffd84a], 0.9], // yolk-yellow drops (they used to be cream on a cream floor)
-  w_cannon: [0xf2dcb0, 1.0, 0.55, 2.6], // a log of dough rolling across its path w_grenade: [0xfbf4e6, 1.2], w_egg: [0xfffdf4, 1.3, 1.3], w_plasma: [0xf2a81e, 1], w_grater: [[0xf5b82e, 0xffe08a], 1.5],
+  w_auto: [0x3a2a22, 0.8], w_needle: [0xe8c890, 0.7, 3.2], w_burst: [[0xb8c6e0, 0x7a8aaa, 0xdde4f2], 1.05],
+  w_flak: [[0xfffbe8, 0xfff0c0], 1.25], w_chain: [[0xffc21a, 0xffb000, 0xffd84a], 0.9],
+  w_cannon: [0xf2dcb0, 1.0, 0.55, 2.6],
+  w_grenade: [0xfbf4e6, 1.2], w_egg: [0xfffdf4, 1.3, 1.3], w_plasma: [0xf2a81e, 1.2], w_grater: [[0xf5b82e, 0xffe08a], 1.55],
   w_micro: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 0.9, 1.8], w_hive: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 0.8, 1.6], w_rocket: [0xd89a4a, 1.3, 2.6],
-  w_pea: [0x8fd05a, 1], w_gravy: [0x8a5a2a, 1], w_boomer: [0xe6ac62, 1.6, 1.7], w_skewer: [0xe8c890, 0.9, 4], w_fizz: [[0xdff6ff, 0xbfefff, 0xffffff], 0.7], w_fondue: [0xffc21a, 1.4],
+  w_pea: [0x8fd05a, 1], w_gravy: [0x8a5a2a, 1], w_boomer: [0xe6ac62, 1.75, 1.7], w_skewer: [0xe8c890, 0.9, 4], w_fizz: [[0xdff6ff, 0xbfefff, 0xffffff], 0.7], w_fondue: [0xffc21a, 1.4],
   w_gumball: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 1.2], w_vortex: [0xc48aff, 1], w_popcandy: [[0xff9ad0, 0x6fd0ff, 0xffd84a], 1.2], w_wok: [[0x8fd05a, 0xd8442f, 0xffb060], 0.9],
-  w_fortune: [0xe6c070, 0.9, 1.4], w_curry: [0xe8a020, 1], w_cracker: [0xd89a4a, 1.1], w_kernel: [0xffe08a, 0.85], w_syrup: [0x8a4a1c, 1], w_kimchi: [0xd8442f, 1.3],
+  w_fortune: [0xe6c070, 0.9, 1.4], w_curry: [0xe8a020, 1], w_cracker: [0xd89a4a, 1.1], w_kernel: [0xffe08a, 0.85], w_syrup: [0x8a4a1c, 1.25], w_kimchi: [0xd8442f, 1.3],
   w_sour: [0xfffbe8, 1.1], w_iceberg: [0xbfe8f4, 0.9, 1.6], w_omakase: [0xff8a6a, 1, 1.8],
-  w_chili: [0xd8442f, 1.5, 2.4], // the vented hiccup: a whole red chili pepper
+  w_chili: [0xd8442f, 1.5, 2.4],
   w_salsa: [[0xd8442f, 0x8fd05a, 0xffb04a], 1.15], w_dimsum: [0xe6c896, 1.25, 0.8], w_melon: [[0x3f9a2a, 0xff4a6a], 1.55, 1.15],
+  w_canister: [[0x3a2a22, 0x6a4a34], 1.3, 1.1], w_bunker: [[0xff5a7a, 0x6fd0ff, 0xffd84a, 0xffffff], 1.35, 1.3], w_siegegun: [0xc89a68, 1.5, 1.4],
+  w_taro: [[0xb484e8, 0x3a2238], 1.55], w_custard: [0xffe066, 1.4], w_taffy: [[0xff8ab8, 0x7ae8ff, 0xfff4c8], 1.2],
+  w_pocky: [[0x5a3424, 0xff8ab8, 0xf2dcb0], 0.85, 2.8], w_torpedo: [0xd89a52, 1.45, 2.4],
+  w_pinball: [0xd8dce4, 1.15], w_gauss: [0x9a4a24, 0.9, 3.4], w_magnum: [0x4a2e1e, 1.2, 1.2], w_cutter: [0xd8dce4, 1.65, 1.0],
 };
 const THROWN = [[0xd8442f, 0x8a4ab0, 0xf2902a], 1.1];
 // What each flame weapon pours in the market: cs = colours, s = [size leaving, size at the end of its reach], st = stretch along
@@ -49,6 +56,8 @@ const FLAME = {
   w_chili: { cs: [0x3f9a2a, 0xd8301f, 0x2f7a1f, 0xe8442a], s: [0.3, 0.55], st: 1.3, spin: true, bit: ['fleck', [0x7fc24a, 0xd8442f]], haze: true }, // chili flecks in a shimmer
   w_wok: { cs: [0xffb060, 0xff7a2a, 0xffd060], s: [0.22, 0.5], st: 1.6, bit: ['stir', [0x8fd05a, 0xd8442f, 0xffb060, 0xfff0c0]] }, // flame licks and bits of stir-fry
   w_curry: { cs: [0xe8a020, 0xffd060, 0xd88a1a], s: [0.3, 0.7], st: 1.1, bit: ['drip', [0xe8a020, 0xc87a1a]] },          // thick curry gouts
+  w_gelato: { cs: [0xdff6ff, 0x9ae8ff, 0xffffff], s: [0.24, 0.62], st: 1.35, spin: true, bit: ['fleck', [0xffffff, 0xbfefff]] },
+  w_torch: { cs: [0x6fd0ff, 0xfff0a0, 0xff9a3c], s: [0.16, 0.34], st: 2.8, bit: ['fleck', [0xfff0a0, 0xd8881a]], haze: true },
 };
 // Rings the player's own weapons draw on the ground are white, never the weapon's colour: a coral, violet or orange ring on
 // the floor is a hostile telegraph's language (telegraph.js), and a player's patch must not be read as one.
@@ -56,13 +65,17 @@ export const OWN_RING = 0xffffff; // what rival caterers throw back: tomatoes, b
 // War-layer shot shapes, so each weapon's fire can be told apart in flight: [width, length, height ratio, tumble speed].
 const WAR = {
   w_auto: [1, 1], w_needle: [0.55, 2.2], w_burst: [0.8, 1.3], w_flak: [1.5, 0.5, 1, 14], w_chain: [0.7, 1.6], w_cannon: [1.6, 1.1], w_grenade: [1.5, 0.7, 1, 10], w_egg: [1.4, 0.8, 1, 8],
-  w_grater: [1.3, 0.3, 1.6, 16], w_pea: [1.1, 0.6], w_gravy: [1.3, 0.9], w_boomer: [2.2, 0.5, 0.3, 18], w_skewer: [0.45, 3], w_fizz: [0.9, 0.5, 1, 12], w_fondue: [1.5, 1], w_gumball: [1.3, 0.6, 1, 10],
+  w_grater: [1.3, 0.3, 1.6, 16], w_pea: [1.1, 0.6], w_gravy: [1.3, 0.9], w_boomer: [2.4, 0.55, 0.3, 18], w_skewer: [0.45, 3], w_fizz: [0.9, 0.5, 1, 12], w_fondue: [1.5, 1], w_gumball: [1.3, 0.6, 1, 10],
   w_vortex: [1.4, 0.6, 1, 20], w_popcandy: [1.2, 0.6, 1, 12], w_wok: [1.1, 0.7, 1, 9], w_fortune: [1.2, 0.8, 0.5, 12], w_curry: [1.2, 1], w_cracker: [1.4, 0.6, 0.4, 10], w_kernel: [0.9, 0.5, 1, 15],
-  w_syrup: [1.1, 1.4], w_kimchi: [1.4, 0.8], w_chili: [2.2, 2.2], w_sour: [1.2, 0.8], w_iceberg: [0.8, 1.8], w_omakase: [0.9, 1.6], w_micro: [0.8, 1.4], w_hive: [0.7, 1.2], w_rocket: [1.2, 1.8],
+  w_syrup: [1.15, 1.4], w_kimchi: [1.4, 0.8], w_chili: [2.2, 2.2], w_sour: [1.2, 0.8], w_iceberg: [0.85, 2.0], w_omakase: [0.9, 1.6], w_micro: [0.8, 1.4], w_hive: [0.7, 1.2], w_rocket: [1.25, 1.9],
   w_salsa: [1.2, 0.9, 0.9, 14], w_dimsum: [1.35, 0.85, 0.9, 10], w_melon: [1.65, 1.2, 1.1, 8],
+  w_canister: [1.45, 0.95], w_bunker: [0.95, 1.9], w_siegegun: [1.75, 1.3],
+  w_taro: [1.6, 1.6, 1, 8], w_custard: [1.5, 1.5], w_taffy: [1.25, 1.25, 0.7, 16],
+  w_pocky: [0.65, 1.7], w_torpedo: [1.35, 2.2],
+  w_pinball: [1.1, 1.1], w_gauss: [0.55, 2.8], w_magnum: [1.15, 1.5], w_cutter: [2.1, 0.55, 0.25, 24],
 };
 // War colours that differ from a weapon's own data colour (which is its market sauce): the cryo canister is icy, the glaive cyan.
-const WAR_TINT = { w_gravy: 0x9ae8ff, w_boomer: 0x7ae8ff };
+const WAR_TINT = { w_gravy: 0x9ae8ff, w_boomer: 0x7ae8ff, w_gelato: 0x7ae8ff };
 // What each weapon's shots leave behind them: [kind, seconds between bits].
 const TRAILS = {
   w_auto: ['tracer', 0.06], w_needle: ['line', 0.03], w_burst: ['tracer', 0.05], w_flak: ['smoke', 0.09], w_chain: ['spark', 0.07, 'froth'], w_pea: ['drip', 0.08], w_gravy: ['drip', 0.05], w_skewer: ['line', 0.03],
@@ -70,6 +83,10 @@ const TRAILS = {
   w_gumball: ['sprinkle', 0.07], w_popcandy: ['sprinkle', 0.05], w_fortune: ['crumb', 0.07], w_cracker: ['crumb', 0.06], w_boomer: ['line', 0.03], w_grater: ['crumb', 0.08], w_omakase: ['line', 0.04],
   w_vortex: ['fizz', 0.04], w_grenade: ['smoke', 0.07], w_egg: ['crumb', 0.09], w_chili: ['ember', 0.03], w_cannon: ['smoke', 0.05],
   w_salsa: ['ember', 0.05, 'drip'], w_dimsum: ['smoke', 0.06], w_melon: ['smoke', 0.05, 'drip'],
+  w_canister: ['smoke', 0.06, 'crumb'], w_bunker: ['spark', 0.04, 'sprinkle'], w_siegegun: ['smoke', 0.04, 'fizz'],
+  w_taro: ['fizz', 0.045], w_custard: ['ember', 0.045, 'drip'], w_taffy: ['line', 0.035, 'sprinkle'],
+  w_pocky: ['crumb', 0.05], w_torpedo: ['smoke', 0.04, 'crumb'],
+  w_pinball: ['spark', 0.035], w_gauss: ['spark', 0.035, 'crumb'], w_magnum: ['tracer', 0.04, 'smoke'], w_cutter: ['spark', 0.04, 'crumb'],
 };
 const SPRINK = [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff];
 const tk = (T, hz) => (hz ? T[0] : T[2] || T[0]); // a trail may name a market kind of its own as its third entry
@@ -341,9 +358,15 @@ export class Projectiles {
       if (p.ret && !p.back && p.life < p.life0 * 0.5) { p.back = true; p.vx = -p.vx; p.vz = -p.vz; p.ang += Math.PI; if (p.hitSet) p.hitSet.clear(); }
       if (p.life <= 0) {
         if (p.ghost) { list[i] = list[list.length - 1]; list.pop(); continue; }
+        if (!p.dead && p.canister) { ruptureCanister(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
+        if (!p.dead && p.bunker) { embedBunker(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
         if (p.kind === 'flame' && p.team === 0 && this.food && FLAME[p.style] && Math.random() < 0.12) fx.splat(p.x, p.z, 0.3, FLAME[p.style].cs[0]); // a sauce lands where its reach ends
         if (!p.dead && !p.aoe && p.kind === 'bullet' && p.team === 0 && Math.random() < 0.3) { fx.splat(p.x, p.z, 0.22 + (p.wid || 0.2) * 0.6, this.food ? this._foodCol(p) : undefined); fx.dust(p.x, p.z, 1, 0.25, 1); }
-        if (!p.dead && p.aoe && p.kind !== 'flame') { if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p); if (p.aoe && aoeRider(p)) this._aoeStatus(p); if (p.ram) this._ram(p, p.vx / (p.speed || 1), p.vz / (p.speed || 1)); g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit }); }
+        if (!p.dead && p.aoe && p.kind !== 'flame') { if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p); if (p.aoe && aoeRider(p)) this._aoeStatus(p); if (p.ram) this._ram(p, p.vx / (p.speed || 1), p.vz / (p.speed || 1)); g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc }); }
+        list[i] = list[list.length - 1]; list.pop();
+        continue;
+      }
+      if (!p.ghost && p.team === 0 && rmProjStep(g, p, dt)) {
         list[i] = list[list.length - 1]; list.pop();
         continue;
       }
@@ -357,19 +380,28 @@ export class Projectiles {
           p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
         }
       }
-      const step = p.speed * dt;
-      const dx = p.vx / (p.speed || 1), dz = p.vz / (p.speed || 1);
+      const step = Math.hypot(p.vx, p.vz) * dt;
+      const spdNow = Math.hypot(p.vx, p.vz) || p.speed || 1;
+      const dx = p.vx / spdNow, dz = p.vz / spdNow;
       if (p.ghost) { p.x += dx * step; p.z += dz * step; this._trail(p, dx, dz, dt); continue; } // the look of an instant shot (ghost): it flies the line, hits nothing
       let hitT = step, hitOb = null, hitTarget = null;
       const od = p.gy > 2.2 ? step : world.rayHit(p.x, p.z, dx, dz, step); // shots from up on a bridge clear what stands on the ground
       if (od < step) { hitT = od; hitOb = world.ray.ob; }
       // seam (cmb-squads, formations.js): a linked shield wall stops a straight shot that meets it from the front. The shot lands on the nearest linked bearer as a frontal hit (lobs are not asked: they go over)
       let wallE = null; if (p.team === 0 && !(p.gy > 2.2) && g.tactics && g.tactics.wallHit) { const wb = g.tactics.wallHit(p.x, p.z, dx, dz, hitT); if (wb) { hitT = wb.t; wallE = wb.e; hitOb = null; } }
+      if (p.bunker && !p.drilled && (hitOb || wallE)) {
+        const dtDrill = hitT;
+        p.drilled = true;
+        p.life = Math.min(p.life, 4.5 / (p.speed || 28));
+        fx.sparks(p.x + dx * dtDrill, p.y, p.z + dz * dtDrill, 8, p.color, 10, dx, dz);
+        if (hitOb && hitOb.hp !== undefined) g.damageObstacle(hitOb, p.dmg * 0.5);
+        hitT = step; hitOb = null; wallE = null;
+      }
       const targets = p.team === 0 ? g.enemyTargets : g.allyTargets;
       const pr = p.kind === 'flame' ? 0.3 + (1 - p.life / p.life0) * 0.9 : p.r;
       for (let j = 0; j < targets.length; j++) {
         const t = targets[j];
-        if (!t.alive || t.untargetable || t === p.skip || (p.hitSet && p.hitSet.has(t))) continue; // skip: the target a cluster shell burst on (its fragments fly outward)
+        if (!t.alive || t.untargetable || t === p.skip || (p.hitSet && p.hitSet.has(t)) || (p.crushSet && p.crushSet.has(t))) continue; // skip: the target a cluster shell burst on (its fragments fly outward)
         if (t.covered && p.gy > 2.2) continue; // under a bridge: cover from what is up on it
         const tx = t.x - p.x, tz = t.z - p.z;
         const u = clamp(tx * dx + tz * dz, 0, hitT);
@@ -380,6 +412,20 @@ export class Projectiles {
       if (wallE && !hitTarget) { hitTarget = wallE; p.pierceLeft = 0; p.hitSet = null; p.chain = 0; } // (nothing pierces or chains through the wall)
       p.x += dx * hitT; p.z += dz * hitT;
       if (hitTarget) {
+        if (p.crushSwarm && hitTarget.def && hitTarget.def.swarm) {
+          (p.crushSet || (p.crushSet = new Set())).add(hitTarget);
+          g.damage(hitTarget, p.dmg * 0.85, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: 'ram' });
+          if (hitTarget.knock) hitTarget.knock(dx * 8, dz * 8);
+          p.x += dx * (step - hitT); p.z += dz * (step - hitT);
+          this._trail(p, dx, dz, dt);
+          continue;
+        }
+        if (p.bunker) {
+          embedBunker(g, p, hitTarget);
+          list[i] = list[list.length - 1]; list.pop();
+          continue;
+        }
+        if (p.canister) ruptureCanister(g, p, hitTarget);
         if (p.chain > 0) {
           p.chain = 0;
           let best = null, bd = 81;
@@ -389,7 +435,27 @@ export class Projectiles {
         if (!p.hitSet && p.pierceLeft > 0) { p.hitSet = new Set(); p.limited = true; }
         if (p.hitSet) {
           p.hitSet.add(hitTarget);
-          this._status(p, hitTarget); g.damage(hitTarget, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind });
+          if (p.grind) {
+            const G = p.grind, tickD = p.dmg * G.k;
+            p._fullSpd = p._fullSpd || p.speed;
+            p.grindWait = G.dt * (G.n - 1);
+            this._status(p, hitTarget);
+            g.damage(hitTarget, tickD, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind });
+            if (fx.later) {
+              for (let gn = 1; gn < G.n; gn++) {
+                fx.later(gn * G.dt, () => {
+                  if (!hitTarget.alive) return;
+                  g.damage(hitTarget, tickD, { x: hitTarget.x, z: hitTarget.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind });
+                  fx.sparks(hitTarget.x, p.y, hitTarget.z, 4, p.color, 8, dx, dz);
+                  if (!hitTarget.alive) this._onKill(p, hitTarget);
+                });
+              }
+            }
+          } else {
+            this._status(p, hitTarget);
+            g.damage(hitTarget, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc });
+            if (!hitTarget.alive) this._onKill(p, hitTarget);
+          }
           if (p.limited && --p.pierceLeft < 0) { list[i] = list[list.length - 1]; list.pop(); continue; }
           p.x += dx * (step - hitT); p.z += dz * (step - hitT);
         } else {
@@ -397,13 +463,13 @@ export class Projectiles {
           list[i] = list[list.length - 1]; list.pop();
           continue;
         }
-      } else if (hitOb && p.bounce > 0 && p.kind === 'bullet') {
+      } else if (hitOb && p.bounce > 0 && (p.kind === 'bullet' || p.kind === 'shell')) {
         p.bounce--;
-        if (Math.abs(p.x - hitOb.x) / hitOb.hx > Math.abs(p.z - hitOb.z) / hitOb.hz) p.vx = -p.vx; else p.vz = -p.vz;
-        p.ang = Math.atan2(p.vx, p.vz); p.x += (p.vx / p.speed) * 0.1; p.z += (p.vz / p.speed) * 0.1; p.life += 0.25; p.turn = 0;
-        fx.sparks(p.x, p.y, p.z, 3, p.color, 6);
+        applySmartBounce(g, p, hitOb);
         if (hitOb.hp !== undefined) g.damageObstacle(hitOb, p.dmg);
       } else if (hitOb) {
+        if (p.canister) ruptureCanister(g, p, null);
+        if (p.bunker) { embedBunker(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
         if (p.kind !== 'flame') fx.pri(p.team === 0 ? 1 : 0, () => this._impact(p, null, dx, dz, hitOb));
         if (hitOb.hp !== undefined) g.damageObstacle(hitOb, p.dmg);
         list[i] = list[list.length - 1]; list.pop();
@@ -688,6 +754,11 @@ export class Projectiles {
   _onKill(p, t) {
     const g = this.game;
     if (p.steal && g.player.alive) { const pl = g.player; pl.barrier = Math.max(pl.barrier || 0, 0) + p.steal; pl.jellyT = Math.max(pl.jellyT || 0, 6); g.fx.beam(t.x, 1.5, t.z, pl.x, 1.8, pl.z, 0xffd27a, 0.14, 0.25, 2); }
+    if (p.scaldPop && (t.burnT > 0 || (t._st && t._st.burnT > (g.time || 0)))) {
+      const SP = p.scaldPop, pl = g.player, r = SP.r * ((pl && pl.stats && pl.stats.aoeMul) || 1);
+      g.explode(t.x, t.z, r, SP.dmg * (pl ? pl.dmgMul() : 1), 0, { y: 1.2, color: p.color, crit: p.crit });
+      for (const e of g.enemyTargets) if (e.alive && e !== t && Math.hypot(e.x - t.x, e.z - t.z) <= r + (e.radius || 1)) inflict(g, e, 'burn', SP.burn);
+    }
   }
 
   // status riders carried by a shot
@@ -718,7 +789,31 @@ export class Projectiles {
     if (p.lock && !t.isBoss) { t.lockT = p.lock; this.game.fx.ring(t.x, t.z, 1.4, 0.3, 0.25, 0xbfefff, 1.8, 2); }
     if (p.spread) t.sporeAt = this.game.time;
     if (p.dmg0 === undefined) p.dmg0 = p.dmg;
-    if (p.combo) { if (this._comboT !== t) { if (this._comboT) this._comboT.comboN = 0; this._comboT = t; } t.comboN = Math.min(8, (t.comboN || 0) + 1); p.dmg = p.dmg0 * (1 + (t.comboN - 1) * 0.12); if (t.comboN >= 4) this.game.fx.sparks(t.x, 2, t.z, 2, 0xffe08a, 5 + t.comboN); }
+    if (p.combo) {
+      if (this._comboT !== t) { if (this._comboT) this._comboT.comboN = 0; this._comboT = t; }
+      t.comboN = Math.min(8, (t.comboN || 0) + 1);
+      p.dmg = p.dmg0 * (1 + (t.comboN - 1) * 0.12);
+      if (t.comboN >= 4) this.game.fx.sparks(t.x, 2, t.z, 2, 0xffe08a, 5 + t.comboN);
+      if (p.comboPop && t.comboN >= p.comboPop.at && ((t._kPop = (t._kPop || 0) + 1) % p.comboPop.every === 0)) {
+        this.game.explode(t.x, t.z, p.comboPop.r, p.dmg0 * p.comboPop.k, 0, { y: 1.6, color: 0xffe08a, crit: p.crit });
+        this.game.fx.ring(t.x, t.z, 0.2, p.comboPop.r * 1.1, 0.2, 0xffe08a, 2, 1.5);
+      }
+    }
+    if (p.fortuneTag && this.game.player) {
+      const pl = this.game.player, FT = p.fortuneTag;
+      pl._fortN = (pl._fortN || 0) + 1;
+      if (pl._fortN % FT.n === 0) {
+        inflict(this.game, t, 'marked', 0);
+        p.dmg *= FT.mul;
+        pl.heat = Math.max(0, pl.heat - FT.heat);
+        this.game.fx.ring(t.x, t.z, 0.25, 1.8, 0.22, 0xffe08a, 2.2, 1.8);
+        if (this.game.floatText && !(pl._ftSay > this.game.time)) { pl._ftSay = (this.game.time || 0) + 3.2; this.game.floatText(t.x, 3.2, t.z, this.food ? 'Lucky slip!' : 'TELEMETRY TAG', this.food ? 'cozy' : 'crit'); }
+      }
+    }
+    if (p.closeShove && this.game.player && t.knock && !t.isBoss) {
+      const pl = this.game.player, cdx = t.x - pl.x, cdz = t.z - pl.z, cd = Math.hypot(cdx, cdz) || 1;
+      if (cd <= p.closeShove) t.knock((cdx / cd) * 6.5, (cdz / cd) * 6.5);
+    }
     if (p.execute && t.maxHp && t.hp / t.maxHp < p.execute) { p.dmg = p.dmg0 * 2.5; this.game.fx.ring(t.x, t.z, 1.6, 0.2, 0.2, 0xff8a6a, 2, 1.6); }
     // role riders (damage only, no change to what a shot hits): ap = goes through plates, walls and screens; air = extra against flyers;
     // flank = extra from behind or the side; far = extra the further the target is from you
@@ -760,14 +855,22 @@ export class Projectiles {
     if (this.food && g.audio.ctx && g.audio.vol > 0 && (this._sfxT || 0) < g.time) { this._sfxT = g.time + 0.08; g.audio.tone('sine', 300 + rand(220), 110, 0.07, 0.04); g.audio.noise(0.06, 0.03, { type: 'lowpass', f0: 900, f1: 300 }); } // a soft splat
     if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p, target); if (p.aoe && aoeRider(p)) this._aoeStatus(p);
     if (p.aoe && p.ram) this._ram(p, dx, dz);
+    if (p.aoe && p.shove > 0 && p.team === 0) {
+      for (const e of g.enemyTargets) {
+        if (!e.alive || e.untargetable || !e.knock) continue;
+        const ex = e.x - p.x, ez = e.z - p.z, ed = Math.hypot(ex, ez) || 1;
+        if (ed <= p.aoe + (e.radius || 1)) e.knock((ex / ed) * p.shove, (ez / ed) * p.shove);
+      }
+    }
     if (p.aoe && target && p.team === 0) { // a shaped charge lands extra on what it struck; a mark-seeker hits a marked target harder
       if (p.markMul && target.markT > 0) { p.dmg *= p.markMul; g.fx.ring(target.x, target.z, 0.3, 1.8, 0.2, 0xc89aff, 2, 2); }
-      if (p.direct) g.damage(target, p.dmg * (p.direct - 1), { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind });
+      if (p.fortuneTag) this._status(p, target);
+      if (p.direct) g.damage(target, p.dmg * (p.direct - 1), { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.heavy ? 'heavy' : p.wc });
     }
-    if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
+    if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
     else {
       if (target) this._status(p, target);
-      if (target) g.damage(target, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind });
+      if (target) g.damage(target, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc });
       if (target && !target.alive) this._onKill(p, target);
       g.fx.sparks(p.x, p.y, p.z, target ? 4 : 3, p.color, 7, -dx, -dz);
     }

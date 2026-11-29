@@ -1,9 +1,9 @@
 {
   // Type checking for plain JavaScript (docs/TYPES.md). Nothing is emitted and nothing here reaches the bundle.
-  // Files opt in one at a time with `// @ts-check` on their first line; shared shapes live in src/types/*.d.ts.
+  // Every .js and .mjs file in src/ and tests/ is checked; shared shapes live in src/types/*.d.ts.
   "compilerOptions": {
     "allowJs": true,
-    "checkJs": false, // opt-in per file; `npm run typecheck:all` (tests/typecheck.mjs --all) reports on everything
+    "checkJs": true,
     "noEmit": true,
     "target": "ES2022", // same as vite.config.js build.target
     "module": "ESNext",

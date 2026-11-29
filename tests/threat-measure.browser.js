@@ -1,9 +1,11 @@
+// @ts-check
 // Measures how much damage each hostile type deals per second to a stationary starter frame, by stepping a real fight
 // without rendering. Paste into the browser console on the dev build (or run through Playwright) and copy the result
 // into tests/threat-measured.json; tests/balance-sim.mjs reads it.  Not a playtest: the target never moves or dodges.
 window.measureThreat = async function measureThreat(types, seconds = 20, count = 2) {
-  const hp = window.__hp, app = hp.app, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const en = await import('/src/game/enemies.js');
+  const hp = window.__hp, app = hp.app;
+  const modPath = '/src/game/enemies.js';
+  const en = await import(/* @vite-ignore */ modPath);
   types = types || Object.keys(en.ENEMY_DEFS).filter((k) => !k.startsWith('x_') && k !== 'holo');
   const out = {};
   for (const type of types) {

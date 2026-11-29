@@ -1,5 +1,6 @@
 // @ts-check
 import { SPECIES_BUILDERS } from './species-build.js';
+import { NEW_WEAPON_BUILDERS } from './weapons-new.js';
 import { report } from '../core/report.js';
 import { layerWeapon } from './detail.js';
 import { fitLegPart } from './legs-polish.js';
@@ -1117,7 +1118,7 @@ export const BUILDERS = {
   w_wok, w_fortune, w_meatball, w_snow, w_tender, w_lash, w_slicer, w_salsa, w_dimsum, w_melon, b_cutout, b_jelly, b_timer,
 };
 
-Object.assign(BUILDERS, SPECIES_BUILDERS);
+Object.assign(BUILDERS, SPECIES_BUILDERS, NEW_WEAPON_BUILDERS);
 
 // Back units that were modelled as a mirrored pair are built as one unit: fit two if you want two.
 for (const id of ['b_missile', 'b_swarm', 'b_repair', 'b_boost', 'b_over', 'b_ventburst', 'b_medic']) {
@@ -1140,6 +1141,13 @@ const FIT = {
   w_poke: 'pommel none none none guard', w_omakase: 'skel clip scope ring bayonet',
   w_tender: 'pommel none none none guard', w_lash: 'coil none none none charm', w_slicer: 'pommel none none none charm',
   w_salsa: 'wood none dot none charm', w_dimsum: 'pad none post none tag', w_melon: 'pad none post none sling',
+  w_canister: 'wood none dot none guard', w_bunker: 'pad none scope none sling', w_siegegun: 'pad none iron none heat',
+  w_taro: 'tank none dot none charm', w_custard: 'coil cells ring none charm', w_taffy: 'coil none dot none tag',
+  w_gelato: 'tank hose none none charm', w_torch: 'tank hose iron none guard',
+  w_pocky: 'pad none post none tag', w_torpedo: 'pad none ladder none sling',
+  w_prism: 'coil cells scope none charm', w_brule: 'tank hose dot none guard',
+  w_pinball: 'wood none ring none tag', w_gauss: 'skel cells scope none bipod',
+  w_magnum: 'wood none iron none charm', w_cutter: 'wood none none none guard',
 };
 function fitWeapon(id, W, b) {
   const [st, fd, si, mk, ex] = (FIT[id] || 'wood jar iron ring tag').split(' ');
@@ -1233,7 +1241,7 @@ function fitWeapon(id, W, b) {
 // One outline family per weapon kind, so a flame weapon, a lobber, a launcher and a beam read apart at a glance even when
 // the bodies behind them are similar. Everything hangs off the barrel line and stops at the muzzle: the firing point does not move.
 // Weapons whose own model already is the outline (a gumball machine, a wok, a boomerang) are left alone.
-const KIND_SKIP = new Set(['w_gumball', 'w_boomer', 'w_hive', 'w_micro', 'w_meatball', 'w_fondue', 'w_wok', 'w_snow', 'w_gravy', 'w_popcandy', 'w_grater', 'w_tesla', 'w_chain', 'w_salsa', 'w_dimsum', 'w_melon']);
+const KIND_SKIP = new Set(['w_gumball', 'w_boomer', 'w_hive', 'w_micro', 'w_meatball', 'w_fondue', 'w_wok', 'w_snow', 'w_gravy', 'w_popcandy', 'w_grater', 'w_tesla', 'w_chain', 'w_salsa', 'w_dimsum', 'w_melon', 'w_canister', 'w_bunker', 'w_siegegun', 'w_taro', 'w_custard', 'w_taffy', 'w_gelato', 'w_torch', 'w_pocky', 'w_torpedo', 'w_prism', 'w_brule', 'w_pinball', 'w_gauss', 'w_magnum', 'w_cutter']);
 // Weapons whose shot kind changed (prt-weapons) keep the dressing their model always had, so the kebab skewer, the cracker, the
 // ice pick and the knife are not dressed as a rail or a missile pod (the cheese wheel is left alone above).
 /** @type {Record<string, HP.WeaponKind>} */

@@ -1,3 +1,4 @@
+// @ts-check
 // Formations: what a squad built from a template (src/data/squads.js) does once it is on the field.
 //   shape       every member has a slot behind a moving anchor that faces the squad's target. The anchor walks in at the
 //               formation's own pace, stops at its range, gives ground when pressed and waits for stragglers, so the line
@@ -48,6 +49,13 @@ export function placeAt(g, x, z) {
 }
 
 export class Formations {
+  /** @type {any} */ mats;
+  /** @type {any} */ geo;
+  /** @type {any} */ bars;
+  /** @type {THREE.Group[]} */ flags;
+  /** @type {number} */ flagCol;
+  /** @type {any} */ dbg;
+  /** @type {number} */ dbgT;
   constructor(tactics) {
     this.T = tactics; this.g = tactics.g;
     this.allowed = allowedFor(this.g.mission && this.g.mission.id); this.teach = teachOf(this.g.mission && this.g.mission.id);
@@ -71,7 +79,7 @@ export class Formations {
     { const q = (ax, az) => [0, 2.45, 0, 0, 1.25, 0, ax * 1.05, 1.25, az * 1.05, 0, 2.45, 0, ax * 1.05, 1.25, az * 1.05, ax * 1.05, 2.45, az * 1.05, 0, 1.25, 0, ax * 0.52, 0.85, az * 0.52, ax * 1.05, 1.25, az * 1.05];
       const pos = q(1, 0).concat(q(0, 1)), nor = []; for (let i = 0; i < pos.length; i += 3) nor.push(0, 1, 0);
       this.geo.flag.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.geo.flag.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); }
-    const bars = (mat, n) => { const out = []; for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.geo.bar, mat); m.visible = false; m.frustumCulled = false; m.userData.dyn = true; sc.add(m); out.push(m); } out.n = 0; return out; };
+    const bars = (mat, n) => { const out = /** @type {any} */ ([]); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.geo.bar, mat); m.visible = false; m.frustumCulled = false; m.userData.dyn = true; sc.add(m); out.push(m); } out.n = 0; return out; };
     this.mats.row = mk(war ? 0xff5ae0 : 0xe8202a, 0.9); // brighter than the flag: it has to read through the frames standing on it
     this.bars = { row: bars(this.mats.row, 12), link: bars(this.mats.link, 8), heal: bars(this.mats.heal, 3), haste: bars(this.mats.haste, 3), ward: bars(this.mats.ward, 3), watch: bars(this.mats.watch, 2) };
     for (const m of this.bars.row) m.renderOrder = 6; // over the floor's decals and splats
@@ -134,15 +142,17 @@ export class Formations {
     const D = SQUADS[id]; if (!D) return null;
     return (units, x, z) => {
       const g = this.g, E = g.entries, pl = g.player, G = FORM.gap, R = FORM.rows, f = Math.atan2(pl.x - x, pl.z - z), fx = Math.sin(f), fz = Math.cos(f), rx = fz, rz = -fx;
-      const taken = [], rows = { screen: [], front: [], ranged: [], siege: [], support: [], flank: [] };
+      /** @type {Record<string, any[]>} */
+      const rows = { screen: [], front: [], ranged: [], siege: [], support: [], flank: [] };
+      const taken = [];
       for (const u of units) { const i = slotIndex(id, u.type, taken); let role = 'front'; if (i >= 0) { taken[i] = (taken[i] || 0) + 1; role = D.slots[i].role; } else if (u.role === 'ranged' || u.role === 'support') role = u.role; if (u.swarm) role = 'screen';
-        const k = role === 'wall' ? 'front' : role === 'overwatch' || role === 'guard' ? (D.slots.find((s) => s.role === role).ward === 'siege' || role === 'overwatch' ? 'ranged' : 'front') : rows[role] ? role : 'front'; (u._wall = role === 'wall'); rows[k].push(u); }
+        const sd = D.slots.find((s) => s.role === role), k = role === 'wall' ? 'front' : role === 'overwatch' || role === 'guard' ? ((sd && sd.ward === 'siege') || role === 'overwatch' ? 'ranged' : 'front') : rows[role] ? role : 'front'; (u._wall = role === 'wall'); rows[k].push(u); }
       // (a guard drops just in front of its ward's row: ward 'ranged'/'support' guards stand with the front row, 'siege' guards one row up)
       const out = [], at = (lat, back, r) => { const px = x + rx * lat - fx * back, pz = z + rz * lat - fz * back; return E && E.spot ? E.spot(px, pz, 0, r) : { x: px, z: pz }; };
       const line = (L, back, row, gap) => { let w = 0; const lat = []; for (let i = 0; i < L.length; i++) { if (i) w += L[i]._wall && L[i - 1]._wall ? ((L[i].def.radius || 1) + (L[i - 1].def.radius || 1) + G.wall) : Math.max(gap, (L[i].def.radius || 1) + (L[i - 1].def.radius || 1) + 0.6); lat.push(w); }
         for (let i = 0; i < L.length; i++) { const p = at(lat[i] - w / 2, back + (row && i % 2 ? G.stagger : 0), 1.2); out.push({ u: L[i], x: p.x, z: p.z, row, shared: false }); } };
       { const F = rows.front, W = F.filter((u) => u._wall), O = F.filter((u) => !u._wall), half = O.length >> 1; rows.front = O.slice(0, half).concat(W, O.slice(half)); } // plates in the middle, the rest on the wings
-      if (rows.screen.length) { let c = null; for (let i = 0; i < rows.screen.length; i++) { if (i % 3 === 0) c = at(((i / 3) % 2 ? 1 : -1) * Math.ceil(i / 6) * 3, -4.5, 1.6); out.push({ u: rows.screen[i], x: c.x + rand(-0.7, 0.7), z: c.z + rand(-0.7, 0.7), row: 0, shared: i % 3 > 0 }); } }
+      if (rows.screen.length) { let c = { x, z }; for (let i = 0; i < rows.screen.length; i++) { if (i % 3 === 0) c = at(((i / 3) % 2 ? 1 : -1) * Math.ceil(i / 6) * 3, -4.5, 1.6); out.push({ u: rows.screen[i], x: c.x + rand(-0.7, 0.7), z: c.z + rand(-0.7, 0.7), row: 0, shared: i % 3 > 0 }); } }
       const base = rows.front.length ? 0 : R.ranged;
       line(rows.front, 0, 0, D.gap || G.front);
       line(rows.ranged, R.ranged - base, 1, G.ranged);

@@ -1,3 +1,4 @@
+// @ts-check
 // War-layer remains. A defeated frame does not vanish and nothing about it is quick:
 //  * the hull shudders and bulges, a seam splits and vents, and its plates peel back or tear off one by one;
 //  * what it was built around comes out through the split over several seconds, in pulses, and spreads across the floor:
@@ -109,6 +110,7 @@ function spillMat() {
   m.customProgramCacheKey = () => 'hp-spill-2';
   return m;
 }
+/** @type {{ husk: any[], glow: any[], glow2: any[], spill: any[], ring: any[] }} */
 const POOL = { husk: [], glow: [], glow2: [], spill: [], ring: [] };
 const takeSpill = (veins) => { const m = POOL.spill.pop() || spillMat(), U = m.userData; U.grow.value = 0; U.slump.value = 0; U.snap.value = 0; U.live.value = 1; U.vein.value = veins ? 1 : 0; return m; };
 const takeGlow = (two) => { const m = (two ? POOL.glow2 : POOL.glow).pop() || new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: two ? THREE.DoubleSide : THREE.FrontSide }); m.color.setRGB(1, 1, 1); return m; };
@@ -219,6 +221,7 @@ function vnoise(x, y, z) {
 }
 // A lobed, creased mass. Never a sphere: the surface is pushed in and out and folded along wandering creases.
 function organ(r, det, amp, sx = 1, sy = 1, sz = 1, crease = 0.6) {
+  /** @type {THREE.BufferGeometry} */
   let g = new THREE.IcosahedronGeometry(1, det); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4);
   const p = g.attributes.position, sd = Math.random() * 60;
   for (let i = 0; i < p.count; i++) {
@@ -524,6 +527,7 @@ function* pileGen(D, gnd, deadHead) {
   const B = yield* bigPieces(pile, 0.1 * Math.max(1, D.r), D.small ? 2000 : D.boss ? 10000 : 4400);
   if (B.total && !B.n) for (const kq of B.keep) kq.fill(1); // (nothing big in it at all: it stays as it is)
   const big = B.total && !B.n ? B.total : B.n, crumbs = B.total - big; let nw = 0; for (const g of wires) nw += g.attributes.position.count / 3;
+  /** @type {any} */
   const V = { D, geos: [], beadFree: [], crumbs, big, nw, hAt: sp && sp.hAt, mouth: sp && sp.mouth, bubbles: sp ? sp.bubbles : [], leaks: sp ? sp.leaks : [], lows: wr ? wr.lows : [], beads: wr ? wr.beads : [], lean: D.lean, own: false };
   const nt = crumbs + big + nw, attrs = {};
   if (nt) {
@@ -551,7 +555,7 @@ function* pileGen(D, gnd, deadHead) {
   }
   const lit = (list) => { if (!list || !list.length) return null; const g = concat(list, LIT_ATTR); g.computeBoundingSphere(); V.geos.push(g); return g; };
   if (sp) { V.gGlow = lit(sp.glow); V.gCrack = lit(sp.crack); if (sp.dead) { V.gDead = sp.dead; sp.dead.computeBoundingSphere(); V.geos.push(sp.dead); } }
-  if (wr && wr.glow.length) { const g = lit(wr.glow); V.gBead = g; V.bead0 = g.attributes.color.array.slice(); }
+  if (wr && wr.glow.length) { const g = lit(wr.glow); if (g) { V.gBead = g; V.bead0 = g.attributes.color.array.slice(); } }
   return V;
 }
 // The beads of light on a remains' cables are dimmed one by one, so each remains needs colours of its own: the places are shared.
@@ -749,7 +753,7 @@ function* hullPlates(M, NS, rot) {
   const topJ = []; for (let G = 0; G < NG; G++) topJ.push((G & 1 ? 1 : -1) * rand(0.015, 0.05) * H);
   const pt = (G, j, inset = 0, dy = 0) => { G = ((G % NG) + NG) % NG; const sm = G % COL_F.length === 0 ? seam[G / COL_F.length][j] : null, a = th[G] + (sm ? sm[0] : 0), rr = Math.max(0.02, R(th[G], j) * (sm ? sm[1] : 1) - inset), y = yLo + RING_F[j] * H + (j === 4 ? topJ[G] : 0) + dy; return [ax + Math.sin(a) * rr, y, az + Math.cos(a) * rr, a * Rb]; };
   const outOf = (G) => { const a = th[((G % NG) + NG) % NG] + 0.01; return [Math.sin(a), 0.15, Math.cos(a)]; }, inOf = (G) => { const o = outOf(G); return [-o[0], -o[1], -o[2]]; };
-  const tint = new THREE.Color(), parts = [];
+  const tint = new THREE.Color(), /** @type {Array<[THREE.BufferGeometry | null, THREE.BufferGeometry | null]>} */ parts = [];
   for (let i = 0; i < NS; i++) {
     const S = soup(false), L = soup(true), G0 = i * COL_F.length;
     for (let c = 0; c < COL_F.length; c++) {
@@ -800,7 +804,7 @@ function* hullPlates(M, NS, rot) {
     for (let k = 0; k < NC; k++) { const a = (k / NC) * TAU, wob = rand(0.85, 1.12); mid.push([ax + Math.sin(a) * Rg * 0.62 * wob, yLo + Hg * 0.78 * wob, az + Math.cos(a) * Rg * 0.62 * wob]); low.push([ax + Math.sin(a) * Rg * wob, yLo + 0.02, az + Math.cos(a) * Rg * wob]); }
     for (let k = 0; k < NC; k++) { const k1 = (k + 1) % NC; glow.tri(c0, mid[k], mid[k1], C_INN, 0, null, 2.6); glow.quad(mid[k], low[k], low[k1], mid[k1], k & 1 ? C_GRN : C_INN, 0, null, k & 1 ? 2.0 : 1.5); } }
   const out = { parts, ribs: ribs.geo(), glow: glow.geo(), H, Rb, rot };
-  for (const p of parts) for (let i = 0; i < 2; i++) { if (p[i] && !p[i].attributes.position.count) p[i] = null; if (p[i]) p[i].computeBoundingSphere(); }
+  for (const p of parts) for (let i = 0; i < 2; i++) { const g = p[i]; if (g && !g.attributes.position.count) p[i] = null; else if (g) g.computeBoundingSphere(); }
   out.ribs.computeBoundingSphere(); out.glow.computeBoundingSphere();
   return out;
 }
@@ -820,10 +824,10 @@ function readMech(e) {
   const mech = e.mech, root = mech.root; root.updateMatrixWorld(true);
   const a0 = mech.arms && mech.arms[0] && mech.arms[0].pivot, a1 = mech.arms && mech.arms[1] && mech.arms[1].pivot, hd = mech.head && mech.head.group, shared = mech.blob && mech.blob.geometry, wear = mech.wear || [];
   const te = mech.torso.matrixWorld.elements, s = new V3(te[0], 0, te[2]); if (s.lengthSq() < 1e-6) s.set(1, 0, 0); s.normalize();
-  const inv = { legs: rigid(root.matrixWorld, new THREE.Matrix4()).invert(), arm0: a0 ? rigid(a0.matrixWorld, new THREE.Matrix4()).invert() : null, arm1: a1 ? rigid(a1.matrixWorld, new THREE.Matrix4()).invert() : null, head: hd ? rigid(hd.matrixWorld, new THREE.Matrix4()).invert() : null };
+  const inv = { legs: rigid(root.matrixWorld, new THREE.Matrix4()).invert(), arm0: a0 ? rigid(a0.matrixWorld, new THREE.Matrix4()).invert() : null, arm1: a1 ? rigid(a1.matrixWorld, new THREE.Matrix4()).invert() : null, head: hd ? rigid(hd.matrixWorld, new THREE.Matrix4()).invert() : null, body: /** @type {THREE.Matrix4 | null} */ (null) };
   inv.body = new THREE.Matrix4().makeBasis(s, _v.set(0, 1, 0), new V3(-s.z, 0, s.x)).setPosition(te[12], te[13], te[14]).invert();
   const parts = []; let probe = null;
-  root.traverse((o) => {
+  root.traverse((/** @type {any} */ o) => {
     if (!o.isMesh || o.isSkinnedMesh || !o.geometry || o.geometry === shared) return;
     const glow = o.material !== mech.mat; if (glow && !isGlow(o.material)) return;
     let kind = 'legs', need = 0, k0 = null;
@@ -833,10 +837,10 @@ function readMech(e) {
     }
     if (k0) kind = k0;
     if (kind === 'body' && glow) return; // the body is only measured: its plates are made new (hullPlates)
-    parts.push({ g: o.geometry, kind, glow, need, rel: new THREE.Matrix4().multiplyMatrices(inv[kind], o.matrixWorld) });
+    parts.push({ g: o.geometry, kind, glow, need, rel: new THREE.Matrix4().multiplyMatrices(/** @type {THREE.Matrix4} */ (inv[kind]), o.matrixWorld) });
     if (!glow && !probe) probe = o.geometry;
   });
-  return { mech, parts, probe, torsoY: te[13] - root.position.y };
+  return { mech, parts, probe, torsoY: te[13] - root.position.y, /** @type {any} */ e: null };
 }
 // One stage of damage of a frame's husk parts (n: 0 whole .. 3). A generator; returns { limbs: { legs, arm0, arm1, head: [solid, lit] }, shells[], bp }.
 function* stageGen(C, n, r, pal) {
@@ -858,7 +862,7 @@ function* stageGen(C, n, r, pal) {
     limbs[k] = [solid, lit]; yield;
   }
   // the body's footing, and plates to its measure
-  PHASE = 'measure'; _box.makeEmpty(); for (const g of body) { g.computeBoundingBox(); _box.union(g.boundingBox); }
+  PHASE = 'measure'; _box.makeEmpty(); for (const g of body) { g.computeBoundingBox(); if (g.boundingBox) _box.union(g.boundingBox); }
   if (_box.isEmpty()) _box.set(new V3(-r * 0.6, -r * 0.5, -r * 0.6), new V3(r * 0.6, r * 0.5, r * 0.6));
   const bp = new V3((_box.min.x + _box.max.x) / 2, _box.min.y, (_box.min.z + _box.max.z) / 2), yHi = _box.max.y;
   const M = yield* hullMeasure(body, bp.x, bp.z, bp.y, yHi, r, pal), shells = [];
@@ -869,21 +873,21 @@ function* stageGen(C, n, r, pal) {
 // world into that space (a small machine is read squared up, so the template can be turned to face any way).
 function readSimple(root, mat, frame) {
   const parts = [];
-  root.traverse((m) => { if (!m.isMesh || !m.geometry || !shown(m, root)) return; const glow = m.material !== mat; if (glow && !isGlow(m.material)) return; parts.push({ g: m.geometry, glow, rel: new THREE.Matrix4().multiplyMatrices(frame, m.matrixWorld) }); });
+  root.traverse((/** @type {any} */ m) => { if (!m.isMesh || !m.geometry || !shown(m, root)) return; const glow = m.material !== mat; if (glow && !isGlow(m.material)) return; parts.push({ g: m.geometry, glow, rel: new THREE.Matrix4().multiplyMatrices(frame, m.matrixWorld) }); });
   return parts;
 }
 // Its husk parts: two halves split along its facing (x), or, for a tall thing, three sections up its height. A generator;
 // returns { parts: [[solid, lit], ...], bp, bodyH, wide, tall }.
 function* simpleGen(parts0, r, boss, tallOpt) {
-  const geos = [[], []]; let since = 0; PHASE = 'simple';
+  /** @type {[THREE.BufferGeometry[], THREE.BufferGeometry[]]} */ const geos = [[], []]; let since = 0; PHASE = 'simple';
   for (const p of parts0) { const g = grab(p.g, p.rel, p.glow, boss ? 0.002 * r : 0); if (g && g.attributes.position.count) geos[p.glow ? 1 : 0].push(g); if ((since += p.g.attributes.position.count) > 1200) { since = 0; yield; } }
-  _box.makeEmpty(); for (const q of geos[0]) { q.computeBoundingBox(); _box.union(q.boundingBox); }
+  _box.makeEmpty(); for (const q of geos[0]) { q.computeBoundingBox(); if (q.boundingBox) _box.union(q.boundingBox); }
   if (_box.isEmpty()) _box.set(new V3(-r, 0, -r), new V3(r, r, r));
   const bp = new V3((_box.min.x + _box.max.x) / 2, _box.min.y, (_box.min.z + _box.max.z) / 2), bodyH = Math.max(0.3, _box.max.y - _box.min.y), wide = Math.max(_box.max.x - _box.min.x, _box.max.z - _box.min.z);
-  const tall = tallOpt ?? bodyH > wide * 1.5, NB = tall ? 3 : 2, lists = []; for (let i = 0; i < NB; i++) lists.push([[], []]);
+  const tall = tallOpt ?? bodyH > wide * 1.5, NB = tall ? 3 : 2, /** @type {Array<[THREE.BufferGeometry[], THREE.BufferGeometry[]]>} */ lists = []; for (let i = 0; i < NB; i++) lists.push([[], []]);
   const cut = (py) => Math.max(0, Math.min(NB - 1, Math.floor(((py - bp.y) / bodyH) * NB)));
   for (const q of geos[0]) { (tall ? tear(q, NB, (px, py) => cut(py)) : tear(q, 2, (px) => (px - bp.x >= 0 ? 1 : 0))).forEach((g, i) => { if (g.attributes.position.count) lists[i][0].push(g); }); if ((since += q.attributes.position.count) > 1200) { since = 0; yield; } }
-  for (const q of geos[1]) { q.computeBoundingBox(); const c = q.boundingBox.getCenter(_v); lists[tall ? cut(c.y) : c.x - bp.x >= 0 ? 1 : 0][1].push(q); }
+  for (const q of geos[1]) { q.computeBoundingBox(); const c = q.boundingBox ? q.boundingBox.getCenter(_v) : _v.set(0, 0, 0); lists[tall ? cut(c.y) : c.x - bp.x >= 0 ? 1 : 0][1].push(q); }
   const parts = [];
   for (const L of lists) { const solid = L[0].length ? concat(L[0], SOLID_ATTR) : null, lit = L[1].length ? concat(L[1], LIT_ATTR) : null; if (solid) solid.computeBoundingSphere(); if (lit) lit.computeBoundingSphere(); parts.push([solid, lit]); yield; }
   return { parts, bp, bodyH, wide, tall };
@@ -915,7 +919,7 @@ export class Remains {
   constructor(game) {
     this.g = game; this.list = []; this.made = 0; this.pilots = []; this.found = 0; this._sat = 0;
     this.max = Math.max(4, Math.round(+TUNE.remainsMax || 20)); // how many lie on the field at once (core/tune.js): past that the oldest sinks away, out of sight first
-    this.tpls = new Map(); this.jobs = []; this.queue = []; this.frame = 0; this._raised = 0; this._raiseMs = 0; this._settled = -1; this.gone = false; this._surv = []; this._survF = -1; this.stat = { shared: 0, built: 0, waited: 0, late: 0, ms: 0, steps: 0, step: 0, stepAt: '', slow: [] }; // spills shared / built for one remains; defeats raised a frame late / held for their kind to be measured; building time in all, and the longest single step
+    this.tpls = new Map(); this.jobs = []; this.queue = []; this.frame = 0; this._raised = 0; this._raiseMs = 0; this._settled = -1; this.gone = false; this._surv = []; this._survF = -1; this.stat = { shared: 0, built: 0, waited: 0, late: 0, ms: 0, steps: 0, step: 0, stepAt: '', slow: /** @type {string[]} */ ([]) }; // spills shared / built for one remains; defeats raised a frame late / held for their kind to be measured; building time in all, and the longest single step
     const st = game.app && game.app.save && game.app.save.settings; this.gore = st && Number.isFinite(+st.gore) ? Math.max(0, Math.min(2, Math.round(+st.gore))) : 2; // 2 full, 1 reduced, 0 a plain wreck
   }
 
@@ -1021,7 +1025,7 @@ export class Remains {
     }
     let t = performance.now();
     while (!this.gone && this._step1(4)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
-    for (const grp of tmp) grp.traverse((o) => o.geometry && o.geometry.dispose());
+    for (const grp of tmp) grp.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
     if (!this._rehearsed && this._rehearse()) { this._rehearsed = true; yield; }
   }
   // One mesh over each template geometry not handed out before, for the warm-up to upload and draw.
@@ -1283,12 +1287,12 @@ export class Remains {
     // The spill, sat under the split and pushed a little the way it runs, and the cables. One of its kind's ready-made ones
     // when the floor it lies on is level; on a slope, a step or an edge, one is built to that floor and appears when it is done.
     const gnd = w && w.heightAt && !this._dry ? (lx, lz) => { const wx = rem.x + px + lx * cy + lz * sy, wz = rem.z + pz + lz * cy - lx * sy; if (w.inside && !w.inside(wx, wz)) return null; return (w.heightAt(wx, wz) || 0) - rem.y; } : null;
-    let shared = !!(T && T.look && !T.once && !T.failed), g0 = 0;
+    let shared = !!(T && T.look && !T.once && !T.failed), /** @type {number | null} */ g0 = 0;
     if (shared && gnd) { // level: everywhere under it the floor is where it is at the spill's own middle (which may be a step up or down from where the frame stood: the spill is set at that height)
       g0 = gnd(0, 0); if (g0 === null || g0 > 0.3 || g0 < -1.5) shared = false;
-      for (let i = 0; i < LEVEL_AT.length && shared; i += 2) { const g = gnd(LEVEL_AT[i] * D.Rm, i ? LEVEL_AT[i + 1] * D.Rm : -D.back * 0.5); if (g === null || Math.abs(g - g0) > FLAT) shared = false; }
+      for (let i = 0; i < LEVEL_AT.length && shared; i += 2) { const g = gnd(LEVEL_AT[i] * D.Rm, i ? LEVEL_AT[i + 1] * D.Rm : -D.back * 0.5); if (g === null || g0 === null || Math.abs(g - g0) > FLAT) shared = false; }
     }
-    rem.pileY = shared ? g0 : 0;
+    rem.pileY = shared && g0 !== null ? g0 : 0;
     const V = shared ? this._pickPile(T, D) : null;
     if (shared && !V && T.spills[gore].length) shared = false; // (its kind has spills, but none to this one's measure: it gets its own)
     if (shared) {

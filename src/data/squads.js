@@ -1,3 +1,4 @@
+// @ts-check
 // Squad templates: the named formations hostiles arrive and stand in. Pure data and pure helpers: the game
 // (src/game/formations.js, director.js) and tests read it. Text pairs are [market, war].
 //

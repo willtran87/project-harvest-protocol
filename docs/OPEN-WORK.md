@@ -17,5 +17,5 @@ seeding, and the mid-line swallowed-comment lint guard).
 ## Queued after the commit
 
 - Builds and progression (parts review items 18–19, 21, 23–33).
-- Type checking stage 3 (`docs/TYPES.md`).
+- Type checking stage 3: convert `.js` → `.ts` folder by folder and enable `noImplicitAny` (`docs/TYPES.md`; stage 2 JSDoc `checkJs` is 100% complete).
 - The codebase plan: split large files, reformat, convert to TypeScript (`docs/CODEBASE-PLAN.md`).

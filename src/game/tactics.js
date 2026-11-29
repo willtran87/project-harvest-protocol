@@ -1,3 +1,4 @@
+// @ts-check
 // Tactics: how hostiles work together and use the place they are in.
 //   squads      hostiles that arrive together form a squad: a leader, a front line, ranged members behind, support at the back.
 //               They keep formation on the way in, share the leader's target and take turns with their marked moves.
@@ -81,20 +82,37 @@ const CUES = {
 };
 
 class Squad {
-  constructor(id) { this.id = id; this.members = []; this.leader = null; this.n0 = 0; this.state = 'advance'; this.target = null; this.rally = null; this.t = 0; this.retreated = false; this.flanker = null; this.flankWp = null; this.flankT = 0; this.flankNext = 0; this.cx = 0; this.cz = 0; }
+  /** @type {number} */ born = 0;
+  /** @type {any} */ tpl = null;
+  /** @type {number} */ keep = 0;
+  /** @type {boolean} */ round = false;
+  /** @type {boolean} */ broken = false;
+  /** @type {any} */ pin = null;
+  /** @type {number} */ pinUntil = 0;
+  /** @type {boolean} */ fitDone = false;
+  /** @type {any} */ joinTo = null;
+  /** @type {number} */ regrouped = 0;
+  /** @type {number} */ flanks = 0;
+  /** @type {number} */ lagAt = 0;
+
+  constructor(id) { this.id = id; /** @type {any[]} */ this.members = []; /** @type {any} */ this.leader = null; this.n0 = 0; this.state = 'advance'; /** @type {any} */ this.target = null; /** @type {any} */ this.rally = null; this.t = 0; this.retreated = false; /** @type {any} */ this.flanker = null; /** @type {any} */ this.flankWp = null; this.flankT = 0; this.flankNext = 0; this.cx = 0; this.cz = 0; }
 }
 
 export class Tactics {
+  /** @type {boolean} */ _skip = false;
+  /** @type {number} */ woke = 0;
+  /** @type {number} */ helped = 0;
+
   constructor(game) {
-    this.g = game; this.all = []; this.nid = 1; this.auto = null; this.keyed = new Map(); // all: every live squad (the readout is squads())
+    this.g = game; /** @type {Squad[]} */ this.all = []; this.nid = 1; /** @type {any} */ this.auto = null; this.keyed = new Map(); // all: every live squad (the readout is squads())
     this.mat = toonMat(); this.mods = new Modifiers(game, this.mat);
     this.cover = new BossCover(this.g);
     this.forms = new Formations(this); // templates, slots, the linked wall, leaders, synergy (formations.js)
     this.scatter = { x: 0, z: 0, r: 0, until: -1 };
-    this.minis = []; this.miniT = 0.3; this.miniMade = false; this.acts = [];
-    this.wing = { mark: null, t: 1.5, sayT: 6, guard: null, guardSay: 0 };
-    this.sqT = 0.3; this.cueAt = {}; this._o = { x: 0, z: 0 };
-    this.perf = { ms: 0, frames: 0, max: 0, avg: 0 }; this._acc = 0;
+    /** @type {any[]} */ this.minis = []; this.miniT = 0.3; this.miniMade = false; /** @type {any[]} */ this.acts = [];
+    this.wing = /** @type {any} */ ({ mark: null, t: 1.5, sayT: 6, guard: null, guardSay: 0 });
+    this.sqT = 0.3; /** @type {Record<string, number>} */ this.cueAt = {}; this._o = { x: 0, z: 0 };
+    this.perf = /** @type {any} */ ({ ms: 0, frames: 0, max: 0, avg: 0 }); this._acc = 0;
     this.on = true;
   }
 
@@ -395,7 +413,7 @@ export class Tactics {
   onWake(e, st) {
     const g = this.g; if (Theme.idx || !g.player || g.state !== 'play') return;
     const pl = g.player, b = new Builder(); villager(b, false, (Math.random() * 7) | 0, 0.8 + e.radius * 0.25);
-    const m = b.build(); m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.position.set(st.x, st.y || 0, st.z); g.scene.add(m);
+    const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.position.set(st.x, st.y || 0, st.z); g.scene.add(m);
     const help = Math.random() < TACTICS.wake.help, dx = st.x - pl.x, dz = st.z - pl.z, d = hyp(dx, dz) || 1;
     this.woke = (this.woke || 0) + 1; this.helped = (this.helped || 0) + (help ? 1 : 0);
     if (help) {
@@ -415,7 +433,7 @@ export class Tactics {
       if (a.t > a.T) { const k = Math.max(0, 1 - (a.t - a.T) / 0.3); m.scale.setScalar(k); if (k <= 0) { this._dropAct(a); this.acts.splice(i, 1); } }
     }
   }
-  _dropAct(a) { if (a.m.parent) a.m.parent.remove(a.m); a.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  _dropAct(a) { if (a.m.parent) a.m.parent.remove(a.m); a.m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); }
 
   // war: the wingmate picks out what matters and stands over a pilot who has just woken
   _wing(dt) {

@@ -1,3 +1,4 @@
+// @ts-check
 // One mission in play: world, player, hostiles, objectives, camera.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
@@ -65,6 +66,117 @@ const YAY = ['Pop!', 'Awake!', 'Splat!', 'Up you get!', 'Crunch!', 'Sent home!',
 const GRIM = ['SIGNAL CUT', 'HOLD BROKEN', 'SEAT EMPTIED', 'FRAME DOWN', 'LINE SEVERED', 'NO CARRIER'];
 
 export class Battle {
+  /** @type {any} */ app;
+  /** @type {any} */ px;
+  /** @type {any} */ audio;
+  /** @type {any} */ mission;
+  /** @type {number} */ tier;
+  /** @type {boolean} */ horror;
+  /** @type {any} */ diff;
+  /** @type {number} */ dmgMul;
+  /** @type {number} */ shotColor;
+  /** @type {THREE.Scene} */ scene;
+  /** @type {any[]} */ relayPos;
+  /** @type {number[]} */ spawnAt;
+  /** @type {any} */ worldOpts;
+  /** @type {any} */ world;
+  /** @type {Fx} */ fx;
+  /** @type {number} */ ambT;
+  /** @type {Wrecks} */ wrecks;
+  /** @type {Remains | null} */ remains;
+  /** @type {HpBars | null} */ hpbars;
+  /** @type {Zones} */ zones;
+  /** @type {Runner[]} */ runners;
+  /** @type {Projectiles} */ proj;
+  /** @type {Pickups} */ pickups;
+  /** @type {Outro | null} */ outro;
+  /** @type {any[]} */ enemies;
+  /** @type {any[]} */ structures;
+  /** @type {any[]} */ pending;
+  /** @type {any[]} */ bosses;
+  /** @type {FramePool | null} */ frames;
+  /** @type {any[]} */ enemyTargets;
+  /** @type {any[]} */ allyTargets;
+  /** @type {any[]} */ blockers;
+  /** @type {any} */ stats;
+  /** @type {Player} */ player;
+  /** @type {any} */ flow;
+  /** @type {number} */ flowT;
+  /** @type {any} */ goalFlow;
+  /** @type {string} */ state;
+  /** @type {number} */ introT;
+  /** @type {number} */ time;
+  /** @type {number} */ endT;
+  /** @type {number} */ hitstopT;
+  /** @type {number} */ numT;
+  /** @type {THREE.Vector3} */ cam;
+  /** @type {any} */ failText;
+  /** @type {any} */ boss;
+  /** @type {any} */ convoy;
+  /** @type {Level} */ level;
+  /** @type {Structures} */ structs;
+  /** @type {any} */ env;
+  /** @type {number} */ replayShift;
+  /** @type {any} */ obj;
+  /** @type {Content} */ content;
+  /** @type {Parked | null} */ parked;
+  /** @type {Cozy | null} */ cozy;
+  /** @type {Drops | null} */ drops;
+  /** @type {FriendlyVehicles | null} */ vehFriendly;
+  /** @type {VehMissions | null} */ vehMissions;
+  /** @type {HostileVehicles | null} */ hveh;
+  /** @type {Swarm | null} */ swarm;
+  /** @type {Armour} */ armour;
+  /** @type {Tactics | null} */ tactics;
+  /** @type {Trunks | null} */ trunks;
+  /** @type {Director | null} */ director;
+  /** @type {Entries | null} */ entries;
+  /** @type {Finale | null} */ finale;
+  /** @type {Cine} */ cine;
+  /** @type {EscortTrain | null} */ escortTrain;
+  /** @type {any} */ allies;
+  /** @type {any} */ ways;
+  /** @type {any} */ tele;
+  /** @type {any} */ bk;
+  /** @type {any} */ stage;
+  /** @type {any} */ miniBoss;
+  /** @type {any} */ roster;
+  /** @type {any} */ _sky;
+  /** @type {any} */ pings;
+  /** @type {any} */ decoy;
+  /** @type {any} */ dyingBoss;
+  /** @type {any} */ flipAt;
+  /** @type {any} */ flip;
+  /** @type {any} */ alt;
+  /** @type {any} */ _flipPre;
+  /** @type {any} */ _fv;
+  /** @type {any} */ _fs;
+  /** @type {any[]} */ _chain;
+  /** @type {boolean} */ _introHid;
+  /** @type {number} */ _biasT;
+  /** @type {number} */ slowT;
+  /** @type {number} */ _upN;
+  /** @type {number} */ _preAt;
+  /** @type {number} */ _builtF;
+  /** @type {number} */ convoyWarn;
+  /** @type {boolean} */ _lostDip;
+  /** @type {boolean} */ ended;
+  /** @type {number} */ tabsT;
+  /** @type {string | null} */ tabsDue;
+  /** @type {number} */ tabsWait;
+  /** @type {number} */ tabsCalm;
+  /** @type {string | null} */ tabsSaid;
+  /** @type {number} */ tabsHush;
+  /** @type {number} */ leakT;
+  /** @type {number} */ leak;
+  /** @type {number} */ lightPulse;
+  /** @type {number} */ dimK;
+  /** @type {number} */ clarK;
+  /** @type {any} */ _bkWreck;
+  /** @type {any} */ _vehField;
+  /** @type {any} */ _fallen;
+  /** @type {Generator<string, void, unknown>} */ steps;
+
   // Set-up is a list of steps (docs/PERFORMANCE.md, rule 10). With opts.stepped the caller runs them, one a frame, behind the
   // loading screen (main.js _loadBattle): `battle.steps.next()` until done; each value is the name of the step about to run,
   // and 'warm' is where the caller runs the warm-up (core/warm.js) before the opening starts. Without it everything is done
@@ -183,6 +295,7 @@ export class Battle {
   // ------------------------------------------------------------------
   _setupObjective(cfg) {
     const g = this, pl = this.player, horror = this.horror;
+    /** @type {any} */
     const O = (this.obj = { type: cfg.type, done: false, timer: null, progress: null, text: tx(this.mission.goal), sub: '' });
     const director = cfg.director ? { ...cfg.director, t: 3, T: cfg.time || 150 } : null;
     const runDirector = (dt, p) => {
@@ -451,7 +564,7 @@ export class Battle {
   damage(target, amt, info = {}) {
     if (!target || !target.alive) return 0;
     if (target.team === 1 && target.markT > 0) amt *= 1.3;
-    if (target.team === 1 && this.player && this.player.fx && this.player.fx.arm === 'infuse' && (target.burnT > 0 || target.markT > 0 || (target._st && (target._st.chillT > this.time || target._st.frozenT > this.time || target._st.shockT > this.time || target._st.stickyT > this.time)))) amt *= 1.2;
+    if (target.team === 1 && this.player && /** @type {any} */ (this.player).fx && /** @type {any} */ (this.player).fx.arm === 'infuse' && (target.burnT > 0 || target.markT > 0 || (target._st && (target._st.chillT > this.time || target._st.frozenT > this.time || target._st.shockT > this.time || target._st.stickyT > this.time)))) amt *= 1.2;
     const dealt = target.takeDamage(amt, info);
     if (this.fx.feedback) { if (dealt <= 0) { if (amt > 0 && target.team === 1 && !target.untargetable && !target.shielded && info.kind !== 'burn' && info.kind !== 'thorn') this.fx.feedback('block', target, info, this); } else if (target.team === 1) { if (!target.alive) this.fx.feedback('kill', target, info, this); } else if (!target.isPlayer) this.fx.feedback('ally', target, info, this); }
     if (dealt > 0 && target.team === 1 && this.player.ext.burn && info.kind && info.kind !== 'burn' && info.kind !== 'bit' && info.kind !== 'sonar') {
@@ -623,7 +736,7 @@ export class Battle {
     const pl = this.player;
     let i = 0;
     const ent = !opts.near && this.director && this.state !== 'intro' && this.state !== 'flyin' ? this.director.entry(opts.close) : null; // out of sight, at a tram end, a doorway, the perimeter or a drop-in
-    if (ent) this.director.announce(ent, opts.big);
+    if (ent && this.director) this.director.announce(ent, opts.big);
     let room = this.director ? this.director.room() : 1e9; // the renderer's frame budget: whoever does not fit waits out of sight and follows on
     for (const [type, count] of list) {
       for (let k = 0; k < count; k++) {
@@ -683,7 +796,7 @@ export class Battle {
   spawnDecoy(x, z, heading, T) {
     if (this.decoy) this._endDecoy();
     const m = new Mech(this.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff });
-    m.mat.dispose(); m.mat = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false }); m.mat.color.multiplyScalar(1.5); m.build();
+    m.mat.dispose(); m.mat = /** @type {any} */ (new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false })); m.mat.color.multiplyScalar(1.5); m.build();
     m.root.traverse((o) => { o.castShadow = false; });
     const gy = this.levelAt ? this.levelAt(x, z, false, this.player) : 0;
     this.scene.add(m.root); m.place(x, z, heading, gy);
@@ -881,7 +994,7 @@ export class Battle {
     pl.update(dt, input, px);
 
     this._upN = (this._upN || 0) + 1;
-    if (this.frames) guard('frames', () => this.frames.tick()); // held frames being made ahead or coming back from the field, a slice per frame (framepool.js)
+    if (this.frames) guard('frames', () => this.frames && this.frames.tick()); // held frames being made ahead or coming back from the field, a slice per frame (framepool.js)
     // a hostile coming down in a pod is built while the pod is still high, one every few updates, so the landing itself does not hitch
     if (this.drops && this.drops.cfg.prebuild !== false && this._upN - (this._preAt || 0) >= 5) for (const s of this.pending) {
       if (!s.pod || s.pre || s.t > 0.7 || s.t < 0.12 || !ENEMY_DEFS[s.type] || ENEMY_DEFS[s.type].swarm || (this.frames && !this.frames.ready(s.type))) continue;
@@ -897,7 +1010,7 @@ export class Battle {
       if (!s.pre && this._builtF === this._upN && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) continue; // one frame is built per update: arrivals due together land on successive frames, not in one long hitch
       if (!s.pre && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) this._builtF = this._upN;
       this.pending.splice(i, 1);
-      if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm) { const u = this.swarm && this.swarm.make(s.type, s.x, s.z, s.opts); if (u) { if (s.opts && s.opts.called) u.called = s.opts.called; this.enemies.push(u); if (this.entries) this.entries.arrived(u, s); } if (s.pod && this.drops) this.drops.landed(s, null); continue; } // swarm tier: drawn and steered together (swarm.js)
+      if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm) { const u = this.swarm && this.swarm.make(s.type, s.x, s.z, s.opts); if (u) { if (s.opts && s.opts.called) /** @type {any} */ (u).called = s.opts.called; this.enemies.push(u); if (this.entries) this.entries.arrived(u, s); } if (s.pod && this.drops) this.drops.landed(s, null); continue; } // swarm tier: drawn and steered together (swarm.js)
       if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].vehicle) { if (this.hveh) { const v = this.hveh.make(s.type, s.x, s.z, s.opts); if (v && this.entries) this.entries.arrived(v, s.entry ? s : { ...s, entry: 'drive' }); } continue; } // drives in: built and steered by hvehicles.js
       if (!s.pod && !(s.via && this.drops) && !s.entry) fx.spawnBeam(s.x, s.z, this.horror ? 0xff4030 : 0xffc0d8);
       const e = s.pre || new Enemy(this, s.type, s.x, s.z, s.opts);
@@ -909,7 +1022,7 @@ export class Battle {
       if (this.entries) { try { this.entries.arrived(e, s); } catch (err) { report('battle:arrived', err); } } // stamped with the entry method it came in by (entries.js: nothing just exists)
       if (s.boss) { this.boss = e; this.bosses.push(e); }
     }
-    if (this.tactics) guard('tactics', () => this.tactics.update(wdt));
+    if (this.tactics) guard('tactics', () => this.tactics && this.tactics.update(wdt));
     try { tickStrays(this, wdt); } catch (e) { report('strays', e); /* a stray check must never stop a battle */ }
     // one hostile throwing must not freeze the rest: it is reported and, if it keeps throwing, retired
     for (const e of this.enemies) { try { e.update(wdt); } catch (err) { report('enemy:' + (e.type || '?'), err); if ((e._faults = (e._faults || 0) + 1) > 5) { e.alive = false; try { if (e.mech ? e.mech.root : e.root) (e.mech ? e.mech.root : e.root).visible = false; } catch (e2) { /* gone already */ } } } }
@@ -918,18 +1031,18 @@ export class Battle {
     this.level.update(wdt, rawDt);
     // The optional systems are guarded one by one: a throw is reported, the rest of the frame still runs, and a system that
     // keeps throwing is switched off for the session with a notice (core/report.js) instead of taking the battle down with it.
-    if (this.content) guard('content', () => this.content.update(wdt, rawDt, input));
-    if (this.cozy) guard('cozy', () => this.cozy.update(wdt));
-    if (this.trunks) guard('trunks', () => this.trunks.update(wdt));
-    if (this.parked) guard('parked', () => this.parked.update(wdt));
-    if (this.vehFriendly) guard('vehicles-friendly', () => this.vehFriendly.update(wdt, input));
-    if (this.swarm) guard('swarm', () => this.swarm.update(wdt));
-    if (this.hveh) guard('vehicles-hostile', () => this.hveh.update(wdt));
-    if (this.vehMissions) guard('vehicle-missions', () => this.vehMissions.update(wdt));
+    if (this.content) guard('content', () => this.content && this.content.update(wdt, rawDt, input));
+    if (this.cozy) guard('cozy', () => this.cozy && this.cozy.update(wdt));
+    if (this.trunks) guard('trunks', () => this.trunks && this.trunks.update(wdt));
+    if (this.parked) guard('parked', () => this.parked && this.parked.update(wdt));
+    if (this.vehFriendly) guard('vehicles-friendly', () => this.vehFriendly && this.vehFriendly.update(wdt, input));
+    if (this.swarm) guard('swarm', () => this.swarm && this.swarm.update(wdt));
+    if (this.hveh) guard('vehicles-hostile', () => this.hveh && this.hveh.update(wdt));
+    if (this.vehMissions) guard('vehicle-missions', () => this.vehMissions && this.vehMissions.update(wdt));
     guard('vehicle-field', () => tickVehicleField(this, wdt));
-    if (this.drops) guard('drops', () => this.drops.update(wdt, rawDt));
-    if (this.director) guard('director', () => this.director.update(wdt));
-    if (this.entries) guard('entries', () => this.entries.update(wdt));
+    if (this.drops) guard('drops', () => this.drops && this.drops.update(wdt, rawDt));
+    if (this.director) guard('director', () => this.director && this.director.update(wdt));
+    if (this.entries) guard('entries', () => this.entries && this.entries.update(wdt));
     if (this.decoy) { this.decoy.t -= wdt; if (this.decoy.t <= 0) this._endDecoy(); }
     for (const t of this.enemyTargets) {
       if (t._st) statusTick(this, t, wdt); // chill, shock, sticky: upkeep and looks (status.js)
@@ -947,7 +1060,7 @@ export class Battle {
     while (this._chain.length) { const o = this._chain.pop(); if (o.alive) { o.hp = 0; this.damageObstacle(o, 1); } }
     this.pickups.update(dt);
     this.wrecks.update(dt); if (this.remains) this.remains.update(dt);
-    if (this.hpbars) guard('hpbars', () => this.hpbars.update());
+    if (this.hpbars) guard('hpbars', () => this.hpbars && this.hpbars.update());
     this.zones.update(dt);
     this.structs.update(dt); // ground heights, roofs, zip lines, tram ride, camera
     if (this._biasT > 0 && (this._biasT -= rawDt) <= 0) overlayBias(this.scene); // flat see-through floor layers never fight a solid at their own height: done at load, and this once more a second in for what the opening put down (it used to walk the whole scene every second)
@@ -981,7 +1094,7 @@ export class Battle {
         this._win();
       }
     } else if (this.state === 'won' || this.state === 'lost') {
-      if (this.state === 'won' && this.outro && this.outro.on) guard('outro', () => this.outro.update(rawDt, input)); // the closing sequence (outro.js): it shortens endT when it is done
+      if (this.state === 'won' && this.outro && this.outro.on) guard('outro', () => this.outro && this.outro.update(rawDt, input)); // the closing sequence (outro.js): it shortens endT when it is done
       if (this.state === 'lost' && !this.app.skipCine && !this.app.hold) {
         if (this.cine) this.cine.vhMul = damp(this.cine.vhMul, 1.12, 2.0, rawDt);
         if (this.endT <= 0.55 && !this._lostDip) {
@@ -1118,7 +1231,7 @@ export class Battle {
     this.zones.dispose();
     if (this.flip) { if (this.flip.fx && this.flip.fx.sp && this.flip.fx.sp.dispose) this.flip.fx.sp.dispose(); this.flip.mech.dispose(); this.flip.world.dispose(); this.flip.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.flip = null; this.alt = null; }
     this.world.dispose();
-    this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isInstancedMesh) o.dispose(); });
+    this.scene.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isInstancedMesh) o.dispose(); });
     this.px.fx.hurt = 0; this.px.fx.flash = 0;
     if (this.fx && this.fx.sp && this.fx.sp.dispose) this.fx.sp.dispose();
     if (this.px.clearParallax) this.px.clearParallax();

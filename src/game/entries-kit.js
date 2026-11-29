@@ -1,3 +1,4 @@
+// @ts-check
 // Entrances by vehicle, by the level and by each layer's own means: the shared machinery (ent-ways). The registry, the
 // chooser, the announcement and the "nothing just exists" guarantee are src/game/entries.js; entries-ways.js registers
 // every method made here with it.

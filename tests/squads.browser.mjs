@@ -1,3 +1,4 @@
+// @ts-check
 // Squad formations (src/game/formations.js, src/data/squads.js): stepped, headless, no fixed waits.
 //   node tests/squads.browser.mjs            every formation in both layers, and each mission's taught post (about six minutes)
 //   node tests/squads.browser.mjs --quick    the shield wall in one layer (about a minute): what the fast suite runs
@@ -10,14 +11,14 @@ import { open, serve } from './lib/headless.mjs';
 import { mkdirSync } from 'node:fs';
 
 const args = process.argv.slice(2), arg = (k) => { const a = args.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : null; };
-const QUICK = args.includes('--quick'), SHOTS = arg('shots');
-const themes = arg('theme') ? [arg('theme')] : QUICK ? ['horror'] : ['cozy', 'horror'];
-const list = arg('only') ? arg('only').split(',') : QUICK ? ['wall'] : ['wall', 'pack', 'nest', 'battery', 'hunters', 'cell', 'line', 'drop', 'teach'];
+const QUICK = args.includes('--quick'), SHOTS = arg('shots'), tArg = arg('theme'), oArg = arg('only');
+const themes = tArg ? [tArg] : QUICK ? ['horror'] : ['cozy', 'horror'];
+const list = oArg ? oArg.split(',') : QUICK ? ['wall'] : ['wall', 'pack', 'nest', 'battery', 'hunters', 'cell', 'line', 'drop', 'teach'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // helpers loaded into the page (window.__sq)
 const HELP = () => {
-  const hp = window.__hp, app = hp.app, S = (window.__sq = {});
+  const hp = window.__hp, app = hp.app, S = (window.__sq = /** @type {any} */ ({}));
   // a mission with nothing on it but the player, standing at the end of a clear strip that lies across the screen
   S.prep = async (id, th) => {
     hp.theme(th); Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none' });
@@ -64,6 +65,7 @@ const HELP = () => {
   // hull lost by the members in these roles while fn runs
   // (only hits of the kinds this check fires count: the arena is a live level, and a deck or prop the shots bring down lands on
   // the squad as 'crush' / 'blast' / 'flame' — destruction working as designed, but not the wall's business)
+  /** @param {string[]} roles @param {() => void} fn @param {string[] | null} [kinds] */
   S.loss = (roles, fn, kinds = null) => { const ms = S.role(...roles); let got = 0; const td = ms.map((m) => { const f = m.takeDamage; m.takeDamage = function (d, info, ...r) { const h0 = this.hp, out = f.call(this, d, info, ...r); if (!kinds || (info && kinds.includes(info.kind))) got += Math.max(0, h0 - Math.max(0, this.hp)); return out; }; return f; }); try { fn(); } finally { ms.forEach((m, i) => { m.takeDamage = td[i]; }); } return +got.toFixed(1); };
   S.heal = () => { for (const m of S.sq.members) { m.hp = m.maxHp; if (m.gd) { m.gd.v = m.gd.max; m.guardDownT = 0; } } };
   // n straight shots from `from` at `target` (the starter automatic's numbers), one every 7 frames

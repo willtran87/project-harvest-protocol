@@ -49,10 +49,17 @@ declare namespace HP {
 
 /** The same hooks as a bare name: the headless tests' `page.evaluate(() => __hp.start('m1'))` callbacks run in the page. */
 declare var __hp: HP.TestHooks;
+declare var __by: any;
+declare var __sq: any;
 
 interface Window {
   __hp: HP.TestHooks;
   __hpFaults: HP.Faults;
+  __by?: any;
+  __sq?: any;
+  __probe?: any;
+  __layoutSeeds?: any;
+  measureThreat?: any;
   /** set by installHandlers() so the window listeners are added once (the one debug global that is not behind DEBUG) */
   __hpFaultsOn?: boolean;
   // Knob tables and helpers a module hands to tests on a debug build. Each is owned by the file named.

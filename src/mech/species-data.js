@@ -121,26 +121,26 @@ export const LEGS = [
 
 // Signature weapons. g = model spec for the generic weapon builder: [body colour, trim, garnish, barrel kind].
 export const WEAPONS = [
-  { id: 'w_curry', sp: 'curry_crab', n: ['Curry Ladle', 'BREACH Thrower'], d: ['A good hot ladleful, poured from close by, softens anything up.', 'Heavy short-range gouts strip armour: the target takes 30% more damage for 4 s.'], price: 2200, g: [0xb06a2a, 0xe8a020, 0xd8442f, 'wide'],
-    st: { weight: 95, power: 80, wk: 'flame', dmg: 15, rate: 8, heat: 1.6, spread: 0.1, speed: 16, range: 11, color: 0xe8a020, snd: 'flame', dpsK: 1.3, rider: { shred: 4 }, fl: { r: 0.62 } } },
-  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit. Pot lids, trays and jelly domes are no trouble to it.', 'GUARD-BREAKER: an instant armour-piercing slug that ignores front plates and walls and wears a guard down twice as fast. Each kill with it grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
-    st: { weight: 100, power: 85, wk: 'rail', single: true, dmg: 60, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 28, color: 0xffd27a, snd: 'rail', kick: 1.0, rider: { steal: 45, ap: true } } },
+  { id: 'w_curry', sp: 'curry_crab', n: ['Curry Ladle', 'BREACH Thrower'], d: ['A rich, piping-hot ladleful poured up close — washes right past pot lids and softens everyone up for the next course!', 'Armor-washing short-range gouts ignore front shields and strip plating: targets take +30% damage for 4 s.'], price: 2200, g: [0xb06a2a, 0xe8a020, 0xd8442f, 'wide'],
+    st: { weight: 95, power: 80, wk: 'flame', dmg: 15, rate: 8, heat: 1.6, spread: 0.1, speed: 16, range: 11.5, color: 0xe8a020, snd: 'flame', dpsK: 1.3, rider: { shred: 4, ap: true }, fl: { r: 0.65 } } },
+  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit! Slips past pot lids, pops open tough crusts with a splash, and hands you a protective glaze whenever someone goes home.', 'GUARD-BREAKER: instant AP slug that ignores front plates, wears guards twice as fast, triggers a 2.6 m kinetic burst on guard break, and grants +45 barrier on kill.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
+    st: { weight: 100, power: 85, wk: 'rail', single: true, dmg: 60, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 28, color: 0xffd27a, snd: 'rail', kick: 1.0, guardPop: { r: 2.6, dmg: 0.65 }, rider: { steal: 45, ap: true } } },
   { id: 'w_cleaver', sp: 'taco_tiger', n: ['Taco Cleaver', 'COLUMN Cleaver'], d: ['One wide, heavy chop down the whole queue — pot lids and all — and the further down the queue, the harder it lands!', 'Broad column cleave that cuts every hostile in a 9.5 m x 3 m lane through shield walls. QUEUE: each hostile further along the lane takes 30% more than the one before.'], price: 2000, g: [0xc0c4cc, 0xe8b84a, 0x8fd05a, 'blade'],
     st: { weight: 90, power: 70, wk: 'blade', dmg: 90, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 9.5, aoe: 2.6, color: 0xffe08a, snd: 'blade', kick: 1.2, arc: 0.5, style: 'thrust', wc: 'area', line: 0.3, laneWid: 3.0 } },
-  { id: 'w_kernel', sp: 'popcorn_porcupine', n: ['Kernel Combo', 'CASCADE Repeater'], d: ['Every pop makes the next one louder.', 'Each consecutive hit on the same target adds 12% damage, up to +96%.'], price: 2400, g: [0xd8442f, 0xfffbe8, 0xffe08a, 'multi'],
-    st: { weight: 80, power: 85, wk: 'bullet', dmg: 11, rate: 8, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, dpsK: 1.8, rider: { combo: true } } },
-  { id: 'w_syrup', sp: 'waffle_walrus', n: ['Syrup Pourer', 'LANE Layer'], d: ['Leaves a sticky stripe wherever it goes.', 'Slow orb that lays a slowing strip along its whole path.'], price: 2100, g: [0x8a4a1c, 0xe6ac62, 0xffd84a, 'wide'],
-    st: { weight: 100, power: 90, wk: 'plasma', dmg: 62, aoe: 2, rate: 0.9, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { trail: 'slow', slow: 2 } } },
+  { id: 'w_kernel', sp: 'popcorn_porcupine', n: ['Kernel Combo', 'CASCADE Repeater'], d: ['Every pop makes the next one louder — and once a plate is heaped eight deep, every fourth kernel pops in a buttery splash!', 'Each consecutive hit on the same target adds +12% damage (up to +96%); at full stacks, every fourth hit detonates a 2.2 m cascade burst.'], price: 2400, g: [0xd8442f, 0xfffbe8, 0xffe08a, 'multi'],
+    st: { weight: 80, power: 85, wk: 'bullet', dmg: 11.5, rate: 8.2, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, dpsK: 1.85, rider: { combo: true, comboPop: { at: 8, every: 4, r: 2.2, k: 1.4 } } } },
+  { id: 'w_syrup', sp: 'waffle_walrus', n: ['Syrup Pourer', 'LANE Layer'], d: ['Glides smoothly right through the whole queue without stopping, coating everyone and painting a long sticky stripe all the way out!', 'UNSTOPPABLE ORB: pierces through every hostile along its 26 m path, coating them and painting a continuous slowing lane before bursting.'], price: 2100, g: [0x8a4a1c, 0xe6ac62, 0xffd84a, 'wide'],
+    st: { weight: 100, power: 90, wk: 'plasma', dmg: 64, aoe: 2.3, rate: 0.92, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { pierce: true, trail: 'slow', slow: 2.2 } } },
   { id: 'w_kimchi', sp: 'kimchi_chameleon', n: ['Ferment Jar', 'CONTAGION Lobber'], d: ['Zipped fast over counters and walls to cling to the nearest sleeper, slowing them down before popping into a sizzling puddle — and anyone sent home pops into another!', 'Fast-pitched sticky charge (clears low cover and walls): clings to and slows the nearest hostile, detonates 0.72 s later (+25% to carrier) into a burning patch, and chains on kill.'], price: 2600, g: [0xdff4ff, 0xd8442f, 0xf2902a, 'short'],
     st: { weight: 115, power: 100, wk: 'lob', dmg: 68, aoe: 3.1, rate: 0.95, heat: 13, spread: 0.2, speed: 0, range: 26, color: 0xf2602a, snd: 'mortar', kick: 1.3, dpsK: 1.65, rider: { zone: { type: 'burn', r: 3.0, t: 4, dmg: 28 }, spread: true }, lob: { sticky: 0.72, tk: 0.54, h: 2.6, hk: 0.08 } } },
   { id: 'w_sour', sp: 'yogurt_yeti', n: ['Sour Scoop', 'SUPPRESSOR Caster'], d: ['A lightning-quick flat flick over low counters (a wall stops it) that pops overhead — extra sharp on floaters, and one taste saps everyone below!', 'Ultra-fast flat-arc airburst (clears low cover only): pops overhead for 1.5x damage vs flyers, shoves lightly, and weakens every hostile under the burst (-40% damage for 5 s).'], price: 2300, g: [0xdff4ff, 0xfffbe8, 0xff5a7a, 'wide'],
     st: { weight: 100, power: 100, wk: 'lob', dmg: 45, aoe: 3.4, rate: 1.48, heat: 8.5, spread: 0.15, speed: 0, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.8, rider: { weak: 5, air: 1.5 }, lob: { air: 1, h: 1.4, hk: 0.04, tk: 0.45, over: 2.6, shove: 5 } } },
-  { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move. Little ice picks that find their own way; three quick taps and they freeze solid.', 'Homing darts. Each hit jams the target (it cannot fire for 1.5 s) and CHILLS it; three in quick succession FREEZE it (shorter on elites and bosses).'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
+  { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move. Crisp ice picks that find their own way; each tap hushes a rowdy guest, and three quick taps freeze them solid!', 'Homing cryo darts. Each hit jams the target (cannot fire for 1.5 s) and CHILLS it; three in quick succession FREEZE it solid.'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
     st: { weight: 85, power: 95, wk: 'missile', dmg: 34, rate: 2.2, heat: 5, spread: 0.1, speed: 26, range: 32, color: 0xbfefff, snd: 'missile', kick: 0.8, rider: { lock: 1.5, status: { chill: 0.34 } } } },
   { id: 'w_poke', sp: 'pepper_prawn', n: ['Pepper Poke', 'LUNGE Spike'], d: ['Dart in, sweep a broad wedge, dart out! Straight out of a dash it lands half as hard again, and connecting tops up your pep and gets your next dash ready sooner.', 'Broad 6 m spear wedge. RUNNING CUT: +50% damage during or just after a dash, and landing a dash-jab refunds 45% of dash recovery and 10 energy. Whiffs recover slowly.'], price: 1900, g: [0xff7a5a, 0x3a2a22, 0xc0c4cc, 'blade'],
     st: { weight: 65, power: 55, wk: 'blade', dmg: 68, rate: 3, heat: 2.6, spread: 0, speed: 0, range: 6.0, aoe: 2.0, color: 0xff9a7a, snd: 'blade', arc: 0.82, style: 'thrust', wc: 'area', lunge: 15, dashMul: 1.5, dashRefund: 0.45, whiff: 1.5 } },
-  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided. Instantly.', 'Instant coil round (no travel time): 2.5 times damage to targets below 30% hull. LONG RANGE: up to +40% beyond 30 m.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
-    st: { weight: 100, power: 100, wk: 'rail', single: true, dmg: 62, rate: 1.3, heat: 9, spread: 0, speed: 0, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3, far: 1.4 } } },
+  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides, in the blink of an eye — lands two-and-a-half times harder on wobbly guests, and sending one home readies the next slice almost at once!', 'Instant coil round: 2.5x execute damage to targets below 30% hull (+40% beyond 30 m), and scoring an execute kill refunds 60% of cooldown.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
+    st: { weight: 100, power: 100, wk: 'rail', single: true, dmg: 64, rate: 1.32, heat: 9, spread: 0, speed: 0, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, execReset: 0.6, rider: { execute: 0.3, far: 1.4 } } },
 ];
 // Signature back units. g = [main colour, trim, shape].
 export const BACKS = [
@@ -169,10 +169,14 @@ const OWN = {
   popcorn_porcupine: ['head_rooster'], waffle_walrus: ['core_waffle'],
 };
 const WTRAIT = {
-  spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue'], sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow'],
-  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk'], bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade', 'w_tender'],
-  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz'], street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy', 'w_lash'],
-  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'], fresh: ['w_pea', 'w_slicer'],
+  spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue', 'w_salsa', 'w_canister', 'w_gauss'],
+  sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow', 'w_taro', 'w_custard', 'w_taffy', 'w_gelato', 'w_pocky', 'w_prism', 'w_brule'],
+  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk', 'w_magnum', 'w_bunker'],
+  bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade', 'w_tender', 'w_torch', 'w_siegegun'],
+  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz', 'w_pinball'],
+  street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy', 'w_lash', 'w_dimsum', 'w_torpedo', 'w_cutter'],
+  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'],
+  fresh: ['w_pea', 'w_slicer', 'w_melon'],
 };
 const ATRAIT = { arms_shield: ['bakery', 'sweet'], arms_mitt: ['bakery', 'breakfast'], arms_cannoli: ['sweet', 'bakery'] };
 
@@ -226,7 +230,7 @@ export const SIG_NAME = {
   cleanse: 'Fresh Breath', shakshuka_burn: 'Hot Sauce', pull_start: 'Drag Along', copy_luck: 'Third Time Lucky', survive_scale: 'Warming Up', ginger_decoy: 'Lookalike', pearl_stun: 'Pearl Daze', iceberg_lock: 'Ice Reserve',
   thorns: 'Prickly', formation_captain: 'Good Company', shield_breaker: 'Plate Punch',
 };
-const MODTXT = { armor: 'hull', regen: 'energy regen', cooling: 'cooling', rof: 'fire rate', melee: 'melee', speed: 'speed', radar: 'radar', lock: 'lock speed', rangeMul: 'range', scrapMul: 'scrap', luck: 'drop luck', pickup: 'pickup range', critMul: 'crit damage', energy: 'energy', ventMul: 'vent speed' };
+const MODTXT = { armor: 'hull', regen: 'energy regen', cooling: 'cooling', rof: 'fire rate', melee: 'melee', speed: 'speed', radar: 'radar', lock: 'lock speed', rangeMul: 'range', scrapMul: 'scrap', luck: 'drop luck', pickup: 'pickup range', critMul: 'crit damage', energy: 'energy', ventMul: 'vent speed', aoeMul: 'splash radius', splashMul: 'splash', chargeMul: 'charge speed', beamMul: 'stream reach' };
 // A short readable line for a part's stat changes, e.g. "+8% hull, +4% crit".
 export function modText(m) {
   if (!m) return '';

@@ -1,3 +1,4 @@
+// @ts-check
 // The held-frame pool: hostile frames are built ahead of need and used again after a defeat (docs/PERFORMANCE.md, rule 4).
 //
 // Building one frame is tens of milliseconds (the model, its detail, its wiring, then the merge and the skinned copy a few
@@ -53,14 +54,14 @@ function snapState(m) {
   const mine = (v) => { if (Array.isArray(v)) return true; const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null || own.has(v.constructor); };
   const walk = (X, depth) => {
     if (seen.has(X) || budget-- <= 0) return; seen.add(X);
-    const arr = Array.isArray(X), keys = arr ? null : Object.keys(X), n = arr ? X.length : keys.length, vals = new Array(n), kind = new Uint8Array(n);
+    const arr = Array.isArray(X), keys = arr ? [] : Object.keys(X), n = arr ? X.length : keys.length, vals = new Array(n), kind = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      const k = arr ? i : keys[i]; if (!arr && depth === 0 && SKIP.has(k)) { kind[i] = 9; continue; }
+      const k = arr ? i : keys[i], ks = String(k); if (!arr && depth === 0 && SKIP.has(ks)) { kind[i] = 9; continue; }
       let v; try { v = X[k]; } catch (e) { kind[i] = 9; continue; }
       if (v === null || typeof v !== 'object') { vals[i] = v; continue; }                 // a number, a flag, a function: put back as it is
       if (isMath(v)) { vals[i] = v; kind[i] = 1; recs.push({ math: v, copy: v.clone() }); continue; }
-      if (ArrayBuffer.isView(v)) { vals[i] = v; if (v.length <= 4096) recs.push({ view: v, copy: v.slice() }); continue; }
-      vals[i] = v; if (!opaque(v) && mine(v) && depth < 9 && !SKIP.has(k) && k !== 'def') walk(v, depth + 1);
+      if (ArrayBuffer.isView(v)) { const tv = /** @type {any} */ (v); vals[i] = v; if (tv.length <= 4096) recs.push({ view: tv, copy: tv.slice() }); continue; }
+      vals[i] = v; if (!opaque(v) && mine(v) && depth < 9 && !SKIP.has(ks) && k !== 'def') walk(v, depth + 1);
     }
     recs.push({ X, arr, keys, vals, kind });
   };
@@ -179,6 +180,7 @@ export class FramePool {
   unexpect(t, n = 1) { const def = this._def(t); const v = (this._expect.get(def) || 0) - n; if (v > 0) this._expect.set(def, v); else this._expect.delete(def); }
   _start(def) {
     const key = def.stock || Object.keys(ENEMY_DEFS).find((k) => ENEMY_DEFS[k] === def);
+    /** @type {any} */
     const F = { id: ID++, def, key, theme: Theme.idx, mech: null, state: 'build', e: null, snap: null, skinned: false, bones: null, geos: null, job: null };
     F.job = this._make(F); this._list(def).push(F); this.all.push(F); this._queue(F, 3);
     return F;
@@ -210,7 +212,7 @@ export class FramePool {
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
     for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.5); i++) yield;
     m.update(1 / 60, REST);
-    m._pool = F; m.dispose = () => this.give(m);
+    (/** @type {any} */ (m))._pool = F; m.dispose = () => this.give(m);
     snapshot(F); F.state = 'free'; this.stats.built++;
     if (this.loading) { this._prime(F); if (this.park.parent) this.park.add(m.root); }
   }

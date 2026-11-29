@@ -175,6 +175,27 @@ export const eliteRoll = (game, type, opts) => !opts.plain && !opts.goal && !!EN
 export function buildFrame(def, pal, type, horror) { const it = frameSteps(def, pal, type, horror); for (;;) { const r = it.next(); if (r.done) return r.value; } }
 
 export class Enemy {
+  /** @type {string | undefined} */ rtype;
+  /** @type {boolean | undefined} */ boarder;
+  /** @type {boolean | undefined} */ noSquad;
+  /** @type {number | undefined} */ gyHold;
+  /** @type {any} */ called;
+  /** @type {number | undefined} */ px0;
+  /** @type {number | undefined} */ pz0;
+  /** @type {number | undefined} */ idleT;
+  /** @type {boolean | undefined} */ round;
+  /** @type {number | undefined} */ markT;
+  /** @type {number | undefined} */ burnT;
+  /** @type {number | undefined} */ burnDps;
+  /** @type {any} */ _st;
+  /** @type {any} */ _role;
+  /** @type {any} */ _fm;
+  /** @type {any} */ _ctrl;
+  /** @type {any} */ _arm;
+  /** @type {any} */ _entry;
+  /** @type {number | undefined} */ _faults;
+  /** @type {number | undefined} */ sporeAt;
+
   /** @param {any} game @param {string} type @param {number} x @param {number} z @param {HP.EnemyOpts} [opts] */
   constructor(game, type, x, z, opts = {}) {
     // now and then a frame arrives as its elite variant; later missions see more of them

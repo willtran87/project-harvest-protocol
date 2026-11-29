@@ -1,3 +1,4 @@
+// @ts-check
 // Mission structures and the two set-piece bosses.
 import * as THREE from 'three';
 import { report } from '../core/report.js';
@@ -16,6 +17,9 @@ const _gv = new THREE.Vector3();
 // Structures: relays (hostile objectives), convoy (friendly), nodes (the Chorus's place settings / choir nodes)
 // ---------------------------------------------------------------------
 export class Structure {
+  /** @type {any} */ spin;
+  /** @type {number} */ spinRate = 1;
+
   constructor(game, kind, x, z, opts = {}) {
     this.game = game; this.kind = kind; this.x = x; this.z = z; this.y = 0;
     const horror = Theme.idx === 1;
@@ -118,7 +122,7 @@ export class Structure {
         b.ball(0xfff4e0, 0.3, 1, 0.4, 1.8, -0.5, 1, 0.85, 1); b.cyl(0xfff4e0, 0.06, 0.04, 0.3, 6, 0.74, 1.86, -0.5, 0, 0, -1.0); b.torus(0xfff4e0, 0.14, 0.035, 0.08, 1.8, -0.5, 0, 0, 0, 8); b.ball(P.cloth1, 0.07, 0, 0.4, 2.1, -0.5);  // the teapot
         for (let i = 0; i < 4; i++) b.cyl(0xffffff, 0.24, 0.24, 0.03, 10, -0.2, 1.5 + i * 0.035, -0.75);
         sp.cyl(0xff8ab0, 0.5, 0.56, 0.36, 10, 0, 0.18, 0); sp.ball(0xff8ab0, 0.5, 1, 0, 0.36, 0, 1, 0.5, 1); for (let i = 0; i < 6; i++) sp.ball(0xffffff, 0.07, 0, Math.cos(i * 1.05) * 0.42, 0.42, Math.sin(i * 1.05) * 0.42); sp.ball(0xd8442f, 0.09, 0, 0, 0.66, 0); // a jelly that will not keep still
-        spinY = 1.5; spinRate = 0.5; sp._at = [2.0, -0.6];
+        spinY = 1.5; spinRate = 0.5; /** @type {any} */ (sp)._at = [2.0, -0.6];
       }
     } else {
       const c1 = horror ? P.metalD : P.stoneD, c2 = horror ? P.metal : P.stone, gl = horror ? 0xff4a9a : 0xff8ad0;
@@ -133,7 +137,8 @@ export class Structure {
       spinY = 4.4; spinRate = 1.8;
     }
     this.root = b.build(this.mat);
-    if (sp.solid.length || sp.glow.length) { const sm = (this.spin = sp.build(this.mat)); sm.position.set(sp._at ? sp._at[0] : 0, spinY, sp._at ? sp._at[1] : 0); this.spinRate = spinRate; this.root.add(sm); }
+    const spAt = /** @type {any} */ (sp)._at;
+    if (sp.solid.length || sp.glow.length) { const sm = (this.spin = sp.build(this.mat)); sm.position.set(spAt ? spAt[0] : 0, spinY, spAt ? spAt[1] : 0); this.spinRate = spinRate; this.root.add(sm); }
     this.root.position.set(x, 0, z);
     game.scene.add(this.root);
     this.ob = game.world.addObstacle({ x, z, hx: this.radius * 0.75, hz: this.radius * 0.75, h: 1.0, alive: true, nobreak: true }); // (it has hull of its own: the level's wrecking does not take it apart under its turning top)
@@ -157,7 +162,7 @@ export class Structure {
     g.audio.play('explode', { size: 3 });
     g.hitstop(0.08);
     if (this.team === 1) g.dropScrap(this.x, this.z, 40);
-    this.root.traverse((o) => o.geometry && o.geometry.dispose());
+    this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
     g.scene.remove(this.root);
     g.world.removeObstacle(this.ob);
     g.onStructureDeath(this);
@@ -182,13 +187,32 @@ export class Structure {
       }
     }
   }
-  dispose() { if (this.root.parent) { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
+  dispose() { if (this.root.parent) { this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
 }
 
 // ---------------------------------------------------------------------
 // Boss 1: Banana Split Giraffe / Holograph Projector Giraffe
 // ---------------------------------------------------------------------
 export class Giraffe {
+  /** @type {number} */ openUntil = 0;
+  /** @type {number} */ gy = 0;
+  /** @type {any} */ bk;
+  /** @type {any} */ beam = null;
+  /** @type {boolean} */ gone = false;
+  /** @type {boolean} */ _husked = false;
+  /** @type {any} */ pk = null;
+  /** @type {number} */ packK = 0;
+  /** @type {number} */ lift = 0;
+  /** @type {boolean} */ dropping = false;
+  /** @type {boolean} */ landed = false;
+  /** @type {number} */ sub = 0;
+  /** @type {number} */ subT = 0;
+  /** @type {number} */ sweepDir = 1;
+  /** @type {number} */ beamAng = 0;
+  /** @type {number} */ tick = 0;
+  /** @type {number} */ losT = 0;
+  /** @type {boolean} */ los = false;
+
   constructor(game, x, z) {
     this.game = game; this.team = 1; this.isBoss = true;
     this.name = ['Banana Split Giraffe', 'DREAM BROADCASTER GIRAFFE'];
@@ -200,9 +224,9 @@ export class Giraffe {
     this.state = 'intro'; this.t = 0; this.st = 2.2; this.next = 0; this.phase = 0;
     this.def = { fly: false, speed: 3.2 };
     const horror = Theme.idx === 1;
-    const pal = (this.pal = horror
+    const pal = (this.pal = /** @type {any} */ (horror
       ? { A: 0x3c4148, B: 0xe9b22a, M: 0x23262b, L: 0x6a707a, K: 0x121316, G: 0x4affc8, S: 0x8a2f25 }
-      : { A: 0xf7d85a, B: 0x7a4a2a, M: 0xc89a3a, L: 0xfff4d8, K: 0x5a3a22, G: 0xff5a7a, S: 0xfff4d8 });
+      : { A: 0xf7d85a, B: 0x7a4a2a, M: 0xc89a3a, L: 0xfff4d8, K: 0x5a3a22, G: 0xff5a7a, S: 0xfff4d8 }));
     this.shotColor = horror ? 0x4affc8 : 0xff7ab0;
     this.mat = toonMat();
     const root = (this.root = new THREE.Group());
@@ -329,7 +353,7 @@ export class Giraffe {
       this._husked = true; return;
     }
     g.dropScrap(this.x, this.z, 420);
-    this.root.traverse((o) => o.geometry && o.geometry.dispose());
+    this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
     g.scene.remove(this.root);
   }
   headPos(out) { return this.head.localToWorld(out.set(0, -0.05, 2.1)); }
@@ -499,13 +523,30 @@ export class Giraffe {
     for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && Math.hypot(o.x - this.x, o.z - this.z) < 3) g.damageObstacle(o, 999);
     this._pose(dt);
   }
-  dispose() { if (this.beam) this.beam.release(); this.game.audio.loop('laserBoss', false); if (this.root.parent) { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
+  dispose() { if (this.beam) this.beam.release(); this.game.audio.loop('laserBoss', false); if (this.root.parent) { this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
 }
 
 // ---------------------------------------------------------------------
 // Boss 2: the Chorus (class name kept from the first game)
 // ---------------------------------------------------------------------
 export class Overmind {
+  /** @type {number} */ openUntil = 0;
+  /** @type {any} */ bk;
+  /** @type {boolean} */ gone = false;
+  /** @type {any} */ pk = null;
+  /** @type {number} */ packK = 0;
+  /** @type {number} */ blockT = 0;
+  /** @type {boolean} */ blockSaid = false;
+  /** @type {boolean} */ los = true;
+  /** @type {number} */ mendT = 0;
+  /** @type {number} */ beamDir = 1;
+  /** @type {number} */ tick = 0;
+  /** @type {any[]} */ nodePool = [];
+  /** @type {any[]} */ stumps = [];
+  /** @type {any} */ parts;
+  /** @type {any[]} */ links = [];
+  /** @type {any[]} */ beams = [];
+  /** @type {any[]} */ nodes = [];
   constructor(game) {
     this.game = game; this.team = 1; this.isBoss = true; this.static = true;
     this.name = ['The Maître d’', 'THE CHORUS'];
@@ -594,7 +635,7 @@ export class Overmind {
     }
     root.add(b.build(this.mat));
     { const piece = (bd) => { const m = bd.build(this.mat); root.add(m); return m; };
-      this.parts = horror ? { drum: piece(bU), stacks: [piece(bS[0]), piece(bS[1])], horns: piece(bH) } : { table: piece(bT), rows: [piece(bR[0]), piece(bR[1])], centre: piece(bC) }; }
+      this.parts = /** @type {any} */ (horror ? { drum: piece(bU), stacks: [piece(bS[0]), piece(bS[1])], horns: piece(bH) } : { table: piece(bT), rows: [piece(bR[0]), piece(bR[1])], centre: piece(bC) }); }
     // the heart of it (a brain in the war layer, a pudding in the market): turns slowly and pulses
     this.brain = bb.build(this.mat);
     this.brain.position.y = Theme.idx ? 4.4 : 2.6; // market: the pudding sits on its stand on the table (drawn at PUD of full size in update), a centrepiece and not a dome over it
@@ -616,7 +657,7 @@ export class Overmind {
     for (let i = 0; i < 3; i++) { const s = new Structure(game, 'node', 0, 0, { hp: 520 }); s.alive = false; s.root.visible = false; game.world.removeObstacle(s.ob); this.nodePool.push(s); }
     // What a fallen node leaves: a stump tall enough to hide behind when the whole Chorus sings (data/bosses.js `unison`).
     // Seven are made here, hidden, one for every node this fight can have; _stump() stands one up where a node fell.
-    this.stumps = [];
+    this.stumps = /** @type {any[]} */ ([]);
     for (let i = 0; i < 7; i++) {
       const sb = new Builder(P);
       if (horror) { sb.cyl(P.metalD, 1.5, 1.8, 0.6, 8, 0, 0.3, 0); sb.cyl(P.metal, 1.0, 1.3, 2.6, 8, 0, 1.9, 0); sb.cone(P.metalD, 0.9, 1.0, 5, 0.2, 3.6, 0.1, 0.3, 0, 0.4); sb.gcyl(0x4ad8ff, 1.6, 1.05, 1.05, 0.12, 8, 0, 1.2, 0); }
@@ -819,5 +860,5 @@ export class Overmind {
     }
   }
   _endAttack() { for (const b of this.beams) b.release(); this.beams = []; this.game.audio.loop('laserBoss', false); this.state = 'idle'; this.st = this.hp < this.maxHp * 0.5 ? 1.2 : 2.0; }
-  dispose() { this._stopBeams(); for (const s of this.nodePool || []) { try { s.dispose(); } catch (e) { /* already gone */ } } this.nodePool = []; for (const c of this.stumps || []) { if (c.mesh.parent) c.mesh.parent.remove(c.mesh); if (c.mesh.geometry) c.mesh.geometry.dispose(); c.mesh.geometry = null; } if (this.root.parent) { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
+  dispose() { this._stopBeams(); for (const s of this.nodePool || []) { try { s.dispose(); } catch (e) { /* already gone */ } } this.nodePool = []; for (const c of this.stumps || []) { if (c.mesh.parent) c.mesh.parent.remove(c.mesh); const cm = /** @type {any} */ (c.mesh); if (cm.geometry) cm.geometry.dispose(); cm.geometry = null; } if (this.root.parent) { this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
 }

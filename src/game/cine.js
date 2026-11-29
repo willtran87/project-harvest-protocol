@@ -32,6 +32,7 @@ const skipPress = (input) => !!input && (input.pressed.has('Space') || input.pre
 const flag = (name, on) => { if (typeof document !== 'undefined') document.body.classList.toggle(name, !!on); };
 
 export class Cine {
+  /** @type {number | undefined} */ wantF;
   constructor(game) {
     this.g = game; this.app = game.app;
     this.skip = !!game.app.skipCine;           // tests and direct starts: no fly-in, no boss cards

@@ -1,3 +1,4 @@
+// @ts-check
 // Mission list. Text pairs are [cozy, horror]. The first five run in the cozy
 // illusion on a first playthrough; the layer breaks when the Giraffe falls.
 //

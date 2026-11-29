@@ -1,3 +1,4 @@
+// @ts-check
 // The ways in by vehicle, by the level and by each layer's own means (src/game/entries-kit.js, entries-veh/-level/-story.js).
 // For every such method the level has a place for: one group is sent in by it, and the test fails unless every hostile of
 // the group arrived stamped with that method, nothing was left waiting, hidden, in the air, underground, untargetable or
@@ -16,6 +17,7 @@ let failed = 0, ran = 0;
 const say = (ok, what) => { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!ok) failed++; };
 
 // in the page: send one group in by one method at one of its own places, optionally interfere, step until it is over
+/** @param {{ id: string, what?: string }} p */
 const RUN = ({ id, what }) => {
   const hp = window.__hp, b = hp.app.battle, W = b.ways, E = b.entries, pl = b.player;
   if (!W || !W.methods.has(id)) return { skip: 'the level has no place for it' };
@@ -37,9 +39,11 @@ const RUN = ({ id, what }) => {
   sites.sort((a, q) => Math.abs(Math.hypot(a.x - pl.x, a.z - pl.z) - 20) - Math.abs(Math.hypot(q.x - pl.x, q.z - pl.z) - 20));
   const s = sites[0], pt = s.pt, n0 = E.n, den0 = E.stats.denied, fb0 = E.stats.fallback, hp0 = pl.hp, home = { x: pl.x, z: pl.z };
   const free0 = [...W.pools.values()].reduce((k, p) => k + p.free.length, 0), all0 = [...W.pools.values()].reduce((k, p) => k + p.all.filter((o) => o.parent).length, 0);
-  E.launch([['grunt', n]], { entry: id, site: { x: s.x, z: s.z, pt }, soft: true }); if (E.flush) E.flush(); // (the choice is made over a few frames in play: here, at once. soft: if the mission's boss fight starts part-way, these are not stood down or held by it: entries.js standDown, battle.js)
+  E.launch([['grunt', n]], { entry: id, site: { x: s.x, z: s.z, pt }, soft: true }); if (E.flush) E.flush();
   const seq = E.seqs.find((q) => q.n > n0); if (!seq || seq.id !== id) return { skip: 'the chooser declined (' + (seq && seq.id) + ')' };
-  const run = seq.data.run, others = () => W.runs.reduce((k, r) => k + (r === run ? 0 : Object.values(r.props).filter(Boolean).length), 0), oth0 = others(), mine = new Set(), out = { n: seq.units.length, lead: +(+seq.lead).toFixed(2), first: null, arrived: 0, wrong: [], early: 0, hurt: 0, stunned: 0, did: !what, t: 0 };
+  const run = seq.data.run, others = () => W.runs.reduce((k, r) => k + (r === run ? 0 : Object.values(r.props).filter(Boolean).length), 0), oth0 = others(), mine = new Set();
+  /** @type {any} */
+  const out = { n: seq.units.length, lead: +(+seq.lead).toFixed(2), first: null, arrived: 0, wrong: [], early: 0, hurt: 0, stunned: 0, did: !what, t: 0 };
   const note = () => { for (const u of seq.units) { const e = u.e; if (!e || mine.has(e)) continue; mine.add(e); if (out.first === null) out.first = +out.t.toFixed(2); out.arrived++; if (!e.entry || (e.entry.id !== id && !seq.failed)) out.wrong.push(e.entry ? e.entry.id : 'NONE'); if (out.t < seq.lead - 0.05) out.early++; } for (const e of mine) { if (e.hp < e.maxHp * 0.95) e._wHurt = 1; if (e.stunT > 1) e._wStun = 1; } };
   const dmg0 = b.damage; out.plHit = 0; b.damage = function (t, d, info) { if (t === pl && info && info.kind === 'ram') out.plHit++; return dmg0.call(this, t, d, info); }; // (the hit itself: the player's own defences may take all of it)
   const src = () => run.ob || (pt.F && pt.F.ob) || (pt.tap && pt.tap.ob);
@@ -76,7 +80,7 @@ const { page, errors, close } = await open(site.url);
 for (const layer of LAYERS) for (const mid of MISSIONS) {
   const e0 = errors.length;
   try {
-    await page.evaluate(async ({ layer, mid }) => { const hp = window.__hp; hp.unlockAll(); hp.theme(layer); await hp.start(mid); hp.hold(true); hp.step(1 / 60, 240, false); }, { layer, mid });
+    await page.evaluate(async ({ layer, mid }) => { const hp = window.__hp; hp.unlockAll(); hp.theme(/** @type {HP.ThemeName} */ (layer)); await hp.start(mid); hp.hold(true); hp.step(1 / 60, 240, false); }, { layer, mid });
     const info = await page.evaluate(() => { const W = window.__hp.app.battle.ways; return W ? { methods: [...W.methods.keys()], skipped: W.stats.skipped, ms: W.stats.setupMs, fixtures: W.fixtures.length } : null; });
     say(!!info, `${mid} ${layer}: the battle has its ways in` + (info ? ` (${info.methods.length} methods, ${info.fixtures} fixtures, set up in ${info.ms} ms; no place here for: ${Object.keys(info.skipped).join(', ') || 'none'})` : ''));
     if (!info) continue;

@@ -53,6 +53,10 @@ const MOD_ROWS = [
   ['dashCost', ['Dash pep', 'Dash cost'], true, 'mul'],
   ['backCdMul', ['Pack wait', 'Unit wait'], true, 'mul'],
   ['luck', ['Finds', 'Drops'], false, 'mulX'],
+  ['aoeMul', ['Splash size', 'Blast area'], false, 'mul'],
+  ['splashMul', ['Splash oomph', 'Splash dmg'], false, 'mul'],
+  ['chargeMul', ['Wind-up', 'Charge speed'], false, 'mul'],
+  ['beamMul', ['Pour reach', 'Beam & flame'], false, 'mul'],
 ];
 
 /** Build comparison stat chips for a part against what is currently fitted in `slot`.
@@ -70,7 +74,8 @@ export function partChips(p, slot, loadout, ti) {
     chip(L('Per second', 'DPS'), Math.round(dp), dp, q ? weaponDps(q) : undefined, false, 'main');
     chip(L('Reach', 'Range'), p.range, p.range, Q.range);
     chip(w('heat'), p.wk === 'laser' ? p.heat + '/s' : p.wk === 'flame' ? Math.round(p.heat * p.rate) + '/s' : p.heat, heatOf(p), q ? heatOf(Q) : undefined, true);
-    const lobN = p.lob ? (p.lob.n > 1 ? p.lob.n : p.lob.carpet ? p.lob.carpet.n : 0) : 0, qLobN = Q.lob ? (Q.lob.n > 1 ? Q.lob.n : Q.lob.carpet ? Q.lob.carpet.n : 0) : 0;
+    const lobN = p.lob ? (p.lob.n > 1 ? p.lob.n : p.lob.carpet ? p.lob.carpet.n : 0) : p.salvoLock ? p.salvoLock.max : 0;
+    const qLobN = Q.lob ? (Q.lob.n > 1 ? Q.lob.n : Q.lob.carpet ? Q.lob.carpet.n : 0) : Q.salvoLock ? Q.salvoLock.max : 0;
     chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : lobN > 1 ? '×' + lobN : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1) * (lobN || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) * (qLobN || 1) : undefined);
   }
   if (p.kind === 'wmod') {
@@ -81,6 +86,7 @@ export function partChips(p, slot, loadout, ti) {
     if (wm.range && wm.range !== 1) chip(L('Reach', 'Range'), pct(wm.range), wm.range, qw.range ?? 1);
     if (wm.speed && wm.speed !== 1) chip(L('Pace', 'Velocity'), pct(wm.speed), wm.speed, qw.speed ?? 1);
     if (wm.spread && wm.spread !== 1) chip(L('Scatter', 'Spread'), pct(wm.spread), wm.spread, qw.spread ?? 1, true);
+    if (wm.aoe && wm.aoe !== 1) chip(L('Splash size', 'Blast area'), pct(wm.aoe), wm.aoe, qw.aoe ?? 1, false, 'main');
     if (wm.rider) {
       if (wm.rider.slow) chip(L('Touch', 'Effect'), `${L('Sticky', 'Slow')} ${wm.rider.slow}s`);
       if (wm.rider.pierce) chip(L('Touch', 'Effect'), L('Skewers', 'Pierces'));

@@ -47,10 +47,12 @@ export const EXTRA_PARTS = [
   E('m_heavy', 'wmod', ['Extra Helping', 'Much bigger portions, served slower and hotter. Big enough to knock a pot lid off.'], ['Heavy Load', '+45% damage per shot, -25% fire rate, +20% heat per shot. Bigger single hits break plates.'], 900, { wm: { dmg: 1.45, rate: 0.75, heat: 1.2 } }),
   E('m_rapid', 'wmod', ['Quick Hands', 'A third more portions a minute, each a little smaller, and the hand shakes.'], ['Rapid Feed', '+32% fire rate, -10% damage per shot, +35% spread. About +19% damage and +32% heat per second.'], 900, { wm: { rate: 1.32, dmg: 0.9, spread: 1.35, spreadAdd: 0.012 } }),
   E('m_cool', 'wmod', ['Mild', 'Much easier on the palate, a little less of it.'], ['Heat Sink', '-42% heat per shot, -10% damage.'], 800, { wm: { heat: 0.58, dmg: 0.9 } }),
-  E('m_long', 'wmod', ['Long Spoon', 'Reaches the far end of the table and zips tossed bowls out faster, one unhurried spoonful at a time.'], ['Long Barrel', '+30% range, +20% shot and lob speed, -14% fire rate.'], 800, { wm: { range: 1.3, speed: 1.2, rate: 0.86 } }),
-  E('m_wide', 'wmod', ['Generous Scatter', 'A bit more of everything, everywhere nearby — bigger splashes on tossed bowls and wider sweeps up close too.'], ['Wide Choke', '+25% damage, +70% spread (+35% blade arc, +24% lob blast), -22% range.'], 700, { wm: { spread: 1.7, dmg: 1.25, range: 0.78, spreadAdd: 0.03 } }),
-  E('m_sticky', 'wmod', ['Syrup Glaze', 'Whatever it lands on gets properly sticky. A touch less in each portion.'], ['Cryo Rounds', 'Hits slow the target for 1.8 s; -12% damage.'], 1100, { wm: { dmg: 0.88, rider: { slow: 1.8 } } }),
-  E('m_pierce', 'wmod', ['Skewered', 'Goes through one and on to the next, pot lids and jelly domes included.'], ['AP Rounds', 'Shots pass through targets, ignore front plates and walls, and burst screens 2.5x as fast; -20% damage.'], 1300, { wm: { dmg: 0.8, rider: { pierce: true, ap: true } } }),
+  E('m_long', 'wmod', ['Long Spoon', 'Reaches the far end of the table and sends servings and tossed bowls out faster, one unhurried spoonful at a time.'], ['Long Barrel', '+30% range, +20% shot, missile and lob speed, -14% fire rate.'], 800, { wm: { range: 1.3, speed: 1.2, rate: 0.86 } }),
+  E('m_wide', 'wmod', ['Generous Scatter', 'A bit more of everything, everywhere nearby — bigger splashes, wider pours and broader beams and sweeps too.'], ['Wide Choke', '+25% damage, +70% spread (+22% blast/orb radius, +35% flame cone & blade arc, +60% beam/rail width), -22% range.'], 700, { wm: { spread: 1.7, dmg: 1.25, range: 0.78, spreadAdd: 0.03 } }),
+  E('m_focus', 'wmod', ['Fine Spout', 'A neat, narrow pour that carries further and straighter, with a slightly daintier helping.'], ['Choke Lens', '-45% spread, +14% range, +18% shot speed, -8% damage.'], 900, { wm: { spread: 0.55, range: 1.14, speed: 1.18, dmg: 0.92 } }),
+  E('m_blast', 'wmod', ['Extra Sauce', 'Every serving lands with a generous splash around it — and big bowls splash even wider — at an unhurried pace.'], ['High-Ex Payload', '+28% blast and orb radius (adds a 1.5 m splash pop to single rounds), -16% fire rate.'], 1000, { wm: { aoe: 1.28, aoeAdd: 1.5, rate: 0.84 } }),
+  E('m_sticky', 'wmod', ['Syrup Glaze', 'Whatever it lands on gets properly sticky — pours and beams included. A touch less in each portion.'], ['Cryo Rounds', 'Hits, blasts and beams slow the target for 1.8 s; -12% damage.'], 1100, { wm: { dmg: 0.88, rider: { slow: 1.8 } } }),
+  E('m_pierce', 'wmod', ['Skewered', 'Goes through one and on to the next, pot lids, beams and jelly domes included.'], ['AP Rounds', 'Shots, beams and rails pass through targets, ignore front plates and walls, and burst screens 2.5x as fast; -20% damage.'], 1300, { wm: { dmg: 0.8, rider: { pierce: true, ap: true } } }),
   // ---- dash drives (override what the legs come with) ----
   E('d_none', 'dash', ['As They Come', 'Whatever the legs do naturally.'], ['Factory Drive', 'Use the chassis default.'], 0),
   E('d_boost', 'dash', ['Belly Slide', 'A long, fast, steerable skid.'], ['Boost Drive', 'Persistent steerable boost.'], 900, { dash: BOOST }),
@@ -83,6 +85,8 @@ export const EXTRA_PARTS = [
   E('k_brawl', 'perk', ['Rolling Pin Arm', 'Years of kneading. Not much of a thrower.'], ['Brawler', '+30% melee damage, -12% range.'], 1000, { mod: { melee: 1.3, rangeMul: 0.88 } }),
   E('k_tinker', 'perk', ['Quick Pack', 'Always ready with the next thing, and a bit short of puff for it.'], ['Tinkerer', 'Back units recharge 18% faster. -10% energy.'], 1200, { mod: { backCdMul: 0.82, energy: 0.9 } }),
   E('k_lucky', 'perk', ['Lucky Crumb', 'Things just turn up. Skill has little to do with it.'], ['Lucky', 'Power-ups drop twice as often. -3% crit.'], 1200, { mod: { luck: 2, critAdd: -0.03 } }),
+  E('k_demo', 'perk', ['Big Portions', 'Heaps every bowl and platter high so splashes reach wider and hit harder, though carrying it all slows your step.'], ['Ordnance Spec', '+18% blast, orb and zone radius, +12% splash damage. -7% speed.'], 1100, { mod: { aoeMul: 1.18, splashMul: 1.12, speed: 0.93 } }),
+  E('k_flux', 'perk', ['High Simmer', 'Everything winds up quicker on the stove and pours further across the counter, at the cost of a thinner pot.'], ['Flux Tech', '+25% charge and draw speed on hold-charge mounts, +14% beam and flame reach. -8% hull.'], 1100, { mod: { chargeMul: 1.25, beamMul: 1.14, armor: 0.92 } }),
   // ---- coats / patterns (cosmetic) ----
   E('pt_none', 'pattern', ['Natural', 'Just as nature made it.'], ['Factory Finish', 'Default surface.'], 0),
   E('pt_plain', 'pattern', ['Woolly Jumper', 'A cosy knit.'], ['Weave', 'Woven surface.'], 200, { pat: 0 }),
@@ -126,6 +130,17 @@ export function modWeapon(w, m) {
   if (w.wk === 'lob') {
     if (wm.speed && wm.speed !== 1) r.lob = { ...(w.lob || {}), tk: ((w.lob && w.lob.tk) || 1) / wm.speed };
     if (wm.spread && wm.spread >= 1.6 && r.aoe) r.aoe = r.aoe * 1.24;
+  }
+  if (wm.spread && wm.spread >= 1.6) {
+    if ((w.wk === 'shell' || w.wk === 'plasma' || w.wk === 'missile') && r.aoe) r.aoe = r.aoe * 1.22;
+    if (w.wk === 'flame') r.fl = { ...(w.fl || {}), r: ((w.fl && w.fl.r) || 0.4) * 1.35, fan: ((w.fl && w.fl.fan) || 0.16) * 1.35 };
+    if (w.wk === 'laser' || w.wk === 'rail') r.wideBeam = (r.wideBeam || 1) * 1.6;
+  } else if (wm.spread && wm.spread < 0.7 && w.wk === 'flame' && w.fl && w.fl.fan) {
+    r.fl = { ...w.fl, fan: w.fl.fan * 0.65 };
+  }
+  if (wm.aoe) {
+    if (r.aoe) r.aoe = r.aoe * wm.aoe;
+    else if (wm.aoeAdd && (w.wk === 'bullet' || w.wk === 'shell' || w.wk === 'missile')) r.aoe = wm.aoeAdd;
   }
   if (wm.spreadAdd && w.wk === 'bullet') r.spread = (r.spread || 0) + wm.spreadAdd;
   if (wm.rider) r.rider = { ...(w.rider || {}), ...wm.rider };

@@ -1,3 +1,4 @@
+// @ts-check
 // Boss fights: the shared machinery. A boss is data (src/data/bosses.js: the rules are stated at the top of that file);
 // this file runs it. What lives here:
 //   the attack runner   bossRun(b, dt, key)   one attack at a time, chosen for where the player is; wind-up, landing,
@@ -32,12 +33,12 @@ const COL = () => (war() ? 0xff4030 : 0xff8ab8);
 // One per battle: every boss on the kit, the live strikes and rings, and the statistics the test players read.
 export function kitOf(g) {
   if (g.bk) return g.bk;
-  const G = (g.bk = {
+  const G = (g.bk = /** @type {any} */ ({
     list: [], strikes: [], rings: [], wq: [], hitGapT: 0, hudT: 0, boss: null,
     stats: { atk: {}, staggers: 0, parts: 0, enrage: 0, phases: 0, grace: 0, parry: 0, feints: 0, breaks: 0, downT: 0, fightT: 0, minGap: 99, lastHitAt: -99 },
     // a travelling ring that will reach (x, z): { eta, dx, dz } with (dx, dz) the way THROUGH it (toward where it came from)
     ringAt(x, z) {
-      let best = null;
+      /** @type {any} */ let best = null;
       const see = (ox, oz, r, speed, r1, wait) => { const d = hyp(x - ox, z - oz); if (d < r || d > r1 + 0.5) return; const eta = wait + (d - r) / speed; if (!best || eta < best.eta) best = { eta, reach: r1 + 0.5 - d, dx: (ox - x) / (d || 1), dz: (oz - z) / (d || 1) }; }; // reach: how far to back off to be out of it altogether
       for (const r of G.rings) see(r.x, r.z, r.r, r.speed, r.r1, 0);
       for (const o of G.strikes) if (o.shape === 'ring') see(o.x, o.z, o.r0, o.speed, o.r1, Math.max(0, o.t));
@@ -45,11 +46,11 @@ export function kitOf(g) {
     },
     // the next strike a frame with a parry could turn, if the player stays where they are
     nextParry() {
-      const pl = g.player; let best = null;
+      const pl = g.player; /** @type {any} */ let best = null;
       for (const o of G.strikes) if (o.parry && o.t > 0 && within(o, pl, 0) && (!best || o.t < best.t)) best = { t: o.t, x: o.x, z: o.z, shape: o.shape, atk: o.use.id };
       return best;
     },
-  });
+  }));
   return G;
 }
 const diffRow = (g) => BOSSKIT.diff[clamp((g.diff && g.diff.index) ?? 1, 0, 2)] || BOSSKIT.diff[1];
@@ -75,11 +76,11 @@ export function attachBoss(b, key, over) {
   if (!def || BOSSKIT.off) { b.bk = null; return null; }
   const g = b.game, G = kitOf(g), S = BOSSKIT.stagger;
   if (def.hull) { const f = b.maxHp > 0 ? b.hp / b.maxHp : 1; b.maxHp = def.hull * ((g.diff && g.diff.hp) || 1); b.hp = b.maxHp * f; if (b.hp0) b.hp0 = b.maxHp; }
-  const K = (b.bk = {
+  const K = (b.bk = /** @type {any} */ ({
     b, g, G, def, key: key || (b.def && b.def.ai), D: diffRow(g), state: 'idle', t: 0, gapT: def.first ?? 2.5, phase: 0, cur: null, cds: {}, last: null, force: null, used: {},
     stag: 0, need: S.need * b.maxHp * ((def.stagger && def.stagger.need) || 1), stagAt: -99, down: 0, lockT: 0, trans: null, fightT: 0, enraged: 0, coverT: 0, mv: null,
     parts: (def.parts || []).map((p) => ({ ...p, def: p, max: p.hp * b.maxHp, hp: p.hp * b.maxHp, alive: true, flashT: 0 })), wards: [], wardWatch: null, gone: {}, callT: 0, call: null,
-  });
+  }));
   b.phase = 0; K.main = g.boss === b && !over; // the mission's boss (the bar's second storey, the hold on reinforcements); a mini- or mid-boss given a def of its own, or a boss kind brought in some other way, is not
   // the one seam on the boss itself: its own takeDamage, whatever class it is, runs after the kit's intake
   const base = b.takeDamage;
@@ -239,7 +240,7 @@ function start(K, id, o = {}) {
   const heldOn = !!A.held && K.D.mix >= (A.held.mix ?? 1) && K.phase >= (A.held.phase ?? 0) && Math.random() < (A.held.chance ?? 0.3);
   // the wind-up: the attack's own, stretched by difficulty and a held variant, never under what its damage demands
   const share = A.share * eshare(K), wind = Math.max(A.wind * K.D.wind * (heldOn ? A.held.mul : 1), minWind(Math.min(share, BOSSKIT.cap)), 0.7);
-  const U = (K.cur = { K, id, def: A, wind, end: wind, rec: (A.recover ?? 1.2), strikes: [], moved: new Set(), hitPl: false, broke: 0, held: heldOn, feint: null, link: !!o.link });
+  const U = (K.cur = /** @type {any} */ ({ K, id, def: A, wind, end: wind, rec: (A.recover ?? 1.2), strikes: [], moved: new Set(), hitPl: false, broke: 0, held: heldOn, feint: null, link: !!o.link }));
   K.state = 'wind'; K.t = 0; K.cds[id] = A.cd ?? 6; K.last = id; K.used[id] = K.phase;
   A.marks(c, api(K, U));
   if (A.feint && !o.noFeint && !o.link && K.D.mix >= (A.feint.mix ?? 2) && K.phase >= (A.feint.phase ?? 0) && usable(K, A.feint.into, true) && Math.random() < (A.feint.chance ?? 0.3)) U.feint = { at: wind * (A.feint.at ?? 0.5), into: A.feint.into };

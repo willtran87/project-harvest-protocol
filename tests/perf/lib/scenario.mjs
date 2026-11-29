@@ -1,3 +1,4 @@
+// @ts-check
 // The scripted mission the performance tests run. Serialised into the page with page.evaluate: self-contained, no imports.
 // Needs window.__probe (lib/probe.mjs). o: { theme: 'cozy' | 'horror', id: 'm1', full: true, k: 1 }
 //   full: every hostile kind in the game is brought on, not just this mission's own (used when hunting for causes);
@@ -50,13 +51,13 @@ export async function runScenario(o) {
   phase('hostiles'); await bring(pick(BASIC), false); await bring(pick(BASIC).slice(0, 8), true, 4200); // walking in, then down in pods
   if (o.full || mine) { await bring(pick(ARCH), false); }
   phase('entries'); // every way in from above (entries-sky.js): a dropship pass, a rappel, the slow descent, a shell delivery, a swoop, a garrison powering up
-  for (const [id, list] of [['dropship', [['grunt', 3]]], ['rappel', [['grunt', 2], ['sniper', 1]]], ['chute', [['grunt', 2]]], ['shell', [['roller', 2]]], ['swoop', [['drone', 2]]]]) { const L = list.filter((q) => pick([q[0]]).length); if (!L.length) continue; tryDo(() => b.spawnGroup(L, { entry: id }), id); await wait(4200); } // (only kinds on this mission's roster, as everywhere in this script)
+  for (const [id, list] of /** @type {Array<[string, Array<[string, number]>]>} */ ([['dropship', [['grunt', 3]]], ['rappel', [['grunt', 2], ['sniper', 1]]], ['chute', [['grunt', 2]]], ['shell', [['roller', 2]]], ['swoop', [['drone', 2]]]])) { const L = list.filter((q) => pick([q[0]]).length); if (!L.length) continue; tryDo(() => b.spawnGroup(L, { entry: id }), id); await wait(4200); } // (only kinds on this mission's roster, as everywhere in this script)
   tryDo(() => { if (b.director) b.director.alertAll(); }, 'alertAll'); await wait(2500); await wearDown();
   phase('ways'); // every way in by vehicle, by the level and by the layer's own means (entries-veh/-level/-story.js) that this level has a place for: a door, a lift, a breach, a van, a cake, a tap...
   if (b.ways && pick(['grunt']).length) { const fake = { units: [{ def: { radius: 0.95 }, swarm: false, type: 'grunt' }, { def: { radius: 0.95 }, swarm: false, type: 'grunt' }], n: 2, roles: { swarm: 0 }, opts: {} }; for (const id of [...b.ways.methods.keys()]) { if (id === 'raise' || id === 'flare') continue; const s = tryDo(() => b.ways.sites(id, fake, null).sort((p, q) => Math.hypot(p.x - pl.x, p.z - pl.z) - Math.hypot(q.x - pl.x, q.z - pl.z))[0], id + ' sites'); if (!s) continue; tryDo(() => b.spawnGroup([['grunt', 2]], { entry: id, site: { x: s.x, z: s.z, pt: s.pt } }), id); await wait(2400); } await wait(7000); await wearDown(); }
   phase('elites'); await bring(pick(['x_grunt', 'x_heavy', 'x_sniper', 'elite', 'warden']), true, 5200);
   phase('formations'); // a planned squad of each template the roster can fill (game/formations.js): the leader's flag, the wall's links, a support's beam, the overwatch line, the push, and the collapse when the leader falls
-  for (const [tpl, list] of [['wall', [['shield', 2], ['sniper', 1]]], ['cell', [['medic', 1], ['shield', 1], ['grunt', 1]]], ['nest', [['sniper', 1], ['shield', 1], ['grunt', 1]]], ['pack', [['charger', 2]]], ['line', [['grunt', 3]]]]) {
+  for (const [tpl, list] of /** @type {Array<[string, Array<[string, number]>]>} */ ([['wall', [['shield', 2], ['sniper', 1]]], ['cell', [['medic', 1], ['shield', 1], ['grunt', 1]]], ['nest', [['sniper', 1], ['shield', 1], ['grunt', 1]]], ['pack', [['charger', 2]]], ['line', [['grunt', 3]]]])) {
     if (!b.tactics || !b.tactics.plan || list.some((q) => !pick([q[0]]).length)) continue;
     tryDo(() => b.spawnGroup(list, { near: { x: pl.x, z: pl.z, radius: 9 }, delay: 0.5, squad: b.tactics.plan(tpl) }), 'squad ' + tpl); await wait(6500);
     tryDo(() => { const sq = b.tactics.all.find((q) => q.tpl === tpl && q.leader && q.leader.alive); if (sq) sq.leader.takeDamage(1e6, 0, 1); }, 'leader ' + tpl); await wait(1500); await wearDown();

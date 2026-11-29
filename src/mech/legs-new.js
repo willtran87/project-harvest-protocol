@@ -37,61 +37,62 @@ function buildFan(pal, mat, r, blades = 4) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Hot chip wheel (Hamster Wheel): one large, round, chunky monowheel hoop that the core rides dead-centre inside,
-// carried on a curved twin-roller suspension cradle with full clearance for arms and weapons.
+// Hot chip wheel (Hamster Wheel): a snug, wide, chunky monowheel drum that wraps closely around the core.
 function ringLegs(l, pal, mat) {
   const group = new THREE.Group();
-  const R = 3.58, T = 0.21, HX = 0.17;
-  const cy = R + T + (hz() ? 0.09 : 0.21), hipY = cy - 0.44, rIn = R - T;
+  const R = 1.96, T = 0.24, HX = 0.62;
+  const cy = R + T + (hz() ? 0.09 : 0.28), hipY = cy - 0.94, rIn = R - T;
   const b = nb(pal);
-  /* Wide gyro-saddle directly under the core in the centre of the wheel + diagonal suspension struts to fore/aft inner-rim rollers. */
-  b.rbox(m(0xd8442f, 'SL'), 0.84, 0.26, 1.12, 0, hipY - 0.26, 0, 0.09);
-  b.rbox(m(0xffd84a, 'S'), 0.76, 0.13, 0.96, 0, hipY - 0.09, 0, 0.05);
+  /* Wide low-slung gyro-cradle hugging the bottom inner track directly beneath the seated core. */
+  b.rbox(m(0xd8442f, 'SL'), 1.12, 0.24, 1.24, 0, hipY - 0.25, 0, 0.08);
+  b.rbox(m(0xffd84a, 'S'), 0.96, 0.14, 1.04, 0, hipY - 0.09, 0, 0.05);
   hip(b, hipY);
+  b.cyl('SD', 0.36, 0.44, 0.2, 12, 0, hipY + 0.09, 0);
   for (const z of [1, -1]) {
-    const ba = 0.42, ry = cy - (rIn - 0.06) * Math.cos(ba), rz = z * (rIn - 0.06) * Math.sin(ba);
-    const dy = (hipY - 0.28) - ry, dz = -rz, len = Math.hypot(dy, dz), ang = Math.atan2(dz, dy);
+    const ba = 0.5, ry = cy - (rIn - 0.05) * Math.cos(ba), rz = z * (rIn - 0.05) * Math.sin(ba);
+    const dy = (hipY - 0.25) - ry, dz = -rz, len = Math.hypot(dy, dz), ang = Math.atan2(dz, dy);
     b.sym((s) => {
-      b.cbox(m(0xc8802a, 'PD'), 0.1, len, 0.17, s * 0.28, (hipY - 0.28 + ry) / 2, rz / 2, 0.03, ang);
+      b.cbox(m(0xc8802a, 'PD'), 0.14, len, 0.2, s * 0.44, (hipY - 0.25 + ry) / 2, rz / 2, 0.03, ang);
     });
-    b.rbox('SD', 0.52, 0.15, 0.44, 0, ry + 0.08, rz * 0.94, 0.04, z * -ba);
-    b.axle('K', 0.14, HX * 2 + 0.16, 10, 0, ry, rz);
-    b.axle('L', 0.08, HX * 2 + 0.24, 8, 0, ry, rz);
+    b.rbox('SD', 1.0, 0.16, 0.46, 0, ry + 0.08, rz * 0.92, 0.04, z * -ba);
+    b.axle('K', 0.15, HX * 2 + 0.16, 10, 0, ry, rz);
+    b.axle('L', 0.085, HX * 2 + 0.26, 8, 0, ry, rz);
   }
-  /* Bottom guide shoe kissing the lowest inner track between the fore and aft roller bogies. */
-  b.rbox('SD', 0.48, 0.14, 0.92, 0, cy - rIn + 0.12, 0, 0.04);
-  b.axle('K', 0.11, HX * 2 + 0.14, 8, 0, cy - rIn + 0.08, 0);
+  b.rbox('SD', 0.96, 0.14, 0.96, 0, cy - rIn + 0.11, 0, 0.04);
+  b.axle('K', 0.12, HX * 2 + 0.14, 8, 0, cy - rIn + 0.08, 0);
   if (hz()) {
-    b.gbox('G', 2, 0.42, 0.06, 0.05, 0, hipY - 0.24, 0.56);
-    b.sym((s) => bolts(b, [[s * 0.36, hipY - 0.24, 0.42], [s * 0.36, hipY - 0.24, -0.42]]));
+    b.gbox('G', 2, 0.52, 0.06, 0.05, 0, hipY - 0.23, 0.64);
+    b.sym((s) => bolts(b, [[s * 0.46, hipY - 0.23, 0.44], [s * 0.46, hipY - 0.23, -0.44]]));
   } else {
-    b.rbox(0xfff1d0, 0.78, 0.05, 0.26, 0, hipY - 0.16, 0.3, 0.02);
-    for (let i = 0; i < 5; i++) b.ball(i % 2 ? 0xd8442f : 0x6fb04a, 0.04, 0, (pr(i) - 0.5) * 0.56, hipY - 0.04, (pr(i + 3) - 0.5) * 0.7);
+    b.rbox(0xfff1d0, 0.98, 0.05, 0.28, 0, hipY - 0.16, 0.32, 0.02);
+    for (let i = 0; i < 5; i++) b.ball(i % 2 ? 0xd8442f : 0x6fb04a, 0.042, 0, (pr(i) - 0.5) * 0.74, hipY - 0.04, (pr(i + 3) - 0.5) * 0.76);
   }
   const body = put(group, b.build(mat));
 
-  /* One giant, round, chunky hamster-wheel drum: twin heavy rims at ±HX joined by wide cross-rungs and outer treads/chips. */
+  /* Wide, thick hamster-wheel barrel: twin heavy side rims at ±HX, central rib ring, wide cross-rungs, and full-width treads/chips. */
   const spin = node(group, 0, cy, 0), w = nb(pal);
-  w.ao = 0.11;
+  w.ao = 0.12;
   w.sym((s) => {
-    w.torus(m(0xe0a040, 'PD'), R, T, s * HX, 0, 0, 0, H, 0, 36);
-    w.torus(m(0xc8802a, 'K'), R - 0.13, 0.075, s * (HX + 0.05), 0, 0, 0, H, 0, 32);
-    w.torus(m(0xfff1d0, 'L'), R + 0.02, 0.048, s * (HX + 0.12), 0, 0, 0, H, 0, 32);
+    w.torus(m(0xe0a040, 'PD'), R, T, s * HX, 0, 0, 0, H, 0, 32);
+    w.torus(m(0xc8802a, 'K'), R - 0.13, 0.085, s * (HX + 0.07), 0, 0, 0, H, 0, 28);
+    w.torus(m(0xfff1d0, 'L'), R + 0.02, 0.055, s * (HX + 0.16), 0, 0, 0, H, 0, 28);
   });
-  const N = hz() ? 22 : 24;
+  w.torus(m(0xd49234, 'SD'), R, T * 0.82, 0, 0, 0, 0, H, 0, 30);
+  const N = hz() ? 16 : 18;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * TAU, cs = Math.cos(a), sn = Math.sin(a);
-    /* Chunky hamster-wheel cross-rungs spanning both rims + outer centre tire band (rx = a keeps h radial & d tangential). */
-    w.cbox(m(0xc8802a, 'K'), HX * 2 + 0.12, 0.08, 0.28, 0, cs * (R - 0.04), sn * (R - 0.04), 0.025, a);
-    w.rbox(m(0xe0a040, 'SD'), HX * 2 + 0.04, 0.13, 0.44, 0, cs * (R + 0.08), sn * (R + 0.08), 0.04, a);
+    w.cbox(m(0xc8802a, 'K'), HX * 2 + 0.18, 0.09, 0.28, 0, cs * (R - 0.05), sn * (R - 0.05), 0.025, a);
+    w.rbox(m(0xe0a040, 'SD'), HX * 2 + 0.12, 0.15, 0.44, 0, cs * (R + 0.08), sn * (R + 0.08), 0.04, a);
     if (hz()) {
-      w.cbox('P', HX * 2 + 0.3, 0.11, 0.54, 0, cs * (R + T + 0.01), sn * (R + T + 0.01), 0.035, a);
-      w.box('K', HX * 2 + 0.34, 0.045, 0.12, 0, cs * (R + T + 0.06), sn * (R + T + 0.06), a);
-      if (i % 2 === 0) w.sym((s) => w.gbox('G', 2.0, 0.05, 0.05, 0.34, s * (HX + 0.16), cs * (R + T * 0.8), sn * (R + T * 0.8), a));
+      w.cbox('P', HX * 2 + 0.42, 0.13, 0.54, 0, cs * (R + T + 0.01), sn * (R + T + 0.01), 0.04, a);
+      w.box('K', HX * 2 + 0.46, 0.05, 0.13, 0, cs * (R + T + 0.065), sn * (R + T + 0.065), a);
+      if (i % 2 === 0) w.sym((s) => w.gbox('G', 2.0, 0.055, 0.06, 0.34, s * (HX + 0.21), cs * (R + T * 0.8), sn * (R + T * 0.8), a));
     } else {
-      const r = 0.28 + pr(i) * 0.03, c = i % 2 ? 0xffd84a : 0xf2b632, x = (i % 3 - 1) * 0.12;
-      w.cyl(c, r, r, 0.07, 3, x, cs * (R + T + r * 0.28), sn * (R + T + r * 0.28), H, 0, a + H + (pr(i + 5) - 0.5) * 0.22);
-      if (i % 2 === 0) w.ball(0xd8442f, 0.04, 0, x + 0.035, cs * (R + T + r * 0.26), sn * (R + T + r * 0.26));
+      for (const lane of (i % 2 === 0 ? [-0.42, 0.42] : [0])) {
+        const r = 0.26 + pr(i + lane * 10) * 0.03, c = (i + (lane > 0 ? 1 : 0)) % 2 ? 0xffd84a : 0xf2b632;
+        w.cyl(c, r, r, 0.085, 3, lane, cs * (R + T + r * 0.2), sn * (R + T + r * 0.2), H, 0, a + H + (pr(i + 5) - 0.5) * 0.2);
+        w.ball(0xd8442f, 0.042, 0, lane + 0.04, cs * (R + T + r * 0.18), sn * (R + T + r * 0.18));
+      }
     }
   }
   const ring = put(spin, w.build(mat));
@@ -99,21 +100,21 @@ function ringLegs(l, pal, mat) {
   /* Stabiliser feet: plant flat when standing, tuck neatly when rolling. */
   const pivY = cy - rIn + 0.14;
   const stabs = [1, -1].map((s) => {
-    const piv = node(group, s * 0.3, pivY, 0), sb = nb(pal);
+    const piv = node(group, s * 0.62, pivY, 0), sb = nb(pal);
     const drop = pivY - 0.06;
-    sb.cbox('SD', 0.13, Math.hypot(drop, 0.44), 0.16, s * 0.22, -drop / 2, 0, 0.025, 0, 0, s * Math.atan2(0.44, drop));
-    sb.rbox(m(0xffd84a, 'K'), 0.36, 0.1, 0.48, s * 0.46, -drop, 0, 0.03);
+    sb.cbox('SD', 0.14, Math.hypot(drop, 0.42), 0.18, s * 0.21, -drop / 2, 0, 0.025, 0, 0, s * Math.atan2(0.42, drop));
+    sb.rbox(m(0xffd84a, 'K'), 0.38, 0.1, 0.5, s * 0.44, -drop, 0, 0.03);
     put(piv, sb.build(mat));
     piv.userData.side = s;
     return piv;
   });
 
-  const flame = node(group, 0, 0.5, -R * 0.82), fb = nb(pal);
+  const flame = node(group, 0, 0.5, -R * 0.85), fb = nb(pal);
   fb.ao = 0;
   for (let i = 0; i < 5; i++) fb.gbox(m(i % 2 ? 0xffb41e : 0xff6a2a, 'G'), 2.4, 0.22 - i * 0.03, 0.34 - i * 0.04, 0.5, (pr(i) - 0.5) * 0.4, 0.1 + i * 0.16, -0.2 - i * 0.24, 0.5 + i * 0.1);
   put(flame, fb.build(mat));
   flame.visible = false;
-  return { group, hipY, kind: 'ring', mount: 'ring', seatCap: 0.16, body, ring: { spin, ring, r: cy, stabs, flame, st: 1 } };
+  return { group, hipY, kind: 'ring', mount: 'ring', seatCap: 0.22, body, ring: { spin, ring, r: cy, stabs, flame, st: 1 } };
 }
 
 // ---------------------------------------------------------------------------------------------

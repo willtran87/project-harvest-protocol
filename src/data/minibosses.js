@@ -1,3 +1,4 @@
+// @ts-check
 // Mini-bosses and mid-bosses as data, in the same shape as a boss (src/data/bosses.js: read "How a boss is written" there;
 // the machinery is src/game/bosskit.js, attached by src/game/miniboss.js when one wakes). No imports, like bosses.js.
 //

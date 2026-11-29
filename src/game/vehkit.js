@@ -774,6 +774,14 @@ export function courierTick(r, dt, sp, near) {
 // behaviour
 // ---------------------------------------------------------------------
 export class Vehicle {
+  /** @type {string | undefined} */ _role;
+  /** @type {boolean | undefined} */ _asTarget;
+  /** @type {boolean | undefined} */ _gone;
+  /** @type {boolean | undefined} */ _out;
+  /** @type {any} */ _m;
+  /** @type {number | undefined} */ _cd;
+  /** @type {boolean | undefined} */ _skipBlast;
+
   // opts: { x, z, yaw, hp, cost, team (0 friendly, 1 hostile, -1 neutral), solid (default true), crush (default true), kind,
   //         onStage(stage, v), onWreck(v), onArrive(v), sound: 'engine' | 'electric' | 'putter' | null, noTracks, friendly (repairable),
   //         obstacle (default true; false: a body frames run into, but no cover and nothing for shots to hit), static (parked for good),

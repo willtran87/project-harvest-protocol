@@ -1,3 +1,4 @@
+// @ts-check
 // Headless browser for game checks: no window, its own process, no background throttling.
 //
 //   import { open, serve } from './lib/headless.mjs';
@@ -28,10 +29,11 @@ export function withFlags(url) {
   return u.toString();
 }
 
+/** @param {string} url @param {{ width?: number, height?: number, wait?: boolean, flags?: boolean, seed?: number | false | null }} [opts] */
 export async function open(url, { width = 1280, height = 720, wait = true, flags = true, seed = BASE_SEED } = {}) {
   const browser = await chromium.launch({ headless: true, args: ARGS });
   const page = await browser.newPage({ viewport: { width, height } });
-  if (seed !== null && seed !== false && Number.isFinite(seed)) {
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
     await page.addInitScript((s) => {
       let a = s >>> 0;
       Math.random = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -53,7 +55,7 @@ export async function serve(dir = 'dist', port = 0) {
   const root = resolve(dir);
   const server = http.createServer(async (req, res) => {
     try {
-      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      let p = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname);
       if (p.endsWith('/')) p += 'index.html';
       const file = normalize(join(root, p));
       if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
@@ -61,9 +63,10 @@ export async function serve(dir = 'dist', port = 0) {
       res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
     } catch { res.writeHead(404).end('not found'); }
   });
-  await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${server.address().port}/`;
-  return { url, close: () => new Promise((r) => server.close(r)) };
+  await new Promise((r) => server.listen(port, '127.0.0.1', () => r(null)));
+  const addr = server.address();
+  const url = `http://127.0.0.1:${addr && typeof addr === 'object' ? addr.port : port}/`;
+  return { url, close: () => new Promise((r) => server.close(() => r(null))) };
 }
 
 // Seeded random source for tests: mulberry32. seedOf() reads --seed=N or HP_SEED, else picks one and returns it so a

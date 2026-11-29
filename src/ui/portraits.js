@@ -83,9 +83,11 @@ function cat(t, mood, war, o = {}) {
     else if (m === 'resolved') { rect(27, my + 1, 10, 1, ink); put(26, my + 2, ink); put(37, my + 2, ink); }
     else for (const sg of [-1, 1]) for (let i = 0; i < 4; i++) put(32 - 0.5 + sg * (i + 0.5), my + [1, 2, 2, 1][i], ink);
     if (war) {
-      ball(8.5, 36 + bob, 4.8, 7.8, ramp(0x465652, 0x0a1014, 0xc8ebe2));
-      rect(7, 33 + bob, 2, 6, 0x1c2624);
-      put(8, 35 + bob, 0x3ddc84);
+      for (const sg of [-1, 1]) {
+        ball(32 + sg * 23.5, 36 + bob, 5, 8.2, ramp(0x4c615c, 0x0a1014, 0xc8ebe2));
+        rect(32 + sg * 24.5 - (sg > 0 ? 1 : 0), 33 + bob, 2, 6, 0x1c2624);
+        rect(32 + sg * 23.5 - (sg > 0 ? 1 : 0), 34 + bob, 1, 4, 0x3ddc84);
+      }
     }
     if (mood === 'concerned' && !war) { put(52, 22 + bob, 0x9fd8f0); rect(51, 23 + bob, 3, 2, 0x9fd8f0); put(51, 23 + bob, 0xffffff); }
   }, 0.3, war ? 0x9cb8b2 : 0);

@@ -1,3 +1,4 @@
+// @ts-check
 // Nothing just exists: every hostile that becomes active has come in by an entry method (src/game/entries.js).
 // Fails if any hostile is on the field without `e.entry`, if one appears before its announcement has run, if it becomes
 // active on top of the player, if a method leaves a unit stuck or a prop out, or if the same special method runs twice in a row.
@@ -14,13 +15,15 @@ let failed = 0;
 const say = (ok, what) => { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!ok) failed++; };
 
 // in the page: launch one group by one method at an open point, step until it has finished, and report what happened
+/** @param {any} p */
 const RUN = async ({ id, list, opts, shoot, clear }) => {
   const hp = window.__hp, b = hp.app.battle, E = b.entries, pl = b.player;
   const before = new Set(b.enemies), pings0 = (b.pings || []).length, n0 = E.n;
   const pts = E._points({ kind: 'ground' }, null).map((p) => ({ p, P: E.place(p.x, p.z, p) })).sort((a, q) => q.P.open - a.P.open + (q.P.seen ? 0.2 : 0) - (a.P.seen ? 0.2 : 0));
   const o = { ...opts }; if (id) { o.entry = id; if (pts[0]) o.site = { x: pts[0].p.x, z: pts[0].p.z }; }
-  b.spawnGroup(list, o); E.flush(); // (the choice is normally spread over a few frames: made at once here so the run can be watched from its start)
+  b.spawnGroup(list, o); E.flush();
   const seqs = E.seqs.filter((s) => s.n > n0), seq = seqs[0];
+  /** @type {any} */
   const out = { id: seq ? seq.id : null, lead: seq ? seq.lead : 0, pings: (b.pings || []).length - pings0, units: seqs.reduce((n, s) => n + s.units.length, 0), first: null, minDist: 1e9, wrong: [], arrived: 0, t: 0, shot: false, open: pts[0] ? pts[0].P.open : 0, hurt: 0 };
   for (let k = 0; k < 400; k++) {
     hp.step(1 / 60, 3, false); out.t += 3 / 60;
@@ -121,7 +124,7 @@ async function bossHold(theme, mid) {
         if (k > 120 && k % 30 === 0 && b.pending.filter(ordinary).length < 2) { const id = ids[(k / 30) % ids.length], s = id === 'pod' || !W ? null : W.sites(id, fk, null)[0]; if (id === 'pod' || s) E.launch([['grunt', 1]], s ? { entry: id, site: { x: s.x, z: s.z, pt: s.pt } } : { entry: 'pod' }); }
         hp.step(1 / 60, 1, false);
       }
-      if (!hasKit()) return { kit: false };
+      if (!hasKit()) return /** @type {any} */ ({ kit: false });
       const t0 = b.time, seen = new Set(b.enemies), late = [];
       for (let k = 0; k < 60 * 25; k++) { hp.step(1 / 60, 1, false); for (const e of b.enemies) if (!seen.has(e)) { seen.add(e); late.push(e); } }
       const ord = late.filter((e) => !e.isBoss && e.entry && e.entry.t >= t0 && !(e.opts && e.opts.soft) && !e.soft && !e.called && !['dormant', 'patrol', 'nest', 'swoop'].includes(e.entry.id)).map((e) => e.type + ' by ' + e.entry.id);

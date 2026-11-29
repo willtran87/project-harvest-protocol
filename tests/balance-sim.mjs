@@ -1,3 +1,4 @@
+// @ts-check
 // Balance arithmetic (NOT playtesting): derives numbers from the catalogue and mission data and flags outliers.
 //   node tests/balance-sim.mjs            full report
 //   node tests/balance-sim.mjs --check    exit 1 when a weapon is an outlier in its price band or the mission curve is not monotone
@@ -51,7 +52,7 @@ const XHULL = {};
 try { for (const m of readFileSync(new URL('../src/game/archetypes.js', import.meta.url), 'utf8').matchAll(/^  (a_\w+): \{ name: \[[^\]]*\][^\n]*?hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2]; } catch (e) { /* none */ }
 const hordeSrc = (() => { try { return readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
 for (const m of hordeSrc.matchAll(/^  (\w+): \{ kind: '\w+', name: \[[^\]]*\], hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2];
-const { HORDES = {} } = await import('../src/data/hordes.js').catch(() => ({}));
+const { HORDES = /** @type {Record<string, any[]>} */ ({}) } = await import('../src/data/hordes.js').catch(() => ({ HORDES: /** @type {Record<string, any[]>} */ ({}) }));
 // sturdier frames (src/data/tough.js): more hull, eased damage, slower reinforcements; the game and this model read the same table
 const { TOUGH, toughOf, liftOf, dmgLiftOf, fewer, ARMOUR, armourOf, hitMul, weaponClass } = await import('../src/data/tough.js');
 // the second pass (tough.js lift): a kind's def as far as the lift reads it, the roster as fewer() reads it, and its damage ease
@@ -128,25 +129,20 @@ const modMul = (tier) => { const c = MODC[Math.min(tier, MODC.length - 1)] || 0,
 const HEAT_CAP = BASE.heatCap, COOL = BASE.cooling;
 export function weaponRow(w) {
   const beam = w.wk === 'laser', melee = w.wk === 'blade';
-  // a ring of lobs mostly overlaps on the mark, a skipping lob usually lands one more blast, a flame fan lands most of its tongues up close;
-  // a cluster lob's bomblets (each 0.4 of the shell, combat.js LOB.bomblet) land about a quarter of their damage on any one target (measured);
-  // a sticky charge, an airburst and a seeking volley deal their listed damage once, so they add nothing here
-  const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.carpet ? w.lob.carpet.n * 0.58 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.lob && w.lob.cluster ? 1 + w.lob.cluster * 0.4 * 0.25 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1);
-  const R0 = w.rider || {}, rate0 = w.charge ? 1 / (1 / w.rate + w.charge) : w.lobCharge ? 1 / (1 / w.rate + w.lobCharge.t * 0.55) : w.rate, rate = w.mag ? w.mag.n / (w.mag.n / rate0 + w.mag.reload) : rate0; // a charge-up and a magazine's reload lengthen the cycle (same rules as weaponDps)
-  // weapon mechanics (game/weaponmech.js, prt-weapons): tracer rounds, needles let off, a shaped charge's extra, a focusing beam
-  const mech = (w.tracer ? 1 + (w.tracer.mul - 1) / w.tracer.n : 1) * (w.lobCharge ? 1 + (w.lobCharge.mul - 1) * 0.6 : 1) * (w.combo ? 1 + (w.combo.mul - 1) / w.combo.n : 1) * (w.tip ? 1 + (w.tip.mul - 1) * 0.45 : 1) * (w.flank ? 1 + (w.flank - 1) * 0.35 : 1) * (R0.pins ? (1 + R0.pins.k) * (R0.pins.max / rate) / (R0.pins.max / rate + R0.pins.release) : 1) * (R0.direct ? 1 + (R0.direct - 1) / ((w.pellets || 1) * (w.burst || 1) * multi) : 1);
-  const dps = beam ? w.dmg * (w.ramp ? 1 + w.ramp.max * 0.75 : 1) : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * rate * mech;
-  const heatRate = beam ? w.heat : w.heat * w.rate; // heat is charged once per trigger pull, whatever the salvo size
+  const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.carpet ? w.lob.carpet.n * 0.58 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.lob && w.lob.cluster ? 1 + w.lob.cluster * 0.4 * 0.25 : 1) * (w.salvoLock ? (w.salvoLock.min + w.salvoLock.max) * 0.46 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1);
+  const R0 = w.rider || {}, rate0 = w.charge ? 1 / (1 / w.rate + w.charge) : w.lobCharge ? 1 / (1 / w.rate + w.lobCharge.t * 0.55) : w.sunCharge ? 1 / (1 / w.rate + w.sunCharge.t * 0.55) : w.salvoLock ? 1 / (1 / w.rate + w.salvoLock.t * 0.55) : w.rate, rate = w.mag ? w.mag.n / (w.mag.n / rate0 + w.mag.reload) : rate0;
+  const mech = (w.tracer ? 1 + (w.tracer.mul - 1) / w.tracer.n : 1) * (w.lobCharge ? 1 + (w.lobCharge.mul - 1) * 0.6 : 1) * (w.sunCharge ? 1 + (w.sunCharge.mul - 1) * 0.6 : 1) * (R0.canister ? 1 + R0.canister.n * R0.canister.k * 0.55 : 1) * (R0.bunker ? 1 + (R0.bunker.mul - 1) * 0.65 : 1) * (R0.novaCore ? 1 + (R0.novaCore.mul - 1) * 0.55 : 1) * (R0.tetherPair ? 1.35 : 1) * (R0.grind ? R0.grind.n * R0.grind.k : 1) * (R0.liveReturn ? 1.65 : 1) * (R0.fortuneTag ? 1 + (R0.fortuneTag.mul - 1) / R0.fortuneTag.n : 1) * (w.ricochet ? 1 + w.ricochet.mul * 0.65 : 1) * (w.stakeArc ? 1 + w.stakeArc.k * 0.75 : 1) * (w.fanDash ? 1.12 : 1) * (w.combo ? 1 + (w.combo.mul - 1) / w.combo.n : 1) * (w.tip ? 1 + (w.tip.mul - 1) * 0.45 : 1) * (w.flank ? 1 + (w.flank - 1) * 0.35 : 1) * (R0.pins ? (1 + R0.pins.k) * (R0.pins.max / rate) / (R0.pins.max / rate + R0.pins.release) : 1) * (R0.direct ? 1 + (R0.direct - 1) / ((w.pellets || 1) * (w.burst || 1) * multi) : 1);
+  const beamK = (w.ramp ? 1 + w.ramp.max * 0.75 : 1) * (w.refract ? 1 + w.refract.n * w.refract.k * 0.35 : 1) * (w.brittle ? 1 + w.brittle * 0.45 : 1);
+  const dps = beam ? w.dmg * beamK + (w.sweepSear ? w.sweepSear.dmg * 0.55 : 0) : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * rate * mech;
+  const heatRate = beam ? w.heat : w.heat * (w.salvoLock || w.sunCharge ? rate0 : w.rate);
   let duty = 1;
   if (heatRate > COOL) { const t1 = HEAT_CAP / (heatRate - COOL), t2 = 1.5 + (HEAT_CAP * 0.7) / (COOL * 1.6); duty = t1 / (t1 + t2); }
   const range = w.range || (melee ? 4.2 : w.wk === 'rail' ? 46 : 26);
-  // pellets and wide spread lose shots at range; splash, piercing and status add value. Coarse on purpose.
   const acc = melee ? 0.9 : w.wk === 'missile' ? 0.9 : w.wk === 'lob' ? 0.88 : (w.pellets || 1) > 1 || w.wk === 'flame' ? Math.max(0.45, 1 - (w.spread || 0) * 1.2) : Math.max(0.6, 1 - (w.spread || 0) * 4);
   const reach = Math.sqrt(Math.min(1.3, Math.max(0.35, range / 30)));
   const splash = 1 + Math.min(0.6, (w.aoe || 0) * 0.13);
-  // what a weapon does beyond damage counts as utility: its riders, a status it leaves (status.js), a formation tool (pull, ram, fork)
-  const rk = [...(w.rider ? Object.keys(w.rider).filter((k) => k !== 'status' && k !== 'direct' && k !== 'pins') : []), ...Object.keys(R0.status || w.status || {}), ...['pull', 'fork', 'vent', 'focus', 'still', 'over', 'lobCharge', 'ap', 'wc', 'breach', 'stun', 'shove', 'deflect', 'dashRefund', 'line'].filter((k) => w[k])];
-  const util = 1 + Math.min(0.36, rk.length * 0.12) + (rk.includes('zone') || rk.includes('trail') ? 0.35 : 0) + (w.leech ? 0.1 : 0) + (rk.includes('chill') ? 0.08 : 0) + (w.charge || w.lobCharge ? -0.1 : 0) + (w.whiff ? -0.06 : 0);
+  const rk = [...(w.rider ? Object.keys(w.rider).filter((k) => k !== 'status' && k !== 'direct' && k !== 'pins') : []), ...Object.keys(R0.status || w.status || {}), ...['pull', 'fork', 'vent', 'focus', 'still', 'over', 'lobCharge', 'sunCharge', 'salvoLock', 'refract', 'sweepSear', 'ricochet', 'stakeArc', 'guardPop', 'execReset', 'recoilBack', 'muzzleClear', 'dripZone', 'brittle', 'lineCool', 'ap', 'wc', 'breach', 'stun', 'shove', 'deflect', 'dashRefund', 'line'].filter((k) => w[k])];
+  const util = 1 + Math.min(0.36, rk.length * 0.12) + (rk.includes('zone') || rk.includes('trail') || (w.fl && w.fl.zone) ? 0.35 : 0) + (w.leech ? 0.14 : 0) + (rk.includes('chill') ? 0.08 : 0) + (w.charge || w.lobCharge || w.sunCharge ? -0.1 : 0) + (w.whiff ? -0.06 : 0);
   const power = dps * duty * acc * reach * splash * util;
   return { id: w.id, price: w.price, wk: w.wk, dps, sustained: dps * duty, duty, range, power };
 }
@@ -200,12 +196,12 @@ export function missionReport(rows) {
     let hordeHull = 0, hordeThreat = 0;
     for (const h of HORDES[m.id] || []) for (const w of h.waves || []) { const l = (w.list || []).concat(w.with || []); hordeHull += l.reduce((q, e) => q + hull(e[0]) * e[1], 0); hordeThreat = Math.max(hordeThreat, l.reduce((q, e) => q + threat(e[0]) * Math.min(e[1], 12), 0)); }
     let dirHull = 0, dirThreat = 0, cap = 0, dirGroups = 0;
-    if (O.director) { const D = O.director, pool = D.pool.concat((m.roster && m.roster.slots) || []), tw = pool.reduce((s, p) => s + p[1], 0); // weights
+    if (O.director) { const D = O.director, pool = /** @type {any[]} */ (D.pool).concat((m.roster && m.roster.slots) || []), tw = pool.reduce((s, p) => s + p[1], 0); // weights
       const avgHull = pool.reduce((s, p) => s + hull(p[0]) * p[1], 0) / tw, avgThreat = pool.reduce((s, p) => s + threat(p[0]) * p[1], 0) / tw;
       cap = (D.cap || 8) * (TOUGH.off ? 1 : TOUGH.awake || 1); const every = (D.every[0] + D.every[1]) / 2 * TOUGH.pace, size = Math.max(1, (D.size[0] + D.size[1]) / 2 * (TOUGH.off || TOUGH.noLift ? 1 : TOUGH.fewDir)), dur = m.par || 180; // (fewDir: thinner groups since the second pass, director.js)
       // cap is full frames awake at once (director.js scales it by level area, ceiling 16). Unless the pace is 'steady' the
       // director rests: quiet -> skirmish (to 55% of cap) -> a peak (to cap, two pulses of up to 7) -> quiet.
-      const steady = D.pace === 'steady', P = (!steady && D.pace) || {}, q = P.quiet || [13, 8], sk = P.skirmish || [26, 34], qa = (q[0] + q[1]) / 2, sa = (sk[0] + sk[1]) / 2;
+      const steady = D.pace === 'steady', P = /** @type {any} */ (!steady && D.pace ? D.pace : {}), q = P.quiet || [13, 8], sk = P.skirmish || [26, 34], qa = (q[0] + q[1]) / 2, sa = (sk[0] + sk[1]) / 2;
       const cycle = qa + sa + 30, act = steady ? 1 : sa / cycle, peaks = steady ? 0 : dur / cycle;
       // DIR_FILL: the share of those timed groups that actually arrive. The director skips a beat whenever the field is at its
       // limit, holds overflow in its queue, and leaves room for posts about to wake (calibrated on scripted playthroughs).

@@ -1,3 +1,4 @@
+// @ts-check
 // Vehicle set-pieces on missions. Each is optional: the mission's own objective is untouched.
 //   41 centrepiece  a Siege Crawler rolls in mid-mission as a named boss: name card, the main bar, two phase shifts,
 //                   reinforcements held while it is up (director: a live boss pauses them), and a wreck that stays.
@@ -15,6 +16,7 @@ import { Enemy } from './enemies.js';
 import { mvKit as K } from './moves.js';
 import { control } from './control.js';
 
+/** @type {any} */
 export const VEHM = {
   crawler: {
     mission: 'm9', at: 105, minFrom: 34,                // seconds into the mission; how far from the player it enters. Not m4/m6/m8: their objectives use the boss slot
@@ -51,6 +53,18 @@ export const VEHM = {
 const war = () => Theme.idx === 1;
 
 export class VehMissions {
+  /** @type {any} */ centre = null;
+  /** @type {any} */ amb = null;
+  /** @type {any} */ run = null;
+  /** @type {any} */ brg = null;
+  /** @type {any[]} */ _bargePool = [];
+  /** @type {any} */ _w1;
+  /** @type {any} */ _w2;
+  /** @type {any} */ _w3;
+  /** @type {any} */ _w4;
+  /** @type {any} */ _w5;
+  /** @type {boolean} */ ownBoss = false;
+
   constructor(game) {
     this.g = game; this.id = game.mission && game.mission.id; this.t = 0;
     this.centre = null; this.centreDone = false; this.amb = null; this.ambDone = false; this.run = null; this.runDone = false;
@@ -140,7 +154,7 @@ export class VehMissions {
       if (!best || bl < A.minLen) { this.ambDone = true; return; }
       let pts = best.pts.map((q) => ({ x: q[0], z: q[1] }));
       if (Math.hypot(pts[0].x - p.x, pts[0].z - p.z) < Math.hypot(pts[pts.length - 1].x - p.x, pts[pts.length - 1].z - p.z)) pts = pts.reverse(); // it sets off from the far end, towards you
-      S = this.amb = { pts, cars: [], next: 0, nextT: 0, stopped: 0, away: 0, len: bl };
+      S = this.amb = { pts, cars: /** @type {Vehicle[]} */ ([]), next: 0, nextT: 0, stopped: 0, away: 0, len: bl };
       g.banner(['A Chorus caravan is passing through. Stop every cart!', 'CHORUS CONVOY ON THE ROAD // STOP ALL THREE VEHICLES'], 'warn', 3.2); g.audio.play('vehHorn', { vol: 0.8 });
       if (g.pings) { g.pings.push({ x: pts[0].x, z: pts[0].z, t: 0, T: 8, big: true }); g.pings.push({ x: pts[pts.length - 1].x, z: pts[pts.length - 1].z, t: 0, T: 8, big: false }); }
       if (A.escorts.length) g.spawnGroup(A.escorts.map((q) => [q[0], q[1]]), { delay: 1.2 });
@@ -252,7 +266,7 @@ export class VehMissions {
       for (let i = 0; i < best.length; i++) { const d = Math.hypot(best[i][0] - p.x, best[i][1] - p.z); if (d > fd) { fd = d; fi = i; } }
       const nPts = Math.max(4, Math.ceil(best.length * 0.78)), pts = [];
       for (let k = 0; k < nPts; k++) { const q = best[(fi + k) % best.length]; pts.push({ x: q[0], z: q[1] }); }
-      S = this.brg = { pts, cars: [], next: 0, nextT: 0, stopped: 0, away: 0 };
+      S = this.brg = { pts, cars: /** @type {Vehicle[]} */ ([]), next: 0, nextT: 0, stopped: 0, away: 0 };
       g.banner(['A pantry flotilla is crossing the canal. Tip every barge!', 'SUPPLY BARGES IN THE CHANNEL // SINK ALL THREE'], 'warn', 3.2);
       g.audio.play('vehHorn', { vol: 0.75, pitch: 0.72 });
       if (g.pings) { g.pings.push({ x: pts[0].x, z: pts[0].z, t: 0, T: 8, big: true }); g.pings.push({ x: pts[pts.length - 1].x, z: pts[pts.length - 1].z, t: 0, T: 8, big: false }); }
@@ -282,7 +296,7 @@ export class VehMissions {
     this._endAmbush(true); this._endBarge(true);
     if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { report('vehmissions:dispose', e); } }
     if (this.brg) for (const c of this.brg.cars) { try { c.dispose(); } catch (e) { report('vehmissions:disposeBarge', e); } }
-    for (const b of this._bargePool) { b.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (b.group.parent) b.group.parent.remove(b.group); }
+    for (const b of this._bargePool) { b.group.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (b.group.parent) b.group.parent.remove(b.group); }
     this._bargePool.length = 0; this.amb = null; this.brg = null; this.centre = null; this.run = null;
   }
 }
