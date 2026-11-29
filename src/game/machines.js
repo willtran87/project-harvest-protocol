@@ -1,3 +1,4 @@
+// @ts-check
 // Things in a level you can use, and things in it that are on nobody's side.
 // Machines: walk up, press the interact key (G). Neutrals: a rival frame that fights everyone, and animals that stampede.
 import * as THREE from 'three';
@@ -5,6 +6,7 @@ import { Builder } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
 import { Enemy } from './enemies.js';
 import { control } from './control.js';
+import { NEUTRAL_INK } from './marks.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const shadow = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
@@ -108,12 +110,11 @@ export const MACHINES = {
 // ---------------------------------------------------------------------
 // Neutral actors
 // ---------------------------------------------------------------------
-// What marks a neutral out from a hostile: a dashed ring on the ground round it and a diamond turning overhead, gold in the market
-// and violet in the war layer (the colours the rival's arrival beam and shots already use; no hostile wears either). One small
-// lit mesh per neutral, moved with it.
+// What marks a neutral out from a hostile: a diamond turning overhead, sky blue in the market and pale grey in the war layer
+// (marks.js NEUTRAL_INK: not the objective's gold, the side task's lilac or a hostile's red). One small lit mesh per neutral, moved with it.
 function neutralMark(C, r, top) {
-  const b = new Builder(C.P), col = C.war ? 0xb07aff : 0xffd84a, k = C.war ? 2.2 : 1.5;
-  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; b.gbox(col, k, 0.62, 0.05, 0.16, Math.cos(a) * r, 0.06, Math.sin(a) * r, 0, -a + H, 0); }
+  // (guide-fix, marks.js: no ground ring any more, rings on the ground are for objectives and threats; the diamond in its own colour)
+  const b = new Builder(C.P), col = NEUTRAL_INK[C.war ? 1 : 0], k = C.war ? 2.2 : 1.5; void r;
   b.gbox(col, k, 0.5, 0.5, 0.5, 0, top, 0, 0.62, 0.79, 0); b.gbox(col, k, 0.07, 0.5, 0.07, 0, top - 0.7, 0);
   const m = b.build(undefined, { shadow: false }); m.userData.dyn = true; m.name = 'neutralmark'; C.g.scene.add(m); return m;
 }

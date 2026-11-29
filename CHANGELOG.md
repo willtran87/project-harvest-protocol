@@ -6,6 +6,47 @@ Newest first. Version numbers follow `package.json`; the build id on the title s
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
 
+### Performance, formations, bosses, entrances and closing (after `e82238b`)
+- **Stepped loading and zero-late-compile warm-up:** missions build one step per frame behind a plain-DOM mission card
+  with roster portraits, map preview, counterplay tips, deploy gate, and an ambient bed (`ui/loading.js`,
+  `ui/loading-sound.js`). Every material, geometry, pooled frame (`game/framepool.js`), war-layer defeat shell, hostile
+  vehicle, swarm instanced mesh, mission 5 reveal scene, coplanar floor bias (`game/overlaybias.js`), and HUD/boss-bar/
+  result stylesheet (`core/warmcss.js`) is compiled and drawn once before play opens (`core/warm.js`, `game/warmlist.js`),
+  with async `createImageBitmap` postcard capture (`main.js`), runtime work sliced across frames (`core/slices.js`), and
+  budgets enforced by `npm run test:perf` (`perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs`).
+- **Tougher hostiles, mission pacing, and par times:** ordinary hostiles carry `4×` hull (capped around ~15 s head-on)
+  and `1.2×–1.75×` per-hit damage lifts (`data/tough.js`), balanced through awake headcount (`11` frame-equivalents),
+  garrison/wave overlap, and rest pacing across `m1`, `m3`, `m4`, `m7`, `m8`, and `m9`; all ten mission `par` times in
+  `data/missions.js` reset from measured bot medians.
+- **Entrances ("nothing just appears"):** every hostile enters by a visible sky, vehicle, level, or layer method — drop
+  pods, gliders, carriers, gates, lifts, hatches, wall breaches, tram/ferry landings, burrows, market cakes, or war taps
+  (`game/entries.js`, `entries-sky.js`, `entries-veh.js`, `entries-level.js`, `entries-story.js`, `entries-ways.js`,
+  `entries-kit.js`), with navigation rebuilt after level-way obstacles behind the loading screen, unfold protection while
+  stepping out (`game/arrival.js`), and `standDown` holding ordinary arrivals back during boss fights.
+- **Directional armour, weapon mechanics, and squad formations:** front/flank/back plating, weapon-class matchups
+  (`rapid`, `heavy`, `beam`, `area`), breakable guard meters, diminishing stun/stagger caps (`game/control.js`), and
+  parry/stagger reward caps (`game/armour.js`, `game/defencefx.js`, `data/tough.js`); distinct weapon triggers (charge,
+  spin-up, burst, volley, reload, tether, blades) and elemental status combos (`chill`, `shock`, `sticky` in
+  `game/weaponmech.js`, `game/status.js`); seven squad templates (`wall`, `hammer`, `screen`, `pack`, `column`, `nest`,
+  `lance` in `game/formations.js`, `game/roles.js`, `data/squads.js`, `ui/squadmark.js`) taught one per mission.
+- **Boss kit, mini-bosses, and finales:** shared boss state machine with multi-phase movesets, breakable parts, weak
+  arcs, interruptible channels, feints, punish windows, arena cover (`game/bosskit.js`, `game/bossstage.js`,
+  `game/bosscover.js`, `data/bosses.js`), a segmented boss/part HUD bar (`ui/bossbar.js`), **Retry at boss**, and staged
+  defeat beats on `hunt` bosses (`m4, m8`); ten bespoke mini-boss kits (`data/minibosses.js`); five non-boss mission
+  finales (`game/finale.js`, `data/finales.js`) that resolve cleanly when the mini-boss falls.
+- **Structural supports, bystanders, guidance, vignettes, and victory outro:** a support graph brings down roofs,
+  lintels, arches, bunting, and walk-on bridge decks cleanly when their posts or walls fall (`game/supports.js`);
+  market bystanders flee fights and return while war-layer sleeper pods shudder in place (`game/bystanders.js`);
+  unified gold/lilac ground marks and prioritised HUD banners (`game/marks.js`, `ui/marklabels.js`, `ui/hudx.js`);
+  procedural 3D still-life vignettes (`game/vignette.js`, `gfx/still-life.js`); a staged victory close that streams all
+  remaining coins into the HUD total, poses, calls the extraction crate, and skips cleanly on keyboard, mouse, or gamepad
+  input (`game/outro.js`, `core/input.js`).
+- **Typechecking, lint guards, and test suites:** TypeScript + JSDoc (`// @ts-check`) with shared `HP.*` declarations
+  (`src/types/*.d.ts`) and data contracts (`tests/types/contracts.mjs`); mid-line swallowed-comment detector in
+  `tests/lint.mjs` (plus five swallowed statements fixed); browser-page `Math.random` seeded from `HP_SEED` in
+  `tests/lib/headless.mjs`; new browser, data, and boss-bot suites wired into `tests/run.mjs`,
+  `.github/workflows/ci.yml`, and `.github/workflows/nightly.yml`; system architecture documented in `docs/SYSTEMS.md`.
+
 ### Parts, weight and toughness (after `eada98f`)
 - New ways of moving: the hot chip wheel (a hoop the frame rides inside, building speed in a straight line), four flying
   leg types, and own legs for all 43 species (serpents, a shark hull, carts, drones, sprinters, real kraken tentacles).
@@ -40,7 +81,7 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
 - Build id and an About panel on the title and pause screens; loading splash; web manifest and page metadata;
   Latin-only fonts.
 
-### Review fixes (in progress in parallel workstreams)
+### Review fixes
 - Weapons can hit flying targets; card figures computed from real behaviour; boss and mini-boss health.
 - In-battle display: banner queue, floating-text cap, ability bar, low-health warning, interact on a controller.
 - Audio: music level, priority voice stealing, music states, stereo and distance.

@@ -1,3 +1,4 @@
+// @ts-check
 // Warm-up: everything a mission can show is compiled, uploaded and drawn once behind the loading screen, so nothing is
 // built for the first time during play (docs/PERFORMANCE.md, rule 1). tests/perf/no-late-compile.browser.mjs enforces it.
 //
@@ -27,7 +28,7 @@ import * as THREE from 'three';
 import { report } from './report.js';
 
 const WARM_LAYER = 31;
-const tick = () => new Promise((res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); }); // a frame for the page to paint; the timer covers a hidden tab
+const tick = () => new Promise(/** @param {(v?: any) => void} res */ (res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); }); // a frame for the page to paint; the timer covers a hidden tab
 const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
 const twoSided = (m) => (Array.isArray(m) ? m.some((x) => x && x.transparent && x.side === THREE.DoubleSide) : m.transparent && m.side === THREE.DoubleSide);
 
@@ -41,6 +42,7 @@ function softwareGL(R) {
 
 export const warm = {
   stats: { ms: 0, builders: 0, built: 0, drawn: 0, batches: 0, programs: 0, compileMs: 0, drawMs: 0, buildMs: 0 },
+  /** @type {Array<{ group: THREE.Group, items: Array<{ o: any, dispose: any, own: boolean }> }>} */
   kept: [],            // what the builders made, held until release()
 
   add(name, build, opts = {}) { builders.set(name, { build, dispose: !!opts.dispose }); return this; },
@@ -66,7 +68,7 @@ export const warm = {
     px.lights.bind(scene);                                   // the light pool must be in this scene: the number of lights is part of every program
     const group = new THREE.Group(); group.name = 'warm'; group.visible = false; group.userData.warm = true; group.userData.dyn = true;
     scene.add(group);
-    const rec = { group, items: [] };
+    const rec = { group, items: /** @type {Array<{ o: any, dispose: any, own: boolean }>} */ ([]) };
     this.kept.push(rec);
     // 1. the registered builders
     const take = (v, e) => {
@@ -90,7 +92,7 @@ export const warm = {
     }
     S.buildMs = Math.round(performance.now() - t0);
     if (ctx.battle && ctx.battle.cam) px.target.set(ctx.battle.cam.x, 1.2, ctx.battle.cam.z);
-    if (px._sweep) px._sweep(scene);                         // flat see-through decals settle on single-pass drawing now, not sixteen frames into play
+    if (px._sweep) { px._sweep(scene); px._swN = 2; }        // flat see-through decals settle on single-pass drawing now, not on Frame 1 of the fly-over
     // 2. every program for the colour pass, compiled off the main thread where the browser can
     say(0.32, 'shaders');
     const tc = performance.now();

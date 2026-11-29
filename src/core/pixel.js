@@ -1,3 +1,4 @@
+// @ts-check
 // Model-to-pixel-art pipeline.
 // 1. The 3D scene is drawn with an orthographic isometric camera into a small
 //    render target (colour + depth), and again with a normal override.
@@ -65,7 +66,7 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
 ` + endMain(L.basic.fragmentShader, N_VARY);
   }
   THREE.ShaderMaterial.prototype.onBeforeCompile = function (sh) {
-    if (this.isRawShaderMaterial || nPatched(sh.fragmentShader) || sh.vertexShader.indexOf(`vHpN`) >= 0) return;
+    if (/** @type {any} */ (this).isRawShaderMaterial || nPatched(sh.fragmentShader) || sh.vertexShader.indexOf(`vHpN`) >= 0) return;
     sh.vertexShader = `varying vec3 vHpN;
 ` + endMain(sh.vertexShader, N_VERT);
     sh.fragmentShader = N_DECL + `varying vec3 vHpN;
@@ -293,7 +294,33 @@ void main(){
     float n = hash(floor(sp.y * 180.0) + floor(sp.x * 320.0) * 1.7 + time * 60.0);
     col = mix(col, vec3(n), glitch * 0.09);
   }
-  if (wipe.z > 0.0 && wipeFx.x > 0.0) {
+  if (wipe.z > 0.0 && wipeFx.x < -0.5) {
+    /* artistic eclipse dissolve: a diagonal shadow-band sweeps across the model on whole art pixels using 8x8 Bayer dithering and a rose-gold Chorus seam */
+    vec2 ap = floor(uv * compSize);
+    vec2 bq = floor(mod(ap, 4.0));
+    float bi = bq.x + bq.y * 4.0, bv = 5.0;
+    if (bi < 0.5) bv = 0.0; else if (bi < 1.5) bv = 8.0; else if (bi < 2.5) bv = 2.0; else if (bi < 3.5) bv = 10.0;
+    else if (bi < 4.5) bv = 12.0; else if (bi < 5.5) bv = 4.0; else if (bi < 6.5) bv = 14.0; else if (bi < 7.5) bv = 6.0;
+    else if (bi < 8.5) bv = 3.0; else if (bi < 9.5) bv = 11.0; else if (bi < 10.5) bv = 1.0; else if (bi < 11.5) bv = 9.0;
+    else if (bi < 12.5) bv = 15.0; else if (bi < 13.5) bv = 7.0; else if (bi < 14.5) bv = 13.0;
+    vec2 bq2 = floor(mod(floor(ap * 0.25), 2.0));
+    float b2 = bq2.x < 0.5 ? (bq2.y < 0.5 ? 0.0 : 3.0) : (bq2.y < 0.5 ? 2.0 : 1.0);
+    float bth = (bv * 4.0 + b2 + 0.5) / 64.0;
+    float row = floor(ap.y * 0.5);
+    float jtr = (hash(row + floor(time * 8.0) * 13.7) - 0.5) * 0.042 * wipeFx.y;
+    float ax = (vUv.x - wipe.x) * wipe.w * 0.84 + (vUv.y - wipe.y) * 0.54 + jtr;
+    float cov = clamp((wipe.z - abs(ax)) / 0.135, 0.0, 1.0);
+    vec2 buv = uv + vec2(jtr * 0.12, 0.0);
+    vec4 b4 = texture2D(tCompB, buv);
+    float sil = max(mk, b4.a);
+    if (sil > 0.5 && cov > 0.0) {
+      float edgeK = cov * (1.0 - cov) * 4.0;
+      float seamSpark = step(abs(cov - bth), 0.055) * edgeK * wipeFx.y;
+      vec3 ghost = texture2D(tCompB, buv + vec2(2.0 / compSize.x, 0.0)).rgb;
+      if (cov > bth) col = b4.rgb + ghost * vec3(0.40, 0.12, 0.36) * edgeK * wipeFx.y + vec3(0.55, 0.26, 0.48) * seamSpark;
+      else col = mix(col, col * vec3(0.90, 0.80, 0.98) + ghost * vec3(0.30, 0.08, 0.26), edgeK * 0.65) + vec3(0.50, 0.36, 0.24) * seamSpark;
+    }
+  } else if (wipe.z > 0.0 && wipeFx.x > 0.0) {
     // staged reveal: the picture is cut into tiles that turn over one at a time as the edge reaches them,
     // colour drains out of the tiles still waiting, and a few slip early (wipeFx: tiles, stray, drain, calm)
     vec2 g = vec2(wipeFx.x * wipe.w, wipeFx.x);
@@ -442,6 +469,8 @@ export class PixelRenderer {
     this.fsQuad.frustumCulled = false;
     this.fsScene.add(this.fsQuad);
 
+    this.W = 0; this.H = 0; this.scale = 1; this.iw = 0; this.ih = 0; this.rowsK = 1; this.bloomTexel = new THREE.Vector2(); // all set by resize() just below
+    this.noFringe = false; // the comfort setting (ui/hudx.js applies it)
     this.resize();
     window.addEventListener('resize', () => { this._rect = null; this.resize(); });
   }
@@ -512,8 +541,8 @@ export class PixelRenderer {
     this._gradeAuto = look.grade || ((look.scan ?? 0) > 0 || (look.aber ?? 0) > 0 ? 'war' : 'market');
     { // per-layer ramp hue shift and outline hue: plum shadows and warm brown lines in the market, cold steel in the war layer
       const war = this._gradeAuto === 'war';
-      SHADE.cool.value.setRGB(...(look.rampCool ?? (war ? [0.8, 0.9, 1.08] : [0.84, 0.76, 0.98])));
-      SHADE.warm.value.setRGB(...(look.rampWarm ?? (war ? [1.03, 1.03, 0.98] : [1.08, 1.02, 0.9])));
+      SHADE.cool.value.setRGB(.../** @type {[number, number, number]} */ (look.rampCool ?? (war ? [0.8, 0.9, 1.08] : [0.84, 0.76, 0.98])));
+      SHADE.warm.value.setRGB(.../** @type {[number, number, number]} */ (look.rampWarm ?? (war ? [1.03, 1.03, 0.98] : [1.08, 1.02, 0.9])));
       u.outlineHue.value.set(look.outlineHue ?? (war ? 0x10182a : 0x6a3040));
       this._bgK = look.bgK ?? (war ? [0.9, 0.96] : [0.92, 0.95]);
     }
@@ -601,6 +630,7 @@ export class PixelRenderer {
   }
 
   // alt = { scene, look, cx, cy, r, aspect }: a second scene revealed inside a spreading circle.
+  /** @param {any} [alt] */
   render(scene, dt = 0.016, alt = null) {
     this.fx.time += dt;
     FX_TIME.value = this.fx.time;

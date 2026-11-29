@@ -1,14 +1,15 @@
+// @ts-check
 // Attachment audit: builds full frames headlessly and measures how every part sits on the body.
 // Flags parts that float (a visible gap), are buried, or leave the ground.
 //   node tests/attachment-audit.mjs            full run, exits 1 on any fault
 //   node tests/attachment-audit.mjs -v         list every fault
-//   node tests/attachment-audit.mjs --only=legs,arms   (legs walk arms head back pair shoulder tier crest weapon kit wear flair cable)
+//   node tests/attachment-audit.mjs --only=legs,arms   (legs walk legarm arms head back pair shoulder tier crest weapon kit wear flair cable)
 //   node tests/attachment-audit.mjs --only=cable --quick   the wiring check alone, in about a minute
 //   node tests/attachment-audit.mjs --quick    one layer subset, for a fast look
 import * as THREE from 'three';
 
 const ctx = new Proxy({}, { get: (t, k) => (k === 'getImageData' || k === 'createImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) }) : typeof k === 'string' && /^(create|measure)/.test(k) ? () => ({ addColorStop() {}, width: 1 }) : () => {}), set: () => true });
-globalThis.document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {} }) }; globalThis.window = globalThis;
+/** @type {any} */ (globalThis).document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {} }) }; /** @type {any} */ (globalThis).window = globalThis;
 const src = new URL('../src/', import.meta.url).href;
 const { Theme } = await import(src + 'core/theme.js');
 const { Mech } = await import(src + 'mech/mech.js');
@@ -16,8 +17,10 @@ const { PART_LIST, PARTS, DEFAULT_LOADOUT } = await import(src + 'mech/parts.js'
 const { setTiers } = await import(src + 'mech/species-data.js');
 const { WIRES, wireNode } = await import(src + 'mech/wires.js');
 const { stowState, stowClear, Unfold } = await import(src + 'mech/stow.js');
+const { DETAIL } = await import(src + 'mech/detail.js');
 const STOW_TOL = 0.05; // share of a stowed arm's surface that may sit deeper inside another part than it does deployed
 const STOW_TM = 0.15; // how much more of a folded tail or crest may lie inside the hull and packs than does deployed, as a share of the deployed part
+const LEGARM_TOL = 0.008; // share of an arm+weapon surface that may graze (<4.5 cm) the leg assembly across stride and aim twists
 
 const args = process.argv.slice(2), VERBOSE = args.includes('-v'), QUICK = args.includes('--quick');
 const ONLY = (args.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
@@ -52,12 +55,12 @@ function sample(tris, sp = 0.07) { // points over the surface, no further apart 
   return P;
 }
 class Field { // a surface as points: nearest distance, and whether a point lies between its faces on all three axes
-  constructor(P) {
+  constructor(P, nearOnly = false) {
     this.P = P; this.c = 0.17; this.h = new Map(); this.pl = [new Map(), new Map(), new Map()]; this.pc = 0.12;
     for (let i = 0; i < P.length; i += 3) {
       const x = P[i], y = P[i + 1], z = P[i + 2], k = this.key(Math.floor(x / this.c), Math.floor(y / this.c), Math.floor(z / this.c));
       let a = this.h.get(k); if (!a) this.h.set(k, (a = [])); a.push(i);
-      this.span(0, x, y, z); this.span(1, x, z, y); this.span(2, y, z, x);
+      if (!nearOnly) { this.span(0, x, y, z); this.span(1, x, z, y); this.span(2, y, z, x); }
     }
   }
   key(a, b, c) { return (a + 512) * 1048576 + (b + 512) * 1024 + (c + 512); }
@@ -106,7 +109,7 @@ function bodyField(m, key) { // the body the parts hang from: the hull, and the 
 const field = (o, skip) => new Field(sample(collect(o, inv, skip)));
 const points = (o, skip) => sample(collect(o, inv, skip), 0.09);
 const by = (k) => PART_LIST.filter((p) => p.kind === k && p.id !== 'b_none' && p.id !== 'sh_none' && p.id !== 'f_none');
-const LAYERS = QUICK ? (ONLY.includes('cable') ? (ONLY.length === 1 ? [1] : [0, 1]) : [0]) : [0, 1], LN = ['market', 'war']; // (the wiring is war-layer only)
+const LAYERS = QUICK ? (ONLY.includes('cable') ? (ONLY.length === 1 ? [1] : [0, 1]) : ONLY.includes('legarm') ? [0, 1] : [0]) : [0, 1], LN = ['market', 'war']; // (the wiring is war-layer only; legarm checks both layers)
 const results = {}; // check -> { n, faults: [...] }
 const rec = (check, n = 1) => { const r = (results[check] = results[check] || { n: 0, faults: [], worst: 0 }); r.n += n; return r; };
 const fault = (check, what, val, why) => { const r = rec(check, 0); r.faults.push({ what, val: +val.toFixed(3), why }); if (val > r.worst) r.worst = val; };
@@ -115,7 +118,7 @@ const box = new THREE.Box3();
 const t0 = Date.now();
 
 const CORE = (args.find((x) => x.startsWith('--core=')) || '').slice(7); // --core=core_reactor narrows every check to one body
-if (args.includes('--nodetail')) (await import(src + 'mech/detail.js')).DETAIL.on = false; // measure against the undressed parts
+if (args.includes('--nodetail')) DETAIL.on = false; // measure against the undressed parts
 if (args.includes('--nowires')) WIRES.on = false; // measure against the unwired frame (no cables, no fused neck ring)
 const cores = by('core').filter((c) => !CORE || c.id === CORE), legsL = by('legs'), armsL = by('arms'), heads = by('head'), backs = by('back'), shoulders = by('shoulder'), weapons = by('weapon'), flairs = by('flair');
 
@@ -134,24 +137,94 @@ for (const idx of LAYERS) {
     if (m.walker) {
       const pel = L.body ? field(L.body) : null, fs = pel ? [body, pel] : [body];
       if (pel) { const f = fit([body], pel.P); if (f.gap > FLOAT) fault('legs', what, f.gap, 'pelvis floats under the body'); }
+      const lowF = [], lowP = [];
       m.walker.legs.forEach((leg, i) => {
-        const f = fit(fs, points(leg.upper)); if (f.gap > FLOAT) fault('legs', what + ' leg' + i, f.gap, 'leg not joined to the pelvis or body');
-        const up = field(leg.upper), k = fit([up], points(leg.lower)); if (k.gap > FLOAT) fault('legs', what + ' leg' + i, k.gap, 'knee apart');
+        const uPts = points(leg.upper), lPts = points(leg.lower);
+        const f = fit(fs, uPts); if (f.gap > FLOAT) fault('legs', what + ' leg' + i, f.gap, 'leg not joined to the pelvis or body');
+        const bFit = fit([body], uPts); if (bFit.sunk > 0.72) fault('legs', what + ' leg' + i, bFit.sunk, 'leg buried in the body');
+        const up = field(leg.upper), k = fit([up], lPts); if (k.gap > FLOAT) fault('legs', what + ' leg' + i, k.gap, 'knee apart');
         box.setFromObject(leg.foot); if (box.min.y > 0.14) fault('legs', what + ' leg' + i, box.min.y, 'foot off the ground'); else if (box.min.y < -0.2) fault('legs', what + ' leg' + i, -box.min.y, 'foot under the ground');
+        if (c === cores[0] && m.walker.legs.length > 2) { lowF[i] = field(leg.lower); lowP[i] = lPts; }
       });
+      if (c === cores[0] && m.walker.legs.length > 2) {
+        for (let i = 0; i < m.walker.legs.length; i++) for (let j = i + 1; j < m.walker.legs.length; j++) {
+          if (Math.sign(m.walker.legs[i].hip[0]) !== Math.sign(m.walker.legs[j].hip[0])) continue;
+          const ov = fit([lowF[i]], lowP[j]); if (ov.sunk > 0.35) fault('legs', what + ' leg' + i + '/leg' + j, ov.sunk, 'adjacent legs collide');
+        }
+      }
     } else {
-      const f = fit([body], points(L.group)); if (f.gap > FLOAT) fault('legs', what, f.gap, 'chassis floats under the body');
+      const lPts = points(L.group), f = fit([body], lPts);
+      if (f.gap > FLOAT) fault('legs', what, f.gap, 'chassis floats under the body');
+      else if (f.sunk > 0.65) fault('legs', what, f.sunk, 'chassis buried in the body');
       box.setFromObject(L.group); if (L.kind !== 'hover' && L.kind !== 'flyer' && box.min.y > 0.14) fault('legs', what, box.min.y, 'chassis off the ground'); else if (box.min.y < -0.2) fault('legs', what, -box.min.y, 'chassis under the ground');
+      if (m.head && m.head.group) {
+        const hb = new THREE.Box3().setFromObject(m.head.group);
+        if (box.intersectsBox(hb)) { const hf = fit([field(L.group)], points(m.head.group)); if (hf.sunk > 0.2) fault('legs', what, hf.sunk, 'chassis clips the head'); }
+      }
     }
   }
   // legs in motion: walk each leg set for a second and a half and re-measure the joins while it moves
   if (want('walk')) for (const lg of legsL) for (const cid of ['core_std', 'core_mammoth', 'core_parfait']) {
     const what = LN[idx] + ' walking ' + lg.id + ' on ' + cid; let m; rec('walk'); try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, legs: lg.id, core: cid }, {}, {}); } catch (e) { fault('walk', what, 9, 'build error'); continue; }
-    if (!m.walker) continue; let worst = 0, why = '';
+    const sl = m.legs.anim && m.legs.anim.slither;
+    if (!m.walker && !sl) continue; let worst = 0, why = '';
     for (let f = 0; f < 90; f++) { const s = { x: f * 7 / 60, y: 0, z: 0, heading: Math.PI / 2, aim: Math.PI / 2, vx: 7, vz: 0 }; m.update(1 / 60, s); if (f < 20 || f % 7) continue;
-      m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert(); const fs2 = [bodyField(m, null)]; if (m.legs.body) fs2.push(field(m.legs.body)); const col = m.torso.children.find((o) => o.name === 'seatCollar'); if (col) fs2.push(field(col));
-      for (const leg of m.walker.legs) { const g = fit(fs2, points(leg.upper)).gap; if (g > worst) { worst = g; why = 'leg leaves the body while walking'; } const k = fit([field(leg.upper)], points(leg.lower)).gap; if (k > worst) { worst = k; why = 'knee opens while walking'; } } }
+      m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert();
+      if (m.walker) {
+        const fs2 = [bodyField(m, null)]; if (m.legs.body) fs2.push(field(m.legs.body)); const col = m.torso.children.find((o) => o.name === 'seatCollar'); if (col) fs2.push(field(col));
+        for (const leg of m.walker.legs) { const g = fit(fs2, points(leg.upper)).gap; if (g > worst) { worst = g; why = 'leg leaves the body while walking'; } const k = fit([field(leg.upper)], points(leg.lower)).gap; if (k > worst) { worst = k; why = 'knee opens while walking'; } }
+      } else if (sl && sl.segs && sl.segs.length > 1) {
+        for (let i = 1; i < sl.segs.length; i++) {
+          const g = fit([field(sl.segs[i - 1])], points(sl.segs[i])).gap;
+          if (g > worst) { worst = g; why = 'slither segments separate in motion'; }
+        }
+      } }
     if (worst > FLOAT) fault('walk', what, worst, why);
+  }
+  // leg-to-arm and weapon clearance: across combat strides, twisted aim angles, and hangar shuffles, legs and chassis hubs stay clear of arms and weapons
+  if (want('legarm')) {
+    const prevW = WIRES.on, prevD = DETAIL.on; WIRES.on = false; DETAIL.on = false;
+    const lb = new THREE.Box3(), ab = new THREE.Box3(), tb = new THREE.Box3(), rinv = new THREE.Matrix4();
+    try {
+      for (const lg of legsL) {
+        const sp = lg.sp, spC = sp ? PART_LIST.find((p) => p.kind === 'core' && p.sp === sp) : null, spA = sp ? PART_LIST.find((p) => p.kind === 'arms' && p.sp === sp) : null;
+        const mixes = [
+          { tag: 'heavy', core: 'core_std', arms: 'arms_heavy', wl: 'w_chain', wr: 'w_blade' },
+          { tag: 'mammoth', core: 'core_mammoth', arms: 'arms_trunk', wl: 'w_cannon', wr: 'w_rail' },
+        ];
+        if (!QUICK && (spC || spA)) mixes.push({ tag: 'species', core: spC ? spC.id : 'core_std', arms: spA ? spA.id : 'arms_std', wl: 'w_chain', wr: 'w_cannon' });
+        for (const mx of mixes) {
+          if (CORE && mx.core !== CORE) continue;
+          const what = `${LN[idx]} ${lg.id} vs ${mx.arms} on ${mx.core}`; rec('legarm');
+          let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, legs: lg.id, core: mx.core, arms: mx.arms, wl: mx.wl, wr: mx.wr }, {}, { useTiers: false }); }
+          catch (e) { fault('legarm', what, 9, 'build error: ' + e.message.slice(0, 60)); continue; }
+          let worst = 0;
+          for (let f = 1; f <= 66; f++) {
+            const hang = f > 54, spV = hang ? 4 : 7, aimOff = f <= 36 ? 0 : f <= 45 ? 0.9 : f <= 54 ? -0.9 : (f <= 60 ? 0.42 : -0.42);
+            m.update(1 / 60, { x: f * spV / 60, y: 0, z: 0, heading: Math.PI / 2, aim: Math.PI / 2 + aimOff, vx: spV, vz: 0, alert: !hang, aimDist: 10 });
+            if (![20, 28, 36, 45, 54, 60, 66].includes(f)) continue;
+            m.root.updateMatrixWorld(true);
+            lb.setFromObject(m.legs.group); ab.makeEmpty();
+            for (const a of m.arms) ab.union(tb.setFromObject(a.pivot));
+            if (!lb.clone().expandByScalar(0.05).intersectsBox(ab)) continue;
+            rinv.copy(m.root.matrixWorld).invert();
+            const legP = sample(collect(m.legs.group, rinv, (o) => o.name === 'footBlob'), 0.08);
+            if (!legP.length) continue;
+            const legF = new Field(legP, true);
+            for (const a of m.arms) {
+              if (!tb.setFromObject(a.pivot).intersectsBox(lb.clone().expandByScalar(0.05))) continue;
+              const armP = sample(collect(a.pivot, rinv), 0.08), nA = armP.length / 3;
+              if (!nA) continue;
+              let hit = 0;
+              for (let i = 0; i < armP.length; i += 3) if (legF.near(armP[i], armP[i + 1], armP[i + 2]) < 0.045) hit++;
+              const sh = hit / nA;
+              if (sh > worst) worst = sh;
+            }
+          }
+          if (worst > LEGARM_TOL) fault('legarm', what, worst, 'legs clip arms or weapons');
+        }
+      }
+    } finally { WIRES.on = prevW; DETAIL.on = prevD; }
   }
   // arms on every body
   if (want('arms')) for (const ar of armsL) for (const c of cores) {

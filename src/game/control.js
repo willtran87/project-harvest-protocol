@@ -1,3 +1,4 @@
+// @ts-check
 // Crowd control on hostiles goes through here, so the rule for elites, guards and bosses lives in one place (numbers:
 // src/data/control.js). Ordinary hostiles take every effect at full value, exactly as before.
 //   control(e, kind, seconds)  -> the seconds actually applied (0 = resisted)
@@ -12,12 +13,14 @@
 import { CONTROL } from '../data/control.js';
 import { Theme } from '../core/theme.js';
 import { DEBUG } from '../core/report.js';
+import { guarded } from './arrival.js';
 
 const HARD = { stun: 1, freeze: 1, down: 1 };
 const now = (e) => (e.game && e.game.time) || 0;
 const cc = (e) => e._cc || (e._cc = { n: 0, last: -99, imm: -99, cue: -99 });
 
 // 'boss' | 'mini' | 'elite' | null (ordinary)
+/** @param {any} e  @returns {HP.ControlRank} */
 export function rankOf(e) {
   if (!e) return null;
   const d = e.def;
@@ -39,8 +42,10 @@ function resist(e) {
   if (g.fx && g.fx.ring) g.fx.ring(e.x, e.z, r * 0.9, r * 1.7, 0.28, war ? 0x9ab4cc : 0xfff2c8, 1.6, 1.4);
 }
 
+/** @param {any} e a hostile, a vehicle or a boss (HP.Enemy and its like)  @param {HP.ControlKind} kind  @param {number} sec  @returns {number} seconds applied; 0 = resisted */
 export function control(e, kind, sec) {
   if (!e || !(sec > 0)) return 0;
+  if (kind !== 'hold' && e.unfoldMul > 0 && guarded(e)) return 0; // still arriving: nothing takes hold of it until it can act (arrival.js)
   const rank = CONTROL.off ? null : rankOf(e);
   if (kind === 'slow') { e.slowT = Math.max(e.slowT || 0, sec); return sec; }
   if (!rank || kind === 'hold') { e.stunT = Math.max(e.stunT || 0, sec); return sec; }

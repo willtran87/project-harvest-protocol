@@ -1,3 +1,4 @@
+// @ts-check
 // Per-weapon identity: what a shot looks and sounds like when it leaves the barrel and when it lands.
 // Each entry may define muzzle(g, x, y, z, ang), impact(g, p), beam(g, m, ex, ez) and scar(g, ax, az, bx, bz).
 import { Theme } from '../core/theme.js';
@@ -10,6 +11,37 @@ const bits = (fx, p, n, c, sp = 4, life = 1.4, size = 0.1) => { for (let i = 0; 
 const puffs = (fx, p, n, size, c0 = 0xffffff, c1 = 0xfff0e6) => { for (let i = 0; i < n; i++) fx.lit.spawn(p.x + rand(-size, size), p.y + rand(0.2, size), p.z + rand(-size, size), rand(-1.5, 1.5), rand(0.6, 2), rand(-1.5, 1.5), rand(0.5, 1), size * 0.5, size * 1.2, c0, c1, -0.3, 2); };
 const arcs = (fx, p, n, c, r = 1.6) => { for (let i = 0; i < n; i++) fx.beam(p.x, p.y, p.z, p.x + rand(-r, r), p.y + rand(-0.6, 1), p.z + rand(-r, r), c, 0.08, 0.09, 3); };
 
+// Market beams, each its own width and colour (player.js laser branch): w = width, wob = how much it wobbles, k = brightness
+// (less = less bloom), c = market colour. The particles along each are the weapon's `beam` hook below.
+export const BEAM = {
+  w_laser: { w: 0.17, wob: 0.35, k: 2.2, c: 0x7ae8ff },  // soda jet: a wobbling fizzy jet
+  w_honey: { w: 0.3, wob: 0.08, k: 1.4, c: 0xf2a81e },   // honey dipper: thick amber
+  w_snow: { w: 0.08, wob: 0.15, k: 1.15, c: 0xd8f4ff },  // snow cone: a fine pale spray
+  w_tesla: { w: 0.07, wob: 0.6, k: 1.8, c: 0x4fb82a },   // wasabi arc: deeper green lightning
+  w_straw: { w: 0.12, wob: 0.1, k: 1.5, c: 0xff8aa8 },   // bendy straw: a pink straw of juice
+};
+// Instant (rail) weapons, each its own flash (player.js rail branch): core = [width, life] of the white core (war only: the
+// market has no white core), body = [width, life] of the coloured streak, fc = its market colour, ring = muzzle ring size, shake.
+export const RAIL = {
+  w_rail: { core: [0.34, 0.2], body: [0.7, 0.34], fc: 0x6a3a1c, ring: 2.4, shake: 0.3 },  // railgun / espresso: a brown streak
+  w_pop: { core: [0.14, 0.12], body: [0.34, 0.22], fc: 0xbfefff, ring: 1.2, shake: 0.1 }, // marksman / soda pop: a thin bubble streak
+  w_cleaver: { core: [0.2, 0.1], body: [0.55, 0.16], fc: 0xffe08a, ring: 1.6, shake: 0.18 }, // column cleaver / taco cleaver: a short wide slash
+  w_skewer: { core: [0.1, 0.12], body: [0.24, 0.2], fc: 0xe8c890, ring: 1.4, shake: 0.16 }, // the harpoon: a line behind the skewer
+  w_cracker: { core: [0.1, 0.1], body: [0.22, 0.16], fc: 0xd89a4a, ring: 1.2, shake: 0.12 },
+  w_omakase: { core: [0.08, 0.1], body: [0.18, 0.16], fc: 0xff8a6a, ring: 1.0, shake: 0.12 },
+};
+// Blade swings (player.melee's slash arc): market c = colour, w = width, k = brightness, core = keep the white core; war
+// warSparks = the arc is a ring of sparks instead of a streak (the saw).
+export const SWING = {
+  w_whisk: { c: 0xf0c060, w: 0.42, k: 1.25, core: false, warSparks: true }, // a swirl of cream / a ring of sparks
+  w_blade: { c: 0xffd84a, w: 0.55, k: 1.4, core: false },                   // a smear of butter
+  w_lance: { c: 0xffd27a, w: 0.3, k: 1.5, core: false },
+  w_poke: { c: 0xff7a5a, w: 0.35, k: 1.5, core: false },
+  w_cleaver: { c: 0xffe08a, w: 0.5, k: 1.45, core: false },
+  w_tender: { c: 0xf5c86a, w: 0.62, k: 1.45, core: false },
+  w_lash: { c: 0xfff2c0, w: 0.34, k: 1.45, core: false },
+  w_slicer: { c: 0xa8e870, w: 0.36, k: 1.35, core: false },
+};
 export const WFX = {
   // Pepper grinder / autocannon
   w_auto: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 2, 0xffd36b, 8); else bits(g.fx, p, 2, 0x3a2a22, 2, 0.8, 0.06); } },
@@ -67,6 +99,7 @@ export const WFX = {
   w_rail: {
     scar(g, ax, az, bx, bz, y) {
       g.fx.beam(ax, y, az, bx, y, bz, hz() ? 0xb9a2ff : 0xc8a078, 0.09, 1.3, hz() ? 1.6 : 1.0);
+      if (!hz()) puffs(g.fx, { x: bx, y, z: bz }, 5, 0.7, 0xf2d8a8, 0xc89a68); // a puff of crema where the espresso lands
       const d = Math.hypot(bx - ax, bz - az), n = Math.floor(d / 2.4);
       for (let i = 1; i <= n; i++) { const k = i / (n + 1), x = ax + (bx - ax) * k, z = az + (bz - az) * k; g.fx.decal(x, z, 0.34, hz() ? 0x140a1c : 0x5a3a26); if (hz()) g.fx.sparks(x, 0.3, z, 2, 0xb9a2ff, 4); else g.fx.lit.spawn(x, 0.4, z, rand(-0.3, 0.3), rand(0.8, 1.6), rand(-0.3, 0.3), rand(0.6, 1.2), 0.2, 0.6, 0xffffff, 0xf0e4d8, -0.3, 1.5); }
     },
@@ -80,19 +113,23 @@ export const WFX = {
   },
   // Beams
   w_laser: { beam(g, m, ex, ez) { if (hz()) return; for (let i = 0; i < 2; i++) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.15, 0.15), m.z + (ez - m.z) * k, rand(-0.4, 0.4), rand(0.6, 1.8), rand(-0.4, 0.4), rand(0.3, 0.7), 0.13, 0.04, 0xffffff, 0x9ae8ff, -0.5, 0.4, 0, 1.6); } } },
-  w_honey: { beam(g, m, ex, ez) { const k = Math.random(); if (hz()) g.fx.sparks(ex, m.y, ez, 2, 0xffc84a, 9); else g.fx.lit.spawn(m.x + (ex - m.x) * k, m.y - 0.1, m.z + (ez - m.z) * k, 0, -0.4, 0, rand(0.6, 1.1), 0.12, 0.06, 0xffc84a, 0xe89a1a, 7, 0, 1); } },
+  w_honey: { beam(g, m, ex, ez) { if (!hz()) { const q = Math.random(); g.fx.lit.spawn(m.x + (ex - m.x) * q, m.y - 0.15, m.z + (ez - m.z) * q, 0, -0.6, 0, rand(0.5, 0.9), 0.14, 0.07, 0xf2a81e, 0xd8881a, 9, 0, 1); } const k = Math.random(); if (hz()) g.fx.sparks(ex, m.y, ez, 2, 0xffc84a, 9); else g.fx.lit.spawn(m.x + (ex - m.x) * k, m.y - 0.1, m.z + (ez - m.z) * k, 0, -0.4, 0, rand(0.6, 1.1), 0.12, 0.06, 0xffc84a, 0xe89a1a, 7, 0, 1); } },
   w_tesla: {
     beam(g, m, ex, ez) {
-      const c = hz() ? 0x9dff5a : 0xc8ff9a;
-      for (let i = 0; i < 2; i++) { const mx = (m.x + ex) / 2 + rand(-1.2, 1.2), mz = (m.z + ez) / 2 + rand(-1.2, 1.2), my = m.y + rand(-0.5, 0.8); g.fx.beam(m.x, m.y, m.z, mx, my, mz, c, 0.07, 0.07, 3); g.fx.beam(mx, my, mz, ex, m.y, ez, c, 0.07, 0.07, 3); }
+      const c = hz() ? 0x9dff5a : 0x4fb82a; // (market: a deeper wasabi green)
+      for (let i = 0; i < 2; i++) { const mx = (m.x + ex) / 2 + rand(-1.2, 1.2), mz = (m.z + ez) / 2 + rand(-1.2, 1.2), my = m.y + rand(-0.5, 0.8); g.fx.beam(m.x, m.y, m.z, mx, my, mz, c, 0.07, 0.07, hz() ? 3 : 1.8); g.fx.beam(mx, my, mz, ex, m.y, ez, c, 0.07, 0.07, hz() ? 3 : 1.8); }
       arcs(g.fx, { x: ex, y: m.y, z: ez }, 1, c, 1.6);
+      if (!hz() && Math.random() < 0.3) puffs(g.fx, { x: ex, y: m.y, z: ez }, 3, 0.5, 0xffffff, 0xe8f8d8); // a sneeze
     },
   },
   // Flame
-  w_chili: { },
+  w_chili: { // the vent (its flames are combat.js FLAME): a smoking fireball (war) / a hot red chili that bursts into flecks (market)
+    flight(g, p) { if (Math.random() < 0.5) g.fx.lit.spawn(p.x, p.y + 0.2, p.z, rand(-0.4, 0.4), rand(0.6, 1.6), rand(-0.4, 0.4), rand(0.5, 0.9), 0.2, 0.55, hz() ? 0x2a282e : 0xffffff, hz() ? 0x121114 : 0xfff0e6, -0.3, 1.4); },
+    impact(g, p) { if (hz()) { g.fx.burn(p.x, 0.3, p.z, 1.2, 2.2); for (let i = 0; i < 6; i++) g.fx.lit.spawn(p.x, p.y, p.z, rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.8, 1.4), 0.3, 0.9, 0x2a282e, 0x121114, -0.3, 1.4); } else { bits(g.fx, p, 10, [0xd8442f, 0x7fc24a, 0xff6a3a], 6, 1.4, 0.1); puffs(g.fx, p, 4, 0.9, 0xffffff, 0xffe0d0); } },
+  },
   // Melee
-  w_whisk: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.4, y, z: z + Math.cos(ang) * 2.4 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffffff, 10); else bits(g.fx, p, 5, 0xffffff, 5, 1.2, 0.12); } },
-  w_lance: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; g.fx.ring(p.x, p.z, 0.2, 1.8, 0.18, hz() ? 0xffb060 : 0xffd27a, 2, y); g.fx.shake(0.12); tone(g, 'square', 120, 50, 0.1, 0.2); } },
+  w_whisk: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.4, y, z: z + Math.cos(ang) * 2.4 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffffff, 10); else bits(g.fx, p, 3, [0xf6e2b8, 0xfff6e0], 4, 1.0, 0.1); } }, // (cream flecks, not a white burst)
+  w_lance: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; const tx = x + Math.sin(ang) * 4.2, tz = z + Math.cos(ang) * 4.2; g.fx.beam(x, y, z, tx, y, tz, hz() ? 0xffb060 : 0xe8c890, 0.34, 0.16, hz() ? 2.4 : 1.4); g.fx.beam(x, y, z, tx, y, tz, 0xffffff, 0.1, 0.1, hz() ? 3 : 1.6); g.fx.ring(p.x, p.z, 0.2, 1.8, 0.18, hz() ? 0xffb060 : 0xffd27a, 2, y); g.fx.shake(0.12); tone(g, 'square', 120, 50, 0.1, 0.2); } }, // the thrust: a straight streak out to the tip
   w_blade: { swing(g, x, y, z, ang) { if (!hz()) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; bits(g.fx, p, 3, 0xffe37a, 4, 1.0, 0.1); } } },
 };
 
@@ -109,8 +146,19 @@ Object.assign(WFX, {
     muzzle(g, x, y, z) { g.fx.ring(x, z, 0.2, 1.8, 0.14, 0xffffff, 1.8, y); },
     impact(g, p) { g.fx.ring(p.x, p.z, 0.2, 1.4, 0.18, hz() ? 0xffb060 : 0xffffff, 1.6, p.y); if (hz()) g.fx.sparks(p.x, p.y, p.z, 7, 0xffd27a, 12); else bits(g.fx, p, 3, [0xd8442f, 0x7fc24a, 0x8a4a2c], 4, 1.4, 0.12); tone(g, 'square', 180, 70, 0.07, 0.14); },
   },
+  // Soda fizz / shock carbine: a shaken-can spray of little bubbles (market), crackling charges (war)
   w_fizz: {
-    impact(g, p) { if (hz()) arcs(g.fx, p, 2, 0x7ae8ff, 1.3); else for (let i = 0; i < 3; i++) g.fx.glow.spawn(p.x + rand(-0.3, 0.3), p.y, p.z + rand(-0.3, 0.3), rand(-0.5, 0.5), rand(1, 2.6), rand(-0.5, 0.5), rand(0.4, 0.8), 0.12, 0.03, 0xffffff, 0xbfefff, -0.5, 0.3, 0, 1.6); tone(g, 'sine', 1600 + rand(600), 2400, 0.03, 0.03); },
+    muzzle(g, x, y, z, ang) {
+      const s = Math.sin(ang), c = Math.cos(ang);
+      if (hz()) { g.fx.beam(x, y, z, x + s * rand(0.6, 1.2) + rand(-0.3, 0.3), y + rand(-0.3, 0.3), z + c * rand(0.6, 1.2) + rand(-0.3, 0.3), 0x9ae8ff, 0.05, 0.06, 3); if (Math.random() < 0.5) tone(g, 'square', 2200 + rand(1600), 900, 0.025, 0.02); }
+      else { for (let i = 0; i < 3; i++) g.fx.glow.spawn(x, y, z, s * rand(3, 7) + rand(-1, 1), rand(0.5, 2), c * rand(3, 7) + rand(-1, 1), rand(0.25, 0.5), rand(0.05, 0.09), 0.02, 0xffffff, 0xbfefff, -0.6, 0.4, 0, 1.6); noise(g, 0.05, 0.03, { type: 'highpass', f0: 5000 + rand(2000) }); }
+    },
+    flight(g, p) { // a little cluster that keeps fizzing as it goes; a charge that keeps crackling
+      if (Math.random() > 0.45) return;
+      if (hz()) g.fx.beam(p.x + rand(-0.25, 0.25), p.y + rand(-0.2, 0.2), p.z + rand(-0.25, 0.25), p.x + rand(-0.45, 0.45), p.y + rand(-0.3, 0.3), p.z + rand(-0.45, 0.45), 0x9ae8ff, 0.04, 0.05, 3);
+      else g.fx.glow.spawn(p.x + rand(-0.2, 0.2), p.y + rand(-0.15, 0.15), p.z + rand(-0.2, 0.2), 0, rand(0.3, 1), 0, rand(0.2, 0.4), rand(0.04, 0.08), 0.02, 0xffffff, 0xdff6ff, -0.5, 0.5, 0, 1.6);
+    },
+    impact(g, p) { if (hz()) arcs(g.fx, p, 2, 0x7ae8ff, 1.3); else if ((g.fx.ring(p.x, p.z, 0.1, 0.75, 0.14, 0xffffff, 1.4, p.y), true)) for (let i = 0; i < 3; i++) g.fx.glow.spawn(p.x + rand(-0.3, 0.3), p.y, p.z + rand(-0.3, 0.3), rand(-0.5, 0.5), rand(1, 2.6), rand(-0.5, 0.5), rand(0.4, 0.8), 0.12, 0.03, 0xffffff, 0xbfefff, -0.5, 0.3, 0, 1.6); tone(g, 'sine', 1600 + rand(600), 2400, 0.03, 0.03); },
   },
   w_fondue: {
     muzzle(g, x, y, z) { g.fx.ring(x, z, 0.3, 2.2, 0.2, hz() ? 0xff7a2a : 0xffe08a, 1.8, y); tone(g, 'sine', 200, 90, 0.12, 0.2); },
@@ -139,6 +187,30 @@ Object.assign(WFX, {
   w_fortune: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xffe08a, 9); else { bits(g.fx, p, 3, [0xe6ac62, 0xf2c070], 3, 1.2, 0.07); if (Math.random() < 0.25) g.fx.lit.spawn(p.x, p.y, p.z, rand(-1, 1), rand(2, 4), rand(-1, 1), 1.6, 0.2, 0.2, 0xffffff, 0xfff8e0, 5, 2, 1); } tone(g, 'triangle', 1000 + rand(400), 700, 0.03, 0.05); } },
   w_meatball: { muzzle(g, x, y, z) { g.fx.ring(x, z, 0.3, 2, 0.2, 0xffffff, 1.6, y); tone(g, 'sine', 160, 60, 0.16, 0.24); } },
   w_snow: { beam(g, m, ex, ez) { for (let i = 0; i < 2; i++) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.2, 0.2), m.z + (ez - m.z) * k, rand(-0.3, 0.3), rand(-0.8, -0.2), rand(-0.3, 0.3), rand(0.4, 0.8), 0.1, 0.02, 0xffffff, 0xbfefff, 0, 0, 0, 1.6); } if (!hz() && Math.random() < 0.4) g.fx.decal(ex + rand(-0.4, 0.4), ez + rand(-0.4, 0.4), 0.3, 0xeaf8ff); } },
+  w_tender: {
+    swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.5, y: 0.6, z: z + Math.cos(ang) * 2.5 }; if (hz()) arcs(g.fx, p, 3, 0xffb04a, 2.0); else puffs(g.fx, p, 5, 0.75, 0xffffff, 0xfff6e0); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 7, 0xffb04a, 10); else bits(g.fx, p, 6, [0xf5c86a, 0xfff8ec, 0xe6ac62], 5, 1.3, 0.11); },
+  },
+  w_lash: {
+    swing(g, x, y, z, ang) { const sx = Math.sin(ang), cz = Math.cos(ang), tx = x + sx * 6.4, tz = z + cz * 6.4; g.fx.beam(x + sx * 1.2, y, z + cz * 1.2, tx, y, tz, hz() ? 0x7ae8ff : 0xfff2c0, 0.16, 0.14, hz() ? 2.6 : 1.4); g.fx.ring(tx, tz, 0.12, 1.1, 0.14, hz() ? 0x7ae8ff : 0xffffff, 1.9, y); },
+    impact(g, p) { if (hz()) arcs(g.fx, p, 2, 0x7ae8ff, 1.4); else bits(g.fx, p, 4, [0xfff6d8, 0x8fd05a], 4, 1.1, 0.09); },
+  },
+  w_slicer: {
+    swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.6, y, z: z + Math.cos(ang) * 2.6 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0x8dff6a, 9); else bits(g.fx, p, 3, [0x8fd05a, 0xe8f8d8], 4, 0.9, 0.08); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0x8dff6a, 10); else bits(g.fx, p, 4, [0x8fd05a, 0xffffff], 4, 1.0, 0.09); },
+  },
+  w_salsa: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.15, 1.1, 0.14, hz() ? 0xff8a4a : 0xd8442f, 1.6, y); tone(g, 'triangle', 420, 180, 0.07, 0.1); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xff8a4a, 10); else { bits(g.fx, p, 6, [0xd8442f, 0x8fd05a, 0xffe08a], 5, 1.2, 0.1); g.fx.decal(p.x, p.z, 1.1, 0xd8442f); } },
+  },
+  w_dimsum: {
+    muzzle(g, x, y, z) { puffs(g.fx, { x, y, z }, 3, 0.45, 0xffffff, 0xfff4e0); tone(g, 'sine', 240, 120, 0.08, 0.14); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0xffb86c, 9); else { puffs(g.fx, p, 4, 0.65, 0xffffff, 0xfff6e6); bits(g.fx, p, 4, [0xfbf4e6, 0xe6c896, 0x8fd05a], 4, 1.3, 0.11); } },
+  },
+  w_melon: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.25, 1.8, 0.18, hz() ? 0xff5a6a : 0x4fb82a, 1.8, y); tone(g, 'sine', 150, 65, 0.14, 0.22); },
+    impact(g, p) { if (hz()) { g.fx.ring(p.x, p.z, 0.5, (p.aoe || 3.4) * 1.1, 0.35, 0xff5a6a, 2, 0.2); arcs(g.fx, p, 3, 0xff8a6a, 2.2); } else { g.fx.decal(p.x, p.z, (p.aoe || 3.4) * 0.65, 0xff5a7a); bits(g.fx, p, 10, [0xff4a6a, 0x3f9a2a, 0x222622], 6, 1.5, 0.14); } tone(g, 'sine', 95, 38, 0.22, 0.26); },
+  },
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -193,6 +265,12 @@ export const SIG = {
   w_iceberg: ['flake', 'shard', 'flake', 'frost', [0xbfefff, 0xffffff], 0xbfefff],
   w_poke: ['plus', 'sliver', 'drop', 'none', [0xff9a7a, 0xffffff], 0xff9a7a],
   w_omakase: ['leaf', 'sliver', 'heart', 'none', [0xff8a6a, 0x2a3a2a, 0xffffff], 0xff8a6a],
+  w_tender: ['crumb', 'puff', 'shard', 'ringmark', [0xf5c86a, 0xfff8ec], 0xffb04a],
+  w_lash: ['zap', 'sliver', 'ring', 'none', [0xfff6d8, 0x8fd05a], 0x7ae8ff],
+  w_slicer: ['sliver', 'leaf', 'sliver', 'pips', [0x8fd05a, 0xe8f8d8], 0x8dff6a],
+  w_salsa: ['drop', 'crumb', 'drip', 'splat', [0xd8442f, 0x8fd05a, 0xffe08a], 0xff8a4a],
+  w_dimsum: ['puff', 'bubble', 'puff', 'steam', [0xfbf4e6, 0xe6c896, 0x8fd05a], 0xffb86c],
+  w_melon: ['drop', 'bubble', 'star', 'splat', [0xff4a6a, 0x3f9a2a, 0x222622], 0xff5a6a],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1, leaf: 0 };
 const mk = (s) => ({ along: ALONG[s] ? 1 : 0 });

@@ -1,3 +1,4 @@
+// @ts-check
 // Places: what makes one mission's level its own. Six arenas (palette, floor, shape family) serve ten missions, so the later
 // four are given a place of their own here: district names, what the districts are dressed with, and a centrepiece.
 // Every district of every level also gets one tall signature piece that matches its name and can be seen from the hub.

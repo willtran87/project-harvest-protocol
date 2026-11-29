@@ -15,6 +15,10 @@ import { rand, clamp } from '../core/util.js';
 import { tele } from './telegraph.js';
 import { lodMech, LOD } from '../mech/bake.js';
 import { SWARM, HORDES, NESTS, NEST } from '../data/hordes.js';
+import { ARMOUR, hitClass, hitMul, liftOf, payOf, dmgLiftOf } from '../data/tough.js';
+const SWARM_DEF = { swarm: true }; // (how the second pass reads a swarm attack: dmgLiftOf)
+import { ROLES_OFF } from './roles.js';
+import { bossFight } from './bosskit.js';
 
 // The kinds themselves are rows of the hostile table (enemies.js spreads SWARM_KINDS into ENEMY_DEFS with swarm: true), so
 // spawnGroup, the director and mission data name them like any other type; battle.js hands such a spawn to make() below.
@@ -74,19 +78,21 @@ class Unit {
     const g = sw.g, def = ENEMY_DEFS[type];
     this.game = g; this.sw = sw; this.def = def; this.kind = def.kind; this.type = 'swarm'; this.swarmType = type; this.team = 1; this.name = def.name;
     this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0;
-    this.radius = def.radius; this.maxHp = this.hp = def.hp * (1 + g.tier * 0.09) * (opts.hpMul || 1);
+    this.radius = def.radius; this.maxHp = this.hp = def.hp * (1 + g.tier * 0.09) * (opts.hpMul || 1) * (opts.soft ? 1 : liftOf(type, def)); // (the second toughness pass: data/tough.js liftSwarm)
     this.alive = true; this.isBoss = false; this.root = ROOT; this.pal = sw.pal;
     this.heading = this.aim = Math.atan2(-x, -z); this.t = rand(10); this.flash = 0; this.pop = 0;
     this.orb = rand(6.283); this.orbR = this.kind === 'floater' ? rand(3.4, 6.2) : rand(2.6, 4.4); this.spin = Math.random() < 0.5 ? 1 : -1;
     this.tint = sw.war ? 0 : (Math.random() * TINT.length) | 0; this.hop = rand(0.2, 0.7); this.air = 0; this.hx = 0; this.hz = 0;
     this.stunT = 0; this.slowT = 0; this.act = null; this.h = opts.horde || null; this.nest = opts.nest || null; this.hN = (Math.random() * 6) | 0;
     this.state = opts.noDrop ? 'fight' : 'drop'; this.dropT = opts.noDrop ? 0 : 0.35; this.untargetable = !opts.noDrop; this.grow = opts.noDrop ? 0 : 1;
+    this.hd = opts.handler || null; this.sqd = opts.squad && typeof opts.squad === 'object' ? opts.squad : null; this.mode = null; this.modeF = null; this.lat = rand(-1, 1); this.fleeT = 0; this.ax = x; this.az = z; // its handler and the job that gives it (Swarm._orders)
   }
   update() {} // the swarm steers all its units in one pass (Swarm.update)
   dispose() {}
   knock(vx, vz) { this.kx += vx; this.kz += vz; const l = Math.hypot(this.kx, this.kz); if (l > 16) { this.kx *= 16 / l; this.kz *= 16 / l; } }
   takeDamage(d, info = {}) {
     if (!this.alive || this.untargetable) return 0;
+    if (!ARMOUR.off) d *= hitMul('swarm', info.wc !== undefined ? info.wc : hitClass(info.kind, d), d); // the swarm is weak to area hits (data/tough.js ARMOUR; cmb-armour)
     this.hp -= d; this.flash = 0.16; this.pop = 0.3;
     if (info.dx !== undefined) this.knock(info.dx * Math.min(7, 2 + d * 0.12), info.dz * Math.min(7, 2 + d * 0.12));
     if (this.hp <= 0) this.die();
@@ -104,7 +110,7 @@ class Unit {
     if (g.audio && (sw.sndT || 0) <= 0) { sw.sndT = 0.06; g.audio.play('ehit', { vol: 0.35, pitch: 1.5 + Math.random() * 0.4 }); }
     if (g.player && g.player.onKill) g.player.onKill(this);
     g.stats.swarm = (g.stats.swarm || 0) + 1;
-    if (Math.random() < SWARM.scrapChance) g.dropScrap(this.x, this.z, this.def.scrap * (1 + g.tier * 0.06));
+    if (Math.random() < SWARM.scrapChance) g.dropScrap(this.x, this.z, this.def.scrap * (1 + g.tier * 0.06) * payOf(this.swarmType, this.def));
     sw.killAcc += SWARM.killRate;
     if (sw.killAcc >= 1) { sw.killAcc -= 1; g.stats.kills++; g.onEnemyDeath(this); } // one in a few counts in full: tally, combo, pickups, a cheer
   }
@@ -122,6 +128,7 @@ export class Swarm {
     this.horde_ = null; this.fired = new Set(); this.plan = HORDES[g.mission && g.mission.id] || [];
     this.nests = [];
     g.horde = (spec) => this.horde(spec);
+    for (const k of ['floater', 'scuttler', 'hopper']) this._set(k);
     try { this._nests(); } catch (e) { report('swarm:nests', e); }
   }
   is(type) { const d = ENEMY_DEFS[type]; return !!(d && d.swarm); }
@@ -134,7 +141,57 @@ export class Swarm {
     this.units.push(u);
     return u;
   }
-  add(type, x, z, opts) { const u = this.make(type, x, z, opts); if (u) this.g.enemies.push(u); return u; }
+  add(type, x, z, opts) { const u = this.make(type, x, z, opts); if (u) { this.g.enemies.push(u); if (this.g.entries) this.g.entries.stamp(u, opts && opts.handler ? 'brood' : opts && opts.nest ? 'nest' : opts && opts.horde ? 'horde' : 'swarm'); } return u; } // seam (entries.js): every hostile carries the way it came in
+
+  // ------------------------------------------------------------------ swarms with a job (numbers: SWARM.handler / screen / harass / mob)
+  // A handler lets some out. They work for its squad (_post) and scatter when it is defeated. Returns how many came out.
+  release(hd, n = SWARM.handler.batch) {
+    const H = SWARM.handler; let own = 0, made = 0;
+    if (ROLES_OFF) return -1; // (the caller then lets them out the old way)
+    for (const u of this.units) if (u.alive && u.hd === hd) own++;
+    n = Math.min(n, H.live - own, SWARM.cap - this.count());
+    for (let i = 0; i < n; i++) {
+      const a = rand(6.283), u = this.add(hd.def.brood || 'swarm', hd.x + Math.sin(a) * (hd.radius + 0.6), hd.z + Math.cos(a) * (hd.radius + 0.6), { noDrop: true, handler: hd });
+      if (!u) break; u.grow = 1; u.knock(Math.sin(a) * 5, Math.cos(a) * 5); made++;
+    }
+    if (made) this.g.audio.play('spawn', { vol: 0.4 });
+    return made;
+  }
+  // For a squad template: put the free small ones within r of `anchor` (a hostile; its squad's order applies, or `mode`) to work.
+  order(mode, anchor, r = 30) { let n = 0; for (const u of this.units) if (u.alive && !u.hd && Math.hypot(u.x - anchor.x, u.z - anchor.z) < r) { u.hd = anchor; u.modeF = mode || null; n++; } return n; }
+  // On a timer: each handled unit's order, and what it needs to carry it out (where the squad's front is, whether the player is pinned).
+  _orders(dt) {
+    if (ROLES_OFF || (this.ordT = (this.ordT || 0) - dt) > 0) return; this.ordT = 0.4;
+    const g = this.g, pl = g.player, H = SWARM.handler, M = SWARM.mob, HR = SWARM.harass;
+    this.stillT = Math.hypot(pl.vx || 0, pl.vz || 0) < M.slow ? (this.stillT || 0) + 0.4 : 0;
+    let mob = false;
+    for (const u of this.units) {
+      const hd = u.hd; if (!u.alive || (!hd && !u.sqd)) continue;
+      if (hd && !hd.alive) { // its handler is gone: run, and some stop for good
+        u.hd = null; u.mode = null; u.modeF = null; u.fleeT = rand(H.flee[0], H.flee[1]); u.ax = hd.x; u.az = hd.z; u.quit = Math.random() < H.quit;
+        if (!hd._gone) { hd._gone = true; g.floatText(hd.x, 3.6, hd.z, this.war ? 'HANDLER DOWN // SWARM SCATTERS' : 'The chicks scatter!', this.war ? 'grim' : 'cozy'); g.audio.play('glitch', { vol: 0.25 }); }
+        continue;
+      }
+      const sq = hd ? hd.squad : u.sqd; // (a template's own screen arrives with its squad as the spawn option, and has no handler)
+      if (!hd && !(sq.members && sq.members.length)) { u.sqd = null; u.mode = null; continue; } // that squad is gone: the plain flock again
+      u.mode = u.modeF || (sq && (sq.swarm || H.tpl[sq.tpl])) || H.mode;
+      let fx = 0, fz = 0, n = 0, seen = !!(hd && hd.los), eng = false;
+      if (sq) for (const m of sq.members) { if (!m.alive) continue; if (m.los) seen = true; if (m.role === 'front') { fx += m.x; fz += m.z; n++; if (Math.hypot(m.x - pl.x, m.z - pl.z) < HR.engage) eng = true; } }
+      const ld = hd || (sq && sq.leader) || (sq && sq.members[0]);
+      if (n) { u.ax = fx / n; u.az = fz / n; } else if (ld) { u.ax = ld.x; u.az = ld.z; }
+      u.sp = u.mode === 'screen' && !!sq && !!g.tactics && !!g.tactics.screenPoint && g.tactics.screenPoint(sq, _o); if (u.sp) { u.sx = _o.x; u.sz = _o.z; } // seam (cmb-squads): where a formed pack wants its screen
+      u.eng = eng; u.mobOn = this.stillT >= M.still || !seen; if (u.mode === 'mob' && u.mobOn) mob = true;
+    }
+    this.mobK = mob ? M.haste : 1;
+  }
+  // Where a unit with a job wants to be (false: no job just now, its usual ring round the player).
+  _post(u, pl, o) {
+    const m = u.mode;
+    if (m === 'screen') { const S = SWARM.screen, dx = pl.x - u.ax, dz = pl.z - u.az, d = Math.hypot(dx, dz) || 1; if (d < S.min) return false; const ux = dx / d, uz = dz / d, lat = u.lat * S.wid + Math.sin(u.t * 1.3 + u.orb) * S.sway, a = Math.min(S.ahead, d * 0.5); o.x = (u.sp ? u.sx : u.ax + ux * a) + uz * lat; o.z = (u.sp ? u.sz : u.az + uz * a) - ux * lat; return true; }
+    if (m === 'harass') { if (!u.eng) return false; const H = SWARM.harass, a = (pl.aim || 0) + Math.PI + u.lat * H.arc; o.x = pl.x + Math.sin(a) * H.r; o.z = pl.z + Math.cos(a) * H.r; return true; }
+    if (m === 'mob') { const M = SWARM.mob, r = u.mobOn ? M.r : u.orbR * M.wait; o.x = pl.x + Math.sin(u.orb) * r; o.z = pl.z + Math.cos(u.orb) * r; return true; }
+    return false;
+  }
 
   _set(kind) {
     let S = this.sets[kind]; if (S) return S;
@@ -163,6 +220,8 @@ export class Swarm {
     for (const u of U) { const k = ((u.x * 0.6) | 0) * 4099 + ((u.z * 0.6) | 0); const c = G.get(k); if (c) c.push(u); else G.set(k, [u]); }
     this._acts(dt);
     const px = pl.x, pz = pl.z, live = pl.alive && g.state === 'play', lim = W.half - 1;
+    if (live) this._orders(dt);
+    const SC = g.tactics && g.tactics.scatter, scOn = !!SC && SC.until > g.time && !ROLES_OFF; // a leader or an elite has just fallen near them (tactics.js scatterAt)
     for (const u of U) {
       u.t += dt; if (u.flash > 0) u.flash -= dt; if (u.pop > 0) u.pop = Math.max(0, u.pop - dt * 2.4); if (u.grow > 0) u.grow = Math.max(0, u.grow - dt * 3.5);
       if (u.state === 'drop') { u.dropT -= dt; u.y = 9 * Math.max(0, u.dropT / 0.35) + (u.kind === 'floater' ? 1.6 : 0); if (u.dropT <= 0) { u.state = 'fight'; u.untargetable = false; u.pop = 0.4; } continue; }
@@ -176,18 +235,23 @@ export class Swarm {
         if (A.kind === 'stomp') { if (A.leapt) { mx = u.hx; mz = u.hz; sp = u.air > 0 ? u.hs || 0 : 0; } else sp = 0; } // hoppers hold still, then leap as one
         else if (A.go) { mx = A.dx; mz = A.dz; sp = A.speed; } else if (q > 0.3) { mx = qx / q; mz = qz / q; sp *= q > 3 ? 1.5 : 1; } else sp = 0;
       } else if (!live) { mx = -dx / d; mz = -dz / d; sp *= 0.4; }
+      else if (u.fleeT > 0 || (scOn && Math.hypot(u.x - SC.x, u.z - SC.z) < SC.r)) { // scattering: from where its handler fell, or from a fallen leader
+        const fx_ = u.fleeT > 0 ? u.ax : SC.x, fz_ = u.fleeT > 0 ? u.az : SC.z, ex = u.x - fx_, ez = u.z - fz_, el = Math.hypot(ex, ez) || 1;
+        mx = ex / el + Math.sin(u.t * 9) * 0.4; mz = ez / el + Math.cos(u.t * 9) * 0.4; sp *= 1.25;
+        if (u.fleeT > 0 && (u.fleeT -= dt) <= 0 && u.quit) { u.die(true); continue; }
+      }
       else if (u.kind === 'hopper') { // rest, then a hop toward a spot around the player
         if (u.air > 0) { mx = u.hx; mz = u.hz; sp = 7.4; }
         else if ((u.hop -= dt) <= 0) {
           u.hop = rand(0.35, 0.65); u.air = 0.42; u.orb += u.spin * 0.5;
-          const tx_ = px + Math.sin(u.orb) * u.orbR, tz_ = pz + Math.cos(u.orb) * u.orbR;
+          const job = u.mode && this._post(u, pl, _o), tx_ = job ? _o.x : px + Math.sin(u.orb) * u.orbR, tz_ = job ? _o.z : pz + Math.cos(u.orb) * u.orbR;
           if (d > 12 && g.flow && W.flowDir && W.flowDir(g.flow, u.x, u.z, _o)) { u.hx = _o.x; u.hz = _o.z; } else { const qx = tx_ - u.x, qz = tz_ - u.z, q = Math.hypot(qx, qz) || 1; u.hx = qx / q; u.hz = qz / q; }
           sp = 0;
         } else sp = 0;
       } else { // floaters drift round the player in a loose cloud; scuttlers circle close in a pack
         u.orb += u.spin * dt * (u.kind === 'floater' ? 0.5 : 1.3);
-        const tx_ = px + Math.sin(u.orb) * u.orbR, tz_ = pz + Math.cos(u.orb) * u.orbR;
-        if (!fly && d > 12 && g.flow && W.flowDir && W.flowDir(g.flow, u.x, u.z, _o)) { mx = _o.x; mz = _o.z; }
+        const job = u.mode && this._post(u, pl, _o), tx_ = job ? _o.x : px + Math.sin(u.orb) * u.orbR, tz_ = job ? _o.z : pz + Math.cos(u.orb) * u.orbR;
+        if (!fly && !job && d > 12 && g.flow && W.flowDir && W.flowDir(g.flow, u.x, u.z, _o)) { mx = _o.x; mz = _o.z; }
         else { const qx = tx_ - u.x, qz = tz_ - u.z, q = Math.hypot(qx, qz) || 1; mx = qx / q; mz = qz / q; if (q < 1) sp *= q; }
       }
       // keep apart: neighbours in this cell and the eight round it
@@ -242,14 +306,14 @@ export class Swarm {
         A.hit = true; const fx = g.fx, c = this.war ? 0xff4030 : 0xff8ab8; let inside = false;
         if (A.kind === 'rush') { const ex = pl.x - A.gx, ez = pl.z - A.gz, al = ex * A.dx + ez * A.dz, ac = ex * A.dz - ez * A.dx; inside = al > -0.5 && al < A.len && Math.abs(ac) < A.wid / 2 + 0.3; A.go = true; A.speed = A.len / 0.5; fx.dust(A.gx, A.gz, 5, 0.5, 1.5); }
         else { inside = Math.hypot(pl.x - A.gx, pl.z - A.gz) < A.r + 0.3; fx.ring(A.gx, A.gz, A.r * 0.3, A.r, 0.3, c, 2); fx.dust(A.gx, A.gz, 6, 0.5, A.r); if (A.kind === 'stomp') fx.shake(0.12); }
-        if (inside && !(pl.gy > 2.2)) g.damage(pl, A.dmg * mul, { x: A.gx, z: A.gz, y: 1.2, kind: 'blast' });
+        if (inside && !(pl.gy > 2.2)) g.damage(pl, A.dmg * mul * dmgLiftOf('swarm', SWARM_DEF), { x: A.gx, z: A.gz, y: 1.2, kind: 'blast', from: 'swarm' }); // (dmgLiftOf: the second pass, data/tough.js liftDmgSwarm)
         if (A.kind === 'pop') { let k = 0; for (const u of [...A.us].sort((a, b) => Math.hypot(a.x - A.gx, a.z - A.gz) - Math.hypot(b.x - A.gx, b.z - A.gz))) if (u.alive && k++ < 2) u.die(true); g.audio.play('ehit', { vol: 0.5, pitch: 0.8 }); }
       }
       if (A.t >= A.T + (A.kind === 'rush' ? 0.5 : 0.15)) { A.alive = false; for (const u of A.us) u.act = null; this.acts.splice(i, 1); }
     }
     if (!live) return;
     for (const kind of ['scuttler', 'floater', 'hopper']) {
-      if ((this.actT[kind] -= dt) > 0 || this.acts.length >= SWARM.actions) continue;
+      if ((this.actT[kind] -= dt * (this.mobK || 1)) > 0 || this.acts.length >= SWARM.actions) continue; // (mobbing a pinned player: sooner, SWARM.mob.haste)
       const P = kind === 'floater' ? SWARM.pop : kind === 'scuttler' ? SWARM.rush : SWARM.stomp;
       const near = this.units.filter((u) => u.alive && u.kind === kind && !u.act && u.state === 'fight' && u.stunT <= 0 && Math.hypot(u.x - pl.x, u.z - pl.z) < 11).sort((a, b) => Math.hypot(a.x - pl.x, a.z - pl.z) - Math.hypot(b.x - pl.x, b.z - pl.z)).slice(0, P.n);
       if (near.length < 3) { this.actT[kind] = 0.6; continue; }
@@ -286,7 +350,7 @@ export class Swarm {
     for (let i = 0, tries = 0; i < (wv.entries || 2) && tries < 40; tries++) { const p = W.spawnPoint(pl.x, pl.z); if (pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 9)) continue; pts.push(p); i++; }
     if (!pts.length) pts.push(W.spawnPoint(pl.x, pl.z));
     let total = 0; for (const [, k] of wv.list) total += k;
-    g.banner(n > 1 ? [`A crowd is coming!  ${H.wave + 1} of ${n}`, `HORDE INBOUND // WAVE ${H.wave + 1}/${n}`] : ['A crowd is coming!', 'HORDE INBOUND'], 'warn', 2.6);
+    g.banner(n > 1 ? [`A crowd is coming!  ${H.wave + 1} of ${n}`, `HORDE INBOUND // WAVE ${H.wave + 1}/${n}`] : ['A crowd is coming!', 'HORDE INBOUND'], 'warn', 2.6, 'obj:horde-in');
     g.audio.play('spawn'); if (g.fx.shake) g.fx.shake(0.15);
     for (const p of pts) { g.fx.telegraph(p.x, p.z, 3.2, 2.4, c); g.fx.telegraph(p.x, p.z, 1.6, 2.4, c); g.floatText(p.x, 4.2, p.z, this.war ? 'BREACH' : 'Here they come!', 'warn'); }
     // they pour in over a few seconds, a couple at a time from each point
@@ -297,7 +361,7 @@ export class Swarm {
   _hordeTick(dt) {
     const g = this.g, H = this.horde_;
     if (!H) { // is one due?
-      if (!this.plan.length || g.state !== 'play') return;
+      if (!this.plan.length || g.state !== 'play' || bossFight(g)) return; // (seam, bosskit.js: no surge starts during such a fight either)
       for (const h of this.plan) { if (this.fired.has(h) || g.time < h.at) continue; if (g.dyingBoss) return; let full = 0; for (const e of g.enemies) if (e.alive && e.type !== 'swarm' && !e.isBoss) full++; if (full > 13) return; this.fired.add(h); this.horde(h); return; }
       return;
     }
@@ -310,13 +374,13 @@ export class Swarm {
     }
     let left = H.q.length; for (const u of this.units) if (u.alive && u.h === H) left++;
     H.left = left;
-    for (const mark of [10, 5]) if (left <= mark && H.told > mark && H.total > mark + 3) { H.told = mark; g.banner([`${left} to go`, `HORDE // ${left} LEFT`], 'info', 1.2); }
+    for (const mark of [10, 5]) if (left <= mark && H.told > mark && H.total > mark + 3) { H.told = mark; g.banner([`${left} left in the crowd`, `HORDE // ${left} LEFT`], 'info', 1.2, 'obj:horde'); }
     H.gap += dt;
     const more = H.wave + 1 < H.spec.waves.length;
     if (more && !H.q.length && (left <= Math.ceil(H.total * 0.25) || H.gap > 20)) { for (const u of this.units) if (u.h === H) u.h = null; this._wave(); return; }
     if (!more && left === 0) {
       this.horde_ = null;
-      g.banner(['Crowd cleared!', 'HORDE BROKEN'], 'good', 2.2);
+      g.banner(['Crowd cleared!', 'HORDE BROKEN'], 'good', 2.2, 'obj:horde');
       const pl = g.player; g.dropScrap(pl.x, pl.z, 10 + g.tier * 2); if (g.zones && g.zones.orb) g.zones.orb(pl.x + rand(-2, 2), pl.z + rand(-2, 2));
     }
   }
@@ -366,7 +430,7 @@ export class Swarm {
         }
         continue;
       }
-      if ((N.t -= dt) > 0) continue;
+      if (bossFight(g) || (N.t -= dt) > 0) continue; // seam (bosskit.js): a nest's timer does not run while a boss on the kit is fighting
       let own = 0; for (const u of this.units) if (u.alive && u.nest === N) own++;
       if (Math.hypot(pl.x - N.x, pl.z - N.z) > NEST.reach || own + N.cfg.batch > N.cfg.live || this.count() + N.cfg.batch > SWARM.cap) { N.t = 1; continue; }
       N.t = N.cfg.every; N.ch = NEST.charge;

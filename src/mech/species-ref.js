@@ -1,3 +1,4 @@
+// @ts-check
 // Generated from the reference roster (names, rarity, traits, roles, abilities, evolution names).
 export const REF = {
  "toast_tortoise": {

@@ -1,3 +1,4 @@
+// @ts-check
 // What the level sits inside: a row of large buildings behind the edge band, a taller row behind that, far slabs and a
 // horizon, with the little life that makes them a place (windows that switch, wires that pulse, a wheel that turns).
 //
@@ -51,6 +52,7 @@ export function buildSkyline(scene, W, C, X) {
   for (let gz = -R; gz <= R; gz += 3.5) for (let gx = -R; gx <= R; gx += 3.5) { const s = sdf(gx, gz); if (s > -(isWater ? 3 : GAP) - 3 || s < -132) continue; if (!isWater && W.waterAt && (W.waterAt(gx, gz) != null || W.waterAt(gx + 6, gz + 6) != null || W.waterAt(gx - 6, gz - 6) != null)) continue; /* a basin level: nothing stands in the basin */ cand.push([hash(gx * 3 + seed, gz * 5), gx + (hash(gx, gz + seed) - 0.5) * 2.4, gz + (hash(gz + 7, gx) - 0.5) * 2.4, s]); }
   cand.sort((p, q) => p[0] - q[0]);
   const kc = {}, LIM = { ferris: 1, lighthouse: 2, clock: 2, tent: 3, monolith: 5, dome: 3, gasometer: 2, spire: 4, crane: 5, silo: 4, watertower: 5, chimney: 5, tower: 7, mast: 4, billboard: 6 }; // a landmark is a landmark because there are few of it
+  /** @type {Array<[row: string, lo: number, hi: number, max: number, f0: number, f1: number, gap: number]>} */
   const ROWS = [['A', GAP, GAP + 6, SKY.maxA, 4, 7.5, 1.1], ['B', GAP + 11, GAP + 30, SKY.maxB, 4.5, 8.5, 1.6], ['C', GAP + 36, GAP + 72, SKY.maxC, 6, 12, 3]];
   // water-edged levels: the big rows stand far out across the water, so a sparse row of harbour pieces goes in the middle distance
   // where the camera can see it from the far banks: quay blocks on wharves, moored ships, a lighthouse, cranes on moles.
@@ -86,6 +88,7 @@ export function buildSkyline(scene, W, C, X) {
 
   // ---- geometry: one toon mesh, one glow mesh and one window mesh per chunk
   const chunkOf = (L) => { const k = Math.floor((L.x + 800) / CH) + ':' + Math.floor((L.z + 800) / CH) + (L.row === 'C' ? 'c' : ''); let c = chunks.get(k); if (!c) chunks.set(k, (c = { b: new Builder(P), wp: [], wc: [], farC: L.row === 'C', attr: null })); return c; };
+  /** @type {{ wp: number[], wc: number[], e: any[], attr: any }} */
   const live = { wp: [], wc: [], e: [], attr: null };
   const col3 = (hex, k = 1) => { _a.set(hex); return [_a.r * k, _a.g * k, _a.b * k]; };
   // face 0 looks along +x, 1 along +z, 2 up; (x, y, z) is the middle of the bottom edge (or the middle, for 2)

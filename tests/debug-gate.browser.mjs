@@ -1,3 +1,4 @@
+// @ts-check
 // The published game must not expose the debug hooks. Serves ./dist, opens it under a non-local host name (mapped to
 // this machine inside the browser), and checks: no window.__hp without ?debug, hooks present with it, and the game boots
 // either way with the loading splash removed.

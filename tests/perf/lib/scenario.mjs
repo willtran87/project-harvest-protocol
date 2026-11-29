@@ -31,8 +31,8 @@ export async function runScenario(o) {
   const alive = () => b.enemies.filter((e) => e.alive && e !== b.boss);
   // each hostile is worn down through its damage looks, then defeated, one every few frames
   const wearDown = async () => {
-    for (const f of [0.3, 0.3, 0.25]) { for (const e of alive()) tryDo(() => e.takeDamage((e.maxHp || e.hp || 100) * f, 0, 1), 'damage'); await wait(350); }
-    for (const e of alive()) { tryDo(() => e.takeDamage(1e6, 0, 1), 'defeat'); await wait(140); }
+    for (const f of [0.3, 0.3, 0.25]) { for (const e of alive()) tryDo(() => { e.unfoldMul = 0; e.takeDamage((e.maxHp || e.hp || 100) * f, 0, 1); }, 'damage'); await wait(350); }
+    for (const e of alive()) { tryDo(() => { e.unfoldMul = 0; if (e.bk) { e.bk.trans = 0; e.bk.phase = e.bk.def.phases.length - 1; } e.takeDamage(1e9, 0, 1); }, 'defeat'); await wait(140); }
     await wait(900);
   };
   const bring = async (types, near, hold = 3200) => {
@@ -43,13 +43,33 @@ export async function runScenario(o) {
     }
   };
   const BASIC = ['drone', 'grunt', 'flak', 'roller', 'sniper', 'heavy', 'mortar', 'turret', 'shield', 'bomber', 'flamer', 'medic', 'charger', 'blinker', 'carrier', 'holo'];
-  const ARCH = ['a_burrow', 'a_tether', 'a_miner', 'a_jump', 'a_wall', 'a_hook', 'a_stalk', 'a_spot', 'a_split', 'a_hazard', 'a_conduct', 'a_relink', 'a_lull'];
+  const ARCH = ['a_burrow', 'a_tether', 'a_miner', 'a_jump', 'a_wall', 'a_hook', 'a_stalk', 'a_spot', 'a_split', 'a_hazard', 'a_conduct', 'a_relink', 'a_lull', 'a_jam', 'a_decoy'];
   const VEH = ['v_carrier', 'v_crawler', 'v_relay', 'v_harvest', 'v_bike', 'v_gunship', 'v_ram', 'v_van'];
   const mine = Array.isArray(o.roster) && o.roster.length ? o.roster : b.roster ? [...b.roster] : null; // the mission's own roster (main.js sets battle.roster: every hostile kind its data names)
   const pick = (all) => (o.full || !mine ? all : all.filter((t) => mine.includes(t)));
   phase('hostiles'); await bring(pick(BASIC), false); await bring(pick(BASIC).slice(0, 8), true, 4200); // walking in, then down in pods
   if (o.full || mine) { await bring(pick(ARCH), false); }
+  phase('entries'); // every way in from above (entries-sky.js): a dropship pass, a rappel, the slow descent, a shell delivery, a swoop, a garrison powering up
+  for (const [id, list] of [['dropship', [['grunt', 3]]], ['rappel', [['grunt', 2], ['sniper', 1]]], ['chute', [['grunt', 2]]], ['shell', [['roller', 2]]], ['swoop', [['drone', 2]]]]) { const L = list.filter((q) => pick([q[0]]).length); if (!L.length) continue; tryDo(() => b.spawnGroup(L, { entry: id }), id); await wait(4200); } // (only kinds on this mission's roster, as everywhere in this script)
+  tryDo(() => { if (b.director) b.director.alertAll(); }, 'alertAll'); await wait(2500); await wearDown();
+  phase('ways'); // every way in by vehicle, by the level and by the layer's own means (entries-veh/-level/-story.js) that this level has a place for: a door, a lift, a breach, a van, a cake, a tap...
+  if (b.ways && pick(['grunt']).length) { const fake = { units: [{ def: { radius: 0.95 }, swarm: false, type: 'grunt' }, { def: { radius: 0.95 }, swarm: false, type: 'grunt' }], n: 2, roles: { swarm: 0 }, opts: {} }; for (const id of [...b.ways.methods.keys()]) { if (id === 'raise' || id === 'flare') continue; const s = tryDo(() => b.ways.sites(id, fake, null).sort((p, q) => Math.hypot(p.x - pl.x, p.z - pl.z) - Math.hypot(q.x - pl.x, q.z - pl.z))[0], id + ' sites'); if (!s) continue; tryDo(() => b.spawnGroup([['grunt', 2]], { entry: id, site: { x: s.x, z: s.z, pt: s.pt } }), id); await wait(2400); } await wait(7000); await wearDown(); }
   phase('elites'); await bring(pick(['x_grunt', 'x_heavy', 'x_sniper', 'elite', 'warden']), true, 5200);
+  phase('formations'); // a planned squad of each template the roster can fill (game/formations.js): the leader's flag, the wall's links, a support's beam, the overwatch line, the push, and the collapse when the leader falls
+  for (const [tpl, list] of [['wall', [['shield', 2], ['sniper', 1]]], ['cell', [['medic', 1], ['shield', 1], ['grunt', 1]]], ['nest', [['sniper', 1], ['shield', 1], ['grunt', 1]]], ['pack', [['charger', 2]]], ['line', [['grunt', 3]]]]) {
+    if (!b.tactics || !b.tactics.plan || list.some((q) => !pick([q[0]]).length)) continue;
+    tryDo(() => b.spawnGroup(list, { near: { x: pl.x, z: pl.z, radius: 9 }, delay: 0.5, squad: b.tactics.plan(tpl) }), 'squad ' + tpl); await wait(6500);
+    tryDo(() => { const sq = b.tactics.all.find((q) => q.tpl === tpl && q.leader && q.leader.alive); if (sq) sq.leader.takeDamage(1e6, 0, 1); }, 'leader ' + tpl); await wait(1500); await wearDown();
+  }
+  // a boss on the kit (game/bosskit.js): every attack it has (marks, strikes, the ring, its own movement), the meter filling, a part breaking and a phase change
+  phase('bosskit');
+  for (const t of pick(['elite', 'warden'])) {
+    tryDo(() => b.spawnGroup([[t, 1]], { near: { x: pl.x, z: pl.z, radius: 9 }, delay: 0.5, soft: true }), t); await wait(5200);
+    const e = b.enemies.find((q) => q.alive && q.bk && (q.rtype || q.type) === t), K = e && e.bk; if (!K) continue;
+    for (const id of Object.keys(K.def.attacks)) { for (let i = 0; i < 40 && e.alive && (K.state !== 'idle' || K.down > 0 || K.trans); i++) await wait(150); if (!e.alive) break; tryDo(() => { K.cds = {}; K.force = id; K.gapT = 0; }, 'kit ' + id); await wait(2600); }
+    tryDo(() => { const a = (e.aim || 0) + Math.PI; for (let i = 0; i < 30; i++) e.takeDamage(e.maxHp * 0.01, { x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: -Math.sin(a), dz: -Math.cos(a), kind: 'bullet' }); }, 'kit part'); await wait(1200);
+    for (let i = 0; i < 4 && e.alive; i++) { tryDo(() => e.takeDamage(1e9, 0, 1), 'kit phase'); await wait(3200); }
+  }
   phase('swarm'); for (const t of pick(['swarm', 'scuttler', 'hopper'])) tryDo(() => b.spawnGroup([[t, 6]], { near: { x: pl.x, z: pl.z, radius: 6 } }), t); await wait(3500); await wearDown();
   phase('vehicles'); await bring(pick(VEH), false, 5000);
   phase('mini'); if (b.tactics && !b.tactics.miniMade) { b.tactics.miniMade = true; tryDo(() => b.tactics.spawnMini(undefined, pl.x + 9, pl.z + 4), 'spawnMini'); } await wait(2500);
@@ -85,10 +105,10 @@ export async function runScenario(o) {
     pl.x = home[0]; pl.z = home[1]; b.cam.x = pl.x; b.cam.z = pl.z; await wait(800); }
 
   phase('boss');
-  if (b.boss && b.boss.alive) { const B = b.boss; for (let i = 0; i < 9 && B.alive; i++) { tryDo(() => B.takeDamage(B.maxHp * 0.105, 0, 1), 'boss'); await wait(900); } tryDo(() => B.takeDamage(1e9, 0, 1), 'boss end'); await wait(1500); }
+  if (b.boss && b.boss.alive) { const B = b.boss; for (let i = 0; i < 9 && B.alive; i++) { tryDo(() => { B.untargetable = false; B.shielded = false; B.takeDamage(B.maxHp * 0.105, 0, 1); }, 'boss'); await wait(900); } b._win = win; tryDo(() => { B.untargetable = false; B.shielded = false; if (B.bk) { B.bk.trans = 0; B.bk.phase = B.bk.def.phases.length - 1; } B.takeDamage(1e9, 0, 1); }, 'boss end'); await wait(1500); }
 
   phase('win');
-  b._win = win; tryDo(() => b._win(), 'win');
+  b._win = win; if (b.state !== 'won' && b.state !== 'bossdying') tryDo(() => b._win(), 'win');
   for (let k = 0; k < 15000 * K / 100 && app.state === 'battle' && (b.endT > 0 || b.flip); k++) await new Promise((r) => setTimeout(r, 100));
   await wait(500);
   return P.report();

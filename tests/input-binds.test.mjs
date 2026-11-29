@@ -1,3 +1,4 @@
+// @ts-check
 // Key binding logic: run with `node tests/input-binds.test.mjs`.
 import { buildKeyMap, rebindKey, BIND_DEFAULTS, RESERVED_KEYS } from '../src/core/input.js';
 import { DEFAULT_BINDS } from '../src/core/save.js';

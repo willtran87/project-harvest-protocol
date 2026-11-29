@@ -1,9 +1,10 @@
+// @ts-check
 // Things a level does to you: one-off events mid-mission, standing hazards with rules, and one mechanic unique to each mission.
 // Every factory takes the Content helper (C) and returns { update(dt) -> false when finished, dispose?(), text?() }.
 import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { rand, clamp } from '../core/util.js';
-import { buildVehicle, buildCargo, Vehicle, Solid, SPECS, VEH } from './vehkit.js';
+import { buildVehicle, buildCargo, Vehicle, Solid, SPECS, VEH, groundOk, groundSlope } from './vehkit.js';
 import { control } from './control.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
@@ -19,7 +20,7 @@ function floatBuilt(P, war, i) {
   const sb = new Builder(P);
   if (war) { sb.cyl(P.metalD, 0.5, 0.6, 0.5, 8, 0, 0.25, 0); sb.cyl(P.metalD, 0.12, 0.16, 2.4, 6, 0, 0.7, 1.0, H * 0.9); sb.gbox(P.glow, 2, 0.5, 0.2, 0.2, 0, 0.6, -0.5); }
   else { for (let k = 0; k < 3; k++) sb.cyl(k % 2 ? 0xfff2c8 : 0xffffff, 1.1 - k * 0.3, 1.16 - k * 0.3, 0.62, 12, 0, 0.31 + k * 0.62, 0); sb.ball([P.food1, P.food2, P.food3][i % 3], 0.36, 1, 0, 2.2, 0); for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU; sb.ball(0xff8ab0, 0.14, 0, Math.cos(a) * 1.0, 0.68, Math.sin(a) * 1.0); } }
-  const spin = sb.build(); spin.traverse((o) => { if (o.isMesh) o.castShadow = true; }); spin.position.set(0, B.dims.floor + B.dims.H * 0.32, -0.2); B.body.add(spin); B.parts.spin = spin;
+  const spin = sb.build(); spin.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); spin.position.set(0, B.dims.floor + B.dims.H * 0.32, -0.2); B.body.add(spin); B.parts.spin = spin;
   B.group.userData.built = B; return B.group;
 }
 function carMesh(P, war) {
@@ -27,7 +28,7 @@ function carMesh(P, war) {
   if (war) { b.cbox(P.metalD, 2.4, 2.0, 5.4, 0, 1.5, 0, 0.1); b.gbox(P.glow, 1.8, 0.1, 0.5, 4.6, 1.22, 1.9, 0); b.gbox(P.glow, 1.8, 0.1, 0.5, 4.6, -1.22, 1.9, 0); b.box(P.accent, 2.44, 0.2, 5.4, 0, 0.7, 0); }
   else { b.cbox(P.cloth1, 2.4, 2.0, 5.4, 0, 1.5, 0, 0.16); b.box(0xfff6dc, 2.44, 0.7, 4.8, 0, 1.9, 0); b.box(0x9ad8ff, 2.46, 0.5, 4.2, 0, 1.94, 0); b.box(P.cloth3, 2.5, 0.16, 5.5, 0, 2.56, 0); }
   for (const x of [-1.0, 1.0]) for (const z of [-1.9, 1.9]) b.axle(0x1a1a1e, 0.4, 0.22, 10, x, 0.4, z);
-  const m = b.build(); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m;
+  const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); return m;
 }
 
 // Something heavy crosses the level along a line, flattening what is in the way, and may stay where it stops.
@@ -38,7 +39,7 @@ function crosser(C, opt) {
   // open water (and stood as obstacles off the footprint), and a truck or tram car could come to rest across a route for good.
   // Now the run is cut to where the footprint ends, the direction is the one with the most floor along it, and anything that stays
   // where it stops does so clear of routes, the tram line, gates, the drop point and goals (the level plan, layout.js).
-  const run = (x, z, ax, az) => { if (!sdW) return len; let t = 0; while (t < len && sdW(x + ax * (t + 1), z + az * (t + 1)) > 1.4) t++; return t; };
+  const run = (x, z, ax, az) => { if (!sdW) return len; let t = 0; while (t < len && groundOk(C.W, x + ax * (t + 1), z + az * (t + 1), 1.4)) t++; return t; };
   if (opt.ang === undefined && sdW) { let best = -1; const a0 = dir; for (let k = 0; k < 8; k++) { const a = a0 + (k * Math.PI) / (opt.through ? 8 : 4), sx = Math.sin(a), sz = Math.cos(a), b0 = run(tgt.x, tgt.z, -sx, -sz), f0 = opt.through ? run(tgt.x, tgt.z, sx, sz) : 0, cc = C.W.center, al = cc ? (cc[0] - tgt.x) * sx + (cc[1] - tgt.z) * sz : 0, L = b0 + f0 - (cc && al > -b0 - 4 && al < f0 + 4 && Math.abs((cc[0] - tgt.x) * sz - (cc[1] - tgt.z) * sx) < 8.5 ? 80 : 0); /* (not through the centrepiece: nothing breaks that) */ if (L > best + 4) { best = L; dir = a; } } }
   const dx = Math.sin(dir), dz = Math.cos(dir);
   if (!opt.through && PL && PL.blocks && sdW) {
@@ -69,7 +70,8 @@ function crosser(C, opt) {
         const stop = opt.through ? total : Math.max(0, total - c.off); // what stays comes to rest in a line, one behind the other, not all on one spot
         const d = Math.min(u - c.off, stop); if (d < 0) { c.m.visible = false; live++; continue; }
         c.m.visible = true;
-        const x = x0 + dx * d, z = z0 + dz * d; c.m.position.set(x, Math.abs(Math.sin(d * 1.3)) * 0.07, z);
+        const x = x0 + dx * d, z = z0 + dz * d, gs = groundSlope(C.W, x, z, dx, dz, 2.0);
+        c.m.rotation.order = 'YXZ'; c.m.position.set(x, gs.y + Math.abs(Math.sin(d * 1.3)) * 0.07, z); c.m.rotation.x = gs.pitch;
         if (opt.cover) { // a float is cover that moves, and it can be broken
           if (!c.ob) { const [hx, hz] = boxOf(c, dir, 1 - 0.3 * Math.abs(Math.sin(2 * dir))); c.ob = C.W.addObstacle({ x, z, hx, hz, h: 2.2, alive: true, hp: opt.cover, sturdy: true, moving: true, obb: true, nonav: true /* it is passing through: hostiles go round its hull, the routes are not redrawn for it */, kind: 'float', mesh: c.m, colors: war ? [0x55555c, 0x8a8a92] : [0xfff2d8, 0xff8ab0] }); }
           else if (!c.ob.alive) { c.done = true; if (c.body) c.body.remove(); continue; } c.ob.x = x; c.ob.z = z; }
@@ -211,12 +213,14 @@ export const HAZARDS = {
       if (C.war) { b.cyl(C.P.metalD, 0.9, 1.1, 1.0, 8, 0, 0.5, 0); b.gcyl(C.P.glow, 2.2, 0.6, 0.6, 0.3, 8, 0, 1.1, 0); } else { b.cyl(0xb8b8c0, 0.9, 1.1, 1.0, 10, 0, 0.5, 0); b.cyl(0x55555c, 0.7, 0.7, 0.2, 10, 0, 1.1, 0); b.ball(0xfff2c8, 0.3, 0, 0, 1.4, 0); }
       const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
       const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 9).rotateX(-H).translate(0, 0, 5.4), C.unlit(C.war ? 0xff5a1f : 0xffffff, 0.2)); bar.position.set(p.x, 0.08, p.z); bar.layers.set(1); g.scene.add(bar);
-      const o = C.W.addObstacle({ x: p.x, z: p.z, hx: 0.9, hz: 0.9, h: 1.2, alive: true });
-      hubs.push({ x: p.x, z: p.z, a: C.rng() * TAU, t: i * 2, m, bar, o, sp: (i ? -1 : 1) * 0.75 });
+      const o = C.W.addObstacle({ x: p.x, z: p.z, hx: 0.9, hz: 0.9, h: 1.3, alive: true, hp: 280, sturdy: true, kind: 'vent', mesh: m, sparks: C.war, leaves: C.war ? 'burn' : 'cloud', colors: C.war ? [C.P.metalD, C.P.glow] : [0xb8b8c0, 0xfff2c8], scrap: 6 });
+      hubs.push({ x: p.x, z: p.z, a: C.rng() * TAU, t: i * 2, m, bar, o, sp: (i ? -1 : 1) * 0.75, dead: false });
     }
     return {
       update(dt) {
         for (const h of hubs) {
+          if (h.dead) continue;
+          if (!h.o.alive) { h.dead = true; h.bar.visible = false; g.floatText(h.x, 2.8, h.z, C.tx(['Pot tipped!', 'VENT SHUT DOWN']), 'good'); continue; }
           h.t += dt; h.a += h.sp * dt; const cyc = h.t % 7, onK = cyc < 4, warn = cyc > 6;
           h.bar.rotation.y = h.a; h.bar.material.opacity = onK ? 0.34 : warn ? 0.18 + 0.12 * Math.sin(h.t * 30) : 0.05;
           if (!onK) continue;
@@ -229,7 +233,7 @@ export const HAZARDS = {
         }
         return true;
       },
-      dispose() { for (const h of hubs) { g.scene.remove(h.m); g.scene.remove(h.bar); C.drop(h.m); C.drop(h.bar); } },
+      dispose() { for (const h of hubs) { if (h.m.parent === g.scene) { g.scene.remove(h.m); C.drop(h.m); } g.scene.remove(h.bar); C.drop(h.bar); } },
     };
   },
   // The tide: a sheet of water that comes in and goes out on a 26 second cycle. Slow and slippery while it is in.
@@ -263,7 +267,7 @@ export const HAZARDS = {
       update(dt) {
         if (Z.tram) { next = 24; warned = false; return true; }
         next -= dt; Z.tramT = Math.max(0.01, next);
-        if (next < 3 && !warned) { warned = true; g.banner(['Tram in three... mind the rails!', 'TRANSIT IN 3 // CLEAR THE LINE'], 'warn', 1.6); g.audio.play('tramBell', { vol: 0.8 }); }
+        if (next < 3 && !warned) { warned = true; g.banner(['Tram in three... mind the rails!', 'TRANSIT IN 3 // CLEAR THE LINE'], 'warn', 1.6, 'safe'); g.audio.play('tramBell', { vol: 0.8 }); }
         return true;
       },
     };
@@ -277,7 +281,7 @@ export const MECHANICS = {
   // m1: lawn sprinklers pop up where the fight is. Stand in the spray to cool off.
   sprinklers(C) {
     const g = C.g; let t = 7;
-    return { name: ['Sprinklers', 'Coolant Mist'], tip: ['Sprinklers pop up near the fight: stand in the spray to cool off.', 'Coolant mist vents near contact: stand in it to shed heat.'],
+    return { name: ['Sprinklers', 'Coolant Mist'], tip: ['Sprinklers pop up near the action: stand in the spray to cool off.', 'Coolant mist vents near contact: stand in it to shed heat.'],
       update(dt) { t -= dt; if (t <= 0) { t = 9; const p = C.spot(2, 7, g.player); g.zones.add({ x: p.x, z: p.z, r: 3.6, t: 6, type: 'cool' }); } return true; } };
   },
   // m2: wet decks. Frames slide; turning takes planning.
@@ -337,7 +341,7 @@ export const MECHANICS = {
     const g = C.g, b = C.bounds(), list = [];
     for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(4, 32).rotateX(-H), C.unlit(C.war ? 0xff4030 : 0xfff2b0, 0.2, true)); m.layers.set(1); g.scene.add(m); list.push({ m, ph: i * 2.1, R: 14 + i * 5 }); }
     let t = 0;
-    return { name: ['Spotlights', 'Targeting Beams'], tip: ['Fight inside a spotlight and you serve faster.', 'Hold inside a targeting beam for faster fire.'],
+    return { name: ['Spotlights', 'Targeting Beams'], tip: ['Stand in a spotlight and you serve faster.', 'Hold inside a targeting beam for faster fire.'],
       update(dt) { t += dt; const pl = g.player; for (const s of list) { const x = b.cx + Math.sin(t * 0.21 + s.ph) * s.R, z = b.cz + Math.cos(t * 0.17 + s.ph * 1.7) * s.R * 0.8; s.m.position.set(x, 0.07, z); if (pl.alive && Math.hypot(pl.x - x, pl.z - z) < 4) pl.overT = Math.max(pl.overT || 0, 0.3); } return true; },
       dispose() { for (const s of list) { g.scene.remove(s.m); C.drop(s.m); } } };
   },
@@ -377,7 +381,7 @@ export const MECHANICS = {
     const g = C.g; let t = 20;
     return { name: ['Last Orders', 'Overclock Window'], tip: ['When the bell rings you serve faster, but more guests rush in.', 'Overclock windows boost fire rate and draw reinforcements.'],
       text() { return C.tx(['Bell in ', 'OVERCLOCK IN ']) + Math.max(0, Math.ceil(t)) + 's'; },
-      update(dt) { if (g.state !== 'play') return true; t -= dt; if (t <= 0) { t = 24; const pl = g.player; pl.overT = Math.max(pl.overT || 0, 5); g.fx.ring(pl.x, pl.z, 0.5, 8, 0.5, C.war ? 0xff7a2a : 0xffd84a, 2.2); g.audio.play('warn1', { vol: 0.7 }); g.banner(['Last orders! Ding ding!', 'OVERCLOCK WINDOW OPEN'], 'good', 1.6); g.spawnGroup([['swarm', 4]], { delay: 1.2 }); } return true; } };
+      update(dt) { if (g.state !== 'play') return true; t -= dt; if (t <= 0) { t = 24; const pl = g.player; pl.overT = Math.max(pl.overT || 0, 5); g.fx.ring(pl.x, pl.z, 0.5, 8, 0.5, C.war ? 0xff7a2a : 0xffd84a, 2.2); g.audio.play('warn1', { vol: 0.7 }); g.banner(['Last orders! Ding ding!', 'OVERCLOCK WINDOW OPEN'], 'good', 1.6, 'fluff'); g.spawnGroup([['swarm', 4]], { delay: 1.2 }); } return true; } };
   },
   // m10: gravity wells drift round the gate and drag in whatever strays near.
   wells(C) {

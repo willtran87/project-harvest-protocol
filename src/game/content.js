@@ -1,3 +1,4 @@
+// @ts-check
 // What a level has to offer beyond its main objective: an optional side task, one event part way through, a mechanic of its own,
 // machines to use, hazards with rules, neutral actors, a secret room, and spots where the other layer shows through.
 // The first play of a mission is fixed; repeat plays reshuffle the choices from a seed that changes each attempt.
@@ -10,8 +11,13 @@ import { sideReward } from '../data/economy.js';
 import { EVENTS, HAZARDS, MECHANICS } from './events.js';
 import { MACHINES, NEUTRALS } from './machines.js';
 import { control } from './control.js';
+import { MARK_INK, MARK_LABEL, ink } from './marks.js';
+import { PICK_INFO, SECRET } from './pickart.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
+// the side objectives' own colour [market, war] (guide-fix): beacon, ring, ★ on the minimap (ui.js reads it); not the goal's gold, a hostile's red or a friend's cyan
+export const SIDE_INK = MARK_INK.side; // (marks.js: one meaning per colour)
+const sideLabel = (/** @type {any} */ s) => /** @type {[string, string]} */ ([MARK_LABEL.side[0] + ': ' + (s && s.name ? s.name[0] : ''), MARK_LABEL.side[1] + ': ' + String(s && s.name ? s.name[1] : '').toUpperCase()]);
 const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
 
 // What each mission can draw on. The first entry of each list is what a first play gets.
@@ -47,20 +53,25 @@ export const SIDE = {
     const g = C.g, items = []; let got = 0;
     for (let i = 0; i < 3; i++) {
       const p = C.spot(16 + i * 6, 34 + i * 6, g.player), b = new Builder(C.P);
-      if (C.war) { b.cbox(C.P.metalD, 0.5, 0.7, 0.3, 0, 0.8, 0, 0.05); b.gbox(C.P.glow2, 2.6, 0.3, 0.4, 0.06, 0, 0.84, 0.16); }
-      else { b.cyl(0xdff4ff, 0.3, 0.3, 0.6, 10, 0, 0.8, 0); b.cyl(C.P.cloth1, 0.32, 0.32, 0.12, 10, 0, 1.14, 0); b.ball([C.P.food1, C.P.food2, C.P.food3][i], 0.2, 0, 0, 0.74, 0); }
-      const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
-      items.push({ x: p.x, z: p.z, m, mk: C.marker(p.x, p.z, 1.1, C.war ? 0x2ee6ff : 0xffd84a, 0.5), live: true });
+      const pk = g.zones && g.zones.pick, kind = SECRET[i]; let m; // a spice jar, a garlic bulb, a cheese wedge (war: data drives), from the pick-up pool (pickart.js)
+      if (pk) m = pk.get(kind, p.x, 0.5, p.z);
+      else {
+        if (C.war) { b.cbox(C.P.metalD, 0.5, 0.7, 0.3, 0, 0.8, 0, 0.05); b.gbox(C.P.glow2, 2.6, 0.3, 0.4, 0.06, 0, 0.84, 0.16); }
+        else { b.cyl(0xdff4ff, 0.3, 0.3, 0.6, 10, 0, 0.8, 0); b.cyl(C.P.cloth1, 0.32, 0.32, 0.12, 10, 0, 1.14, 0); b.ball([C.P.food1, C.P.food2, C.P.food3][i], 0.2, 0, 0, 0.74, 0); }
+        m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
+      }
+      items.push({ x: p.x, z: p.z, m, pk, kind, tag: pk && g.zones._tag ? g.zones._tag(p.x, p.z, kind) : null, mk: C.marker(p.x, p.z, 1.1, ink('side'), 0.5), live: true });
     }
     return { reward: 90, pos: items[items.length - 1] || null, name: ['Find three secret ingredients', 'RECOVER 3 DATA SHARDS'],
       text: () => `${got}/3`,
       update(dt) {
         const pl = g.player;
-        for (const it of items) { if (!it.live) continue; it.m.rotation.y += dt * 1.6; it.m.position.y = 0.2 + Math.sin(g.time * 3 + it.x) * 0.12;
-          if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < 2.2) { it.live = false; got++; g.scene.remove(it.m); g.scene.remove(it.mk); g.audio.play('coin'); g.fx.ring(it.x, it.z, 0.3, 2.4, 0.3, 0xffffff, 2); g.floatText(it.x, 3, it.z, C.tx([`Secret ingredient ${got}/3`, `SHARD ${got}/3`]), C.war ? 'grim' : 'cozy'); } }
+        for (const it of items) { if (!it.live) continue; it.m.rotation.y += dt * 1.6; it.m.position.y = (it.pk ? 0.55 : 0.2) + Math.sin(g.time * 3 + it.x) * 0.12;
+          const d = Math.hypot(pl.x - it.x, pl.z - it.z), P = PICK_INFO[it.kind];
+          if (pl.alive && d < 2.2) { it.live = false; got++; if (it.pk) { it.pk.put(it.m); g.zones._untag(it.tag); } else g.scene.remove(it.m); g.scene.remove(it.mk); g.audio.play('coin'); g.fx.ring(it.x, it.z, 0.3, 2.4, 0.3, 0xffffff, 2); g.floatText(it.x, 3, it.z, C.tx([`${P ? P.got[0] : 'Secret ingredient'} · ${got}/3`, `SHARD ${got}/3`]), C.war ? 'grim' : 'cozy'); } }
         return got >= 3 ? 'done' : null;
       },
-      dispose() { for (const it of items) { if (it.m.parent) g.scene.remove(it.m); if (it.mk.parent) g.scene.remove(it.mk); C.drop(it.m); C.drop(it.mk); } } };
+      dispose() { for (const it of items) { if (it.pk) { if (it.live) { it.pk.put(it.m); if (g.zones) g.zones._untag(it.tag); } } else { if (it.m.parent) g.scene.remove(it.m); C.drop(it.m); } if (it.mk.parent) g.scene.remove(it.mk); C.drop(it.mk); } } };
   },
   // A timed run through a line of gates. Touch the first to start the clock.
   course(C) {
@@ -115,7 +126,7 @@ export const SIDE = {
     b.cyl(C.war ? C.P.metalD : C.P.stoneD, 1.5, 1.7, 0.5, 10, 0, 0.25, 0);
     if (C.war) { b.cyl(C.P.metal, 0.5, 0.7, 3.4, 8, 0, 2.2, 0); b.gball(0x2ee6ff, 2.6, 0.6, 1, 0, 4.4, 0); for (let i = 0; i < 3; i++) b.box(C.P.metalD, 0.14, 2.6, 0.14, Math.cos(i * 2.1) * 1.1, 1.6, Math.sin(i * 2.1) * 1.1, 0, 0, 0.2); }
     else { b.cyl(0xfff2c8, 0.9, 1.1, 1.0, 12, 0, 1.0, 0); b.cyl(0xffffff, 0.7, 0.9, 0.9, 12, 0, 1.95, 0); b.cyl(0xfff2c8, 0.5, 0.7, 0.8, 12, 0, 2.8, 0); b.ball(C.P.food1, 0.4, 1, 0, 3.5, 0); for (let i = 0; i < 6; i++) b.ball(0xff8ab0, 0.14, 0, Math.cos(i * 1.05) * 0.96, 1.5, Math.sin(i * 1.05) * 0.96); }
-    const m = b.build(); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); m.position.set(p.x, 0, p.z); g.scene.add(m);
     const ob = C.W.addObstacle({ x: p.x, z: p.z, hx: 1.4, hz: 1.4, h: 3.4, alive: true, nobreak: true }); // (it falls when its own hull runs out, below: not to a stray shot at the scenery)
     const mk = C.marker(p.x, p.z, 5.5, C.war ? 0x2ee6ff : 0xffd84a, 0.3);
     const A = { x: p.x, z: p.z, y: 0, radius: 1.7, team: 0, alive: true, static: true, maxHp: 700, hp: 700, isLandmark: true, knock() {}, takeDamage(d) { if (!this.alive) return 0; this.hp -= d; hitT = 0.2; if (this.hp <= 0) this.alive = false; return d; } };
@@ -242,7 +253,7 @@ export class Content {
     const sk = this.pick(pl.side);
     if (sk) this.setSide(sk);
     // the building at the far edge is a second, standing side objective on every land and cliff level (SIDE.annex)
-    if (!g.mission.bare) safe(() => { this.extra = SIDE.annex(this); if (this.extra) { this.extra.id = 'annex'; this.extraState = null; const B = this.extra.building; if (g.level && g.level.beacon) { try { this.extraBeacon = g.level.beacon(B.x, B.z + B.hz + 3, this.war ? 0x2ee6ff : 0xffd84a, 2.6); } catch (e) { this.extraBeacon = null; } } } });
+    if (!g.mission.bare) safe(() => { this.extra = SIDE.annex(this); if (this.extra) { this.extra.id = 'annex'; this.extraState = null; const B = this.extra.building; if (g.level && g.level.beacon) { try { this.extraBeacon = g.level.beacon(B.x, B.z + B.hz + 3, this.war ? SIDE_INK[1] : SIDE_INK[0], 2.6); this.extraBeacon.label = sideLabel(this.extra); } catch (e) { this.extraBeacon = null; } } } });
     // event: once, part way through
     this.eventKind = this.pick(pl.events); this.eventAt = type === 'giraffe' || type === 'overmind' ? 40 : 24 + this.rng() * 14;
     safe(() => this.buildSecret());
@@ -257,7 +268,7 @@ export class Content {
     try { this.side = SIDE[k](this); this.side.id = k; } catch (e) { report('content:side', e); }
     this._anchors = null;
     // a beacon stands over it until the player first gets there
-    const q = this.sidePos(); if (q && g.level && g.level.beacon) { try { this.sideBeacon = g.level.beacon(q.x, q.z, this.war ? 0x2ee6ff : 0xffd84a, 3.2); this.sideBeaconAt = { x: q.x, z: q.z }; } catch (e) { this.sideBeacon = null; } }
+    const q = this.sidePos(); if (q && g.level && g.level.beacon) { try { this.sideBeacon = g.level.beacon(q.x, q.z, this.war ? SIDE_INK[1] : SIDE_INK[0], 3.2); this.sideBeacon.label = sideLabel(this.side); this.sideBeaconAt = { x: q.x, z: q.z }; } catch (e) { this.sideBeacon = null; } }
   }
   _dropSideBeacon() { if (this.sideBeacon && this.g.level && this.g.level.dropBeacon) { try { this.g.level.dropBeacon(this.sideBeacon); } catch (e) { report('content:sideBeacon', e); /* gone */ } } this.sideBeacon = null; }
   // Where things are, for the compass and the minimap:
@@ -297,7 +308,7 @@ export class Content {
     const g = this.g, W = this.W, P = this.P, war = this.war, far = at || this._secretSpot(), x = far.x, z = far.z;
     const walls = [[x, z - 2.6, 3.0, 0.4], [x - 2.6, z, 0.4, 3.0], [x + 2.6, z, 0.4, 3.0]];
     const grp = new THREE.Group();
-    for (const w of walls) { const b = new Builder(P); b.cbox(war ? P.metalD : P.stoneD, w[2] * 2, 2.6, w[3] * 2, 0, 1.3, 0, 0.06); b.box(war ? P.metal : P.stone || P.stoneD, w[2] * 2 + 0.1, 0.24, w[3] * 2 + 0.1, 0, 2.6, 0); const m = b.build(); m.position.set(w[0], 0, w[1]); m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); grp.add(m); W.addObstacle({ x: w[0], z: w[1], hx: w[2], hz: w[3], h: 2.6, alive: true, sturdy: true }); }
+    for (const w of walls) { const b = new Builder(P); b.cbox(war ? P.metalD : P.stoneD, w[2] * 2, 2.6, w[3] * 2, 0, 1.3, 0, 0.06); b.box(war ? P.metal : P.stone || P.stoneD, w[2] * 2 + 0.1, 0.24, w[3] * 2 + 0.1, 0, 2.6, 0); const m = b.build(); m.position.set(w[0], 0, w[1]); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); grp.add(m); W.addObstacle({ x: w[0], z: w[1], hx: w[2], hz: w[3], h: 2.6, alive: true, sturdy: true }); }
     const fb = new Builder(P); fb.cbox(war ? 0x4a4f58 : 0xd8c8a8, 5.6, 2.5, 0.7, 0, 1.25, 0, 0.06);
     for (let i = 0; i < 5; i++) fb.box(0x1a1614, 0.07, rand(0.6, 1.4), 0.72, rand(-2, 2), rand(0.8, 1.9), 0, 0, 0, rand(-0.6, 0.6)); // cracks give it away
     const fm = fb.build(); fm.position.set(x, 0, z + 2.6); grp.add(fm);
@@ -410,9 +421,9 @@ export class Content {
     // mechanic
     if (this.mech) { safe(() => this.mech.update(dt)); if (this.tipT > 0 && g.state === 'play') { this.tipT -= rawDt; if (this.tipT <= 0 && this.mech.tip) g.banner(this.mech.tip, 'info', 3.4); } const t = this.mech.text && this.mech.text(); if (t) lines.push(t); }
     for (const h of this.hazards) { safe(() => h.update(dt)); const t = h.text && h.text(); if (t) lines.push(t);
-      if (h._sayAt && g.state === 'play' && g.time > h._sayAt) { h._sayAt = 0; const say = HAZ_SAY[h._id]; if (say) g.banner(say, 'warn', 2.8); if (h._at && g.level && g.level.beacon) { const bc = g.level.beacon(h._at.x, h._at.z, this.war ? 0xff7a2a : 0xff9a4a, 2.6); h._mark = { bc, until: g.time + 14 }; } }
+      if (h._sayAt && g.state === 'play' && g.time > h._sayAt) { h._sayAt = 0; const say = HAZ_SAY[h._id]; if (say) g.banner(say, 'warn', 2.8); if (h._at && g.level && g.level.beacon) { const bc = g.level.beacon(h._at.x, h._at.z, ink('hazard'), 2.6); bc.label = MARK_LABEL.hazard; h._mark = { bc, until: g.time + 14 }; } }
       if (h._mark && g.time > h._mark.until) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { report('content:hazardBeacon', e); /* gone */ } h._mark = null; } }
-    if (this.sideBeacon) { const q = this.sideBeaconAt; if (this.sideState || (pl.alive && Math.hypot(pl.x - q.x, pl.z - q.z) < 13)) { if (!this.sideState) { g.audio.play('chime', { pitch: 1.2 }); g.fx.ring(q.x, q.z, 0.5, 6, 0.6, this.war ? 0x2ee6ff : 0xffd84a, 2); g.floatText(q.x, 3.4, q.z, tx(this.side.name), this.war ? 'grim' : 'cozy'); } this._dropSideBeacon(); } }
+    if (this.sideBeacon) { const q = this.sideBeaconAt; if (this.sideState || (q && pl.alive && Math.hypot(pl.x - q.x, pl.z - q.z) < 13)) { if (!this.sideState && q && this.side) { g.audio.play('chime', { pitch: 1.2 }); g.fx.ring(q.x, q.z, 0.5, 6, 0.6, this.war ? SIDE_INK[1] : SIDE_INK[0], 2); g.floatText(q.x, 3.4, q.z, tx(this.side.name), 'side'); } this._dropSideBeacon(); } }
     for (const n of this.neutrals) safe(() => n.update(dt));
     // event
     if (!this.eventDone && this.eventKind && g.state === 'play' && g.time > this.eventAt) { this.eventDone = true; this.event = safe(() => EVENTS[this.eventKind](this)); if (this.event === true) this.event = null; if (g.camPull) g.camPull(4, 3); }
@@ -420,7 +431,7 @@ export class Content {
     // side objective
     if (this.side && !this.sideState) { const r = safe(() => this.side.update(dt)); if (r === 'done' && !this.side.atWin) this.finishSide('done'); else if (r === 'fail') this.finishSide('fail'); if (!this.sideState) lines.unshift('★ ' + tx(this.side.name) + '  ' + this.side.text()); }
     else if (this.side) lines.unshift((this.sideState === 'done' ? '✓ ' : '✗ ') + tx(this.side.name));
-    if (this.extra && !this.extraState) { const r = safe(() => this.extra.update(dt)); if (r === 'done') this.finishExtra(); else { lines.push('★ ' + tx(this.extra.name) + '  ' + this.extra.text()); if (this.extraBeacon && this.extra.building && pl.alive && Math.abs(pl.x - this.extra.building.x) < this.extra.building.hx + 9 && Math.abs(pl.z - this.extra.building.z) < this.extra.building.hz + 9) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; } } }
+    if (this.extra && !this.extraState) { const ex = this.extra, r = safe(() => ex.update(dt)); if (r === 'done') this.finishExtra(); else { lines.push('★ ' + tx(ex.name) + '  ' + ex.text()); if (this.extraBeacon && ex.building && pl.alive && Math.abs(pl.x - ex.building.x) < ex.building.hx + 9 && Math.abs(pl.z - ex.building.z) < ex.building.hz + 9) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; } } }
     else if (this.extra) lines.push('✓ ' + tx(this.extra.name));
     // machines
     let prompt = '';
@@ -432,7 +443,7 @@ export class Content {
       if (near && !m.auto) { const st = m.state && m.state(); prompt = (ok ? '[G] ' : '') + tx(m.label) + (st ? '  ' + st : ''); if (ok && input && input.hit && input.hit('KeyG')) safe(() => m.use()); }
       else if (near && m.auto) { const st = m.state && m.state(); prompt = tx(m.label) + (st ? '  ' + st : ''); }
     }
-    this.promptText = prompt; if (prompt) lines.push(prompt);
+    this.promptText = prompt; if (prompt && !/^\[G\]/.test(prompt)) lines.push(prompt); // ([G] prompts have their own slot by the ability bar: hudx.js. Not in the ★ line: guide-fix)
     safe(() => this.updateSecret(dt));
     safe(() => this.updateBleeds(dt, rawDt));
     this.updateStages();
@@ -455,8 +466,8 @@ export class Content {
     if (p >= (this.stage + 1) / n - 0.001) {
       try { W.openGate(this.stage); } catch (e) { report('content:openGate', e); /* the shape may not have gates */ }
       this.stage++; const s = st[this.stage] || {};
-      g.banner([`The way to ${s.name || 'the next part'} is open!`, `SECTOR ${this.stage + 1}/${n} UNLOCKED // ADVANCE`], 'good', 2.4); g.audio.play('buy'); if (g.camPull) g.camPull(5, 2.5);
-      if (s.x !== undefined) { this.stageBeacon && g.level.dropBeacon(this.stageBeacon); this.stageBeacon = g.level.beacon(s.x, s.z, this.war ? 0x49ff8a : 0xffd84a, 3); this.stageAt = s; }
+      g.banner([`Area ${this.stage + 1} of ${n}: the way to ${s.name || 'the next part'} is open!`, `SECTOR ${this.stage + 1}/${n} UNLOCKED // ADVANCE`], 'good', 2.4, 'obj:stage'); g.audio.play('buy'); if (g.camPull) g.camPull(5, 2.5);
+      if (s.x !== undefined) { this.stageBeacon && g.level.dropBeacon(this.stageBeacon); this.stageBeacon = g.level.beacon(s.x, s.z, ink('goal'), 3); this.stageBeacon.label = MARK_LABEL.stage; this.stageAt = s; }
     }
     if (this.stageBeacon && this.stageAt && Math.hypot(g.player.x - this.stageAt.x, g.player.z - this.stageAt.z) < (this.stageAt.r || 8)) { g.level.dropBeacon(this.stageBeacon); this.stageBeacon = null; }
   }

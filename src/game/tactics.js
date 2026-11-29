@@ -6,6 +6,10 @@
 //   reactions   medics go to the worst hurt and stand behind them, bulwarks screen ranged members, swarms scatter when a leader
 //               or an elite falls, raiders rally to a banner.
 //   story       market: a freed sleeper wanders off waving or stops to help.  war: the wingmate marks targets and covers woken pilots.
+//   formations  a squad that matches a template (data/squads.js) holds that formation through the fight: formations.js
+//               (slots behind a moving anchor, the linked shield wall, the flagged leader, overwatch, guards, buff links).
+//               A squad with sq.tpl set is driven from there; everything below still applies to loose groups and to a
+//               formation whose leader has just fallen (sq.broken).
 // Decisions are made on a timer (TACTICS.think), never per frame; steer() only blends a stored direction.
 //
 // API for other systems (battle.tactics):
@@ -24,7 +28,11 @@ import { Modifiers } from './modifiers.js';
 import { MINI, MINIBOSSES, makeMini, miniTick, miniWake, miniFallen, miniLine, callsTick } from './miniboss.js';
 import { miniBounty } from '../data/economy.js';
 import { villager } from './cozy.js';
+import { fleeDir } from './bystanders.js';
 import { control } from './control.js';
+import { Formations } from './formations.js';
+import { FORM, keepForm } from '../data/squads.js';
+import { BossCover } from './bosscover.js';
 
 // every number is a knob for the balance pass
 export const TACTICS = {
@@ -44,7 +52,7 @@ export const TACTICS = {
 const ROLE = { grunt: 'front', flak: 'front', heavy: 'front', shield: 'front', flamer: 'front', charger: 'front', sniper: 'ranged', artillery: 'ranged', bomber: 'ranged', blinker: 'ranged', carrier: 'ranged', medic: 'support',
   // the archetypes: who stands in a line with the others. Left out on purpose (they work alone or have their own movement):
   // a_burrow (under the ground), a_stalk (unseen), a_lull (an emplacement), a_mine, and every swarm kind (ai 'swarm': it flocks).
-  a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_tether: 'ranged', a_spot: 'ranged', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support' };
+  a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_tether: 'ranged', a_spot: 'ranged', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support', a_jam: 'support', a_decoy: 'support' }; // (a_jam / a_decoy: a back-row slot in nest / battery, data/squads.js; their trick is roles.js's)
 const SCATTER = { swarm: 1, rusher: 1 };
 const P = (pair) => pair[Theme.idx ? 1 : 0];
 const hyp = Math.hypot;
@@ -78,8 +86,10 @@ class Squad {
 
 export class Tactics {
   constructor(game) {
-    this.g = game; this.squads = []; this.nid = 1; this.auto = null; this.keyed = new Map();
+    this.g = game; this.all = []; this.nid = 1; this.auto = null; this.keyed = new Map(); // all: every live squad (the readout is squads())
     this.mat = toonMat(); this.mods = new Modifiers(game, this.mat);
+    this.cover = new BossCover(this.g);
+    this.forms = new Formations(this); // templates, slots, the linked wall, leaders, synergy (formations.js)
     this.scatter = { x: 0, z: 0, r: 0, until: -1 };
     this.minis = []; this.miniT = 0.3; this.miniMade = false; this.acts = [];
     this.wing = { mark: null, t: 1.5, sayT: 6, guard: null, guardSay: 0 };
@@ -89,15 +99,22 @@ export class Tactics {
   }
 
   // ---------------------------------------------------------------- squads
-  _new() { const sq = new Squad(this.nid++); sq.born = this.g.time || 0; this.squads.push(sq); return sq; }
-  _leave(e) { const sq = e.squad; if (!sq) return; const i = sq.members.indexOf(e); if (i >= 0) sq.members.splice(i, 1); e.squad = null; if (sq.leader === e) sq.leader = null; if (sq.flanker === e) sq.flanker = null; }
-  _join(sq, e) { if (e.squad === sq) return; this._leave(e); sq.members.push(e); e.squad = sq; if (sq.members.length > sq.n0) sq.n0 = sq.members.length; this._lead(sq); this._slots(sq); }
+  _new() { const sq = new Squad(this.nid++); sq.born = this.g.time || 0; this.all.push(sq); return sq; }
+  _leave(e) { const sq = e.squad; if (!sq) return; const i = sq.members.indexOf(e); if (i >= 0) sq.members.splice(i, 1); e.squad = null; if (sq.leader === e) sq.leader = null; if (sq.flanker === e) sq.flanker = null; if (e.slot) this.forms._free(e); e.isLead = false; }
+  _join(sq, e) {
+    if (e.squad === sq) return; this._leave(e); sq.members.push(e); e.squad = sq; if (sq.round) e.round = true; /* round: came in a scripted round, battle.leanOrb */ if (sq.members.length > sq.n0) sq.n0 = sq.members.length;
+    if (!this.all.includes(sq)) this.all.push(sq); // a planned squad whose first member was held back by the frame budget
+    sq.keep = 0; // (it has someone now: once it is empty again it goes like any other)
+    if (sq.tpl) { this._slots(sq); this._lead(sq); } else { this._lead(sq); this._slots(sq); }
+  }
   _lead(sq, want) {
     let best = want && want.alive ? want : null, bs = -1;
+    if (!best && sq.tpl) best = this.forms.pickLead(sq); // a formation's flag goes to the slot its template names
     if (!best) for (const m of sq.members) { if (!m.alive) continue; const s = (m.def.elite ? 100 : 0) + (m.role === 'front' ? 50 : 0) + (m.def.cost || 1); if (s > bs) { bs = s; best = m; } }
-    sq.leader = best;
+    sq.leader = best; for (const m of sq.members) m.isLead = m === best;
   }
   _slots(sq) {
+    if (sq.tpl) return this.forms.assign(sq);
     const S = TACTICS.slot; let f = 0, r = 0, s = 0;
     for (const m of sq.members) {
       if (m === sq.leader) { m._slot = null; continue; }
@@ -107,6 +124,25 @@ export class Tactics {
     }
   }
   form(list, opts = {}) { const sq = this._new(); for (const e of list) if (e && e.alive) { if (!e.role) e.role = ROLE[e.def.ai] || 'front'; this._join(sq, e); } if (opts.leader) { this._lead(sq, opts.leader); this._slots(sq); } return sq; }
+  // ---- formations (formations.js): the small stable surface other systems use
+  plan(tpl, opts) { return this.forms.plan(tpl, opts); }                 // an empty squad of this template: pass it as spawn option `squad`
+  squads() { return this.forms.squads(); }                               // [{ id, tpl, name, job, counter, state, alive, n0, leader, members, x, z, asleep }] (rows are reused: read, do not keep)
+  readout() { return this.forms.readout(); }                             // the same as text, one squad a line (debug)
+  wallHit(x, z, dx, dz, maxT) { return this.forms.wallHit(x, z, dx, dz, maxT); } // a straight shot against a linked wall: null or { t, e }
+  intake(e, d, info) { return this.forms.intake(e, d); }                 // (info: Enemy.takeDamage's hit, unused here) damage a squad member takes (a ward link lowers it; the wall's facing is wallHit's job, not this)
+  quiet(e, ang, o) { return this.cover.quiet(e, ang, o); }               // Enemy.shoot asks first: true = no unmarked bullet now (a boss fight is on; bosscover.js)
+  keepForm(orig, cut) { return keepForm(orig, cut, this.forms.allowed); }   // a thinned scripted group keeps the least its formation needs (data/squads.js)
+  waveOpts(list, o) { return this.forms.waveOpts(list, o); }             // spawn options for a scripted round: a planned formation + its drop shape when the list makes one
+  breach(e, sec) { return this.forms.breach(e, sec); }                   // a weapon knocks e's plate off for sec seconds (combat.js, prt-weapons): its wall links drop, counted as a wall break
+  post(e, out) { return this.forms.post(e, out); }                       // where the formation wants e to stand
+  behindWall(e, out) { return this.forms.behindWall(e, out); }           // a point behind its squad's front line
+  backPoint(e, out) { return this.forms.behindWall(e, out); }            // (the same, under the name roles.js asks for)
+  wallLen(x, z, dx, dz, max) { return this.forms.wallLen(x, z, dx, dz, max); } // how far a line gets before a linked wall's front stops it
+  onGuardBreak(e) { return this.forms.onGuardBreak(e); }                 // armour.js: a guard has broken (a bearer's links drop)
+  fallback(e) { return this.forms.fallback(e); }                         // armour.js: where a hurt back-liner falls back to, or null
+  mayAct(e) { return this.forms.mayAct(e); }                             // false while the squad wants this member to hold its turn
+  onSiege(e, x, z, r, T) { return this.forms.onSiege(e, x, z, r, T); }   // a siege mark: a squad-mate lays a slow field under it
+  screenPoint(e, out) { return this.forms.screenPoint(e, out); }         // where a swarm screen for e's pack should gather
   scatterAt(x, z, r = TACTICS.scatter.r, T = TACTICS.scatter.T) { const S = this.scatter; S.x = x; S.z = z; S.r = r; S.until = this.g.time + T; }
 
   onSpawn(e, opts = {}) {
@@ -118,7 +154,7 @@ export class Tactics {
     if (key) { sq = typeof key === 'object' ? key : this.keyed.get(key); if (!sq) { sq = this._new(); this.keyed.set(key, sq); } }
     else {
       // arrivals close together in time and place are one squad
-      let bd = TACTICS.joinDist; for (const o of this.squads) { if (g.time - o.born > TACTICS.joinGap * 3 || o.members.length >= TACTICS.squadMax || o.state !== 'advance' || !o.members.length) continue; const d = hyp(e.x - o.members[0].x, e.z - o.members[0].z); if (d < bd) { bd = d; sq = o; } }
+      let bd = TACTICS.joinDist; for (const o of this.all) { if (g.time - o.born > TACTICS.joinGap * 3 || o.members.length >= TACTICS.squadMax || o.state !== 'advance' || !o.members.length) continue; const d = hyp(e.x - o.members[0].x, e.z - o.members[0].z); if (d < bd) { bd = d; sq = o; } }
       if (!sq) { sq = this._new(); sq.born = g.time; }
     }
     this._join(sq, e);
@@ -127,6 +163,7 @@ export class Tactics {
   // the squad fights what its leader fights
   target(e, tgt) {
     const sq = e.squad;
+    if (sq.pin && sq.pin.alive && sq.pinUntil > this.g.time && !e.goal) return (sq.target = sq.pin); // seam (cmb-armour, allies.js orders): the wingmate holds this squad's eye for a few seconds so its back is the player's
     if (sq.leader === e || !sq.leader) { sq.target = tgt; return tgt; }
     const t = sq.target; return t && t.alive !== false && !e.goal ? t : tgt;
   }
@@ -134,18 +171,20 @@ export class Tactics {
   _squadThink(sq) {
     const g = this.g, T = TACTICS, ms = sq.members;
     for (let i = ms.length - 1; i >= 0; i--) if (!ms[i].alive) { ms[i].squad = null; ms.splice(i, 1); }
-    if (!ms.length) return false;
-    if (!sq.leader || !sq.leader.alive) { this._lead(sq); this._slots(sq); }
+    if (!ms.length) return sq.keep > g.time; // a planned formation waits a while for members the frame budget held back
+    if ((!sq.leader || !sq.leader.alive) && !sq.broken) { this._lead(sq); this._slots(sq); }
     let cx = 0, cz = 0, moving = false; for (const m of ms) { cx += m.x; cz += m.z; if (m.mv) moving = true; }
     sq.cx = cx /= ms.length; sq.cz = cz /= ms.length;
+    if (!sq.tpl && !sq.fitDone && g.time - (sq.born || 0) > FORM.fitAfter) this.forms.fit(sq); // a group that arrived together may be one of the formations (data/squads.js)
+    if (sq.tpl && ms.length === 1 && !sq.broken && g.time - (sq.born || 0) > 3 && !this.forms.waiting(sq)) this.forms.unmake(sq); // one left: no formation (not while the rest of a planned one are still on their way in)
     // nobody fights alone: a squad of one joins the nearest squad with room
-    if (ms.length === 1 && sq.state === 'advance' && g.time - (sq.born || 0) > 2) { let to = null, bd = 34; for (const o of this.squads) { if (o === sq || o.state !== 'advance' || !o.members.length || o.members.length >= T.squadMax) continue; const d = hyp(o.cx - cx, o.cz - cz); if (d < bd) { bd = d; to = o; } } if (to) { this._join(to, ms[0]); return false; } }
+    if (ms.length === 1 && !sq.tpl && sq.state === 'advance' && g.time - (sq.born || 0) > 2) { let to = null, bd = 34; for (const o of this.all) { if (o === sq || o.state !== 'advance' || !o.members.length || o.members.length >= T.squadMax) continue; const d = hyp(o.cx - cx, o.cz - cz); if (d < bd) { bd = d; to = o; } } if (to) { this._join(to, ms[0]); return false; } }
     // taking turns: while one member's marked move is in flight, the others hold theirs back a moment
-    if (moving) for (const m of ms) if (!m.mv && m.mcd !== undefined && m.mcd < 0.9) m.mcd = 0.9 + rand(0.5);
+    if (moving && !sq.broken) for (const m of ms) if (!m.mv && m.mcd !== undefined && m.mcd < 0.9) m.mcd = 0.9 + rand(0.5); // (a squad that has lost its leader has lost its turn-taking too)
     const tg = sq.target && sq.target.alive !== false ? sq.target : g.player, L = sq.leader;
     // cut to a third: fall back toward friends (or just away), then come again
     if (sq.state === 'advance' && !sq.retreated && sq.n0 >= T.retreat.minSize && ms.length <= Math.max(1, Math.floor(sq.n0 * T.retreat.share + 1e-6))) {
-      let to = null, bd = 70; for (const o of this.squads) { if (o === sq || o.state !== 'advance' || o.members.length < 2) continue; const d = hyp(o.cx - cx, o.cz - cz); if (d < bd && d > 6) { bd = d; to = o; } }
+      let to = null, bd = 70; for (const o of this.all) { if (o === sq || o.state !== 'advance' || o.members.length < 2) continue; const d = hyp(o.cx - cx, o.cz - cz); if (d < bd && d > 6) { bd = d; to = o; } }
       let rx, rz;
       if (to) { rx = to.cx; rz = to.cz; sq.joinTo = to; }
       else { const dx = cx - tg.x, dz = cz - tg.z, d = hyp(dx, dz) || 1; rx = cx; rz = cz; for (const k of [1, 0.6, 0.3]) { const x = cx + (dx / d) * T.retreat.dist * k, z = cz + (dz / d) * T.retreat.dist * k; if (g.world.inside(x, z)) { rx = x; rz = z; break; } } sq.joinTo = null; }
@@ -156,12 +195,13 @@ export class Tactics {
       if (sq.t <= 0 || !far) {
         sq.state = 'advance'; sq.regrouped = (sq.regrouped || 0) + 1;
         if (L) g.floatText(L.x, 3.9, L.z, P(['Round two!', 'REGROUPED']), 'warn');
-        const to = sq.joinTo; if (to && this.squads.includes(to) && to.members.length && to.members.length + ms.length <= T.squadMax + 2) { for (const m of ms.slice()) this._join(to, m); return false; }
+        const to = sq.joinTo; if (to && this.all.includes(to) && to.members.length && to.members.length + ms.length <= T.squadMax + 2) { for (const m of ms.slice()) this._join(to, m); return false; }
         sq.n0 = ms.length;
       }
     }
     // one front-liner swings wide to come in from the side
-    if (sq.state === 'advance' && L && tg) {
+    if (sq.tpl && sq.state === 'advance' && tg) this.forms.think(sq, tg, T.squadThink); // a formation moves, locks, pushes and re-forms as one (formations.js)
+    if (sq.state === 'advance' && L && tg && !sq.tpl) {
       const dl = hyp(tg.x - L.x, tg.z - L.z);
       if (sq.flankWp) { sq.flankT -= T.squadThink; const f = sq.flanker; if (!f || !f.alive || sq.flankT <= 0 || hyp(f.x - sq.flankWp.x, f.z - sq.flankWp.z) < 3) { sq.flankWp = null; sq.flankNext = g.time + T.flank.again; sq.flanks = (sq.flanks || 0) + (f && f.alive ? 1 : 0); } }
       else if (g.time > sq.flankNext && dl > T.flank.near && dl < T.flank.far) {
@@ -183,9 +223,12 @@ export class Tactics {
     const clear = () => { c.mode = null; c.w = 0; c.hold = 0; c.path = null; c.blocked = false; };
     if (e.isBoss || e.def.holo || !(e.def.speed > 0) || e.def.fly || (e.mini && e.mini.state !== 'fight')) return clear();
     const sq = e.squad, tgt = e._tgt && e._tgt.alive !== false ? e._tgt : g.player, dist = hyp(tgt.x - e.x, tgt.z - e.z) || 0.01, range = e.def.range || 18, ai = e.def.ai;
+    this.forms.each(e);
     decide: {
+      if (e.yieldPt) { set('retreat', e.yieldPt.x, e.yieldPt.z, 1, 3); break decide; } // a boss fight is on: off to the boss's flank (bosscover.js)
       if (sq && sq.state === 'retreat') { set('retreat', sq.rally.x, sq.rally.z, 1, 2.5); break decide; }
       if (e.goal) { clear(); break decide; } // a raider heads for its goal: no cover, flank or formation, only the retreat above
+      if (sq && sq.tpl && !sq.broken && this.forms.decide(e, sq, set, tgt, dist, false)) break decide; // its place in the formation comes first
       if (ai === 'medic') { // the worst hurt, wherever they are; then stand on the far side of them
         let pt = e.patient && e.patient.alive && e.patient.hp < e.patient.maxHp ? e.patient : null;
         if (!pt) { let bf = T.medic.hurt; for (const o of g.enemies) { if (o === e || !o.alive || o.def.ai === 'medic' || o.def.ai === 'swarm' || o.state === 'drop') continue; const f = o.hp / o.maxHp; if (f < bf && hyp(o.x - e.x, o.z - e.z) < T.medic.reach) { bf = f; pt = o; } } }
@@ -236,10 +279,12 @@ export class Tactics {
         if (off > T.slot.lag && e.role === 'front') sq.lagAt = g.time; // the leader waits for the line
         set('slot', sx, sz, off > T.slot.lag ? T.slot.catchUp : T.slot.w, 1.3); break decide;
       }
+      if (sq && sq.tpl && !sq.broken && this.forms.decide(e, sq, set, tgt, dist, true)) break decide; // (a nest's guns: only once no deck is in reach)
       clear();
     }
     // a point behind a wall is not worth a path search: until it is in sight the hostile moves its own way (retreats excepted, which slide along walls)
     c.blocked = c.w > 0 && c.mode !== 'high' && c.mode !== 'retreat' && c.mode !== 'cover' && c.mode !== 'heal' && hyp(c.x - e.x, c.z - e.z) > 3 && !W.los(e.x, e.z, c.x, c.z);
+    if (c.blocked && c.mode === 'form') c.hold = 0; // its slot is behind something: it walks its own way there, at full pace
   }
 
   // per frame, from Enemy.update: blend the hostile's own movement with where its decision wants it
@@ -273,7 +318,7 @@ export class Tactics {
     if (!this.on) return;
     try { this.mods.onDeath(e); } catch (err) { report('tactics:modDeath', err); /* decoration */ }
     const sq = e.squad, led = sq && sq.leader === e;
-    if (sq) { this._leave(e); if (sq.members.length) { this._lead(sq); this._slots(sq); } }
+    if (sq) { const tpl = !!sq.tpl; this._leave(e); if (tpl) { try { this.forms.fallen(sq, e, led); } catch (err) { report('tactics:fallen', err); } } if (sq.members.length && !sq.broken) { this._lead(sq); this._slots(sq); } } // a formation that loses its leader is broken for a while: nobody carries the flag
     if (led || e.def.elite || e.isBoss) this._fall(e);
     if (this.wing.mark === e) this.wing.mark = null;
     if (e.mini) this._miniDown(e);
@@ -358,7 +403,8 @@ export class Tactics {
       if (g.zones && g.zones.orb) g.zones.orb(st.x - (dx / d) * 2.2, st.z - (dz / d) * 2.2, Math.random() < 0.5 ? 'mend' : undefined);
       if (g.fx._hearts) g.fx._hearts(st.x, 2, st.z, 3); if (pl.mech && pl.mech.emote) pl.mech.emote('cheer', 0.6);
     } else g.floatText(st.x, 2.6, st.z, ['Thank you!', 'Bye-bye!', 'Home time!', 'What a nap!'][(Math.random() * 4) | 0], 'cozy');
-    this.acts.push({ m, t: 0, T: TACTICS.wake.walk + (help ? 0.8 : 0), wait: help ? 0.8 : 0.2, ux: dx / d, uz: dz / d, y: st.y || 0 });
+    const away = fleeDir(g, st.x, st.z); // home the way that keeps clear of whoever is still awake (bystanders.js)
+    this.acts.push({ m, t: 0, T: TACTICS.wake.walk + (help ? 0.8 : 0), wait: help ? 0.8 : 0.2, ux: away ? away.x : dx / d, uz: away ? away.z : dz / d, y: st.y || 0 });
   }
   _acts(dt) {
     for (let i = this.acts.length - 1; i >= 0; i--) {
@@ -381,7 +427,7 @@ export class Tactics {
     if (best && best !== Wg.mark && !(Wg.next > g.time)) {
       Wg.mark = best; Wg.next = g.time + T.every; Wg.calls = (Wg.calls || 0) + 1; best.markT = Math.max(best.markT || 0, T.mark);
       g.floatText(best.x, 4.4, best.z, P(['This one first!', 'WING // MARKED']), 'warn'); g.fx.ring(best.x, best.z, best.radius + 2.2, best.radius + 0.4, 0.45, war ? 0x2ee6ff : 0xffd84a, 2);
-      if (Wg.sayT <= 0) { Wg.sayT = T.line; const nm = P(best.name || ['that one', 'CONTACT']); g.banner(war ? `T.A.B.S.: WING HAS ${String(nm).toUpperCase()} MARKED. HIT IT NOW.` : `Tabs: "Your friend is pointing at ${nm}."`, 'info', 2.2); }
+      if (Wg.sayT <= 0) { Wg.sayT = T.line; const nm = P(best.name || ['that one', 'CONTACT']); g.banner(war ? `T.A.B.S.: WING HAS ${String(nm).toUpperCase()} MARKED. HIT IT NOW.` : `Tabs: "Your friend is pointing at ${nm}."`, 'info', 2.2, 'fluff'); }
     } else if (Wg.mark && (!Wg.mark.alive || hyp(Wg.mark.x - pl.x, Wg.mark.z - pl.z) > T.reach + 6)) Wg.mark = null;
     // a pilot out in the open
     Wg.guard = null;
@@ -404,9 +450,10 @@ export class Tactics {
   update(dt) {
     if (!this.on) return;
     const t0 = performance.now(), g = this.g, T = TACTICS;
+    this.cover.update(dt); // no silent fire during a boss fight; leftovers fall back to the boss's flanks (bosscover.js)
     this.mods.update(dt);
     this._minis(dt);
-    if ((this.sqT -= dt) <= 0) { this.sqT = T.squadThink; for (let i = this.squads.length - 1; i >= 0; i--) { let keep = false; try { keep = this._squadThink(this.squads[i]); } catch (err) { keep = true; } if (!keep) { for (const m of this.squads[i].members) if (m.squad === this.squads[i]) m.squad = null; this.squads.splice(i, 1); } } }
+    if ((this.sqT -= dt) <= 0) { this.sqT = T.squadThink; for (let i = this.all.length - 1; i >= 0; i--) { let keep = false; try { keep = this._squadThink(this.all[i]); } catch (err) { keep = true; } if (!keep) { for (const m of this.all[i].members) if (m.squad === this.all[i]) m.squad = null; this.all.splice(i, 1); } } }
     const es = g.enemies;
     for (let i = 0; i < es.length; i++) {
       const e = es[i]; if (!e.alive || e.state !== 'fight') continue;
@@ -415,6 +462,7 @@ export class Tactics {
     }
     this._wing(dt);
     if (this.acts.length) this._acts(dt);
+    try { this.forms.update(dt); } catch (err) { report('tactics:forms', err); }
     const ms = performance.now() - t0 + this._acc; this._acc = 0;
     if (this._skip) { this._skip = false; return; } // the one frame that built the mini-boss is reported apart (perf.build)
     const p = this.perf; p.ms += ms; p.frames++; if (ms > p.max) p.max = ms; p.avg = p.ms / p.frames;
@@ -422,7 +470,7 @@ export class Tactics {
 
   dispose() {
     for (const e of this.minis) { if (e.alive && e.mini.state !== 'fight') { e.alive = false; try { e.dispose(); } catch (err) { report('tactics:miniDispose', err); /* already gone */ } } }
-    this.minis.length = 0; this.mods.dispose(); for (const a of this.acts) this._dropAct(a); this.acts.length = 0;
-    this.squads.length = 0; this.keyed.clear(); this.mat.dispose(); if (this.g.miniBoss) this.g.miniBoss = null;
+    this.minis.length = 0; this.mods.dispose(); this.forms.dispose(); for (const a of this.acts) this._dropAct(a); this.acts.length = 0;
+    this.all.length = 0; this.keyed.clear(); this.mat.dispose(); if (this.g.miniBoss) this.g.miniBoss = null;
   }
 }

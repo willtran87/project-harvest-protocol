@@ -1,3 +1,4 @@
+// @ts-check
 // A mini-boss's company: who comes in with it when it wakes, and who it keeps sending for while it stands.
 // Pure data: src/game/miniboss.js copies each row onto its mini-boss (MINIBOSSES[id].escort / .every / .group / .cap) and
 // tests/balance-sim.mjs reads the same rows. The rule the player learns: defeat the leader and the queue stops.

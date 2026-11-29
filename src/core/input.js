@@ -1,3 +1,4 @@
+// @ts-check
 // Keyboard, mouse and gamepad state.
 // Game logic reads fixed codes (KeyW, Space, KeyF, KeyG ..., and the mouse buttons through `mb`). Rebinding and the gamepad are
 // both mapped onto those codes here, so nothing downstream needs to know which device or key was used.
@@ -56,7 +57,7 @@ export class Input {
     this.enabled = true;
     this.map = {}; // physical code -> logical code (or null when that key was given away)
     this.padMap = buildPadMap(null); this.padCfg = { ...PAD_CFG };
-    this.padAxis = [0, 0]; this.padPrev = []; this.padKeys = new Set(); this.padOn = false; this.padAim = false;
+    this.padAxis = [0, 0]; this.padPrev = []; this.padKeys = new Set(); this.padOn = false; this.padAim = false; this.padPressed = false;
     this.onPad = null; // (name) => void, for menus: 'start', 'a', 'b'
     this.lastDev = 'kb'; this.onDevice = null; // 'kb' | 'pad': which one the player touched last (prompts show its glyphs)
     this.toggle = { dash: false, fire: false }; // comfort: a press latches instead of having to be held
@@ -83,7 +84,7 @@ export class Input {
       this.padAim = false; dev('kb');
     });
     window.addEventListener('keyup', (e) => { const c = this.logical(e.code); if (c) press(c, false); });
-    window.addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); this.padKeys.clear(); this.padPrev = []; this.mb = [false, false, false]; this.phys = [false, false, false]; });
+    window.addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); this.padKeys.clear(); this.padPrev = []; this.padPressed = false; this.mb = [false, false, false]; this.phys = [false, false, false]; });
     window.addEventListener('mousemove', (e) => { this.mx = e.clientX; this.my = e.clientY; this.padAim = false; if (e.movementX || e.movementY) dev('kb'); });
     el.addEventListener('mousedown', (e) => { if (e.button > 2) return; const c = this.logical('Mouse' + e.button); if (c) press(c, true); dev('kb'); });
     window.addEventListener('mouseup', (e) => { if (e.button > 2) return; const c = this.logical('Mouse' + e.button); if (c) press(c, false); });
@@ -102,7 +103,7 @@ export class Input {
 
   down(...codes) { for (const c of codes) if (this.keys.has(c) || this.padKeys.has(c)) return true; return false; }
   hit(...codes) { for (const c of codes) if (this.pressed.has(c)) return true; return false; }
-  endFrame() { this.pressed.clear(); this.mPressed = [false, false, false]; }
+  endFrame() { this.pressed.clear(); this.padPressed = false; this.mPressed = [false, false, false]; }
   axis() {
     let x = 0, y = 0;
     if (this.down('KeyA', 'ArrowLeft')) x -= 1;
@@ -147,6 +148,7 @@ export class Input {
       const b = gp.buttons[i], on = !!(b && (b.pressed || b.value > 0.35)), was = !!this.padPrev[i];
       if (on === was) continue;
       this.padPrev[i] = on; touched = true;
+      if (on) this.padPressed = true;
       if (this.padWait) { if (on) { const f = this.padWait; this.padWait = null; f(i); } continue; } // the settings panel is waiting for a button
       const c = this.padMap[i];
       if (c === 'Escape') { if (on && this.onPad) this.onPad('start'); }

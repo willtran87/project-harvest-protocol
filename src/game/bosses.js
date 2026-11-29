@@ -44,16 +44,37 @@ export class Structure {
       }
     } else if (kind === 'convoy') {
       if (horror) {
-        b.box(P.metal, 4.4, 1.8, 2.6, 0, 1.3, 0); b.box(P.metalD, 4.6, 0.3, 2.8, 0, 0.35, 0); b.tbox(P.metalD, 4.4, 0.5, 2.6, 0.9, 0.8, 0, 2.45, 0);
-        for (const x of [-1.5, 0, 1.5]) { b.gbox(0x7affc8, 1.9, 0.8, 0.7, 0.08, x, 1.4, 1.31); b.gbox(0x7affc8, 1.9, 0.8, 0.7, 0.08, x, 1.4, -1.31); }
-        for (const x of [-1.6, 1.6]) for (const z of [-1, 1]) b.axle(0x1a1a1e, 0.5, 0.4, 10, x, 0.5, z * 1.3);
-        b.gbox(0x7affc8, 2.2, 0.3, 0.14, 0.3, 0, 2.8, 0);
-        b.box(P.cloth1, 1.4, 0.06, 2.7, -1.0, 2.24, 0); // tattered cloth draped over the roof
+        // Nursery Convoy (forward = +x): armored cryo-pod bay, sloped cab nose, twin cryo-ventilators and heavy axles
+        b.cbox(P.metal, 4.1, 1.82, 2.6, -0.18, 1.32, 0, 0.08);
+        b.tbox(P.metal, 0.86, 1.52, 2.48, 0.72, 0.86, 2.12, 1.16, 0, 0, 0, 0, -0.14, 0);
+        b.cbox(P.metalD, 4.72, 0.32, 2.82, 0.02, 0.36, 0, 0.05);
+        b.tbox(P.metalD, 4.2, 0.48, 2.58, 0.9, 0.82, -0.16, 2.46, 0);
+        for (const x of [-1.55, -0.2, 1.15]) for (const s of [-1, 1]) {
+          b.box(0x14181e, 0.9, 0.8, 0.06, x, 1.42, s * 1.3);
+          b.gbox(0x7affc8, 1.9, 0.78, 0.68, 0.07, x, 1.42, s * 1.31);
+        }
+        for (const x of [-1.62, 0, 1.62]) for (const z of [-1, 1]) {
+          b.cyl(0x1a1a1e, 0.52, 0.52, 0.36, 12, x, 0.52, z * 1.32, 1.5708);
+          b.cyl(P.metal, 0.26, 0.26, 0.4, 8, x, 0.52, z * 1.32, 1.5708);
+        }
+        for (const x of [-1.2, 0.5]) { b.cyl(P.metalD, 0.34, 0.38, 0.24, 10, x, 2.76, 0); b.gcyl(0x7affc8, 1.8, 0.24, 0.24, 0.06, 10, x, 2.9, 0); }
+        b.box(P.cloth1, 1.4, 0.06, 2.7, -1.0, 2.24, 0);
       } else {
-        b.box(P.wood, 4.6, 0.2, 2.4, 0, 1.3, 0); for (const x of [-2, 2]) for (const z of [-1, 1]) b.box(P.woodD, 0.24, 1.2, 0.24, x, 0.6, z);
-        b.box(P.cloth2, 4.8, 0.08, 2.6, 0, 1.44, 0); for (let i = 0; i < 6; i++) b.box(P.cloth1, 0.4, 0.09, 2.62, -2 + i * 0.8, 1.45, 0);
-        b.cyl(0xffffff, 0.9, 1.0, 0.5, 12, -1.2, 1.74, 0); b.cyl(P.food1, 0.92, 0.92, 0.12, 12, -1.2, 2.04, 0); b.cyl(0xffffff, 0.6, 0.66, 0.4, 12, -1.2, 2.3, 0); b.ball(0xd8442f, 0.16, 0, -1.2, 2.6, 0);
-        for (let i = 0; i < 5; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.24, 0, 0.3 + (i % 3) * 0.5, 1.7, -0.5 + (i % 2) * 0.9);
+        // Parade Float / Buffet Wagon: ornate spoked wagon wheels, carved chassis beam, draped tablecloth and tiered banquet
+        b.cbox(P.woodD, 4.4, 0.22, 2.0, 0, 0.68, 0, 0.04);
+        b.cbox(P.wood, 4.66, 0.22, 2.44, 0, 1.3, 0, 0.04);
+        for (const x of [-1.65, 1.65]) for (const s of [-1, 1]) {
+          const wz = s * 1.24;
+          b.torus(P.woodD, 0.52, 0.075, x, 0.56, wz, 0, 0, 0, 14);
+          b.torus(0xd8a84a, 0.55, 0.025, x, 0.56, wz, 0, 0, 0, 14);
+          b.cyl(0xd8a84a, 0.14, 0.14, 0.22, 8, x, 0.56, wz, 1.5708);
+          for (let k = 0; k < 4; k++) b.box(P.wood, 0.05, 0.96, 0.05, x, 0.56, wz, 0, 0, k * 0.785);
+        }
+        b.box(P.cloth2, 4.84, 0.09, 2.64, 0, 1.44, 0);
+        for (let i = 0; i < 6; i++) b.box(P.cloth1, 0.42, 0.1, 2.66, -2 + i * 0.8, 1.45, 0);
+        b.cyl(0xffffff, 0.92, 1.02, 0.5, 14, -1.2, 1.74, 0); b.torus(P.food1, 0.92, 0.05, -1.2, 2.02, 0, 1.5708, 0, 0, 14);
+        b.cyl(0xffffff, 0.62, 0.68, 0.42, 12, -1.2, 2.3, 0); b.ball(0xd8442f, 0.16, 1, -1.2, 2.62, 0);
+        for (let i = 0; i < 5; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.24, 1, 0.3 + (i % 3) * 0.5, 1.7, -0.5 + (i % 2) * 0.9);
         b.cyl(P.metal, 0.5, 0.4, 0.5, 10, 1.7, 1.74, 0.3); b.gcyl(P.food2, 1.2, 0.44, 0.44, 0.05, 10, 1.7, 2.0, 0.3);
       }
     } else {
@@ -118,7 +139,8 @@ export class Structure {
     this.ob = game.world.addObstacle({ x, z, hx: this.radius * 0.75, hz: this.radius * 0.75, h: 1.0, alive: true, nobreak: true }); // (it has hull of its own: the level's wrecking does not take it apart under its turning top)
     this.cd = rand(1, 3); this.smokeT = 0; this.t = rand(6);
   }
-  takeDamage(d) {
+  takeDamage(d, info = {}) { // info (where it came from, parry, push) is taken like every hostile's; a structure has no facing to use it on
+    void info;
     if (!this.alive) return 0;
     this.hp -= d;
     this.mat.emissive.setScalar(0.7);
@@ -152,7 +174,7 @@ export class Structure {
     if (this.kind === 'node' && g.state === 'play') {
       this.cd -= dt;
       const pl = g.player;
-      if (this.cd <= 0 && pl.alive) {
+      if (this.cd <= 0 && pl.alive && !(g.boss && g.boss.bk)) { // (a boss on the kit marks what its nodes do: data/bosses.js `setting`. No unmarked shots in a boss fight)
         this.cd = rand(3.2, 4.2);
         const a = Math.atan2(pl.x - this.x, pl.z - this.z);
         for (let i = -1; i <= 1; i += 2) g.proj.spawn({ team: 1, kind: 'bullet', x: this.x, y: 1.7, z: this.z, ang: a + i * 0.12, speed: 13, life: 3, dmg: 15 * g.dmgMul, color: g.shotColor, wid: 0.48, len: 0.6, r: 0.34, k: 2.2 });
@@ -278,7 +300,8 @@ export class Giraffe {
     this.cycle = 0;
   }
 
-  takeDamage(d) {
+  takeDamage(d, info = {}) { // info: facing, parts, parry and stagger were already read by the kit's intake (bosskit.js), which wraps this
+    void info;
     if (!this.alive || this.untargetable) return 0;
     if (this.openUntil > (this.game.time || 0)) d *= 1.6; // a cut trunk line leaves it wide open for a few seconds
     this.hp -= d;
@@ -288,12 +311,12 @@ export class Giraffe {
     if (this.hp <= 0) this.die();
     return d;
   }
-  die() {
+  die(silent = false) {
     const g = this.game;
     this.alive = false;
     if (this.beam) { this.beam.release(); this.beam = null; }
     g.audio.loop('laserBoss', false);
-    g.onBossDeath(this);
+    if (!silent) g.onBossDeath(this);
   }
   finish() {
     const g = this.game;
@@ -310,6 +333,8 @@ export class Giraffe {
     g.scene.remove(this.root);
   }
   headPos(out) { return this.head.localToWorld(out.set(0, -0.05, 2.1)); }
+  // what a landed attack looks like coming out of the head (called from its data, data/bosses.js): rays across a sector
+  rays(a, half, len, n = 5) { const g = this.game, h = this.headPos(_v), hx = h.x, hy = h.y, hz = h.z; for (let i = 0; i < n; i++) { const q = a + (n > 1 ? (i / (n - 1) - 0.5) * 2 * half : 0), sx = Math.sin(q), sz = Math.cos(q), d = Math.min(len, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, len) + 3); g.fx.beam(hx, hy, hz, this.x + sx * d, 0.8, this.z + sz * d, this.shotColor, 0.5, 0.3, 2.6); } g.fx.light(hx, hy, hz, this.shotColor, 12, 0.3); }
 
   // The entrance. It comes down packed: legs folded under a hull that sits on the floor, the neck telescoped, the head bowed onto
   // the hull. Under its name card it unpacks: the legs kick out one after another, the hull is pushed up to its full height, the
@@ -337,7 +362,7 @@ export class Giraffe {
 
   _pose(dt) {
     const root = this.root;
-    root.position.set(this.x, this.y, this.z);
+    root.position.set(this.x, this.y + (this.gy || 0), this.z);
     root.rotation.y = this.heading;
     root.updateMatrixWorld(true);
     _inv.copy(root.matrixWorld).invert();
@@ -345,7 +370,7 @@ export class Giraffe {
     const vlx = this.vx * ch - this.vz * sh, vlz = this.vx * sh + this.vz * ch;
     const g = this.game;
     const bob = this.walker.update(dt, root, _inv, vlx, vlz, Math.hypot(vlx, vlz), this.y > 0.1, (pos) => { g.fx.dust(pos.x, pos.z, 5, 0.6, 3); g.fx.shake(0.12); g.audio.play('step', { pitch: 0.5, vol: 1 }); });
-    this.body.position.y = bob + Math.sin(this.t * 1.7) * 0.06;
+    this.body.position.y = bob + Math.sin(this.t * 1.7) * 0.06 + (this.lift || 0);
     this.neck.rotation.y = clamp(angDiff(this.heading, this.aim), -1.2, 1.2);
     { const sp = Math.hypot(vlx, vlz); this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
     const e = this.mat.emissive;
@@ -366,7 +391,7 @@ export class Giraffe {
     if (!this.alive) { this.t += dt; this.neck.rotation.x = damp(this.neck.rotation.x, 1.1, 2, dt); this.body.position.y -= dt * 0.5; if (Math.random() < dt * 9) { fx.explosion(this.x + rand(-2.5, 2.5), rand(1, 7), this.z + rand(-2.5, 2.5), rand(1.5, 3)); g.audio.play('explode', { size: 1.5, vol: 0.7 }); } return; }
     this.t += dt; this.st -= dt;
     if (this.packK > 0 && !g.drops) this.unpack(1); // nothing to stage the entrance: it is simply there
-    if (!(this.packK > 0)) bossMoves(this, dt, 'Giraffe'); // arena-scale attacks, marked on the ground (moves.js); none while it is still packed
+    const kit = !(this.packK > 0) && bossMoves(this, dt, 'Giraffe') === true; // its attacks: chosen, marked and landed by the kit (bosskit.js, data/bosses.js `Giraffe`); true while the kit has its body. None while it is still packed
     const dx = pl.x - this.x, dz = pl.z - this.z, dist = Math.hypot(dx, dz) || 1;
     const toAng = Math.atan2(dx, dz);
     const rage = this.hp < this.maxHp * 0.4;
@@ -379,8 +404,8 @@ export class Giraffe {
       if (this.packK > 0) this.st = Math.max(this.st, 0.5); // it does not walk off until it has unpacked
       if (this.st <= 0) { this.state = 'walk'; this.st = 1.6; }
     } else if (this.state === 'walk') {
-      if (dist > 9) { mx = dx / dist; mz = dz / dist; }
-      if (this.st <= 0 && active) {
+      if (dist > 9 && !kit) { mx = dx / dist; mz = dz / dist; }
+      if (this.st <= 0 && active && !this.bk) { // (only without the kit, ?bosskit=off: the old unmarked rings, beam, scoops and stomp)
         const frac = this.hp / this.maxHp;
         if (this.decoyAt.length && frac < this.decoyAt[0]) { this.decoyAt.shift(); this.state = 'holo'; this.st = 1.4; g.banner(['It is... multiplying?', 'DREAM PROJECTION ACTIVE'], 'warn', 2); g.audio.play('glitch'); }
         else if (dist < 7.5) { this.state = 'stompTell'; this.st = 0.85; fx.telegraph(this.x, this.z, 8.5, 0.85); }
@@ -449,6 +474,18 @@ export class Giraffe {
       }
     }
 
+    let lift = 0;
+    if ((this.losT = (this.losT || 0) - dt) <= 0) { this.losT = 0.3; this.los = g.world.los(this.x, this.z, pl.x, pl.z); } // the kit reads it: a player sitting in cover gets what comes over cover
+    if (this.bk) { // on the kit: this is only how the body shows what the kit is doing
+      const K = this.bk, id = K.cur && K.cur.id, w = K.state === 'wind';
+      if (kit) aimRate = 0; // the kit turns it while it winds up; otherwise it holds its line
+      if (K.down > 0) { neckPitch = 1.2; lift = -1.0; }                       // staggered: it kneels and the head is on the floor
+      else if (id === 'cherry') neckPitch = w ? -0.3 : 1.3;                   // rears back, then the head comes down and stays down
+      else if (id === 'pour') neckPitch = 0.72;
+      else if (id === 'stomp' || id === 'stride') lift = w ? 0.7 : -0.25;
+      else if (id === 'broadcast') { neckPitch = -0.4; lift = w ? 0.5 : 0; if (this.dish) this.dish.rotation.y += dt * 14; }
+    }
+    this.lift = damp(this.lift || 0, lift, 5, dt);
     const sp = this.def.speed * (rage ? 1.3 : 1);
     const k = 1 - Math.exp(-3 * dt);
     this.vx += (mx * sp - this.vx) * k; this.vz += (mz * sp - this.vz) * k;
@@ -573,6 +610,25 @@ export class Overmind {
     if (!(game.app && game.app.skipCine)) this.unpack(0); // it waits drawn down into itself, and comes up in stages under its name card
     this.ob = game.world.addObstacle(Theme.idx ? { x: 0, z: 0, hx: 3.2, hz: 3.2, h: 1.0, alive: true, nobreak: true } : { x: 0, z: 0, hx: 7.8, hz: 3.0, h: 1.0, alive: true, nobreak: true }); // market: the long table and its chairs
     this.spawnNodes(4);
+    // The three it lays at half health are made now as well, behind the loading screen, hidden and out of play (spawnNodes
+    // stands them up): nothing is built mid-fight (docs/PERFORMANCE.md). They sit in the scene so the warm-up compiles them.
+    this.nodePool = [];
+    for (let i = 0; i < 3; i++) { const s = new Structure(game, 'node', 0, 0, { hp: 520 }); s.alive = false; s.root.visible = false; game.world.removeObstacle(s.ob); this.nodePool.push(s); }
+    // What a fallen node leaves: a stump tall enough to hide behind when the whole Chorus sings (data/bosses.js `unison`).
+    // Seven are made here, hidden, one for every node this fight can have; _stump() stands one up where a node fell.
+    this.stumps = [];
+    for (let i = 0; i < 7; i++) {
+      const sb = new Builder(P);
+      if (horror) { sb.cyl(P.metalD, 1.5, 1.8, 0.6, 8, 0, 0.3, 0); sb.cyl(P.metal, 1.0, 1.3, 2.6, 8, 0, 1.9, 0); sb.cone(P.metalD, 0.9, 1.0, 5, 0.2, 3.6, 0.1, 0.3, 0, 0.4); sb.gcyl(0x4ad8ff, 1.6, 1.05, 1.05, 0.12, 8, 0, 1.2, 0); }
+      else { sb.cyl(P.stoneD, 1.5, 1.8, 0.6, 8, 0, 0.3, 0); sb.cyl(P.stone, 1.0, 1.3, 2.6, 8, 0, 1.9, 0); sb.cyl(0xffffff, 1.3, 1.1, 0.1, 12, 0, 3.26, 0); sb.cone(0xff8ab8, 0.5, 0.9, 4, 0, 3.8, 0); }
+      const m = sb.build(this.mat); m.visible = false; game.scene.add(m); this.stumps.push({ mesh: m, alive: false, used: false });
+    }
+  }
+  _stump(s) {
+    const g = this.game, c = this.stumps.find((q) => !q.used); if (!c) return;
+    c.used = c.alive = true; c.x = s.x; c.z = s.z; c.r = 1.3; c.mesh.position.set(s.x, 0, s.z); c.mesh.visible = true;
+    c.ob = g.world.addObstacle({ x: s.x, z: s.z, hx: 1.3, hz: 1.3, h: 4, alive: true, nobreak: true });
+    (g.arenaCover || (g.arenaCover = [])).push(c); // the stage's cover list (bossstage.js): the Chorus's ultimate burns one away each time
   }
 
   // The reveal. It waits drawn down into itself and comes up in stages under its name card. War: the upper drum rises out of the
@@ -622,8 +678,10 @@ export class Overmind {
     const g = this.game;
     const R = 13;
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * 6.283 + (n === 4 ? 0.785 : this.t);
-      const s = new Structure(g, 'node', Math.cos(a) * R, Math.sin(a) * R, { hp: 520 });
+      const a = (i / n) * 6.283 + (n === 4 ? 0.785 : this.t), x = Math.cos(a) * R, z = Math.sin(a) * R;
+      let s = this.nodePool && this.nodePool.pop(); // the regrown ones come out of the prebuilt pool: stood up, solid, in play
+      if (s) { s.x = x; s.z = z; s.root.position.set(x, 0, z); s.root.visible = true; s.hp = s.maxHp; s.alive = true; s.ob = g.world.addObstacle({ x, z, hx: s.radius * 0.75, hz: s.radius * 0.75, h: 1.0, alive: true, nobreak: true }); }
+      else s = new Structure(g, 'node', x, z, { hp: 520 });
       g.structures.push(s); g.refreshTargets();
       this.nodes.push(s);
       this.links.push({ s, beam: g.fx.holdBeam(0x4ad8ff, 1.8) });
@@ -638,6 +696,7 @@ export class Overmind {
       this.game.fx.sparks(info.x ?? this.x, 2, info.z ?? this.z, 2, 0x4ad8ff, 6);
       this.blockT = (this.blockT || 0);
       if (this.blockT <= 0) { this.blockT = 1.4; this.game.floatText(this.x, 6, this.z, Theme.idx ? 'SHIELDED' : 'Covered!', 'warn'); }
+      if (!this.blockSaid) { this.blockSaid = true; this.game.banner(['The place settings keep it covered: tip them over first', 'CHOIR NODES SHIELD IT. BREAK THE NODES'], 'warn', 3.2, 'obj:chorus'); } // the first time it shrugs a hit off, say why (guide-fix)
       return 0;
     }
     if (this.openUntil > (this.game.time || 0)) d *= 1.6; // a cut trunk line leaves it wide open for a few seconds
@@ -663,7 +722,8 @@ export class Overmind {
     if (this.gone) return;
     this.t += dt;
     if (this.packK > 0 && !g.drops) this.unpack(1); // nothing to stage the reveal: it is simply there
-    if (this.alive && !(this.packK > 0)) bossMoves(this, dt, 'Overmind');
+    if (this.alive && !(this.packK > 0)) bossMoves(this, dt, 'Overmind'); // its attacks: the kit (bosskit.js, data/bosses.js `Overmind`)
+    if (this.bk && this.alive) { const K = this.bk, id = K.cur && K.cur.id; if (K.down > 0) this.brain.position.y -= 0.9; if (id === 'unison' || id === 'horns') this.halo.rotation.y -= dt * 5; this.los = true; }
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
     this.brain.rotation.y += dt * 0.4;
@@ -674,7 +734,7 @@ export class Overmind {
     // shield links
     for (let i = this.links.length - 1; i >= 0; i--) {
       const l = this.links[i];
-      if (!l.s.alive) { l.beam.release(); this.links.splice(i, 1); continue; }
+      if (!l.s.alive) { l.beam.release(); this.links.splice(i, 1); try { this._stump(l.s); } catch (e) { report('bosses:stump', e); } continue; }
       l.beam.set(l.s.x, 4.4, l.s.z, 0, 4.4, 0, 0.1 + Math.sin(this.t * 14 + i) * 0.05);
     }
     const was = this.shielded;
@@ -686,8 +746,14 @@ export class Overmind {
     const frac = this.hp / this.maxHp;
     const active = pl.alive && g.state === 'play';
     if (!active) return;
-    if (!this.regrown && frac < 0.5 && !this.shielded) { this.regrown = true; this.spawnNodes(3); g.banner(['It is laying new places!', 'CHOIR NODES REGROWN'], 'warn', 2.2); g.audio.play('warn2'); this._endAttack(); }
+    if (!this.regrown && frac < 0.5 && !this.shielded) { this.regrown = true; this.spawnNodes(3); g.banner(['It is laying new places! They feed it until you clear them.', 'CHOIR NODES REGROWN // REPAIRING IT UNTIL CUT'], 'warn', 2.6); g.audio.play('warn2'); this._endAttack(); }
+    // (boss-fights) the regrown nodes mend it while they stand: 0.3% of its hull a second each, never past 62%. Cut them.
+    if (this.regrown && this.shielded && this.bk && this.hp < this.maxHp * 0.62) {
+      this.hp = Math.min(this.maxHp * 0.62, this.hp + this.maxHp * 0.003 * this.links.length * dt);
+      this.mendT = (this.mendT || 0) - dt; if (this.mendT <= 0) { this.mendT = 1.4; g.floatText(this.x, 6.6, this.z, Theme.idx ? '+ REPAIRING' : '+ Being looked after', 'warn'); }
+    }
     const rage = frac < 0.5;
+    if (this.bk) return; // on the kit: none of the unmarked spiral, bursts, rain, beams or filler helpers below (they remain for ?bosskit=off)
     // constant spiral
     this.spT -= dt;
     if (this.spT <= 0) {
@@ -753,5 +819,5 @@ export class Overmind {
     }
   }
   _endAttack() { for (const b of this.beams) b.release(); this.beams = []; this.game.audio.loop('laserBoss', false); this.state = 'idle'; this.st = this.hp < this.maxHp * 0.5 ? 1.2 : 2.0; }
-  dispose() { this._stopBeams(); if (this.root.parent) { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
+  dispose() { this._stopBeams(); for (const s of this.nodePool || []) { try { s.dispose(); } catch (e) { /* already gone */ } } this.nodePool = []; for (const c of this.stumps || []) { if (c.mesh.parent) c.mesh.parent.remove(c.mesh); if (c.mesh.geometry) c.mesh.geometry.dispose(); c.mesh.geometry = null; } if (this.root.parent) { this.root.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.root); } this.mat.dispose(); }
 }

@@ -1,0 +1,52 @@
+/* The boss bar's second storey (ui/bossbar.js): phase notches, the stagger meter, part chips, the attack call, the hit cue. */
+#hud .boss .meter .bk-ticks { position: absolute; inset: 0; pointer-events: none; }
+#hud .boss .meter .bk-ticks i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); opacity: 0.8; }
+#hud .boss .bk { margin-top: 4px; font-family: var(--font-head); text-transform: var(--caps); font-size: 10px; line-height: 1.2; color: var(--ink); }
+#hud .boss .bk.hidden { display: none; } /* (shown or hidden by bossbar.js alone: the HUD warm-up's copy must be able to draw it) */
+.bk-stag { display: flex; align-items: center; gap: 6px; }
+.bk-stag .bk-lab { flex: 0 0 auto; min-width: 58px; text-align: left; color: var(--ink2); }
+.bk-stag .bk-m { flex: 1 1 auto; height: 5px; background: var(--dim); position: relative; overflow: hidden; border-radius: calc(var(--panel-radius) * 0.3); }
+.bk-stag .bk-m i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); transition: width 0.1s linear; }
+.bk-stag.down .bk-lab { color: var(--gold); }
+.bk-stag.down .bk-m i { background: #fff; animation: bkpulse 0.4s steps(2) infinite; }
+.bk-stag.lock .bk-m i { background: var(--ink2); }
+@keyframes bkpulse { 50% { opacity: 0.55; } }
+.bk-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 4px; }
+.bk-parts { display: contents; }
+.bk-chip { position: relative; padding: 1px 6px; border: 1px solid var(--line); background: var(--bg2); overflow: hidden; white-space: nowrap; border-radius: calc(var(--panel-radius) * 0.4); }
+.bk-chip.hidden { display: none; }
+.bk-part b { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--gold); }
+.bk-part.hot { border-color: var(--gold); }
+.bk-part.gone { text-decoration: line-through; opacity: 0.5; border-style: dashed; }
+.bk-ward { border-color: #6fd0ff; color: #6fd0ff; }
+.bk-rage { border-color: var(--bad); color: var(--bad); }
+.bk-rage.on { background: var(--bad); color: #fff; animation: bkpulse 0.6s steps(2) infinite; }
+.bk-call { display: flex; align-items: center; justify-content: center; gap: 6px; height: 0; opacity: 0; overflow: hidden; font-size: 13px; color: var(--bad); transition: opacity 0.1s; }
+.bk-call.on { height: 20px; margin-top: 4px; opacity: 1; }
+.bk-call[data-tier='ultimate'] { font-size: 16px; animation: bkpulse 0.5s steps(2) infinite; }
+.bk-g { display: inline-flex; flex: 0 0 auto; }
+.bk-g i { display: inline-block; width: 14px; height: 14px; }
+.bk-g[data-shape] i { display: none; }
+.bk-g[data-shape='l'] .g-l, .bk-g[data-shape='c'] .g-c, .bk-g[data-shape='k'] .g-k, .bk-g[data-shape='ring'] .g-ring { display: inline-block; }
+.bk-g svg { width: 100%; height: 100%; fill: currentColor; stroke: currentColor; display: block; }
+.bk.f-down { animation: bkdown 0.5s; } .bk.f-part { animation: bkdown 0.35s; } .bk.f-phase { animation: bkphase 0.7s; }
+@keyframes bkdown { 20% { filter: brightness(2.2); transform: translateY(2px); } }
+@keyframes bkphase { 15% { filter: brightness(2.4); } 40% { filter: brightness(0.8); } 60% { filter: brightness(1.8); } }
+/* why I got hit */
+#bk-hit { position: absolute; left: 50%; bottom: 23vh; transform: translateX(-50%); min-width: 240px; max-width: min(520px, 60vw); padding: 6px 12px 7px; text-align: center; opacity: 0; pointer-events: none; }
+#bk-hit.on { animation: bkhit 2.4s both; }
+@keyframes bkhit { 0% { opacity: 0; transform: translateX(-50%) scale(1.25); } 6% { opacity: 1; transform: translateX(-50%) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; } }
+#bk-hit .bk-h1 { display: flex; align-items: center; justify-content: center; gap: 8px; font-family: var(--font-head); text-transform: var(--caps); font-size: 16px; font-weight: 700; color: var(--bad); }
+#bk-hit .bk-g i { width: 18px; height: 18px; }
+#bk-hit .bk-p { color: var(--ink); }
+#bk-hit .bk-h2 { margin-top: 2px; font-size: 12px; color: var(--ink2); }
+/* the result screen after losing to a boss: what hit most, and the answer to it */
+.bosstip { margin: 8px 0 2px; padding: 7px 10px; border: 1px dashed var(--line); text-align: left; font-size: 13px; line-height: 1.35; }
+.bosstip b { display: block; font-family: var(--font-head); text-transform: var(--caps); color: var(--bad); margin-bottom: 2px; }
+body[data-theme='cozy'] #hud .boss .bk { font-size: 11px; }
+body[data-theme='cozy'] .bk-stag .bk-m i { background: #c9a8ff; }
+body[data-theme='cozy'] .bk-stag.down .bk-m i { background: #fff4e0; }
+body[data-theme='cozy'] .bk-part b { background: #c9a8ff; }
+body[data-theme='cozy'] .bk-call, body[data-theme='cozy'] #bk-hit .bk-h1 { color: #7a5aa8; }
+body.cb .bk-stag .bk-m i { background: #ffd21a; }
+body.noshake .bk.f-down, body.noshake .bk.f-part, body.noshake .bk.f-phase, body.noshake .bk-stag.down .bk-m i, body.noshake .bk-rage.on, body.noshake .bk-call[data-tier='ultimate'] { animation: none; }

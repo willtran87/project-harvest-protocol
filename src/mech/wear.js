@@ -1,3 +1,4 @@
+// @ts-check
 // Things a frame can wear: hats and scarves. Drawn straight into whatever Builder is passed in, so a hat costs no extra mesh:
 // it becomes part of the head it sits on (frames), or of the villager it belongs to.
 // o = { ty: top of the skull, cz: skull centre z, r: skull radius, ny: neck height, nr: neck radius, col, alt, war }
@@ -5,30 +6,30 @@ const H = Math.PI / 2, TAU = Math.PI * 2;
 const CREAM = 0xfff6e8, STRAW = 0xe8c878, STRAW_D = 0xc8a050;
 
 function scarf(b, o, long) {
-  const { ny, nr, cz, col, alt } = o, t = Math.max(0.055, nr * 0.2);
-  b.torus(col, nr, t, 0, ny, cz, H, 0, 0, 12);
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.3; b.ball(alt, t * 0.8, 0, Math.cos(a) * nr, ny + 0.012, cz + Math.sin(a) * nr, 1.5, 1.04, 1.5); } // stripes round the wrap
-  b.ball(col, t * 1.5, 0, nr * 0.62, ny - 0.01, cz + nr * 0.8, 1, 0.9, 0.9);                                                                              // the knot
+  const { ny, nr, col, alt } = o, nz = o.nz ?? o.cz, t = Math.max(0.055, nr * 0.2);
+  b.torus(col, nr, t, 0, ny, nz, H, 0, 0, 12);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.3; b.ball(alt, t * 0.8, 0, Math.cos(a) * nr, ny + 0.012, nz + Math.sin(a) * nr, 1.5, 1.04, 1.5); } // stripes round the wrap
+  b.ball(col, t * 1.5, 0, nr * 0.62, ny - 0.01, nz + nr * 0.8, 1, 0.9, 0.9);                                                                              // the knot
   const L = long ? 0.62 : 0.3;
   b.flex(0.5, true);
-  b.rbox(col, t * 2.2, L, t * 0.9, nr * 0.62, ny - L / 2 - 0.03, cz + nr * 0.86, 0.03, 0.12, 0, -0.1);
-  b.rbox(alt, t * 2.3, 0.07, t * 0.95, nr * 0.63 + 0.02, ny - L * 0.55, cz + nr * 0.88, 0.02, 0.12, 0, -0.1);
-  b.rbox(alt, t * 2.3, 0.07, t * 0.95, nr * 0.66 + 0.04, ny - L * 0.9, cz + nr * 0.9, 0.02, 0.12, 0, -0.1);
-  if (long) { b.rbox(col, t * 2.0, L * 0.7, t * 0.9, nr * 0.2, ny - L * 0.35 - 0.03, cz - nr * 0.95, 0.03, -0.25, 0, 0.12); b.rbox(alt, t * 2.1, 0.07, t * 0.95, nr * 0.16, ny - L * 0.62, cz - nr * 1.02, 0.02, -0.25, 0, 0.12); }
+  b.rbox(col, t * 2.2, L, t * 0.9, nr * 0.62, ny - L / 2 - 0.03, nz + nr * 0.86, 0.03, 0.12, 0, -0.1);
+  b.rbox(alt, t * 2.3, 0.07, t * 0.95, nr * 0.63 + 0.02, ny - L * 0.55, nz + nr * 0.88, 0.02, 0.12, 0, -0.1);
+  b.rbox(alt, t * 2.3, 0.07, t * 0.95, nr * 0.66 + 0.04, ny - L * 0.9, nz + nr * 0.9, 0.02, 0.12, 0, -0.1);
+  if (long) { b.rbox(col, t * 2.0, L * 0.7, t * 0.9, nr * 0.2, ny - L * 0.35 - 0.03, nz - nr * 0.95, 0.03, -0.25, 0, 0.12); b.rbox(alt, t * 2.1, 0.07, t * 0.95, nr * 0.16, ny - L * 0.62, nz - nr * 1.02, 0.02, -0.25, 0, 0.12); }
   b.flex(0);
 }
 
 function kerchief(b, o) {
-  const { ny, nr, cz, col, alt } = o, t = Math.max(0.045, nr * 0.16);
-  b.torus(col, nr, t, 0, ny, cz, H, 0, 0, 12);
-  b.cone(col, nr * 0.6, nr * 0.75, 3, 0, ny - nr * 0.34, cz + nr * 0.92, Math.PI + 0.2, 0, 0);
-  b.ball(alt, t * 1.1, 0, 0, ny, cz + nr + t * 0.4);
+  const { ny, nr, col, alt } = o, nz = o.nz ?? o.cz, t = Math.max(0.045, nr * 0.16);
+  b.torus(col, nr, t, 0, ny, nz, H, 0, 0, 12);
+  b.cone(col, nr * 0.6, nr * 0.75, 3, 0, ny - nr * 0.34, nz + nr * 0.92, Math.PI + 0.2, 0, 0);
+  b.ball(alt, t * 1.1, 0, 0, ny, nz + nr + t * 0.4);
 }
 
 export function wearOn(b, kind, o) {
-  const { ty, cz, r, col, alt = CREAM, war } = o;
+  const { ty, cz, r, col, alt = CREAM, war } = o, nz = o.nz ?? cz;
   if (war) { // the war layer reads the same slot as issued kit: a field cap, or a neck shroud
-    if (kind === 'scarf') { b.torus('K', o.nr, Math.max(0.06, o.nr * 0.22), 0, o.ny, cz, H, 0, 0, 10); b.cbox('M', o.nr * 1.3, 0.3, 0.05, 0, o.ny - 0.16, cz + o.nr * 0.9, 0.02, 0.15); return; }
+    if (kind === 'scarf') { b.torus('K', o.nr, Math.max(0.06, o.nr * 0.22), 0, o.ny, nz, H, 0, 0, 10); b.cbox('M', o.nr * 1.3, 0.3, 0.05, 0, o.ny - 0.16, nz + o.nr * 0.9, 0.02, 0.15); return; }
     b.cyl('K', r * 0.98, r * 1.06, 0.14, 8, 0, ty + 0.05, cz); b.cbox('M', r * 1.5, 0.04, r * 0.9, 0, ty + 0.0, cz + r * 0.95, 0.015, 0.12); b.box(kind === 'crown' ? 'L' : 'B', r * 0.5, 0.06, 0.03, 0, ty + 0.06, cz + r * 1.03);
     if (kind === 'crown') for (const s of [1, -1]) b.box('L', 0.05, 0.05, 0.05, s * r * 0.5, ty + 0.14, cz);
     return;

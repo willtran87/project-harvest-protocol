@@ -1,3 +1,4 @@
+// @ts-check
 // The build screen (the Kitchen / the Frame Bay): parts browser, stat sheet, outfits, frame markers, keyboard and pad navigation.
 // ui.js owns the hub shell (top bar, mission list); this owns everything between the two side panels on the hangar tab.
 import './hangar.css';
@@ -8,23 +9,28 @@ import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDp
 import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
 import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
 import { limbText, limbSig } from '../mech/limb-sigs.js';
+import { frameText, dashName, OPTIC, REACTOR, WEIGHT_PERK } from '../mech/frame-data.js';
+import { DEFENCE, DEF_TEXT, RES_TEXT, RES_KEYS } from '../mech/defence-data.js';
 import { REF } from '../mech/species-ref.js';
-import { thumb, frameThumb, objThumb } from './thumbs.js';
+import { thumb, madeThumb, hasThumb, warmThumbRenderer, frameThumb, objThumb } from './thumbs.js';
+import { pilotThumb, madePilotThumb } from './portraits.js';
 import { Builder, toonMat, BASE_PAL, setSkinPat } from '../gfx/build.js';
 import { clamp } from '../core/util.js';
 import { DEFAULT_BINDS, ECON } from '../core/save.js';
 import { MISSIONS } from '../data/missions.js';
-import { GROUPS, groupOf, roleOf, sheetStats, voc } from './ui.js';
+import { GROUPS, groupOf, groupSlots, roleOf, sheetStats, voc } from './ui.js';
+import { partChips, renderChip, againstTags, PAIRED_SLOT, isDefaultSlotPart, otherSideLabel } from './hangar-chips.js';
 
 // The test range's level: flagged `bare`, so content, tram boarders and the rest leave it alone. It is not in MISSIONS and saves nothing.
 const RANGE = { id: 'range', bare: true, arena: 'patio', seed: 7, reward: 0, par: 0, layout: 'open', shape: 'arena', sets: ['statue', 'gazebo'], name: ['Test kitchen', 'Test range'], brief: ['', ''],
   goal: ['Try the outfit. Nothing is spent or earned.', 'TEST RANGE // NO STAKES'], threats: [], roster: { lean: [], slots: [] }, obj: { type: 'range' } };
 
-const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (cozy, war) => (Theme.idx ? war : cozy);
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const keyName = (c) => ({ Space: 'Space', ShiftLeft: 'L Shift', ControlLeft: 'L Ctrl' }[c] || String(c || '?').replace(/^Key|^Digit/, ''));
+const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 
 // category glyphs for the rail
@@ -47,6 +53,12 @@ const BLOCKS = [
     { k: 'regen', n: ['Refill', 'Regen'], max: 60, f: ps, tip: 'How quickly energy comes back each second.' },
     { k: 'cooling', n: ['Cool-down', 'Cooling'], max: 34, f: ps, tip: 'How quickly heat drains away each second.' },
     { k: 'heatCap', n: ['Spice cap', 'Heat cap'], max: 220, f: r0, tip: 'How much heat builds up before an overheat locks the weapons.' }] },
+  // defence types (mech/defence-data.js): what the fitted parts lean to. The build is named for the largest, beside the heading;
+  // resistances to named threats are written out under the rows.
+  { n: ['Taking knocks', 'Defence'], tag: (S, ti) => (S.def && S.def.type ? DEF_TEXT[S.def.type].build[ti] : ''), foot: (S, ti) => resLine(S, ti), rows: [ // (the foot is one line, cut with … where the panel is narrow; whole in its tip and on the talents page)
+    { k: 'plate', n: DEF_TEXT.plate.n, max: 4, f: (v) => (v ? '−' + f1(v) + L(' a knock', ' / hit') : '–'), tip: 'A flat amount taken off every knock that lands, never more than half of it. Best against lots of small ones; a big one barely notices.' },
+    { k: 'ward', n: DEF_TEXT.shield.n, max: 200, f: (v) => (v ? r0(v) : '–'), tip: `A layer that soaks up whatever lands before your own bar is touched, and comes back after ${DEFENCE.shield.delay} seconds without a knock. Best against big ones with a pause between; a steady stream keeps it off.` },
+    { k: 'graze', n: DEF_TEXT.evade.n, max: DEFENCE.evade.grazeMax, f: (v, S) => (v ? '−' + Math.round(v * 100) + '% · ' + S.slip.toFixed(1) + 's' : '–'), tip: 'For this long after a dash begins, anything that lands is cut by this much; the dash also comes back sooner. Best against anything marked on the ground, if you move.' }] },
   { n: ['Getting about', 'Movement'], rows: [
     { k: 'speed', n: ['Hustle', 'Speed'], max: 14, f: f1, tip: 'Walking speed, in units per second.' },
     { k: 'radar', n: ['Table map', 'Radar'], max: 90, f: r0, tip: 'How far the corner map sees.' }] },
@@ -58,20 +70,23 @@ const BLOCKS = [
     { k: 'spread', n: ['Scatter', 'Spread'], max: 1.4, f: mul, low: true, tip: 'How much shots wander. Lower is tighter.' },
     { k: 'crit', n: ['Sharp hits', 'Crit'], max: 0.4, f: (v, S) => Math.round(v * 100) + '% ×' + (S.critMul || 2), tip: 'The chance of a critical hit, and how much harder one lands.' }] },
 ];
+// resistances in plain words: "Siege blasts −20%, Shoves −30%" ('' when the build has none)
+const resLine = (S, ti) => { const R = (S.def && S.def.res) || {}, on = RES_KEYS.filter((k) => R[k] > 0); return on.length ? `${ti ? 'Resists' : 'Shrugs off'}: ${on.map((k) => `${RES_TEXT[k].n[ti]} −${Math.round(R[k] * 100)}%`).join(', ')}` : ''; };
 const CAPS = [
   { n: ['Portion', 'Load'], used: 'weight', max: 'load', hard: 'loadMax', tip: 'What every part weighs against what the legs carry. Light frames move a little better and weight starts to tell from about 60%. Past the mark the frame still goes out, up to 115%, but much slower with wide turns and short dashes. Past that it cannot go out.' },
   { n: ['Appetite', 'Power'], used: 'power', max: 'powerOut', tip: 'What every part draws against what the core puts out. Over the limit, the frame cannot go out.' }];
-const SORTS = [['price', 'Price'], ['weight', L('Portion', 'Load')], ['stat', 'Best'], ['new', 'Newest']];
+const SORTS = [['price', ['Price', 'Price']], ['stat', ['Best', 'Best']], ['weight', ['Portion', 'Load']], ['role', ['Kind', 'Role']], ['new', ['Newest', 'Newest']]];
 const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle']; // slots you can point at on the frame (tail and mantle only when the frame has one)
 const CARD_FIT = ['fa', 'f1', 'f2', 'f3', 'f4']; // the card's trims, mildest first (see _fitCard)
 // what "best" sorts by, for each kind of part
-const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99) };
+const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99), dash: (p) => (p.dash ? -(p.dash.cd || 99) : -99), tail: (p) => (p.tv && p.tv.dmg) || 0, mantle: (p) => -(p.mv && p.mv.cd ? p.mv.cd : 99) };
 const ROLE_SCORE = { tough: (S) => S.armor + S.energy, fast: (S) => S.speed * 160 + S.regen * 4 + S.armor * 0.1, hitter: (S) => (S.dpsL + S.dpsR) * 4 + S.armor * 0.1 };
 const ROLE_NAME = { tough: ['Sturdy', 'Tough'], fast: ['Nippy', 'Fast'], hitter: ['Big servings', 'Heavy hitter'] };
 
 export class BuildScreen {
   constructor(ui) {
     this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
+    this.list = /** @type {any[]} */ ([]); this.rg = /** @type {any} */ (null);
     window.addEventListener('keydown', (e) => this._key(e));
     const cv = this.app.canvas; // a click (not a drag) on a part of the frame selects its slot
     if (cv) { cv.addEventListener('pointerdown', (e) => { this._dn = [e.clientX, e.clientY]; });
@@ -79,7 +94,7 @@ export class BuildScreen {
       // pointing at a part of the frame lights its slot tab (and its row, when that slot's list is the one showing)
       cv.addEventListener('pointermove', (e) => { if (!this.on || this.app.dragging) return; const k = this._near(e.clientX, e.clientY); if (k !== this.frameHov) { this.frameHov = k; this._lightSlot(); } });
       cv.addEventListener('pointerleave', () => { if (this.frameHov) { this.frameHov = null; this._lightSlot(); } }); }
-    document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-b="rangeexit"]')) this.rangeExit(); });
+    document.addEventListener('click', (e) => { const t = /** @type {HTMLElement | null} */ (e.target); if (t && t.closest && t.closest('[data-b="rangeexit"]')) this.rangeExit(); });
     // the test range pays nothing and always comes back here
     const app = this.app, end = app.endMission.bind(app), ab = app.abortMission.bind(app);
     app.endMission = (r) => (app.rangeMode ? this.rangeExit() : end(r));
@@ -109,19 +124,16 @@ export class BuildScreen {
       if (q && !(p.name[ti] + ' ' + p.desc[ti] + ' ' + (p.species && REF[p.species] ? REF[p.species].name : '')).toLowerCase().includes(q)) return false;
       return true;
     });
-    const main = MAIN[kind] || (() => 0), isNew = (p) => (this.isNew(p.id) ? 1 : 0);
-    const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[this.sortNow(kind, all)] || ((a, b) => a.price - b.price);
+    const main = MAIN[kind] || (() => 0), isNew = (p) => (this.isNew(p.id) ? 1 : 0), sk = this.sortNow(kind, all);
+    const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), role: (a, b) => a.price - b.price, new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[sk] || ((a, b) => a.price - b.price);
     list = list.sort(by);
-    // what you own comes first; the shelf below it is grouped by what each thing is for
-    const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); };
+    const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); if (sk === 'role') { const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); } return L('On the shelf', 'For sale'); };
     const out = list.map((p) => ({ id: p.id, type: 'part', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.loadout[slot] === p.id, sec: secOf(p) }));
     const order = []; for (const it of out) if (!order.includes(it.sec)) order.push(it.sec);
     order.sort((a, b) => (a === L('Yours', 'In stock') ? -1 : b === L('Yours', 'In stock') ? 1 : 0));
-    return out.map((it, i) => [it, i]).sort((a, b) => order.indexOf(a[0].sec) - order.indexOf(b[0].sec) || a[1] - b[1]).map((x) => x[0]);
+    return out.map((it, i) => /** @type {[any, number]} */ ([it, i])).sort((a, b) => order.indexOf(a[0].sec) - order.indexOf(b[0].sec) || a[1] - b[1]).map((x) => x[0]);
   }
-  // The orders this kind of part can be put in: "best" needs a headline number and "portion" needs parts that weigh something.
-  // The order in force is the chosen one where it applies, else by price; each row leads with the number it is ordered by.
-  sortsFor(kind, all) { return SORTS.map((x) => x[0]).filter((k) => (k === 'stat' ? !!MAIN[kind] : k === 'weight' ? (all || []).some((p) => p.weight) : true)); }
+  sortsFor(kind, all) { return SORTS.map((x) => x[0]).filter((k) => (k === 'stat' ? !!MAIN[kind] : k === 'weight' ? (all || []).some((p) => p.weight) : k === 'role' ? (all || []).some((p) => roleOf(p)) : true)); }
   sortNow(kind, all) { const B = this.hs().b, ok = this.sortsFor(kind, all); return ok.includes(B.sort) ? B.sort : 'price'; }
   // rows under collapsible section headers; data-i counts only the rows drawn, so keys and pad walk what is on screen
   listHtml(list) {
@@ -137,39 +149,27 @@ export class BuildScreen {
   }
   // NEW: something you could not afford the last time you looked, and can now
   isNew(id) { const s = this.app.save, p = PARTS[id]; return !!p && Array.isArray(s.seenParts) && !s.owned.includes(id) && p.price <= s.scrap && !s.seenParts.includes(id); }
+  slotHasNew(slot) { const kind = SLOT_KIND[slot]; return !!kind && PART_LIST.some((p) => p.kind === kind && this.isNew(p.id)); }
   seen(id) { const s = this.app.save; if (Array.isArray(s.seenParts) && this.isNew(id)) { s.seenParts.push(id); this.app.saveNow(); } }
-  // the numbers on a part, each against the part in the slot now: { k, v, a, b, low }
-  chips(p) {
-    const s = this.app.save, slot = this.hs().slot, c = [];
-    if (!p || !p.kind) return c;
-    const q = s.loadout[slot] === p.id ? null : PARTS[s.loadout[slot]], Q = q || {};
-    const chip = (k, v, a, b, low, id) => c.push({ k, v, a, b: q ? b : undefined, low, id });
-    const heatOf = (x) => (x.wk === 'laser' ? x.heat : x.wk === 'flame' ? Math.round(x.heat * x.rate) : x.heat);
-    if (p.kind === 'weapon') {
-      const dp = weaponDps(p);
-      chip(L('Per second', 'DPS'), Math.round(dp), dp, q ? weaponDps(q) : undefined, false, 'main');
-      chip(L('Reach', 'Range'), p.range, p.range, Q.range);
-      chip(w('heat'), p.wk === 'laser' ? p.heat + '/s' : p.wk === 'flame' ? Math.round(p.heat * p.rate) + '/s' : p.heat, heatOf(p), q ? heatOf(Q) : undefined, true);
-      chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : p.lob && p.lob.n > 1 ? '×' + p.lob.n : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) : undefined);
-    }
-    if (p.kind === 'legs') { chip(L('Carries', 'Carry'), p.load, p.load, Q.load); chip(w('speed'), p.speed, p.speed, Q.speed, false, 'main'); chip('Dash', { boost: L('Slide', 'Boost'), jump: L('Hop', 'Jump'), ram: L('Barge', 'Ram') }[p.dash.type]); }
-    if (p.kind === 'core') { chip(L('Feeds', 'Output'), p.powerOut, p.powerOut, Q.powerOut, false, 'main'); chip(w('energy'), p.energy, p.energy, Q.energy); }
-    if (p.armor || Q.armor) chip(L('Health', 'Hull'), p.armor || 0, p.armor || 0, Q.armor || 0);
-    if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar, false, 'main'); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
-    if (p.kind === 'core') { chip(L('Refill', 'Regen'), p.regen, p.regen, Q.regen); chip(L('Cool-down', 'Cooling'), p.cooling, p.cooling, Q.cooling); chip(L('Spice cap', 'Heat cap'), p.heatCap, p.heatCap, Q.heatCap); }
-    if (p.kind === 'arms') { chip(L('Serving speed', 'Rate'), '×' + p.rof, p.rof, Q.rof, false, 'main'); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
-    if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true, 'main');
-    if (p.weight || Q.weight) chip(L('Portion', 'Load'), p.weight || 0, p.weight || 0, Q.weight || 0, true, 'weight');
-    if (p.power || Q.power) chip(L('Appetite', 'Power'), p.power || 0, p.power || 0, Q.power || 0, true);
-    return c;
-  }
-  chipHtml(c) { let d = ''; if (typeof c.a === 'number' && typeof c.b === 'number' && Math.abs(c.a - c.b) > 1e-6) { const up = (c.a > c.b) !== !!c.low; d = `<i class="${up ? 'up' : 'dn'}">${c.a > c.b ? '▲' : '▼'}</i>`; } return `<span class="bc ${c.srt ? 'srt' : ''}">${c.srt ? '<u>⇅</u>' : ''}${esc(c.k)} <b>${esc(c.v ?? '')}</b>${d}</span>`; }
-  // owned / in use / can buy / cannot: one badge, a glyph as well as a colour
-  badge(it, srt) { // srt: the list is in price order, so the price badge carries the ⇅ mark
+  chips(/** @type {any} */ p) { return partChips(p, this.hs().slot, this.app.save.loadout, Theme.idx); }
+  against(p) { return againstTags(p, Theme.idx); }
+  chipHtml(c) { return renderChip(c); }
+  // owned / in use / can buy / cannot: one badge, plus an optional hover/focus action pill on list rows
+  badge(it, srt = false, withAct = false) {
     const s = this.app.save, ti = Theme.idx, mk = srt ? '<u class="srtm">⇅</u>' : '';
-    if (it.eq) return `<span class="bdg use">✔ ${esc(it.type === 'pilot' ? L('Driving', 'Seated') : it.type === 'ext' ? L('Packed', 'Fitted') : w('equipped'))}</span>`;
-    if (it.owned) return `<span class="bdg own">● ${esc(w('owned'))}</span>`;
-    return s.scrap >= it.price ? `<span class="bdg buy">${mk}<i class="coin"></i>${it.price.toLocaleString()}</span>` : `<span class="bdg lock" title="${ti ? 'Not enough scrap' : 'Not enough coins'}">${mk}✕ ${it.price.toLocaleString()}</span>`;
+    const bdg = it.eq
+      ? `<span class="bdg use">✔ ${esc(it.type === 'pilot' ? L('Driving', 'Seated') : it.type === 'ext' ? L('Packed', 'Fitted') : w('equipped'))}</span>`
+      : it.owned
+        ? `<span class="bdg own">● ${esc(w('owned'))}</span>`
+        : s.scrap >= it.price
+          ? `<span class="bdg buy">${mk}<i class="coin"></i>${it.price.toLocaleString()}</span>`
+          : `<span class="bdg lock" title="${ti ? 'Not enough scrap' : 'Not enough coins'}">${mk}✕ ${it.price.toLocaleString()}</span>`;
+    if (!withAct) return bdg;
+    let act = '';
+    if (it.eq && it.type === 'ext') act = `<span class="pact alt" data-b="take" data-v="${it.id}">${L('Take out', 'Remove')}</span>`;
+    else if (!it.eq && it.owned) act = `<span class="pact" data-b="take" data-v="${it.id}">${it.type === 'ext' ? L('Pack', 'Fit') : L('Wear', 'Equip')}</span>`;
+    else if (!it.eq && !it.owned && s.scrap >= it.price) act = `<span class="pact buy" data-b="take" data-v="${it.id}">${L('Buy', 'Buy')} · <i class="coin"></i>${it.price.toLocaleString()}</span>`;
+    return `<span class="bcell ${act ? 'hasact' : ''}">${bdg}${act}</span>`;
   }
   // why this cannot simply be worn, in words
   reason(it) {
@@ -186,16 +186,20 @@ export class BuildScreen {
   }
 
   // ---------------- render ----------------
-  render(hub) {
-    const app = this.app, s = app.save, hs = this.hs(), B = hs.b, ti = Theme.idx;
-    if (!Array.isArray(s.seenParts)) s.seenParts = PART_LIST.filter((p) => !s.owned.includes(p.id) && p.price <= s.scrap).map((p) => p.id); // first visit: nothing is news
+  _leftParts() {
+    const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx;
+    if (!Array.isArray(s.seenParts)) s.seenParts = PART_LIST.filter((p) => !s.owned.includes(p.id) && p.price <= s.scrap).map((p) => p.id);
     if (!B.base) B.base = this.snapshot();
+    if (!ti && hs.slot === 'paint') hs.slot = 'pattern';
     if (hs.slot) hs.group = groupOf(hs.slot);
-    const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
+    if (B._lastSlot !== hs.slot) {
+      B._lastSlot = hs.slot;
+      if (B.hov || this.trying) { B.hov = null; this.trying = ''; clearTimeout(this._pvT); clearTimeout(this._dmT); if (!B.prop) this.app.previewPart(null); }
+    }
+    const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0], gSlots = groupSlots(G);
     const slotName = (k) => (k === 'pilot' ? L('Driver', 'Pilot') : k === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
     const slotHas = (k) => (k === 'pilot' ? PILOTS[s.pilot].name[ti] : k === 'ext' ? (s.exts.length ? s.exts.map((id) => EXTS[id].name[ti]).join(', ') : '–') : k === 'paint' ? '' : (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti]);
-    const rail = GROUPS.map((g) => `<button class="rb ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}" data-tip="${esc(g.n[ti])}"><i>${ICON[g.id] ? ICON[g.id]() : '•'}</i><span>${esc(g.n[ti])}</span></button>`).join(''); // the rail is the part categories and nothing else
-    // The four tools live behind one button at the end of the slot tabs. Each keeps its key (P, O, Z), so the menu is for finding them.
+    const rail = GROUPS.map((g) => { const gNew = G.id !== g.id && groupSlots(g).some((sl) => this.slotHasNew(sl)); return `<button class="rb ${G.id === g.id ? 'on' : ''}" data-a="group" data-v="${g.id}" data-tip="${esc(g.n[ti])}"><i>${ICON[g.id] ? ICON[g.id]() : '•'}</i><span>${esc(g.n[ti])}</span>${gNew ? '<u class="snew" aria-hidden="true"></u>' : ''}</button>`; }).join('');
     const dirty = !!B.base && B.base !== this.snapshot();
     const mi = (b, ic, name, key, tip, off, on) => `<button class="mi ${on ? 'on' : ''}" role="menuitem" data-b="${b}" ${off ? 'disabled' : ''} data-tip="${esc(tip)}"><i>${ic}</i><span>${esc(name)}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
     const menu = B.menu ? `<div class="bmenu" id="bmenu" role="menu" aria-label="${L('More', 'More')}">`
@@ -204,8 +208,9 @@ export class BuildScreen {
       + mi('undo', '↶', L('Undo', 'Undo'), 'Z', L('Put back the last change.', 'Undo the last change.'), !B.undo.length)
       + mi('reset', '⟲', L('Reset', 'Reset'), '', L('Back to how you walked in.', 'Revert to the build you arrived with.'), !dirty) + `</div>` : '';
     const more = `<button class="bmore ${B.menu || B.drawer ? 'on' : ''}" data-b="menu" aria-haspopup="menu" aria-expanded="${B.menu ? 'true' : 'false'}" data-tip="${L('Pick for me, kept outfits, undo, reset', 'Quick picks, saved builds, undo, reset')}"><i>☰</i><span>${L('More', 'More')}</span></button>`;
-    const nS = G.slots.length, cols = nS <= 3 ? nS : nS === 4 ? 2 : 3, shortN = (k) => (nS >= 5 ? slotName(k).replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^Wheels & Feet$/i, 'Feet').replace(/^L (WEAPON|WPN) MOD$/i, 'L MOD').replace(/^R (WEAPON|WPN) MOD$/i, 'R MOD') : slotName(k)); // up to three in a row; five or more sit three across with short names and no picture
-    const slots = `<div class="bslots ${nS >= 5 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${G.slots.map((k) => `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}" data-tip="${esc(slotName(k))}${slotHas(k) ? ': ' + esc(slotHas(k)) : ''}">${SLOT_KIND[k] && PARTS[s.loadout[k]] && thumb(s.loadout[k], s.paint) ? `<img class="sth" src="${thumb(s.loadout[k], s.paint)}" alt="">` : ''}<span>${esc(shortN(k))}</span></button>`).join('')}</div>`; // one line each: the worn part is the little picture, its name is in the tip and on the card
+    const nS = gSlots.length, cols = nS <= 3 ? nS : nS === 4 ? 2 : 3, shortN = (k) => (nS >= 4 ? slotName(k).replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^Wheels & Feet$/i, 'Feet').replace(/^L (WEAPON|WPN) MOD$/i, 'L MOD').replace(/^R (WEAPON|WPN) MOD$/i, 'R MOD') : slotName(k));
+    const OPT_SLOTS = ['bl', 'br', 'sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'tail', 'mantle', 'pattern', 'flair'];
+    const slots = `<div class="bslots ${nS >= 5 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${gSlots.map((k) => { const stImg = k === 'pilot' ? this._imgHtml('pilot', s.pilot, 'sth') : SLOT_KIND[k] && SLOT_KIND[k] !== 'pattern' && PARTS[s.loadout[k]] ? this._imgHtml('part', s.loadout[k], 'sth') : ''; const hasOpt = k === 'ext' ? s.exts.length > 0 : OPT_SLOTS.includes(k) && !isDefaultSlotPart(k, s.loadout[k]); const hasNew = hs.slot !== k && this.slotHasNew(k); return `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}" data-tip="${esc(slotName(k))}${slotHas(k) ? ': ' + esc(slotHas(k)) : ''}">${stImg}<span>${esc(shortN(k))}</span>${hasOpt ? '<u class="sdot" aria-hidden="true"></u>' : ''}${hasNew ? '<u class="snew" aria-hidden="true"></u>' : ''}</button>`; }).join('')}</div>`;
     let tools = '', body;
     if (hs.slot === 'paint') {
       const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-a="paint" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
@@ -217,119 +222,291 @@ export class BuildScreen {
         const species = [...new Set(all.map((p) => p.species).filter((x) => x && REF[x]))].sort((a, b) => REF[a].name.localeCompare(REF[b].name));
         const roles = [...new Set(all.map((p) => { const r = roleOf(p); return r ? r[ti] : ''; }).filter(Boolean))];
         const nf = (F.own !== 'all' ? 1 : 0) + (F.sp ? 1 : 0) + (F.role ? 1 : 0), on = nf || B.q;
-        const sortK = this.sortNow(SLOT_KIND[hs.slot], all), sortN = (SORTS.find((x) => x[0] === sortK) || SORTS[0]), sortL = sortK === 'weight' ? L('Portion', 'Load') : sortN[1];
+        const sortK = this.sortNow(SLOT_KIND[hs.slot], all), sortN = (SORTS.find((x) => x[0] === sortK) || SORTS[0]), sortL = sortN[1][ti];
+        const ownLbl = F.own === 'owned' ? L('In pantry', 'In stock') : F.own === 'shop' ? L('Can buy', 'Affordable') : '';
+        const actSummary = !B.filt && nf ? `<div class="trow sp activef">${ownLbl ? `<button class="fbtn on" data-a="fown" data-v="all">${esc(ownLbl)} ×</button>` : ''}${F.role ? `<button class="fbtn on" data-b="frole" data-v="${esc(F.role)}">${esc(F.role)} ×</button>` : ''}${F.sp && REF[F.sp] ? `<button class="fbtn on" data-b="fsp" data-v="${F.sp}">${esc(REF[F.sp].name)} ×</button>` : ''}</div>` : '';
         tools = `<div class="btools">
-          <div class="trow"><input class="bq" data-bq type="search" placeholder="${L('Find ( / )', 'Search ( / )')}" value="${esc(B.q)}" aria-label="Search"><button class="fbtn" data-b="sort" data-tip="${L('Change the order. Each row leads with the number it is ordered by (marked ⇅).', 'Change the order. Each row leads with the stat it is sorted by (marked ⇅).')}">⇅ ${esc(sortL)}</button><button class="fbtn" data-b="toeq" data-tip="${L('Back to the one you are wearing (E)', 'Jump to the equipped part (E)')}" aria-label="${L('Show the one in use', 'Jump to equipped')}">◎</button><button class="fbtn ${nf ? 'on' : ''}" data-b="filt" aria-expanded="${B.filt ? 'true' : 'false'}">${L('Filter', 'Filter')}${nf ? ' ' + nf : ''} ${B.filt ? '▴' : '▾'}</button>${on ? `<span class="fcount">${list.length}/${all.length} <button class="fbtn" data-b="fclear" aria-label="Clear filters">×</button></span>` : ''}</div>
-          ${B.filt || nf ? `<div class="trow sp">${[['all', 'All'], ['owned', L('In pantry', 'In stock')], ['shop', L('Can buy', 'Affordable')]].map(([v, n]) => `<button class="fbtn ${F.own === v ? 'on' : ''}" data-a="fown" data-v="${v}">${n}</button>`).join('')}<span class="sep"></span>${roles.map((x) => `<button class="fbtn ${F.role === x ? 'on' : ''}" data-b="frole" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-          ${species.length > 1 ? (() => { const cap = 4, shown = B.fmore ? species : species.filter((x, i) => i < cap || x === F.sp), rest = species.length - shown.length; // every chip is on screen or counted: no row that scrolls off sideways unannounced
+          <div class="trow"><input class="bq" data-bq type="search" placeholder="${L('Find ( / )', 'Search ( / )')}" value="${esc(B.q)}" aria-label="Search"><button class="fbtn" data-b="sort" data-tip="${L('Change the order. Each row leads with the number it is ordered by (marked ⇅).', 'Change the order. Each row leads with the stat it is sorted by (marked ⇅).')}">⇅ ${esc(sortL)}</button><button class="fbtn" data-b="toeq" data-tip="${L('Back to the one you are wearing (E)', 'Jump to the equipped part (E)')}" aria-label="${L('Show the one in use', 'Jump to equipped')}">◎</button><button class="fbtn ${nf || B.filt ? 'on' : ''}" data-b="filt" aria-expanded="${B.filt ? 'true' : 'false'}">${L('Filter', 'Filter')}${nf ? ' ' + nf : ''} ${B.filt ? '▴' : '▾'}</button><span class="fcount">${on ? `${list.length}/${all.length}` : all.length}${on ? ` <button class="fbtn" data-b="fclear" aria-label="Clear filters">×</button>` : ''}</span></div>
+          ${actSummary}${B.filt ? `<div class="trow sp">${[['all', 'All'], ['owned', L('In pantry', 'In stock')], ['shop', L('Can buy', 'Affordable')]].map(([v, n]) => `<button class="fbtn ${F.own === v ? 'on' : ''}" data-a="fown" data-v="${v}">${n}</button>`).join('')}${roles.length ? `<span class="sep"></span>${roles.map((x) => `<button class="fbtn ${F.role === x ? 'on' : ''}" data-b="frole" data-v="${esc(x)}">${esc(x)}</button>`).join('')}` : ''}</div>
+          ${species.length > 1 ? (() => { const cap = 4, shown = B.fmore ? species : species.filter((x, i) => i < cap || x === F.sp), rest = species.length - shown.length;
             return `<div class="trow sp">${shown.map((x) => `<button class="fbtn ${F.sp === x ? 'on' : ''}" data-b="fsp" data-v="${x}">${esc(REF[x].name)}</button>`).join('')}${rest > 0 || B.fmore ? `<button class="fbtn more" data-b="fmore">${B.fmore ? L('Fewer ▴', 'Fewer ▴') : `+${rest} ${L('more animals ▾', 'more lines ▾')}`}</button>` : ''}</div>`; })() : ''}` : ''}</div>`;
       }
       const note = hs.slot === 'ext' ? `<div class="bnote">${ti ? `Fit up to ${extSlots(s.loadout)} extensions. Bigger bodies have more sockets.` : `Pack up to ${EXT_SLOTS} extras. Pick one to put it in or take it out.`}</div>` : '';
-      const lkey = [hs.slot, B.sort, B.q, JSON.stringify(hs.filt), JSON.stringify(B.fold || {})].join('|'), fresh = B.lkey !== undefined && B.lkey !== lkey; B.lkey = lkey; // a new list (slot, order, filter) eases in; a redraw of the same one does not
+      const lkey = [hs.slot, B.sort, B.q, JSON.stringify(hs.filt), JSON.stringify(B.fold || {})].join('|'), fresh = B.lkey !== undefined && B.lkey !== lkey; B.lkey = lkey;
       body = `<div class="parts blist ${fresh ? 'fresh' : ''}" id="blist">${note}${this.listHtml(list)}</div><div class="bpos" id="bpos" aria-hidden="true"></div><div class="bdetail" id="bdetail"></div>`;
     }
-    const tut = s.tut || (s.tut = {});
-    hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain"><div class="bhead ${nS > 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}</div></div>`));
-    if (B.drawer) hub.append(el(this.drawerHtml())); // a pop-over beside the panel: the list stays in view
+    return { rail, mainHtml: `<div class="bhead ${nS > 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}` };
+  }
+  _hintInner() {
+    const s = this.app.save, B = this.hs().b, tut = s.tut || (s.tut = {});
+    if (B.hide) return `<button class="fbtn on" data-b="hide">${L('Show the panels (H)', 'Show panels (H)')}</button>`;
+    const showCoach = !tut.hangarHint && !B.drawer && tut.hangarTour;
+    return `${showCoach ? `<span class="coach">${L('Drag to turn · click a part to pick it', 'Drag to rotate · click a part to select it')} <button class="fbtn" data-b="hintok">${L('Got it', 'OK')}</button></span>` : ''}<button class="fbtn" data-b="hide" data-tip="${L('Tuck the panels away and look at the frame', 'Hide the panels and look at the frame')}">${L('Hide panels (H)', 'Hide panels (H)')}</button><button class="fbtn" data-b="view" data-tip="${L('Turn it back to face you', 'Reset the view')}">${L('Face me (R)', 'Reset (R)')}</button><button class="fbtn" data-b="range" data-tip="${L('Try this outfit on some practice dummies. Nothing is spent or earned.', 'Try this build against dummies. Nothing is spent or earned.')}">${L('Test kitchen', 'Test range')}</button>`;
+  }
+  _goInner() {
+    const s = this.app.save, B = this.hs().b, st = computeStats(s.loadout);
+    const nC = B.undo.length, spent = (B.bought || []).reduce((a, x) => a + (x.price || 0), 0);
+    const sum = !nC && !spent ? '' : `<div class="panel bsum" id="bsum"><span>${nC} ${nC === 1 ? L('change', 'change') : L('changes', 'changes')}${spent ? ` · <i class="coin"></i>${spent.toLocaleString()} ${L('spent', 'spent')}` : ''}</span><button class="fbtn" data-b="undo" ${nC ? '' : 'disabled'} data-tip="${L('Put back the last change (Z). Anything bought on this visit goes back for what you paid.', 'Undo the last change (Z). Parts bought this visit are refunded in full.')}">↶ ${L('Undo', 'Undo')}</button></div>`;
+    return `${B.ask ? `<div class="panel bask">${esc(B.ask)}<span class="brw"><button class="fbtn on" data-b="askkeep">${L('Keep and go', 'Save and go')}</button><button class="fbtn" data-b="askgo">${L('Go anyway', 'Go anyway')}</button><button class="fbtn" data-b="askno">${L('Stay', 'Stay')}</button></span></div>` : ''}${sum}<button class="btn ${st.valid ? '' : 'warn'}" data-b="go" ${B.ask ? '' : `data-tip="${L('On to the order sheet, to choose where this outfit is going.', 'On to the manifest, to choose where this build deploys.')}"`}>${st.valid ? '' : '⚠ '}${L('Choose an order', 'Choose a mission')} ▸</button>`;
+  }
+  _bindHub(hub) {
+    if (/** @type {any} */ (hub)._bBound) return;
+    /** @type {any} */ (hub)._bBound = 1;
+    hub.addEventListener('click', (e) => this._click(e));
+    hub.addEventListener('mouseover', (e) => this._over(e, true));
+    hub.addEventListener('mouseout', (e) => this._over(e, false));
+    hub.addEventListener('focusin', (e) => this._over(e, true));
+    hub.addEventListener('input', (e) => this._input(e));
+    hub.addEventListener('change', (e) => this._change(e));
+  }
+  _pulsePos() {
+    const bl = document.getElementById('bleft'); if (!bl) return;
+    bl.classList.add('scrolling'); clearTimeout(this._scT);
+    this._scT = setTimeout(() => { const n = document.getElementById('bleft'); if (n) n.classList.remove('scrolling'); }, 700);
+  }
+  render(hub) {
+    const s = this.app.save, B = this.hs().b, tut = s.tut || (s.tut = {});
+    const { rail, mainHtml } = this._leftParts();
+    hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain">${mainHtml}</div></div>`));
+    if (B.drawer) hub.append(el(this.drawerHtml()));
     hub.append(el(`<div class="panel bright sheet ${B.hide ? 'away' : ''}" id="sheet"></div>`));
-    hub.append(el(`<div class="bhint">${B.hide ? `<button class="fbtn on" data-b="hide">${L('Show the panels (H)', 'Show panels (H)')}</button>` : `${tut.hangarHint ? '' : `<span class="coach">${L('Drag to turn · click a part to pick it', 'Drag to rotate · click a part to select it')} <button class="fbtn" data-b="hintok">${L('Got it', 'OK')}</button></span>`}<button class="fbtn" data-b="hide" data-tip="${L('Tuck the panels away and look at the frame', 'Hide the panels and look at the frame')}">${L('Hide panels (H)', 'Hide panels (H)')}</button><button class="fbtn" data-b="view" data-tip="${L('Turn it back to face you', 'Reset the view')}">${L('Face me (R)', 'Reset (R)')}</button><button class="fbtn" data-b="range" data-tip="${L('Try this outfit on some practice dummies. Nothing is spent or earned.', 'Try this build against dummies. Nothing is spent or earned.')}">${L('Test kitchen', 'Test range')}</button>`}</div>`)); // one toolbar: the three view tools the same size, in one row
+    hub.append(el(`<div class="bhint ${B.drawer ? 'under' : ''}" id="bhint">${this._hintInner()}</div>`));
     hub.append(el(`<div class="bmark hidden" id="bmark"><i></i><span></span></div>`));
     hub.append(el(`<div class="btabs panel hidden" id="btabs"></div>`));
     hub.append(el(`<div class="btip panel hidden" id="btip"></div>`));
-    const st = computeStats(s.loadout);
-    hub.append(el(`<div class="deploybar bgo">${B.ask ? `<div class="panel bask">${esc(B.ask)}<span class="brw"><button class="fbtn on" data-b="askkeep">${L('Keep and go', 'Save and go')}</button><button class="fbtn" data-b="askgo">${L('Go anyway', 'Go anyway')}</button><button class="fbtn" data-b="askno">${L('Stay', 'Stay')}</button></span></div>` : ''}${(() => { const nC = B.undo.length, spent = (B.bought || []).reduce((a, x) => a + (x.price || 0), 0); if (!nC && !spent) return ''; // what this visit has changed so far, with the way back beside it
-            return `<div class="panel bsum" id="bsum"><span>${nC} ${nC === 1 ? L('change', 'change') : L('changes', 'changes')}${spent ? ` · <i class="coin"></i>${spent.toLocaleString()} ${L('spent', 'spent')}` : ''}</span><button class="fbtn" data-b="undo" ${nC ? '' : 'disabled'} data-tip="${L('Put back the last change (Z). Anything bought on this visit goes back for what you paid.', 'Undo the last change (Z). Parts bought this visit are refunded in full.')}">↶ ${L('Undo', 'Undo')}</button></div>`; })()}<button class="btn ${st.valid ? '' : 'warn'}" data-b="go" ${B.ask ? '' : `data-tip="${L('On to the order sheet, to choose where this outfit is going.', 'On to the manifest, to choose where this build deploys.')}"`}>${st.valid ? '' : '⚠ '}${L('Choose an order', 'Choose a mission')} ▸</button></div>`));
+    hub.append(el(`<div class="deploybar bgo" id="bgo">${this._goInner()}</div>`));
     if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
-    // listeners live on what was just built
-    for (const n of hub.querySelectorAll('#bleft, #sheet, .bhint, .bgo, #bdrawer, #bcoach')) { n.addEventListener('click', (e) => this._click(e)); n.addEventListener('mouseover', (e) => this._over(e, true)); n.addEventListener('mouseout', (e) => this._over(e, false)); n.addEventListener('focusin', (e) => this._over(e, true)); n.addEventListener('input', (e) => this._input(e)); n.addEventListener('change', (e) => this._change(e)); }
+    this._bindHub(hub);
+    this._kickThumbs();
     if (B.drawer === 'outfits') setTimeout(() => this._fillThumbs(), 30);
-    setTimeout(() => { this._fillLooks(); this._placeTour(); }, 40);
+    setTimeout(() => { this._placeTour(); }, 40);
   }
-  // first visit: three steps, each pinned beside the thing it is about. Skippable; shown once (save.tut.hangarTour).
+  refresh() {
+    const hub = document.getElementById('hub'), bleft = document.getElementById('bleft');
+    if (!hub || !bleft) { this.ui.clearScreen(); return; }
+    const hs = this.hs(), B = hs.b, s = this.app.save, tut = s.tut || (s.tut = {});
+    const prevBl = document.getElementById('blist'), prevScroll = prevBl && B.at === hs.slot ? prevBl.scrollTop : null;
+    const { rail, mainHtml } = this._leftParts();
+    bleft.classList.toggle('away', !!B.hide);
+    const rEl = bleft.querySelector('.brail'), mEl = bleft.querySelector('.bmain');
+    if (rEl) rEl.innerHTML = rail;
+    if (mEl) mEl.innerHTML = mainHtml;
+    const sheetEl = document.getElementById('sheet'); if (sheetEl) sheetEl.classList.toggle('away', !!B.hide);
+    const oldDr = document.getElementById('bdrawer'); if (oldDr) oldDr.remove();
+    if (B.drawer) hub.append(el(this.drawerHtml()));
+    const hintEl = document.getElementById('bhint') || hub.querySelector('.bhint');
+    if (hintEl) { hintEl.classList.toggle('under', !!B.drawer); hintEl.innerHTML = this._hintInner(); }
+    const goEl = document.getElementById('bgo') || hub.querySelector('.bgo');
+    if (goEl) goEl.innerHTML = this._goInner();
+    const oldTour = document.getElementById('bcoach'); if (oldTour) oldTour.remove();
+    for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat');
+    if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
+    const tipEl = document.getElementById('btip'); if (tipEl) tipEl.classList.add('hidden');
+    this.fitT = 0;
+    this.sheet(B.hov);
+    const newBl = document.getElementById('blist');
+    if (newBl && prevScroll !== null) newBl.scrollTop = prevScroll;
+    this._kickThumbs();
+    if (B.drawer === 'outfits') setTimeout(() => this._fillThumbs(), 20);
+    if (!tut.hangarTour && !B.hide) setTimeout(() => this._placeTour(), 20);
+  }
   tourHtml() {
     const B = this.hs().b, i = B.tour || 0, ti = Theme.idx;
     const T = [
       [L('1 of 3 · Pick a spot', '1/3 · PICK A SLOT'), L('These are the places on your frame. Pick one, or click that part of the frame itself.', 'These are the slots on the frame. Pick one here, or click that part of the frame.'), '.bslots'],
-      [L('2 of 3 · Try things on', '2/3 · TRY A PART'), L('Point at anything on the list to try it on. Click to wear what is yours. The button on the card buys.', 'Hover any part to preview it. Click to equip what you own. The button on the card buys.'), '#blist'],
+      [L('2 of 3 · Try things on', '2/3 · TRY A PART'), L('Point at anything on the list to try it on. Click to wear what is yours, or press Buy right on the row.', 'Hover any part to preview it. Click to equip what you own, or press Buy right on the row.'), '#blist'],
       [L('3 of 3 · Mind the room', '3/3 · CHECK CAPACITY'), ti ? 'Power must stay under its limit. Load may run a little past its mark at a steep cost in speed, turning and dash; past the striped zone the frame cannot deploy. Changes show here as you hover.' : 'Appetite must stay under its limit. Portion may run a little past its mark, and the frame gets slow and clumsy for it; past the striped part it cannot go out. Changes show here as you point.', '.capb'],
     ][i];
     return `<div class="panel bcoach" id="bcoach" data-at="${T[2]}" role="dialog" aria-label="${esc(T[0])}"><b>${esc(T[0])}</b><p>${esc(T[1])}</p><span class="brw"><button class="fbtn on" data-b="tournext">${i < 2 ? L('Next', 'Next') : L('Done', 'Done')}</button><button class="fbtn" data-b="tourskip">${L('Skip', 'Skip')}</button></span></div>`;
   }
   _placeTour() {
-    const c = document.getElementById('bcoach'); if (!c) return; const a = document.querySelector(c.dataset.at); if (!a) return;
+    const c = document.getElementById('bcoach'); if (!c || !c.dataset.at) return; const a = document.querySelector(c.dataset.at); if (!a) return;
+    const bl = document.getElementById('bleft'), hostR = (c.dataset.at === '.bslots' || c.dataset.at === '#blist') && bl ? bl.getBoundingClientRect() : a.getBoundingClientRect();
     const r = a.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, cw = c.offsetWidth, ch = c.offsetHeight;
-    const right = r.right + 12 + cw < W; // beside its subject, on whichever side has the room
-    c.style.left = clamp(right ? r.right + 12 : r.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
+    const right = hostR.right + 12 + cw < W;
+    c.style.left = clamp(right ? hostR.right + 12 : hostR.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
     for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat'); a.classList.add('tourat');
   }
-  _fillLooks() {} // (style rows used to wait for a picture of the whole frame; each now draws its own swatch at once)
-  // A coat's swatch: a square of the frame's own hide seen from straight above, with that coat's weave on it at about two
-  // screen pixels to each texel. On the frame the weave is a faint shading of the hide (it has to sit under paint, panel lines and
-  // wear), so the swatch is the same render with its light-and-dark stretched until one coat can be told from the next at a glance.
-  // A flair is its own picture (the flag, the balloon, the hat), drawn like any other part.
+  _fillLooks() { this._kickThumbs(); }
+  _swatchKey(id) {
+    const s = this.app.save;
+    return 'sw' + Theme.idx + id + (Theme.idx ? JSON.stringify(s.paint) : 'cozy') + s.loadout.core;
+  }
+  _madeSwatch(id) { return this.thumbs.get(this._swatchKey(id)) || ''; }
   swatch(id) {
-    const s = this.app.save, m = this.app.showMech, k = 'sw' + Theme.idx + id + JSON.stringify(s.paint) + s.loadout.core; let u = this.thumbs.get(k); if (u !== undefined) return u;
+    const m = this.app.showMech, k = this._swatchKey(id); let u = this.thumbs.get(k); if (u !== undefined) return u;
     u = '';
     try {
-      setSkinPat((PARTS[id] || {}).pat ?? -1);
-      const b = new Builder({ ...BASE_PAL, ...((m && m.pal) || {}) }), mat = toonMat();
-      b.box('S', 1, 0.2, 1, 0, 0, 0); // one world unit square: 16 texels a side
-      u = objThumb(b.build(mat), { size: 174, yaw: 0, pitch: 1.5 }) || ''; mat.dispose(); // 174 px for 1.36 units: 8 px a texel
+      setSkinPat((/** @type {any} */ (PARTS[id]) || {}).pat ?? -1);
+      const b = new Builder({ ...BASE_PAL, ...((m && m.pal) || {}) }), mat = this._swMat || (this._swMat = toonMat());
+      b.box('S', 1, 0.2, 1, 0, 0, 0);
+      u = objThumb(b.build(mat), { size: 174, yaw: 0, pitch: 1.5 }) || '';
     } catch (e) { report('hangarUi:swatch', e); } finally { setSkinPat(-1); }
     this.thumbs.set(k, u);
     if (u) { const img = new Image(); img.onload = () => { try {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; g.drawImage(img, 27, 27, 120, 120, 0, 0, 64, 64); // the middle of the square, clear of its edges
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d', { willReadFrequently: true }); if (!g) return; g.imageSmoothingEnabled = false; g.drawImage(img, 27, 27, 120, 120, 0, 0, 64, 64);
       const d = g.getImageData(0, 0, 64, 64), p = d.data; let n = 0; const mean = [0, 0, 0];
       for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 200) { mean[0] += p[i]; mean[1] += p[i + 1]; mean[2] += p[i + 2]; n++; }
       if (!n) return; for (let j = 0; j < 3; j++) mean[j] /= n;
       for (let i = 0; i < p.length; i += 4) { for (let j = 0; j < 3; j++) p[i + j] = clamp(mean[j] + (p[i + j] - mean[j]) * 3.2, 0, 255); p[i + 3] = 255; }
       g.putImageData(d, 0, 0); const out = c.toDataURL('image/png'); this.thumbs.set(k, out);
-      for (const e of document.querySelectorAll(`img[data-sw="${id}"]`)) e.src = out;
+      for (const e of document.querySelectorAll(`img[data-sw="${id}"]`)) /** @type {HTMLImageElement} */ (e).src = out;
     } catch (e) { report('hangarUi:swatchBoost', e); } }; img.src = u; }
     return u;
   }
-  pic(it) { return it.type !== 'part' ? '' : it.p.kind === 'pattern' ? this.swatch(it.id) : thumb(it.id, this.app.save.paint); }
+  pic(it) { return it.type === 'pilot' ? pilotThumb(it.id) : it.type !== 'part' ? '' : it.p.kind === 'pattern' ? this.swatch(it.id) : thumb(it.id, this.app.save.paint); }
+  _imgHtml(kind, id, cls, eager = true) {
+    const useCache = eager || this.app.hold;
+    if (kind === 'pilot') {
+      const u = this.app.hold ? pilotThumb(id) : useCache ? madePilotThumb(id) : '';
+      return `<img class="${cls}" src="${u || BLANK_IMG}" alt=""${u ? '' : ` data-pth="${id}"`}>`;
+    }
+    if (kind === 'pattern') {
+      const u = this.app.hold ? this.swatch(id) : useCache ? this._madeSwatch(id) : '';
+      return `<img class="${cls}" src="${u || BLANK_IMG}" alt="" data-sw="${id}"${u ? '' : ` data-needsw="${id}"`}>`;
+    }
+    if (kind === 'part' && hasThumb(id)) {
+      const u = this.app.hold ? thumb(id, this.app.save.paint) : useCache ? madeThumb(id, this.app.save.paint) : '';
+      return `<img class="${cls}" src="${u || BLANK_IMG}" alt=""${u ? '' : ` data-th="${id}"`}>`;
+    }
+    return cls === 'th' ? '<span class="th"></span>' : '';
+  }
+  _kickThumbs() {
+    if (this._thRaf || this.app.hold) return;
+    this._thRaf = requestAnimationFrame(() => this._pumpThumbs());
+  }
+  _pumpThumbs() {
+    this._thRaf = 0;
+    if (!this.on) return;
+    if (warmThumbRenderer()) { this._kickThumbs(); return; }
+    const t0 = performance.now(), s = this.app.save, paint = s.paint, bleft = document.getElementById('bleft');
+    if (!bleft) return;
+    const hi = [...bleft.querySelectorAll('.bslots img[data-th], .bslots img[data-pth], #bdetail img[data-th], #bdetail img[data-pth], #bdetail img[data-needsw]')];
+    const bl = document.getElementById('blist');
+    const lo = bl ? [...bl.querySelectorAll('img[data-th], img[data-pth], img[data-needsw]')] : [];
+    if (bl && lo.length > 1) {
+      const top = bl.scrollTop - 80, bot = bl.scrollTop + bl.clientHeight + 140, off = bl.offsetTop;
+      const inView = [], outView = [];
+      for (const img of lo) {
+        const row = /** @type {HTMLElement | null} */ (img.parentElement);
+        const y = row ? row.offsetTop - off : 0;
+        if (y >= top && y <= bot) inView.push(img); else outView.push(img);
+      }
+      lo.length = 0; lo.push(...inView, ...outView);
+    }
+    const queue = [...hi, ...lo];
+    if (queue.length) {
+      let first = true;
+      for (const n of queue) {
+        if (!first && performance.now() - t0 >= 4.0) break;
+        first = false;
+        const img = /** @type {HTMLImageElement} */ (n);
+        const thId = img.dataset.th, pId = img.dataset.pth, swId = img.dataset.needsw;
+        if (thId) {
+          const u = thumb(thId, paint);
+          for (const m of bleft.querySelectorAll(`img[data-th="${thId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-th'); }
+        } else if (pId) {
+          const u = pilotThumb(pId);
+          for (const m of bleft.querySelectorAll(`img[data-pth="${pId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-pth'); }
+        } else if (swId) {
+          const u = this.swatch(swId);
+          for (const m of bleft.querySelectorAll(`img[data-needsw="${swId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-needsw'); }
+        }
+      }
+      this._kickThumbs();
+      return;
+    }
+    if (this._bestWork) {
+      const bw = this._bestWork;
+      while (bw.i < bw.parts.length) {
+        const p = bw.parts[bw.i++];
+        const S = sheetStats({ ...bw.lo, [bw.slot]: p.id }, bw.pilot, bw.exts);
+        if (!S.overweight && !S.overpower) {
+          for (const blk of BLOCKS) for (const r of blk.rows) {
+            const v = S[r.k];
+            if (!Number.isFinite(v)) continue;
+            if (bw.out[r.k] === undefined || (r.low ? v < bw.out[r.k] : v > bw.out[r.k])) bw.out[r.k] = v;
+          }
+        }
+        if (performance.now() - t0 >= 2.8) break;
+      }
+      if (bw.i >= bw.parts.length) {
+        if (!this._bestMap) this._bestMap = new Map();
+        this._bestMap.set(bw.slot, bw.out);
+        this._bestWork = null;
+        if (this.hs().slot === bw.slot) this._applyBestMarks(bw.out);
+      }
+      this._kickThumbs();
+      return;
+    }
+    if (this.app.dragging) return;
+    if (!this._warmIds) this._warmIds = [...PART_LIST.filter((p) => hasThumb(p.id)).map((p) => 'p:' + p.id), ...PILOT_LIST.map((p) => 'd:' + p.id)];
+    const W = this._warmIds, wKey = Theme.idx + '|' + (Theme.idx ? JSON.stringify(paint) : 'cozy');
+    if (this._warmKey !== wKey) { this._warmKey = wKey; this._warmAt = 0; }
+    let at = this._warmAt || 0;
+    while (at < W.length) {
+      const item = W[at++], id = item.slice(2);
+      if (item[0] === 'p') {
+        if (madeThumb(id, paint)) continue;
+        thumb(id, paint);
+      } else {
+        if (madePilotThumb(id)) continue;
+        pilotThumb(id);
+      }
+      if (performance.now() - t0 >= 2.2) break;
+    }
+    this._warmAt = at;
+    if (at < W.length) this._kickThumbs();
+  }
   rowHtml(it, i) {
-    const B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
-    // The number the list is ordered by leads every row and is marked ⇅: the headline number or the portion from the part's own
-    // chips, or the price (on the badge of anything not yet yours, and written out where the badge says "owned" instead).
+    const s = this.app.save, B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
     if (it.type === 'part' && this.all && this.all.length > 6) { const sk = this.sortNow(it.p.kind, this.all);
       if (sk === 'stat' || sk === 'weight') { lead = c.find((x) => x.id === (sk === 'stat' ? 'main' : 'weight')) || (sk === 'weight' ? { k: L('Portion', 'Load'), v: it.p.weight || 0 } : { k: L('Ready every', 'Cooldown'), v: '–' }); c = c.filter((x) => x !== lead); }
+      else if (sk === 'role') { const r = roleOf(it.p); lead = { k: L('Kind', 'Role'), v: r ? r[Theme.idx] : '–' }; }
       else if (it.owned) lead = { k: 'Price', v: it.price.toLocaleString() };
       else priceLed = true;
       if (lead) c = [{ ...lead, srt: true }, ...c]; }
     c = c.slice(0, 3);
     const desc = `<span class="bc one">${esc(it.desc)}</span>`, chips = c.map((x) => this.chipHtml(x)).join('');
-    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((this.app.save.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips; // a part with no numbers of its own says what it does instead
-    const th = this.pic(it);
-    return `<button class="prow ${look ? 'look' : ''} ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && this.app.save.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${th ? `<img class="th" src="${th}" alt=""${slot === 'pattern' ? ` data-sw="${it.id}"` : ''}>` : '<span class="th"></span>'}<span class="nm">${esc(it.name)}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it, priceLed)}<span class="ks">${mid}</span></button>`;
+    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((s.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips;
+    const eager = i < 12 || !!it.eq;
+    const thImg = it.type === 'pilot' ? this._imgHtml('pilot', it.id, 'th', eager) : it.type === 'part' ? this._imgHtml(it.p.kind === 'pattern' ? 'pattern' : 'part', it.id, 'th', eager) : '<span class="th"></span>';
+    const t = it.type === 'part' && it.owned && it.p.forms ? tierOf(it.id) : 0;
+    const tStar = t ? ` <em class="tstars ${it.eq && t < 3 && s.scrap >= tierCost(it.p, t) ? 'up' : ''}">${'★'.repeat(t)}${'☆'.repeat(3 - t)}</em>` : '';
+    const other = PAIRED_SLOT[slot], pSide = other && it.type === 'part' && !isDefaultSlotPart(other, it.id) && s.loadout[other] === it.id ? ` <em class="pside" title="${esc(otherSideLabel(slot, Theme.idx))}">${/l$/.test(other) ? 'L' : 'R'}</em>` : '';
+    return `<button class="prow ${look ? 'look' : ''} ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && s.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${thImg}<span class="nm">${esc(it.name)}${tStar}${pSide}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it, priceLed, true)}<span class="ks">${mid}</span></button>`;
   }
-  // the card under the list: whatever is under the pointer, else what is selected, else what is worn
   detail() {
     const box = document.getElementById('bdetail'); if (!box) return;
     const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, list = this.list || [];
     const it = list.find((x) => x.id === B.hov) || list.find((x) => x.id === B.sel) || list.find((x) => x.eq) || list[0];
     if (!it) { box.innerHTML = ''; return; }
-    const p = it.p, extra = [];
+    const p = it.p, extra = [], other = PAIRED_SLOT[hs.slot];
     let chips = '', act = '';
     if (it.type === 'part') {
-      chips = this.chips(p).map((x) => this.chipHtml(x)).join('');
-      const r = roleOf(p); if (r) extra.push(`<span class="tg role">${L('Kind', 'Role')}: ${esc(r[ti])}</span>`);
+      const pChips = this.chips(p);
+      chips = pChips.map((x) => this.chipHtml(x)).join('');
+      const r = roleOf(p); if (r) extra.push(`<span class="tg role">${L('Kind', 'Role')}: ${esc(r[ti])}${p.def ? ` · ${esc(DEF_TEXT[p.def].n[ti])} +${p.defPts}` : ''}</span>`);
+      else if (p.def) extra.push(`<span class="tg role">${esc(DEF_TEXT[p.def].n[ti])} +${p.defPts}</span>`);
+      if (p.res) extra.push(`<span class="tg hi">${L('Shrugs off', 'Resists')} ${esc(Object.keys(p.res).map((k) => `${RES_TEXT[k].d[ti]} −${Math.round(p.res[k] * 100)}%`).join(', '))}</span>`);
+      for (const a of this.against(p)) extra.push(`<span class="tg ${a.weak ? '' : 'hi'}">${esc(a.k)}: ${esc(a.v)}</span>`);
+      if (p.kind === 'wmod' && pChips.length) extra.push(`<span class="tg">${esc(pChips.map((x) => `${x.k} ${x.v}`).join(', '))}</span>`);
       if (p.kind !== 'head' && p.kind !== 'core' && p.mod) extra.push(`<span class="tg">${esc(voc(modText(p.mod)))}</span>`);
       if (limbText(p.id)) extra.push(`<span class="tg hi">${esc(limbText(p.id, ti))}</span>`);
+      if (frameText(p, ti)) extra.push(`<span class="tg hi">${esc(frameText(p, ti))}</span>`);
       if (p.sig && p.mod) extra.push(`<span class="tg hi">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))} ${esc(voc(modText(p.mod)))}</span>`);
       if (p.forms) { const t = tierOf(p.id); extra.push(`<span class="tg">${esc(p.forms[t] || '')} ${'★'.repeat(t)}${'☆'.repeat(3 - t)}</span>`); }
-      // sets and the matching kit, counted as if this were fitted
       if (p.traits || p.kind === 'head' || p.kind === 'core') { const now = sheetStats(s.loadout, s.pilot, s.exts), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
         for (const t of p.traits || []) { if (!TRAITS[t]) continue; const a = (now.sets.find((x) => x.t === t) || { n: 0 }).n, b = then.sets.find((x) => x.t === t) || { n: 0, k: 0 }; extra.push(`<span class="tg set ${b.k ? 'hi' : ''}">${esc(TRAITS[t].n[ti])} ${L('set', 'set')}: ${b.n} ${L('of', 'of')} 4${b.n > a ? ' ▲' : ''} — ${b.k ? esc(voc(TRAITS[t].t[b.k - 1])) : L('wear two for a bonus', 'fit two for a bonus')}</span>`); }
         if (then.kit && !now.kit) extra.push(`<span class="tg hi">${L('Matching set! +5% health', 'FULL KIT +5% hull')}</span>`); }
       const t = p.forms ? tierOf(p.id) : 3;
       if (it.eq && p.forms && t < 3) { const cost = tierCost(p, t); act += `<button class="fbtn act ${s.scrap >= cost ? 'on' : 'no'}" data-b="grow" data-v="${it.id}" data-tip="${L('Grows it into its next form: better numbers, same part.', 'Upgrades it to the next tier: better numbers, same part.')}">${L('Grow into', 'Upgrade to')} ${esc(p.forms[t + 1] || '')} · <i class="coin"></i>${cost}</button>`; }
+      if (other && it.owned && s.loadout[other] !== it.id) act += `<button class="fbtn" data-b="takeother" data-v="${it.id}" data-tip="${esc(`${L('Put on', 'Fit to')} ${otherSideLabel(hs.slot, ti)}`)}">${/l$/.test(other) ? L('Wear L', 'Equip L') : L('Wear R', 'Equip R')}</button>`;
+      if (other && it.eq && s.loadout[hs.slot] !== s.loadout[other]) act += `<button class="fbtn" data-b="swappair" data-tip="${L('Swap left and right hands', 'Swap left and right mounts')}">⇄ ${L('Swap L/R', 'Swap L/R')}</button>`;
     } else if (it.type === 'pilot') { chips = `<span class="bc">${L('Always', 'Passive')} <b>${esc(p.passive[ti])}</b></span><span class="bc">${L('Ready every', 'Cooldown')} <b>${p.cd}s</b></span>`; }
     if (!it.eq) act = `<button class="fbtn act ${it.owned || s.scrap >= it.price ? 'on' : 'no'}" data-b="take" data-v="${it.id}">${it.owned ? (it.type === 'ext' ? L('Pack it', 'Fit it') : L('Wear it', 'Equip')) : `${L('Buy and wear', 'Buy and equip')} · <i class="coin"></i>${it.price.toLocaleString()}`}</button>` + act;
     else if (it.type === 'ext') act = `<button class="fbtn act" data-b="take" data-v="${it.id}">${L('Take it out', 'Remove')}</button>` + act;
-    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn cmpb ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" aria-label="${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}" data-tip="${B.pin === it.id ? L('Put it down again (C)', 'Unpin (C)') : L('Compare: hold this one up beside another (C)', 'Compare: pin this against another (C)')}">⇄<span> ${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</span></button>`; // where the row of buttons is full, this one keeps only its sign (_fitCard)
-    // bought on this visit: it can go back for what was paid, until you leave
+    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn cmpb ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" aria-label="${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}" data-tip="${B.pin === it.id ? L('Put it down again (C)', 'Unpin (C)') : L('Compare: hold this one up beside another (C)', 'Compare: pin this against another (C)')}">⇄<span> ${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</span></button>`;
     const bt = (B.bought || []).find((x) => x.id === it.id);
     if (bt) act += `<button class="fbtn" data-b="sell" data-v="${it.id}" data-tip="${L('Bought on this visit, so the shop takes it back for what you paid. Once you leave the kitchen it is yours for good.', 'Bought this visit: returnable at full price until you leave the bay.')}">${L('Hand it back', 'Return')} · +<i class="coin"></i>${bt.price.toLocaleString()}</button>`;
     const why = this.reason(it).map((x) => `<div class="why" tabindex="0" data-tip="${esc(x)}">⚠ ${esc(x)}</div>`).join('');
@@ -337,18 +514,16 @@ export class BuildScreen {
     const pin = pinned && B.pin !== it.id ? this.compare(pinned, p) : '';
     const pinBar = pinned ? `<div class="bpin">📌 <span><b>${esc(pinned.name[ti])}</b> ${B.pin === it.id ? L('is held up. Point at another.', 'pinned. Pick another.') : '→'}</span><button class="fbtn" data-b="pin" data-v="${B.pin}">${L('Unpin', 'Unpin')}</button></div>` : '';
     const previewing = it.type === 'part' && !it.eq && B.hov === it.id;
-    const big = this.pic(it) ? `<img class="bigth" src="${this.pic(it)}" alt=""${hs.slot === 'pattern' ? ` data-sw="${it.id}"` : ''}>` : '';
-    // The card says what the thing is and does. Its numbers are on the sheet opposite (and on its row), the try/click/buy rule is
-    // taught once in the walkthrough, and "trying on" is written once, on the frame's own marker.
+    const big = it.type === 'pilot' ? this._imgHtml('pilot', it.id, 'bigth') : it.type === 'part' ? this._imgHtml(it.p.kind === 'pattern' ? 'pattern' : 'part', it.id, 'bigth') : '';
     this.trying = previewing ? it.name : '';
-    const tagTips = extra.map((x) => x.replace(/<[^>]*>/g, '')); // each tag in full, for the tips
-    // long tags keep their first few words on the card and the rest in the tip, so the card always fits its fixed height
-    for (let i = 0; i < extra.length; i++) { const m = /^<span class="([^"]*)">([\s\S]*)<\/span>$/.exec(extra[i]); if (!m || m[2].length < 40) continue; const cut = m[2].search(/: | — | – |\. /); const short = cut > 3 ? m[2].slice(0, cut) : m[2].slice(0, 30).replace(/\s+\S*$/, ''); extra[i] = `<span class="${m[1]} more" tabindex="0" data-tip="${m[2].replace(/<[^>]*>/g, '')}">${short} …</span>`; }
-    if (extra.length > 2) { const rest = extra.splice(2); extra.push(`<span class="tg more" tabindex="0" data-tip="${rest.map((x) => { const t = / data-tip="([^"]*)"/.exec(x); return t ? t[1] : x.replace(/<[^>]*>/g, ''); }).join(' · ')}">+${rest.length} ${L('more', 'more')}</span>`); }
+    const tagTips = extra.map((x) => x.replace(/<[^>]*>/g, ''));
+    for (let i = 0; i < extra.length; i++) { const m = /^<span class="([^"]*)">([\s\S]*)<\/span>$/.exec(extra[i]); if (!m || m[2].length < 58) continue; const cut = m[2].search(/ — | – |\. /); const short = cut > 3 ? m[2].slice(0, cut) : m[2].slice(0, 48).replace(/\s+\S*$/, ''); extra[i] = `<span class="${m[1]} more" tabindex="0" data-tip="${m[2].replace(/<[^>]*>/g, '')}">${short} …</span>`; }
+    if (extra.length > 3) { const rest = extra.splice(3); extra.push(`<span class="tg more" tabindex="0" data-tip="${rest.map((x) => { const t = / data-tip="([^"]*)"/.exec(x); return t ? t[1] : x.replace(/<[^>]*>/g, ''); }).join(' · ')}">+${rest.length} ${L('more', 'more')}</span>`); }
     const allTags = tagTips.join(' · ');
     box.className = 'bdetail' + (pin ? ' cmpmode' : '');
     box.innerHTML = `${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}" tabindex="0" data-tip="${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}</div>${pin || (it.type === 'pilot' ? `<div class="dchips">${chips}</div>` : '')}${pin ? '' : `<div class="dtags">${extra.join('')}</div>`}`;
     this._fitCard(box, allTags, tagTips.length);
+    this._kickThumbs();
   }
   // The card has a fixed height (one that grew on hover made the list flicker), so its content is made to fit it, mildest trim
   // first, measured rather than guessed: the Compare button keeps only its sign; the description goes from three lines to two, then one; the tags fold
@@ -394,13 +569,26 @@ export class BuildScreen {
       if (Math.abs(b - a) > 1e-6) { const up = (b > a) !== !!r.low, bare = (x, S) => esc(r.f(x, S)).replace(/\s*[▲▼]+\s*$/, ''); cls = up ? 'up' : 'dn'; v = `<s>${bare(a, base)}</s> → <b>${bare(b, cur)}</b> ${b > a ? '▲' : '▼'}`; } // one arrow a row: a value's own marker is dropped while it is being compared
       const bv = best && best[r.k], mk = Number.isFinite(bv) && Math.abs(bv - a) > 1e-6 ? `<u class="mk" style="left:${clamp((bv / r.max) * 100, 0, 100)}%" title="${esc(L('Best this spot can do with what is on the list', 'Best this slot can reach with any listed part'))}: ${esc(r.f(bv, cur))}"></u>` : '';
       const pn = plain && r.n[1] !== r.n[0] ? `<small>${esc(r.n[1])}</small>` : '';
-      return `<div class="srow ${cls}"><span class="k" ${tip(r)}>${esc(r.n[ti])}${pn}</span><div class="meter"><i class="ghost" style="width:${clamp((Math.max(a, b) / r.max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / r.max) * 100, 0, 100)}%"></i>${mk}</div><span class="v">${v}</span></div>`; };
+      return `<div class="srow ${cls}"><span class="k" ${tip(r)}>${esc(r.n[ti])}${pn}</span><div class="meter" data-rk="${r.k}"><i class="ghost" style="width:${clamp((Math.max(a, b) / r.max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / r.max) * 100, 0, 100)}%"></i>${mk}</div><span class="v">${v}</span></div>`; };
     const plain = !ti && !!s.settings.plain; // plain names under the market's own, for anyone who would rather not learn them
-    // scale reference: the best each number can reach by changing only this slot (worked out once per slot and build)
+    // scale reference: the best each number can reach by changing only this slot (cached per slot for the build, sliced over frames when cold)
     let best = null;
-    if (SLOT_KIND[slot] && groupOf(slot) !== 'style') { const bk = slot + JSON.stringify(lo0) + s.pilot + s.exts.join(); if (this._bestK !== bk) { this._bestK = bk; const o = {};
-      for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot]) continue; const S = sheetStats({ ...lo0, [slot]: p.id }, s.pilot, s.exts); if (S.overweight || S.overpower) continue; for (const blk of BLOCKS) for (const r of blk.rows) { const v = S[r.k]; if (!Number.isFinite(v)) continue; if (o[r.k] === undefined || (r.low ? v < o[r.k] : v > o[r.k])) o[r.k] = v; } }
-      this._best = o; } best = this._best; }
+    if (SLOT_KIND[slot] && groupOf(slot) !== 'style') {
+      const buildK = JSON.stringify(lo0) + '|' + s.pilot + '|' + s.exts.join();
+      if (this._bestBuildK !== buildK) { this._bestBuildK = buildK; this._bestMap = new Map(); this._bestWork = null; }
+      const map = this._bestMap || (this._bestMap = new Map());
+      if (map.has(slot)) best = map.get(slot);
+      else if (app.hold) {
+        const o = {};
+        for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot]) continue; const S = sheetStats({ ...lo0, [slot]: p.id }, s.pilot, s.exts); if (S.overweight || S.overpower) continue; for (const blk of BLOCKS) for (const r of blk.rows) { const v = S[r.k]; if (!Number.isFinite(v)) continue; if (o[r.k] === undefined || (r.low ? v < o[r.k] : v > o[r.k])) o[r.k] = v; } }
+        map.set(slot, o); best = o;
+      } else {
+        if (!this._bestWork || this._bestWork.slot !== slot) {
+          this._bestWork = { slot, lo: { ...lo0 }, pilot: s.pilot, exts: s.exts.slice(), parts: PART_LIST.filter((p) => p.kind === SLOT_KIND[slot]), i: 0, out: {} };
+        }
+        this._kickThumbs();
+      }
+    }
     // Portion / Load has a paid-for zone past its mark: the meter runs to the hard limit, with the 100% mark drawn on it.
     const WST = { light: [L('Light', 'LIGHT'), L('a touch quicker on its feet', 'speed and turning up')], balanced: [L('Balanced', 'BALANCED'), L('moves as the legs intend', 'nominal mobility')], heavy: [L('Heavy', 'HEAVY'), L('slower to get going, dash comes back later', 'speed down, dash recovery slower')],
       overloaded: [L('Over-full', 'OVERLOADED'), L('much slower, wide turns, short dashes', 'speed, turning and dash cut hard')], illegal: [L('Too much', 'OVER LIMIT'), L('it cannot go out like this', 'cannot deploy')] };
@@ -412,7 +600,7 @@ export class BuildScreen {
       return row + `<div class="wstate ws-${st}" aria-live="polite" tabindex="0" data-tip="${esc(W[0])}: ${esc(W[1])}. ${L('How quick it is on its feet next to an empty frame.', 'Mobility against an unladen frame.')}"><b>${st !== st0 ? `<s>${esc(WST[st0][0])}</s> → ` : ''}${esc(W[0])}</b>${st === 'illegal' ? '' : ` <span>${pct !== pct0 ? `${pct0}% → ` : ''}${pct}%</span>`}</div>`; };
     const binds = { ...DEFAULT_BINDS, ...(s.settings.binds || {}) }, P = cur.parts, pilot = PILOTS[s.pilot];
     const key = (k, what, sub) => `<span class="bkey" data-tip="${esc(k)}: ${esc(what)}${sub ? ' · ' + esc(sub) : ''}" tabindex="0"><kbd>${esc(k)}</kbd><span>${esc(what)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></span>`;
-    const dashN = { boost: L('Belly slide', 'Boost dash'), jump: L('Big hop', 'Jump'), ram: L('Shoulder barge', 'Ram') }[cur.dash.type];
+    const dashN = dashName(cur.dash.type, ti);
     const keys = [key(L('Left click', 'LMB'), P.wl.name[ti]), key(L('Right click', 'RMB'), P.wr.name[ti]), key(keyName(binds.dash), dashN, cur.dash.cd.toFixed(1) + 's · ' + Math.round(cur.dash.cost)), key(keyName(binds.special), pilot.special[ti], pilot.cd + 's')];
     if (P.bl && P.bl.bk !== 'none') keys.push(key(keyName(binds.packL), P.bl.name[ti], P.bl.cd ? P.bl.cd + 's' : ''));
     if (P.br && P.br.bk !== 'none') keys.push(key(keyName(binds.packR), P.br.name[ti], P.br.cd ? P.br.cd + 's' : ''));
@@ -421,47 +609,69 @@ export class BuildScreen {
     for (const id of s.exts) tal.push(tr(EXTS[id].name[ti], EXTS[id].desc[ti]));
     for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
     for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
+    for (const q of [cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true)); // the head's optic, the core's reactor, the weight perk
     for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) sets.push(tr(`${TRAITS[x.t].n[ti]} ${x.n}/4`, x.k ? voc(TRAITS[x.t].t[x.k - 1]) : L('One more for a bonus.', 'One more for a bonus.'), !!x.k));
-    if (cur.kit) sets.push(tr(L('Matching set', 'Full kit'), L('Head and body from the same animal: +5% health, and your driver special comes round a fifth sooner.', 'Head and core of one line: +5% hull, pilot special cooldown -20%.'), true));
+    if (cur.kit) sets.push(tr(L('Matching set', 'Full kit'), L('+5% health · driver special −20% wait', '+5% hull · pilot special −20% cooldown'), true));
     if (Math.abs((cur.scrapMul || 1) - 1) > 1e-6) tal.push(tr(w('scrap'), `×${cur.scrapMul.toFixed(2)} ${L('from every order', 'from every mission')}`));
     if (Math.abs((cur.backCdMul || 1) - 1) > 1e-6) tal.push(tr(L('Pack wait', 'Back unit cooldown'), `×${cur.backCdMul.toFixed(2)}`));
     // one line for the whole build
     const word = (v, lo, hi, a, b, c) => (v < lo ? a : v > hi ? c : b);
     const read = [word(cur.armor, 1000, 1500, L('Light', 'Light'), L('Solid', 'Solid'), L('Sturdy', 'Tough')), word(cur.speed, 7.5, 10, L('slow', 'slow'), L('steady', 'steady'), L('nippy', 'fast')),
-      word(cur.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(cur.dpsL + cur.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower'))].join(', ');
+      word(cur.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(cur.dpsL + cur.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower')), ...(cur.def && cur.def.type ? [DEF_TEXT[cur.def.type].build[ti].toLowerCase()] : [])].join(', ');
+    if (cur.def && cur.def.type) tal.push(tr(DEF_TEXT[cur.def.type].build[ti], DEF_TEXT[cur.def.type].d[ti], true)); // the defence the build leans to, and what it is for
+    if (resLine(cur, ti)) tal.push(tr(L('Shrugs off', 'Resists'), resLine(cur, ti).replace(/^[^:]*: /, '')));
     const grp = groupOf(slot || 'head');
     const warn = [];
     if (cur.overweight) warn.push(L('Too heavy! Those legs cannot carry all that.', 'OVERWEIGHT — legs cannot carry this load.'));    if (cur.overpower) warn.push(L('Too hungry! The body cannot feed all that.', 'POWER DEFICIT — core output exceeded.'));
-    const say = this.say && this.say.t > 0 ? this.say.text : this.ui._tabsLine(base);
+    const say = this.say && this.say.t > 0 ? tx(this.say.pair) : this.ui._tabsLine(base);
     const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>`;
-    const traits = `${tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : ''}${sets.length ? `<div class="sblk"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : ''}`;
-    const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>`;
+    const setsBlk = sets.length ? `<div class="sblk ssets"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : '';
+    const traits = tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : '';
+    const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>${grp === 'style' ? '' : setsBlk}`;
     const kitB = `<div class="sblk kit"><h4>${L('At your fingertips', 'Controls')}</h4><div class="bkeys">${keys.join('')}</div></div>`;
     let mid;
-    if (grp === 'style') { // looks, not numbers: the colours are always to hand, and the stats step aside
+    if (grp === 'style') {
       const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-b="paintset" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
       const nm = (k) => (PARTS[lo0[k]] ? PARTS[lo0[k]].name[ti] : '–');
-      mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Flair')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Nothing here changes how the frame serves. Point at a coat or a flair to see it on.', 'Cosmetic only: no stat changes. Hover a finish or flair to preview it.')}</div></div>
-        <div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
+      const paintBlk = !ti
+        ? `<div class="sblk"><h4>Natural colours</h4><div class="bnote">Every food-animal part keeps the coat, shell or feathers of the creature it is modelled after. Mix and match parts to combine their colours.</div></div>`
+        : slot === 'paint'
+          ? `<div class="sblk"><h4>Unit colours</h4><div class="trait"><span class="pchip" style="background:${hex(s.paint.A)}"></span> <b>Primary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.B)}"></span> <b>Secondary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.G)}"></span> <b>Sensor glow</b></div></div>`
+          : `<div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
+      mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Flair')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Nothing here changes how the outfit serves. Point at a coat or a flair to see it on.', 'Cosmetic only: no stat changes. Hover a finish or flair to preview it.')}</div></div>${paintBlk}`;
     } else {
       const tune = grp === 'tuning' ? `<div class="sblk"><h4>${L('What this spot changes', 'What this slot changes')}</h4>${slot === 'pilot' ? tr(pilot.special[ti], `${keyName(binds.special)} · ${pilot.cd}s`, true) + tr(L('Always', 'Passive'), pilot.passive[ti]) : slot === 'dash' ? tr(dashN, `${keyName(binds.dash)} · ${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}`, true) : tr(SLOT_LABEL[slot] ? SLOT_LABEL[slot][ti] : '', PARTS[lo0[slot]] ? PARTS[lo0[slot]].desc[ti] : '', true)}</div>` : '';
-      mid = tune + BLOCKS.map((b) => `<div class="sblk"><h4>${esc(b.n[ti])}</h4>${b.rows.map(row).join('')}</div>`).join('');
+      mid = tune + BLOCKS.map((b, bi) => {
+        const tg = b.tag ? b.tag(cur, ti) : '', ft = b.foot ? b.foot(cur, ti) : '';
+        const visRows = bi === 1 ? b.rows.filter((r) => (base[r.k] || 0) > 1e-6 || (cur[r.k] || 0) > 1e-6) : b.rows;
+        const bodyRows = visRows.length ? visRows.map(row).join('') : `<div class="bnote dres">${L('No special guard fitted.', 'No active defence bonus.')}</div>`;
+        return `<div class="sblk"><h4>${esc(b.n[ti])}${tg ? ` <em class="dtype">${esc(tg)}</em>` : ''}</h4>${bodyRows}${ft ? `<div class="bnote dres" tabindex="0" data-tip="${esc(ft)}">${esc(ft)}</div>` : ''}</div>`;
+      }).join('');
     }
-    // Numbers first, then controls, talents and sets. Where the window is too short for both, they become two pages with a switch:
-    // every effect is still written out, and nothing scrolls out of sight.
-    const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length + sets.length;
+    const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length;
     sheet.innerHTML = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
-    sheet.classList.remove('split', 'pnum', 'pkit'); sheet.classList.toggle('trying', changed); // while something is tried on, the rows it does not move step back
+    sheet.classList.remove('split', 'pnum', 'pkit', 'nopages'); sheet.classList.toggle('trying', changed);
     if (grp !== 'style' && sheet.scrollHeight > sheet.clientHeight + 1) sheet.classList.add('split', pg === 'kit' ? 'pkit' : 'pnum');
-    else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages'); // looks only: the talents wait on the other tabs
-    const tb = document.getElementById('btabs'); // Tabs has one home: a strip along the top of the gap between the panels, clear of the frame and the buttons
+    else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages');
+    const tb = document.getElementById('btabs');
     if (tb) { tb.classList.toggle('hidden', changed || B.hide); tb.innerHTML = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`; }
-    // the list keeps its place per slot
-    const bl = document.getElementById('blist');
+    const bl = /** @type {any} */ (document.getElementById('blist'));
     if (bl && B.at !== slot) { B.at = slot; bl.scrollTop = B.scroll[slot] || 0; B.kb = -1; }
-    if (bl && !bl._sc) { bl._sc = 1; bl.addEventListener('scroll', () => { B.scroll[this.hs().slot] = bl.scrollTop; }); }
+    if (bl && !bl._sc) { bl._sc = 1; bl.addEventListener('scroll', () => { B.scroll[this.hs().slot] = bl.scrollTop; this._pulsePos(); this._kickThumbs(); }); }
     this.detail();
     if (B.pop) setTimeout(() => { B.pop = null; }, 0);
+  }
+  _applyBestMarks(best) {
+    const sheet = document.getElementById('sheet'); if (!sheet || !best) return;
+    const s = this.app.save, base = sheetStats(s.loadout, s.pilot, s.exts);
+    for (const blk of BLOCKS) for (const r of blk.rows) {
+      const m = sheet.querySelector(`.meter[data-rk="${r.k}"]`); if (!m) continue;
+      const old = m.querySelector('u.mk'); if (old) old.remove();
+      const bv = best[r.k], a = base[r.k];
+      if (Number.isFinite(bv) && Math.abs(bv - a) > 1e-6) {
+        m.append(el(`<u class="mk" style="left:${clamp((bv / r.max) * 100, 0, 100)}%" title="${esc(L('Best this spot can do with what is on the list', 'Best this slot can reach with any listed part'))}: ${esc(r.f(bv, base))}"></u>`));
+      }
+    }
   }
 
   // ---------------- outfits and quick picks ----------------
@@ -481,7 +691,7 @@ export class BuildScreen {
   }
   _fillThumbs() {
     const s = this.app.save;
-    for (const n of document.querySelectorAll('[data-oth]')) { const b = s.builds && s.builds[+n.dataset.oth]; if (!b) continue; const k = Theme.idx + JSON.stringify([b.loadout, b.paint]); let u = this.thumbs.get(k);
+    for (const n of document.querySelectorAll('[data-oth]')) { const elN = /** @type {HTMLElement} */ (n), b = s.builds && s.builds[+(elN.dataset.oth || 0)]; if (!b) continue; const k = Theme.idx + JSON.stringify([b.loadout, b.paint]); let u = this.thumbs.get(k);
       if (!u) { try { u = frameThumb(b.loadout, { paint: b.paint, size: 96 }); } catch (e) { u = ''; } this.thumbs.set(k, u); }
       if (u) n.innerHTML = `<img src="${u}" alt="">`; }
   }
@@ -498,23 +708,22 @@ export class BuildScreen {
     else if (bt.type === 'pilot') { if (s.pilot === id) s.pilot = bt.prev && s.owned.includes(bt.prev) ? bt.prev : s.owned.find((x) => PILOTS[x]) || s.pilot; }
     else if (bt.type === 'ext') s.exts = s.exts.filter((x) => x !== id);
     while (s.exts.length > extSlots(s.loadout)) s.exts.pop();
-    if (!quiet) { app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.audio.play('buy'); app.saveNow(); this.tabs(L('Back on the shelf, and your coins back in the jar.', 'Returned to stock. Scrap refunded.')); this.ui.renderHub(); }
+    if (!quiet) { app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.audio.play('buy'); app.saveNow(); this.tabs(['Back on the shelf, and your coins back in the jar.', 'Returned to stock. Scrap refunded.']); this.ui.renderHub(); }
     return true;
   }
   push() { const B = this.hs().b, k = this.snapshot(); if (B.undo[B.undo.length - 1] !== k) B.undo.push(k); if (B.undo.length > 30) B.undo.shift(); }
   restore(k) {
     const app = this.app, s = app.save, b = JSON.parse(k), B = this.hs().b;
-    for (const x of (B.bought || []).slice()) if (!(b.bought || []).includes(x.id)) this.refund(x.id, true); // undoing a purchase made on this visit gives the coins back
+    for (const x of (B.bought || []).slice()) if (!(b.bought || []).includes(x.id)) this.refund(x.id, true);
     for (const [slot, id] of Object.entries(b.loadout)) if (PARTS[id] && s.owned.includes(id)) s.loadout[slot] = id;
     Object.assign(s.paint, b.paint); if (PILOTS[b.pilot] && s.owned.includes(b.pilot)) s.pilot = b.pilot;
     s.exts = b.exts.filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
     app.previewKey = ''; app.showMech.setPaint(s.paint); app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.3; app.audio.play('equip'); app.saveNow(); this.ui.renderHub();
   }
   outfitChanged() { const B = this.hs().b, s = this.app.save, b = B.outfit !== null && s.builds && s.builds[B.outfit]; if (!b) return false; return JSON.stringify([b.loadout, b.pilot, b.exts]) !== JSON.stringify([s.loadout, s.pilot, s.exts]); }
-  // best build for a role from what is owned or affordable: one slot at a time, never leaving the frame illegal
   suggest(role) {
     const s = this.app.save, score = ROLE_SCORE[role], lo = { ...s.loadout }; let budget = s.scrap; const paid = {};
-    const val = (l) => { const st = computeStats(l); return st.valid && !st.overloaded ? score(sheetStats(l, s.pilot, s.exts)) : -1e9; }; // a suggestion never runs past the 100% mark
+    const val = (l) => { const st = computeStats(l); return st.valid && !st.overloaded ? score(sheetStats(l, s.pilot, s.exts)) : -1e9; };
     for (let pass = 0; pass < 2; pass++) for (const slot of ['core', 'legs', 'head', 'arms', 'wl', 'wr']) {
       let best = lo[slot], bv = val(lo);
       for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot] || p.id === lo[slot]) continue; const cost = s.owned.includes(p.id) ? 0 : p.price; if (cost > budget + (paid[slot] || 0)) continue; const v = val({ ...lo, [slot]: p.id }); if (v > bv + 1e-6) { bv = v; best = p.id; } }
@@ -530,41 +739,48 @@ export class BuildScreen {
     for (const id of new Set(Object.values(pr.lo))) if (!s.owned.includes(id)) { s.scrap -= PARTS[id].price; s.owned.push(id); }
     Object.assign(s.loadout, pr.lo); while (s.exts.length > extSlots(s.loadout)) s.exts.pop();
     B.prop = null; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.4; app.audio.play(pr.cost ? 'buy' : 'equip'); app.saveNow();
-    this.tabs(L('There. That suits the job. I folded the old one away.', 'Build applied. Previous configuration retained in undo.'));
+    this.tabs(['There. That suits the job. I folded the old one away.', 'Build applied. Previous configuration retained in undo.']);
     this.ui.renderHub();
   }
-  tabs(text) { this.say = { text, t: 6 }; }
+  tabs(pair) { this.say = { pair: Array.isArray(pair) ? pair : [pair, pair], t: 6 }; }
 
   // ---------------- actions ----------------
-  take(id) { // wear, pack, buy: through the app's own paths, which also save and redraw
+  take(id) {
     const app = this.app, s = app.save, hs = this.hs(), B = hs.b, it = (this.list || []).find((x) => x.id === id); if (!it) return;
-    if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(L('A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.')); this.shake(id); this.sheet(null); return; }
+    if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(['A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.']); this.shake(id); this.sheet(null); return; }
     this.push(); const bought = !it.owned; B.sel = id; B.pop = id; B.hov = null; B.ask = false;
-    if (it.type === 'part') this.fitted = { t: 1.1, name: it.name, slot: hs.slot }; // the equip moment: the marker on the frame says what just went on while it bolts home
+    clearTimeout(this._pvT); clearTimeout(this._dmT);
+    if (it.type === 'part') this.fitted = { t: 1.1, name: it.name, slot: hs.slot };
     if (bought) (B.bought || (B.bought = [])).push({ id, price: it.price, type: it.type, prev: it.type === 'part' ? { ...s.loadout } : it.type === 'pilot' ? s.pilot : null });
-    if (bought) this.tabs(L(`A new ${it.name}! I will put the wrapping away.`, `ACQUIRED: ${it.name}. Logged.`));
+    if (bought) {
+      const nm0 = it.p && Array.isArray(it.p.name) ? it.p.name[0] : it.name, nm1 = it.p && Array.isArray(it.p.name) ? it.p.name[1] : it.name;
+      this.tabs([`A new ${nm0}! I will put the wrapping away.`, `ACQUIRED: ${nm1}. Logged.`]);
+    }
     if (it.type === 'pilot') app.pickPilot(id); else if (it.type === 'ext') app.toggleExt(id); else app.pickPart(hs.slot, id);
   }
   _closeMenu() { const B = this.hs().b; B.menu = false; const m = document.getElementById('bmenu'); if (m) m.remove(); const b = document.querySelector('.bmore'); if (b) { b.classList.toggle('on', !!B.drawer); b.setAttribute('aria-expanded', 'false'); } }
-  shake(id) { const n = document.querySelector(`.prow[data-v="${id}"]`); if (n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); } }
+  shake(id) { const n = /** @type {HTMLElement | null} */ (document.querySelector(`.prow[data-v="${id}"]`)); if (n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); } }
   _click(e) {
     const iT = e.target.closest('input, select'); if (iT) return;
     const t = e.target.closest('[data-b]'); if (!t || t.disabled) return;
     const a = t.dataset.b, v = t.dataset.v, app = this.app, ui = this.ui, hs = this.hs(), B = hs.b, s = app.save;
     app.audio.init(); app.audio.play('click');
-    if (B.menu && a !== 'menu') this._closeMenu(); // any choice (or any other button) puts the menu away
+    if (B.menu && a !== 'menu') this._closeMenu();
     switch (a) {
       case 'row': { const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +t.dataset.i;
+        const now = performance.now(), dbl = this._rcId === v && now - (this._rcAt || 0) < 360; this._rcId = v; this._rcAt = now;
         if (it.type === 'ext' && it.owned) { this.take(v); break; }
-        if (it.owned && !it.eq) { this.take(v); break; } // owned: one click wears it
-        // not owned: a click only keeps it in view. Buying is the button on the card, and nothing else.
+        if (it.owned && !it.eq) { this.take(v); break; }
+        if (!it.owned && dbl && s.scrap >= it.price) { this.take(v); break; }
         B.sel = v; this.seen(v); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); t.classList.add('sel'); this.detail(); break; }
       case 'take': this.take(v); break;
-      case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); if (s.scrap < cost) { app.audio.play('error'); this.tabs(L(`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`)); this.sheet(null); break; } this.tabs(L('Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.')); B.pop = v; app.pickPart(hs.slot, v); break; }
+      case 'takeother': { const other = PAIRED_SLOT[hs.slot]; if (other && PARTS[v] && s.owned.includes(v)) { this.push(); this.fitted = { t: 1.1, name: PARTS[v].name[Theme.idx], slot: other }; app.pickPart(other, v); } break; }
+      case 'swappair': { const other = PAIRED_SLOT[hs.slot]; if (other && s.loadout[hs.slot] !== s.loadout[other]) { this.push(); const tmp = s.loadout[hs.slot]; s.loadout[hs.slot] = s.loadout[other]; s.loadout[other] = tmp; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.3; app.audio.play('equip'); app.saveNow(); ui.renderHub(); } break; }
+      case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); if (s.scrap < cost) { app.audio.play('error'); this.tabs([`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`]); this.sheet(null); break; } this.tabs(['Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.']); B.pop = v; app.pickPart(hs.slot, v); break; }
       case 'pin': B.pin = B.pin === v ? null : v; this.detail(); break;
       case 'toeq': this.toEquipped(); break;
       case 'sort': { const kind = SLOT_KIND[hs.slot], ok = this.sortsFor(kind, this.all); B.sort = ok[(ok.indexOf(this.sortNow(kind, this.all)) + 1) % ok.length]; ui.renderHub(); break; }
-      case 'menu': B.menu = !B.menu; ui.renderHub(); if (B.menu && e.detail === 0) setTimeout(() => { const f = document.querySelector('#bmenu .mi:not(:disabled)'); if (f) f.focus(); }, 0); break; // opened from the keyboard: the focus goes into it
+      case 'menu': B.menu = !B.menu; ui.renderHub(); if (B.menu && e.detail === 0) setTimeout(() => { const f = /** @type {HTMLElement | null} */ (document.querySelector('#bmenu .mi:not(:disabled)')); if (f) f.focus(); }, 0); break;
       case 'overok': B.overNote = false; ui.renderHub(); break;
       case 'filt': B.filt = !B.filt; ui.renderHub(); break;
       case 'frole': hs.filt.role = hs.filt.role === v ? '' : v; ui.renderHub(); break;
@@ -580,7 +796,7 @@ export class BuildScreen {
       case 'tourskip': (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); ui.renderHub(); break;
       case 'spage': B.spage = v; this.sheet(B.hov); break;
       case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(B.hov); break;
-      case 'paintset': { const k = t.dataset.k; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
+      case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
       case 'undo': if (B.undo.length) this.restore(B.undo.pop()); break;
       case 'reset': if (B.base && B.base !== this.snapshot()) { this.push(); this.restore(B.base); } break;
       case 'hide': B.hide = !B.hide; ui.renderHub(); break;
@@ -597,31 +813,44 @@ export class BuildScreen {
       case 'range': this.range(); break;
     }
   }
-  // leaving for the order sheet: say what is wrong, or that an outfit has changes not kept
   go() {
     const app = this.app, B = this.hs().b, st = computeStats(app.save.loadout), ti = Theme.idx;
-    if (!st.valid) { app.audio.play('error'); const cb = document.querySelector('.capb'); if (cb) { cb.classList.remove('shake'); void cb.offsetWidth; cb.classList.add('shake'); }
+    if (!st.valid) { app.audio.play('error'); const cb = /** @type {HTMLElement | null} */ (document.querySelector('.capb')); if (cb) { cb.classList.remove('shake'); void cb.offsetWidth; cb.classList.add('shake'); }
       this.ui.toast(st.overweight ? L('Too heavy to go out. Lighten the load first.', 'OVERWEIGHT // CANNOT DEPLOY') : L('Too hungry to go out. Fewer gadgets, or a bigger body.', 'POWER DEFICIT // CANNOT DEPLOY')); return; }
     if (this.outfitChanged() && !B.ask) { const b = app.save.builds[B.outfit]; B.ask = `${b.name || `${L('Outfit', 'Build')} ${B.outfit + 1}`}: ${ti ? 'changes not saved.' : 'you changed it and have not kept the changes.'}`; this.ui.renderHub(); return; }
     this.leave();
   }
-  leave() { const hs = this.hs(); hs.b.base = null; hs.b.undo = []; hs.b.bought = []; hs.b.drawer = ''; hs.tab = 'missions'; this.ui.renderHub(); } // out of the kitchen: what was bought is now yours for good
-  // keys and pad: Enter or A on a row. An owned part is worn; an unowned one is picked first, and a second press is the card's Buy button.
-  activate(n) { if (!n) return false; const B = this.hs().b, it = (this.list || []).find((x) => x.id === n.dataset.v); if (it && !it.owned && B.sel === it.id) { const b = document.querySelector('#bdetail [data-b="take"]'); if (b) { b.click(); return true; } } n.click(); return true; }
+  leave() { const hs = this.hs(); hs.b.base = null; hs.b.undo = []; hs.b.bought = []; hs.b.drawer = ''; hs.tab = 'missions'; this.ui.renderHub(); }
+  activate(n) { if (!n) return false; const B = this.hs().b, it = (this.list || []).find((x) => x.id === n.dataset.v); if (it && !it.owned && B.sel === it.id) { const b = /** @type {HTMLElement | null} */ (document.querySelector('#bdetail [data-b="take"]')); if (b) { b.click(); return true; } } n.click(); return true; }
   _over(e, on) {
+    if (e.target.closest && e.target.closest('.topbar')) return;
     const B = this.hs().b, tp = e.target.closest('[data-tip]'), tipEl = document.getElementById('btip');
-    if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { /* the More button's tip would sit on its own open menu */ tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
-    const st = e.target.closest('.bslots .slot'); if (st) { this.tabHov = on ? st.dataset.v : null; } // pointing at a slot tab shows where that slot is on the frame
+    if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
+    const st = e.target.closest('.bslots .slot'); if (st) { this.tabHov = on ? st.dataset.v : null; }
+    const rel = /** @type {HTMLElement | null} */ (e.relatedTarget);
+    if (!on && B.hov && e.target.closest && e.target.closest('#bdetail')) {
+      const bd = document.getElementById('bdetail');
+      if (bd && (!rel || (!bd.contains(rel) && !(rel.closest && rel.closest('[data-b="row"]'))))) this.hover(null);
+      return;
+    }
     const t = e.target.closest('[data-b="row"]'); if (!t) return;
-    if (on) { if (B.hov !== t.dataset.v) this.hover(t.dataset.v); } else if (e.type === 'mouseout' && !t.contains(e.relatedTarget)) this.hover(null);
+    if (on) { if (B.hov !== t.dataset.v) this.hover(t.dataset.v); }
+    else if (e.type === 'mouseout' && !t.contains(rel) && !(rel && rel.closest && rel.closest('#bdetail'))) this.hover(null);
   }
-  // show a part on the frame and in the numbers without wearing it
   hover(id) {
     const app = this.app, hs = this.hs(), B = hs.b; if (B.prop) return;
+    clearTimeout(this._pvT); clearTimeout(this._dmT);
     B.hov = id; const it = id && (this.list || []).find((x) => x.id === id);
     this.trying = it && it.type === 'part' && !it.eq ? it.name : '';
-    if (it && it.type === 'part') { this.seen(id); app.previewPart(hs.slot, id); this.sheet(id); if (!it.eq) this.demo(hs.slot); }
-    else { app.previewPart(null); this.sheet(null); }
+    if (it && it.type === 'part') {
+      this.seen(id); this.sheet(id);
+      if (app.hold) { app.previewPart(hs.slot, id); if (!it.eq) this.demo(hs.slot); }
+      else {
+        const sl = hs.slot;
+        this._pvT = setTimeout(() => { if (this.hs().b.hov === id) app.previewPart(sl, id); }, 45);
+        if (!it.eq) this._dmT = setTimeout(() => { if (this.hs().b.hov === id) this.demo(sl); }, 180);
+      }
+    } else { app.previewPart(null); this.sheet(null); }
   }
   // the part shows what it does: a kick from the utensil, a nod from the lid, a shuffle from the feet
   demo(slot) {
@@ -631,7 +860,7 @@ export class BuildScreen {
     // one harmless shot from the real muzzle: recoil, barrel spin, a flash and sparks in the frame's glow colour
     const shot = (sd, amt) => { m.kick(sd, amt); m.spin(sd, 30); if (m.anim && m.arms) m.anim.shot(m.arms[sd > 0 ? 0 : 1], amt);
       if (fx && m.muzzle) { m.muzzle(sd, v); fx.sparks(v.x, v.y, v.z, ti ? 7 : 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.1, 0.9, 0.16, G, 1.4, v.y); }
-      const wd = PARTS[(app.previewKey && this.hs().b.hov && PARTS[this.hs().b.hov] && PARTS[this.hs().b.hov].kind === 'weapon' ? this.hs().b.hov : app.save.loadout[sd > 0 ? 'wl' : 'wr'])]; // its own sound, quietly
+      const wd = /** @type {any} */ (PARTS[(app.previewKey && this.hs().b.hov && PARTS[this.hs().b.hov] && PARTS[this.hs().b.hov].kind === 'weapon' ? this.hs().b.hov : app.save.loadout[sd > 0 ? 'wl' : 'wr'])]); // its own sound, quietly
       if (fx && fx.muzzle && m.muzzle && !(wd && (wd.wk === 'blade' || wd.wk === 'flame'))) { m.muzzle(sd, v); fx.muzzle(v.x, v.y, v.z, m.aim || 0, (wd && wd.color) || G, 1.4); } // the real muzzle flash, as in a fight (sparks and a floor ring alone did not read as a shot)
       if (wd && wd.snd) app.audio.play(wd.snd, { wid: wd.id, dmg: wd.dmg, vol: 0.3 }); };
     try {
@@ -640,10 +869,12 @@ export class BuildScreen {
       else if (slot === 'head') { m.flP = 0.28; if (m.anim) m.anim.play('scan', 1.4); } // the lid looks about (anim.js MOVES.scan)
       else if (slot === 'legs' || slot === 'dash') { app.fitT = 0.9; app.fitSlot = 'legs'; m.sq = 0.16; if (fx) { fx.ring(0, 0, 0.5, 2.6, 0.3, ti ? 0x9fb4c8 : 0xffe2b0, 1.2, 0.2); if (fx.dust) fx.dust(0, 0, 6, 0.5, 1.4); } later(220, () => { m.sq = 0.08; }); }
       else if (slot === 'bl' || slot === 'br') { const i = slot === 'bl' ? 0 : 1; if (m.backAct) m.backAct(i); later(260, () => { if (m.backFire) m.backFire(1, i); }); later(520, () => { if (m.backFire) m.backFire(0.6, i); }); } // the pack opens and runs its mover
+      else if (slot === 'tail') { if (m.tail) { m.tail.sweepT = 1; m.tail.actT = 1; m.tail.tip.getWorldPosition(v); if (fx) { fx.sparks(v.x, v.y, v.z, 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.2, 1.8, 0.24, G, 1.6, 0.2); } } app.audio.play('dash', { vol: 0.28, pitch: 1.35 }); }
+      else if (slot === 'mantle') { if (m.mantle) { m.mantle.flareT = 1.2; m.mantle.root.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.2, 1.7, 0.24, G, 1.5, v.y + 0.35); } app.audio.play('shield', { vol: 0.28, pitch: 1.4 }); }
       else if (slot === 'core') { m.sq = 0.1; if (m.anim) m.anim.joyful(0.8); }
     } catch (e) { report('hangarUi:fitPose', e); /* pose only */ }
   }
-  _input(e) { const t = e.target; if (t.dataset.bq === undefined) return; const hs = this.hs(); hs.b.q = t.value; const bl = document.getElementById('blist'); if (!bl) return; const list = this.items(); this.list = list; bl.innerHTML = this.listHtml(list); setTimeout(() => this._fillLooks(), 40); const fc = document.querySelector('.fcount'); if (fc && this.all) fc.firstChild.textContent = `${list.length}/${this.all.length}`; hs.b.kb = -1; this.detail(); }
+  _input(e) { const t = e.target; if (t.dataset.bq === undefined) return; const hs = this.hs(); hs.b.q = t.value; const bl = document.getElementById('blist'); if (!bl) return; const list = this.items(); this.list = list; bl.innerHTML = this.listHtml(list); setTimeout(() => this._fillLooks(), 40); const fc = document.querySelector('.fcount'); if (fc && fc.firstChild && this.all) fc.firstChild.textContent = `${list.length}/${this.all.length}`; hs.b.kb = -1; this.detail(); }
   _change(e) { const t = e.target, i = t.dataset.bn; if (i === undefined) return; const s = this.app.save, b = s.builds && s.builds[+i]; if (b) { b.name = t.value.trim().slice(0, 22); this.app.saveNow(); } }
   resetView() { const a = this.app; a.userSpin = false; a.spinIdle = 9; a.px.inspect = 1; if (this.hs().b.hide) { this.hs().b.hide = false; this.ui.renderHub(); } }
 
@@ -660,14 +891,14 @@ export class BuildScreen {
   }
   // one place for keys and pad buttons; returns true when it did something
   nav(code) {
-    const ui = this.ui, hs = this.hs(), B = hs.b, rows = [...document.querySelectorAll('#blist .prow')];
+    const ui = this.ui, hs = this.hs(), B = hs.b, rows = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('#blist .prow')]);
     const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0];
-    const move = (d) => { if (!rows.length) return; B.kb = clamp(B.kb + d, 0, rows.length - 1); for (const n of rows) n.classList.remove('kbf'); const n = rows[B.kb]; n.classList.add('kbf'); n.focus({ preventScroll: true }); this._keep(n); this._pos(); this.app.audio.play('hover'); this.hover(n.dataset.v); };
+    const move = (d) => { if (!rows.length) return; B.kb = clamp(B.kb + d, 0, rows.length - 1); for (const n of rows) n.classList.remove('kbf'); const n = rows[B.kb]; n.classList.add('kbf'); n.focus({ preventScroll: true }); this._keep(n); this._pos(); this._pulsePos(); this.app.audio.play('hover'); this.hover(n.dataset.v); };
     switch (code) {
       case 'ArrowDown': move(1); return true;
-      case 'ArrowUp': if (B.kb <= 0) { const t = document.querySelector('.topbar .tab.on, .topbar button'); if (t) { B.kb = -1; for (const n of rows) n.classList.remove('kbf'); document.body.classList.add('navkeys'); t.focus(); this.hover(null); return true; } } move(-1); return true; // off the top of the list: up into the top bar
-      case 'ArrowLeft': case 'ArrowRight': { const i = G.slots.indexOf(hs.slot), n = G.slots[(i + (code === 'ArrowRight' ? 1 : G.slots.length - 1)) % G.slots.length]; hs.slot = n; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
-      case 'BracketLeft': case 'BracketRight': case 'PageUp': case 'PageDown': { const i = GROUPS.indexOf(G), g = GROUPS[(i + (code === 'BracketRight' || code === 'PageDown' ? 1 : GROUPS.length - 1)) % GROUPS.length]; hs.group = g.id; hs.slot = g.slots[0]; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
+      case 'ArrowUp': if (B.kb <= 0) { const t = /** @type {HTMLElement | null} */ (document.querySelector('.topbar .tab.on, .topbar button')); if (t) { B.kb = -1; for (const n of rows) n.classList.remove('kbf'); document.body.classList.add('navkeys'); t.focus(); this.hover(null); return true; } } move(-1); return true; // off the top of the list: up into the top bar
+      case 'ArrowLeft': case 'ArrowRight': { const gs = groupSlots(G), i = Math.max(0, gs.indexOf(hs.slot)), n = gs[(i + (code === 'ArrowRight' ? 1 : gs.length - 1)) % gs.length]; hs.slot = n; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
+      case 'BracketLeft': case 'BracketRight': case 'PageUp': case 'PageDown': { const i = GROUPS.indexOf(G), g = GROUPS[(i + (code === 'BracketRight' || code === 'PageDown' ? 1 : GROUPS.length - 1)) % GROUPS.length]; hs.group = g.id; hs.slot = groupSlots(g)[0]; B.kb = -1; this.app.audio.play('click'); ui.renderHub(); return true; }
       case 'Enter': case 'NumpadEnter': { const n = rows[B.kb]; if (document.activeElement && document.activeElement !== n && document.activeElement.matches && document.activeElement.matches('button')) return false; if (n) return this.activate(n); return false; }
       case 'KeyP': B.menu = false; B.drawer = B.drawer === 'pick' ? '' : 'pick'; if (B.prop && !B.drawer) { B.prop = null; this.app.previewPart(null); } ui.renderHub(); return true;
       case 'KeyC': { const id = B.hov || B.sel; if (id && PARTS[id]) { B.pin = B.pin === id ? null : id; this.detail(); } return true; }
@@ -676,7 +907,7 @@ export class BuildScreen {
       case 'KeyR': this.resetView(); return true;
       case 'KeyZ': if (B.undo.length) this.restore(B.undo.pop()); return true;
       case 'KeyO': B.menu = false; B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; ui.renderHub(); return true;
-      case 'Slash': { const q = document.querySelector('.bq'); if (q) { q.focus(); q.select(); } return true; }
+      case 'Slash': { const q = /** @type {HTMLInputElement | null} */ (document.querySelector('.bq')); if (q) { q.focus(); q.select(); } return true; }
       case 'Escape': if (B.menu) B.menu = false; else if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) B.sel = null; else return false; ui.renderHub(); return true;
     }
     return false;
@@ -700,7 +931,7 @@ export class BuildScreen {
       if (slot === 'head' || slot === 'pilot') return m.head.group.getWorldPosition(out);
       if (slot === 'wl' || slot === 'ml') return m.muzzle(1, out); if (slot === 'wr' || slot === 'mr') return m.muzzle(-1, out);
       if (slot === 'arms') return m.arms[0].pivot.getWorldPosition(out);
-      if (slot === 'sl' || slot === 'sr') { m.arms[slot === 'sl' ? 0 : 1].pivot.getWorldPosition(out); out.y += 0.5; return out; }
+      if (slot === 'sl' || slot === 'sr') { const a = m.arms[slot === 'sl' ? 0 : 1], sh = a && a.pauld && a.pauld.getObjectByName('shoulderMount'); if (sh) { sh.getWorldPosition(out); out.y += 0.35; return out; } a.pivot.getWorldPosition(out); out.y += 0.62; return out; }
       if (slot === 'tail' && m.tail) return m.tail.tip.getWorldPosition(out);
       if (slot === 'mantle' && m.mantle) { m.mantle.root.getWorldPosition(out); out.y += 0.4; return out; }
       if (slot === 'tail' || slot === 'mantle') { const h = this.app.turn || 0; m.torso.getWorldPosition(out); if (slot === 'tail') { out.x -= Math.sin(h) * 1.2; out.z -= Math.cos(h) * 1.2; } else out.y += 1.2; return out; }
@@ -714,7 +945,7 @@ export class BuildScreen {
   _near(x, y) {
     let best = null, bd = 80 * 80; const px = this.app.px;
     const m = this.app.showMech;
-    for (const k of PICK) { if ((k === 'tail' && !(m && m.tail)) || (k === 'mantle' && !(m && m.mantle))) continue; const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (d < bd) { bd = d; best = k; } }
+    for (const k of PICK) { if (k === 'mantle' && !(m && m.mantle)) continue; const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (k === 'tail' && !(m && m.tail) && d > 38 * 38) continue; if (d < bd) { bd = d; best = k; } }
     return best;
   }
   _lightSlot() {
@@ -727,21 +958,22 @@ export class BuildScreen {
   }
   // back to the part in use: scrolled to a fixed place in the list and given the focus
   toEquipped() {
-    const rows = [...document.querySelectorAll('#blist .prow')], i = rows.findIndex((n) => n.classList.contains('eq')); if (i < 0) return;
-    const B = this.hs().b, n = rows[i]; B.kb = i; for (const r of rows) r.classList.remove('kbf'); n.classList.add('kbf'); n.focus({ preventScroll: true }); this._keep(n); this._pos();
+    const rows = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('#blist .prow')]), i = rows.findIndex((n) => n.classList.contains('eq')); if (i < 0) return;
+    const B = this.hs().b, n = rows[i]; B.kb = i; for (const r of rows) r.classList.remove('kbf'); n.classList.add('kbf'); n.focus({ preventScroll: true }); this._keep(n); this._pos(); this._pulsePos();
   }
   // keep a row a fixed distance from the top of the list (arrow keys used to jump by whatever "nearest" happened to be)
   _keep(n) { const l = n.parentElement; if (!l) return; const hd = l.querySelector('.bsec') ? 26 : 0; l.scrollTop = Math.max(0, n.offsetTop - l.offsetTop - Math.max(hd, Math.round(l.clientHeight * 0.36))); }
   // where you are in the list: "5–11 of 47"
   _pos() {
     const l = document.getElementById('blist'), o = document.getElementById('bpos'); if (!l || !o) return;
-    const rows = [...l.querySelectorAll('.prow')]; if (rows.length < 2 || l.scrollHeight <= l.clientHeight + 2) { o.textContent = ''; return; }
+    const rows = /** @type {HTMLElement[]} */ ([...l.querySelectorAll('.prow')]); if (rows.length < 2 || l.scrollHeight <= l.clientHeight + 2) { o.textContent = ''; return; }
     const top = l.scrollTop, bot = top + l.clientHeight, off = l.offsetTop; let a = 0, b = 0;
     for (let i = 0; i < rows.length; i++) { const y = rows[i].offsetTop - off, h = rows[i].offsetHeight; if (y + h * 0.5 >= top && !a) a = i + 1; if (y + h * 0.5 <= bot) b = i + 1; }
     const t = `${a || 1}–${Math.max(a, b)} ${L('of', 'of')} ${rows.length}`; if (o.textContent !== t) o.textContent = t;
   }
   _pick(x, y) {
     if (!this.on) return; const best = this._near(x, y);
+    if (best && !(this.app.save.tut || {}).hangarHint) { (this.app.save.tut || (this.app.save.tut = {})).hangarHint = true; this.app.saveNow(); }
     const hs = this.hs(); if (best && best !== hs.slot) { hs.slot = best; hs.group = groupOf(best); hs.b.kb = -1; this.app.audio.play('click'); this.ui.renderHub(); }
   }
   // Frame the whole mech in the gap between the two panels (under Tabs's strip, above the launch bar). main.js reads app.hFit:
@@ -777,6 +1009,10 @@ export class BuildScreen {
     this._pad(dt);
     const hub = document.getElementById('hub'), mk = document.getElementById('bmark'), hs = this.hs();
     if (hub) hub.classList.toggle('turning', !!app.dragging);
+    if (app.dragging && !(app.save.tut || {}).hangarHint) {
+      this._turnT = (this._turnT || 0) + dt;
+      if (this._turnT > 0.28) { (app.save.tut || (app.save.tut = {})).hangarHint = true; app.saveNow(); const ch = document.querySelector('.bhint .coach'); if (ch) ch.remove(); }
+    } else this._turnT = 0;
     this._fit(dt, hub);
     if (!mk) return;
     if ((this.posT = (this.posT || 0) - dt) <= 0) { this.posT = 0.15; this._pos(); }
@@ -785,13 +1021,17 @@ export class BuildScreen {
     const mslot = tabSlot || frSlot || hs.slot, a = this.anchor(mslot, _v);
     if (!a || app.dragging) { mk.classList.add('hidden'); return; }
     app.px.worldToScreen(a, _s);
-    mk.classList.remove('hidden'); mk.style.left = _s.x + 'px'; mk.style.top = _s.y + 'px';
+    const R = this.fitR;
+    if (R && !hs.b.hide && (_s.x < R.x0 + 10 || _s.x > R.x1 - 10 || _s.y < R.y0 + 10 || _s.y > R.y1 - 10)) { mk.classList.add('hidden'); return; }
+    mk.classList.remove('hidden');
+    mk.style.left = (R && !hs.b.hide && R.x1 - R.x0 > 116 ? clamp(_s.x, R.x0 + 56, R.x1 - 56) : _s.x) + 'px';
+    mk.style.top = _s.y + 'px';
     const tryOn = mslot === hs.slot && this.trying && hs.b.hov ? this.trying : ''; mk.classList.toggle('try', !!tryOn);
     const fit = this.fitted && this.fitted.t > 0 && this.fitted.slot === mslot ? this.fitted : null; if (this.fitted) this.fitted.t -= dt; mk.classList.toggle('fit', !!fit && !tryOn);
     // pointing at a row lights its slot on the frame; pointing at a part of the frame names what is worn there (and lights its tab and row)
     const worn = frSlot && PARTS[app.save.loadout[frSlot]] ? PARTS[app.save.loadout[frSlot]].name[Theme.idx] : '', sl = SLOT_LABEL[mslot] ? SLOT_LABEL[mslot][Theme.idx] : mslot === 'pilot' ? L('Driver', 'Pilot') : mslot === 'ext' ? L('Extras', 'Extensions') : '';
     mk.classList.toggle('hot', !tryOn && !fit && (!!frSlot || (mslot === hs.slot && !!hs.b.hov)));
-    const lab = tryOn ? `${L('Trying on', 'PREVIEW')}: ${tryOn}` : fit ? `✔ ${fit.name}` : worn ? `${sl}: ${worn}` : sl; if (mk.lastChild.textContent !== lab) mk.lastChild.textContent = lab;
+    const lab = tryOn ? `${L('Trying on', 'PREVIEW')}: ${tryOn}` : fit ? `✔ ${fit.name}` : worn ? `${sl}: ${worn}` : sl; if (mk.lastChild && mk.lastChild.textContent !== lab) mk.lastChild.textContent = lab;
   }
 
   // ---------------- test range ----------------
@@ -814,9 +1054,9 @@ export class BuildScreen {
       // lay the line out along whichever of four directions has the most room
       let dir = [0, 1], best = -1; for (const d of [[0, 1], [1, 0], [0, -1], [-1, 0], [0.7, 0.7], [-0.7, 0.7]]) { let n = 0; for (let r = 4; r <= 30; r += 2) { if (!ok(p.x + d[0] * r, p.z + d[1] * r)) break; n++; } if (n > best) { best = n; dir = d; } }
       const sx = -dir[1], sz = dir[0], at = (r, s) => ({ x: p.x + dir[0] * r + sx * s, z: p.z + dir[1] * r + sz * s });
-      this.rg = { t: 0, log: [], peak: 0, dir, side: [sx, sz], lane: 0, spots: [
+      this.rg = /** @type {any} */ ({ t: 0, log: [], peak: 0, dir, side: [sx, sz], lane: 0, spots: [
         { type: 'grunt', home: at(7, 0), tag: L('Near', 'NEAR') }, { type: 'heavy', home: at(15, -3), tag: L('Middle', 'MID') }, { type: 'grunt', home: at(25, 2), tag: L('Far', 'FAR') },
-        { type: 'grunt', home: at(12, 0), move: 6, tag: L('Pacing', 'MOVING') }, { type: 'charger', home: at(14, 8), lane: true, tag: L('Marks a lane: dash aside', 'MARKS A LANE // DASH') }] };
+        { type: 'grunt', home: at(12, 0), move: 6, tag: L('Pacing', 'MOVING') }, { type: 'charger', home: at(14, 8), lane: true, tag: L('Marks a lane: dash aside', 'MARKS A LANE // DASH') }] });
       for (const s of this.rg.spots) s.wait = 0.2;
     }
     const R = this.rg; R.t += dt;
@@ -848,7 +1088,24 @@ export class BuildScreen {
     const out = document.getElementById('brdps'); if (out) { const txt = `${L('Per second', 'DPS')} ${Math.round(dps)} · ${L('best', 'PEAK')} ${Math.round(R.peak)}`; if (out.textContent !== txt) out.textContent = txt; }
   }
   rangeExit() {
-    const app = this.app; app.rangeMode = false; const n = document.getElementById('brange'); if (n) n.remove();
-    app.paused = false; app.skipCine = false; this.ui.hideHud(); app.gotoHub('hangar');
+    const app = this.app;
+    if (this._rangeLeaving) return;
+    this._rangeLeaving = true;
+    app.paused = false;
+    if (app.audio && app.audio.suspend) app.audio.suspend(false);
+    if (app.audio) app.audio.play('doorIn');
+    const br = document.getElementById('brange');
+    if (br) br.classList.add('ui-out');
+    const finish = () => {
+      this._rangeLeaving = false;
+      app.rangeMode = false;
+      const n = document.getElementById('brange');
+      if (n) n.remove();
+      app.skipCine = false;
+      this.ui.hideHud();
+      app.gotoHub('hangar');
+    };
+    if (this.ui && this.ui.doorTransition) this.ui.doorTransition('range-out', finish);
+    else finish();
   }
 }

@@ -14,7 +14,7 @@ permissions:
 jobs:
   audits:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     env:
       HP_SEED: '1'
     steps:
@@ -24,13 +24,16 @@ jobs:
       - run: npm ci
       - name: Full attachment audit
         run: node --import ./tests/lib/seed.mjs tests/attachment-audit.mjs
+      - name: Stowed-pose attachment audit
+        if: always()
+        run: node --import ./tests/lib/seed.mjs tests/attachment-audit.mjs --only=stow
       - name: Layouts, 30 seeds per level
         if: always()
         run: node tests/layout.test.mjs --seeds 30
 
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       HP_SOFTWARE_GL: '1'
       HP_SEED: '1'

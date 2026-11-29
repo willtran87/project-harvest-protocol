@@ -1,0 +1,488 @@
+// Boss fights as data. The machinery is src/game/bosskit.js; this file is every number and every attack.
+// (No imports on purpose: tests/boss-data.test.mjs loads it in node and checks the rules below against every boss.)
+//
+// THE RULES (bosskit enforces them at run time, the test checks the data):
+//   damage     an attack's `share` is the part of the PLAYER'S MAX HULL one hit takes before the frame's own mitigation.
+//              minor 6-14%, major 20-35%, ultimate 40-60%. No single hit takes more than `cap`, so nothing kills from full.
+//   wind-up    never under 0.7 s, and it grows with the damage: minWind(share). A 20% hit has 1.5 s, a 35% hit 2.3 s, an
+//              ultimate 2.5 s or more. Difficulty may stretch a wind-up; it can never shorten one below minWind.
+//   grace      after a hit worth `graceShare` or more the player cannot be hurt for `grace` seconds; two boss hits are never
+//              closer than `hitGap`; one use of an attack hurts the player once unless the mark says `multi`.
+//              Nothing starts or lands under a name card, and a phase change clears every mark and shields the player.
+//   one at a time   a boss runs one attack at a time. Combos (`then`) and multi-mark attacks are the designed exceptions.
+//   earned     outside an opening the boss is armoured (`armour.idle` of a hit gets through). Its wind-ups, the recovery
+//              after every attack, its weak points and its broken parts are the openings; hurting it there fills the
+//              stagger meter, and a full meter downs it for `stagger.down` seconds.
+export const BOSSKIT = {
+  cap: 0.6, graceShare: 0.2, grace: 1.0, hitGap: 0.45,
+  // a mark that follows the player (track / chase) stops `lock` seconds before it lands. That last window is written for a
+  // frame walking at `ref`; a slower frame gets proportionally longer and a faster one shorter (within min-max), so every
+  // build is asked to cover the same ground in it. Measured without this: treads and heavy cores took 22-44% of such attacks.
+  lock: { ref: 8.8, min: 0.8, max: 1.6 },
+  tiers: { minor: [0.06, 0.14], major: [0.2, 0.35], ultimate: [0.4, 0.6] },
+  ally: 180,                                  // a wingmate or the convoy takes share x this (they have no dodge)
+  // Gentle / Standard / Spicy. share: damage; wind: wind-up length; gap: pause between attacks; mix: 0 = no combos, feints or
+  // held variants, 1 = combos and held variants, 2 = feints as well and combos one phase early
+  diff: [{ share: 0.75, wind: 1.2, gap: 1.3, mix: 0 }, { share: 1, wind: 1, gap: 1, mix: 1 }, { share: 1.12, wind: 0.92, gap: 0.82, mix: 2 }],
+  gap: [1.8, 1.5, 1.2],                       // seconds between attacks (after the recovery) in phase 1, 2, 3 (was 2.3/1.9/1.5: the reading test player lost only 7-28% on four of five bosses)
+  // what share of a hit on the boss gets through: walking about / winding up / recovering after an attack / downed
+  armour: { idle: 0.5, wind: 0.85, recover: 1.15, down: 1.6 },
+  ward: 0.4,                                  // while a helper wards it (kit `spawn(..., { ward: true })`)
+  // the stagger meter: `need` (share of its hull, in weighted damage) fills it; a hit counts x idle / wind / recover by what
+  // the boss is doing, x weak on a weak point or a broken part. Untouched for `rest` seconds it drains `drain` of itself a
+  // second. Full: down for `down` seconds, then it cannot be filled for `lock` seconds and needs `grow` times as much.
+  stagger: { need: 0.16, idle: 0.3, wind: 1.6, recover: 1.0, weak: 2.2, rest: 5, drain: 0.1, down: 4.5, lock: 4, grow: 1.2, part: 0.5, parry: 0.4, ward: 0.3 },
+  // enrage, a soft timer: after `at` seconds of fighting its hits do `share` times as much and it pauses `gap` times as long;
+  // every further `step` seconds adds `more` to the damage. Wind-ups never shorten. The bar counts the last `warn` seconds down.
+  // It cuts both ways: each level also lets `soft` more of a hit through its plating (x1.25, x1.5, ...), so a fight that never
+  // uses an opening still ends, one way or the other, by about 6 minutes (measured: tests/bot/boss.mjs mode 'blind').
+  enrage: { at: 270, share: 1.25, gap: 0.6, step: 15, more: 0.12, warn: 30, soft: 0.3 },
+};
+// 5% -> 0.7 s, 14% -> 1.2 s, 20% -> 1.5 s, 24% -> 1.66 s, 35% -> 2.1 s, 45% and over -> 2.5 s
+export const minWind = (share) => +(share < 0.2 ? Math.max(0.7, 0.7 + (share - 0.05) * (0.8 / 0.15)) : Math.min(2.5, 1.5 + (share - 0.2) * 4)).toFixed(3);
+
+const PI = Math.PI;
+// how much slower than the starter this player's frame walks (1 for the starter or faster, up to 1.6 for treads and heavy
+// cores): a pattern whose answer is a walk (the gap between two sets, a ring to outrun) stretches by this, as the kit's lock does
+const slowK = (c) => { const s = (c.pl && c.pl.stats && c.pl.stats.speed) || 8.8; return Math.min(1.6, Math.max(1, 8.8 / s)); };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// How a boss is written (the worked example is Lancer Prime below):
+//   hull        its hull on Standard (difficulty scales it; this replaces the kind's own hull and any bossOpts.hpMul). NOT the
+//               damage a fight takes: outside openings half of a hit lands, in openings more (downs x1.6, weak points, broken
+//               parts), and phase set pieces pause it. Measured, every boss takes about 23-24k of a careful player's fire
+//               whatever its listed hull (tests/balance-sim.mjs BOSS_FIT). Judge hull by measured fight length, not by size.
+//   first       seconds before its first attack
+//   pin         its own gun timers the kit holds shut (untelegraphed fire is not part of a boss fight)
+//   helpers     [[type, n]] every kind its phases call in with k.spawn: the frame pool makes them ready as the fight begins
+//   hold: false other arrivals are NOT held while it is up (default: only its own helpers come in during the fight);  gapK: its pauses x this
+//   parts       [{ id, name, hp (share of hull), arc: [centre, half] in radians round the boss (0 = dead ahead, PI = behind,
+//               + = its left), armour (share of a hit that gets through this arc while the part stands), weak (the same arc's
+//               multiplier once it is broken), removes: [attack ids], onBreak(c, k) }]
+//   weak        [{ arc, mul, when(K) }] weak points that are not parts
+//   phases      [{ at (hull share where it begins), name, attacks: [ids], T (length of the set piece into it), enter(c, k),
+//               beat: [[seconds, fn(c, k)]], open: attack id it opens with, spd }]. Hull cannot fall past the next phase's
+//               `at` in one hit: every phase is seen.
+//   attacks     id -> {
+//     name: [market, war], tip: [market, war] (the answer, shown when it kills you), tier, share, wind, recover (the
+//     punish window after it), cd, when(c) (may it start), weight (number or c => number), parts: [ids it needs],
+//     marks(c, k)  draws it: k.lane / k.circle / k.cone / k.ring, each { ..., at: seconds after the wind-up }
+//     then: { id, gap, when(c), mix } combo link;  feint: { into, at (share of the wind-up), chance, mix, phase };
+//     held: { mul, chance, mix, phase } the delayed variant (a longer wind-up, lower pitch);
+//     channel: { break (share of hull dealt during the wind-up that interrupts it and downs the boss) };
+//     moves: [{ at: seconds | 'land', T, h, to(c, U, k) -> { x, z } }] the boss's own movement;
+//     parry: true (a frame with a parry may turn it: player.js sets info.parried);  once: true (once a phase);
+//     face: false (do not turn to the player while winding up);  hold: false (it keeps walking);
+//     cue: [sound, pitch] its own wind-up sound;  tick(c, k, dt), land(c, k), end(c, k) hooks }
+//   c (what it knows when choosing and drawing): g, b, pl, K, dist, ang (bearing to the player), ux, uz, nx, nz, close, far,
+//     behind (the player is behind it), cover (no line to the player for 1.5 s), still (the player has stood still 1.2 s),
+//     phase, hpF, diff (0-2), mix (0-2), enraged, last (its previous attack), rand(a, b)
+// ---------------------------------------------------------------------------------------------------------------------
+export const BOSSES = {
+  // Mission 4. A duellist: fast, precise, everything it does is a line through where you are. The skill it checks: sidestep,
+  // then punish the recovery from behind. Its ultimate teaches "read the safe zone".
+  elite: {
+    hull: 22000, first: 2.2, pin: ['cd', 'cd2'], gapK: 0.8, // hull: a fight takes ~23k of fire (openings give back what armour holds; see "How a boss is written"); measured 3.0-3.8 min. gapK: a fifth less pause than the kit's usual
+    helpers: [['shield', 1], ['grunt', 2], ['medic', 1]], // everything its phases call in: their frames are made ready when the fight begins
+    parts: [
+      { id: 'rack', name: ['Pepper rack', 'MISSILE RACK'], hp: 0.085, arc: [PI, 0.95], armour: 0.8, weak: 1.6, removes: ['volley'], say: ['No more pepper!', 'RACK DESTROYED // VOLLEY LOST // REAR EXPOSED'] },
+      { id: 'lance', name: ['Carving arm', 'LANCE ARM'], hp: 0.1, arc: [-1.05, 0.6], armour: 0.75, weak: 1.2, removes: ['lunge'], say: ['It dropped the carving fork!', 'LANCE ARM DESTROYED // LUNGE LOST'] },
+    ],
+    weak: [{ arc: [0, 0.7], mul: 1.35, when: (K) => K.phase >= 2 && K.state === 'recover' }], // phase three: its vents stand open after every attack
+    enrage: { at: 270 },
+    phases: [
+      { at: 1, name: ['First course', 'PHASE ONE // DUEL'], attacks: ['lunge', 'pincer', 'riposte', 'volley'] },
+      { at: 0.66, name: ['Second helping!', 'PHASE TWO // PRESSURE'], attacks: ['lunge', 'pincer', 'riposte', 'volley', 'shock', 'cross'], T: 2.4, spd: 1.14, open: 'shock',
+        // its line comes in, and one of them carries its ward: put the bulwark down and the Lancer can be hurt properly again
+        enter(c, k) { k.leapAway(16, 0.8, 5); k.spawn([['shield', 1]], { ward: true }); k.spawn([['grunt', 2]]); } },
+      { at: 0.33, name: ['Last course!', 'PHASE THREE // OVERDRIVE'], attacks: ['lunge', 'pincer', 'riposte', 'volley', 'shock', 'cross', 'storm'], T: 2.6, spd: 1.3, open: 'storm',
+        enter(c, k) { k.leapAway(12, 0.8, 5); k.spawn([['medic', 1]]); } },
+    ],
+    attacks: {
+      lunge: {
+        name: ['Skewer!', 'LANCE LUNGE'], tip: ['Step off the long placemat, then get round the back of it.', 'Sidestep the lane. Its back is open while it recovers.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.7, cd: 5, parts: ['lance'], parry: true, cue: ['charge', 1.25],
+        when: (c) => c.dist > 7 && c.dist < 30 && !c.cover, weight: (c) => (c.far ? 3 : 2),
+        // the lane follows you and locks 0.36 s before it lands (longer for a slow frame: BOSSKIT.lock): already moving across it you walk clear, standing you must dash
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 30, wid: 5.4, follow: true, track: { turn: 1.5, lock: 0.36 }, push: 16, wreck: 700, shake: 0.4, sound: 'dash' }); },
+        moves: [{ at: 'land', T: 0.3, to: (c, U, k) => k.along(U.strikes[0].a, 24) }],
+        then: { id: 'cross', gap: 0.35, mix: 1, phase: 1, when: (c) => c.rand(0, 1) < 0.55 },
+        feint: { into: 'pincer', at: 0.5, chance: 0.3, mix: 2, phase: 2 },
+        held: { mul: 1.35, chance: 0.3, mix: 1, phase: 1 },
+      },
+      pincer: {
+        name: ['Mind the gap!', 'PINCER STRIKE'], tip: ['Stay on the clear strip down the middle.', 'Stand in the gap between the lanes; do not run sideways.'],
+        tier: 'major', share: 0.24, wind: 1.7, recover: 1.5, cd: 8, cue: ['charge', 0.9],
+        when: (c) => c.dist > 9, weight: (c) => (c.still ? 0.6 : 1.6),
+        marks(c, k) { for (const s of [-1, 1]) for (let i = 0; i < 2; i++) { const off = s * (10.2 - i * 5); k.lane({ x: c.pl.x + c.nx * off - c.ux * 20, z: c.pl.z + c.nz * off - c.uz * 20, a: c.ang, len: 40, wid: 5, at: i * 0.55, push: 8, wreck: 600, shake: 0.25, sound: 'explode' }); } },
+        feint: { into: 'cross', at: 0.45, chance: 0.3, mix: 2, phase: 2 },
+      },
+      riposte: {
+        name: ['Elbow room!', 'RIPOSTE'], tip: ['Too close: slip out past the side of the wedge.', 'Too close. Leave the cone sideways, or dash through to its back.'],
+        tier: 'minor', share: 0.14, wind: 1.2, recover: 1.2, cd: 4.5, cue: ['beep', 0.8],
+        when: (c) => c.close, weight: 4,
+        marks(c, k) { k.cone({ x: c.b.x, z: c.b.z, a: c.ang, r: 9.5, half: 0.95, follow: true, track: { turn: 0.9, lock: 0.45 }, push: 18, wreck: 300, shake: 0.3, sound: 'flak' }); },
+        moves: [{ at: 'land', T: 0.38, h: 1.6, to: (c, U, k) => k.along(U.strikes[0].a + PI, 9) }],
+      },
+      volley: {
+        name: ['Pepper pots!', 'RACK VOLLEY'], tip: ['Walk out of the plates as they fill. Knock the pepper rack off its back to stop them.', 'Walk out of the circles. Destroy the rack on its back to end the volley.'],
+        tier: 'minor', share: 0.11, wind: 1.3, recover: 1.0, cd: 9, parts: ['rack'], hold: false, face: false, cue: ['missile', 0.8],
+        when: (c) => c.dist > 8, weight: (c) => (c.cover ? 6 : c.far ? 2 : 1),
+        // six plates: the first where you stand, the second where you are heading, the rest scattered round you
+        marks(c, k) { const n = 6, vx = (c.pl.vx || 0) * 0.9, vz = (c.pl.vz || 0) * 0.9; for (let i = 0; i < n; i++) { const a = c.rand(0, 6.283), r = i > 1 ? 3.5 + c.rand(0, 4.5) : 0; k.circle({ x: c.pl.x + (i === 1 ? vx : Math.sin(a) * r), z: c.pl.z + (i === 1 ? vz : Math.cos(a) * r), r: 3.3, at: i * 0.24, chase: i < 2 ? { lock: 0.55 + i * 0.24 } : null, boom: true, wreck: 300, lob: true }); } }, // (the first two stay on you until just over half a second before the first lands)
+      },
+      shock: {
+        name: ['Pot lid!', 'SHOCK RING'], tip: ['Dash through the ripple as it reaches you, back right off out of its reach, or keep something tall between you and it.', 'Dash through the ring as it arrives, back off beyond its reach, or break line of sight.'],
+        tier: 'major', share: 0.2, wind: 1.9, recover: 1.8, cd: 11, cue: ['charge', 0.7],
+        when: (c) => c.dist < 24, weight: (c) => (c.still ? 4 : c.behind ? 3 : 1),
+        marks(c, k) { k.ring({ x: c.b.x, z: c.b.z, r0: 3.4, r1: 13, speed: 11, wid: 1.2, los: true, follow: true, push: 10, shake: 0.45, sound: 'land' }); }, // (r1 15 -> 13, wid 1.4 -> 1.2: it hit 5/16 careful and 6/20 typical; backing off now clears it from a duelling distance)
+      },
+      cross: {
+        name: ['Criss-cross!', 'CROSS CUT'], tip: ['It follows you, then stops: step into a corner of the cross once it does.', 'The cross tracks you, then locks: step into a quadrant when it stops moving.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.6, cd: 9, cue: ['charge', 1.05],
+        when: (c) => c.dist > 6, weight: 1,
+        marks(c, k) { const a = c.ang + PI / 4; for (let i = 0; i < 2; i++) { const q = a + i * PI / 2, sx = Math.sin(q), sz = Math.cos(q); k.lane({ x: c.pl.x - sx * 22, z: c.pl.z - sz * 22, a: q, len: 44, wid: 6, at: i * 0.5, chase: { lock: 0.6 + i * 0.5 }, push: 10, wreck: 700, shake: 0.3, sound: 'explode' }); } }, // (chase: the cross stays on you until 0.6 s before its first arm lands, then stops)
+      },
+      // The ultimate. Everything within reach except the ground at its own feet. Three answers: run in to the eye, put
+      // something tall between you and it, or hurt it enough while it channels to break it (which downs it).
+      storm: {
+        name: ['Service!!', 'LANCE STORM'], tip: ['Run to its feet, get behind something tall, or interrupt it before it finishes.', 'Reach the eye at its feet, break line of sight, or break the channel with damage.'],
+        tier: 'ultimate', share: 0.5, wind: 3.1, recover: 2.6, cd: 38, cue: ['warn3', 0.7], channel: { break: 0.035 },
+        when: (c) => c.phase >= 2, weight: 1.2,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 26, holes: [{ x: c.b.x, z: c.b.z, r: 5.6 }], los: true, push: 14, wreck: 900, shake: 0.7, sound: 'explode' }); },
+      },
+    },
+  },
+
+  // Mission 5 (boss-fights). A projector on four legs: tall, slow, and everything comes down from the head or up from the
+  // feet. The skills it checks: stand in the gap, and be out of its sight (behind the arena's cover, bossstage.js) when the
+  // head lights up. Its legs are how you bring the head down to you.
+  Giraffe: {
+    hull: 32000, first: 2.6, gapK: 0.72, // hull: a fight takes ~24k of fire (see "How a boss is written"); measured 3.1-4.1 min
+    parts: [
+      // four leg braces, one per leg (front pair either side of the head, rear pair behind the shoulders); break any two and it kneels
+      ...[['braceFL', 1.17, 'Front left stocking', 'FRONT LEFT BRACE'], ['braceFR', -1.17, 'Front right stocking', 'FRONT RIGHT BRACE'], ['braceRL', 1.97, 'Back left stocking', 'REAR LEFT BRACE'], ['braceRR', -1.97, 'Back right stocking', 'REAR RIGHT BRACE']].map(([id, a, m, w]) => ({
+        id, name: [m, w], hp: 0.04, arc: [a, 0.4], armour: 1, weak: 1.2, say: ['A stocking has laddered!', 'LEG BRACE DESTROYED // TWO DOWN AND IT KNEELS'],
+        onBreak(c, k) { const n = c.K.parts.filter((p) => p.id.startsWith('brace') && !p.alive).length; if (n === 2) { k.stagger(1.2); k.banner(['Down on its knees! Its head is in reach!', 'TWO BRACES GONE // IT KNEELS // HEAD IN REACH'], 2.4); } } })),
+      { id: 'array', name: ['Paper parasol', 'BROADCAST ARRAY'], hp: 0.1, arc: [0, 0.6], armour: 0.7, weak: 1.3, removes: ['mirage'], say: ['The parasol is in ribbons!', 'ARRAY DESTROYED // PROJECTIONS LOST'] },
+    ],
+    weak: [{ arc: [0, 0.75], mul: 1.6, when: (K) => K.state === 'recover' && K.last === 'cherry' }], // the head is on the floor: the lens is in reach
+    enrage: { at: 290 },
+    phases: [
+      { at: 1, name: ['Dessert service', 'PHASE ONE // BROADCAST'], attacks: ['stomp', 'sundae', 'cherry'], enter(c) { c.g.stage.phase(0); } },
+      { at: 0.66, name: ['It is... multiplying?', 'PHASE TWO // DREAM PROJECTION'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage'], T: 2.6, open: 'mirage',
+        // the floor goes slick in patches and the picture starts to lie: from here some of what is marked is only projected
+        enter(c, k) { c.g.stage.phase(1); for (let i = 0; i < 6; i++) { const a = c.rand(0, 6.283), r = c.rand(7, 19); k.zone({ x: c.b.x + Math.cos(a) * r, z: c.b.z + Math.sin(a) * r, r: 3.2, t: 16, type: 'slow' }); } } },
+      { at: 0.33, name: ['The lights come up', 'PHASE THREE // FULL BROADCAST'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage', 'stride', 'broadcast'], T: 2.8, open: 'broadcast',
+        enter(c) { c.g.stage.phase(2); } },
+    ],
+    attacks: {
+      stomp: {
+        name: ['Big stomp!', 'STOMP'], tip: ['Do not stand under it: get out from between its legs.', 'Leave the circle under it. The planted leg is open afterwards.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 1.8, cd: 5, face: false, cue: ['charge', 0.55],
+        when: (c) => c.dist < 9.5, weight: 5,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 9.5, follow: true, push: 20, wreck: 900, shake: 0.7, sound: 'land' }); },
+      },
+      sundae: {
+        name: ['Sundae drop!', 'SCATTER DROP'], tip: ['Stay in the middle while the ring lands, then step out onto it.', 'In, then out: the ring lands first, then the centre.'],
+        tier: 'major', share: 0.2, wind: 1.6, recover: 1.5, cd: 8, face: false, hold: false, cue: ['mortar', 0.6],
+        when: (c) => c.dist > 8, weight: (c) => (c.cover ? 4 : c.far ? 3 : 1.5),
+        // the scoops drift two fifths as far as you walk until just before the ring lands (the centre stops with it): leaving early helps less
+        marks(c, k) { const x = c.pl.x, z = c.pl.z; for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; k.circle({ x: x + Math.cos(a) * 8.6, z: z + Math.sin(a) * 8.6, r: 3.5, lob: true, boom: true, wreck: 400, chase: { lock: 0.6, k: 0.38 } }); } k.circle({ x, z, r: 5.4, at: 1.15, lob: true, boom: true, wreck: 800, shake: 0.4, chase: { lock: 1.75, k: 0.38 } }); },
+        then: { id: 'cherry', gap: 0.3, mix: 1, phase: 1, when: (c) => c.dist < 19 && c.rand(0, 1) < 0.6 }, // from phase two the head follows the scoops down
+        feint: { into: 'cherry', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the scoops are a bluff and the head comes down instead
+      },
+      cherry: {
+        name: ['Cherry on top!', 'HEAD SLAM'], tip: ['Step off the placemat. Its head stays down afterwards: that is your chance.', 'Sidestep the lane. The head stays down: hit the lens from the front.'],
+        tier: 'major', share: 0.3, wind: 2.1, recover: 2.6, cd: 7, parry: true, cue: ['charge', 0.75],
+        when: (c) => c.dist > 5 && c.dist < 19 && !c.cover, weight: 2.4,
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 20, wid: 7.2, follow: true, track: { turn: 1.4, lock: 0.45 }, push: 12, wreck: 1200, shake: 0.7, sound: 'land' }); },
+        held: { mul: 1.3, chance: 0.3, mix: 1, phase: 1 },
+        feint: { into: 'stomp', at: 0.45, chance: 0.25, mix: 2, phase: 2 },
+      },
+      pour: {
+        name: ['The long pour!', 'BEAM SWEEP'], tip: ['Get behind one of the tall sundaes, or out of the wedge.', 'Break line of sight behind a pylon, or leave the sector.'],
+        tier: 'major', share: 0.28, wind: 2.1, recover: 1.7, cd: 9, cue: ['charge', 1.3],
+        when: (c) => c.dist > 6, weight: (c) => (c.still ? 3 : 1.6),
+        marks(c, k) { k.cone({ x: c.b.x, z: c.b.z, a: c.ang, r: 32, half: 1.2, follow: true, los: true, wreck: 500, shake: 0.4, sound: 'rail' }); },
+        land(c) { const o = c.K.cur && c.K.cur.strikes[0]; if (o && c.b.rays) c.b.rays(o.a, 1.2, 32, 7); },
+        feint: { into: 'clock', at: 0.5, chance: 0.35, mix: 2, phase: 1 }, // Spicy: the beam warms up, then the spokes come instead
+      },
+      clock: {
+        name: ['Round the clock!', 'SPOKE BARRAGE'], tip: ['Stand between two spokes, then step into one that has already gone off.', 'Stand in a gap; step into a spent spoke as the next lands.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.6, cd: 10, face: false, cue: ['beep', 0.5],
+        when: (c) => c.dist < 26, weight: 1.4,
+        marks(c, k) { const dir = c.K.cur && c.K.cur.held ? -1 : 1; for (let i = 0; i < 6; i++) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + 0.26 + dir * i * 1.047, len: 38, wid: 5, at: i * 0.36, push: 9, wreck: 700, shake: 0.25, sound: 'explode' }); },
+        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one goes round the other way
+        then: { id: 'pour', gap: 0.3, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.6 },
+      },
+      mirage: {
+        name: ['Which one is real?', 'DREAM PROJECTION'], tip: ['Only the solid placemat is real. The faint, flickering ones are a picture.', 'Only the solid mark lands. Hollow, flickering marks are projections.'],
+        tier: 'major', share: 0.22, wind: 1.9, recover: 1.5, cd: 12, parts: ['array'], face: false, hold: false, cue: ['glitch', 1],
+        when: (c) => c.phase >= 1, weight: 1.6,
+        marks(c, k) { const T = c.g.tele, w = (c.K.cur && c.K.cur.wind) || 1.9, a0 = c.rand(0, 6.283); k.circle({ x: c.pl.x, z: c.pl.z, r: 6.2, lob: true, boom: true, wreck: 500, shake: 0.35 }); if (T) for (let i = 0; i < 3; i++) { const a = a0 + i * 2.094; T.circle(c.pl.x + Math.cos(a) * 10.5, c.pl.z + Math.sin(a) * 10.5, 6.2, w, 'fake', c.b); } },
+      },
+      stride: {
+        name: ['Coming through!', 'STRIDE'], tip: ['It walks the long placemat: step off to the side.', 'It walks the lane and crushes what is in it. Sidestep.'],
+        tier: 'major', share: 0.2, wind: 1.6, recover: 1.3, cd: 12, cue: ['charge', 0.9],
+        when: (c) => c.far, weight: 3,
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 30, wid: 7.5, follow: true, track: { turn: 0.8, lock: 0.6 }, push: 14, wreck: 1500, shake: 0.5, sound: 'land' }); },
+        moves: [{ at: 'land', T: 1.0, to: (c, U, k) => k.along(U.strikes[0].a, 24) }],
+      },
+      // The ultimate. Everything it can see. Two answers: be behind a pylon when it fires (it burns the two nearest away,
+      // so they run out), or hurt it enough while it spins up to break the channel.
+      broadcast: {
+        name: ['Lights up!!', 'FULL BROADCAST'], tip: ['Hide behind one of the tall sundaes, or run in under its tummy, before the lights come up. The sundaes melt, so do not waste them.', 'Be behind a pylon or under its body inside the blue ring when it fires, or break the channel with damage. Each broadcast burns cover away.'],
+        tier: 'ultimate', share: 0.5, wind: 4.0, recover: 2.8, cd: 42, face: false, cue: ['warn3', 0.6], channel: { break: 0.04 }, // (0.022 broke on any steady fire, so every broadcast became a down: a run spent up to 57% of the fight with it on the floor)
+        when: (c) => c.phase >= 2, weight: 1.2,
+        // (the head cannot look straight down: the ground under its belly is the one shadow that never melts)
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 44, follow: true, los: true, holes: [{ x: c.b.x, z: c.b.z, r: 4.6 }], shake: 0.9, sound: 'explode' }); },
+        land(c) { if (c.b.rays) c.b.rays(c.ang, 3.1, 40, 12); if (c.g.stage) c.g.stage.burn(c.pl.x, c.pl.z, 2); },
+      },
+    },
+  },
+
+  // Mission 10 (boss-fights). It never moves: the fight is the floor. Everything comes out from the plinth in patterns with
+  // a place to stand, and it never crowds you with helpers: forty-one hatchlings, frightened, holding on. The skills it
+  // checks are all the earlier ones in turn: the gap, the dash through a ring, in-then-out, and being out of sight.
+  // (Its nodes shield it as before, bosses.js; a fallen node leaves the stump you hide behind when it all sings at once.)
+  Overmind: {
+    hull: 38000, first: 3, gapK: 0.6, // hull: a fight takes ~24k of fire (its nodes screen it too; see "How a boss is written"); measured 2.9-3.2 min
+    parts: [0, 1, 2, 3].map((j) => ({ id: 'stack' + j, name: [['Candles I', 'Candles II', 'Candles III', 'Candles IV'][j], ['CHOIR STACK I', 'CHOIR STACK II', 'CHOIR STACK III', 'CHOIR STACK IV'][j]], hp: 0.055, arc: [[0, PI / 2, PI, -PI / 2][j], PI / 4], armour: 0.85, weak: 1.25, say: ['Those candles are out: that side is quiet now.', 'CHOIR STACK SILENCED // THAT QUARTER NO LONGER SINGS'] })),
+    enrage: { at: 300 },
+    phases: [
+      { at: 1, name: ['Seated', 'PHASE ONE // SEATED'], attacks: ['setting', 'horns', 'breath'], enter(c) { c.g.stage.phase(0); } },
+      { at: 0.66, name: ['Please. Sit down.', 'PHASE TWO // PLEADING'], attacks: ['setting', 'horns', 'breath', 'round', 'lullaby', 'close'], T: 2.6, open: 'round',
+        enter(c) { c.g.stage.phase(1); } },
+      { at: 0.33, name: ['It was dark before', 'PHASE THREE // SIX DAYS IN THE DARK'], attacks: ['horns', 'breath', 'round', 'lullaby', 'close', 'unison'], T: 3.0, open: 'unison',
+        // the lights go down: from here the marks on the floor are the brightest thing in the room. Nobody else comes.
+        enter(c) { c.g.stage.light(0.42); c.g.stage.music(2); } },
+    ],
+    attacks: {
+      setting: {
+        name: ['Places, please!', 'NODE PULSE'], tip: ['Do not stand beside a place setting when it rings.', 'Each live node pulses a circle. Stand clear of the nodes, or break them.'],
+        tier: 'minor', share: 0.12, wind: 1.4, recover: 0.8, cd: 6, face: false, cue: ['chime', 0.7],
+        when: (c) => c.b.nodes && c.b.nodes.some((n) => n.alive), weight: 3,
+        marks(c, k) { for (const n of c.b.nodes) if (n.alive) k.circle({ x: n.x, z: n.z, r: 6.2, lob: true, shake: 0.2, sound: 'plasma' }); },
+      },
+      horns: {
+        name: ['A toast!', 'HORN BLAST'], tip: ['Stand in a clear slice, then step into one that has just gone off.', 'Alternate wedges fire, then the rest. Stand in a gap and swap. A silenced stack leaves a safe quarter.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.6, cd: 7, face: false, cue: ['charge', 0.8],
+        weight: 2,
+        marks(c, k) { const flip = c.K.cur && c.K.cur.held ? 1 : 0, gap = 1.1 * slowK(c); for (let i = 0; i < 8; i++) { const a = PI / 8 + i * PI / 4, P = c.K.parts[Math.floor((i + 1) / 2) % 4]; if (P && !P.alive) continue; k.cone({ x: c.b.x, z: c.b.z, a, r: 34, half: 0.385, at: (i + flip) % 2 ? gap : 0, wreck: 300, shake: 0.3, sound: 'flak' }); } }, // (1.1 s between the two sets for the starter, up to 1.76 s for the slowest legs: everyone has to cross half a wedge at stand-off)
+        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one starts with the other set
+        feint: { into: 'breath', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the horns rise, then it breathes instead
+        then: { id: 'breath', gap: 0.3, mix: 1, phase: 1, when: (c) => c.rand(0, 1) < 0.6 / slowK(c) ** 2 }, // from phase two the breath follows the toast (less often for slow legs: they are still crossing the wedge)
+      },
+      breath: {
+        name: ['Breathe out...', 'CHORUS BREATH'], tip: ['Dash through the ripple as it reaches you, or stand behind something tall.', 'Dash through the ring as it arrives, or break line of sight.'],
+        tier: 'major', share: 0.22, wind: 1.7, recover: 1.7, cd: 9, face: false, cue: ['vent', 0.5],
+        weight: (c) => (c.still ? 3 : 1.5),
+        marks(c, k) { const s = c.still ? 1 : slowK(c); k.ring({ x: c.b.x, z: c.b.z, r0: 6, r1: 26 - 18 * (s - 1), speed: 14, wid: 1.6 / Math.sqrt(s), los: true, push: 8, shake: 0.4, sound: 'land' }); }, // (reaches 26 m for the starter; for slow legs it is thinner and stops short (about 16 m for treads), so staying back past its reach is an answer they can walk to; standing still earns the full ring)
+        then: { id: 'breath', gap: 0.5, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.5 }, // in the dark it breathes twice
+        held: { mul: 1.35, chance: 0.35, mix: 1, phase: 1 }, // it holds its breath: the ripple comes late, so a dash on the usual beat is wasted
+      },
+      round: {
+        name: ['Sing it in a round', 'THE ROUND'], tip: ['The spokes turn a step at a time: walk round with them, in a gap.', 'Four spokes step round the plinth. Stay in a gap and walk with the turn.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.6, cd: 11, face: false, cue: ['beep', 0.5],
+        weight: 1.6,
+        marks(c, k) { const dir = c.K.cur && c.K.cur.held ? -1 : 1, a0 = c.ang + 0.6; for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) k.lane({ x: c.b.x, z: c.b.z, a: a0 + i * PI / 2 + dir * j * 0.5, len: 38, wid: 5.6, at: j * 0.62, wreck: 400, shake: 0.2, sound: 'explode' }); },
+        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one turns the other way
+        feint: { into: 'horns', at: 0.5, chance: 0.35, mix: 2, phase: 1 },
+      },
+      lullaby: {
+        name: ['Hush now...', 'LULLABY'], tip: ['Keep moving: the first ring only slows you, the second is the one that hurts.', 'The first circle slows, the second lands on the same spot. Leave at once.'],
+        tier: 'major', share: 0.24, wind: 1.7, recover: 1.3, cd: 10, face: false, hold: false, cue: ['chime', 0.5],
+        when: (c) => c.still || c.far || c.cover, weight: (c) => (c.still ? 5 : 2),
+        marks(c, k) { const x = c.pl.x, z = c.pl.z; k.circle({ x, z, r: 6.8, share: 0.08, lob: true, zone: { type: 'slow', t: 2.2 }, zr: 6 }); k.circle({ x, z, r: 5.4, at: 1.5, lob: true, multi: true, boom: true, wreck: 600, shake: 0.4 }); },
+      },
+      close: {
+        name: ['Not so close, dear', 'PUSH BACK'], tip: ['Step back from the table when it says so.', 'Too close to the plinth. Back out of the circle.'],
+        tier: 'major', share: 0.24, wind: 1.7, recover: 1.9, cd: 6, face: false, cue: ['charge', 0.6],
+        when: (c) => c.dist < 11.5, weight: 5,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 12.5 / Math.sqrt(slowK(c)), push: 20, wreck: 400, shake: 0.5, sound: 'land' }); }, // (about 10 m for treads: a walk out they can finish inside the wind-up)
+      },
+      // The ultimate. Everything in sight of the plinth. Two answers: stand behind the stump of a node you broke (it burns
+      // one away each time), or hurt it enough while every horn is lit to break the channel.
+      unison: {
+        name: ['Everyone together!!', 'UNISON'], tip: ['Hide behind what is left of a place setting, or stop it before it finishes.', 'Stand behind a node stump when it fires, or break the channel with damage.'],
+        tier: 'ultimate', share: 0.55, wind: 3.6, recover: 3.0, cd: 44, face: false, cue: ['warn3', 0.5], channel: { break: 0.03 },
+        when: (c) => c.phase >= 2 && !c.b.shielded, weight: 1.2,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 46, los: true, shake: 0.9, sound: 'explode' }); },
+        land(c) { if (c.g.stage) c.g.stage.burn(c.pl.x, c.pl.z, 1); },
+      },
+    },
+  },
+
+  // Mission 9 (boss-fights). A hull on tracks: plated in front, slow to turn, soft behind. The skills it checks: flank a
+  // facing, and bait a charge into something solid. (hvehicles.js drives it; `facing` is its hull, not its turret.)
+  crawler: {
+    hull: 35000, first: 2.4, facing: 'heading', gapK: 0.55, // hull: a fight takes ~24k of fire (see "How a boss is written"); was 27k: 1.9-2.3 min; at 35k (gapK .55) 2.0-3.2 min
+    parts: [
+      { id: 'plow', name: ['Thick crust', 'FRONT PLATE'], hp: 0.1, arc: [0, 0.7], armour: 0.35, weak: 1.1, say: ['The crust is cracked!', 'FRONT PLATE CRACKED'] },
+      { id: 'trackL', name: ['Left wheels', 'LEFT TRACK'], hp: 0.07, arc: [PI / 2, 0.55], armour: 1, weak: 1.3, say: ['Wheel off!', 'TRACK THROWN // IT CANNOT TURN'], onBreak(c, k) { c.b.trackT = 9; k.stagger(1.1); } },
+      { id: 'trackR', name: ['Right wheels', 'RIGHT TRACK'], hp: 0.07, arc: [-PI / 2, 0.55], armour: 1, weak: 1.3, say: ['Wheel off!', 'TRACK THROWN // IT CANNOT TURN'], onBreak(c, k) { c.b.trackT = 9; k.stagger(1.1); } },
+    ],
+    weak: [{ arc: [PI, 0.75], mul: 1.6 }, { arc: [PI, 1.2], mul: 1.25, when: (K) => K.phase >= 2 }], // the soft rear; in overdrive the engine deck stands open as well
+    enrage: { at: 280 },
+    phases: [
+      { at: 1, name: ['Rolling in', 'PHASE ONE // ADVANCE'], attacks: ['ram', 'barrage', 'dumplings', 'reverse'] },
+      { at: 0.66, name: ['The Roller calls its pit crew!', 'PHASE TWO // REPAIR CREW'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'crumbs'], T: 2.4, open: 'sweep',
+        // two outriders carry its repair link: while one is still riding, most of a hit is mended as it lands
+        // two outriders tow its repair cart: while one rides behind it, it is warded and mended (hvehicles.js: a towing outrider
+        // neither drops charges nor throws its line, so none of their damage is unmarked; the mending is in the crawler's drive)
+        enter(c, k) { k.spawn([['v_bike', 2]], { ward: true }); k.banner(['The Roller calls its pit crew! Two scooters tow the repair cart: knock them off!', 'OUTRIDERS TOWING A REPAIR RIG // IT MENDS WHILE THEY RIDE // DROP THEM'], 2.6); } },
+      { at: 0.33, name: ['The Roller is boiling over!', 'PHASE THREE // OVERDRIVE'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'crumbs', 'salvo'], T: 2.6, open: 'salvo',
+        enter(c, k) { k.say(['Its bonnet is up!', 'ENGINE DECK OPEN // REAR ARC WIDER']); } },
+    ],
+    attacks: {
+      ram: {
+        name: ['Coming through!', 'RAMMING'], tip: ['Step off the stripe. Better: stand in front of something solid first, and it knocks itself silly.', 'Sidestep the lane. Bait it into a wall and it stuns itself with its rear open.'],
+        tier: 'major', share: 0.3, wind: 2.1, recover: 1.6, cd: 6, face: false, parry: true, cue: ['charge', 0.7],
+        when: (c) => c.dist > 6 && c.dist < 30 && !(c.b.trackT > 0) && Math.abs(Math.atan2(Math.sin(c.ang - c.b.heading), Math.cos(c.ang - c.b.heading))) < 0.55, weight: 3,
+        marks(c, k) { const p = k.along(c.b.heading, 24), len = Math.hypot(p.x - c.b.x, p.z - c.b.z); c.K.cur.ramLen = len; k.lane({ x: c.b.x, z: c.b.z, a: c.b.heading, len: len + 4, wid: 5.6, track: { turn: 0.4, lock: 0.55 }, push: 16, wreck: 500, shake: 0.5, sound: 'dash' }); if (c.phase >= 1) { const h = c.b.heading ?? 0, nx = Math.cos(h), nz = -Math.sin(h); for (const s of [1, -1]) k.circle({ x: c.pl.x + nx * s * 5.2, z: c.pl.z + nz * s * 5.2, r: 3.0, at: 0.5, lob: true, boom: true, wreck: 300 }); } }, // it steers a little after you while it revs: step off late, not early. From phase two its gunner lobs onto both sides of the lane a beat after: the first sidestep lands you in one, so step again (or step long)
+        moves: [{ at: 'land', T: 0.8, to: (c, U, k) => k.along(U.strikes && U.strikes[0] ? U.strikes[0].a : c.b.heading, U.ramLen || 20) }],
+        // it ran out of road: it has hit something it could not push through
+        // a wall hit stuns it; the second one cracks its front plate (the wall does the damage, from in front, through the plate)
+        end(c, k) {
+          const U = c.K.cur; if (!(U && U.ramLen < 19)) return;
+          c.b.exposedT = 3.2; k.stagger(0.7); k.say(['Dizzy!', 'IMPACT // STUNNED']); c.g.fx.shake(0.6);
+          c.b.wallHits = (c.b.wallHits || 0) + 1;
+          const P = c.K.parts.find((p) => p.id === 'plow');
+          if (c.b.wallHits >= 2 && P && P.alive) { P.hp = Math.min(P.hp, 1); const h = c.b.heading || 0, r = (c.b.radius || 2) + 1; c.b.takeDamage(40, { x: c.b.x + Math.sin(h) * r, z: c.b.z + Math.cos(h) * r, kind: 'blast' }); }
+        },
+        then: { id: 'ram', gap: 0.6, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.4 }, // overdrive: it comes straight back
+        held: { mul: 1.45, chance: 0.4, mix: 1, phase: 1 }, // it revs longer and keeps steering: whoever steps off on the usual beat is followed (wait for the lock)
+      },
+      barrage: {
+        name: ['Serving three!', 'TRIPLE BARRAGE'], tip: ['Stand between two of the stripes.', 'Stand in a gap between the lanes. Held: the gaps are struck next, so step into a spent lane.'],
+        tier: 'major', share: 0.28, wind: 1.85, recover: 1.5, cd: 7, face: false, cue: ['charge', 1.1], // (0.2 -> 0.25: its main gun; the crawler was the easiest fight for a reader)
+        when: (c) => c.dist > 7 && !c.cover, weight: (c) => (c.far ? 3 : 2),
+        // the turret keeps laying on you until the last moment: the whole fan slides with you, gaps and all, then stops (the
+        // plain one only: the held one's gaps must stay where they were drawn)
+        marks(c, k) { const tr = c.K.cur && c.K.cur.held ? {} : { chase: { lock: 0.5 } }; for (const o of [-0.36, 0, 0.36]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 32, wid: 3.6, push: 6, wreck: 300, shake: 0.3, sound: 'cannon', ...tr }); if (c.K.cur && c.K.cur.held) for (const o of [-0.18, 0.18]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 32, wid: 2.8, at: 0.85, push: 6, wreck: 300, sound: 'cannon' }); },
+        held: { mul: 1.15, chance: 0.45, mix: 1, phase: 1 },
+        then: { id: 'dumplings', gap: 0.45, mix: 1, phase: 1, when: (c) => c.rand(0, 1) < 0.5 }, // from phase two the mortars follow you out of the gap
+        feint: { into: 'dumplings', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the turret lays on, then the mortars come instead
+      },
+      // phase two on: it drops a trail of charges behind it, so the soft rear has to be earned, not camped
+      crumbs: {
+        name: ['Crumbs!', 'MINE TRAIL'], tip: ['It leaves little parcels behind it: step out of the plates before they pop, then go back in.', 'It drops charges behind it. Leave the circles before they blow, then retake the rear.'],
+        tier: 'minor', share: 0.14, wind: 1.4, recover: 1.0, cd: 9, face: false, cue: ['beep', 0.8],
+        when: (c) => c.phase >= 1 && (c.behind || c.dist < 12), weight: 3,
+        marks(c, k) { const h = (c.b.heading ?? c.b.aim ?? 0) + PI, sx = Math.sin(h), sz = Math.cos(h); for (let i = 0; i < 5; i++) { const d = 4 + i * 2.6, s = i ? (i % 2 ? 2.4 : -2.4) : 0; k.circle({ x: c.b.x + sx * d + sz * s, z: c.b.z + sz * d - sx * s, r: 3.2, at: i * 0.18, boom: true, wreck: 300 }); } },
+      },
+      dumplings: {
+        name: ['Dumplings away!', 'MORTARS'], tip: ['Keep walking: each one lands where you were.', 'Three rounds, each on your position. Keep moving.'],
+        tier: 'minor', share: 0.12, wind: 1.3, recover: 1.0, cd: 7, face: false, hold: false, cue: ['mortar', 0.9],
+        weight: (c) => (c.cover ? 6 : 1.5),
+        marks(c, k) { for (let i = 0; i < 3; i++) k.circle({ x: c.pl.x + (c.pl.vx || 0) * 0.5 * i, z: c.pl.z + (c.pl.vz || 0) * 0.5 * i, r: 4.4, at: i * 0.45, lob: true, boom: true, wreck: 300, chase: { lock: 0.55 + i * 0.45, k: 0.5 } }); }, // each one drifts half as far as you walk until just before it lands: move at the last moment, not early
+      },
+      reverse: {
+        name: ['Backing up!', 'REVERSE'], tip: ['Do not stand right behind it: step to one side and its wheels are in reach.', 'It backs down the lane. Sidestep: a track is then beside you.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 1.7, cd: 8, face: false, cue: ['beep', 0.5],
+        when: (c) => c.behind && c.dist < 14 && !(c.b.trackT > 0), weight: 6,
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.b.heading + PI, len: 16, wid: 5.6, push: 14, wreck: 500, shake: 0.4, sound: 'dash' }); },
+        moves: [{ at: 'land', T: 0.7, to: (c, U, k) => k.along(c.b.heading + PI, 11) }],
+      },
+      sweep: {
+        name: ['Round of drinks!', 'TURRET SWEEP'], tip: ['It goes round in steps: cross behind the last one, or get something solid in the way.', 'The turret sweeps in five steps. Cross behind the sweep or break line of sight.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 1.8, cd: 11, face: false, cue: ['charge', 1.3],
+        when: (c) => c.dist < 24, weight: 1.6,
+        marks(c, k) { const dir = c.K.cur && c.K.cur.held ? -1 : 1; for (let i = 0; i < 5; i++) k.cone({ x: c.b.x, z: c.b.z, a: c.ang + dir * (i - 2) * 0.62, r: 24, half: 0.33, at: i * 0.55, los: true, wreck: 300, shake: 0.2, sound: 'cannon' }); },
+        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one goes round the other way
+        feint: { into: 'barrage', at: 0.5, chance: 0.35, mix: 2, phase: 1 },
+        then: { id: 'crumbs', gap: 0.2, mix: 1, phase: 1, when: (c) => c.behind || c.dist < 12 }, // crossfire: whoever crossed behind the sweep finds the mine trail laid there
+      },
+      // The ultimate. The whole street except the ground against its own hull, inside its guns' reach. Two answers: get
+      // in against its flank while the stabilisers go down, or hurt it enough to break the channel.
+      salvo: {
+        name: ['Last orders!!', 'SIEGE SALVO'], tip: ['Run in and stand right against its side, or stop it before it serves.', 'Stand against its hull inside the blue ring, or break the channel with damage.'],
+        tier: 'ultimate', share: 0.5, wind: 3.2, recover: 3.0, cd: 40, face: false, cue: ['warn3', 0.8], channel: { break: 0.035 },
+        when: (c) => c.phase >= 2, weight: 1.2,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 40, holes: [{ x: c.b.x, z: c.b.z, r: 8 }], lob: true, push: 10, wreck: 700, shake: 0.8, sound: 'explode' }); },
+      },
+    },
+  },
+
+  // Mission 8 (boss-fights). A door that walks: slow, plated in front, everything it does comes out of the front of it or
+  // falls from its pot. The skill it checks: work round a slow front to the vents at its back, and break a channel.
+  warden: {
+    hull: 33000, first: 2.4, pin: ['cd', 'cd2', 'cd3', 'burstT'], gapK: 0.55, helpers: [['medic', 2]], // hull: a fight takes ~23k of fire (see "How a boss is written"); was 30k: 2.4-2.6 min; at 33k 2.5-3.0 min
+    parts: [
+      { id: 'plate', name: ['Pot lid', 'FRONT PLATE'], hp: 0.09, arc: [0, 0.75], armour: 0.45, weak: 1.25, say: ['The lid is off!', 'FRONT PLATE CRACKED // CORE EXPOSED'] },
+      { id: 'flame', name: ['Hot ladle', 'FLAME ARM'], hp: 0.08, arc: [-1.3, 0.5], armour: 0.8, weak: 1.2, removes: ['boil'], say: ['It dropped the hot ladle!', 'FLAME ARM DESTROYED // BOIL OVER LOST'] },
+      { id: 'pot', name: ['Dumpling pot', 'MORTAR POT'], hp: 0.085, arc: [PI, 0.8], armour: 0.9, weak: 1.7, removes: ['steps', 'ladle'], say: ['The dumpling pot is empty!', 'MORTAR POT DESTROYED // REAR VENTS EXPOSED'] },
+    ],
+    weak: [{ arc: [PI, 0.8], mul: 1.3, when: (K) => K.state === 'recover' || K.state === 'wind' }], // its vents stand open whenever it is busy with its front
+    enrage: { at: 280 },
+    phases: [
+      { at: 1, name: ['Holding the door', 'PHASE ONE // HOLDING THE DOOR'], attacks: ['boil', 'lid', 'handles', 'ladle'] },
+      { at: 0.66, name: ['Letting off steam!', 'PHASE TWO // VENTING'], attacks: ['boil', 'lid', 'handles', 'ladle', 'steps', 'door'], T: 2.6, open: 'door',
+        // it vents round its own feet, and two stokers come in to keep it on the boil: while one stands it shrugs most of a hit off
+        enter(c, k) { for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; k.zone({ x: c.b.x + Math.cos(a) * 6.2, z: c.b.z + Math.sin(a) * 6.2, r: 2.3, t: 6, type: 'burn', dmg: 10 }); } k.spawn([['medic', 2]], { ward: true }); k.say(['Stokers! Keep it hot!', 'STOKERS INBOUND // DROP THEM TO BREAK ITS WARD']); } },
+      { at: 0.33, name: ['Nine days on the door', 'PHASE THREE // NINE DAYS'], attacks: ['boil', 'lid', 'handles', 'ladle', 'steps', 'door', 'purge'], T: 2.8, spd: 1.35, open: 'purge',
+        // it leaves its post and comes for you; the far floor is alight, so the fight closes in round it
+        // ...and the stock pipes overhead stand ready (bossstage.js): bait it under one and shoot the pipe through: cold stock, a full stagger
+        enter(c, k) {
+          for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283 + 0.3; k.zone({ x: c.b.x + Math.cos(a) * 21, z: c.b.z + Math.sin(a) * 21, r: 3, t: 26, type: 'burn', dmg: 10 }); }
+          if (c.g.stage && c.g.stage.pipes(c.b, () => { k.stagger(1.2); k.say(['Brr! All cold!', 'QUENCHED // STAGGERED']); }) > 0) k.banner(['Stock pipes overhead! Lead it underneath, then burst one over it!', 'COOLANT MAINS OVERHEAD // LURE IT UNDER ONE AND RUPTURE IT'], 2.8);
+        } },
+    ],
+    attacks: {
+      boil: {
+        name: ['Boil over!', 'BOIL OVER'], tip: ['Do not stand in front of the pot: walk round to the back of it. Later on it boils over at the sides too, so only the back is safe.', 'Leave the cone sideways. From phase two the sides scald a beat later: go round to the rear vents.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 2.0, cd: 6, parts: ['flame'], cue: ['vent', 0.6],
+        when: (c) => c.dist < 15 && !c.cover, weight: (c) => (c.close ? 3 : 2),
+        // from phase two it boils over at the sides a beat later as well: the sidestep that answered phase one is closed, only its back is safe
+        marks(c, k) { k.cone({ x: c.b.x, z: c.b.z, a: c.ang, r: 17, half: 0.78, follow: true, track: { turn: 1.0, lock: 0.45 }, wreck: 300, shake: 0.35, sound: 'flak' }); if (c.phase >= 1) for (const s of [1, -1]) k.cone({ x: c.b.x, z: c.b.z, a: c.ang + s * 1.5, r: 11, half: 0.6, at: 0.55, follow: true, wreck: 200, shake: 0.2, sound: 'flak' }); },
+        held: { mul: 1.3, chance: 0.3, mix: 1, phase: 1 },
+        then: { id: 'handles', gap: 0.35, mix: 1, phase: 1, when: (c) => c.close && c.rand(0, 1) < 0.5 }, // from phase two the claws follow the flame for whoever stepped round it
+        feint: { into: 'door', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the flame is a bluff and the door slams instead
+      },
+      lid: {
+        name: ['Lid toss!', 'SIEGE CANNON'], tip: ['Step off the long placemat, or put something solid in the way.', 'Sidestep the lane or stand behind cover: the shell stops at the first solid thing.'],
+        tier: 'major', share: 0.24, wind: 2.1, recover: 1.6, cd: 8, cue: ['charge', 0.6], // (0.3 made the lid the swing: three lids in a run took a typical player from 60% to 90% lost)
+        when: (c) => c.dist > 10 && !c.cover, weight: (c) => (c.far ? 4 : 1.5),
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 44, wid: 6.0, follow: true, track: { turn: 1.3, lock: 0.45 }, los: true, push: 14, wreck: 1200, shake: 0.5, sound: 'cannon' }); },
+        then: { id: 'steps', gap: 0.4, mix: 1, phase: 1, when: (c) => c.rand(0, 1) < 0.5 },
+        feint: { into: 'boil', at: 0.45, chance: 0.3, mix: 2, phase: 2 },
+      },
+      handles: {
+        name: ['Mind the handles!', 'CLAW SWEEP'], tip: ['One side, then the other: step across behind the first swing, or dash through to its back.', 'Left claw, then right. Cross behind the first swing or dash through to the rear.'],
+        tier: 'major', share: 0.2, wind: 1.5, recover: 1.9, cd: 5, cue: ['beep', 0.6],
+        when: (c) => c.close && !c.behind, weight: 4,
+        marks(c, k) { const s = c.K.cur && c.K.cur.held ? -1 : 1; for (let i = 0; i < 2; i++) k.cone({ x: c.b.x, z: c.b.z, a: c.ang + (i ? -1 : 1) * s * 0.85, r: 10.5, half: 0.86, at: i * 0.95, push: 12, wreck: 400, shake: 0.3, sound: 'clank' }); },
+        held: { mul: 1.25, chance: 0.4, mix: 1, phase: 1 }, // the held one swings right first
+      },
+      door: {
+        name: ['Hold the door!', 'DOOR SLAM'], tip: ['Tuck in tight against the pot, or get right out past the edge.', 'Stand tight against its hull inside the blue ring, or leave the circle.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 2.0, cd: 10, face: false, cue: ['charge', 0.5],
+        when: (c) => c.dist < 13, weight: (c) => (c.behind ? 5 : c.still ? 3 : 1),
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 12.5, holes: [{ x: c.b.x, z: c.b.z, r: 4.6 }], push: 12, wreck: 500, shake: 0.6, sound: 'land' }); },
+        then: { id: 'boil', gap: 0.4, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.5 }, // nine days on: whoever tucked in against it gets the flame next
+      },
+      steps: {
+        name: ['Hot footsteps!', 'WALKING BARRAGE'], tip: ['They walk in a line toward you: step off the line, not back along it.', 'Three craters walk toward you. Move across the line. Destroy the mortar pot to end it.'],
+        tier: 'major', share: 0.22, wind: 1.6, recover: 1.4, cd: 9, parts: ['pot'], face: false, hold: false, cue: ['mortar', 0.7],
+        when: (c) => c.dist > 9, weight: (c) => (c.far ? 3 : 1.5),
+        marks(c, k) { for (let i = 0; i < 3; i++) { const d = Math.min(c.dist + 5, 8 + i * Math.max(6, (c.dist - 4) / 2)); k.circle({ x: c.b.x + c.ux * d, z: c.b.z + c.uz * d, r: 5.2, at: i * 0.55, lob: true, boom: true, wreck: 900, shake: 0.35, chase: { lock: 0.55 + i * 0.55, k: 0.4 } }); } }, // the line drifts after you as it is laid, then stops: step across it late, not early
+        feint: { into: 'lid', at: 0.5, chance: 0.35, mix: 2, phase: 1 },
+      },
+      ladle: {
+        name: ['Seconds!', 'EMBER LOB'], tip: ['Hiding does not stop this one: walk out of the plates.', 'Lobbed over cover onto your position. Walk out of the circles.'],
+        tier: 'minor', share: 0.12, wind: 1.3, recover: 1.0, cd: 7, parts: ['pot'], face: false, hold: false, cue: ['mortar', 1.1],
+        when: (c) => c.cover || c.far, weight: (c) => (c.cover ? 6 : 0.8),
+        marks(c, k) { for (let i = 0; i < 3; i++) { const a = c.rand(0, 6.283), r = i ? 3 + c.rand(0, 3) : 0; k.circle({ x: c.pl.x + Math.sin(a) * r, z: c.pl.z + Math.cos(a) * r, r: 3.2, at: i * 0.3, lob: true, boom: true, wreck: 300 }); } },
+      },
+      // The ultimate. The whole floor except three cold grates. Two answers: stand on a grate, or hurt it enough while it
+      // builds pressure to break the channel (it overheats and goes down).
+      purge: {
+        name: ['Pressure cooker!!', 'MELTDOWN PURGE'], tip: ['Run to one of the three blue rings, or hit it hard enough to stop it before it blows.', 'Reach a cold grate (blue ring) or break the channel with damage before the purge.'],
+        tier: 'ultimate', share: 0.5, wind: 3.4, recover: 3.0, cd: 40, face: false, cue: ['vent', 0.4], channel: { break: 0.035 },
+        when: (c) => c.phase >= 2, weight: 1.2,
+        marks(c, k) { const holes = []; for (let i = 0; i < 3; i++) { const p = k.along(c.ang + 0.5 + i * 2.094, 11.5); holes.push({ x: p.x, z: p.z, r: 3.6 }); } k.circle({ x: c.b.x, z: c.b.z, r: 34, holes, push: 8, wreck: 600, zone: { type: 'burn', t: 3, dmg: 8 }, zr: 6, shake: 0.8, sound: 'explode' }); },
+      },
+    },
+  },
+};

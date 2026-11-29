@@ -8,6 +8,7 @@ import { Theme } from '../core/theme.js';
 import { makeRng } from '../core/util.js';
 import { PARTS } from '../mech/parts.js';
 import { wearOn } from '../mech/wear.js';
+import { Bystanders } from './bystanders.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const WARM = { wood: 0x9a6a3c, woodD: 0x7a4e2a, cream: 0xfff4e0, linen: 0xf2e2c8, butter: 0xffd98a, peach: 0xffb48a, berry: 0xd8607a, sage: 0x9ac08a, plum: 0x6a3a5a, tomato: 0xe2573d, crust: 0xd9a05a, sky: 0xbfe4e0 };
@@ -155,11 +156,12 @@ export class Cozy {
     for (const s of this.spots) this._build(s, rng);
     this._pools();
     this._windows();
+    try { this.run = new Bystanders(this); } catch (e) { report('cozy:bystanders', e); this.run = null; } // they get out of a fight (bystanders.js)
   }
 
   _mesh(fn) { const b = new Builder(); fn(b); const m = b.build(); m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.userData.dyn = true; return m; }
   _build(s, rng) {
-    const w = this.war, name = (() => { const lo = (this.game.app && this.game.app.save && this.game.app.save.loadout) || {}; const p = PARTS[lo.core] || PARTS[lo.head]; return (p && (p.species ? p.species[0].toUpperCase() + p.species.slice(1) : p.name)) || 'You'; })();
+    const w = this.war, name = (() => { const lo = (this.game.app && this.game.app.save && this.game.app.save.loadout) || {}; const p = PARTS[lo.core] || PARTS[lo.head]; return (p && (p.species ? p.species[0].toUpperCase() + p.species.slice(1) : (Array.isArray(p.name) ? p.name[this.war ? 1 : 0] : p.name))) || 'You'; })();
     let m;
     if (s.kind === 'flock') { // pigeons, and somebody small chasing them round and round (war: scrap things circling a dead sensor)
       m = new THREE.Group(); m.userData.dyn = true; const birds = [];
@@ -213,10 +215,21 @@ export class Cozy {
     if (!this.rolls) return; const cols = [0xe2573d, 0xf2a03a, 0xa8c84a, 0xd9a05a, 0xffd98a];
     for (let i = 0; i < n && this.rolls.length < 90; i++) { const a = Math.random() * TAU, v = 2 + Math.random() * 4; this.rolls.push({ x, y: 0.6 + Math.random() * 0.6, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 2 + Math.random() * 2, c: cols[(Math.random() * 5) | 0], life: 26 + Math.random() * 10 }); }
   }
+  blast(x, z, r) {
+    const fx = this.game && this.game.fx, R = r + 1.2;
+    for (const it of this.items) {
+      if (!it.r || it.down) continue;
+      const dx = it.s.x - x, dz = it.s.z - z; if (dx * dx + dz * dz > (R + it.r) * (R + it.r)) continue;
+      it.down = 1; it.calm = 0; it.dir = Math.atan2(dx, dz);
+      if (fx && fx.dust) fx.dust(it.s.x, it.s.z, 3, 0.4, 1.4);
+      if (!this.war) this.spill(it.s.x, it.s.z, it.s.kind === 'display' ? 7 : 2);
+    }
+  }
 
   update(dt) {
     const g = this.game, pl = g.player, fx = g.fx, w = this.war; this.t += dt; const t = this.t;
     if (!pl) return;
+    if (this.run) this.run.update(dt);
     // is there a fight on, and where
     let hot = null; const en = g.enemyTargets || [];
     for (const e of en) if (e.alive && e.def && Math.hypot(e.x - pl.x, e.z - pl.z) < 30) { hot = e; break; }
@@ -233,14 +246,14 @@ export class Cozy {
       if (it.r) { const k = it.tip * it.tip * (3 - 2 * it.tip) * 1.45; m.rotation.x = Math.cos(it.dir || 0) * k; m.rotation.z = -Math.sin(it.dir || 0) * k; }
       if (w || !it.live) continue;
       const near = hot && Math.hypot(hot.x - s.x, hot.z - s.z) < 22, ph = it.ph;
-      if (s.kind === 'folk') s.people.forEach((p, i) => { const q = this.perfect ? 0 : i * 1.3; p.position.y = near ? Math.abs(Math.sin(t * 7 + ph + q)) * 0.34 : Math.max(0, Math.sin(t * 1.6 + ph + q)) * 0.05; p.rotation.z = near ? Math.sin(t * 14 + q) * 0.1 : Math.sin(t * 0.8 + ph + q) * 0.04; p.scale.y = 1 + Math.sin(t * 2.2 + ph + q) * 0.02; });
-      else if (s.kind === 'flock') { const R = 1.9, a = t * (near ? 2.6 : 1.1) + ph; s.kid.position.set(Math.cos(a) * R, Math.abs(Math.sin(t * 9)) * 0.12, Math.sin(a) * R); s.kid.rotation.y = -a;
-        s.birds.forEach((bm, i) => { const ba = a + 0.7 + i * 0.32, up = near ? 1.6 + Math.sin(t * 6 + i) * 0.4 : Math.max(0, Math.sin(t * 5 + i * 2 + ph)) * 0.16; bm.position.set(Math.cos(ba) * (R + (i % 2) * 0.4), up, Math.sin(ba) * (R + (i % 2) * 0.4)); bm.rotation.y = -ba; }); }
-      else m.scale.y = 1 + Math.sin(t * (s.kind === 'dog' ? 1.3 : 1.8) + ph) * 0.05; // asleep in the sun, breathing
+      if (s.kind === 'folk') s.people.forEach((p, i) => { if (p.userData.away) return; const q = this.perfect ? 0 : i * 1.3; p.position.y = near ? Math.abs(Math.sin(t * 7 + ph + q)) * 0.34 : Math.max(0, Math.sin(t * 1.6 + ph + q)) * 0.05; p.rotation.z = near ? Math.sin(t * 14 + q) * 0.1 : Math.sin(t * 0.8 + ph + q) * 0.04; p.scale.y = 1 + Math.sin(t * 2.2 + ph + q) * 0.02; });
+      else if (s.kind === 'flock') { const R = 1.9, a = t * (near ? 2.6 : 1.1) + ph; if (!s.kid.userData.away) { s.kid.position.set(Math.cos(a) * R, Math.abs(Math.sin(t * 9)) * 0.12, Math.sin(a) * R); s.kid.rotation.y = -a; }
+        s.birds.forEach((bm, i) => { if (bm.userData.away) return; const ba = a + 0.7 + i * 0.32, up = near ? 1.6 + Math.sin(t * 6 + i) * 0.4 : Math.max(0, Math.sin(t * 5 + i * 2 + ph)) * 0.16; bm.position.set(Math.cos(ba) * (R + (i % 2) * 0.4), up, Math.sin(ba) * (R + (i % 2) * 0.4)); bm.rotation.y = -ba; }); }
+      else if (!m.userData.away) m.scale.y = 1 + Math.sin(t * (s.kind === 'dog' ? 1.3 : 1.8) + ph) * 0.05; // asleep in the sun, breathing
     }
     if (w) return;
     // somebody cheers
-    this.cheerT -= dt; if (hot && this.cheerT <= 0) { this.cheerT = 3.5 + Math.random() * 3; let best = null, bd = 1e9; for (const it of this.items) if (it.s.kind === 'folk' && it.m.visible) { const d = Math.hypot(it.s.x - pl.x, it.s.z - pl.z); if (d < bd) { bd = d; best = it; } } if (best && bd < 34) g.floatText(best.s.x, 2.6, best.s.z, CHEERS[(Math.random() * CHEERS.length) | 0], 'cozy'); }
+    this.cheerT -= dt; if (hot && this.cheerT <= 0) { this.cheerT = 3.5 + Math.random() * 3; let best = null, bd = 1e9; for (const it of this.items) if (it.s.kind === 'folk' && it.m.visible && !it.m.userData.away) { const d = Math.hypot(it.s.x - pl.x, it.s.z - pl.z); if (d < bd) { bd = d; best = it; } } if (best && bd < 34) g.floatText(best.s.x, 2.6, best.s.z, CHEERS[(Math.random() * CHEERS.length) | 0], 'cozy'); }
     // the dream, being kind
     for (const it of this.items) { const k = it.s.kind; if ((k === 'seat' || k === 'card' || k === 'table') && !this.said[k] && Math.hypot(it.s.x - pl.x, it.s.z - pl.z) < 5) { this.said[k] = 1; g.floatText(it.s.x, 3, it.s.z, k === 'seat' ? 'We kept it warm for you.' : k === 'card' ? 'Your place is set.' : 'Everyone has a seat.', 'cozy'); } }
     // light pools breathe a little

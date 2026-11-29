@@ -1,3 +1,4 @@
+// @ts-check
 // What each new hostile kind looks like. A frame kind is a mix of existing parts (see ARCH_DEFS in archetypes.js) plus ONE bold
 // piece that changes its outline, so the kind reads at fight zoom. Small kinds are a drone, roller or turret with one bold piece.
 // Everything here is added unnamed before the frame's first update, so it merges into the mesh it sits on (no extra draw calls).
@@ -119,6 +120,16 @@ const SMALL = {
     b.torus('B', 0.62, 0.06, 0, 0, 0, HPI, 0, 0, 14);
     b.cyl('K', 0.26, 0.3, 0.3, 10, 0, -0.1, 0.5, HPI); b.gball(war ? 'G' : 0xffd84a, 2.6, 0.2, 1, 0, -0.1, 0.68);
     b.cbox('B', 0.06, 0.5, 0.4, 0, 0.3, -0.5, 0.02, -0.4);
+  },
+  // jammer: war = two whip aerials and a dish on its back; market = a kettle's spout, handle and a puff of steam
+  jam(b, war) {
+    if (war) { for (const s of [1, -1]) { b.cyl('K', 0.02, 0.03, 0.9, 4, s * 0.34, 0.5, -0.1, 0, 0, s * -0.25); b.gball('G', 2.4, 0.06, 0, s * 0.45, 0.94, -0.1); } b.cone('B', 0.42, 0.22, 10, 0, 0.3, -0.3, Math.PI); b.cyl('L', 0.03, 0.03, 0.3, 4, 0, 0.4, -0.3); b.torus('B', 0.6, 0.05, 0, 0, 0, HPI, 0, 0, 14); }
+    else { b.cyl('B', 0.07, 0.12, 0.5, 6, 0, 0.1, 0.6, 1.0); b.torus('K', 0.3, 0.05, 0, 0.42, 0, 0, 0, 0, 10); for (let i = 0; i < 3; i++) b.ball(0xffffff, 0.16 - i * 0.03, 0, 0.1 * i, 0.5 + i * 0.22, 0.86 + i * 0.05); b.torus('B', 0.6, 0.05, 0, -0.05, 0, HPI, 0, 0, 14); }
+  },
+  // decoy: a fan of flat panels round a small lamp (war: projector plates; market: playing cards)
+  decoy(b, war) {
+    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.5; b.box(war ? 'B' : [0xffffff, 0xff8ab8, 0xffffff, 0xffd84a, 0xffffff][i], 0.26, 0.4, 0.03, Math.sin(a) * 0.5, 0.42, -0.2 + Math.cos(a) * 0.1, 0, 0, -a); }
+    b.gball(war ? 'G' : 0xffc8f4, 2.2, 0.14, 0, 0, -0.08, 0.56); b.cyl('K', 0.03, 0.03, 0.3, 4, 0, 0.2, -0.2);
   },
   // a turret with a big horn: the music comes out of it
   lull(b, war) {

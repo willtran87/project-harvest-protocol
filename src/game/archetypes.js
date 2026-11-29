@@ -1,3 +1,4 @@
+// @ts-check
 // New hostile kinds. Each one changes how the player has to move, announces its big action on the ground before it lands
 // (telegraph.js, through the big-move budget in moves.js), fires little or nothing, and has a counter worth learning.
 //   ten movers  : burrower, tether, mine-layer, jumper, shield-wall pair, hook, stalker, spotter, splitter, hazard-maker
@@ -10,6 +11,8 @@ import { registerMoves, mvKit as K } from './moves.js';
 import { dressArch } from './archetype-models.js';
 import { impact } from './drops.js';
 import { control } from './control.js';
+import { paintTick, jamTick, decoyTick } from './roles.js';
+import { ink } from './marks.js';
 
 const war = () => Theme.idx === 1;
 const hyp = Math.hypot;
@@ -47,6 +50,9 @@ export const ARCH_DEFS = {
     lo: { legs: 'legs_hover', core: 'core_boba', head: 'head_giraffe', arms: 'arms_gyro', wl: 'w_needle', wr: 'w_needle' } },
   a_relink: { name: ['Table Setter', 'Relink Frame'], arch: 'relink', ai: 'a_relink', hp: 190, speed: 5.8, radius: 1.05, scrap: 34, scale: 0.84, cost: 5, range: 16, chorus: true, pal: P(0xd8f0f4, 0x3f9ab5, 0x9ae8ff, 0x5e7078, 0x9ae8ff, 0x9ae8ff),
     lo: { legs: 'legs_hover', core: 'core_bagel', head: 'head_radar', arms: 'arms_bao', wl: 'w_needle', wr: 'w_needle' } },
+  // two small machines that fight what you can read, not you (roles.js): a patch of the minimap, and marks that mean nothing
+  a_jam: { name: ['Steam Kettle', 'Jammer Drone'], arch: 'jam', ai: 'a_jam', hp: 46, speed: 6.5, radius: 0.65, scrap: 12, model: 'drone', fly: true, cost: 2, range: 26, pal: P(0xd8ecf4, 0x4a9ab8, 0xffffff, 0x5a6a78, 0x3ab8d8, 0x9ae8ff) },
+  a_decoy: { name: ['Trickster', 'Spoof Drone'], arch: 'decoy', ai: 'a_decoy', hp: 34, speed: 7.5, radius: 0.6, scrap: 10, model: 'drone', fly: true, cost: 1.5, range: 24, pal: P(0xf4d8f0, 0xb86ad8, 0xffc8f4, 0x6a5a7a, 0xb04ad8, 0xe08aff) },
   a_lull: { name: ['Music Box', 'Lull Emitter'], arch: 'lull', ai: 'a_lull', hp: 150, speed: 2.4, radius: 0.95, scrap: 22, model: 'turret', cost: 3, range: 8, chorus: true, pal: P(0xe8d8f8, 0x9a7ad8, 0xc9a8ff, 0x625a7a, 0xa080ff, 0xb090ff) },
 };
 
@@ -59,7 +65,9 @@ export const ARCH_TABLE = [
   { id: 'a_burrow', first: 'm3', threat: 7, role: 'travels under the ground and comes up beneath the player' },
   { id: 'a_hook', first: 'm4', threat: 8, role: 'drags the player along a marked lane into a close sweep' },
   { id: 'a_wall', first: 'm4', threat: 9, role: 'a linked pair that blocks from the front and shoves down a lane (one id spawns both)' },
-  { id: 'a_spot', first: 'm5', threat: 6, role: 'marks the player for a strike from above; stopping it cancels the strike' },
+  { id: 'a_spot', first: 'm5', threat: 6, role: 'marks the player for a strike from above; stopping it cancels the strike. While it has the player in sight they are painted: siege fire comes faster and closer' },
+  { id: 'a_jam', first: 'm5', threat: 0, role: 'hides a patch of the minimap, roughly where it is, until it is stopped' },
+  { id: 'a_decoy', first: 'm4', threat: 0, role: 'draws false marks near the player (hollow, flickering, nothing lands) until it is stopped' },
   { id: 'a_tether', first: 'm6', threat: 4, role: 'leashes the player in place for the others' },
   { id: 'a_hazard', first: 'm6', threat: 7, role: 'breaks scenery near the player and leaves a burning or sticky patch' },
   { id: 'a_stalk', first: 'm7', threat: 8, role: 'unseen but for a shimmer until it strikes from behind' },
@@ -95,7 +103,7 @@ function keep(e, tgt, dist, lo, hi, k = 0.7) {
   else { e.amx = px * k; e.amz = pz * k; }
 }
 const allies = (g, e, r, fn) => { for (const o of g.enemies) if (o !== e && o.alive && !o.isBoss && o.def.ai !== 'a_mine' && hyp(o.x - e.x, o.z - e.z) < r) fn(o); };
-const push = (g, type, x, z, opts) => g.pending.push({ t: 0.05, type, x, z, opts: { noDrop: true, plain: true, ...opts } });
+const push = (g, type, x, z, opts) => g.pending.push({ t: 0.05, type, x, z, entry: 'made', opts: { noDrop: true, plain: true, ...opts } });
 const hide = (e, on) => { if (e.root) e.root.visible = !on; };
 
 // ---- leash and pull: things done to the player over several frames ----
@@ -368,7 +376,9 @@ export function archTick(e, dt, tgt, dist, active) {
     case 'jump': keep(e, tgt, dist, 11, 19); break;
     case 'hook': keep(e, tgt, dist, 9, 15, 0.5); break;
     case 'hazard': keep(e, tgt, dist, 11, 18); break;
-    case 'spot': keep(e, tgt, dist, 14, 20, 0.9); break;
+    case 'spot': keep(e, tgt, dist, 14, 20, 0.9); paintTick(e, dt, tgt, dist); break;
+    case 'jam': keep(e, tgt, dist, 15, 22, 0.6); jamTick(e, dt); break;
+    case 'decoy': keep(e, tgt, dist, 11, 17, 0.9); decoyTick(e, dt, tgt, dist, active); break;
     case 'split': case 'splitS': keep(e, tgt, dist, 0, 3.4); break;
     case 'wall': {
       let p = e.pair;
@@ -398,7 +408,7 @@ export function archTick(e, dt, tgt, dist, active) {
     case 'conduct': {
       keep(e, tgt, dist, 7.5, 10);
       if ((e.beat -= dt) <= 0) { // the beat: everyone in earshot is nearer their next move
-        e.beat = 2.4; const c = war() ? 0xffb8ff : 0xffd84a; fx.ring(e.x, e.z, 0.6, 9, 0.5, c, 1.6, 0.12); g.audio.play('beep', { pitch: 0.8, vol: 0.2 });
+        e.beat = 2.4; const c = ink('threat'); /* a hostile's pulse: the threat colour (marks.js) */ fx.ring(e.x, e.z, 0.6, 9, 0.5, c, 1.6, 0.12); g.audio.play('beep', { pitch: 0.8, vol: 0.2 });
         allies(g, e, 9, (o) => { if (o.def.arch === 'conduct') return; if (o.mcd !== undefined) o.mcd -= 1.1; fx.ring(o.x, o.z, o.radius, o.radius + 0.8, 0.35, c, 1.6, 0.1); });
         if (Math.random() < 0.25) txt(g, e, ['And a one, and a two…', 'CADENCE'], war() ? 'grim' : 'cozy');
       }

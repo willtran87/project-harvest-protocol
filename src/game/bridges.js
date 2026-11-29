@@ -1,3 +1,4 @@
+// @ts-check
 // Bridges over water. Where a lane of the footprint crosses open water the land strip is taken away and a span is built in its
 // place: a raised deck on piers that boats can pass under. The footprint itself (and so collision and path-finding) is unchanged;
 // only the height under your feet and what is drawn differ. Also plans the boat lanes that run under the spans.
@@ -15,7 +16,7 @@ export const BRIDGE = { drawDown: [42, 58], drawWarn: 4, drawUp: 11, ropeHp: 900
 export function planBridges(SHP, o) {
   const { half, seed, WL, sdL, rimWater, escort } = o;
   const spans = (SHP.spans || []).map((s, i) => ({ ...s, i, type: 'arch', H: 1.4, R: 6, s0: 0, s1: s.L, tc: s.L / 2, open: true, gone: false, hp: BRIDGE.ropeHp, cross: [] }));
-  const BR = { spans, lanes: [], WL, blockers: [], time: 0 };
+  const BR = /** @type {any} */ ({ spans, lanes: /** @type {any[]} */ ([]), WL, blockers: /** @type {any[]} */ ([]), time: 0 });
   const loc = (s, x, z) => { const dx = x - s.ax, dz = z - s.az; return [dx * s.ux + dz * s.uz, dx * s.uz - dz * s.ux]; };
   BR.near = (x, z, pad = 0) => { for (const s of spans) { const [t, c] = loc(s, x, z); if (t > -pad && t < s.L + pad && Math.abs(c) < s.w + pad) return s; } return null; };
   BR.at = (x, z) => { for (const s of spans) { const [t, c] = loc(s, x, z); if (t >= 0 && t <= s.L && Math.abs(c) < s.w + 0.6) return s; } return null; };
@@ -28,7 +29,7 @@ export function planBridges(SHP, o) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     if (lab[j * N + i] !== -1 || sdL((i - 1 + 0.5) * G - half, (j - 1 + 0.5) * G - half) < 0.6) continue;
     const st = [j * N + i]; lab[j * N + i] = nc;
-    while (st.length) { const c = st.pop(), ci = c % N, cj = (c / N) | 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue; const k = nj * N + ni; if (lab[k] !== -1 || sdL((ni - 1 + 0.5) * G - half, (nj - 1 + 0.5) * G - half) < 0.6) continue; lab[k] = nc; st.push(k); } }
+    while (st.length) { const c = /** @type {number} */ (st.pop()), ci = c % N, cj = (c / N) | 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue; const k = nj * N + ni; if (lab[k] !== -1 || sdL((ni - 1 + 0.5) * G - half, (nj - 1 + 0.5) * G - half) < 0.6) continue; lab[k] = nc; st.push(k); } }
     nc++;
   }
   const landAt = (x, z) => { for (let r = 0; r < 4; r++) for (const [ox, oz] of [[0, 0], [G, 0], [-G, 0], [0, G], [0, -G]]) { const k = gi(x + ox * r, z + oz * r); if (k >= 0 && lab[k] >= 0) return lab[k]; } return -1; };
@@ -100,7 +101,7 @@ export function planBridges(SHP, o) {
   };
 
   // ---- geometry ----
-  let leaves = [], ropes = [], world = null, scn = null;
+  let leaves = [], ropes = [], covers = [], world = null, scn = null;
   BR.attach = (W) => { world = W; };
   BR.build = (eb, P, scene, W) => { // W here: { obstacles, plan } (the world object does not exist yet)
     scn = scene;
@@ -165,11 +166,12 @@ export function planBridges(SHP, o) {
         for (let t = 6.5, n = hsh(seed + 5, s.i) & 1; t <= s.L - 6.5; t += big ? 8 : 9.5, n++) {
           if (ty === 'draw' && Math.abs(t - s.tc) < s.leaf + 2.8) continue;
           const sd = n % 2 ? 1 : -1, c = sd * (s.w - ca - 0.1), [x, z] = P3(t, c), y = yAt(s, t), pitch = -Math.atan2(yAt(s, t + 0.6) - yAt(s, t - 0.6), 1.2);
-          b.at(x, 0, z, yaw);
-          if (horror) { for (let r = 0; r < 3; r++) b.box(r % 2 ? 0x6a6454 : 0x8a826c, ca * 2 - r * 0.16, 0.46, la * 2 - 0.1 - r * 0.2, 0, y + 0.23 + r * 0.44, 0, pitch, 0, 0); b.box(0x5d6676, 0.12, 1.5, la * 2 - 0.3, -sd * (ca - 0.1), y + 0.75, 0, pitch, 0, 0); for (let q = -1; q <= 1; q++) b.box(q ? 0xe9b22a : 0x15171b, 0.14, 0.3, (la * 2 - 0.3) / 3, -sd * ca, y + 1.3, q * (la * 2 - 0.3) / 3, pitch, 0, 0); b.gbox(P.glow, 2.2, 0.16, 0.16, la * 1.2, 0, y + 1.42, 0); }
-          else { b.box(C.wood, ca * 2, 0.95, la * 1.15, 0, y + 0.48, -la * 0.4, pitch, 0, 0); b.box(C.woodD, ca * 2 + 0.06, 0.12, la * 1.15 + 0.06, 0, y + 0.5, -la * 0.4, pitch, 0, 0); b.box(C.trim, ca * 1.5, 0.6, la * 0.8, 0, y + 1.25, -la * 0.45, pitch, n * 0.4, 0); b.cyl(C.woodD, Math.min(0.55, ca * 0.9), Math.min(0.55, ca * 0.9), 1.25, 9, 0, y + 0.62, la * 0.6); b.cyl(C.ironL, Math.min(0.57, ca * 0.92), Math.min(0.57, ca * 0.92), 0.12, 9, 0, y + 0.9, la * 0.6); }
+          const cb = new Builder(P); cb.at(0, 0, 0, yaw);
+          if (horror) { for (let r = 0; r < 3; r++) cb.box(r % 2 ? 0x6a6454 : 0x8a826c, ca * 2 - r * 0.16, 0.46, la * 2 - 0.1 - r * 0.2, 0, y + 0.23 + r * 0.44, 0, pitch, 0, 0); cb.box(0x5d6676, 0.12, 1.5, la * 2 - 0.3, -sd * (ca - 0.1), y + 0.75, 0, pitch, 0, 0); for (let q = -1; q <= 1; q++) cb.box(q ? 0xe9b22a : 0x15171b, 0.14, 0.3, (la * 2 - 0.3) / 3, -sd * ca, y + 1.3, q * (la * 2 - 0.3) / 3, pitch, 0, 0); cb.gbox(P.glow, 2.2, 0.16, 0.16, la * 1.2, 0, y + 1.42, 0); }
+          else { cb.box(C.wood, ca * 2, 0.95, la * 1.15, 0, y + 0.48, -la * 0.4, pitch, 0, 0); cb.box(C.woodD, ca * 2 + 0.06, 0.12, la * 1.15 + 0.06, 0, y + 0.5, -la * 0.4, pitch, 0, 0); cb.box(C.trim, ca * 1.5, 0.6, la * 0.8, 0, y + 1.25, -la * 0.45, pitch, n * 0.4, 0); cb.cyl(C.woodD, Math.min(0.55, ca * 0.9), Math.min(0.55, ca * 0.9), 1.25, 9, 0, y + 0.62, la * 0.6); cb.cyl(C.ironL, Math.min(0.57, ca * 0.92), Math.min(0.57, ca * 0.92), 0.12, 9, 0, y + 0.9, la * 0.6); }
+          const cm = cb.build(); cm.position.set(x, 0, z); cm.userData.keepOutside = true; scene.add(cm); covers.push(cm);
           const ax = Math.abs(s.uz) * ca + Math.abs(s.ux) * la, az = Math.abs(s.ux) * ca + Math.abs(s.uz) * la, diag = Math.abs(s.ux) > 0.2 && Math.abs(s.uz) > 0.2;
-          const ob = { x, z, hx: diag ? ca * 0.9 : ax, hz: diag ? ca * 0.9 : az, h: 1.5, alive: true, sturdy: true, edge: true, kind: 'bridgecover', span: s }; // (edge: the deck is wider than the footprint's wobbling line)
+          const ob = { x, z, hx: diag ? ca * 0.9 : ax, hz: diag ? ca * 0.9 : az, h: 1.5, y0: Math.max(0, y), alive: true, hp: 200, hp0: 200, sturdy: true, edge: true, _adopted: true, mesh: cm, colors: horror ? [0x8a826c, 0x5d6676] : [C.wood, C.woodD, C.trim], scrap: 3, kind: 'bridgecover', span: s }; // (edge: the deck is wider than the footprint's wobbling line)
           W.obstacles.push(ob); s.cover.push(ob);
         }
       }
@@ -197,6 +199,33 @@ export function planBridges(SHP, o) {
     if (!on) for (let i = world.obstacles.length - 1; i >= 0; i--) if (world.obstacles[i].kind === 'gap' && !world.obstacles[i].alive) world.obstacles.splice(i, 1);
     world.navDirty();
   };
+  // Non-boss ground vehicles caught on a span when it drops or lifts plunge into the canal instead of snapping ashore.
+  const dunkVehicles = (s, game, t0, t1) => {
+    if (!game) return;
+    const hlist = (game.hveh && game.hveh.list) || [];
+    for (const v of hlist) {
+      if (!v || !v.alive || (v.def && v.def.fly) || v.centre || v.isBoss) continue;
+      const [t, c] = loc(s, v.x, v.z);
+      if (t <= t0 || t >= t1 || Math.abs(c) > s.w + 1.2) continue;
+      const bankT = t - t0 < t1 - t ? -2.8 : s.L + 2.8, bx = s.ax + s.ux * bankT, bz = s.az + s.uz * bankT;
+      if (world && world.splash) world.splash(v.x, v.z, 2.8);
+      if (game.fx && game.fx.ring) game.fx.ring(v.x, v.z, 0.5, 4.2, 0.45, game.horror ? 0x3aff9a : 0xbfefff, 2.2, (WL ?? -1.8) + 0.12);
+      if (game.floatText) game.floatText(v.x, 3.8, v.z, ['Splash! Straight in the drink!', 'SPAN DROPPED // VEHICLE SUNK'][Theme.idx], 'good');
+      v._dunked = true; v._dunkBank = { x: bx, z: bz }; v.hp = 0; v.die();
+    }
+    const cars = (game.vehMissions && game.vehMissions.amb && game.vehMissions.amb.cars) || [];
+    for (const car of cars) {
+      if (!car || !car.alive || car._gone) continue;
+      const [t, c] = loc(s, car.x, car.z);
+      if (t <= t0 || t >= t1 || Math.abs(c) > s.w + 1.2) continue;
+      const ox = car.x, oz = car.z, bankT = t - t0 < t1 - t ? -2.8 : s.L + 2.8;
+      if (world && world.splash) world.splash(ox, oz, 2.6);
+      if (game.fx && game.fx.ring) game.fx.ring(ox, oz, 0.4, 3.8, 0.4, game.horror ? 0x3aff9a : 0xbfefff, 2.0, (WL ?? -1.8) + 0.12);
+      if (game.floatText) game.floatText(ox, 3.8, oz, ['Splash! Cart in the canal!', 'CONVOY VEHICLE SUNK'][Theme.idx], 'good');
+      car.x = s.ax + s.ux * bankT; car.z = s.az + s.uz * bankT;
+      car._dunked = true; car.damage(999999);
+    }
+  };
   // `pen`: the sweep that keeps a closed gap empty (see BR.update). It only takes what is strictly between the two rows of blockers,
   // leaves flyers and anything in the air alone, and reaches a little wider than the deck.
   const shove = (s, game, t0, t1, hurt, pen) => {
@@ -214,7 +243,7 @@ export function planBridges(SHP, o) {
       const s = lf.s; if (lf.sg < 0) { // one clock per bridge
         s.T -= dt;
         if (s.state === 'down' && s.T <= 0) { s.open = false; const ok = joined(s); s.open = true; if (ok) { s.state = 'warn'; s.T = BRIDGE.drawWarn; if (game && game.floatText) game.floatText(s.ax + s.ux * s.tc, 4.5, s.az + s.uz * s.tc, ['Bridge going up!', 'SPAN RAISING'][Theme.idx], Theme.idx ? 'grim' : 'cozy'); if (game && game.audio) game.audio.play('rumble', { vol: 0.35 }); } else s.T = 20; }
-        else if (s.state === 'warn' && s.T <= 0) { s.state = 'up'; s.T = BRIDGE.drawUp; s.open = false; block(s, true, s.tc - s.leaf - 0.4, s.tc + s.leaf + 0.4); if (game) shove(s, game, s.tc - s.leaf, s.tc + s.leaf, 0); }
+        else if (s.state === 'warn' && s.T <= 0) { s.state = 'up'; s.T = BRIDGE.drawUp; s.open = false; block(s, true, s.tc - s.leaf - 0.4, s.tc + s.leaf + 0.4); if (game) { dunkVehicles(s, game, s.tc - s.leaf, s.tc + s.leaf); shove(s, game, s.tc - s.leaf, s.tc + s.leaf, 0); } }
         else if (s.state === 'up' && s.T <= 0) { s.state = 'lower'; s.T = 2.2; }
         else if (s.state === 'lower' && s.T <= 0) { s.state = 'down'; s.T = BRIDGE.drawDown[0] + Math.random() * (BRIDGE.drawDown[1] - BRIDGE.drawDown[0]); s.open = true; block(s, false); }
         const want = s.state === 'up' ? 1.12 : 0; s.ang += (want - s.ang) * Math.min(1, dt * 1.6);
@@ -230,11 +259,11 @@ export function planBridges(SHP, o) {
       const [t, c] = loc(s, x, z); if (t < -r || t > s.L + r || Math.abs(c) > s.w + r) continue;
       s.hp -= dmg; if (s.hp > 0) continue;
       s.open = false; if (!s.redundant || !joined(s)) { s.open = true; s.hp = 1; continue; }
-      s.gone = true; s.mesh.visible = false; for (const o of s.cover || []) o.alive = false; block(s, true, 0.4, s.L - 0.4); if (game) shove(s, game, 0, s.L, 30);
+      s.gone = true; s.mesh.visible = false; for (const o of s.cover || []) { o.alive = false; if (o.mesh) o.mesh.visible = false; } block(s, true, 0.4, s.L - 0.4); if (game) { dunkVehicles(s, game, 0, s.L); shove(s, game, 0, s.L, 30); }
       if (world.splash) for (let q = 1; q < 6; q++) world.splash(s.ax + s.ux * s.L * q / 6, s.az + s.uz * s.L * q / 6, 2.2);
       if (game && game.floatText) game.floatText(s.ax + s.ux * s.L / 2, 3.5, s.az + s.uz * s.L / 2, ['The bridge is out!', 'SPAN DOWN'][Theme.idx], Theme.idx ? 'grim' : 'cozy');
     }
   };
-  BR.dispose = () => { for (const m of ropes) { m.traverse((q) => q.geometry && q.geometry.dispose()); if (scn) scn.remove(m); } for (const l of leaves) { l.piv.traverse((q) => q.geometry && q.geometry.dispose()); if (scn) scn.remove(l.piv); } leaves = []; ropes = []; };
+  BR.dispose = () => { for (const m of ropes) { m.traverse((q) => q.geometry && q.geometry.dispose()); if (scn) scn.remove(m); } for (const m of covers) if (m.parent) { m.traverse((q) => q.geometry && q.geometry.dispose()); scn.remove(m); } for (const l of leaves) { l.piv.traverse((q) => q.geometry && q.geometry.dispose()); if (scn) scn.remove(l.piv); } leaves = []; ropes = []; covers = []; };
   return BR;
 }

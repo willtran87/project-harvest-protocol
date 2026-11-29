@@ -1,3 +1,4 @@
+// @ts-check
 // Save migration checks. Run: node tests/save-migration.test.mjs
 import assert from 'node:assert/strict';
 import { migrate, freshSave, SAVE_VERSION, DEFAULT_BINDS } from '../src/core/save.js';
@@ -43,7 +44,7 @@ t('extensions are trimmed to what the body can hold', () => {
 });
 
 t('saved builds with the old back slot are repaired', () => {
-  const s = migrate({ builds: [{ loadout: { head: 'head_std', back: 'b_missile' }, exts: ['x_cool', 'zzz'] }, 'bad', null] });
+  const s = /** @type {any} */ (migrate({ builds: [{ loadout: { head: 'head_std', back: 'b_missile' }, exts: ['x_cool', 'zzz'] }, 'bad', null] }));
   validLoadout(s.builds[0].loadout); assert.equal(s.builds[0].loadout.bl, 'b_missile'); assert.deepEqual(s.builds[0].exts, ['x_cool']);
   assert.equal(s.builds[1], null);
 });
@@ -56,7 +57,7 @@ t('key binds: bad entries dropped, missing ones restored', () => {
 });
 
 t('outfit names and the seen-parts list: kept when valid, cleaned when not', () => {
-  const s = migrate({ builds: [{ loadout: {}, name: '  Sunday best with far too long a name  ' }, { loadout: {}, name: 7 }], seenParts: ['w_auto', 'nope', 'w_auto'] });
+  const s = /** @type {any} */ (migrate({ builds: [{ loadout: {}, name: '  Sunday best with far too long a name  ' }, { loadout: {}, name: 7 }], seenParts: ['w_auto', 'nope', 'w_auto'] }));
   assert.equal(s.builds[0].name, 'Sunday best with far t'); assert.equal(s.builds[1].name, undefined);
   assert.deepEqual(s.seenParts, ['w_auto']); assert.equal(migrate({ seenParts: 'x' }).seenParts, null);
 });
@@ -126,7 +127,7 @@ t('a current save round-trips unchanged', () => { const f = freshSave(); assert.
 {
   const S = await import('../src/core/save.js');
   const mem = new Map(); let refuse = false;
-  globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (refuse) throw new Error('quota'); mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
+  /** @type {any} */ (globalThis).localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (refuse) throw new Error('quota'); mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
   const KEY = 'harvest-protocol-save-v1';
 
   t('mission records: unknown ids and junk fields are dropped, good ones kept', () => {
@@ -157,7 +158,7 @@ t('a current save round-trips unchanged', () => { const f = freshSave(); assert.
     const a = freshSave(); a.scrap = 111; const b = freshSave(); b.scrap = 222;
     S.writeSave(a, 0); S.writeSave(b, 2); mem.set('hp.ui.mission', 'm4');
     assert.equal(S.loadSave(0).scrap, 111); assert.equal(S.loadSave(1).scrap, freshSave().scrap); assert.equal(S.loadSave(2).scrap, 222);
-    const info = S.slotInfo(); assert.equal(info[0].scrap, 111); assert.equal(info[1], null); assert.equal(info[2].scrap, 222);
+    const info = /** @type {any} */ (S.slotInfo()); assert.equal(info[0].scrap, 111); assert.equal(info[1], null); assert.equal(info[2].scrap, 222);
     S.setSlot(2); assert.equal(S.currentSlot(), 2); assert.equal(S.loadSave().scrap, 222); S.setSlot(0);
     S.wipeSave(0); assert.equal(mem.has(KEY), false); assert.equal(mem.has('hp.ui.mission'), false); assert.equal(S.loadSave(2).scrap, 222);
   });

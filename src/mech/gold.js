@@ -1,4 +1,5 @@
-// Hand-authored reference frames, and the moving sub-parts of back units.
+// @ts-check
+// Hand-authored reference frames, and the moving sub-partsof back units.
 //   backMotion  splits a pack into parts that actuate: blast doors and a recoil piston on launchers, fins and louvres on
 //               thrusters and coolers, a turning dish and a bellows on support units. Brackets are merged into the pack; only
 //               the moving pieces are their own nodes (the rig holds them, so they are never merged away).
@@ -110,18 +111,19 @@ export function goldFrame(m, pal, mat, bodyCloud) { const it = goldSteps(m, pal,
 export function* goldSteps(m, pal, mat, bodyCloud) {
   if (!DETAIL.on) return;
   const lo = m.loadout, war = !!Theme.idx;
-  const nb = () => { const b = new Builder(pal); b.ao = 0.12; return b; };
+  const nb = (p = pal) => { const b = new Builder(p); b.ao = 0.12; return b; };
+  const nbHead = () => nb(m.headPal || pal), nbLegs = () => nb(m.legsPal || pal), nbArms = () => nb(m.armsPal || pal);
   const safe = function* (fn) { try { const r = fn(); if (r && typeof r.next === 'function') yield* r; } catch (e) { report('gold:frame', e); /* decoration only */ } yield; };
   const G = GOLD;
-  if (G.core[lo.core]) yield* safe(function* () { const C = m.core.group, worn = m.torso ? m.torso.children.filter((c) => c.name === 'dress' || c.name === 'seatCollar') : null, S = surface(C, null, worn), b = nb(); yield; const r = G.core[lo.core](b, S, m, war); if (r && typeof r.next === 'function') yield* r; yield; fuse(C, b, mat); }); // (a body set may be a generator: it pauses between its pieces)
-  if (G.head[lo.head]) yield* safe(() => { const Hd = m.head.group, stop = (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o), S = surface(Hd, stop), b = nb(); G.head[lo.head](b, S, m, war); fuse(Hd, b, mat, stop); });
-  if (!m.useTiers) return; // hostiles carry the body layer only: there are a dozen of them on screen
+  if (G.core[lo.core]) yield* safe(function* () { const C = m.core.group, worn = m.torso ? m.torso.children.filter((c) => c.name === 'dress' || c.name === 'seatCollar') : null, S = surface(C, null, worn), b = nb(); yield; const r = G.core[lo.core](b, S, m, war); if (r && typeof r.next === 'function') yield* r; yield; fuse(C, b, mat); });
+  if (G.head[lo.head]) yield* safe(() => { const Hd = m.head.group, stop = (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o), S = surface(Hd, stop), b = nbHead(); G.head[lo.head](b, S, m, war); fuse(Hd, b, mat, stop); });
+  if (!m.useTiers) return;
   // the seat collar's side walls are the biggest flat faces a war frame has: they carry the skirt armour and the unit's markings
   if (war && G.core[lo.core] && m.torso) yield* safe(() => { const col = m.torso.children.find((c) => c.name === 'seatCollar'); if (!col) return; const S = surface(col), b = nb();
     for (const s of [-1, 1]) { const c = flatOf(S, s, S.min[1] + 0.12, S.max[1] - 0.12, S.min[2] + 0.1, S.max[2] - 0.1), F = c && on(b, S, 0, c[0], c[1], s, 0.1); if (F) skirtArt(b, F, s, Math.max(0.55, Math.min(1.2, c[2] / 1.5))); }
     b.flex(0, false); fuse(col, b, mat); });
-  if (G.legs[lo.legs] && m.walker) for (const leg of m.walker.legs) yield* safe(() => { G.legs[lo.legs](leg, m, war, nb, mat); });
-  if (G.arms[lo.arms]) for (const a of m.arms) yield* safe(() => { G.arms[lo.arms](a, m, war, nb, mat); });
+  if (G.legs[lo.legs] && m.walker) for (const leg of m.walker.legs) yield* safe(() => { G.legs[lo.legs](leg, m, war, nbLegs, mat); });
+  if (G.arms[lo.arms]) for (const a of m.arms) yield* safe(() => { G.arms[lo.arms](a, m, war, nbArms, mat); });
 }
 
 // ---- shared pieces the gold sets are composed from ----
@@ -134,7 +136,7 @@ function commandBand(b, S, z) { try { saddle(b, S, z, { w: 0.38, th: 0.05, lift:
 // plates down the front of a limb segment (a greave or vambrace), laid like roof tiles
 function greave(b, S, o) { return plates(S, b, { n: 1, rows: 3, w: 0.24, h: 0.15, th: 0.034, ...o }); }
 // the furthest point out to each side of a head: where the ears end
-function earTips(S) { const out = [null, null]; for (let i = 0; i < S.V.length; i += 4) { const x = S.V[i]; if (!out[0] || x > out[0][0]) out[0] = [x, S.V[i + 1], S.V[i + 2]]; if (!out[1] || x < out[1][0]) out[1] = [x, S.V[i + 1], S.V[i + 2]]; } return out; }
+function earTips(S) { const out = /** @type {Array<number[] | null>} */ ([null, null]); for (let i = 0; i < S.V.length; i += 4) { const x = S.V[i]; if (!out[0] || x > out[0][0]) out[0] = [x, S.V[i + 1], S.V[i + 2]]; if (!out[1] || x < out[1][0]) out[1] = [x, S.V[i + 1], S.V[i + 2]]; } return out; }
 
 // ---- the authoring kit: a mount is a small frame seated on the real surface, and pieces are placed in it by hand ----
 // hit: where a line along `axis` through (u, v) leaves the part on the `sign` side (exact, against the triangles)
@@ -150,7 +152,7 @@ function hitGrid(S, axis) {
   for (let k = 0; k < n; k++) { const T = tris[k], au = cmp(T.a, iu), bu = cmp(T.b, iu), cu = cmp(T.c, iu), av = cmp(T.a, iv), bvv = cmp(T.b, iv), cv = cmp(T.c, iv);
     let a = Math.min(au, bu, cu), b = Math.max(au, bu, cu), c = Math.min(av, bvv, cv), d = Math.max(av, bvv, cv); const mu = (b - a) * 0.0021 + 1e-7, mv = (d - c) * 0.0021 + 1e-7; a -= mu; b += mu; c -= mv; d += mv;
     bb[k * 4] = a; bb[k * 4 + 1] = b; bb[k * 4 + 2] = c; bb[k * 4 + 3] = d; if (a < u0) u0 = a; if (b > u1) u1 = b; if (c < v0) v0 = c; if (d > v1) v1 = d; }
-  const cu = (u1 - u0) / HN || 1, cv = (v1 - v0) / HN || 1, cells = []; for (let i = 0; i < HN * HN; i++) cells.push([]);
+  const cu = (u1 - u0) / HN || 1, cv = (v1 - v0) / HN || 1, /** @type {number[][]} */ cells = []; for (let i = 0; i < HN * HN; i++) cells.push([]);
   const ci = (x, o, s) => Math.max(0, Math.min(HN - 1, Math.floor((x - o) / s)));
   for (let k = 0; k < n; k++) { const i0 = ci(bb[k * 4], u0, cu), i1 = ci(bb[k * 4 + 1], u0, cu), j0 = ci(bb[k * 4 + 2], v0, cv), j1 = ci(bb[k * 4 + 3], v0, cv); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) cells[i * HN + j].push(k); }
   return (G[axis] = { u0, u1, v0, v1, cu, cv, cells, ci });

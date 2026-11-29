@@ -1,13 +1,26 @@
+// @ts-check
 // Two reality layers. "cozy" is the catering illusion; "horror" is the war layer underneath.
+/** @type {{ name: HP.ThemeName, idx: HP.Layer }} */
 export const Theme = { name: 'cozy', idx: 0 };
 
+/** @param {string} name 'horror' for the war layer; anything else is the market */
 export function setTheme(name) {
   Theme.name = name === 'horror' ? 'horror' : 'cozy';
   Theme.idx = Theme.name === 'horror' ? 1 : 0;
-  document.body.dataset.theme = Theme.name;
+  if (typeof document !== 'undefined') {
+    if (document.body && document.body.dataset) document.body.dataset.theme = Theme.name;
+    if (document.querySelector) {
+      const ic = document.querySelector('link[rel="icon"]');
+      if (ic) ic.setAttribute('href', Theme.idx ? 'icon-war.svg' : 'icon.svg');
+      const tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute('content', Theme.idx ? '#0a1210' : '#f8eedb');
+    }
+  }
 }
 
 // Pick the themed variant of a [cozy, horror] pair.
+/** A pair (HP.Pair) gives the current layer's half; anything that is not a list is handed back as it is.
+ * @template T @param {readonly T[] | T} pair @returns {T} */
 export const tx = (pair) => (Array.isArray(pair) ? pair[Theme.idx] : pair);
 
 const WORDS = {
@@ -44,7 +57,10 @@ const WORDS = {
   retry: ['Try Again', 'Redeploy'],
   back: ['Back', 'Back'],
 };
-export const w = (k) => (WORDS[k] ? WORDS[k][Theme.idx] : k);
+/** w(key): a common word in the current layer; an unknown key comes back unchanged. w(market, war): one of the two texts
+ * given (src/main.js calls it so for its notices; before the second form existed the war text was dropped).
+ * @param {string} k @param {string} [war] @returns {string} */
+export const w = (k, war) => (war !== undefined ? (Theme.idx ? war : k) : WORDS[k] ? WORDS[k][Theme.idx] : k);
 
 export const LOOKS = {
   cozy: { tint: [1.03, 1.0, 0.95], sat: 1.14, contrast: 1.02, lift: [0.02, 0.014, 0.0], outline: 0x4a3038, outlineMix: 0.82, crease: 0.34, bloom: 0.72, vignette: 0.2, levels: 44, scan: 0, grain: 0, aber: 0, hurt: 0xff8ab4, sticker: 1, atmo: [0.13, 0.07, 0], atmoColor: 0xfff0d0 },

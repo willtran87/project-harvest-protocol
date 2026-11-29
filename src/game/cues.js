@@ -1,3 +1,4 @@
+// @ts-check
 // What you see when an ability fires: every species ability and every limb signature has its own
 // shape + motion, so it can be told apart at a glance. tests/ability-cues.mjs checks none are shared or missing.
 // Entry: [shape (see gfx/sprites.js), motion, colour]. Motions: rise, burst, fall, orbit, in.
@@ -34,6 +35,28 @@ export const LIMB_CUE = {
   heave: ['plus', 'fall', 0xc8782a], bigsteps: ['bone', 'rise', 0xdff6ff], lunge: ['note', 'burst', 0x8dff6a], lope: ['heart', 'rise', 0x9ae8ff],
   fleece: ['heart', 'burst', 0xfff8f0], feint: ['note', 'in', 0xffb060], surehoof: ['note', 'fall', 0xe8dcc0], sidle: ['drip', 'spin', 0xf0a070], trayplough: ['heart', 'fall', 0xe89a5a],
   darter: ['sliver', 'spin', 0xf08a6a], station: ['ring', 'spin', 0x9ab8a0], pearl: ['bubble', 'spin', 0xdff6ff],
+  // arms that change how weapons handle (framefx.js)
+  dualfire: ['spark', 'spin', 0xffd84a], alternate: ['zap', 'spin', 0x9ae8ff], charge: ['star', 'spin', 0xffffff], swap: ['note', 'spin', 0xffb060],
+  combo: ['shard', 'spin', 0xfff0a0], parry: ['chevron', 'spin', 0xffffff], yank: ['bone', 'spin', 0xc8f08a], fan: ['puff', 'spin', 0xfff4e4],
+  windup: ['ember', 'spin', 0xffb41e], burst3: ['crumb', 'spin', 0xfff1d0], autotrack: ['plus', 'spin', 0x9ae8ff], twohand: ['drop', 'spin', 0xe6ac62],
+  lobber: ['ember', 'fan', 0xff7a3a], conduit: ['bubble', 'pop', 0xff8ab0], crossfeed: ['spark', 'fan', 0xffc84a],
+  aegisaim: ['flake', 'pop', 0xbfefff], biovent: ['heart', 'pop', 0xff9ec4], infuse: ['drop', 'pop', 0x8fd05a],
+};
+// Slot jobs (mech/frame-data.js, run by framefx.js and tailfx.js): head optics, core reactors, movement verbs, weight perks,
+// the tails that used to be plain numbers, and the active-defence packs. Same rule: one shape + motion each, shared with nothing.
+export const FRAME_CUE = {
+  lead: ['halo', 'in', 0xfff0a0], multi: ['halo', 'orbit', 0x9ae8ff], weak: ['crack', 'in', 0xffd84a], threat: ['chevron', 'pop', 0xff8a6a],
+  squad: ['halo', 'fall', 0xffd84a], ping: ['halo', 'burst', 0x9ae8ff], focus: ['halo', 'spin', 0xffffff], tag: ['plaster', 'burst', 0xff9ad0],
+  reserve: ['cup', 'rise', 0x8dff6a], burst: ['crack', 'burst', 0xff7a2a], furnace: ['ember', 'pop', 0xff5a1a], shield: ['halo', 'rise', 0x6ff2ff],
+  deep: ['cup', 'fall', 0x9ae8ff], ventscald: ['puff', 'pop', 0xffffff], overflow: ['cup', 'burst', 0xffd84a], coldsnap: ['flake', 'spin', 0xbfefff],
+  kinetic: ['cup', 'spin', 0xffb060], heatplate: ['plaster', 'in', 0xff8a3a],
+  skate: ['leaf', 'spin', 0xdff6ff], hop: ['puff', 'fan', 0xffffff], kick: ['crack', 'fall', 0xffe08a], strafe: ['sliver', 'fan', 0x9ae8ff], anchor: ['crack', 'orbit', 0xd8dce4],
+  fleet: ['heart', 'spin', 0xdff6ff], jugger: ['plaster', 'fall', 0xd8dce4],
+  carve: ['sliver', 'pop', 0x7ad8ff], cutback: ['zap', 'fan', 0xffb060], tether: ['plaster', 'orbit', 0xd8442f], trim: ['drip', 'fan', 0xff8ab0],
+  ballast: ['plaster', 'rise', 0xb8a890], spotter: ['crack', 'rise', 0xff5a4a], salvage: ['cup', 'in', 0xffd84a],
+  mend: ['plus', 'pop', 0x8dff6a], autotomy: ['leaf', 'pop', 0xd8442f], coolwake: ['flake', 'fan', 0xbfefff], primer: ['drip', 'pop', 0xdff06a],
+  snap: ['chevron', 'fan', 0xff7a5a], static: ['zap', 'pop', 0x9ae8ff], flail: ['bone', 'pop', 0xe8dcc0], bristle: ['shard', 'fan', 0xffe08a], caltrop: ['crumb', 'pop', 0xf48ab0],
+  cover: ['plaster', 'spin', 0xe6ac62], mirror: ['star', 'fan', 0xdff6ff],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1 };
 
@@ -49,6 +72,8 @@ export function playCue(fx, spec, x, z, y = 1.6, strength = 1) {
         case 'fall': fx.spr(shape, x + c * 0.9, y + 2.2 + i * 0.1, z + sn * 0.9, -c * 0.6, -rand(4.5, 6.5), -sn * 0.6, 0.42, s, s * 0.5, 0xffffff, color, 2, 0, o); break;
         case 'orbit': fx.spr(shape, x + c * 1.3, y + rand(-0.3, 0.3), z + sn * 1.3, -sn * 4.2 - c * 1.2, 0.4, c * 4.2 - sn * 1.2, 0.55, s, s * 0.4, 0xffffff, color, 0, 0.5, o); break;
         case 'spin': fx.spr(shape, x + c * 0.9, y - 0.4 + i * 0.16, z + sn * 0.9, -sn * 3.2, 1.6, c * 3.2, 0.6, s, s * 0.4, 0xffffff, color, 0, 0.6, o); break; // a rising helix
+        case 'pop': fx.spr(shape, x + c * 0.5, y - 0.2, z + sn * 0.5, c * 1.4, rand(5, 7), sn * 1.4, 0.6, s, s * 0.5, 0xffffff, color, 16, 0.4, o); break; // tossed up, falls back
+        case 'fan': { const d = i % 2 ? 1 : -1, k = 2.2 + (i >> 1) * 1.1; fx.spr(shape, x + d * 0.5, y - 0.5 + (i >> 1) * 0.22, z, d * k, 0.3, (i % 3 - 1) * 0.5, 0.45, s, s * 0.4, 0xffffff, color, 0, 0.8, o); break; } // two flat streams, left and right
         case 'in': fx.spr(shape, x + c * 2.3, y + rand(-0.4, 0.4), z + sn * 2.3, -c * 5.2, 0.2, -sn * 5.2, 0.4, s * 1.1, s * 0.3, color, 0xffffff, 0, 0.3, o); break;
         default: fx.spr(shape, x, y, z, c * rand(3, 5), rand(1, 3.4), sn * rand(3, 5), 0.5, s, s * 0.3, 0xffffff, color, 7, 1.2, o);
       }

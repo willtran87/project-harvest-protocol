@@ -1,3 +1,4 @@
+// @ts-check
 // Work spread over frames (docs/PERFORMANCE.md, rules 4, 5 and 9).
 //
 //   import { slices } from '../core/slices.js';
@@ -19,9 +20,12 @@ import { report } from './report.js';
 const now = () => performance.now();
 let seq = 0;
 
+/** What slices.add() takes besides the work.
+ * @typedef {{ priority?: number, label?: string, owner?: any, ms?: number }} JobOpts */
 class Job {
+  /** @param {any} work a function, a generator function or an iterator  @param {JobOpts} o */
   constructor(work, o) {
-    this.label = o.label || 'job'; this.priority = o.priority || 0; this.owner = o.owner || null; this.ms = o.ms > 0 ? o.ms : Infinity;
+    this.label = o.label || 'job'; this.priority = o.priority || 0; this.owner = o.owner || null; this.ms = o.ms && o.ms > 0 ? o.ms : Infinity;
     this.seq = seq++; this.finished = false; this.cancelled = false; this.steps = 0; this.spent = 0;
     this.it = null; this.fn = null;
     if (work && typeof work.next === 'function') this.it = work;
@@ -47,10 +51,13 @@ class Job {
 export const slices = {
   budget: 3,        // ms a frame during play
   stepMs: 4,        // a single step longer than this is recorded in `slow` (the 4 ms action budget)
+  /** @type {Job[]} */
   jobs: [],
+  /** @type {Array<{ label: string, ms: number }>} */
   slow: [],         // { label, ms } for the worst offenders, newest last, at most 40
   stats: { frames: 0, steps: 0, worstFrame: 0, worstStep: 0, worstLabel: '' },
 
+  /** @param {(() => any) | Iterator<any>} work a function, a generator function or an iterator  @param {JobOpts} [opts]  @returns {Job} */
   add(work, opts = {}) {
     const j = new Job(work, opts), L = this.jobs;
     let i = L.length; while (i > 0 && L[i - 1].priority < j.priority) i--;   // kept sorted: highest priority first, then oldest
@@ -62,7 +69,7 @@ export const slices = {
   clear(owner) { for (const j of this.jobs.slice()) if (owner === undefined || j.owner === owner) j.cancel(); this.jobs = this.jobs.filter((j) => !j.finished); },
 
   // Run waiting jobs for about `budgetMs`. Returns the number of jobs still waiting.
-  run(budgetMs = this.budget) {
+  run(budgetMs = slices.budget) {
     const L = this.jobs; if (!L.length) return 0;
     const t0 = now(), S = this.stats; let first = true, i = 0;
     S.frames++;

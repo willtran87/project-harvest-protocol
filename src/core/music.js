@@ -1,3 +1,4 @@
+// @ts-check
 // What the audio follows in a battle, read once a frame (cheaply: most of it on a 0.25 s timer).
 // The audio system itself knows nothing about the game; this is the one place that looks at a battle and tells it:
 //   where the listener is (for panned world sounds), how busy the fight is (the director's pacing and surges),
@@ -20,7 +21,8 @@ export function followBattle(audio, b, dt, px) {
   if (b.swarm && b.swarm.horde_) inten = 'surge';
   else if (D && D.phase) inten = D.phase;
   if (inten === 'quiet' && p && b.nearestEnemy && b.nearestEnemy(p.x, p.z, 26)) inten = 'skirmish'; // somebody is here whatever the director says
-  if (b.state !== 'play') inten = b.state === 'intro' || b.state === 'flyin' ? 'quiet' : inten;
+  if (b.bossInten && b.boss && b.boss.alive !== false) inten = b.bossInten; // a boss fight's phase sets the pace (game/bossstage.js)
+  if (b.state !== 'play') inten = b.state === 'intro' || b.state === 'flyin' || b.state === 'won' ? 'quiet' : inten; // won: the tune settles under the closing sequence
   audio.setIntensity(inten);
   // a boss of any kind (the chase targets use the boss slot but are not bosses), or a mini-boss that has left its post
   let boss = false;

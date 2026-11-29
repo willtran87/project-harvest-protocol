@@ -11,6 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "node tests/lint.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "typecheck:all": "node tests/typecheck.mjs --all",
     "test": "node tests/run.mjs fast",
     "test:quick": "node tests/run.mjs fast --no-browser",
     "test:long": "node tests/run.mjs long",
@@ -23,7 +25,10 @@
     "three": "0.170.0"
   },
   "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/three": "^0.170.0",
     "playwright": "^1.65.1",
+    "typescript": "~5.7.2",
     "vite": "^6.0.0"
   }
 }

@@ -1,7 +1,9 @@
+// @ts-check
 // Signature munitions: what a species' shots look like in flight. Looks only — damage, speed and hit radius are untouched,
 // and each species' rider is the one its parts already carry (combat.js `_status`, the player's species signatures).
 // A shot takes its species' look when the weapon belongs to that species, or when head and body are the same species
-// (then every weapon on the frame fires that species' munition).
+// (then every weapon on the frame fires that species' munition). A weapon with a themed look of its own (combat.js FOOD /
+// WAR / TRAILS) keeps that look and only takes a garnish of the species' colour in its trail (combat.js spawn, `garnish`).
 //   n: [market, war] name   f: market look [colour(s), size, length ratio (0 = round, tumbling)]
 //   w: war look [width, length, height ratio, tumble speed]   c: war tint   t: trail kind (combat.js trailBit)
 import { PARTS } from '../mech/parts.js';
@@ -54,7 +56,7 @@ export const MUN = {
 
 // Which species' munition a loadout's weapons fire: { wl: species|null, wr: species|null, all: species|null }.
 export function munitionFor(lo) {
-  const sp = (id) => (PARTS[id] || {}).species || null, h = sp(lo.head), c = sp(lo.core), all = h && h === c && MUN[h] ? h : null;
+  const sp = (id) => PARTS[id]?.species || null, h = sp(lo.head), c = sp(lo.core), all = h && h === c && MUN[h] ? h : null;
   const one = (id) => { const s = sp(id); return all || (s && MUN[s] ? s : null); };
   return { wl: one(lo.wl), wr: one(lo.wr), all };
 }

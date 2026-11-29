@@ -1,3 +1,4 @@
+// @ts-check
 // Arrivals from above.
 // A frame comes down packed inside a drop shell (war: a scorched pod; market: a ribboned crate), lands with a thump and
 // unfolds in stages (mech/stow.js): clamps blow, the shell's panels fall away, legs take the weight, arms swing down,
@@ -11,6 +12,7 @@ import { clamp } from '../core/util.js';
 import { control } from './control.js';
 import { stowState, stowClear, Unfold, STOW } from '../mech/stow.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ENTRY } from '../data/entries.js';
 
 // One impact language for everything heavy that meets the ground: a shockwave ring, dust, a scorch that stays, the thump
 // and the shake, all scaled by mass (about the radius of what landed). Landings, jumps, stomps and drops all come here.
@@ -95,6 +97,7 @@ const STREAK_GEO = new THREE.CylinderGeometry(0.5, 0.12, 1, 6, 1, true).translat
 const STREAK_MAT = [new THREE.MeshBasicMaterial({ color: 0xffd6a8, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
   new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })];
 const LAMP_GEO = new THREE.TorusGeometry(1, 0.045, 5, 20).rotateX(Math.PI / 2);
+const PAD_GEO = mergeGeometries([new THREE.CylinderGeometry(1, 1.08, 0.12, 16).translate(0, 0.06, 0), new THREE.TorusGeometry(1.02, 0.07, 5, 16).rotateX(Math.PI / 2).translate(0, 0.1, 0)], false); // the cradle a parked frame sits on
 const bounce = (u) => { const n = 7.5625, d = 2.75; if (u < 1 / d) return n * u * u; if (u < 2 / d) { u -= 1.5 / d; return n * u * u + 0.75; } if (u < 2.5 / d) { u -= 2.25 / d; return n * u * u + 0.9375; } u -= 2.625 / d; return n * u * u + 0.984375; };
 
 // A builder that lays parts out in one panel's own frame: hinge at (hx, hy, hz), turned so local z points outward.
@@ -170,7 +173,7 @@ class Shell {
     this.key = [R, h, war ? 1 : 0, tone, n].join('|');
     this.g = new THREE.Group(); scene.add(this.g);
     this.w = 2 * R * Math.tan(Math.PI / n);
-    this.by = 0; this.bt = -1; // the landing bounce
+    this.by = 0; this.bt = -1; this.T = 0.34; // the landing bounce
     // status lamps: one lit ring round the base, red while packed, amber as it opens, the owner's colour when ready
     this.lampMat = new THREE.MeshBasicMaterial({ color: 0xff3020, toneMapped: false });
     this.lamps = new THREE.Mesh(LAMP_GEO, this.lampMat); this.lamps.scale.set(R * 1.14, 1, R * 1.14); this.lamps.position.y = 0.42; this.lamps.castShadow = false; this.g.add(this.lamps);
@@ -224,11 +227,11 @@ class Shell {
     if (this.cap && this.capV) { const v = this.capV, c = this.cap; v[1] -= 30 * dt; c.position.x += v[0] * dt; c.position.y += v[1] * dt; c.position.z += v[2] * dt; c.rotation.x += v[3] * dt; c.rotation.z += v[3] * 0.6 * dt; if (c.position.y < -1.5) { this.g.remove(c); this.cap = null; } }
     if (this.state === 'opening') {
       let all = true;
-      for (const p of this.parts) { const u = Math.min(1, Math.max(0, (this.t - p.d) / this.T)); p.g.rotation.x = (Math.PI / 2 + 0.06) * bounce(u); if (u > 0.36 && !p.hit) { p.hit = true; if (onSlap) onSlap(Math.cos(p.a) * (this.R + this.h * 0.6), Math.sin(p.a) * (this.R + this.h * 0.6)); } if (u < 1) all = false; }
+      if (this.parts) for (const p of this.parts) { const u = Math.min(1, Math.max(0, (this.t - p.d) / this.T)); p.g.rotation.x = (Math.PI / 2 + 0.06) * bounce(u); if (u > 0.36 && !p.hit) { p.hit = true; if (onSlap) onSlap(Math.cos(p.a) * (this.R + this.h * 0.6), Math.sin(p.a) * (this.R + this.h * 0.6)); } if (u < 1) all = false; }
       if (all) { this.state = 'open'; this.t = 0; this._flatten(); }
     } else if (this.state === 'closing') {
       const u = Math.min(1, this.t / this.T), e = u * u * (3 - 2 * u);
-      for (const p of this.parts) p.g.rotation.x = (Math.PI / 2 + 0.06) * (1 - e);
+      if (this.parts) for (const p of this.parts) p.g.rotation.x = (Math.PI / 2 + 0.06) * (1 - e);
       if (u >= 1) { this.state = 'shut'; this.t = 0; }
     } else if (this.state === 'sink') {
       this.g.position.y -= dt * 0.5; if (this.t > 1.6) this.dispose();
@@ -241,15 +244,16 @@ function noShadow(o) { o.traverse((m) => { if (m.isMesh) { m.castShadow = false;
 
 export class Drops {
   constructor(game) {
-    this.g = game; this.items = []; this.shells = []; this.swarmN = 0; this.cfg = DROPS;
+    this.g = game; /** @type {any[]} */ this.items = []; /** @type {Shell[]} */ this.shells = []; this.swarmN = 0; this.cfg = DROPS;
     const st = game.app && game.app.save && game.app.save.settings;
     this.short = !!(st && st.arrive === 0) || !!(game.px && game.px.reduce && game.px.reduce.motion);
     this.war = !!Theme.idx;
+    this.warmN = 0; /** @type {THREE.Group | null} */ this.warm = null;
     // Draw one speck in each material a pod uses while the level is still coming up, so its shader is compiled then
     // and not on the frame the first pod appears (that compile was a hitch of several hundred milliseconds).
     try {
-      const X = proxy(this.war); this.warm = new THREE.Group(); this.warmN = 0;
-      for (const [geo, mat] of [[X.geo, X.mat], [JACK_GEO, JACK_MAT], [COLLAR_GEO, WARM_BASIC], [X.geo, WARM_PACKED], [SHADOW_GEO, SHADOW_MAT], [STREAK_GEO, STREAK_MAT[0]], [STREAK_GEO, STREAK_MAT[1] || STREAK_MAT[0]], [COLLAR_GEO, CABLE_MAT]]) { const m = new THREE.Mesh(geo, mat); m.scale.setScalar(0.002); m.frustumCulled = false; m.castShadow = false; this.warm.add(m); }
+      const X = proxy(this.war); this.warm = new THREE.Group();
+      for (const [geo, mat] of /** @type {const} */ ([[X.geo, X.mat], [JACK_GEO, JACK_MAT], [COLLAR_GEO, WARM_BASIC], [X.geo, WARM_PACKED], [SHADOW_GEO, SHADOW_MAT], [STREAK_GEO, STREAK_MAT[0]], [STREAK_GEO, STREAK_MAT[1] || STREAK_MAT[0]], [COLLAR_GEO, CABLE_MAT]])) { const m = new THREE.Mesh(geo, mat); m.scale.setScalar(0.002); m.frustumCulled = false; m.castShadow = false; this.warm.add(m); }
       const pl = game.player; if (pl) this.warm.position.set(pl.x || 0, 0.05, pl.z || 0);
       game.scene.add(this.warm);
     } catch (e) { this.warm = null; }
@@ -343,8 +347,34 @@ export class Drops {
     shell.setPos(e.x, this.gy(e.x, e.z), e.z); stowState(e.mech, 1);
     if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { report('drops:wiresDimBerth', err); /* no wires */ } }
     const it = { kind: 'berth', who: e, mech: e.mech, shell, tone: 'chorus', rank, x: e.x, z: e.z, gy: this.gy(e.x, e.z), landed: true, R, h };
+    e.berthed = true; // (entries.js: waiting packed in a carrier is its entry method)
     this.items.push(it); return it;
   }
+  // A sleeping garrison's frame is parked: packed down on a cradle with a lamp ring (red asleep, amber while it is held back
+  // powering up), where it can be seen before the fight. unpark() is its power-up: the same staged unfold a pod's frame does,
+  // held and exposed while it runs (entries.js calls both; the cradle and lamp are made here, at set-up, so they are warmed).
+  park(e) {
+    if (!e || !e.mech || this.items.some((q) => q.parked && q.who === e)) return null;
+    const S = stowState(e.mech, 1); S.dorm = true; e.mech.stwRelax = 0; // (dorm: the director's own low-power pose leaves a packed frame alone)
+    const R = Math.max(1, (e.radius || 1) * ENTRY.dormant.pad), gy = this.gy(e.x, e.z);
+    const pad = new THREE.Mesh(PAD_GEO, this.war ? SLEEVE_MAT : SLEEVE_MAT_COZY); pad.scale.set(R, 1, R); pad.position.set(e.x, gy + 0.02, e.z); pad.castShadow = false; pad.receiveShadow = true;
+    const lamp = new THREE.Mesh(LAMP_GEO, new THREE.MeshBasicMaterial({ color: ENTRY.dormant.lamp[0], toneMapped: false })); lamp.scale.set(R * 1.02, 1, R * 1.02); lamp.position.set(e.x, gy + 0.16, e.z); lamp.castShadow = false;
+    this.g.scene.add(pad); this.g.scene.add(lamp);
+    const it = { kind: 'berth', parked: true, who: e, mech: e.mech, shell: null, tone: 'chorus', rank: 'frame', x: e.x, z: e.z, gy, landed: true, R, h: 2.4, pad, lampM: lamp };
+    this.items.push(it); return it;
+  }
+  parkLamp(e, hex) { const it = this.items.find((q) => q.parked && q.who === e); if (it && it.lampM) it.lampM.material.color.setHex(hex); }
+  unpark(e, T = 1.1) {
+    const it = this.items.find((q) => q.parked && q.who === e && !q.unfold); if (!it) return false;
+    if (this.short) T = Math.min(T, DROPS.short + 0.2);
+    it.x = e.x; it.z = e.z; it.gy = this.gy(e.x, e.z);
+    if (e.mech.stw) e.mech.stw.dorm = false; e.mech.stwRelax = 0;
+    control(e, 'hold', T + 0.1); e.unfoldMul = STOW.vulnerable; // powering up: it cannot act yet, and hits glance off (arrival.js)
+    if (it.lampM) it.lampM.material.color.setHex(ENTRY.dormant.lamp[1]);
+    it.unfold = this._unfold(it, T, 'frame', (n) => { this._stage(it, n); if (n === 'ready' && it.lampM) it.lampM.material.color.setHex(ACCENT.chorus); });
+    return true;
+  }
+  _unpad(it, keep) { if (it.pad && !keep) { this.g.scene.remove(it.pad); it.pad = null; } if (it.lampM) { this.g.scene.remove(it.lampM); it.lampM.material.dispose(); it.lampM = null; } } // (keep: the empty cradle stays where it stood)
   unberth(e) {
     const it = this.items.find((q) => q.kind === 'berth' && q.who === e && !q.unfold); if (!it) return false;
     const T = this.T(it.rank === 'boss' ? 'boss' : 'elite');
@@ -370,7 +400,7 @@ export class Drops {
     for (const j of [G.jacks, G.sleeves]) { j.castShadow = false; j.visible = false; sc.add(j); }
     it.gear = G; this.gears.push(G);
   }
-  _gearOff(G, i) { const sc = this.g.scene; sc.remove(G.jacks); sc.remove(G.sleeves); G.it.gear = null; this.gears.splice(i, 1); }
+  _gearOff(G, i) { const sc = this.g.scene; sc.remove(G.jacks); sc.remove(G.sleeves); G.it.gear = null; if (this.gears) this.gears.splice(i, 1); }
   _gearTick(dt) {
     if (!this.gears) return;
     for (let i = this.gears.length - 1; i >= 0; i--) {
@@ -451,10 +481,15 @@ export class Drops {
 
   // ---- hostile drop-ins: the pod is in the air for the tail of the marked landing time; the frame is inside when it lands ----
   // rec is the battle's pending-spawn record ({ t, type, x, z }); radius and rank come from the hostile's definition.
-  incoming(rec, radius = 1, rank = 'frame', small = false) {
-    if (small && rank === 'swarm') { if (this.swarmN++ % DROPS.swarmPods) return null; }
+  // o (entries.js, pods by weight and by carrier): fall (seconds in the air), heavy (slow, craters, hurts twice as much), mark
+  // (the radius of its circle), from ({ x, z, y } where it is let go: under a dropship; with `arc` it is lobbed in from there),
+  // canopy (it comes down slowly under a balloon or a grav-chute: no entry streak), sway (how far it drifts on the way)
+  incoming(rec, radius = 1, rank = 'frame', small = false, /** @type {any} */ o = null) {
+    if (small && rank === 'swarm' && !o) { if (this.swarmN++ % DROPS.swarmPods) return null; }
     const { R, h } = this._inSize(radius, rank, small);
-    const it = { kind: 'in', rec, rank, small, tone: 'chorus', x: rec.x, z: rec.z, gy: this.gy(rec.x, rec.z), shell: null, R, h, y: DROPS.height, landed: false, mark: radius + 0.5 /* the circle battle.js draws for this spawn: the landing hurts only inside it */ };
+    const it = { kind: 'in', rec, rank, small, tone: 'chorus', x: rec.x, z: rec.z, gy: this.gy(rec.x, rec.z), shell: null, R, h, y: DROPS.height, landed: false, mark: (o && o.mark) || radius + 0.5 /* the circle battle.js draws for this spawn: the landing hurts only inside it */,
+      fall: (o && o.fall) || DROPS.fall, heavy: !!(o && o.heavy), from: (o && o.from) || null, canopy: !!(o && o.canopy), sway: (o && o.sway) || 0, cx: rec.x, cy: DROPS.height, cz: rec.z, swayA: Math.random() * 6.283 };
+    rec.drop = it;
     this.items.push(it); return it;
   }
   // battle calls this when the pending record spawns (e is the new hostile, or null for the swarm tier)
@@ -463,14 +498,15 @@ export class Drops {
     const g = this.g, pl = g.player;
     it.landed = true; this._untrail(it);
     if (!it.shell) it.shell = this._shell(it.R, it.h, 'chorus', it.rank === 'boss' ? 6 : 4);
-    it.shell.setPos(it.x, it.gy, it.z); it.shell.uncarry(); it.shell.thump();
-    this._impact(it.x, it.z, it.R, it.rank === 'boss' || it.rank === 'elite');
-    if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < (it.mark || it.R)) { try { pl.takeDamage(DROPS.landDmg * (it.rank === 'boss' ? 2 : 1), { x: it.x, z: it.z }); } catch (err) { report('drops:landDamage', err); /* shielded */ } } // only inside the marked circle
+    it.shell.setPos(it.x, it.gy, it.z); it.shell.g.rotation.z = 0; it.shell.uncarry(); it.shell.thump();
+    this._impact(it.x, it.z, it.R * (it.heavy ? ENTRY.pod.heavy.crater : 1), it.rank === 'boss' || it.rank === 'elite' || it.heavy);
+    if (it.heavy) { try { g.wreckArea(it.x, it.z, it.R + 1.6, ENTRY.pod.heavy.wreck, 'drop'); } catch (err) { report('drops:heavyWreck', err); /* nothing to knock over */ } } // a heavy pod craters: what stood round the mark is knocked flat
+    if (pl.alive && Math.hypot(pl.x - it.x, pl.z - it.z) < (it.mark || it.R)) { try { pl.takeDamage(DROPS.landDmg * (it.rank === 'boss' ? 2 : it.heavy ? ENTRY.pod.heavy.dmg : 1), { x: it.x, z: it.z }); } catch (err) { report('drops:landDamage', err); /* shielded */ } } // only inside the marked circle
     if (e && e.mech && !it.small) {
       const T = this.T(it.rank === 'boss' ? 'boss' : it.rank === 'elite' ? 'elite' : 'frame');
       it.who = e; it.mech = e.mech; stowState(e.mech, 1);
       if (e.dropT > 0) { e.dropT = 1e-4; e.y = 0; } // it came down inside the pod: no second fall of its own (it used to hang above the open pod for half a second)
-      control(e, 'hold', T + 0.15); e.unfoldMul = STOW.vulnerable; // caught unfolding: it cannot act and takes more
+      control(e, 'hold', T + 0.15); e.unfoldMul = STOW.vulnerable; // unfolding: it cannot act, and hits glance off (arrival.js)
       if (e.mech.chorusWires) { try { e.mech.chorusWires.dim(1); } catch (err) { report('drops:wiresDimLanded', err); /* no wires */ } }
       if (this.war) this._cables(it);
       it.unfold = this._unfold(it, T, it.rank, (n) => { this._stage(it, n); if (n === 'lock') e.dropping = false; });
@@ -501,9 +537,9 @@ export class Drops {
   }
 
   // ---- lift-off after a win: the frame packs itself, the shell closes round it and it goes up ----
-  extract(delay = 1.2) {
+  extract(delay = 1.2, pause = 0) { // pause: a beat with the lid shut before the burn (outro.js)
     const g = this.g, pl = g.player; if (!pl.alive || this.items.some((q) => q.kind === 'out')) return;
-    this.items.push({ kind: 'out', who: pl, mech: pl.mech, tone: 'player', x: pl.x, z: pl.z, gy: this.gy(pl.x, pl.z), t: -delay, shell: null, v: 0 });
+    this.items.push({ kind: 'out', who: pl, mech: pl.mech, tone: 'player', x: pl.x, z: pl.z, gy: this.gy(pl.x, pl.z), t: -delay, shell: null, v: 0, pause, held: 0 });
   }
 
   update(dt, rawDt) {
@@ -547,11 +583,18 @@ export class Drops {
       if (it.kind === 'in') {
         if (!it.landed) {
           if (!g.pending.includes(it.rec)) { if (it.rec.pre) { try { it.rec.pre.dispose(); } catch (e) { report('drops:prebuiltDispose', e); /* already gone */ } it.rec.pre = null; } this._drop(it, i); continue; } // the fight ended first
-          const u = Math.min(1, Math.max(0, it.rec.t / DROPS.fall));
+          const u = Math.min(1, Math.max(0, it.rec.t / it.fall));
           if (u < 1) {
-            if (!it.shell) { it.shell = this._shell(it.R, it.h, 'chorus', it.rank === 'boss' ? 6 : 4); g.audio.playAt('podFall', it.x, it.z, { vol: 0.5, pitch: it.small ? 1.5 : 0.8 }); if (g.pings && !it.small) g.pings.push({ x: it.x, z: it.z, t: 0, T: 2.5, big: it.rank === 'boss' }); if (!it.small) it.shell.carry(it.rec.type); }
-            const y = DROPS.height * Math.pow(u, 1.7); it.shell.setPos(it.x, it.gy + y, it.z);
-            this._trail(it, it.x, y, it.z, Math.abs(y - it.y) / Math.max(dt, 1e-3)); it.y = y;
+            if (!it.shell) { it.shell = this._shell(it.R, it.h, 'chorus', it.rank === 'boss' ? 6 : 4); g.audio.playAt('podFall', it.x, it.z, { vol: 0.5, pitch: it.small ? 1.5 : it.heavy ? 0.55 : 0.8 }); if (g.pings && !it.small) g.pings.push({ x: it.x, z: it.z, t: 0, T: 2.5, big: it.rank === 'boss' }); if (!it.small) it.shell.carry(it.rec.type); }
+            // straight down from high up; or let go under a craft (from); or lobbed in on an arc (from.arc); or slowly, under a canopy
+            const F = it.from, H = F ? F.y || 0 : it.canopy ? ENTRY.chute.height : DROPS.height;
+            let x = it.x, z = it.z, y = it.canopy ? H * u : H * Math.pow(u, 1.7);
+            if (F) { x += (F.x - it.x) * u; z += (F.z - it.z) * u; if (F.arc) y = H * u + F.arc * 4 * u * (1 - u); }
+            if (it.sway) { it.swayA += dt * 1.7; x += Math.sin(it.swayA) * it.sway * u; z += Math.cos(it.swayA * 0.8) * it.sway * u; }
+            it.shell.setPos(x, it.gy + y, z); it.cx = x; it.cy = it.gy + y; it.cz = z;
+            if (it.canopy) { it.shell.g.rotation.z = Math.sin(it.swayA) * 0.12 * u; if (u < 0.02) it.shell.g.rotation.z = 0; }
+            else this._trail(it, x, y, z, Math.abs(y - it.y) / Math.max(dt, 1e-3));
+            it.y = y;
           }
           continue;
         }
@@ -566,10 +609,10 @@ export class Drops {
       }
       if (it.kind === 'berth') { // waiting packed at its post, then opening (unberth)
         const w = it.who;
-        if (!w.alive) { stowClear(it.mech); this._uncable(it); this._retire(it.shell); it.shell = null; this.items.splice(i, 1); continue; }
-        if (!it.unfold) { stowState(it.mech, 1); continue; }
+        if (!w.alive) { stowClear(it.mech); this._uncable(it); this._unpad(it); this._retire(it.shell); it.shell = null; this.items.splice(i, 1); continue; }
+        if (!it.unfold) { if (it.parked) { if (!it.mech.stw || !it.mech.stw.dorm) { const S = stowState(it.mech, 1); S.dorm = true; it.mech.stwRelax = 0; } continue; } stowState(it.mech, 1); continue; }
         if (it.cables) { it.slack = Math.max(0, it.slack - dt * 2.2); it.pulse = Math.max(0, it.pulse - dt * 1.6); if (it.cut) { it.cables.position.y += dt * 46; if (it.cables.position.y > 60) this._uncable(it); } }
-        if (!it.done && it.unfold.update(dt)) { w.unfoldMul = 0; w.dropping = false; it.done = true; it.cut = true; this._retire(it.shell); it.shell = null; }
+        if (!it.done && it.unfold.update(dt)) { w.unfoldMul = 0; w.dropping = false; it.done = true; it.cut = true; this._unpad(it, true); this._retire(it.shell); it.shell = null; }
         if (it.done && !it.cables) { this.items.splice(i, 1); continue; }
         this._shellUpdate(it, dt); continue;
       }
@@ -617,7 +660,7 @@ export class Drops {
         } else { pl.x = it.x; pl.z = it.z; pl.vx = 0; pl.vz = 0; }
         if (!it.shell) { const { R, h } = this._sizeOf(it.mech, pl.radius); it.x = pl.x; it.z = pl.z; it.gy = this.gy(pl.x, pl.z); it.shell = this._shell(R, h, 'player', 4); it.shell.setPos(it.x, it.gy, it.z); it.shell._split(); for (const p of it.shell.parts) p.g.rotation.x = Math.PI / 2 + 0.06; if (it.shell.cap) { it.shell.g.remove(it.shell.cap); it.shell.cap = null; } it.shell.state = 'laid'; it.unfold = new Unfold(it.mech, T, (n) => { if (n === 'arms') g.audio.play('equip', { vol: 0.5, pitch: 0.7 }); else if (n === 'legs') g.audio.play('vent', { vol: 0.4 }); }, -1); fx.dust(it.x, it.z, 6, 0.5, R * 2); }
         if (it.unfold && !it.unfold.done) { it.unfold.update(rawDt); if (it.unfold.done) { it.shell.closeUp(this.short ? 0.25 : 0.45); g.audio.play('click', { vol: 0.8, pitch: 0.7 }); } }
-        else if (it.shell.state === 'shut') { // retro burn, then up
+        else if (it.shell.state === 'shut' && (it.go || (it.held = (it.held || 0) + rawDt) >= (it.pause || 0))) { // a beat with the lid shut (it.pause), the retro burn, then up
           if (!it.go) { it.go = true; g.audio.play('vent', { vol: 0.7, pitch: 0.6 }); g.audio.play('rumble', { vol: 0.5 }); fx.shake(0.2); fx.dust(it.x, it.z, 14, 0.6, it.shell.R * 3); fx.decal(it.x, it.z, it.shell.R); }
           it.v += rawDt * 34; pl.y = (pl.y || 0) + it.v * rawDt; if (pl.vy !== undefined) pl.vy = 0;
           it.shell.setPos(it.x, it.gy + pl.y, it.z); this._trail(it, it.x, pl.y, it.z, it.v);
@@ -632,7 +675,7 @@ export class Drops {
   _forget(shell) { const k = this.shells.indexOf(shell); if (k >= 0) this.shells.splice(k, 1); }
   _drop(it, i) { this._untrail(it); this._uncable(it); if (it.mech && it.mech.stw) stowClear(it.mech); if (it.shell) { it.shell.dispose(); this._forget(it.shell); } this.items.splice(i, 1); }
   dispose() {
-    for (const it of this.items) { this._untrail(it); this._uncable(it); if (it.seat) { this.g.scene.remove(it.seat); it.seat.material.dispose(); } if (it.mech && it.mech.stw) { try { stowClear(it.mech); } catch (e) { report('drops:stowClear', e); /* frame already gone */ } } }
+    for (const it of this.items) { this._untrail(it); this._uncable(it); this._unpad(it); if (it.seat) { this.g.scene.remove(it.seat); it.seat.material.dispose(); } if (it.mech && it.mech.stw) { try { stowClear(it.mech); } catch (e) { report('drops:stowClear', e); /* frame already gone */ } } }
     for (const s of this.shells) s.dispose();
     if (this.gears) for (let i = this.gears.length - 1; i >= 0; i--) this._gearOff(this.gears[i], i);
     this.items.length = 0; this.shells.length = 0;

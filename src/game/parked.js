@@ -1,3 +1,4 @@
+// @ts-check
 // Parked vehicles: vans, food trucks and carts left about the level, off the routes. They are cover with the full set of
 // damage stages, their doors slide open when you come close, and the first knock sets off an alarm that wakes nearby posts.
 import { buildVehicle, Vehicle, SPECS, VEH } from './vehkit.js';
@@ -20,10 +21,24 @@ export class Parked {
       try { if (W.plan && W.plan.hit && W.plan.hit({ x: s.x, z: s.z, hx: hx + 0.6, hz: hz + 0.6 }, 1)) continue; } catch (e) { continue; } // off routes, the tram line, gates and goals
       let clash = false; for (const o of W.obstacles) if (o.alive && Math.abs(o.x - s.x) < o.hx + hx + 1.6 && Math.abs(o.z - s.z) < o.hz + hz + 1.6) { clash = true; break; } if (clash) continue;
       if (W.heightAt && Math.abs(W.heightAt(s.x, s.z) || 0) > 0.2) continue;                              // on the flat
-      const cargo = key === 'cart' ? (war ? 'barrels' : ['cake', 'crates', 'urn'][i % 3]) : null;
+      const cargo = key === 'cart' ? (war ? (i % 2 ? 'ammo' : 'barrels') : ['cake', 'crates', 'spice'][i % 3]) : null;
+      const payoff = cargo || (key === 'foodTruck' ? 'catering' : war && i % 2 ? 'ammo' : 'parcels');
       const B = buildVehicle({ ...spec, cargo, driver: false, palette: war ? undefined : [[0xfff2d8, 0x9ad8ff, 0xffd0a8][i % 3], 0xfffbe8], accents: war ? undefined : [[0xd8442f, 0x3aa85a, 0xff8ab0][i % 3], 0xffd84a],
-        dress: key === 'foodTruck' ? (b, S, w, d) => { b.box(war ? P.metal : 0xfffbe8, 0.1, d.H * 0.34, d.L * 0.4, d.W / 2 + 0.04, d.floor + d.H * 0.62, -d.L * 0.12); b.box(war ? P.accent : [0xd8442f, 0x3aa85a, 0xff8ab0][i % 3], 0.5, 0.06, d.L * 0.46, d.W / 2 + 0.26, d.floor + d.H * 0.84, -d.L * 0.12, 0, 0, -0.3); } : undefined }, P, war);
-      const v = new Vehicle(game, B, { x: s.x, z: s.z, yaw, hp: PARKED.hp[key] || 400, team: -1, crush: false, cost: 0.25, kind: 'parked-' + key, noTracks: true, onStage: (st, vv) => { if (st === 1) this._alarm(vv); } });
+        dress: key === 'foodTruck' ? (b, S, w, d) => {
+          const ac = war ? P.accent : [0xd8442f, 0x3aa85a, 0xff8ab0][i % 3], sx = d.W / 2, sz = -d.L * 0.12;
+          b.box(war ? 0x16181c : 0x9ad8ff, 0.06, d.H * 0.36, d.L * 0.42, sx + 0.02, d.floor + d.H * 0.62, sz);
+          b.cbox(war ? P.metal : 0xfffbe8, 0.34, 0.07, d.L * 0.46, sx + 0.16, d.floor + d.H * 0.42, sz, 0.02);
+          for (let k = 0; k < 4; k++) b.box(k % 2 ? 0xfffbe8 : ac, 0.56, 0.06, (d.L * 0.48) / 4, sx + 0.26, d.floor + d.H * 0.86, sz - d.L * 0.18 + (k * d.L * 0.48) / 4, 0, 0, -0.32);
+          if (!war) {
+            b.cyl(0xd8442f, 0.05, 0.05, 0.16, 6, sx + 0.2, d.floor + d.H * 0.52, sz - 0.32);
+            b.cyl(0xffd84a, 0.05, 0.05, 0.16, 6, sx + 0.2, d.floor + d.H * 0.52, sz - 0.18);
+            b.cbox(0x3a2a22, 0.1, 0.46, 0.9, 0, d.floor + d.H + 0.26, sz, 0.02);
+            b.gbox(0xffe9a8, 1.5, 0.12, 0.28, 0.72, 0, d.floor + d.H + 0.26, sz);
+          } else {
+            b.cyl(P.metalD, 0.14, 0.16, 0.55, 8, -sx * 0.5, d.floor + d.H + 0.28, sz - 0.4);
+          }
+        } : undefined }, P, war);
+      const v = new Vehicle(game, B, { x: s.x, z: s.z, yaw, hp: PARKED.hp[key] || 400, team: -1, crush: false, cost: 0.25, kind: 'parked-' + key, payoff, noTracks: true, onStage: (st, vv) => { if (st === 1) this._alarm(vv); } });
       v.door = 0; v.alarmT = 0; v.blink = 0; this.list.push(v); i++;
     }
   }

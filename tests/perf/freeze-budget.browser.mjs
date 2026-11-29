@@ -1,3 +1,4 @@
+// @ts-check
 // The frame budget (docs/PERFORMANCE.md): after a mission's loading screen closes no frame may take longer than 50 ms and
 // the median must stay under 17 ms.
 //   npm run build && node tests/perf/freeze-budget.browser.mjs          (serves ./dist; HP_DIST=<folder> for a build elsewhere)

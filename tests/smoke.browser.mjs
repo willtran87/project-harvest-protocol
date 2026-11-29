@@ -1,3 +1,4 @@
+// @ts-check
 // Browser smoke test: the built game loads, missions start in both layers, the clock can be stepped, and nothing throws.
 //   npm run build && node tests/smoke.browser.mjs            (serves ./dist itself)
 //   node tests/smoke.browser.mjs --url=http://127.0.0.1:5199/ (against a running server)
@@ -8,8 +9,8 @@ import { open, serve } from './lib/headless.mjs';
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
 const missions = arg('missions', 'm1,m5').split(',');
 const seconds = +arg('seconds', '10');
-const site = arg('url', null) ? null : await serve(arg('dir', 'dist'));
-const url = arg('url', null) || site.url;
+const u0 = arg('url', null), site = u0 ? null : await serve(arg('dir', 'dist'));
+const url = u0 || (site ? site.url : '');
 
 const { page, errors, close } = await open(url);
 let failed = 0;
@@ -20,8 +21,8 @@ try {
   if (boot.faults && Object.keys(boot.faults).length) fail('faults at boot: ' + JSON.stringify(boot.faults));
   console.log('ok    boots to the title with no faults');
 
-  for (const layer of ['cozy', 'horror']) for (const id of missions) {
-    const r = await page.evaluate(async ([layer, id, seconds]) => {
+  for (const layer of /** @type {const} */ (['cozy', 'horror'])) for (const id of missions) {
+    const r = /** @type {any} */ (await page.evaluate(async ([layer, id, seconds]) => {
       // hold the clock from the start and step without drawing: under a software renderer a drawn frame takes about a second
       __hp.hold(true); __hp.theme(layer); __hp.start(id);
       const px0 = __hp.app.px, draw0 = px0.render; px0.render = () => {}; // simulate only: works on builds whose step() has no draw switch
@@ -34,7 +35,7 @@ try {
       px0.render = draw0; __hp.step(1 / 60, 1); // one real frame at the end, so drawing is exercised too
       const pos = [p.x, p.z, b.time];
       return { state: b.state, time: +b.time.toFixed(2), nan: pos.some((v) => !Number.isFinite(v)), enemies: b.enemies.filter((e) => e.alive).length, dead: !!__hp.app.dead, layout: (__hp.layout() || []).length, faults: { ...window.__hpFaults.count }, first: window.__hpFaults.first };
-    }, [layer, id, seconds]);
+    }, /** @type {const} */ ([layer, id, seconds])));
     const tag = layer + ' ' + id;
     if (r.err) { fail(tag + ': ' + r.err); continue; }
     if (r.dead) fail(tag + ': the game stopped on a fatal fault');

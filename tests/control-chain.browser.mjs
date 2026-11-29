@@ -1,3 +1,4 @@
+// @ts-check
 // Can elites and bosses be stun-locked? For each hostile below, fires the strongest control chain a player can build at it
 // for 30 s of game time and reports the share of that time it could not act (stunT > 0), with the rule off (?control=off)
 // and on. Targets: elites act >= 70% of the time, guards and bosses >= 85%; ordinary hostiles unchanged.

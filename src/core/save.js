@@ -1,3 +1,4 @@
+// @ts-check
 import { DEFAULT_LOADOUT, DEFAULT_PAINT, STARTER_OWNED, PARTS, extSlots } from '../mech/parts.js';
 import { MODS, PILOTS, EXTS, DEFAULT_PILOT } from '../mech/mods.js';
 import { STORY_VERSION } from '../data/story.js';
@@ -41,6 +42,8 @@ const DEFAULT_SETTINGS = { volume: 0.7, music: 0.6, fx: 0.7, rows: 720, shake: 1
   // press-to-latch dash and fire, auto-fire, aim assist, larger minimap, pad feel and pad button table
   cb: 0, fringe: 1, captions: 0, toggleDash: 0, toggleFire: 0, autoFire: 0, assist: 1, bigMap: 0, rumble: 1, padDz: 0.22, padSens: 1, padInvert: 0, padSwap: 0, padBinds: {} };
 
+/** A new game. This literal IS the save's shape: src/types/save.d.ts (HP.Save) mirrors it and the checker compares the two.
+ * @returns {HP.Save} */
 export function freshSave() {
   return {
     v: SAVE_VERSION,
@@ -89,6 +92,7 @@ function fixLoadout(lo, owned) {
 //  v5: everything added since without a bump — settings gore, diff, arrive, fx, plain and the comfort/controller block; seenParts;
 //      outfit names; per-mission `side` and `diff`; `survey`; `story`; `recovered`; `met`. Mission records are now checked field by field.
 // Every step is written so it also repairs a damaged save of the current version: migrate() never assumes `v` is honest.
+/** @param {unknown} raw parsed JSON of any age or state  @returns {HP.Save} */
 export function migrate(raw) {
   const f = freshSave();
   const r = obj(raw);
@@ -157,6 +161,7 @@ export function migrate(raw) {
 
 // Read one slot. A save that cannot be parsed is not thrown away: its raw text is kept under `<key>-corrupt` and the player is
 // told (SAVE_STATUS). A save stamped by a newer build is kept under `<key>-newer` before this build's shape replaces it.
+/** @returns {HP.Save} */
 export function loadSave(slot = currentSlot()) {
   const ls = store(), key = keyOf(slot);
   let raw = null;
@@ -165,21 +170,22 @@ export function loadSave(slot = currentSlot()) {
   let parsed;
   try { parsed = JSON.parse(raw); } catch {
     SAVE_STATUS.corrupt = true;
-    try { ls.setItem(key + '-corrupt', raw); } catch { /* nowhere to keep it */ }
+    try { ls?.setItem(key + '-corrupt', raw); } catch { /* nowhere to keep it */ }
     return freshSave();
   }
   if (parsed && typeof parsed === 'object' && Number(parsed.v) > SAVE_VERSION) {
     SAVE_STATUS.newer = true;
-    try { ls.setItem(key + '-newer', raw); } catch { /* nowhere to keep it */ }
+    try { ls?.setItem(key + '-newer', raw); } catch { /* nowhere to keep it */ }
   }
   try { return migrate(parsed); } catch {
     SAVE_STATUS.corrupt = true;
-    try { ls.setItem(key + '-corrupt', raw); } catch { /* nowhere to keep it */ }
+    try { ls?.setItem(key + '-corrupt', raw); } catch { /* nowhere to keep it */ }
     return freshSave();
   }
 }
 
 // Returns false when the browser would not store it (private mode, quota). The first failure is flagged for the menu to report.
+/** @param {HP.Save} s */
 export function writeSave(s, slot = currentSlot()) {
   try { const ls = store(); if (!ls) throw new Error('no storage'); ls.setItem(keyOf(slot), JSON.stringify(s)); return true; } catch { SAVE_STATUS.writeFailed = true; return false; }
 }
@@ -194,6 +200,7 @@ export function wipeSave(slot = currentSlot()) {
 export function setSlot(n) { try { if (Number.isInteger(n) && n >= 0 && n < SLOTS) store()?.setItem(SLOT_KEY + NS, String(n)); } catch { /* ignore */ } }
 // A one-line summary of each slot for the menu: null when empty.
 export function slotInfo() {
+  /** @type {HP.SlotInfo[]} */
   const out = [];
   for (let i = 0; i < SLOTS; i++) {
     let info = null;
@@ -204,9 +211,11 @@ export function slotInfo() {
 }
 const B64 = { enc: (t) => (typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(t))) : Buffer.from(t, 'utf8').toString('base64')), dec: (t) => (typeof atob === 'function' ? decodeURIComponent(escape(atob(t))) : Buffer.from(t, 'base64').toString('utf8')) };
 // The save as one copyable line ("HP1:" + base64 of the JSON). Nothing but the save is in it.
+/** @param {HP.Save} s */
 export function exportSave(s) { return 'HP1:' + B64.enc(JSON.stringify(s)); }
 // The reverse. Accepts the copyable line or plain JSON; throws with a readable message when it is neither. Always migrated,
 // so a hand-edited or older export comes back as a valid save.
+/** @param {string} text  @returns {HP.Save} */
 export function importSave(text) {
   const t = String(text || '').trim();
   if (!t) throw new Error('Nothing to import.');

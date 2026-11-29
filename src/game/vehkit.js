@@ -1,3 +1,4 @@
+// @ts-check
 // The vehicle kit: one way to build a vehicle and one way to run it, shared by every wheeled, tracked, hovering or floating
 // thing in a level (tram cars, the convoy, trucks, trolleys, couriers, floats, parked vans, and whatever other files add).
 //
@@ -24,7 +25,8 @@ export const VEH = {
   warnT: 1.4, warnMinSpeed: 9,              // a marked lane is laid this long before anything this fast reaches the player
   accel: 9, brake: 16, turn: 2.4,           // units/s², units/s², rad/s at speed
   repair: { rate: 55, reach: 3.4 },         // hull a second while the player stands beside a damaged friendly vehicle
-  push: { kick: 13, drag: 2.6, hit: 55 },   // a kicked cart: launch speed, slow-down, what it does to a hostile it reaches
+  push: { kick: 14.5, drag: 2.3, hit: 75 }, // a kicked cart: launch speed, slow-down, what it does to a hostile it reaches
+  draft: { len: 8.2, wid: 1.6, speed: 1.25, pep: 9, cool: 7 }, // slipstream pocket behind a rolling friendly vehicle or tram
   alarm: { reach: 34, t: 6 },               // a parked vehicle's alarm: how far it carries, how long it sounds
   wreckHp: 420,
   // How heavy each kind is, in tonnes near enough (a frame, the player's or a hostile's, counts as body.frame). A kind is looked up
@@ -56,6 +58,110 @@ export function vehiclesOf(game) { return fleet(game); }
 // A blast reaches the things on the fleet that are not ordinary obstacles (rail-bound vehicles register a blast(x, z, r, dmg)).
 export function blastVehicles(game, x, z, r, dmg) { const s = fleets.get(game); if (s) for (const v of s) if (v.blast) v.blast(x, z, r, dmg); }
 
+// Shared per-battle instanced headlight ground cones, delayed cargo pops, and friendly vehicle slipstream drafting.
+const fields = new WeakMap();
+const _bm = new THREE.Matrix4(), _bq = new THREE.Quaternion(), _be = new THREE.Euler(0, 0, 0, 'YXZ'), _bp = new THREE.Vector3(), _bs = new THREE.Vector3(), _bc = new THREE.Color();
+export function initVehicleField(game) {
+  if (!game || !game.scene || fields.has(game)) return fields.get(game);
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array([
+    -0.55, 0.048, 0, 0.55, 0.048, 0,
+    -1.5, 0.048, 3.2, 0, 0.048, 3.6, 1.5, 0.048, 3.2,
+    -2.4, 0.048, 6.4, -0.85, 0.048, 7.2, 0.85, 0.048, 7.2, 2.4, 0.048, 6.4,
+  ]);
+  const col = new Float32Array([
+    1, 1, 1, 1, 1, 1,
+    0.42, 0.42, 0.42, 0.5, 0.5, 0.5, 0.42, 0.42, 0.42,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex([0, 2, 3, 0, 3, 1, 1, 3, 4, 2, 5, 6, 2, 6, 3, 3, 6, 7, 3, 7, 4, 4, 7, 8]);
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const mesh = new THREE.InstancedMesh(geo, mat, 32);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false; mesh.renderOrder = 2; mesh.userData.keepOutside = true;
+  _bm.makeScale(0, 0, 0); _bc.setHex(0xffffff);
+  for (let i = 0; i < 32; i++) { mesh.setMatrixAt(i, _bm); mesh.setColorAt(i, _bc); }
+  mesh.count = 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  game.scene.add(mesh);
+  const F = { mesh, mat, pops: /** @type {Array<{ x: number, z: number, r: number, dmg: number, t: number }>} */ ([]), draftCd: 0, streakT: 0 };
+  fields.set(game, F);
+  return F;
+}
+export function tickVehicleField(game, dt) {
+  const F = fields.get(game); if (!F) return;
+  if (F.draftCd > 0) F.draftCd -= dt;
+  F.streakT -= dt;
+  for (let i = F.pops.length - 1; i >= 0; i--) {
+    const p = F.pops[i]; p.t -= dt;
+    if (p.t <= 0) { F.pops[i] = F.pops[F.pops.length - 1]; F.pops.pop(); if (game.explode) game.explode(p.x, p.z, p.r, p.dmg, -1, { big: false }); }
+  }
+  const m = game.mission, tod = m ? (m.tod0 ?? 0.2) + ((m.tod1 ?? 0.6) - (m.tod0 ?? 0.2)) * Math.min(1, (game.time || 0) / (m.todLen || 210)) : 0.4;
+  const darkK = game.horror ? 1 : clamp((tod - 0.22) * 1.35 + (1 - (game.env ? game.env.dark ?? 1 : 1)) * 1.2, 0.28, 1);
+  F.mat.opacity = (game.horror ? 0.22 : 0.17) * darkK;
+  const mesh = F.mesh; let n = 0;
+  const put = (x, y, z, yaw, pitch, wk, lk, hex) => {
+    if (n >= 32) return;
+    _be.set(pitch, yaw, 0); _bq.setFromEuler(_be); _bp.set(x, y, z); _bs.set(wk, 1, lk); _bm.compose(_bp, _bq, _bs);
+    mesh.setMatrixAt(n, _bm); _bc.setHex(hex); mesh.setColorAt(n, _bc); n++;
+  };
+  const s = fleets.get(game);
+  if (s) for (const v of s) {
+    if (!v.alive || !v.group || !v.group.visible || !v.built.lights.head.length || v.built.spec.wheels === 'hull') continue;
+    const alarm = v.alarmT > 0;
+    if (v.static && !alarm && v.pushV <= 0.2) continue;
+    if (alarm && Math.sin(v.alarmT * 14) <= 0) continue;
+    const f = v.built.footprint, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    const col = alarm ? (game.horror ? 0xff4030 : 0xffb04a) : v.team === 1 ? (game.horror ? 0xff6a3a : 0xffd08a) : (game.horror ? 0x8ae8ff : 0xffe9a8);
+    put(v.x + fx * f.hz, v.y || 0, v.z + fz * f.hz, v.yaw, v.group.rotation.x || 0, clamp(f.hx * 0.95, 0.55, 1.5), clamp(0.72 + Math.abs(v.speed) * 0.04, 0.68, 1.3), col);
+  }
+  if (game.hveh && game.hveh.list) for (const hv of game.hveh.list) {
+    if (!hv.alive || hv.fly || !hv.root || !hv.root.visible) continue;
+    const fp = hv.built && hv.built.footprint, hz = fp ? fp.hz : 2.1, hx = fp ? fp.hx : 1.1, fx = Math.sin(hv.heading), fz = Math.cos(hv.heading);
+    put(hv.x + fx * hz, hv.gy || 0, hv.z + fz * hz, hv.heading, hv.root.rotation.x || 0, clamp(hx, 0.65, 1.6), hv.rushing ? 1.45 : 1.0, game.horror ? 0xff4a3a : 0xffd89a);
+  }
+  const tr = game.zones && game.zones.tramSvc && game.zones.tramSvc.tram, TL = game.zones && game.zones.tramSvc && game.zones.tramSvc.TL;
+  if (tr && TL && tr.speed > 0.2) {
+    const fwx = TL.dx * tr.dir, fwz = TL.dz * tr.dir;
+    put(tr.x + fwx * tr.halfLen, 0, tr.z + fwz * tr.halfLen, Math.atan2(fwx, fwz), 0, 1.35, 1.4, game.horror ? 0xffb85a : 0xfff2b8);
+  }
+  if (game.runners) for (const r of game.runners) {
+    if (!r.alive || !r.root || !r.root.visible) continue;
+    const yaw = r.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    put(r.x + fx * 1.0, r.gy || 0, r.z + fz * 1.0, yaw, r.root.rotation.x || 0, 0.65, 0.9, game.horror ? 0xff5a3a : 0xffe9a8);
+  }
+  mesh.count = n;
+  if (n > 0) { mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
+
+  // Friendly vehicle & tram slipstream wake
+  const pl = game.player, fx = game.fx, emitWake = F.streakT <= 0;
+  if (emitWake) F.streakT = 0.11;
+  const canDraft = !!(pl && pl.alive && !pl.onTram && !pl.riding && (pl.y || 0) < 1.2);
+  let drafting = false;
+  const wake = (vx, vy, vz, fwx, fwz, hx, hz, sp) => {
+    if (sp < 0.55) return;
+    if (emitWake && fx && fx.lit && (!pl || Math.hypot(pl.x - vx, pl.z - vz) < 28)) {
+      const off = (Math.random() - 0.5) * 2 * (hx * 0.85), px = vx - fwx * (hz + 0.6) + fwz * off, pz = vz - fwz * (hz + 0.6) - fwx * off;
+      fx.lit.spawn(px, vy + 0.55 + Math.random() * 0.6, pz, -fwx * (2.5 + sp * 0.35), 0.15, -fwz * (2.5 + sp * 0.35), 0.42, 0.14, 0.05, 0xffffff, game.horror ? 0x7ae8ff : 0xfff4d4, 0, 0.2);
+    }
+    if (!canDraft || drafting || Math.abs((pl.gy || 0) - vy) > 1.6) return;
+    const rx = pl.x - vx, rz = pl.z - vz, back = -(rx * fwx + rz * fwz), lat = Math.abs(rx * fwz - rz * fwx);
+    if (back > hz + 0.25 && back < hz + VEH.draft.len && lat < hx + VEH.draft.wid) drafting = true;
+  };
+  if (s) for (const v of s) if (v.alive && v.team === 0 && v.speed > 0.55 && v.built.spec.wheels !== 'hull') wake(v.x, v.y || 0, v.z, Math.sin(v.yaw), Math.cos(v.yaw), v.built.footprint.hx, v.built.footprint.hz, v.speed);
+  const cv = game.convoy, od = game.obj && game.obj.dir;
+  if (cv && cv.alive && od && pl && Math.hypot(pl.x - cv.x, pl.z - cv.z) < 13) wake(cv.x, cv.y || 0, cv.z, od.dx, od.dz, 1.6, 2.3, 1.6);
+  const sd = game.vehFriendly && game.vehFriendly.side;
+  if (sd && sd.kind === 'tow' && sd.cart && sd.cart.speed > 1.0) wake(sd.cart.x, sd.cart.y || 0, sd.cart.z, Math.sin(sd.cart.yaw || 0), Math.cos(sd.cart.yaw || 0), 1.0, 1.6, sd.cart.speed);
+  if (tr && TL && tr.speed > 2.2) wake(tr.x, 0, tr.z, TL.dx * tr.dir, TL.dz * tr.dir, 1.4, tr.halfLen, tr.speed);
+  if (drafting && pl) {
+    pl.draftT = 0.35;
+    if (emitWake && fx && fx.glow) fx.glow.spawn(pl.x + rand(-0.7, 0.7), (pl.gy || 0) + 1.1 + rand(0.8), pl.z + rand(-0.7, 0.7), -pl.vx * 0.35, 0.4, -pl.vz * 0.35, 0.26, 0.14, 0.03, 0xffffff, game.horror ? 0x6ff2ff : 0xffe89a, 0, 0, 0, 1.8);
+    if (F.draftCd <= 0) { F.draftCd = 6.5; if (game.floatText) game.floatText(pl.x, (pl.gy || 0) + 3.5, pl.z, game.horror ? 'SLIPSTREAM' : 'Riding the breeze!', game.horror ? 'grim' : 'cozy'); }
+  }
+}
+
 const shade = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
 
 // ---------------------------------------------------------------------
@@ -84,6 +190,43 @@ function reg(game) {
 }
 export function solidsOf(game) { const R = regs.get(game); return R ? R.list : []; }
 export function massOf(kind, hx = 1, hz = 2) { const k = String(kind || '').toLowerCase().replace(/^(parked|convoy|chorus|h)[-_]/, ''); return VEH.mass[k] ?? Math.max(1, hx * hz * 3.4); }
+
+const _gs = { y: 0, pitch: 0 }, _gp = { x: 0, z: 0, radius: 1 };
+// Dry, open ground for a ground vehicle: inside the footprint, clear of the bank, and never on a raising, open or dropped bridge span, nor over open water.
+export function groundOk(W, x, z, margin = 1.1) {
+  if (!W) return true;
+  if (W.inside && !W.inside(x, z)) return false;
+  if (W.sdf && W.sdf(x, z) < margin) return false;
+  const B = W.bridges, sp = B ? ((B.at && B.at(x, z)) || (B.near && B.near(x, z, 1.8))) : null;
+  if (sp) return !sp.gone && sp.open !== false && sp.state !== 'warn';
+  if (W.waterY != null && W.sdLand && W.sdLand(x, z) < 0.3) return false;
+  return true;
+}
+export function wetBetween(W, x0, z0, x1, z1) {
+  if (!W || (!W.sdf && W.waterY == null)) return false;
+  const d = Math.hypot(x1 - x0, z1 - z0), n = Math.min(10, Math.max(2, Math.ceil(d / 2.6)));
+  for (let i = 1; i < n; i++) { const t = i / n; if (!groundOk(W, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.7)) return true; }
+  return false;
+}
+export function bridgeMask(W) {
+  const spans = W && W.bridges && W.bridges.spans; if (!spans || !spans.length) return 0;
+  let m = 0; for (let i = 0; i < spans.length; i++) { const s = spans[i]; if (!s.gone && s.open !== false && s.state !== 'warn') m |= 1 << i; }
+  return m;
+}
+export function groundSlope(W, x, z, fx, fz, halfLen = 1.6) {
+  const hAt = W && W.heightAt, y = hAt ? hAt(x, z) || 0 : 0;
+  _gs.y = y; _gs.pitch = 0;
+  if (!hAt || !((W.bridges && W.bridges.spans && W.bridges.spans.length) || (W.steps && W.steps.length))) return _gs;
+  const d = Math.max(0.8, halfLen * 0.72), yf = hAt(x + fx * d, z + fz * d) || 0, yr = hAt(x - fx * d, z - fz * d) || 0;
+  if (Math.abs(yf - yr) < 2.1) _gs.pitch = clamp(-Math.atan2(yf - yr, d * 2), -0.28, 0.28);
+  return _gs;
+}
+export function landRay(W, x, z, dx, dz, maxD, margin = 1.3) {
+  const hit = W && W.rayHit ? W.rayHit(x, z, dx, dz, maxD) : maxD;
+  if (!W || (!W.sdf && W.waterY == null)) return hit;
+  for (let t = 1.2; t < hit; t += 1.2) if (!groundOk(W, x + dx * t, z + dz * t, margin)) return Math.max(0, t - 1.2);
+  return hit;
+}
 
 const Q = { nx: 0, nz: 0, pen: 0, al: 0, la: 0, nl: 0, na: 0 };
 // Circle (ex, ez, R) against a body's box. Fills Q with the way out (world normal nx, nz and depth pen) and where the circle is
@@ -155,12 +298,26 @@ function resolve(g, R, base, e, r) {
     const nx = Q.nx, nz = Q.nz, al = Q.al, la = Q.la, nl = Q.nl, na = Q.na; let pen = Q.pen;
     const vx = e.vx || 0, vz = e.vz || 0, closing = -(vx * nx + vz * nz);
     if (e === pl && e.dashT > 0 && closing > VEH.body.bonk) {
-      const type = e.stats && e.stats.dash && e.stats.dash.type;
+      const type = e.stats && e.stats.dash && e.stats.dash.type, ow = b.owner, now = g.time || 0;
       if (b.onDash && b.onDash(e, b)) { /* its owner had a use for the dash (a trolley is kicked off, the tram is boarded) */ }
-      else if (b.light) { const l = Math.hypot(e.dashX || 0, e.dashZ || 0) || 1; b.sx = ((e.dashX || -nx) / l) * VEH.body.slideV; b.sz = ((e.dashZ || -nz) / l) * VEH.body.slideV; thud(g, b, b.x, b.z, 0.5); }
-      else if (b.mass >= VEH.body.light && type !== 'jump' && type !== 'glide' && type !== 'burrow' && !(e.legK && e.legK('bounce'))) bonk(g, e, b, nx, nz);
+      else if (b.light) {
+        const l = Math.hypot(e.dashX || 0, e.dashZ || 0) || 1, dx = (e.dashX || -nx) / l, dz = (e.dashZ || -nz) / l;
+        if (ow && ow.kick && ow.alive && ow.team !== 0) {
+          ow.kick(Math.atan2(dx, dz), VEH.push.kick * (type === 'ram' ? 1.25 : 1));
+          if (g.audio) g.audio.play('clank', { vol: 0.55, pitch: 1.15 });
+          if (g.fx) g.fx.ring(ow.x, ow.z, 0.3, 2.2, 0.22, 0xffffff, 1.8, (ow.y || 0) + 0.5);
+          if (now - (b._puntAt || -9) > 1.8) { b._puntAt = now; if (g.floatText) g.floatText(ow.x, (ow.y || 0) + 2.8, ow.z, g.horror ? 'PUNTED!' : 'Coming through!', g.horror ? 'grim' : 'cozy'); }
+          if (ow.hp < 1e8 && now - (b._ramAt || -9) > 0.45) { b._ramAt = now; ow.damage(25); }
+        } else {
+          b.sx = dx * VEH.body.slideV; b.sz = dz * VEH.body.slideV; thud(g, b, b.x, b.z, 0.5);
+          if (ow && ow.damage && ow.team !== 0 && ow.hp < 1e8 && now - (b._ramAt || -9) > 0.35) { b._ramAt = now; ow.damage(VEH.push.hit); }
+        }
+      }
+      else if (b.mass >= VEH.body.light && type !== 'jump' && type !== 'glide' && type !== 'burrow' && !(e.legK && e.legK('bounce'))) { bonk(g, e, b, nx, nz); if (ow && ow.damage && ow.team !== 0 && ow.hp < 1e8 && now - (b._ramAt || -9) > 0.35) { b._ramAt = now; ow.damage(VEH.push.hit); } }
     }
-    if (b.light && weigh(g, e) >= VEH.body.frame) { const S = VEH.body.share, k = clamp(S[0] - b.mass * S[1], S[2], S[3]); if (b.nudge(-nx * pen * k, -nz * pen * k)) pen *= 1 - k; } // it rolls ahead of whoever leans on it
+    const bw = b.owner && b.owner.pushV > 0.2 && b.owner._bowlBump;
+    if (bw && e.team === 1) b.owner._bowlBump(e);
+    if (!bw && b.light && weigh(g, e) >= VEH.body.frame) { const S = VEH.body.share, k = clamp(S[0] - b.mass * S[1], S[2], S[3]); if (b.nudge(-nx * pen * k, -nz * pen * k)) pen *= 1 - k; } // it rolls ahead of whoever leans on it
     shift(base, e, r, nx * pen, nz * pen);
     if (e !== pl && closing > 0.4 && closing < VEH.body.charge) { // a hostile walking into a hull goes round it: along the face, the way it was heading or to the nearer end
       const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), tl = -na, ta = nl, tx = tl * fz + ta * fx, tz = -tl * fx + ta * fz;
@@ -183,8 +340,9 @@ function sweep(b, R) {
     const r = e.radius || 1, qx = e.x - b.x, qz = e.z - b.z, rr = b.rad + r; if (qx * qx + qz * qz > rr * rr) return;
     if (clearOf(e, b) || (b.skip && b.skip(e)) || !sep(b, e.x, e.z, r) || Q.pen < 1e-3) return;
     if (e.solid && e.solid.mass >= b.mass * 0.6) return; // another vehicle of its own weight: neither gives
-    const nx = Q.nx, nz = Q.nz, pen = Q.pen;
-    if (!heavy) { if (!(b.light && b.nudge(-nx * pen, -nz * pen))) shift(base, e, r, nx * pen, nz * pen); } // a light thing gives way itself where it can
+    const nx = Q.nx, nz = Q.nz, pen = Q.pen, bw = b.owner && b.owner.pushV > 0.2 && b.owner._bowlBump;
+    if (bw && e.team === 1) b.owner._bowlBump(e);
+    if (!heavy) { if (!bw && b.light && b.nudge(-nx * pen, -nz * pen)) { /* light vehicle yields */ } else shift(base, e, r, nx * pen, nz * pen); }
     else {
       let kx = nx, kz = nz;
       if (nx * ux + nz * uz > 0.55) { // it is being run down: out to the side, not carried along in front
@@ -262,64 +420,249 @@ export class Solid {
 export function buildVehicle(spec, P, war) {
   const S = { kind: 'van', len: 4.2, wid: 2.1, hgt: 1.7, wheels: 4, cab: true, driver: true, cargo: null, style: 'box', doors: 0, ...spec };
   const L = S.len, W = S.wid, Hh = S.hgt, hull = S.wheels === 'hull', hover = S.wheels === 'hover', tracks = S.wheels === 'tracks';
+  const isTram = S.kind === 'tram', isHostile = /^h_/.test(String(S.kind || '')), inline = !!S.inline;
   const wr = S.wheelR ?? clamp(Hh * 0.24, 0.26, 0.5), floor = hull ? 0.1 : hover ? 0.55 : wr * 1.15;
   const pal = S.palette || (war ? [P.metalD, P.metal] : [P.cloth1, 0xfff2d8]);
   const acc = S.accents || (war ? [P.accent, P.glow] : [P.cloth2, 0xffd84a]);
-  const [cBody, cTrim] = pal, [cA, cB] = acc, dark = war ? 0x121316 : 0x2a2622, glass = war ? P.glow2 ?? 0x2ee6ff : 0x9ad8ff;
-  const group = new THREE.Group(), body = new THREE.Group(); group.add(body);
+  const [cBody, cTrim] = pal, [cA, cB] = acc, dark = war ? 0x121316 : 0x2a2622, chrome = war ? 0x7a828e : 0xd8dce4, glass = war ? P.glow2 ?? 0x2ee6ff : 0x9ad8ff;
+  const group = new THREE.Group(), body = new THREE.Group(); group.rotation.order = 'YXZ'; group.add(body);
   const b = new Builder(P), parts = {}, heads = [], dims = { L, W, H: Hh, floor, wr };
   const cabL = S.cab ? clamp(L * 0.28, 0.9, 1.7) : 0, boxL = L - cabL, bz = -cabL / 2, cz = L / 2 - cabL / 2, bev = war ? 0.07 : 0.14;
 
-  // --- primary form: one or two large volumes
+  // Shared raked cab helper: stepped lower nose, tapered A-pillar greenhouse, raked windscreen, visor, grille, mirrors and steps
+  const addCab = (hMul, bodyCol) => {
+    const ch = Hh * hMul, loH = ch * 0.54, hiH = ch * 0.48;
+    b.cbox(bodyCol, W * 0.95, loH, cabL, 0, floor + loH * 0.5, cz, bev);
+    b.tbox(bodyCol, W * 0.93, hiH, cabL * 0.92, 0.88, 0.76, 0, floor + loH + hiH * 0.46, cz - cabL * 0.03, 0, 0, 0, 0, -cabL * 0.09);
+    const wz = L / 2 - cabL * 0.11, wy = floor + loH + hiH * 0.38;
+    b.box(dark, W * 0.81, hiH * 0.72, 0.05, 0, wy, wz, -0.26);
+    b.box(glass, W * 0.75, hiH * 0.62, 0.06, 0, wy, wz + 0.008, -0.26);
+    b.box(dark, 0.04, hiH * 0.66, 0.07, 0, wy, wz + 0.012, -0.26);
+    b.cbox(cA, W * 0.84, 0.06, 0.16, 0, floor + loH + hiH * 0.86, wz - 0.04, 0.02);
+    for (const s of [-1, 1]) {
+      b.box(dark, 0.05, hiH * 0.62, cabL * 0.52, s * W * 0.445, wy, cz - cabL * 0.05);
+      b.box(glass, 0.06, hiH * 0.52, cabL * 0.44, s * W * 0.45, wy, cz - cabL * 0.05);
+      // wing mirror on stalk + cab step-board + door handle
+      b.box(dark, 0.16, 0.03, 0.03, s * (W * 0.48 + 0.06), wy - 0.04, cz + cabL * 0.18);
+      b.cbox(chrome, 0.06, 0.18, 0.11, s * (W * 0.48 + 0.14), wy + 0.01, cz + cabL * 0.18, 0.02);
+      b.box(dark, 0.12, 0.05, cabL * 0.56, s * (W * 0.47), floor + 0.04, cz - cabL * 0.04);
+      b.box(chrome, 0.04, 0.04, 0.14, s * (W * 0.48), floor + loH * 0.78, cz - cabL * 0.14);
+    }
+    // Recessed radiator grille with horizontal slats
+    const gh = Math.max(0.18, loH * 0.52), gy = floor + loH * 0.46;
+    b.cbox(dark, W * 0.44, gh, 0.06, 0, gy, L / 2 + 0.01, 0.02);
+    for (let k = -1; k <= 1; k++) b.box(chrome, W * 0.38, 0.03, 0.07, 0, gy + k * gh * 0.26, L / 2 + 0.015);
+  };
+
+  // --- primary form: one or two large volumes with clean panel breaks
   if (hull) {
-    b.cbox(cBody, W, Hh * 0.5, L * 0.82, 0, Hh * 0.2, -L * 0.04, bev); b.cbox(cBody, W * 0.66, Hh * 0.46, L * 0.2, 0, Hh * 0.2, L * 0.44, bev);
-    b.box(cTrim, W * 1.04, 0.1, L * 0.86, 0, Hh * 0.46, -L * 0.04); b.box(dark, W * 0.9, 0.12, L * 0.8, 0, -0.02, -L * 0.04);
-    if (S.cab) { b.cbox(cTrim, W * 0.6, Hh * 0.6, cabL, 0, Hh * 0.78, -L * 0.2, bev); b.box(glass, W * 0.62, Hh * 0.22, cabL * 0.7, 0, Hh * 0.86, -L * 0.2); b.box(cA, W * 0.7, 0.1, cabL * 1.1, 0, Hh * 1.1, -L * 0.2); }
+    b.cbox(cBody, W * 0.96, Hh * 0.52, L * 0.74, 0, Hh * 0.22, -L * 0.09, bev);
+    b.tbox(cBody, W * 0.96, L * 0.28, Hh * 0.52, 0.18, 0.68, 0, Hh * 0.22, L * 0.41, H, 0, 0, 0, -Hh * 0.1);
+    b.cbox(cTrim, W * 1.04, 0.1, L * 0.78, 0, Hh * 0.49, -L * 0.08, 0.03);
+    b.box(dark, W * 0.84, 0.12, L * 0.72, 0, -0.03, -L * 0.09);
+    for (const s of [-1, 1]) for (const z of [-L * 0.26, 0.05, L * 0.28]) b.torus(war ? dark : 0xd8442f, 0.16, 0.045, s * (W * 0.53), Hh * 0.34, z, 0, H, 0, 8);
+    if (S.cab) {
+      b.cbox(cTrim, W * 0.62, Hh * 0.58, cabL, 0, Hh * 0.78, -L * 0.2, bev);
+      b.box(glass, W * 0.64, Hh * 0.24, cabL * 0.72, 0, Hh * 0.88, -L * 0.18);
+      b.cbox(cA, W * 0.72, 0.1, cabL * 1.12, 0, Hh * 1.1, -L * 0.2, 0.03);
+      b.cyl(chrome, 0.03, 0.04, 0.45, 5, 0, Hh * 1.34, -L * 0.25);
+    }
   } else if (S.style === 'flat') {
-    b.cbox(cBody, W, Hh * 0.28, L, 0, floor + Hh * 0.14, 0, bev * 0.7); b.box(cTrim, W * 1.03, 0.1, L * 1.01, 0, floor + Hh * 0.3, 0);
-    if (S.cab) { b.cbox(cBody, W * 0.94, Hh * 0.7, cabL, 0, floor + Hh * 0.62, cz, bev); b.box(glass, W * 0.8, Hh * 0.28, 0.06, 0, floor + Hh * 0.72, L / 2 + 0.01); }
+    b.cbox(cBody, W, Hh * 0.28, L, 0, floor + Hh * 0.14, 0, bev * 0.7);
+    b.box(cTrim, W * 1.03, 0.09, L * 1.01, 0, floor + Hh * 0.29, 0);
+    // plank seams and low stake-side rails around the flatbed
+    const bedZ0 = -L / 2 + 0.1, bedZ1 = S.cab ? cz - cabL * 0.52 : L / 2 - 0.1, bedLen = Math.max(0.6, bedZ1 - bedZ0), bedMid = (bedZ0 + bedZ1) / 2;
+    for (const s of [-1, 1]) {
+      b.box(cTrim, 0.06, 0.18, bedLen, s * (W * 0.48), floor + Hh * 0.39, bedMid);
+      for (let k = 0; k < 3; k++) b.box(dark, 0.08, 0.24, 0.08, s * (W * 0.48), floor + Hh * 0.38, bedZ0 + (bedLen * k) / 2);
+    }
+    b.box(cTrim, W * 0.96, 0.18, 0.06, 0, floor + Hh * 0.39, bedZ0);
+    if (!S.cab && !isHostile) {
+      for (const s of [-1, 1]) b.cyl(chrome, 0.035, 0.035, 0.52, 5, s * W * 0.36, floor + Hh * 0.52, -L / 2 - 0.06, -0.22);
+      b.cyl(chrome, 0.04, 0.04, W * 0.76, 6, 0, floor + Hh * 0.75, -L / 2 - 0.12, 0, 0, H);
+    }
+    if (S.cab) addCab(0.95, cBody);
   } else if (S.style === 'round') {
-    b.rbox ? b.rbox(cBody, W, Hh * 0.72, L, 0, floor + Hh * 0.36, 0, Math.min(W, Hh) * 0.28) : b.cbox(cBody, W, Hh * 0.72, L, 0, floor + Hh * 0.36, 0, bev);
-    b.box(glass, W * 1.01, Hh * 0.2, L * 0.6, 0, floor + Hh * 0.52, 0); b.box(cTrim, W * 0.9, 0.12, L * 0.9, 0, floor + Hh * 0.75, 0);
+    // Sculpted scooter: low floorboard, curved leg-shield apron, rear engine cowls, dual saddle and front fender
+    b.cbox(cBody, W * 0.76, Hh * 0.18, L * 0.62, 0, floor + Hh * 0.1, 0.04, 0.05);
+    for (let k = -1; k <= 1; k++) b.box(dark, W * 0.12, 0.03, L * 0.38, k * W * 0.2, floor + Hh * 0.2, 0.06);
+    b.tbox(cBody, W * 0.88, Hh * 0.68, L * 0.22, 0.72, 0.7, 0, floor + Hh * 0.44, L * 0.32, -0.18);
+    b.cbox(cTrim, W * 0.9, 0.08, L * 0.24, 0, floor + Hh * 0.42, L * 0.33, 0.03);
+    b.rbox(cBody, W * 0.96, Hh * 0.48, L * 0.44, 0, floor + Hh * 0.32, -L * 0.22, Math.min(W, Hh) * 0.2);
+    b.cbox(dark, W * 0.68, Hh * 0.16, L * 0.4, 0, floor + Hh * 0.6, -L * 0.18, 0.06);
+    b.cbox(cBody, W * 0.58, wr * 0.45, wr * 1.45, 0, wr * 1.08, L * 0.36, 0.06);
+    b.cyl(chrome, 0.13, 0.15, 0.12, 8, 0, floor + Hh * 0.78, L * 0.35, H);
+    b.gball(war ? cB : 0xffe9a8, 1.9, 0.11, 0, 0, floor + Hh * 0.78, L * 0.41);
+    if (!S.dress) {
+      b.cyl(chrome, 0.035, 0.04, Hh * 0.34, 5, 0, floor + Hh * 0.76, L * 0.28, -0.15);
+      b.cyl(chrome, 0.03, 0.03, W * 1.08, 6, 0, floor + Hh * 0.92, L * 0.26, 0, 0, H);
+      for (const s of [-1, 1]) b.cyl(dark, 0.045, 0.045, 0.18, 6, s * W * 0.52, floor + Hh * 0.92, L * 0.26, 0, 0, H);
+    }
   } else if (S.style === 'pod') {
-    b.ball(cBody, 0.5, 1, 0, floor + Hh * 0.45, 0, W, Hh * 0.9, L); b.box(glass, W * 0.6, Hh * 0.2, 0.08, 0, floor + Hh * 0.55, L * 0.44); b.box(cA, W * 1.02, 0.1, L * 0.5, 0, floor + Hh * 0.3, 0);
+    b.ball(cBody, 0.5, 1, 0, floor + Hh * 0.44, -L * 0.04, W, Hh * 0.88, L * 0.96);
+    b.tbox(cTrim, W * 0.74, Hh * 0.26, L * 0.42, 0.55, 0.65, 0, floor + Hh * 0.34, L * 0.32);
+    b.ball(glass, 0.34, 1, 0, floor + Hh * 0.64, L * 0.08, W * 0.85, Hh * 0.55, L * 0.72);
+    b.box(cA, W * 1.04, 0.1, L * 0.62, 0, floor + Hh * 0.34, -L * 0.04);
+    for (const s of [-1, 1]) {
+      b.cbox(cTrim, 0.18, Hh * 0.24, L * 0.48, s * (W * 0.5), floor + Hh * 0.34, -L * 0.12, 0.04);
+      b.tbox(cA, 0.08, Hh * 0.38, L * 0.28, 0.5, 0.6, s * (W * 0.42), floor + Hh * 0.68, -L * 0.34);
+      b.cyl(dark, 0.14, 0.18, 0.24, 8, s * W * 0.24, floor + Hh * 0.34, -L * 0.48, H);
+      b.gcyl(war ? cB : 0x9ae8ff, 2.0, 0.11, 0.11, 0.06, 8, s * W * 0.24, floor + Hh * 0.34, -L * 0.6, H);
+    }
+  } else if (inline) {
+    // Narrow motorbike / outrider spine, engine block with cooling fins, raked front forks and swingarm
+    b.cbox(cBody, W * 0.92, Hh * 0.62, L * 0.66, 0, floor + Hh * 0.38, -L * 0.04, 0.06);
+    b.cbox(dark, W * 0.78, Hh * 0.44, L * 0.28, 0, floor + Hh * 0.12, 0.04, 0.04);
+    for (let k = 0; k < 3; k++) b.box(chrome, W * 0.86, 0.025, L * 0.24, 0, floor + Hh * (0.04 + k * 0.09), 0.04);
+    for (const s of [-1, 1]) {
+      b.cyl(chrome, 0.032, 0.036, wr * 1.75, 5, s * (W * 0.34), wr * 1.12, L * 0.31, -0.32);
+      b.box(dark, 0.045, 0.08, L * 0.34, s * (W * 0.34), wr * 0.98, -L * 0.22);
+    }
   } else {
+    // Box van / truck / tram car: main cargo box, bold beltline, roof ribs/AC unit, and recessed rear barn-doors
     b.cbox(cBody, W, Hh, boxL, 0, floor + Hh / 2, bz, bev);
-    if (S.cab) { b.cbox(cTrim, W * 0.94, Hh * 0.74, cabL, 0, floor + Hh * 0.37, cz, bev); b.box(glass, W * 0.8, Hh * 0.26, 0.06, 0, floor + Hh * 0.5, L / 2 + 0.01); for (const s of [-1, 1]) b.box(glass, 0.05, Hh * 0.22, cabL * 0.5, s * W * 0.475, floor + Hh * 0.5, cz); }
-    b.box(cA, W * 1.02, war ? 0.16 : 0.26, boxL * 1.0, 0, floor + Hh * (war ? 0.86 : 0.3), bz); // the one bold band
+    if (S.cab) addCab(0.84, cTrim);
+    b.box(cA, W * 1.02, war ? 0.16 : 0.24, boxL * 1.0, 0, floor + Hh * (war ? 0.84 : 0.32), bz);
+    b.box(dark, W * 1.015, 0.06, boxL * 0.98, 0, floor + 0.08, bz);
+    if (!isTram) {
+      // Rear barn-doors: center seam, lock rods, hinges, and plate
+      const rz = bz - boxL / 2 - 0.01;
+      b.box(dark, W * 0.86, Hh * 0.82, 0.03, 0, floor + Hh * 0.5, rz);
+      b.cbox(cBody, W * 0.4, Hh * 0.78, 0.04, -W * 0.21, floor + Hh * 0.5, rz - 0.008, 0.02);
+      b.cbox(cBody, W * 0.4, Hh * 0.78, 0.04, W * 0.21, floor + Hh * 0.5, rz - 0.008, 0.02);
+      for (const s of [-1, 1]) {
+        b.cyl(chrome, 0.02, 0.02, Hh * 0.74, 4, s * 0.09, floor + Hh * 0.5, rz - 0.03);
+        for (const hy of [0.24, 0.76]) b.box(chrome, 0.1, 0.04, 0.04, s * (W * 0.41), floor + Hh * hy, rz - 0.025);
+      }
+      if (!S.cargo && !S.roofRack && !isHostile) {
+        const ribs = Math.max(2, Math.round(boxL / 1.1));
+        for (let k = 1; k < ribs; k++) b.box(cTrim, W * 0.92, 0.035, 0.07, 0, floor + Hh + 0.015, bz - boxL / 2 + (boxL * k) / ribs);
+        b.cbox(cTrim, W * 0.48, 0.14, Math.min(0.85, boxL * 0.3), 0, floor + Hh + 0.07, bz + boxL * 0.16, 0.03);
+        b.box(dark, W * 0.38, 0.04, Math.min(0.65, boxL * 0.22), 0, floor + Hh + 0.145, bz + boxL * 0.16);
+      }
+    }
   }
-  // --- chassis and bumpers
-  if (!hull) { b.box(dark, W * 0.86, 0.16, L * 0.94, 0, floor - 0.06, 0); b.cbox(war ? cB : cTrim, W * 1.0, 0.16, 0.14, 0, floor + 0.08, L / 2 + 0.05, 0.03); b.cbox(dark, W * 1.0, 0.16, 0.14, 0, floor + 0.08, -L / 2 - 0.05, 0.03); }
-  // --- headlights (always lit) and a roof lamp
-  if (!hull || S.cab) for (const s of [-1, 1]) { const hx = s * W * 0.32, hy = hull ? Hh * 0.6 : floor + Hh * (S.style === 'flat' ? 0.5 : 0.24), hz = hull ? L * 0.34 : L / 2 + 0.03; b.gbox(war ? cB : 0xffe9a8, war ? 2.2 : 1.6, W * 0.16, 0.14, 0.06, hx, hy, hz); heads.push({ x: hx, y: hy, z: hz }); }
-  if (S.lamp) b.gball(war ? 0xff5a2a : 0xffd84a, 2.2, 0.14, 0, 0, floor + Hh + 0.16, cz || 0);
-  if (S.roofRack) { b.box(dark, W * 0.8, 0.06, boxL * 0.7, 0, floor + Hh + 0.1, bz); for (const s of [-1, 1]) b.box(dark, 0.06, 0.12, boxL * 0.7, s * W * 0.38, floor + Hh + 0.06, bz); }
-  // --- driver: a head and shoulders in the cab (market: a hat; war: a helmet)
+  // --- chassis, undercarriage, wheel arches, mudflaps, exhaust and bumpers
+  if (!hull) {
+    b.box(dark, W * 0.84, 0.16, L * 0.92, 0, floor - 0.06, 0);
+    if (!inline && !hover) {
+      b.cbox(war ? cB : cTrim, W * 1.02, 0.18, 0.16, 0, floor + 0.07, L / 2 + 0.05, 0.03);
+      b.cbox(dark, W * 1.02, 0.18, 0.16, 0, floor + 0.07, -L / 2 - 0.05, 0.03);
+      b.box(war ? 0xe9b22a : 0xfff6dc, W * 0.24, 0.1, 0.03, 0, floor + 0.08, -L / 2 - 0.135);
+      if (!isTram && !tracks) {
+        b.cyl(chrome, 0.055, 0.065, 0.42, 6, -W * 0.32, floor - 0.1, -L / 2 - 0.08, H);
+        for (const s of [-1, 1]) b.box(dark, 0.24, wr * 0.55, 0.04, s * (W / 2 - 0.14), wr * 0.65, -L * 0.36 - wr * 1.05);
+      }
+    }
+  }
+  // --- headlights with dark bezels and amber corner indicators, plus roof lamp / rack
+  if ((!hull || S.cab) && S.style !== 'round') {
+    for (const s of [-1, 1]) {
+      const hx = s * W * 0.32, hy = hull ? Hh * 0.6 : floor + Hh * (S.style === 'flat' ? 0.44 : 0.24), hz = hull ? L * 0.34 : L / 2 + 0.03;
+      if (!inline) b.cbox(dark, W * 0.2, 0.18, 0.05, hx, hy, hz - 0.01, 0.02);
+      b.gbox(war ? cB : 0xffe9a8, war ? 2.2 : 1.7, W * 0.15, 0.13, 0.06, hx, hy, hz);
+      if (!inline && !isTram) b.gbox(0xffa030, 1.5, 0.06, 0.11, 0.06, s * (W * 0.44), hy, hz - 0.005);
+      heads.push({ x: hx, y: hy, z: hz });
+    }
+  } else if (S.style === 'round') {
+    heads.push({ x: 0, y: floor + Hh * 0.78, z: L * 0.41 });
+  }
+  if (S.lamp) { b.cyl(dark, 0.16, 0.18, 0.06, 8, 0, floor + Hh + 0.03, cz || 0); b.gball(war ? 0xff5a2a : 0xffd84a, 2.2, 0.14, 0, 0, floor + Hh + 0.17, cz || 0); }
+  if (S.roofRack) {
+    b.box(dark, W * 0.82, 0.05, boxL * 0.72, 0, floor + Hh + 0.1, bz);
+    for (const s of [-1, 1]) {
+      b.box(chrome, 0.05, 0.13, boxL * 0.74, s * W * 0.39, floor + Hh + 0.07, bz);
+      for (let k = -1; k <= 1; k++) b.box(dark, 0.05, 0.1, 0.05, s * W * 0.39, floor + Hh + 0.04, bz + k * boxL * 0.28);
+    }
+  }
+  // --- driver: head, shoulders, visor/hat and steering wheel in the cab
   let driver = null;
-  if (S.driver && S.cab && !hull) { driver = { x: -W * 0.2, y: floor + Hh * 0.52, z: cz - 0.1 }; b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.2, 1, driver.x, driver.y, driver.z); b.cbox(war ? P.metal : cA, 0.36, 0.26, 0.24, driver.x, driver.y - 0.26, driver.z, 0.05); if (!war) b.cyl(cB, 0.22, 0.24, 0.07, 8, driver.x, driver.y + 0.19, driver.z); }
-  // --- static running gear for tracks and hover (the moving wheels come after)
-  if (tracks) for (const s of [-1, 1]) { b.cbox(dark, 0.44, wr * 1.9, L * 0.96, s * (W / 2 - 0.12), wr * 0.95, 0, 0.1); b.box(war ? P.metal : cTrim, 0.46, 0.1, L * 0.8, s * (W / 2 - 0.12), wr * 1.9, 0); }
-  if (hover) for (const s of [-1, 1]) for (const z of [-L * 0.3, L * 0.3]) { b.cyl(dark, W * 0.2, W * 0.24, 0.16, 10, s * W * 0.3, floor - 0.14, z); b.gcyl(war ? cB : 0x9ae8ff, 1.8, W * 0.16, W * 0.16, 0.04, 10, s * W * 0.3, floor - 0.24, z); }
+  if (S.driver && S.cab && !hull) {
+    driver = { x: -W * 0.2, y: floor + Hh * 0.5, z: cz - 0.08 };
+    b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.19, 1, driver.x, driver.y, driver.z);
+    b.cbox(war ? P.metal : cA, 0.36, 0.26, 0.24, driver.x, driver.y - 0.25, driver.z, 0.05);
+    if (!war) b.cyl(cB, 0.21, 0.23, 0.07, 8, driver.x, driver.y + 0.18, driver.z);
+    else b.gbox(cB, 1.8, 0.22, 0.06, 0.05, driver.x, driver.y + 0.02, driver.z + 0.17);
+    b.torus(dark, 0.13, 0.025, driver.x, driver.y - 0.12, driver.z + 0.24, 0.55, 0, 0, 8);
+  }
+  // --- wheel-arch flares, track bogies/sprockets/cleats, and hover fans
+  if (typeof S.wheels === 'number' && !tracks && !inline && !isTram) {
+    const na = Math.max(1, Math.round(S.wheels / 2)), singleF = S.wheels === 1 || S.wheels === 3;
+    for (let i = 0; i < na; i++) {
+      if (singleF && i === 0) continue;
+      const wz = na === 1 ? 0 : L * 0.36 - (i / (na - 1)) * L * 0.72;
+      for (const s of [-1, 1]) b.cbox(war ? dark : cTrim, 0.1, wr * 0.38, wr * 2.25, s * (W / 2 + 0.02), floor + wr * 0.12, wz, 0.04);
+    }
+  }
+  if (tracks) {
+    for (const s of [-1, 1]) {
+      const tx = s * (W / 2 - 0.12);
+      b.cbox(dark, 0.46, wr * 1.88, L * 0.94, tx, wr * 0.94, 0, 0.1);
+      b.cbox(war ? P.metal : cTrim, 0.48, 0.12, L * 0.84, tx, wr * 1.88, 0, 0.03);
+      for (const ez of [-L * 0.4, L * 0.4]) {
+        b.axle(dark, wr * 0.78, 0.44, 10, tx, wr * 1.02, ez);
+        b.axle(chrome, wr * 0.42, 0.48, 6, tx, wr * 1.02, ez);
+      }
+      for (let k = -1; k <= 1; k++) b.axle(chrome, wr * 0.38, 0.47, 8, tx, wr * 0.45, k * L * 0.22);
+      const pads = Math.max(4, Math.round(L / 0.65));
+      for (let k = 0; k < pads; k++) b.box(0x282b32, 0.47, 0.04, 0.12, tx, wr * 1.95, -L * 0.38 + (k / (pads - 1)) * L * 0.76);
+    }
+  }
+  if (hover) {
+    for (const s of [-1, 1]) for (const z of [-L * 0.3, L * 0.3]) {
+      b.cyl(dark, W * 0.22, W * 0.26, 0.18, 10, s * W * 0.3, floor - 0.13, z);
+      b.torus(chrome, W * 0.22, 0.03, s * W * 0.3, floor - 0.21, z, H, 0, 0, 10);
+      b.gcyl(war ? cB : 0x9ae8ff, 1.9, W * 0.17, W * 0.17, 0.05, 10, s * W * 0.3, floor - 0.24, z);
+    }
+  }
   if (S.dress) S.dress(b, S, war, dims);
   body.add(shade(b.build(S.mat))); // spec.mat: a material of the owner's own (for a hit flash); the shared toon material otherwise
 
-  // --- wheels: one node per axle (both wheels merged), so an axle spins and the front one steers
+  // --- wheels: one node per axle (both wheels merged), with stepped rim dish, hubcap lug-boss, axle shaft and diff
   const wheels = [];
   if (typeof S.wheels === 'number' || tracks) {
-    const n = tracks ? 2 : S.inline ? S.wheels : Math.max(1, Math.round(S.wheels / 2)), single = S.wheels === 1 || S.wheels === 3; // inline: one wheel per axle, as on a scooter
+    const n = tracks ? 2 : inline ? S.wheels : Math.max(1, Math.round(S.wheels / 2)), single = S.wheels === 1 || S.wheels === 3;
     for (let i = 0; i < n; i++) {
-      const z = n === 1 ? 0 : L * 0.36 - (i / (n - 1)) * L * 0.72, wb = new Builder(P), one = S.inline || (single && i === 0), r = tracks ? wr * 0.8 : wr;
-      if (one) { wb.axle(dark, r, 0.2, 10, 0, 0, 0); wb.axle(war ? P.metal : cTrim, r * 0.45, 0.22, 6, 0, 0, 0); }
-      else for (const s of [-1, 1]) { const x = s * (W / 2 - (tracks ? 0.12 : 0.06)); wb.axle(dark, r, tracks ? 0.3 : 0.24, 10, x, 0, 0); wb.axle(war ? P.metal : cTrim, r * 0.45, tracks ? 0.32 : 0.26, 6, x, 0, 0); wb.box(war ? P.metal : cTrim, 0.05, r * 1.5, 0.08, x + s * 0.13, 0, 0); }
+      const z = n === 1 ? 0 : L * 0.36 - (i / (n - 1)) * L * 0.72, wb = new Builder(P), one = inline || (single && i === 0), r = tracks ? wr * 0.72 : wr;
+      if (one) {
+        wb.axle(dark, r, 0.22, 12, 0, 0, 0);
+        wb.axle(war ? P.metal : cTrim, r * 0.56, 0.24, 8, 0, 0, 0);
+        wb.axle(chrome, r * 0.24, 0.27, 6, 0, 0, 0);
+      } else {
+        if (!tracks) { wb.axle(dark, r * 0.18, W * 0.86, 6, 0, 0, 0); if (i === n - 1) wb.ball(dark, r * 0.3, 0, 0, 0, 0); }
+        for (const s of [-1, 1]) {
+          const x = s * (W / 2 - (tracks ? 0.12 : 0.06)), tw = tracks ? 0.3 : 0.26;
+          wb.axle(dark, r, tw, 12, x, 0, 0);
+          wb.axle(0x23262e, r * 0.76, tw + 0.015, 10, x, 0, 0);
+          wb.axle(war ? P.metal : cTrim, r * 0.52, tw + 0.03, 8, x, 0, 0);
+          wb.axle(chrome, r * 0.22, tw + 0.055, 6, x, 0, 0);
+          wb.box(war ? P.metal : chrome, 0.04, r * 0.92, 0.07, x + s * (tw * 0.5 + 0.01), 0, 0);
+          wb.box(war ? P.metal : chrome, 0.04, 0.07, r * 0.92, x + s * (tw * 0.5 + 0.01), 0, 0);
+        }
+      }
       const node = shade(wb.build(S.mat)); node.position.set(0, r, z); group.add(node);
       wheels.push({ node, r, z, steer: i === 0 && !tracks && n > 1, spin: 0 });
     }
   }
-  // --- brake/tail lights: their own small mesh so they can come on
-  const tb = new Builder(P); for (const s of [-1, 1]) tb.gbox(0xff3a2a, 2.4, W * 0.14, 0.12, 0.05, s * W * 0.34, hull ? Hh * 0.5 : floor + Hh * 0.22, -(hull ? L * 0.44 : L / 2 + 0.03));
+  // --- brake/tail lights: ruby brake + amber outer cluster so braking and hazard blinkers read crisply
+  const tb = new Builder(P), ty = hull ? Hh * 0.5 : floor + Hh * 0.22, tz = -(hull ? L * 0.44 : L / 2 + 0.03);
+  for (const s of [-1, 1]) {
+    tb.gbox(0xff3a2a, 2.5, W * 0.13, 0.12, 0.05, s * W * 0.31, ty, tz);
+    if (!inline) tb.gbox(0xffa82a, 2.1, W * 0.07, 0.12, 0.05, s * W * 0.42, ty, tz);
+  }
   const tail = tb.build(undefined, { shadow: false }); tail.visible = false; body.add(tail);
-  // --- doors: thin leaves on the side that slide open (doors: n per side)
-  if (S.doors) { parts.doors = []; for (let i = 0; i < S.doors; i++) for (const s of [-1, 1]) { const db = new Builder(P), z = bz + (S.doors === 1 ? 0 : -boxL * 0.3 + (i / (S.doors - 1)) * boxL * 0.6); db.cbox(cTrim, 0.07, Hh * 0.7, boxL * 0.16, 0, 0, 0, 0.02); db.box(glass, 0.08, Hh * 0.24, boxL * 0.11, 0, Hh * 0.16, 0); const d = db.build(undefined, { shadow: false }); d.position.set(s * (W / 2 + 0.02), floor + Hh * 0.4, z); d.userData.z0 = z; d.userData.slide = boxL * 0.15; body.add(d); parts.doors.push(d); } }
+  // --- doors: framed sliding leaves with recessed window, seal and grab handle
+  if (S.doors) {
+    parts.doors = [];
+    for (let i = 0; i < S.doors; i++) for (const s of [-1, 1]) {
+      const db = new Builder(P), z = bz + (S.doors === 1 ? 0 : -boxL * 0.3 + (i / (S.doors - 1)) * boxL * 0.6), dw = boxL * 0.17;
+      db.cbox(cTrim, 0.07, Hh * 0.72, dw, 0, 0, 0, 0.02);
+      db.box(dark, 0.078, Hh * 0.28, dw * 0.72, 0, Hh * 0.16, 0);
+      db.box(glass, 0.084, Hh * 0.23, dw * 0.62, 0, Hh * 0.16, 0);
+      db.box(chrome, 0.09, 0.12, 0.03, 0, -Hh * 0.04, dw * 0.32);
+      const d = db.build(undefined, { shadow: false }); d.position.set(s * (W / 2 + 0.02), floor + Hh * 0.4, z); d.userData.z0 = z; d.userData.slide = boxL * 0.15; body.add(d); parts.doors.push(d);
+    }
+  }
   // --- cargo: its own node, so it can rock, spill or be taken
   let cargo = null;
   if (S.cargo) { cargo = buildCargo(S.cargo, P, war, { W, L: S.style === 'flat' ? L - cabL : boxL * 0.8, H: Hh }, S.mat); cargo.position.set(0, S.style === 'flat' ? floor + Hh * 0.32 : floor + Hh + 0.02, S.style === 'flat' ? -cabL / 2 : bz); body.add(cargo); }
@@ -327,20 +670,71 @@ export function buildVehicle(spec, P, war) {
   return { group, body, wheels, lights: { head: heads, tail: [tail] }, driver, cargo, parts, spec: S, dims, footprint: { hx: W / 2, hz: L / 2, h: floor + Hh } };
 }
 
-// What a vehicle carries. kind: 'crates' | 'catering' | 'pods' | 'barrels' | 'cake' | 'urn' | 'ammo' | 'parcels' | 'cage'
+// What a vehicle carries. kind: 'crates' | 'catering' | 'pods' | 'barrels' | 'cake' | 'urn' | 'ammo' | 'spice' | 'parcels' | 'cage'
 export function buildCargo(kind, P, war, { W = 2, L = 3, H = 1.6 } = {}, mat) {
-  const b = new Builder(P), n = Math.max(1, Math.round(L / 1.1));
+  const b = new Builder(P), n = Math.max(1, Math.round(L / 1.1)), strap = war ? 0x23262e : 0x7a5434, metal = war ? 0x7a828e : 0xc8ccd4;
   for (let i = 0; i < n; i++) {
     const z = n === 1 ? 0 : -L / 2 + 0.5 + (i / (n - 1)) * (L - 1);
-    if (kind === 'pods') { b.cyl(war ? P.metal : 0xfff2d8, W * 0.2, W * 0.2, W * 0.8, 10, 0, 0.34, z, 0, 0, H); b.gbox(war ? 0xff78dc : 0x9ae8ff, 1.8, W * 0.5, 0.16, 0.3, 0, 0.5, z); b.box(war ? P.metalD : P.woodD ?? 0x8a6a4a, W * 0.9, 0.1, 0.5, 0, 0.06, z); }
-    else if (kind === 'catering') { b.cbox(0xfffbe8, W * 0.8, 0.5, 0.8, 0, 0.25, z, 0.06); b.cyl(i % 2 ? 0xff8ab0 : 0xffe08a, 0.3, 0.34, 0.3, 10, -W * 0.18, 0.65, z); b.ball([P.food1, P.food2, P.food3][i % 3], 0.2, 1, W * 0.2, 0.68, z); b.cyl(0xd8d8e0, 0.26, 0.3, 0.2, 10, W * 0.2, 0.56, z); }
-    else if (kind === 'barrels') { for (const s of [-1, 1]) b.cyl(war ? 0x8a3a2a : P.wood ?? 0x8a6a4a, 0.3, 0.3, 0.7, 8, s * W * 0.22, 0.35, z); }
-    else if (kind === 'cake') { b.cyl(0xfff2c8, W * 0.34, W * 0.36, 0.4, 12, 0, 0.2, z); b.cyl(0xff8ab0, W * 0.24, W * 0.26, 0.36, 12, 0, 0.58, z); b.ball(P.food1 ?? 0xd8442f, 0.14, 1, 0, 0.86, z); }
-    else if (kind === 'urn') { b.cyl(0xc8ccd4, 0.32, 0.36, 0.8, 10, 0, 0.4, z); b.cyl(0x8a8a92, 0.1, 0.1, 0.2, 6, 0, 0.9, z); b.box(0x8a8a92, 0.1, 0.06, 0.3, 0, 0.3, z + 0.4); }
-    else if (kind === 'ammo') { b.cbox(war ? 0x4a5a3a : 0xd8442f, W * 0.7, 0.4, 0.7, 0, 0.2, z, 0.04); b.gbox(war ? 0xffb02a : 0xffd84a, 1.6, W * 0.5, 0.08, 0.72, 0, 0.3, z); }
-    else if (kind === 'parcels') { b.cbox(0xc8a070, 0.6, 0.5, 0.6, -W * 0.16, 0.25, z, 0.03); b.cbox(0xe0b888, 0.5, 0.4, 0.5, W * 0.2, 0.2, z, 0.03); b.box(war ? P.accent : 0xd8442f, 0.62, 0.06, 0.1, -W * 0.16, 0.5, z); }
-    else if (kind === 'cage') { b.box(P.metalD ?? 0x3c4148, W * 0.8, 0.08, 0.9, 0, 0.04, z); for (const s of [-1, 1]) for (const q of [-0.4, 0.4]) b.cyl(P.metal ?? 0x8a8a92, 0.03, 0.03, 0.9, 5, s * W * 0.38, 0.5, z + q); b.box(P.metalD ?? 0x3c4148, W * 0.8, 0.06, 0.9, 0, 0.96, z); }
-    else { b.cbox(war ? P.metalD : P.wood ?? 0x8a6a4a, W * 0.36, 0.6, 0.8, -W * 0.2, 0.3, z, 0.04); b.cbox(war ? P.metal : P.woodD ?? 0x6a4a2a, W * 0.34, 0.44, 0.7, W * 0.2, 0.22, z, 0.04); }
+    if (kind === 'pods') {
+      b.box(war ? P.metalD : P.woodD ?? 0x8a6a4a, W * 0.9, 0.1, 0.56, 0, 0.05, z);
+      b.cyl(war ? P.metal : 0xfff2d8, W * 0.22, W * 0.22, W * 0.82, 10, 0, 0.36, z, 0, 0, H);
+      for (const s of [-1, 1]) b.torus(metal, W * 0.225, 0.025, s * W * 0.28, 0.36, z, 0, H, 0, 10);
+      b.gbox(war ? 0xff78dc : 0x9ae8ff, 1.9, W * 0.46, 0.15, 0.28, 0, 0.52, z);
+    } else if (kind === 'catering') {
+      b.cbox(0xfffbe8, W * 0.82, 0.48, 0.82, 0, 0.24, z, 0.06);
+      b.box(0xd8442f, W * 0.84, 0.08, 0.84, 0, 0.26, z);
+      b.cyl(0xd8dce4, 0.3, 0.32, 0.06, 10, -W * 0.18, 0.51, z);
+      b.ball(i % 2 ? 0xff8ab0 : 0xffe08a, 0.26, 1, -W * 0.18, 0.62, z, 1, 0.78, 1);
+      b.ball(metal, 0.05, 0, -W * 0.18, 0.84, z);
+      b.cyl(0xd8d8e0, 0.26, 0.3, 0.22, 10, W * 0.2, 0.58, z);
+      b.ball([P.food1, P.food2, P.food3][i % 3], 0.19, 1, W * 0.2, 0.74, z);
+    } else if (kind === 'barrels') {
+      b.box(strap, W * 0.82, 0.08, 0.22, 0, 0.06, z);
+      for (const s of [-1, 1]) {
+        const bx = s * W * 0.22;
+        b.cyl(war ? 0x8a3a2a : P.wood ?? 0x8a6a4a, 0.29, 0.29, 0.72, 10, bx, 0.36, z);
+        for (const hy of [0.16, 0.56]) b.cyl(metal, 0.302, 0.302, 0.05, 10, bx, hy, z);
+        b.cyl(war ? 0xe9b22a : 0xd8c8a8, 0.05, 0.05, 0.04, 6, bx + 0.1, 0.73, z);
+      }
+    } else if (kind === 'cake') {
+      b.cyl(0xffffff, W * 0.4, W * 0.42, 0.06, 14, 0, 0.03, z);
+      b.cyl(0xfff2c8, W * 0.34, W * 0.36, 0.4, 12, 0, 0.24, z);
+      b.torus(0xff8ab0, W * 0.34, 0.04, 0, 0.44, z, H, 0, 0, 12);
+      b.cyl(0xff8ab0, W * 0.24, W * 0.26, 0.34, 12, 0, 0.61, z);
+      b.torus(0xfffbe8, W * 0.24, 0.035, 0, 0.78, z, H, 0, 0, 10);
+      b.ball(P.food1 ?? 0xd8442f, 0.14, 1, 0, 0.9, z);
+    } else if (kind === 'urn') {
+      b.cyl(0x555860, 0.34, 0.38, 0.1, 10, 0, 0.05, z);
+      b.cyl(0xc8ccd4, 0.32, 0.35, 0.76, 12, 0, 0.46, z);
+      b.cyl(0xe4e8f0, 0.35, 0.33, 0.08, 12, 0, 0.86, z);
+      b.ball(0x2a2622, 0.08, 0, 0, 0.95, z);
+      for (const s of [-1, 1]) b.torus(0x555860, 0.08, 0.022, s * 0.34, 0.62, z, 0, 0, 0, 8);
+      b.box(0xd8a84a, 0.07, 0.07, 0.22, 0, 0.26, z + 0.38); b.cyl(0xd8442f, 0.04, 0.04, 0.08, 6, 0, 0.33, z + 0.44);
+    } else if (kind === 'ammo' || kind === 'spice') {
+      b.cbox(war ? 0x4a5a3a : 0xd8442f, W * 0.72, 0.42, 0.72, 0, 0.21, z, 0.04);
+      b.cbox(war ? 0x38442c : 0xb83220, W * 0.75, 0.08, 0.75, 0, 0.39, z, 0.02);
+      b.gbox(war ? 0xffb02a : 0xffd84a, 1.7, W * 0.54, 0.08, 0.74, 0, 0.24, z);
+      for (const s of [-1, 1]) b.box(metal, 0.08, 0.16, 0.04, s * W * 0.22, 0.28, z + 0.37);
+    } else if (kind === 'parcels') {
+      b.cbox(0xc8a070, 0.6, 0.5, 0.6, -W * 0.16, 0.25, z, 0.03);
+      b.box(war ? P.accent : 0xd8442f, 0.62, 0.52, 0.08, -W * 0.16, 0.25, z);
+      b.box(war ? P.accent : 0xd8442f, 0.08, 0.52, 0.62, -W * 0.16, 0.25, z);
+      b.box(0xfffbe8, 0.22, 0.02, 0.16, -W * 0.16 + 0.12, 0.51, z + 0.1);
+      b.cbox(0xe0b888, 0.5, 0.4, 0.5, W * 0.2, 0.2, z, 0.03);
+      b.box(0x3aa85a, 0.52, 0.42, 0.07, W * 0.2, 0.2, z);
+    } else if (kind === 'cage') {
+      b.box(P.metalD ?? 0x3c4148, W * 0.82, 0.08, 0.92, 0, 0.04, z);
+      for (const s of [-1, 1]) for (let q = -0.38; q <= 0.39; q += 0.25) b.cyl(P.metal ?? 0x8a8a92, 0.028, 0.028, 0.9, 5, s * W * 0.39, 0.5, z + q);
+      for (let q = -0.32; q <= 0.33; q += 0.32) for (const ez of [-0.43, 0.43]) b.cyl(P.metal ?? 0x8a8a92, 0.026, 0.026, 0.9, 5, q * W * 0.9, 0.5, z + ez);
+      b.cbox(P.metalD ?? 0x3c4148, W * 0.84, 0.07, 0.94, 0, 0.96, z, 0.02);
+    } else {
+      const w1 = war ? P.metalD : P.wood ?? 0x8a6a4a, w2 = war ? P.metal : P.woodD ?? 0x6a4a2a;
+      b.cbox(w1, W * 0.38, 0.6, 0.8, -W * 0.2, 0.3, z, 0.04);
+      b.box(w2, W * 0.4, 0.07, 0.82, -W * 0.2, 0.57, z);
+      b.box(w2, W * 0.4, 0.06, 0.1, -W * 0.2, 0.3, z, 0.6, 0, 0);
+      b.cbox(w2, W * 0.34, 0.44, 0.7, W * 0.2, 0.22, z, 0.04);
+      b.box(w1, W * 0.36, 0.06, 0.72, W * 0.2, 0.42, z);
+    }
   }
   return shade(b.build(mat));
 }
@@ -363,14 +757,15 @@ export function courierTick(r, dt, sp, near) {
   const B = r.kit, g = r.game, k = B.kindIdx, fx = g.fx, lp = r._lp, px = lp.dz * r.dir, pz = -lp.dx * r.dir;
   for (const w of B.wheels) { w.spin += (sp * dt) / w.r; w.node.rotation.x = w.spin; }
   let lean = Math.sin(r.t * 8) * 0.03, lift = Math.abs(Math.sin(r.t * 11)) * 0.05;
-  if (k === 0) { const o = Math.sin(r.t * COURIER.weaveHz) * COURIER.weave; r.x += px * o; r.z += pz * o; lean = -Math.cos(r.t * COURIER.weaveHz) * 0.32; }
-  else if (k === 2) { r._hop = (r._hop ?? COURIER.hopEvery) - dt; if (r._hop <= 0) { r._hop = COURIER.hopEvery; r._hopT = COURIER.hopT; if (fx) fx.ring(r.x, r.z, 0.3, 2.4, 0.3, g.horror ? 0x2ee6ff : 0xffffff, 1.6, 0.1); } if (r._hopT > 0) { r._hopT -= dt; r.u += r.dir * COURIER.hopBoost * dt; lift = Math.sin((1 - r._hopT / COURIER.hopT) * Math.PI) * 1.4; } else lift = 0.12 + Math.sin(r.t * 3) * 0.06; }
-  r.root.position.set(r.x, lift, r.z); r.root.rotation.z = lean; B.body.rotation.x = -0.04;
+  if (k === 0) { const o = Math.sin(r.t * COURIER.weaveHz) * COURIER.weave, wx = r.x + px * o, wz = r.z + pz * o; if (!g.world || groundOk(g.world, wx, wz, 0.8)) { r.x = wx; r.z = wz; if (g.world && g.world.heightAt) r.gy = g.world.heightAt(wx, wz) || 0; } lean = -Math.cos(r.t * COURIER.weaveHz) * 0.32; }
+  else if (k === 2) { r._hop = (r._hop ?? COURIER.hopEvery) - dt; if (r._hop <= 0) { r._hop = COURIER.hopEvery; r._hopT = COURIER.hopT; if (fx) fx.ring(r.x, r.z, 0.3, 2.4, 0.3, g.horror ? 0x2ee6ff : 0xffffff, 1.6, (r.gy || 0) + 0.1); } if (r._hopT > 0) { r._hopT -= dt; r.u += r.dir * COURIER.hopBoost * dt; lift = Math.sin((1 - r._hopT / COURIER.hopT) * Math.PI) * 1.4; } else lift = 0.12 + Math.sin(r.t * 3) * 0.06; }
+  const gy = r.gy || 0;
+  r.root.position.set(r.x, gy + lift, r.z); r.root.rotation.z = lean; B.body.rotation.x = -0.04;
   // it is solid: on its own line, so it is never pushed off it, and too light to shove anyone (the hover-pod is clear of the ground in a hop)
   if (!r._solid && g.world) r._solid = new Solid(g, { kind: B.spec.kind, hx: B.footprint.hx, hz: B.footprint.hz, h: B.footprint.h + 0.9, owner: r, fixed: true, live: () => r.alive });
-  if (r._solid) { r._solid.on = !(r._hopT > 0); r._solid.set(r.x, r.z, r.root.rotation.y, dt, r.gy || 0); }
+  if (r._solid) { r._solid.on = !(r._hopT > 0); r._solid.set(r.x, r.z, r.root.rotation.y, dt, gy); }
   // exhaust, and a trail of what it is dropping
-  r._ex = (r._ex || 0) - dt; if (r._ex <= 0 && fx) { r._ex = 0.14; if (k === 2) fx.sparks(r.x, 0.3, r.z, 1, g.horror ? 0x2ee6ff : 0x9ae8ff, 3); else fx.smoke(r.x - lp.dx * r.dir * 1.1, 0.5, r.z - lp.dz * r.dir * 1.1, 1, 0.3, g.horror ? 0x3a3a40 : 0xe8e0d4); }
+  r._ex = (r._ex || 0) - dt; if (r._ex <= 0 && fx) { r._ex = 0.14; if (k === 2) fx.sparks(r.x, gy + 0.3, r.z, 1, g.horror ? 0x2ee6ff : 0x9ae8ff, 3); else fx.smoke(r.x - lp.dx * r.dir * 1.1, gy + 0.5, r.z - lp.dz * r.dir * 1.1, 1, 0.3, g.horror ? 0x3a3a40 : 0xe8e0d4); }
   r._cr = (r._cr ?? 1.5) - dt; if (r._cr <= 0 && near < 30) { r._cr = COURIER.crumbEvery * (k === 1 ? 0.6 : 1); if (g.dropScrap) g.dropScrap(r.x - lp.dx * r.dir * 1.5, r.z - lp.dz * r.dir * 1.5, COURIER.crumb); }
   if (r.dropT > COURIER.slickEvery[k]) r.dropT = COURIER.slickEvery[k];
 }
@@ -387,17 +782,19 @@ export class Vehicle {
   constructor(game, built, opts = {}) {
     this.game = game; this.built = built; this.group = built.group; this.opts = opts;
     this.x = opts.x || 0; this.z = opts.z || 0; this.yaw = opts.yaw || 0; this.speed = 0; this.want = 0; this.top = opts.speed || 8;
-    this.maxHp = this.hp = opts.hp || 600; this.stage = 0; this.alive = true; this.active = true; this.team = opts.team ?? -1;
+    this.maxHp = this.hp = opts.hp || 600; this.stage = 0; this.alive = true; this.active = true; this.team = opts.team ?? -1; this.untargetable = false; this.shownT = 0;
     this.cost = opts.cost ?? VEH.budget.cost; this.kind = opts.kind || built.spec.kind;
     this.path = null; this.pi = 0; this.loop = false; this.steer = 0; this.roll = 0; this.pitch = 0; this.rock = 0; this.braking = false; this.t = 0;
-    this._hit = new Map(); this._lane = null; this._trk = 0; this._snd = 0; this._fxT = 0; this.vx = 0; this.vz = 0; this.pushV = 0; this.pushA = 0;
+    this._hit = new Map(); this._bowlHit = new Set(); /** @type {HP.TeleHandle | null} */ this._lane = null; this._laneT = 0; this._passT = 0; this._trk = 0; this._snd = 0; this._fxT = 0; this.vx = 0; this.vz = 0; this.pushV = 0; this.pushA = 0; this._dunked = false;
+    this.gap = 0; this.door = 0; this.alarmT = 0; this.blink = 0; this._tx = 0; this._tz = 0; this._tyaw = 0; this.y = 0; this._revT = 0;
+    /** @type {Solid | null} */ this.body = null; /** @type {HP.Obstacle | null} */ this.ob = null;
     const f = built.footprint, sc = opts.scale || 1; if (sc !== 1) { f.hx *= sc; f.hz *= sc; f.h *= sc; } // drawn larger than it was built (the gun truck): the footprint follows
     this.radius = Math.max(f.hx, f.hz);
     this.static = opts.static ?? /^parked|^guntruck/.test(this.kind || ''); // parked for good: part of the level's navigation. Anything that drives is steered round instead
     game.scene.add(this.group);
     if (opts.solid !== false && game.world) {
       // the level's obstacle is what shots, blasts and cover see; the body is what frames run into (obb), turned as the vehicle is drawn
-      if (opts.obstacle !== false && game.world.addObstacle) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)); this.ob = game.world.addObstacle({ x: this.x, z: this.z, hx: f.hx * c + f.hz * s, hz: f.hz * c + f.hx * s, h: f.h, alive: true, hp: 1e9, kind: 'vehicle', obb: true, nonav: !this.static, moving: !this.static /* the level plan's route check passes over things that drive (trolleys, convoys); parked ones are held to it */, vehicle: this, colors: [0x55555c, 0x8a8a92] }); }
+      if (opts.obstacle !== false && game.world.addObstacle) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)); this.ob = game.world.addObstacle({ x: this.x, z: this.z, hx: f.hx * c + f.hz * s, hz: f.hz * c + f.hx * s, h: Math.max(1.3, f.h), alive: true, hp: 1e9, kind: 'vehicle', obb: true, nonav: !this.static, moving: !this.static /* the level plan's route check passes over things that drive (trolleys, convoys); parked ones are held to it */, vehicle: this, colors: [0x55555c, 0x8a8a92] }); }
       this.body = new Solid(game, { kind: this.kind, x: this.x, z: this.z, yaw: this.yaw, hx: f.hx + VEH.body.trim[0] * sc, hz: f.hz + VEH.body.trim[1] * sc, h: f.h, mass: opts.mass, fixed: opts.fixed, gentle: opts.gentle, owner: this, skip: opts.skip, onDash: opts.onDash,
         onNudge: opts.onNudge || ((dx, dz) => { this.x += dx; this.z += dz; this._moved = true; }) });
       this.body.anchor = this.static && !this.body.light;
@@ -405,13 +802,13 @@ export class Vehicle {
     fleet(game).add(this); this._place(0);
   }
   get moving() { return Math.abs(this.speed) > 0.2; }
-  forward(out = {}) { out.x = Math.sin(this.yaw); out.z = Math.cos(this.yaw); return out; }
+  forward(out = /** @type {any} */ ({})) { out.x = Math.sin(this.yaw); out.z = Math.cos(this.yaw); return out; }
 
-  setPath(points, { loop = false, speed } = {}) { this.path = points && points.length ? points : null; this.pi = 0; this.loop = loop; if (speed) this.top = speed; this.want = this.path ? this.top : 0; this.braking = false; return this; }
+  setPath(points, /** @type {{ loop?: boolean, speed?: number }} */ { loop = false, speed } = {}) { this.path = points && points.length ? points : null; this.pi = 0; this.loop = loop; if (speed) this.top = speed; this.want = this.path ? this.top : 0; this.braking = false; return this; }
   steerTo(x, z) { this.path = [{ x, z }]; this.pi = 0; this.loop = false; this.want = this.top; this.braking = false; return this; }
   brake() { if (!this.braking && Math.abs(this.speed || 0) > 6 && this.game.audio && this.game.audio.playAt) this.game.audio.playAt('vehBrake', this.x, this.z, { vol: 0.7 }); this.want = 0; this.braking = true; return this; }
   go(speed) { if (speed) this.top = speed; this.want = this.top; this.braking = false; return this; }
-  kick(ang, v = VEH.push.kick) { this.pushV = v; this.pushA = ang; return this; } // a cart sent rolling by a dash or a shove
+  kick(ang, v = VEH.push.kick) { this._bowlHit.clear(); this.pushV = v; this.pushA = ang; return this; } // a cart sent rolling by a dash or a shove
 
   // A marked lane along the way ahead, laid before a fast vehicle reaches anyone. Crush damage only lands inside it.
   warn(len, T = VEH.warnT) {
@@ -421,6 +818,12 @@ export class Vehicle {
     return h;
   }
 
+  takeDamage(amount) {
+    if (!this.alive || this.untargetable || amount <= 0) return 0;
+    const before = this.hp; this.damage(amount);
+    if (this.hp < before) this.shownT = 2.2;
+    return Math.max(0, before - this.hp);
+  }
   damage(amount, from) {
     if (!this.alive || amount <= 0) return 0;
     if (this.opts.armor) amount *= this.opts.armor;
@@ -451,6 +854,26 @@ export class Vehicle {
     const g = this.game, fx = g.fx, f = this.built.footprint, B = this.built;
     this.alive = false; this.active = false; this.speed = this.want = 0; this.path = null;
     if (this._lane) { this._lane.cancel(); this._lane = null; }
+    if (this._dunked) {
+      if (this.ob) { this.ob.alive = false; this.ob.vehicle = null; }
+      if (this.body) this.body.remove();
+      if (this.group) this.group.visible = false;
+      if (this.opts.onWreck) this.opts.onWreck(this);
+      return;
+    }
+    if (B.spec.wheels === 'hull') {
+      const wl = g.world && g.world.waterLife;
+      if (wl && wl.splash) wl.splash(this.x, this.z, 2.5);
+      if (wl && wl.wreck) wl.wreck(this.x, this.z, 5);
+      if (fx) { fx.shake(0.3); fx.smoke(this.x, (this.y || 0) + 1.2, this.z, 6, 0.9, g.horror ? 0x1c1c20 : 0xb8b0a8); fx.sparks(this.x, (this.y || 0) + 0.9, this.z, 12, 0xffb060, 9); }
+      g.audio.playAt('explode', this.x, this.z, { vol: 0.55, pitch: 0.9 });
+      if (this.ob) { this.ob.alive = false; this.ob.vehicle = null; }
+      if (this.body) this.body.remove();
+      if (this.group) this.group.visible = false;
+      this._payoff();
+      if (this.opts.onWreck) this.opts.onWreck(this);
+      return;
+    }
     if (fx) { fx.shake(0.45); fx.smoke(this.x, f.h, this.z, 8, 1.1, g.horror ? 0x1c1c20 : 0x8a8480); fx.sparks(this.x, 1, this.z, 16, 0xffb060, 11); if (fx.decal) fx.decal(this.x, this.z, this.radius * 1.5, g.horror ? 0x08080a : 0x4a4038); }
     g.audio.playAt('explode', this.x, this.z, { vol: 0.6, pitch: 0.9 });
     // the wreck stays as cover: tipped, wheels off, blackened by a scale on the body rather than a new material
@@ -462,22 +885,67 @@ export class Vehicle {
       ob.hx = f.hx * c + f.hz * s; ob.hz = f.hz * c + f.hx * s; if (ob.nonav) { ob.nonav = false; if (g.world.rebuildNav) g.world.rebuildNav(); } // it is not going anywhere now: hostiles path round it
       if (this.body) { this.body.vx = this.body.vz = 0; this.body.anchor = true; this.body.fixed = true; this.body.live = () => ob.alive; } } // and it stays as solid as it was until the rubble is cleared
     else if (this.body) { const b = this.body; b.vx = b.vz = 0; b.anchor = true; b.fixed = true; b.live = () => !!this.group && !!this.group.parent; }
+    this._payoff();
     if (this.opts.onWreck) this.opts.onWreck(this);
+  }
+  _payoff() {
+    const g = this.game, B = this.built, W = g.world, k = String(this.kind || '').toLowerCase();
+    if (this.opts.noPayoff || this.team === 0) return;
+    const cg = this.opts.payoff || B.spec.cargo || (/foodtruck|icevan/.test(k) ? 'catering' : /milkfloat/.test(k) ? 'urn' : /trike|van/.test(k) ? 'parcels' : '');
+    if (!cg) return;
+    if (cg === 'barrels' || cg === 'ammo' || cg === 'spice') {
+      const F = initVehicleField(g);
+      if (F) F.pops.push({ x: this.x, z: this.z, r: 4.8, dmg: 95, t: 0.55 });
+      if (g.fx && g.fx.telegraph) g.fx.telegraph(this.x, this.z, 4.8, 0.55, g.horror ? 0xff5a2a : 0xffb04a);
+      if (g.floatText) g.floatText(this.x, (this.y || 0) + 3.2, this.z, g.horror ? 'COOKING OFF!' : 'Hot spice pop!', 'warn');
+    } else if (cg === 'catering' || cg === 'cake' || cg === 'urn') {
+      if (g.zones && g.zones.add) g.zones.add(g.horror ? { x: this.x, z: this.z, r: 3.4, t: 6.0, type: 'burn', dmg: 26, team: 0 } : { x: this.x, z: this.z, r: 3.4, t: 6.5, type: 'slow', team: 0 });
+      if (g.zones && g.zones.orb) { const p = W && W.freePoint ? W.freePoint(this.x, this.z, 2.2, 4.5) : { x: this.x + 2, z: this.z }; g.zones.orb(p.x, p.z, cg === 'urn' || /icevan/.test(k) ? 'cool' : 'mend'); }
+      if (g.floatText) g.floatText(this.x, (this.y || 0) + 3.2, this.z, g.horror ? 'FUEL SLICK' : 'Syrup spill!', g.horror ? 'grim' : 'cozy');
+    } else if (cg === 'parcels' || cg === 'crates' || cg === 'pods') {
+      const sp = (!groundOk(W, this.x, this.z, 0.5) && W && W.freePoint) ? W.freePoint(this.x, this.z, 2.0, 9.0) : { x: this.x, z: this.z };
+      if (g.dropScrap) g.dropScrap(sp.x, sp.z, 14);
+      if (g.zones && g.zones.orb && Math.random() < 0.45) { const p = W && W.freePoint ? W.freePoint(sp.x, sp.z, 2.0, 5.5) : { x: sp.x - 2, z: sp.z }; g.zones.orb(p.x, p.z, 'rapid'); }
+      if (g.floatText) g.floatText(this.x, (this.y || 0) + 3.0, this.z, g.horror ? 'SALVAGE LOOSE' : 'Free treats!', g.horror ? 'grim' : 'cozy');
+    }
+  }
+
+  _bowlBump(e) {
+    if (!e || !e.alive || e.static || this._bowlHit.has(e)) return;
+    this._bowlHit.add(e);
+    const g = this.game, px = Math.sin(this.pushA), pz = Math.cos(this.pushA);
+    if (e.gd && e.gd.v > 0) e.gd.v = Math.min(e.gd.v, VEH.push.hit * 0.55);
+    if (e.plateOffT !== undefined) e.plateOffT = Math.max(e.plateOffT || 0, (g.time || 0) + 2.2);
+    g.damage(e, VEH.push.hit, { x: e.x, z: e.z, y: 1.2, dx: px, dz: pz, kind: 'ram', wc: 'heavy' });
+    if (e.knock) e.knock(px * 11, pz * 11);
+    if (!e.isBoss && e.stunT !== undefined) e.stunT = Math.max(e.stunT || 0, 0.55);
+    this.pushV *= e.arm === 'plate' || e.arm === 'shield' ? 0.45 : 0.72;
+    if (this.opts.onBump) this.opts.onBump(e, this);
   }
 
   update(dt) {
     if (!this.alive) return false;
+    if (this.shownT > 0) this.shownT -= dt;
     const g = this.game, W = g.world, B = this.built, f = B.footprint; this.t += dt;
-    // --- a kicked cart rolls where it was sent
+    // --- a kicked cart rolls where it was sent, stopping cleanly at walls, banks and open bridge gaps
     if (this.pushV > 0.2) {
-      const nx = this.x + Math.sin(this.pushA) * this.pushV * dt, nz = this.z + Math.cos(this.pushA) * this.pushV * dt;
-      if (!W.inside || (W.inside(nx, nz) && (!W.sdf || W.sdf(nx, nz) > 1.2))) { this.x = nx; this.z = nz; } else this.pushV = 0;
-      this.pushV = Math.max(0, this.pushV - VEH.push.drag * dt * (1 + this.pushV * 0.2));
-      for (const e of g.enemyTargets || []) if (e.alive && !e.static && Math.hypot(e.x - this.x, e.z - this.z) < this.radius + (e.radius || 1)) { g.damage(e, VEH.push.hit, { x: e.x, z: e.z, y: 1.2, dx: Math.sin(this.pushA), dz: Math.cos(this.pushA), kind: 'ram' }); if (e.knock) e.knock(Math.sin(this.pushA) * 9, Math.cos(this.pushA) * 9); this.pushV *= 0.3; if (this.opts.onBump) this.opts.onBump(e, this); }
+      const px = Math.sin(this.pushA), pz = Math.cos(this.pushA), nx = this.x + px * this.pushV * dt, nz = this.z + pz * this.pushV * dt, base = W && ((W.collide && W.collide.base) || W.collide);
+      let ok = groundOk(W, nx, nz, 1.2);
+      if (ok && base) { _gp.x = nx; _gp.z = nz; _gp.radius = Math.max(0.5, Math.min(f.hx, f.hz)); base(_gp, _gp.radius); if (Math.hypot(_gp.x - nx, _gp.z - nz) > 0.04) ok = false; }
+      if (ok) { this.x = nx; this.z = nz; this._moved = true; } else this.pushV = 0;
+      this.pushV = Math.max(0, this.pushV - VEH.push.drag * dt * (1 + this.pushV * 0.16));
+      if (W && W.obstacles && g.damageObstacle) {
+        for (const o of W.obstacles) if (o.alive && o !== this.ob && (o.explosive || o.trigger) && Math.hypot(o.x - this.x, o.z - this.z) < this.radius + Math.max(o.hx || 0.8, o.hz || 0.8) + 0.35) { g.damageObstacle(o, 999); this.pushV = 0; break; }
+      }
+      for (const e of g.enemyTargets || []) {
+        if (e.alive && !e.static && !this._bowlHit.has(e) && Math.hypot(e.x - this.x, e.z - this.z) < this.radius + (e.radius || 1) + 0.45) this._bowlBump(e);
+      }
       for (const w of B.wheels) { w.spin += (this.pushV * dt) / w.r; w.node.rotation.x = w.spin; }
       this._place(dt); return true;
     }
     // --- follow the path
+    const hull = B.spec.wheels === 'hull';
+    if (this._revT > 0) this._revT -= dt;
     let turn = 0;
     if (this.path) {
       const p = this.path[this.pi], dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz);
@@ -486,9 +954,14 @@ export class Vehicle {
       } else {
         let da = Math.atan2(dx, dz) - this.yaw; da = Math.atan2(Math.sin(da), Math.cos(da));
         const rate = VEH.turn * clamp(Math.abs(this.speed) / 4, 0.25, 1.4); turn = clamp(da, -rate * dt, rate * dt); this.yaw += turn;
-        // slow into corners, and brake for something solid in the way
+        // slow into corners, and brake for something solid, water or an open bridge span in the way
         const corner = Math.abs(da) > 0.7 ? 0.45 : 1; let cap = this.top * corner;
-        if (this.opts.yield === true) { const fx_ = Math.sin(this.yaw), fz_ = Math.cos(this.yaw); for (const o of W.obstacles || []) if (o.alive && o !== this.ob && !o.trigger) { const rx = o.x - this.x, rz = o.z - this.z, al = rx * fx_ + rz * fz_, la = Math.abs(rx * fz_ - rz * fx_); if (al > 0 && al < f.hz + 3 + this.speed * 0.5 && la < f.hx + Math.min(o.hx, o.hz) + 0.2) { cap = 0; break; } } }
+        const fx0 = Math.sin(this.yaw), fz0 = Math.cos(this.yaw), look = f.hz + 1.8 + Math.abs(this.speed) * 0.45;
+        if (!hull && W && !groundOk(W, this.x + fx0 * look, this.z + fz0 * look, 0.85)) {
+          cap = 0;
+          if (this.loop && this.path.length > 2 && Math.abs(this.speed) < 0.8 && !(this._revT > 0)) { this._revT = 3.5; this.path = this.path.slice().reverse(); this.pi = Math.max(0, Math.min(this.path.length - 1, this.path.length - 1 - this.pi)); this.yaw += Math.PI; }
+        }
+        if (this.opts.yield === true && cap > 0) { for (const o of W.obstacles || []) if (o.alive && o !== this.ob && !o.trigger) { const rx = o.x - this.x, rz = o.z - this.z, al = rx * fx0 + rz * fz0, la = Math.abs(rx * fz0 - rz * fx0); if (al > 0 && al < f.hz + 3 + this.speed * 0.5 && la < f.hx + Math.min(o.hx, o.hz) + 0.2) { cap = 0; break; } } }
         if (this.opts.yield && cap > 0 && this._ahead(dt)) cap = 0; // a frame or another vehicle in the road: wait for it
         if (this.body && this.body.blocked) cap = 0;                // it has someone pinned against something: stop
         this.want = this.braking ? 0 : cap;
@@ -497,7 +970,12 @@ export class Vehicle {
     const lim = this.top * (VEH.slowAt[Math.min(this.stage, 3)] ?? 1), want = Math.min(this.want, lim), was = this.speed;
     this.speed += clamp(want - this.speed, -VEH.brake * dt, VEH.accel * dt);
     const acc = (this.speed - was) / Math.max(dt, 1e-4), fx_ = Math.sin(this.yaw), fz_ = Math.cos(this.yaw);
-    this.vx = fx_ * this.speed; this.vz = fz_ * this.speed; this.x += this.vx * dt; this.z += this.vz * dt;
+    this.vx = fx_ * this.speed; this.vz = fz_ * this.speed;
+    const ox = this.x, oz = this.z, nx = ox + this.vx * dt, nz = oz + this.vz * dt;
+    if (!hull && !this.opts.fixed && W && Math.abs(this.speed) > 0.01) {
+      if (groundOk(W, nx, nz, 0.85) && (W.waterY == null || groundOk(W, nx + fx_ * f.hz * 0.8, nz + fz_ * f.hz * 0.8, 0.45))) { this.x = nx; this.z = nz; }
+      else { this.speed = 0; this.vx = this.vz = 0; }
+    } else { this.x = nx; this.z = nz; }
     // --- body motion: lean out of the turn, pitch with the throttle, rock over rough ground
     const steerT = clamp(dt > 0 ? (turn / dt) * 0.25 : 0, -0.5, 0.5); this.steer += (steerT - this.steer) * Math.min(1, dt * 8);
     this.roll += (clamp(-this.steer * this.speed * 0.012, -0.09, 0.09) - this.roll) * Math.min(1, dt * 5);
@@ -512,14 +990,16 @@ export class Vehicle {
   }
   _place(dt) {
     const W = this.game.world, B = this.built, hover = B.spec.wheels === 'hover', hull = B.spec.wheels === 'hull';
-    let y = hull ? (W.waterY ?? -1.8) + 0.25 + Math.sin(this.t * 1.4 + this.x * 0.3) * 0.06 : W.heightAt ? W.heightAt(this.x, this.z) || 0 : 0;
+    let y = 0;
+    if (hull) y = (W.waterY ?? -1.8) + 0.25 + Math.sin(this.t * 1.4 + this.x * 0.3) * 0.06;
+    else { const gs = groundSlope(W, this.x, this.z, Math.sin(this.yaw), Math.cos(this.yaw), B.footprint.hz); y = gs.y; this._slp = dt ? (this._slp || 0) + (gs.pitch - (this._slp || 0)) * Math.min(1, dt * 10) : gs.pitch; }
     if (hover) y += Math.sin(this.t * 2.6) * 0.06;
     const G = this.group; if (!G) return;
-    G.position.set(this.x, y, this.z); G.rotation.y = this.yaw; this.y = y;
-    const hb = this.body, jt = hb ? (this.game.time || 0) - hb.hitT : 9, jolt = jt >= 0 && jt < 0.4 ? Math.sin(jt * 34) * 0.03 * (1 - jt / 0.4) * clamp(8 / hb.mass, 0.35, 2) : 0; // something ran into it: it rocks on its springs, a heavy one barely
+    G.position.set(this.x, y, this.z); G.rotation.y = this.yaw; G.rotation.x = hull ? 0 : (this._slp || 0); this.y = y;
+    const hb = this.body, jt = hb ? (this.game.time || 0) - hb.hitT : 9, jolt = hb && jt >= 0 && jt < 0.4 ? Math.sin(jt * 34) * 0.03 * (1 - jt / 0.4) * clamp(8 / hb.mass, 0.35, 2) : 0; // something ran into it: it rocks on its springs, a heavy one barely
     B.body.rotation.z = this.roll + this.rock + jolt + (this.stage >= 1 ? 0.03 : 0) + (hull ? Math.sin(this.t * 1.1) * 0.03 : 0); B.body.rotation.x = this.pitch;
     // the obstacle shots and blasts see: the box round the turned hull, drawn in a little on a diagonal so that it is not a square twice the size
-    if (this.ob) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)), f = B.footprint, k = this.static ? 1 : 1 - 0.3 * Math.abs(Math.sin(2 * this.yaw)); this.ob.x = this.x; this.ob.z = this.z; this.ob.hx = (f.hx * c + f.hz * s) * k; this.ob.hz = (f.hz * c + f.hx * s) * k; }
+    if (this.ob) { const c = Math.abs(Math.cos(this.yaw)), s = Math.abs(Math.sin(this.yaw)), f = B.footprint, k = this.static ? 1 : 1 - 0.3 * Math.abs(Math.sin(2 * this.yaw)); this.ob.x = this.x; this.ob.z = this.z; this.ob.y0 = y; this.ob.hx = (f.hx * c + f.hz * s) * k; this.ob.hz = (f.hz * c + f.hx * s) * k; }
     if (hb) hb.set(this.x, this.z, this.yaw, dt || 0, y);
     if (this._moved && this.static && this.ob && W.rebuildNav) { this._nav = (this._nav || 0) - (dt || 0); if (this._nav <= 0) { this._nav = 1.2; this._moved = false; W.rebuildNav(); } } // a parked cart that has been rolled somewhere else: the routes round it follow, once it settles
   }
@@ -527,9 +1007,9 @@ export class Vehicle {
   _ahead(dt) {
     const g = this.game, f = this.built.footprint, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), reach = f.hz + 2.6 + Math.abs(this.speed) * 0.6;
     const inRoad = (x, z, r) => { const rx = x - this.x, rz = z - this.z, al = rx * fx + rz * fz; return al > 0 && al < reach + r && Math.abs(rx * fz - rz * fx) < f.hx + r + 0.3; };
-    const pl = g.player; if (pl && pl.alive && (pl.y || 0) < 1.2 && inRoad(pl.x, pl.z, pl.radius || 1)) return true;
+    const pl = g.player; if (pl && pl.alive && (pl.y || 0) - (this.y || 0) < 1.2 && inRoad(pl.x, pl.z, pl.radius || 1)) return true;
     for (const e of g.enemies || []) if (e.alive && !(e.def && e.def.fly) && e.state !== 'drop' && inRoad(e.x, e.z, e.radius || 1)) return true;
-    for (const e of g.allyTargets || []) if (e !== pl && e.alive !== false && (e.y || 0) < 1.2 && inRoad(e.x, e.z, e.radius || 1)) return true;
+    for (const e of g.allyTargets || []) if (e !== pl && e.alive !== false && (e.y || 0) - (this.y || 0) < 1.2 && inRoad(e.x, e.z, e.radius || 1)) return true;
     // another vehicle: waited for, but not for ever (two that meet nose to nose would stand there all day)
     let veh = false; if (!(this._passT > 0)) for (const o of solidsOf(g)) if (o !== this.body && o.on && inRoad(o.x, o.z, Math.min(o.hx, o.hz))) { veh = true; break; }
     if (this._passT > 0) this._passT -= dt; this._waitT = veh ? (this._waitT || 0) + dt : 0; if (this._waitT > 4) { this._waitT = 0; this._passT = 3; }
@@ -590,7 +1070,7 @@ export class Vehicle {
     if (this._lane) { this._lane.cancel(); this._lane = null; }
     if (this.ob && !this._gave) { this.ob.alive = false; this.ob.vehicle = null; if (!this.ob.nonav && g.world.navDirty) g.world.navDirty(this.ob); else if (!this.ob.nonav && g.world.rebuildNav) g.world.rebuildNav(); }
     if (this.body && !this._gave) this.body.remove(); // (a wreck the level owns keeps its body until the rubble is cleared)
-    if (this.group) { this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (this.group.parent) this.group.parent.remove(this.group); }
+    if (this.group) { this.group.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (this.group.parent) this.group.parent.remove(this.group); }
   }
 }
 
@@ -608,4 +1088,5 @@ export const SPECS = {
   lead: (war) => ({ kind: 'lead', len: 4.6, wid: 2.3, hgt: 1.6, wheels: war ? 'tracks' : 4, cab: true, driver: true, style: 'box', lamp: true, roofRack: true }),
   wagon: (war) => ({ kind: 'wagon', len: 4.4, wid: 2.3, hgt: 1.0, wheels: 4, cab: false, driver: false, style: 'flat', cargo: war ? 'pods' : 'catering' }),
   guard: (war) => ({ kind: 'guard', len: 3.6, wid: 2.2, hgt: 1.4, wheels: war ? 'tracks' : 4, cab: true, driver: true, style: 'box', lamp: true }),
+  boat: (war) => ({ kind: 'boat', len: 5.0, wid: 2.1, hgt: 1.15, wheels: 'hull', cab: true, driver: true, lamp: true, palette: war ? [0x3c4148, 0x262a32] : [0x3aa0c0, 0xfffbe8], accents: war ? [0xe9b22a, 0xff5a2a] : [0xd8442f, 0xffd84a] }),
 };

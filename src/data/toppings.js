@@ -1,3 +1,4 @@
+// @ts-check
 // Toppings, drinks and sides: a small pick made on the mission list before each order.
 // You own them once bought or earned (they are not used up) and take up to three along; each does one modest thing
 // for that mission. A curated two dozen from the first game's eighty-three. Pure data plus the code that applies them.
@@ -52,8 +53,10 @@ export function nextTopping(save) {
 }
 
 // Apply the picks to a freshly built player (after stats are final). Timed ones are run by topTick.
+/** The player's topping state (`player.top`). The last five are only set by the toppings that use them.
+ * @typedef {{ ids: string[], dmgT: number, dmgK: number, rage: number, mend: number, repel: number, repelT: number, brace: number, cleanse: number, stand: boolean, orb?: boolean, orbDone?: boolean, wing?: number, wingDone?: boolean, special?: number }} TopState */
 export function applyToppings(p, ids, g) {
-  const S = p.stats, top = (p.top = { ids: [...ids], dmgT: 0, dmgK: 1, rage: 1, mend: 0, repel: 0, repelT: 0, brace: 1, cleanse: 1, stand: false });
+  const S = p.stats, /** @type {TopState} */ top = (p.top = { ids: [...ids], dmgT: 0, dmgK: 1, rage: 1, mend: 0, repel: 0, repelT: 0, brace: 1, cleanse: 1, stand: false });
   for (const id of ids) {
     const t = TOP_BY[id]; if (!t) continue; const [k, v] = t.fx;
     switch (k) {

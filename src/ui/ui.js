@@ -4,26 +4,35 @@ import { thumb } from './thumbs.js';
 const thImg = (id, paint, cls) => { const u = thumb(id, paint); return u ? `<img class="${cls}" src="${u}" alt="">` : ''; };
 // DOM interface: title, hub (hangar/shop + missions), dialogue, HUD, results.
 import './style.css';
+import './transitions.css';
+import './title.css';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
 import { MISSIONS } from '../data/missions.js';
-import { EXTS, applyMods } from '../mech/mods.js';
+import { PILOTS, EXTS, applyMods } from '../mech/mods.js';
 import { STORY, WING_LINES } from '../data/story.js';
 import { drawPortrait as drawPortraitHi } from './portraits.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { modWeapon } from '../mech/extras-data.js';
+import { dashName } from '../mech/frame-data.js';
 import { BIND_ACTIONS, DEFAULT_BINDS, SAVE_STATUS, slotInfo, currentSlot } from '../core/save.js';
 import { vehiclesOf } from '../game/vehkit.js';
+import { inkCss } from '../game/marks.js';
 import { BuildScreen } from './hangar-ui.js';
 import { vocFor } from './voc-data.js';
-import { ordersScreen, ordersAction, installNav, lastMission, ask } from './orders.js';
+import { ordersScreen, ordersAction, installNav, lastMission, ask, warmOrderPics } from './orders.js';
 import { HudX, hudSettingsHtml } from './hudx.js';
+import { bossHud } from './bossbar.js';
 import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
+// the goal pointer (guide-fix): badge size, the label's reach below its centre, and the clamp's margins (side, top, bottom: as the hostile arrows)
+export const GOALPTR = { size: 30, label: 38, side: 46, top: 84, bottom: 150 };
+// a five-point star path on the minimap (the goal filled gold, a side objective outlined lilac)
+const mapStar = (g, x, y, R, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r : R; if (i) g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); else g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); };
 const L = (cozy, war) => (Theme.idx ? war : cozy);
 // Market-only reading matter: the loading card, the pause card and the thank-you card draw from these.
 const COZY_NOTES = [
@@ -59,6 +68,7 @@ export const GROUPS = [
   { id: 'style', n: ['Style', 'Style'], slots: ['pattern', 'flair', 'paint'] },
 ];
 export const groupOf = (slot) => (GROUPS.find((g) => g.slots.includes(slot)) || GROUPS[0]).id;
+export const groupSlots = (g) => (g.id === 'style' && !Theme.idx ? g.slots.filter((s) => s !== 'paint') : g.slots);
 const KEYNAMES = { Mouse0: 'LMB', Mouse2: 'RMB', Escape: 'Esc', Space: 'Space',ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', AltRight: 'R Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Enter', Backspace: 'Bksp', CapsLock: 'Caps', Backquote: '`', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
 const keyName = (c) => KEYNAMES[c] || String(c || '?').replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
 
@@ -66,10 +76,15 @@ const keyName = (c) => KEYNAMES[c] || String(c || '?').replace(/^Key|^Digit/, ''
 const WROLE = { bullet: ['Quick', 'Rapid'], shell: ['Hefty', 'Heavy'], laser: ['Steady', 'Beam'], flame: ['Spray', 'Spray'], plasma: ['Splash', 'Burst'], rail: ['Skewer', 'Pierce'], missile: ['Seeking', 'Homing'], lob: ['Tossed', 'Lobbed'], blade: ['Close-up', 'Melee'] };
 const BROLE = { strike: ['Punchy', 'Strike'], guard: ['Protective', 'Defence'], help: ['Helpful', 'Support'], auto: ['Always on', 'Passive'] };
 const BKIND = { missile: 'strike', mortar: 'strike', mines: 'strike', barrage: 'strike', ring: 'strike', pulse: 'strike', ventburst: 'strike', sentry: 'strike', beacon: 'strike', shield: 'guard', armor: 'guard', jelly: 'guard', thorns: 'guard', taunt: 'guard', decoy: 'guard', opening: 'guard', blink: 'guard', repair: 'help', cleanse: 'help', chrono: 'help', field: 'help', over: 'help', copy: 'help', cool: 'auto', boost: 'auto', scale: 'auto', income: 'auto', drone: 'auto' };
+const TROLE = { guard: ['Protective', 'Guard'], move: ['Footwork', 'Mobility'], trick: ['Table Trick', 'Control'], help: ['Helpful', 'Utility'] };
+const TKIND = { sweep: 'guard', kick: 'guard', ballast: 'guard', gun: 'guard', flail: 'guard', bristle: 'guard', carve: 'move', cutback: 'move', trim: 'move', slam: 'move', snap: 'move', coolwake: 'move', tether: 'trick', veil: 'trick', autotomy: 'trick', primer: 'trick', static: 'trick', caltrop: 'trick', mend: 'help', spotter: 'help', salvage: 'help' };
+const MKIND = { plate: 'guard', screen: 'guard', glide: 'move', surge: 'move', startle: 'trick', fin: 'help', rally: 'help', sense: 'help' };
 const THIRDS = {};
 export function roleOf(p) {
   if (p.kind === 'weapon') return WROLE[p.wk] || null;
   if (p.kind === 'back') return p.bk === 'none' ? null : BROLE[BKIND[p.bk] || 'help'];
+  if (p.kind === 'tail') return p.tl ? TROLE[TKIND[p.tl] || 'help'] : null;
+  if (p.kind === 'mantle') return p.mt ? TROLE[MKIND[p.mt] || 'help'] : null;
   if (!['head', 'core', 'arms', 'legs'].includes(p.kind)) return null;
   let T = THIRDS[p.kind];
   if (!T) { const l = PART_LIST.filter((q) => q.kind === p.kind), a = l.map((q) => q.armor || 0).sort((x, y) => x - y), wt = l.map((q) => q.weight || 0).sort((x, y) => x - y); T = THIRDS[p.kind] = { hi: a[Math.floor(a.length * 0.66)], lo: wt[Math.floor(wt.length * 0.34)] }; }
@@ -160,7 +175,7 @@ export class UI {
       case 'padrebind': { const st = this.app.save.settings, inp = this.app.input; if (this.padRebind === v) { this.padRebind = null; inp.padWait = null; } else { this.padRebind = v; inp.padWait = (i) => { const nb = rebindPad({ ...PAD_DEFAULTS, ...(st.padBinds || {}) }, v, i); this.padRebind = null; if (nb) { st.padBinds = nb; this.app.applySettings(); } this._refreshSettings(); }; } this._refreshSettings(); break; }
       case 'guide': this.pauseGuide = !this.pauseGuide; this.pauseSettings = false; this.showPause(); break;
       case 'easier': { const st = this.app.save.settings; st.diff = Math.max(0, (st.diff ?? 1) - 1); this.app.applySettings(); app.retry(); break; }
-      case 'group': this.hubState.group = v; this.hubState.slot = (GROUPS.find((g) => g.id === v) || GROUPS[0]).slots[0]; this.renderHub(); break;
+      case 'group': { const g = GROUPS.find((x) => x.id === v) || GROUPS[0]; this.hubState.group = v; this.hubState.slot = groupSlots(g)[0]; this.renderHub(); break; }
       case 'fown': this.hubState.filt.own = v; this.renderHub(); break;
       case 'fclear': this.hubState.filt = { own: 'all', sp: '', role: '' }; this.renderHub(); break;
       case 'tab': if (v === 'missions' && this.hubState.tab === 'hangar' && this.build && this.build.go) { this.build.go(); break; } // same check as the launch button: an over-packed frame or unkept outfit changes
@@ -177,16 +192,19 @@ export class UI {
       case 'pose': app.photoPose(); break;
       case 'bsave': app.saveBuild(+v); break;
       case 'bload': app.loadBuild(+v); break;
-      case 'paint': app.setPaint(t.dataset.k, Number(v)); this.renderHub(); break;
+      case 'paint': if (Theme.idx) { app.setPaint(t.dataset.k, Number(v)); this.renderHub(); } break;
       case 'pilot': app.pickPilot(v); break;
       case 'ext': app.toggleExt(v); break;
       case 'mission': this.hubState.mission = v; this.renderHub(); break;
       case 'launch': app.launch(this.hubState.mission); break;
-      case 'totitle': app.gotoTitle(); break;
+      case 'totitle': app.audio.play('doorOut'); this.doorTransition('out', () => app.gotoTitle({ returning: true })); break;
+      case 'intro': app.audio.play(Theme.idx ? 'beep' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }))); break;
+      case 'skipintro': if (app.vignette) app.vignette.finish(); break;
       case 'skip': this._endDialogue(); break;
       case 'resume': app.togglePause(false); break;
       case 'abort': app.abortMission(); break;
       case 'retry': app.retry(); break;
+      case 'retryboss': app.retry({ boss: true }); break; // lost to a boss: back in at the boss, not at the start of the mission (bosskit.js startAtBoss)
       case 'continue': if (this.onContinue) { const f = this.onContinue; this.onContinue = null; f(); } break;
     }
   }
@@ -225,6 +243,7 @@ export class UI {
       <label>Difficulty</label><select data-set="diff">${[[0, tx(['Gentle', 'Recruit'])], [1, 'Standard'], [2, tx(['Spicy', 'Veteran'])]].map(([v, n]) => `<option value="${v}" ${(st.diff ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>Arrival sequences</label><select data-set="arrive">${[[1, 'Full'], [0, 'Short']].map(([v, n]) => `<option value="${v}" ${(st.arrive ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label>${tx(['Wait at the pass when ready', 'Hold at launch when ready'])}</label><select data-set="deployKey">${[[1, tx(['Yes, show start button', 'On'])], [0, tx(['No, go straight in', 'Off'])]].map(([v, n]) => `<option value="${v}" ${(st.deployKey ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <div class="sethead">Look and comfort</div>
       <label>Screen shake</label><input type="range" min="0" max="1.5" step="0.1" value="${st.shake}" data-set="shake">
       <label>Effects</label><select data-set="fxq">${[[2, 'Full'], [1, 'Lighter'], [0, 'Minimal']].map(([v, n]) => `<option value="${v}" ${(st.fxq ?? 2) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -253,30 +272,304 @@ export class UI {
   keys() { const b = { ...DEFAULT_BINDS, ...(this.app.save.settings.binds || {}) }, o = {}; for (const k of Object.keys(b)) o[k] = keyName(b[k]); return o; }
   padConfirm() { const b = this.overlayEl.querySelector('.btn[data-a="continue"], .btn[data-a="retry"]'); if (b) b.click(); }
 
-  clearScreen() { this.screen.innerHTML = ''; this.overlayEl.innerHTML = ''; }
-  fade(on) {
+  clearScreen() { this.screen.innerHTML = ''; this.overlayEl.innerHTML = ''; this._wasPaused = false; }
+  fade(on, bare = false) {
     this.fadeEl.classList.toggle('on', on);
-    if (on) this.fadeEl.innerHTML = Theme.idx ? '' : `<div class="loadcard">${this._noteHtml()}<i>one moment, setting the table…</i></div>`;
+    if (on && !bare) this.fadeEl.innerHTML = Theme.idx ? '' : `<div class="loadcard">${this._noteHtml()}<i>one moment, setting the table…</i></div>`;
+  }
+  curtain() {
+    if (this.app.hold) return;
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) return;
+    clearTimeout(this._veilT);
+    f.innerHTML = '';
+    f.classList.remove('veil-in', 'veil-out', 'defeat-dip');
+    f.classList.add('veil-snap', 'on');
+    void f.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (f.querySelector('.hpl')) { f.classList.remove('veil-snap'); return; }
+        f.classList.remove('veil-snap');
+        f.classList.add('veil-out');
+        f.classList.remove('on');
+        this._veilT = setTimeout(() => f.classList.remove('veil-out'), 360);
+      });
+    });
+  }
+  dipTo(work) {
+    if (this.app.hold) { work(); return; }
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) { work(); return; }
+    const id = (this._dipId = (this._dipId || 0) + 1);
+    clearTimeout(this._veilT);
+    for (const n of this.screen.querySelectorAll('#title, #hub')) n.classList.add('ui-out');
+    for (const n of this.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
+    f.innerHTML = '';
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip');
+    f.classList.add('veil-in', 'on');
+    this._veilT = setTimeout(() => {
+      if (id !== this._dipId) return;
+      work();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (id !== this._dipId || f.querySelector('.hpl')) { f.classList.remove('veil-in'); return; }
+          f.classList.remove('veil-in');
+          f.classList.add('veil-out');
+          f.classList.remove('on');
+          this._veilT = setTimeout(() => { if (id === this._dipId) f.classList.remove('veil-out'); }, 360);
+        });
+      });
+    }, 168);
+  }
+  battleVeil(kind, on) {
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) return;
+    clearTimeout(this._veilT);
+    const cls = kind === 'lose' ? 'vc-lose' : 'vc-win';
+    if (on) {
+      const ti = Theme.idx, lose = kind === 'lose';
+      const head = ti
+        ? (lose ? '◈ SIGNAL SEVERED' : '◈ OBJECTIVE COMPLETE')
+        : (lose ? '✦ Stepping Aside ✦' : '✦ Course Served ✦');
+      const sub = ti
+        ? (lose ? 'EMERGENCY PILOT EXTRACTION…' : 'COMPILING SORTIE TELEMETRY…')
+        : (lose ? 'Catching our breath for a moment…' : 'Tallying the tip jar…');
+      f.innerHTML = `<div class="veil-card ${cls}" aria-hidden="true"><b>${esc(head)}</b><small>${esc(sub)}</small></div>`;
+      f.classList.remove('veil-snap', 'veil-out', 'veil-in', 'veil-dawn');
+      if (lose) f.classList.add('defeat-dip');
+      f.classList.add('on');
+    } else {
+      f.classList.remove('defeat-dip', 'veil-in', 'veil-snap');
+      f.classList.add('veil-out');
+      f.classList.remove('on');
+      this._veilT = setTimeout(() => {
+        f.classList.remove('veil-out');
+        if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+      }, 360);
+    }
+  }
+  prologueTransition(work) {
+    if (this.app.hold) { work(); return; }
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) { work(); return; }
+    const id = (this._dipId = (this._dipId || 0) + 1);
+    clearTimeout(this._veilT);
+    for (const n of this.screen.querySelectorAll('#title, #hub')) n.classList.add('door-out');
+    const ti = Theme.idx;
+    const head = ti ? '▷ ARCHIVE RECORD 00' : '❦ Prologue ❦';
+    const sub = ti ? 'RECONSTRUCTING MEMORY LOG…' : 'Before the first shift…';
+    f.innerHTML = `<div class="veil-card vc-prologue" aria-hidden="true"><b>${esc(head)}</b><small>${esc(sub)}</small></div>`;
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
+    f.classList.add('veil-in', 'on');
+    this._veilT = setTimeout(() => {
+      if (id !== this._dipId) return;
+      work();
+      setTimeout(() => {
+        if (id !== this._dipId || f.querySelector('.hpl')) { f.classList.remove('veil-in'); return; }
+        f.classList.remove('veil-in');
+        f.classList.add('veil-out');
+        f.classList.remove('on');
+        this._veilT = setTimeout(() => {
+          if (id === this._dipId) {
+            f.classList.remove('veil-out');
+            if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+          }
+        }, 380);
+      }, 150);
+    }, 210);
+  }
+  dawnVeil() {
+    if (this.app.hold) return;
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) return;
+    const id = (this._dipId = (this._dipId || 0) + 1);
+    clearTimeout(this._veilT);
+    f.innerHTML = '<div class="veil-card vc-dawn" aria-hidden="true"></div>';
+    f.classList.remove('veil-in', 'veil-out', 'defeat-dip');
+    f.classList.add('veil-snap', 'on');
+    void f.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (id !== this._dipId || f.querySelector('.hpl')) { f.classList.remove('veil-snap'); return; }
+        f.classList.remove('veil-snap');
+        f.classList.add('veil-dawn');
+        f.classList.remove('on');
+        this._veilT = setTimeout(() => {
+          if (id === this._dipId) {
+            f.classList.remove('veil-dawn');
+            if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+          }
+        }, 900);
+      });
+    });
+  }
+  passPreFade() {
+    if (this.app.hold) return;
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) return;
+    clearTimeout(this._veilT);
+    f.innerHTML = '<div class="veil-card vc-pass" aria-hidden="true"></div>';
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
+    f.classList.add('veil-in', 'on');
+  }
+  doorTransition(dir, swapFn) {
+    if (this.app.hold) { swapFn(); return; }
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.dipTo(swapFn);
+      return;
+    }
+    const id = (this._dwId = (this._dwId || 0) + 1);
+    const old = this.root.querySelector('#door-wipe');
+    if (old) old.remove();
+    const goingIn = dir !== 'out';
+    for (const n of this.screen.querySelectorAll('#title')) n.classList.add('door-out');
+    for (const n of this.screen.querySelectorAll('#hub')) n.classList.add('ui-out');
+    for (const n of this.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
+    const ti = Theme.idx;
+    const MODES = {
+      in: [['✦ Kitchen Open ✦', 'Step right in'], ['◈ HANGAR BAY 01', 'BULKHEAD UNLOCKED']],
+      out: [['✦ Harbour Plaza ✦', 'Fresh air outside'], ['◈ ARK SURFACE', 'SEALING BAY 01']],
+      'range-out': [['✦ Back to the Bench ✦', 'Practice wrapped up'], ['◈ HANGAR BAY 01', 'EXITING TEST RANGE']],
+      'return-kitchen': [['✦ Back to the Kitchen ✦', 'Apron on, kettle warm'], ['◈ HANGAR BAY 01', 'SORTIE DEBRIEF FILED']],
+      'return-orders': [['✦ Catering Orders ✦', 'Checking the board'], ['◈ OPS MANIFEST', 'REVIEWING DIRECTIVES']],
+      abort: [['✦ Order Pulled ✦', 'Heading back inside'], ['◈ SORTIE SCRUBBED', 'RETURNING TO BAY']],
+    };
+    const pair = (MODES[dir] || MODES.in)[ti];
+    const head = pair[0], sub = pair[1];
+    const node = el(`<div id="door-wipe" class="shut dir-${goingIn ? 'in' : 'out'}" aria-hidden="true"><div class="dw-leaf dw-l"><i class="dw-val"></i><div class="dw-pane"></div><div class="dw-wain"></div><i class="dw-pull"></i></div><div class="dw-leaf dw-r"><i class="dw-val"></i><div class="dw-pane"></div><div class="dw-wain"></div><i class="dw-pull"></i></div><div class="dw-badge"><b>${esc(head)}</b><small>${esc(sub)}</small></div></div>`);
+    this.root.insertBefore(node, this.fadeEl);
+    setTimeout(() => {
+      if (id !== this._dwId || !node.isConnected) return;
+      node.classList.remove('shut');
+      node.classList.add('held');
+      setTimeout(() => {
+        if (id !== this._dwId || !node.isConnected) return;
+        swapFn();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (id !== this._dwId || !node.isConnected) return;
+            node.classList.remove('held');
+            node.classList.add('open');
+            setTimeout(() => { if (node.isConnected) node.remove(); }, 460);
+          });
+        });
+      }, 105);
+    }, 190);
+  }
+  layerTransition(wasWar, swapFn) {
+    if (this.app.hold) { swapFn(); return; }
+    const id = (this._lwId = (this._lwId || 0) + 1);
+    const old = this.root.querySelector('#layer-wipe');
+    if (old) old.remove();
+    const strips = Array.from({ length: 7 }, (_, i) => `<i class="lw-strip" style="top:${(i * 14.5 - 1.2).toFixed(1)}vh;--i:${i};--d:${i % 2 ? 1 : -1}"></i>`).join('');
+    const node = el(`<div id="layer-wipe" class="${wasWar ? 'from-horror' : 'from-cozy'} shut" aria-hidden="true"><i class="lw-bloom"></i>${strips}</div>`);
+    this.root.insertBefore(node, this.fadeEl);
+    setTimeout(() => {
+      if (id !== this._lwId || !node.isConnected) return;
+      node.classList.remove('shut');
+      node.classList.add('held');
+      swapFn();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (id !== this._lwId || !node.isConnected) return;
+          node.classList.remove('held');
+          node.classList.add('open');
+          setTimeout(() => { if (node.isConnected) node.remove(); }, 620);
+        });
+      });
+    }, 155);
+  }
+  ghostHub(includeTop = false) {
+    if (this.app.hold) return;
+    for (const g of this.root.querySelectorAll('.hub-ghost')) g.remove();
+    const wrap = el('<div class="hub-ghost" aria-hidden="true"></div>');
+    let count = 0;
+    const pb = this.screen.querySelector('#photobar');
+    if (pb) {
+      const c = pb.cloneNode(true);
+      c.removeAttribute('id');
+      c.classList.add('photo-ghost');
+      for (const q of c.querySelectorAll('[id]')) q.removeAttribute('id');
+      wrap.append(c);
+      count++;
+    } else {
+      const hub = this.screen.querySelector('#hub');
+      if (hub) {
+        const sel = (includeTop ? '.topbar, ' : '') + '.bleft, .bright, .bgo, .left.orders, .ocol, .right.odetail, .obar';
+        for (const p of hub.querySelectorAll(sel)) {
+          const c = p.cloneNode(true);
+          c.removeAttribute('id');
+          for (const q of c.querySelectorAll('[id]')) q.removeAttribute('id');
+          wrap.append(c);
+          count++;
+        }
+      }
+    }
+    if (!count) return;
+    this.root.insertBefore(wrap, this.hudEl);
+    setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 230);
   }
   // one card from the market's reading matter; they come round in order so you see them all
   _noteHtml() { const [k, t] = COZY_NOTES[(this._noteI = ((this._noteI ?? ((Math.random() * COZY_NOTES.length) | 0)) + 1) % COZY_NOTES.length)]; return `<div class="note"><b>${esc(k)}</b><p>${esc(t)}</p></div>`; }
 
   // ---------------- title ----------------
-  showTitle() {
-    const s = this.app.save;
-    const st = s.settings;
+  showTitle(fromIntro = false, returning = false) {
+    const s = this.app.save, ti = Theme.idx;
+    this._lastHubTab = '';
     this.clearScreen();
+    const parts = w('subtitle').split('\x20\x2f\x2f\x20'), eye = parts[0] || '', tag = parts[1] || eye;
+    const cleared = MISSIONS.filter((m) => s.missions[m.id]?.cleared).length;
+    const rawPilot = PILOTS[s.pilot] ? tx(PILOTS[s.pilot].name) : '';
+    const pilotName = rawPilot.split('\x20\x2f\x2f\x20').pop() || '';
+    const slotN = currentSlot() + 1;
+    const warSub = s.finished
+      ? 'CHORUS SEVERED · MANIFEST OPEN'
+      : s.started
+        ? 'FRAME LINK ACTIVE · READY FOR DEPLOYMENT'
+        : 'COLD BOOT · AWAITING OPERATOR';
+    const todLab = ti ? '' : cleared >= 8 ? ' · Twilight' : cleared >= 4 ? ' · Sunset' : ' · Morning';
+    const dossier = s.started
+      ? `<div class="t-dossier"><div class="td-top"><span>${ti ? `SLOT 0${slotN}` : `Table #${slotN}`}${esc(todLab)}</span>${pilotName ? `<b>${esc(pilotName)}</b>` : ''}</div><div class="td-bot"><span>${cleared} / ${MISSIONS.length} ${ti ? 'OPS' : 'courses'}</span><span class="td-pay"><i class="coin"></i>${s.scrap.toLocaleString()} ${esc(w('scrap'))}</span></div></div>`
+      : '';
+    const canLayer = !!(s.broke || s.finished || s.theme === 'horror');
+    const curSlot = currentSlot(), slots = slotInfo();
+    const slotRow = `<div class="t-slots" role="group" aria-label="${ti ? 'Save slot' : 'Table slot'}"><span class="ts-lbl">${ti ? 'SLOT' : 'Table'}</span>${slots.map((si, i) => {
+      const tag2 = si ? (si.broken ? '!' : `${si.cleared}/${MISSIONS.length}`) : (ti ? 'EMPTY' : 'new');
+      return `<button class="tslot ${i === curSlot ? 'is-on' : ''}" data-a="saveslot" data-v="${i}" aria-pressed="${i === curSlot}" title="${ti ? `Slot 0${i + 1}` : `Table #${i + 1}`} · ${esc(tag2)}"><b>${ti ? `0${i + 1}` : `#${i + 1}`}</b><small>${esc(tag2)}</small></button>`;
+    }).join('')}</div>`;
+    const menuFoot = ti ? 'ARK SECTOR 09 · ENCRYPTED LINK' : 'Freshly plated · Warm seats waiting';
+    const isComplete = !!(s.finished || cleared >= MISSIONS.length);
+    const filSvg = ti
+      ? ['tf-tl', 'tf-tr', 'tf-bl', 'tf-br'].map((c) => `<svg class="t-fil ${c}" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 13V1h12M5 1v3M1 5h3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`).join('')
+      : ['tf-tl', 'tf-tr', 'tf-bl', 'tf-br'].map((c) => `<svg class="t-fil ${c}" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 23C3 11 11 3 23 3M6 16c2-5 5-8 10-10M8.5 8.5c3.2 0 5.2 2 5.2 5.2-3.2 0-5.2-2-5.2-5.2Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="3" r="1.5" fill="currentColor"/><circle cx="3" cy="23" r="1.5" fill="currentColor"/></svg>`).join('');
+    const sealHtml = isComplete
+      ? (ti
+        ? `<div class="t-seal" title="All operations cleared"><span>CLEARED</span></div>`
+        : `<div class="t-seal" title="All courses plated"><svg viewBox="0 0 48 54" aria-hidden="true"><path d="M18 39l-4 13 6-3 4 4 3-12M30 39l4 13-6-3-4 4-3-12" fill="#982419" stroke="#5e120b" stroke-width="1.4" stroke-linejoin="round"/><path d="M24 3c3 0 4.5 2.3 7.2 3.4 2.7 1.1 5.6.3 7.7 2.4 2.1 2.1 1.3 5 2.4 7.7C42.4 19.2 44.7 20.7 44.7 23.7s-2.3 4.5-3.4 7.2c-1.1 2.7-.3 5.6-2.4 7.7-2.1 2.1-5 1.3-7.7 2.4-2.7 1.1-4.2 3.4-7.2 3.4s-4.5-2.3-7.2-3.4c-2.7-1.1-5.6-.3-7.7-2.4-2.1-2.1-1.3-5-2.4-7.7C5.6 28.2 3.3 26.7 3.3 23.7s2.3-4.5 3.4-7.2c1.1-2.7.3-5.6 2.4-7.7 2.1-2.1 5-1.3 7.7-2.4C19.5 5.3 21 3 24 3Z" fill="#c23829" stroke="#6c170f" stroke-width="1.6"/><circle cx="24" cy="23.7" r="13.5" fill="#a82a1d" stroke="#f6d57a" stroke-width="1.5" stroke-dasharray="2.4 1.6"/><path d="M24 14.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z" fill="#f9dd86" stroke="#7a1c12" stroke-width="0.9" stroke-linejoin="round"/></svg></div>`)
+      : '';
     this.screen.append(el(`
-      <div id="title">
-        <div class="logo">${esc(w('title'))}</div>
-        <div class="sub">${esc(w('subtitle'))}</div>
-        <div class="menu">
-          <button class="btn" data-a="start">${esc(s.started ? w('cont') : w('start'))}</button>
-          ${s.started ? `<button class="btn alt" data-a="newgame">${Theme.idx ? 'Purge Record' : 'Start Fresh'}</button>` : ''}
-          <button class="btn alt" data-a="settings">${Theme.idx ? 'Calibration' : 'Settings'}</button>
-          ${this.settingsOpen ? `<div class="panel setwrap">${this._settingsHtml(true)}</div>` : ''}
+      <div id="title" class="${fromIntro ? 'from-intro' : returning ? 'title-ret' : ''}">
+        <div class="t-board">
+          <div class="t-sheet">
+            ${filSvg}${sealHtml}
+            <div class="t-eyebrow">${ti ? `<i class="t-led" aria-hidden="true"></i><span>${esc(eye)} · ${esc(tag)}</span>` : `<span class="t-orn" aria-hidden="true">✦</span><span>${esc(eye)}</span><span class="t-orn" aria-hidden="true">✦</span>`}</div>
+            <div class="logo">${esc(w('title'))}</div>
+            <div class="sub">${ti ? `<span class="sub-rule" aria-hidden="true"></span><span class="sub-tag">${esc(warSub)}</span>` : `<span class="sub-line" aria-hidden="true"></span><span class="sub-tag">${esc(tag)}</span><span class="sub-line" aria-hidden="true"></span>`}</div>
+            ${dossier}
+            <div class="t-sec">${ti ? 'DIRECTIVES' : 'Today\u2019s Menu'}</div>
+            <div class="menu">
+              <button class="btn t-primary" data-a="start"><i class="bi" aria-hidden="true">${ti ? '◈' : '★'}</i><span>${esc(s.started ? w('cont') : w('start'))}</span><b class="bchv" aria-hidden="true">${ti ? '▸' : 'Serve ▸'}</b></button>
+              ${s.started ? `<button class="btn alt t-reset" data-a="newgame"><i class="bi" aria-hidden="true">↺</i><span>${ti ? 'Purge Record' : 'Start Fresh'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>` : ''}
+              <button class="btn alt" data-a="intro"><i class="bi" aria-hidden="true">${ti ? '▷' : '❦'}</i><span>Prologue</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>
+              <button class="btn alt ${this.settingsOpen ? 'on' : ''}" data-a="settings"><i class="bi" aria-hidden="true">⚙</i><span>${ti ? 'Calibration' : 'Settings'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">${this.settingsOpen ? '▾' : '▸'}</b></button>
+              ${canLayer ? `<button class="btn alt t-layer" data-a="layer"><i class="bi" aria-hidden="true">◐</i><span>${ti ? 'Market Layer' : 'War Layer'}</span><i class="bdots" aria-hidden="true"></i><kbd class="bkbd">F9</kbd></button>` : ''}
+              ${this.settingsOpen ? `<div class="panel setwrap">${this._settingsHtml(true)}</div>` : ''}
+            </div>
+            ${slotRow}
+            <div class="t-mfoot">${esc(menuFoot)}</div>
+          </div>
         </div>
-        <div class="foot">${(() => { const k = this.keys(); return `${k.up}${k.left}${k.down}${k.right} move · Mouse aim · LMB / RMB ${L('utensils', 'weapons')} · ${k.dash} dash · ${k.special} ${L('driver', 'pilot')} special · ${k.packL} / ${k.packR} ${L('packs', 'back units')} · ${k.vent} ${L('cool off', 'vent')} · Esc pause · gamepad supported`; })()}</div>
+        <div class="foot">${(() => { const k = this.keys(); return `<span class="fk"><kbd>${esc(k.up + k.left + k.down + k.right)}</kbd> move</span><span class="fk"><kbd>LMB/RMB</kbd> ${L('utensils', 'weapons')}</span><span class="fk"><kbd>${esc(k.dash)}</kbd> dash</span><span class="fk fk-ext"><kbd>${esc(k.special)}</kbd> special</span><span class="fk fk-ext"><kbd>${esc(k.packL)}/${esc(k.packR)}</kbd> ${L('packs', 'units')}</span><span class="fk fk-ext"><kbd>${esc(k.vent)}</kbd> ${L('cool off', 'vent')}</span><span class="fk fk-spin">↻ ${L('drag to spin', 'drag frame')}</span>`; })()}</div>
       </div>`));
   }
 
@@ -285,15 +578,17 @@ export class UI {
   nameCard(title, sub = '', dur = 2.4, kind = 'open') {
     const c = this.cineEl; clearTimeout(this._cineT);
     if (!title) { c.classList.add('out'); this._cineT = setTimeout(() => { c.className = 'hidden'; c.querySelector('.lab').textContent = ''; }, 320); return; }
-    c.className = kind; void c.offsetWidth;
+    if (c.className === kind) { c.className = 'hidden'; void c.offsetWidth; }
+    c.className = kind;
     c.querySelector('.cn').textContent = title; c.querySelector('.cs').textContent = sub || ''; c.querySelector('.lab').textContent = '';
     this._cineT = setTimeout(() => this.nameCard(null), dur * 1000);
   }
   // the district the opening pass is crossing
-  cineLabel(text) { const l = this.cineEl.querySelector('.lab'); l.textContent = text || ''; l.classList.remove('in'); void l.offsetWidth; l.classList.add('in'); }
+  cineLabel(text) { const l = this.cineEl.querySelector('.lab'); l.textContent = text || ''; if (l.classList.contains('in')) { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } else l.classList.add('in'); }
   // the war layer shows in the corners of the page for a blink
   bleed() { this.root.classList.add('bleed'); clearTimeout(this._bleedT); this._bleedT = setTimeout(() => this.root.classList.remove('bleed'), 150); }
   showPhoto() {
+    this.ghostHub(true);
     this.clearScreen();
     this.screen.append(el(`<div id="photobar" class="panel"><button class="btn small" data-a="snap">${Theme.idx ? 'Capture' : 'Snap'}</button><button class="btn alt small" data-a="pose">Pose</button><button class="btn alt small" data-a="photoexit">Back</button><span>Drag to orbit and tilt · wheel to zoom · ${esc(this.keys().up)} / ${esc(this.keys().down)} raise and lower · Esc to leave</span></div>`));
   }
@@ -311,6 +606,19 @@ export class UI {
 
   renderHub() {
     const app = this.app, s = app.save, hs = this.hubState, ti = Theme.idx;
+    const prevTab = this._lastHubTab, prevTheme = this._lastHubTheme;
+    if (hs.tab === 'hangar' && prevTab === 'hangar' && prevTheme === Theme.name && this.screen.querySelector('#bleft') && !this.screen.querySelector('#photobar')) {
+      const sc = document.getElementById('hubscrap'); if (sc) sc.innerHTML = `<i class="coin"></i>${s.scrap.toLocaleString()} <small>${esc(w('scrap'))}</small>`;
+      const zm = this.screen.querySelector('.topbar [data-a="zoom"] .tbl'); if (zm) zm.textContent = 'Magnify' + (app.px.inspect > 1 ? ' ' + app.px.inspect + 'x' : '');
+      this.build.refresh();
+      return;
+    }
+    const swap = !app.hold && (prevTab !== hs.tab || prevTheme !== Theme.name);
+    const enter = !app.hold && !prevTab;
+    if (!app.hold && prevTheme === Theme.name && ((prevTab && prevTab !== hs.tab) || this.screen.querySelector('#photobar'))) {
+      this.ghostHub(false);
+    }
+    this._lastHubTab = hs.tab; this._lastHubTheme = Theme.name;
     const scroll = this.screen.querySelector('.parts')?.scrollTop || 0;
     this.clearScreen();
     const hub = el(`<div id="hub">
@@ -338,7 +646,18 @@ export class UI {
     this.screen.append(hub);
     const pl = this.screen.querySelector('.parts');
     if (pl) pl.scrollTop = scroll;
-    if (hs.tab === 'hangar') this._renderSheet(null);
+    if (hs.tab === 'hangar') {
+      this._renderSheet(null);
+      if (this.build && this.build._fit) {
+        this.build.fitR = null;
+        this.build._fit(0, hub);
+        this.build.fitT = 0.45;
+      }
+      setTimeout(() => { try { warmOrderPics(this); } catch (e) { /* idle warm only */ } }, 900);
+    }
+    if (swap) hub.classList.add('hub-swap');
+    if (enter) hub.classList.add('hub-enter');
+    if (swap || enter) setTimeout(() => { if (hub.isConnected) hub.classList.remove('hub-swap', 'hub-enter'); }, 340);
   }
 
   _renderSheet(previewId) { this.build.sheet(previewId); } // the stat sheet lives with the build screen (hangar-ui.js)
@@ -415,7 +734,8 @@ export class UI {
     d.i++;
     if (d.i >= d.sc.beats.length) { this._endDialogue(); return; }
     const raw = d.sc.beats[d.i], b = Array.isArray(raw.t) ? { ...raw, t: tx(raw.t) } : raw; // a line may differ by layer
-    const turned = b.s === 'T.A.B.S.' && d.last === 'Tabs'; d.last = b.s; // the moment Tabs changes voice: mark it
+    const prevSpeaker = d.last;
+    const turned = b.s === 'T.A.B.S.' && prevSpeaker === 'Tabs'; d.last = b.s; // the moment Tabs changes voice: mark it
     d.turnT = turned ? this.t : undefined; // the portrait wipes from the kitchen cat to the one in the headset (ui/portraits.js)
     // the Chorus is drawn as grown guests until the line that says who they are (mission 9), and as hatchlings from then on
     if (/^(m9_post|m10|m10_post)$/.test(d.id) || (d.id === 'm9' && /They are the Chorus/.test(b.t))) d.knows = true;
@@ -424,6 +744,10 @@ export class UI {
     d.who.textContent = b.s;
     d.who.className = 'who' + (b.s === 'You' ? ' you' : '') + (b.s === 'The Chorus' ? ' chorus' : '') + (turned ? ' turned' : '');
     if (turned || shown) { d.cv.classList.remove('turned'); void d.cv.offsetWidth; d.cv.classList.add('turned'); this.app.audio.play('chime', { vol: 0.5, pitch: 0.7 }); }
+    else if (prevSpeaker && prevSpeaker !== b.s) {
+      const box = d.node.querySelector('.dbox');
+      if (box) this._kick(box, 'speaker-swap');
+    }
     d.txt.className = 'txt' + (b.s === 'SYSTEM' ? ' glitch' : '');
     d.txt.textContent = '';
     if (b.s === 'SYSTEM' || b.m === 'glitch') this.app.audio.play('glitch', { vol: 0.4 });
@@ -442,7 +766,11 @@ export class UI {
     if (!d) return;
     this.dlg = null;
     document.body.classList.remove('talking');
-    d.node.remove();
+    if (this.app.hold) d.node.remove();
+    else {
+      d.node.classList.add('d-out');
+      setTimeout(() => { if (d.node.isConnected) d.node.remove(); }, 230);
+    }
     if (d.onDone) d.onDone();
   }
 
@@ -467,7 +795,7 @@ export class UI {
       <div id="h-arrows">${'<i class="tarrow hidden"></i>'.repeat(10)}</div>
       <div class="arms">
         <div class="panel wslot" id="h-wl">${thImg(parts.wl.id, this.app.save.paint, 'wi')}<div class="key"><span>LMB</span><span>${ti ? 'L' : 'Left'}</span></div><div class="nm">${esc(parts.wl.name[ti])}</div><div class="meter"><i></i></div></div>
-        <div class="panel wslot small" id="h-dash"><div class="key"><span>${esc(K.dash)}</span><span class="cdn"></span></div><div class="nm">${{ boost: 'Dash', jump: 'Jump', ram: 'Ram' }[p.stats.dash.type]}</div><div class="meter"><i></i></div></div>
+        <div class="panel wslot small" id="h-dash"><div class="key"><span>${esc(K.dash)}</span><span class="cdn"></span></div><div class="nm">${esc(dashName(p.stats.dash.type, Theme.idx))}</div><div class="meter"><i></i></div></div>
         <div class="panel wslot" id="h-spec"><div class="key"><span>${esc(K.special)}</span><span class="cdn">${ti ? 'Pilot' : 'Driver'}</span></div><div class="nm">${esc(p.pilot.special[ti])}</div><div class="meter"><i></i></div></div>
         ${[0, 1].map((i) => (p.backs[i].bk !== 'none' ? `<div class="panel wslot" id="h-back${i}">${thImg(p.backs[i].id, this.app.save.paint, 'wi')}<div class="key"><span>${esc(p.backs[1 - i].bk === 'none' ? K.packL : i ? K.packR : K.packL)}</span><span class="bn"></span></div><div class="nm">${esc(p.backs[i].name[ti])}</div><div class="meter"><i></i></div></div>` : '')).join('')}
         <div class="panel wslot" id="h-wr">${thImg(parts.wr.id, this.app.save.paint, 'wi')}<div class="key"><span>RMB</span><span>${ti ? 'R' : 'Right'}</span></div><div class="nm">${esc(parts.wr.name[ti])}</div><div class="meter"><i></i></div></div>
@@ -480,10 +808,12 @@ export class UI {
     };
     this.helpT = this.app.save.missions.m1?.cleared ? 6 : 9;
     this.mapT = 0; this.buffT = 0; this.buffKey = ''; this._ha = {};
+    if (game && game.world) this._mapBake = this._bakeMap(game.world, ti); // baked behind the loading screen rather than on Frame 1 of the fly-over
     this.tut = { id: null, hold: 0, moved: 0, lx: p.x, lz: p.z, doneT: 0, wait: 2.5 };
     this.app.save.tut = this.app.save.tut || {};
     if (this.app.save.missions.m1?.cleared || game.mission.id !== 'm1') { this.helpT = 0; this.h.help.style.display = 'none'; } // the controls box is for the very first outing only
     this.hudx.show(game);
+    bossHud.mount(this.hudEl); // the boss bar's second storey: phases, stagger, parts, the attack call, the hit cue (ui/bossbar.js)
   }
   hideHud() {
     this.wingCard(null);
@@ -526,7 +856,7 @@ export class UI {
       el.querySelector('.bn').textContent = (b.bk === 'repair' ? '×' + p.chargesArr[i] + ' ' : '') + (cdLeft || (['drone', 'boost', 'armor', 'cool', 'scale', 'income'].includes(b.bk) ? 'auto' : b.bk === 'repair' ? '' : r >= 1 ? L('ready', 'RDY') : ''));
     }
     { // the goal with its distance, and the sub-goal on a line of its own
-      const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '' /* (kept together: the unit used to wrap onto a line of its own) */, gt = O.text + gd;
+      const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '' /* (kept together: the unit used to wrap onto a line of its own) */, gt = O.text + gd;
       if (h.goal._t !== gt) { h.goal._t = gt; h.goal.textContent = gt; }
       if (!h.sub && h.goal.parentNode) { h.sub = document.createElement('div'); h.sub.className = 'subgoal'; h.goal.after(h.sub); }
       if (h.sub && h.sub._t !== (O.sub || '')) { h.sub._t = O.sub || ''; h.sub.textContent = O.sub || ''; h.sub.style.display = O.sub ? '' : 'none'; }
@@ -654,18 +984,44 @@ export class UI {
     return { world: W, ti, cv, cs, x0, z0 };
   }
   // A compass at the edge of the screen for the current goal, with the distance; hidden while the goal is in view.
+  // Its own look (guide-fix): a gold star badge with a small pointer on its rim, never a hostile's triangle or colour, and the
+  // hostile arrows' clamp plus a check against the panels' boxes, so it never sits on the objective panel, the map or the bars.
   _hudGoal(game) {
-    let el = this._goalEl;
-    if (!el || !el.isConnected) { el = this._goalEl = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;font:700 13px/1 var(--font, monospace);letter-spacing:.06em;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7);will-change:transform;display:none'; el.innerHTML = '<i style="display:inline-block;width:0;height:0;border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:15px solid currentColor;vertical-align:middle;margin-right:5px"></i><span></span>'; this.hudEl.appendChild(el); }
+    let el = this._goalEl; const ti = Theme.idx;
+    if (!el || !el.isConnected || el._ti !== ti) {
+      if (el && el.isConnected) el.remove();
+      const ink = inkCss('goal'), bg = ti ? 'rgba(8,12,10,.86)' : 'rgba(255,250,232,.94)', edge = ti ? '#000' : '#5a3a00';
+      el = this._goalEl = document.createElement('div'); el._ti = ti; el.className = 'goalptr';
+      el.style.cssText = `position:absolute;left:0;top:0;width:${GOALPTR.size}px;height:${GOALPTR.size}px;pointer-events:none;will-change:transform;display:none;color:${ink}`;
+      el.innerHTML = `<i style="position:absolute;left:50%;top:50%;width:0;height:0;margin-top:-6px;border-top:6px solid transparent;border-bottom:6px solid transparent;border-left:10px solid currentColor;transform-origin:0 6px"></i>`
+        + `<b style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:50%;background:${bg};border:2px solid currentColor;box-shadow:0 0 0 1px ${edge};font:20px/1 'Segoe UI Symbol',sans-serif">★</b>`
+        + `<span style="position:absolute;left:50%;top:${GOALPTR.size + 3}px;transform:translateX(-50%);font:700 15px/1 var(--font, monospace);letter-spacing:.04em;white-space:nowrap;text-shadow:1px 0 0 ${edge},-1px 0 0 ${edge},0 1px 0 ${edge},0 -1px 0 ${edge},0 1px 3px rgba(0,0,0,.6)"></span>`;
+      this.hudEl.appendChild(el);
+    }
     const gl = this._goal, p = game.player;
     if (!gl || !p || game.state !== 'play') { el.style.display = 'none'; return; }
-    const W = window.innerWidth, H = window.innerHeight, m = 74, cx = W / 2, cy = H / 2;
+    const W = window.innerWidth, H = window.innerHeight, cx = W / 2, cy = H / 2, r = GOALPTR.size / 2;
     _v.set(gl.x, 1.5, gl.z); this.app.px.worldToScreen(_v, _s);
     if (_s.x > 60 && _s.x < W - 60 && _s.y > 60 && _s.y < H - 60) { el.style.display = 'none'; return; }
-    const dx = _s.x - cx, dy = _s.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - m) / Math.max(1, Math.abs(dy))), ang = Math.atan2(dy, dx);
-    el.style.display = 'block'; el.style.color = Theme.idx ? '#2ee6ff' : '#ff5a7a';
-    el.firstChild.style.transform = `rotate(${ang}rad)`; el.lastChild.textContent = Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m';
-    el.style.transform = `translate(${Math.round(cx + dx * k)}px, ${Math.round(cy + dy * k)}px) translate(-50%, -50%)`;
+    const dx = _s.x - cx, dy = _s.y - cy, ang = Math.atan2(dy, dx);
+    const k = Math.min((cx - GOALPTR.side) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? GOALPTR.bottom : GOALPTR.top)) / Math.max(1, Math.abs(dy))); // the hostile arrows' clamp: clear of the bars along the bottom and the panels along the top
+    let ax = cx + dx * k, ay = cy + dy * k;
+    // the panels' boxes (refreshed twice a second): pushed off any it would overlap, the shortest way that stays on screen
+    if ((this._gpT = (this._gpT || 0) - 1) <= 0) { this._gpT = 30; this._gpR = [...this.hudEl.querySelectorAll('.obj, .tr, .vitals, .arms, #h-boss:not(.hidden), #h-mini:not(.hidden), #h-tut:not(.hidden)')].map((n) => n.getBoundingClientRect()).filter((b) => b.width > 0); }
+    for (let it = 0; it < 3; it++) {
+      let hit = false;
+      for (const b of this._gpR || []) {
+        const x0 = ax - r - 4, x1 = ax + r + 4, y0 = ay - r - 4, y1 = ay + r + GOALPTR.label;
+        if (x1 < b.left || x0 > b.right || y1 < b.top || y0 > b.bottom) continue;
+        hit = true; let bx = 0, by = 0, bd = 1e9;
+        for (const [ox, oy] of [[0, b.top - y1 - 2], [0, b.bottom - y0 + 2], [b.left - x1 - 2, 0], [b.right - x0 + 2, 0]]) { const nx = ax + ox, ny = ay + oy, d = Math.abs(ox) + Math.abs(oy); if (nx > r + 6 && nx < W - r - 6 && ny > r + 6 && ny < H - r - GOALPTR.label && d < bd) { bd = d; bx = ox; by = oy; } }
+        ax += bx; ay += by;
+      }
+      if (!hit) break;
+    }
+    el.style.display = 'block';
+    el.firstChild.style.transform = `rotate(${ang}rad) translateX(${r + 1}px)`; el.lastChild.textContent = Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m';
+    el.style.transform = `translate(${Math.round(ax - r)}px, ${Math.round(ay - r)}px)`;
   }
   _drawMap(game) {
     const g = this.h.map, S = g.canvas.width, c = S / 2, px = this.app.px, p = game.player, ti = Theme.idx;
@@ -703,10 +1059,16 @@ export class UI {
         if (t) { const [oa, ob] = P(t.x, t.z); g.fillRect(oa - 2, ob - 2, 4, 4); } else if (sv.eta() < 99) { g.font = '7px monospace'; g.fillText(Math.ceil(sv.eta()) + 's', Math.min(S - 16, ha + 3), Math.max(8, hb + 2)); } } }
     for (const v of vehiclesOf(game)) { if (!v.alive || v.x === undefined || !v.active) continue; const [oa, ob] = P(v.x, v.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillStyle = v.team === 1 ? '#ff4a5a' : v.team === 0 ? (ti ? '#2ee6ff' : '#3aa85a') : (ti ? '#b8b8c0' : '#8a6a4a'); g.fillRect(oa - 1.5, ob - 1, 3, 2); }
     if (W.waterLife) { g.fillStyle = ti ? '#c8fff0' : '#ffffff'; for (const bt of W.waterLife.boats) { if (bt.x === undefined) continue; const [oa, ob] = P(bt.x, bt.z); g.fillRect(oa - 1, ob - 0.5, 2, 1.5); } }
-    { // the current goal: a pulsing marker, pinned to the rim when it is out of radar range
+    const rim = (x, z, pad) => { let [a, b] = P(x, z); const dd = Math.hypot(a - c, b - c), lim = c - pad; if (dd > lim) { a = c + ((a - c) / dd) * lim; b = c + ((b - c) / dd) * lim; } return [a, b]; };
+    { // the side objective (guide-fix): an outlined ★ in its own lilac (content.js SIDE_INK), pinned to the rim; with the sleeping mini-bosses near it once you are close
+      const C = game.content, q = C && C.side && !C.sideState ? C.sideBeaconAt : null;
+      if (q) { const [sa, sb] = rim(q.x, q.z, 5); mapStar(g, sa, sb, 4.6, 2); g.fillStyle = ti ? 'rgba(20,8,30,.75)' : 'rgba(255,255,255,.8)'; g.fill(); g.strokeStyle = inkCss('side'); g.lineWidth = 1.5; g.stroke();
+        const T = game.tactics; if (T && T.minis && Math.hypot(q.x - p.x, q.z - p.z) < 45) for (const m of T.minis) { if (!m.alive || (m.mini && m.mini.state === 'fight') || Math.hypot(m.x - p.x, m.z - p.z) > 80) continue; const [ma, mb] = rim(m.x, m.z, 4); g.strokeStyle = ti ? '#ff3b2a' : '#c0305a'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(ma, mb - 3.5); g.lineTo(ma + 3.5, mb); g.lineTo(ma, mb + 3.5); g.lineTo(ma - 3.5, mb); g.closePath(); g.stroke(); g.fillStyle = g.strokeStyle; g.fillRect(ma - 0.75, mb - 0.75, 1.5, 1.5); } } // (a hollow diamond with a dot: a mini-boss still asleep at its post)
+    }
+    { // the current goal: a pulsing gold ★ (never the boss's diamond or a hostile's colour), pinned to the rim when it is out of radar range
       const gl = st && st.goal ? st.goal() : null; this._goal = gl;
-      if (gl) { let [ga, gb] = P(gl.x, gl.z); const dd = Math.hypot(ga - c, gb - c), lim = c - 4; if (dd > lim) { ga = c + ((ga - c) / dd) * lim; gb = c + ((gb - c) / dd) * lim; }
-        const pu = 2.5 + Math.sin(performance.now() / 160) * 1; g.strokeStyle = ti ? '#2ee6ff' : '#ff5a7a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ga, gb - pu - 1.5); g.lineTo(ga + pu + 1.5, gb); g.lineTo(ga, gb + pu + 1.5); g.lineTo(ga - pu - 1.5, gb); g.closePath(); g.stroke(); }
+      if (gl) { const [ga, gb] = rim(gl.x, gl.z, 5);
+        const pu = 4.4 + Math.sin(performance.now() / 160) * 0.8; mapStar(g, ga, gb, pu, pu * 0.45); g.fillStyle = inkCss('goal'); g.fill(); g.strokeStyle = ti ? '#000' : '#5a3a00'; g.lineWidth = 1; g.stroke(); }
     }
     for (const s of game.structures) { if (!s.alive) continue; const [a, b] = P(s.x, s.z); g.fillStyle = s.team === 0 ? '#3ddc84' : '#ffb02e'; g.fillRect(a - 2, b - 2, 5, 5); }
     const cbOn = document.body.classList.contains('cb');
@@ -722,6 +1084,7 @@ export class UI {
       else if (e.def && e.def.vehicle) g.fillRect(Math.round(a - 2), Math.round(b - 1), 4, 2);
       else { g.beginPath(); g.moveTo(a, b - 1.9); g.lineTo(a + 1.8, b + 1.5); g.lineTo(a - 1.8, b + 1.5); g.closePath(); g.fill(); }
     }
+    if (game.jamMap) game.jamMap(g, P, k, S, ti); // a jammer's patch of static, drawn over the blips it hides (game/roles.js)
     for (const q of game.pings || []) { // where reinforcements are coming in: an expanding ring, pinned to the rim when out of range
       let [a, b] = P(q.x, q.z); const dd = Math.hypot(a - c, b - c), lim = c - 3; if (dd > lim) { a = c + ((a - c) / dd) * lim; b = c + ((b - c) / dd) * lim; }
       const k = (q.t * 1.6) % 1; g.strokeStyle = ti ? '#ffb02e' : '#ff7a3a'; g.globalAlpha = (1 - k) * Math.min(1, (q.T - q.t) * 2); g.lineWidth = q.big ? 2 : 1.5; g.beginPath(); g.arc(a, b, 2 + k * (q.big ? 9 : 6), 0, 6.283); g.stroke(); g.globalAlpha = 1;
@@ -730,7 +1093,7 @@ export class UI {
     const [ax, ay] = P(p.x + Math.sin(p.aim) * R * 0.3, p.z + Math.cos(p.aim) * R * 0.3);
     g.strokeStyle = ti ? '#3ddc84' : '#d8553a'; g.beginPath(); g.moveTo(c, c); g.lineTo(ax, ay); g.stroke();
   }
-  pulseScrap() { const n = this.h?.scrap; if (!n) return; n.classList.remove('pulse'); void n.offsetWidth; n.classList.add('pulse'); }
+  pulseScrap() { const n = this.h?.scrap; if (!n) return; const now = performance.now(); if (now - (this._psT || 0) < 120) return; this._psT = now; if (n.classList.contains('pulse')) { n.classList.remove('pulse'); requestAnimationFrame(() => n.classList.add('pulse')); } else n.classList.add('pulse'); }
 
   // Line 22's lines (game/allies.js) come up as a small card with its face, on the left, instead of a plain banner:
   // a name card when it joins, then its portrait beside whatever it says. wingCard(null) clears it.
@@ -743,9 +1106,9 @@ export class UI {
     this.root.insertBefore(n, this.overlayEl);
     this.app.audio.play('talk', { f: 380, wave: 'triangle' });
   }
-  banner(text, kind = 'info', dur = 2) {
+  banner(text, kind = 'info', dur = 2, tag = '') {
     { const wk = Object.keys(WING_LINES).find((k) => WING_LINES[k].includes(text)); if (wk) { this.wingCard(wk, text); return; } }
-    if (this.hudx) { this.hudx.banner(text, kind, dur); return; } // queued: one at a time, off the centre of the screen (ui/hudx.js)
+    if (this.hudx) { this.hudx.banner(text, kind, dur, tag); return; } // queued: one at a time, off the centre of the screen (ui/hudx.js)
     const b = el(`<div class="panel bn ${kind}">${esc(text)}</div>`);
     if (!Theme.idx && /^Tabs\b/.test(String(text))) this.app.audio.play('tabs', { mood: kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     this.bannerEl.append(b);
@@ -763,9 +1126,11 @@ export class UI {
 
   // ---------------- overlays ----------------
   showPause() {
+    const sub = !!this._wasPaused;
     this.overlayEl.innerHTML = '';
+    this._wasPaused = true;
     const st = this.app.save.settings;
-    this.overlayEl.append(el(`<div class="overlay"><div class="panel card">
+    this.overlayEl.append(el(`<div class="overlay pause-ov ${sub ? 'sub' : ''}"><div class="panel card">
       <h1 class="h">${esc(w('paused'))}</h1><div class="subt">${esc(tx(this.app.battle.mission.goal))}</div>
       ${Theme.idx || this.pauseSettings ? '' : this._noteHtml()}
       ${this.pauseGuide ? this.hudx.guideHtml() : this.pauseSettings ? `<div class="setwrap" style="margin:0 auto 14px">${this._settingsHtml(false)}</div>` : `<div class="pausekeys">${(() => { const k = this.keys(); return [[k.up + k.left + k.down + k.right, 'Move'], ['LMB / RMB', L('Utensils', 'Weapons')], [k.dash, 'Dash'], [k.special, L('Driver special', 'Pilot special')], [k.packL + ' / ' + k.packR, L('Packs', 'Back units')], [k.vent, L('Cool off', 'Vent heat')]].map(([a, b]) => `<span class="kcap">${esc(a)}</span><span>${esc(b)}</span>`).join(''); })()}</div>`}
@@ -773,9 +1138,18 @@ export class UI {
     </div></div>`));
     document.body.classList.remove('battle'); this.cursor.classList.add('hidden');
   }
-  hidePause() { this.overlayEl.innerHTML = ''; this.pauseSettings = false; this.pauseGuide = false; this.rebind = null; this.padRebind = null; this.app.input.padWait = null; document.body.classList.add('battle'); this.cursor.classList.remove('hidden'); }
+  hidePause() {
+    const ov = this.overlayEl.querySelector('.pause-ov');
+    this._wasPaused = false; this.pauseSettings = false; this.pauseGuide = false; this.rebind = null; this.padRebind = null; this.app.input.padWait = null;
+    document.body.classList.add('battle'); this.cursor.classList.remove('hidden');
+    if (ov && !this.app.hold) {
+      ov.classList.add('out');
+      setTimeout(() => { if (ov.isConnected) ov.remove(); }, 150);
+    } else this.overlayEl.innerHTML = '';
+  }
 
   showResult(r, onContinue) {
+    this._wasPaused = false;
     this.overlayEl.innerHTML = '';
     this.onContinue = onContinue;
     const ti = Theme.idx;
@@ -794,10 +1168,10 @@ export class UI {
       let can = 0, next = null; for (const id in PARTS) { const q = PARTS[id]; if (!q || !q.price || owned.has(id)) continue; if (q.price <= coins) can++; else if (!next || q.price < next.price) next = q; }
       if (can) chips.push(`<span class="rg shop"><b>${can}</b>${ti ? (can === 1 ? 'part now affordable' : 'parts now affordable') : (can === 1 ? 'thing in the pantry you can afford now' : 'things in the pantry you can afford now')}</span>`);
       else if (next) chips.push(`<span class="rg shop"><b>${ti ? 'Next affordable' : 'Next in reach'}</b>${esc(tx(next.name))} <i>${(next.price - coins).toLocaleString()} ${ti ? 'short' : 'to go'}</i></span>`);
-      if (chips.length) gotHtml = `<div class="rgot" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.join('')}</div>`;
+      if (chips.length) gotHtml = `<div class="rgot" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.map((c, ci) => c.replace(/^<span /, `<span style="--i:${ci}" `)).join('')}</div>`;
     } catch (e) { gotHtml = ''; } }
     const lines = ledger.filter((l) => !l.mute).map(row).join(''), notesHtml = ledger.filter((l) => l.mute).map(row).join('');
-    this.overlayEl.append(el(`<div class="overlay"><div class="panel card result">
+    this.overlayEl.append(el(`<div class="overlay res-ov ${r.win ? 'win' : 'lose'}"><div class="panel card result">
       <h1 class="h ${r.win ? '' : 'bad'}">${esc(r.win ? w('win') : w('lose'))}</h1>
       <div class="subt">${esc(r.sub)}</div>
       ${gotHtml}
@@ -805,7 +1179,8 @@ export class UI {
       <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot" id="r-tot">+${r.total.toLocaleString()}</span></div>
       ${notesHtml ? `<div class="lines notes">${notesHtml}</div>` : ''}
       ${r.win && gotHtml ? '' : this.hudx.resultExtras(r)}
-      <div class="btns">${r.win ? '' : `<button class="btn" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
+      ${!r.win && r.bossTip ? `<div class="bosstip"><b>${esc(ti ? 'LOST TO ' + r.bossTip.boss : r.bossTip.boss + ' sent you home')}</b>${r.bossTip.line ? `<span>${esc(r.bossTip.line)}</span>` : ''}</div>` : ''}
+      <div class="btns">${r.win ? '' : `${r.bossTip ? `<button class="btn" data-a="retryboss">${ti ? 'Retry at the boss' : 'Straight back to the head table'}</button>` : ''}<button class="btn${r.bossTip ? ' alt' : ''}" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
     </div></div>`));
     this.hudx.animateTotal(this.overlayEl.querySelector('#r-tot'), r.total);
     if (!ti && r.win) {
@@ -820,7 +1195,7 @@ export class UI {
       if (S.secret) notes.push(['You found the hidden pantry. I had forgotten where I put it.', 'Tabs']);
       const fill = Math.max(8, Math.min(100, Math.round((r.total / 2600) * 100)));
       if (card) card.classList.add('thanks');
-      if (sub) sub.insertAdjacentHTML('afterend', `<div class="thankrow"><div class="notes"><div class="stamp">Thank you!</div>${notes.slice(0, 4).map(([t, by], i) => `<div class="tnote" style="--r:${[-1.2, 0.9, -0.5, 1.4][i]}deg"><i>“${esc(t)}”</i><span>— ${esc(by)}</span></div>`).join('')}</div><div class="tipjar"><div class="jar"><div class="fill" style="height:0%"></div><span>+${r.total.toLocaleString()}</span></div><small>tip jar</small></div></div>`);
+      if (sub) sub.insertAdjacentHTML('afterend', `<div class="thankrow"><div class="notes"><div class="stamp">Thank you!</div>${notes.slice(0, 4).map(([t, by], i) => `<div class="tnote" style="--i:${i};--r:${[-1.2, 0.9, -0.5, 1.4][i]}deg"><i>“${esc(t)}”</i><span>— ${esc(by)}</span></div>`).join('')}</div><div class="tipjar"><div class="jar"><div class="fill" style="height:0%"></div><span>+${r.total.toLocaleString()}</span></div><small>tip jar</small></div></div>`);
       const fl = this.overlayEl.querySelector('.tipjar .fill'); if (fl) setTimeout(() => { fl.style.height = fill + '%'; this.app.audio.play('coin'); setTimeout(() => this.app.audio.play('coin'), 180); setTimeout(() => this.app.audio.play('coin'), 360); }, 350);
       // now and then the ledger shows the wrong word for a moment
       const first = this.overlayEl.querySelector('.lines span');
@@ -906,6 +1281,10 @@ export class UI {
       const k = 1 - f.life / f.T;
       _v.set(f.x, f.y + k * 1.6, f.z);
       px.worldToScreen(_v, _s);
+      if (!f.num && this._gpR && this.app.state === 'battle') { // words are pushed off the HUD's panels (boxes cached by _hudGoal), the shortest way (guide-fix)
+        const hw = Math.min(170, (f.txt ? f.txt.length : 8) * 6 + 8), hh = 14;
+        for (const b of this._gpR) { if (_s.x + hw < b.left || _s.x - hw > b.right || _s.y + hh < b.top || _s.y - hh > b.bottom) continue; const up = b.top - hh - _s.y, dn = b.bottom + hh - _s.y, lf = b.left - hw - _s.x, rt = b.right + hw - _s.x, m = Math.min(-up, dn, -lf, rt); if (m === dn) _s.y += dn; else if (m === -up) _s.y += up; else if (m === -lf) _s.x += lf; else _s.x += rt; }
+      }
       f.d.style.transform = `translate(${Math.round(_s.x)}px, ${Math.round(_s.y)}px) translate(-50%, -50%) scale(${k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))})`;
       f.d.style.opacity = f.life < 0.2 ? f.life / 0.2 : 1;
     }

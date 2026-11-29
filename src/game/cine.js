@@ -1,3 +1,4 @@
+// @ts-check
 // Staging: the fly-in that opens a mission, boss introductions, the slow-motion beat on a finishing blow,
 // the victory closer, and choosing the frame that becomes the results postcard.
 // One instance per battle (battle.cine). Everything here is presentation: it bends time and the camera, never the rules.
@@ -15,6 +16,16 @@ const TAG = {
   warden: ['The Stockpot will not leave the stove.', 'WARDEN FRAME // LINE 07 // IT CHOSE TO STAY'],
   crawler: ['It takes up the whole road, and it is in no hurry.', 'SIEGE HULL ON THE ROAD // BREAK IT TO CLEAR THE STREET'],
 };
+// What is said as each one falls (boss-fights): its own last beat, not the same words five times.
+const DEFEAT = {
+  Giraffe: ['The parasol folds, and the lights come up.', 'BROADCAST LOST // THE PICTURE IS GONE'],
+  Overmind: ['The table is quiet. Somebody small is waking up.', 'LATTICE DOWN // FORTY-ONE SIGNATURES WAKING'],
+  elite: ['It lowers both forks and puts its mitts up.', 'LINE 22 STANDS DOWN // HANDS OFF THE STICKS'],
+  warden: ['The Stockpot sits down at last. The door is open.', 'LINE 07 STANDS DOWN // THE DOOR IS OPEN'],
+  crawler: ['The Roller rolls to a stop.', 'SIEGE HULL DEAD ON THE ROAD'],
+};
+// class names do not survive the production build's minifier, so a boss is recognised by its name as well
+const bossKey = (boss, T) => { const nm = String(Array.isArray(boss.name) ? boss.name.join(' ') : boss.name || ''); return boss.constructor && T[boss.constructor.name] ? boss.constructor.name : boss.type && T[boss.type] ? boss.type : /giraffe/i.test(nm) ? 'Giraffe' : /chorus|ma[iî]tre/i.test(nm) ? 'Overmind' : /crawler|banquet roller/i.test(nm) ? 'crawler' : null; };
 const anyPress = (input) => !!input && (input.pressed.size > 0 || input.mPressed[0] || input.mPressed[2]);
 // a boss card is dismissed on purpose (Space, Enter or Escape), not by whatever the trigger finger was already doing
 const skipPress = (input) => !!input && (input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('NumpadEnter') || input.pressed.has('Escape'));
@@ -30,6 +41,7 @@ export class Cine {
     this.fly = null; this.boss = null; this.seenBoss = null; this.fin = null; this.finCd = 2;
     this.kills = []; this.best = 0; this.want = 0; this.postcard = null; this.cap = null; this.wantCap = null;
     this.vicT = 0; this.vicN = 0; this.phase = 0;
+    /** @type {number | undefined} */ this.chT = undefined; this.chN = 0;
     if (!this.skip && !game.app._noFlyin) this._flyStart();
     game.app._noFlyin = false;
     // no interface until control is handed over: through the fly-over, the drop and the unfold (a retry skips the fly-over but still drops in)
@@ -100,12 +112,12 @@ export class Cine {
       if (!this.skip) this._bossStart(boss);
     }
     // a boss changes phase
-    if (boss && boss === this.seenBoss && (boss.phase || 0) > this.phase) { this.phase = boss.phase; this.finish(boss.x, boss.z, 0.9, true); this.shot(25, tx(['The special fights back', 'PHASE SHIFT'])); }
+    if (boss && boss === this.seenBoss && (boss.phase || 0) > this.phase) { this.phase = boss.phase; this.finish(boss.x, boss.z, 0.9, true); this.shot(25, tx(['The special pushes back', 'PHASE SHIFT'])); }
     // a sector guard (tactics.js) puts its own name up as it wakes; the camera leans its way so the name has a face
     { const mb = g.miniBoss; if (mb && mb.alive && mb !== this.seenMini) { this.seenMini = mb; if (!this.skip && !this.boss && !this.fly && g.state === 'play') this.mini = { who: mb, t: 0, T: 1.9 }; } }
     this._chorus(rawDt);
     // the closer
-    if (g.state === 'won' && !g.flip) this._victory(rawDt);
+    if (g.state === 'won' && !g.flip && !(g.outro && g.outro.on && !g.outro.quick && !g.outro.posed)) this._victory(rawDt); // (the pose and push-in wait for the coins to be in: outro.js)
   }
 
   _bossStart(boss) {
@@ -155,7 +167,7 @@ export class Cine {
   _bossEnd() {
     const g = this.g, b = this.boss; this.boss = null; this.dim = null; this.vhMul = 1;
     flag('bosscard', false);
-    if (g.state === 'play' && g.player.alive) g.player.control = b.ctl !== false;
+    if (g.state === 'play' && g.player.alive) g.player.control = !b || b.ctl !== false;
     this.app.ui.nameCard(null);
     this.finCd = Math.max(this.finCd, 2);
   }
@@ -181,6 +193,19 @@ export class Cine {
   onBossDeath(boss) {
     this.finCd = 0; this.finish(boss.x, boss.z, 1.3, true);
     this.shot(60, tx(boss.name) + tx([' — served', ' // DOWN']));
+    this.defeat(boss);
+  }
+  // its own last beat: the room's light comes back, a ring goes out from where it stood, and its line is said over it and on the strip
+  defeat(boss) {
+    const g = this.g, key = bossKey(boss, DEFEAT), line = key && DEFEAT[key]; if (!line || boss._defeatSaid) return; boss._defeatSaid = true;
+    try {
+      if (g.stage) { g.stage.light(1); g.bossInten = null; }
+      const war = Theme.idx === 1, c = war ? 0x9ae8ff : 0xffe08a;
+      g.fx.ring(boss.x, boss.z, 1, 22, 1.1, c, 2.4); g.fx.ring(boss.x, boss.z, 0.5, 12, 0.8, 0xffffff, 1.8, 0.4);
+      g.floatText(boss.x, 5.5 + (boss.radius || 1), boss.z, line[war ? 1 : 0], 'good');
+      g.banner(line, 'good', 3.2);
+      g.audio.play(war ? 'beep' : 'chime', { vol: 0.7, pitch: 0.6 });
+    } catch (e) { report('cine:defeat', e); /* dressing only */ }
   }
   onWin() { this.shot(12, tx(['Order up!', 'OBJECTIVE COMPLETE'])); this.vicT = 0; this.vicN = 0; }
 

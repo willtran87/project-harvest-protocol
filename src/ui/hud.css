@@ -14,6 +14,43 @@ body #wingcard { top: auto; bottom: 34vh; }
 
 /* ---- floating text ---- */
 .ft.merged { font-size: 1.25em; }
+/* squad marker (ui/squadmark.js): icon, name, one pip per member, the leader's flag. Plain boxes only. */
+.sqm { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; padding: 2px 6px; pointer-events: none; white-space: nowrap; font-size: 13px; line-height: 16px; border: 1px solid #5d6b7c; background: rgba(14, 18, 24, 0.82); color: #dfe8f2; font-family: 'Silkscreen', monospace; }
+.sqm.hidden { display: none; }
+.sqm b { font-weight: 400; }
+.sqm b:empty { display: none; }
+.sqm i { width: 12px; height: 10px; display: inline-block; border: 0 solid #ffb050; }
+.sqm i.any { width: 8px; height: 8px; background: #ffb050; }
+.sqm i.wall { border-left-width: 3px; border-right-width: 3px; background: linear-gradient(90deg, transparent 4px, #ffb050 4px, #ffb050 8px, transparent 8px); }
+.sqm i.line { border-top-width: 3px; border-bottom-width: 3px; }
+.sqm i.hunt { border-left-width: 4px; border-right-width: 4px; height: 6px; }
+.sqm i.pack { border-right-width: 4px; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid #ffb050; height: 0; width: 0; }
+.sqm i.nest { border-top-width: 3px; background: linear-gradient(90deg, transparent 4px, #ffb050 4px, #ffb050 8px, transparent 8px); }
+.sqm i.batt { width: 10px; border: 3px solid #ffb050; box-sizing: border-box; }
+.sqm i.cell { background: linear-gradient(90deg, transparent 4px, #ffb050 4px, #ffb050 8px, transparent 8px), linear-gradient(0deg, transparent 3px, #ffb050 3px, #ffb050 7px, transparent 7px); }
+body[data-theme='cozy'] .sqm i.nest { background: linear-gradient(90deg, transparent 4px, #d8553a 4px, #d8553a 8px, transparent 8px); }
+body[data-theme='cozy'] .sqm i.cell { background: linear-gradient(90deg, transparent 4px, #d8553a 4px, #d8553a 8px, transparent 8px), linear-gradient(0deg, transparent 3px, #d8553a 3px, #d8553a 7px, transparent 7px); }
+.sqm .pp { display: inline-flex; gap: 2px; align-items: center; }
+.sqm .pp u { width: 6px; height: 8px; border: 1px solid #ff6a56; display: inline-block; text-decoration: none; }
+.sqm .pp u.on { background: #ff6a56; }
+.sqm .pp s { text-decoration: none; margin-left: 2px; }
+.sqm em { font-style: normal; padding: 0 4px; background: #f2bc30; color: #14181e; }
+.sqm em.gd { outline: 2px solid #a8dcff; }
+.sqm em.off { background: none; color: #8d98a6; text-decoration: line-through; }
+body[data-theme='cozy'] .sqm { font-family: var(--font-head); border: 2px solid #4a2f2a; border-radius: 9px; background: #fff8ec; color: #4a2f2a; opacity: 1; }
+body[data-theme='cozy'] .sqm i { border-color: #d8553a; }
+body[data-theme='cozy'] .sqm i.any { background: #d8553a; }
+body[data-theme='cozy'] .sqm i.wall { background: linear-gradient(90deg, transparent 4px, #d8553a 4px, #d8553a 8px, transparent 8px); }
+body[data-theme='cozy'] .sqm i.pack { border-left-color: #d8553a; }
+body[data-theme='cozy'] .sqm .pp u { border-color: #e2577a; border-radius: 3px; }
+body[data-theme='cozy'] .sqm .pp u.on { background: #e2577a; }
+body[data-theme='cozy'] .sqm em { background: #ffd84a; color: #4a2f2a; border-radius: 5px; }
+body[data-theme='cozy'] .sqm em.gd { outline-color: #6ae0e8; }
+body[data-theme='cozy'] .sqm em.off { background: none; color: #a8938c; }
+/* armour (game/armour.js): a hit into a soft spot reads big and warm, one off plating small and steel-grey */
+.ft.dmg.soft, .ft.crit.soft { font-size: 26px; color: #ffb04a; }
+.ft.dmg.plate { font-size: 13px; color: #b9c6d6; }
+body[data-theme='cozy'] .ft.dmg.plate { color: #8c8794; }
 .ft.grim { font-size: 13px; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000; }
 
 /* ---- text floor: nothing in the battle display under 13px at 720p, and the comfort text size applies here too ---- */
@@ -70,6 +107,13 @@ body[data-theme='cozy'] .lowvig { background: radial-gradient(ellipse closest-si
 @keyframes lowbreath { 50% { opacity: 0.35; } }
 body.noshake .lowvig.on { animation: none; }
 .vrow.hp.low .meter { outline: 2px solid var(--bad); outline-offset: 1px; }
+/* the shield layer (defence types): a thin strip under the health bar, in the bar's column. Solid when full, dimmer while it
+   refills, an empty outline while it is down. A shape as well as a colour: the strip is hollow when there is nothing in it. */
+.vrow.hp .wardbar { grid-column: 2; height: 5px; margin-top: -4px; background: rgba(0, 0, 0, 0.4); outline: 1px solid rgba(127, 232, 255, 0.7); }
+.vrow.hp .wardbar i { display: block; height: 100%; width: 100%; background: #7fe8ff; opacity: 0.7; transition: width 0.1s; }
+.vrow.hp .wardbar.full i { opacity: 1; }
+.vrow.hp .wardbar.down { outline-style: dashed; }
+body[data-theme="cozy"] .vrow.hp .wardbar { background: rgba(122, 80, 48, 0.2); outline-color: rgba(122, 80, 48, 0.6); border-radius: 3px; margin-top: -2px; } body[data-theme="cozy"] .vrow.hp .wardbar i { background: #f2a93b; border-radius: 3px; }
 /* the market's health is a masked row of hearts, which cannot carry an outline: the whole vitals panel is ringed instead, in both layers */
 #hud .vitals:has(.vrow.hp.low) { box-shadow: 0 0 0 3px var(--bad), 0 0 16px 3px var(--bad); animation: lowpanel 0.75s ease-in-out infinite; }
 @keyframes lowpanel { 50% { box-shadow: 0 0 0 3px var(--bad), 0 0 0 0 var(--bad); } }
@@ -143,3 +187,18 @@ body[data-theme='horror'] .guide .gr span { text-transform: uppercase; font-size
 #hud .vitals .tops { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; line-height: 1.2; opacity: 0.9; }
 #hud .vitals .tops span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 #hud .vitals .tops i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.4); }
+/* the field guide's pick-ups: a small drawing of each model, its name, one line (guide-data.js GUIDE_ITEMS) */
+.guide .gr.gitem { grid-template-columns: 30px 150px 1fr; align-items: center; }
+.gic { display: inline-flex; width: 28px; height: 28px; font-style: normal; }
+/* the field guide's ground marks: each mark drawn in its own colour and shape (guide-data.js GUIDE_MARKS) */
+.gr.gmark { display: flex; align-items: center; gap: 8px; }
+.gmk { flex: none; display: inline-block; width: 16px; height: 16px; box-sizing: border-box; }
+.gmk.ring { border: 3px solid currentColor; border-radius: 50%; background: color-mix(in srgb, currentColor 18%, transparent); }
+.gmk.star { font: 17px/16px 'Segoe UI Symbol', sans-serif; text-align: center; text-shadow: 0 0 1px #000; }
+.gmk.diamond { width: 11px; height: 11px; margin: 0 2px; background: currentColor; transform: rotate(45deg); outline: 1px solid rgba(0, 0, 0, 0.4); }
+/* a ground mark's label (ui/marklabels.js): the ring's own colour, outlined dark so it reads on the cream floor and in the dark */
+.mklab { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 0.08em; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 0 2px 3px rgba(0, 0, 0, 0.6); will-change: transform; }
+body[data-theme='cozy'] .mklab { font-family: 'Pixelify Sans', sans-serif; font-size: 18px; letter-spacing: 0.02em; text-shadow: 2px 0 0 #4a2f2a, -2px 0 0 #4a2f2a, 0 2px 0 #4a2f2a, 0 -2px 0 #4a2f2a, 2px 2px 0 #4a2f2a, 0 3px 4px rgba(74, 47, 42, 0.4); }
+/* the side objective's name over its spot (guide-fix): its own lilac (content.js SIDE_INK), outlined so it reads on pale ground; never the hostile red */
+.ft.side { color: #c890ff; font-size: 14px; font-family: 'Silkscreen', monospace; letter-spacing: 0.08em; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 0 2px 3px rgba(0, 0, 0, 0.6); }
+body[data-theme='cozy'] .ft.side { color: #fff; font-size: 20px; font-family: 'Pixelify Sans', sans-serif; letter-spacing: 0.02em; text-shadow: 2px 0 0 #6a3aa8, -2px 0 0 #6a3aa8, 0 2px 0 #6a3aa8, 0 -2px 0 #6a3aa8, 2px 2px 0 #6a3aa8, 3px 4px 0 rgba(74, 47, 42, 0.45); }

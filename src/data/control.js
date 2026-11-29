@@ -1,3 +1,4 @@
+// @ts-check
 // How elites, guards and bosses take crowd control (stuns, freezes, knock-downs, staggers, slows, shoves). Pure data: the
 // rule itself is src/game/control.js, and tests/control-chain.browser.mjs measures it. Ordinary hostiles are not in here:
 // they take every effect at full value, as before.

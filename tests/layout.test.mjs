@@ -1,3 +1,4 @@
+// @ts-check
 // Layout check, headless: builds every mission's level in both layers and runs the level plan's own rules over it.
 // Covers what the level itself lays down (footprint, routes, tram line, gates, props). Structures, goals and
 // mid-mission content are placed when a battle starts; those are checked over many seeds in the browser with
@@ -7,8 +8,8 @@
 //   node tests/layout.test.mjs --only m2     one mission
 // Every build must be free of faults AND keep every route ROUTE_WIDTH units clear from end to end.
 const ctx = new Proxy({}, { get: (t, k) => (k === 'getImageData' || k === 'createImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) }) : k === 'canvas' ? {} : typeof k === 'string' && /^(create|measure)/.test(k) ? () => ({ addColorStop() {}, width: 8 }) : () => {}), set: () => true });
-globalThis.document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {}, appendChild() {}, remove() {} }), body: { appendChild() {} } };
-globalThis.window = globalThis;
+/** @type {any} */ (globalThis).document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {}, appendChild() {}, remove() {} }), body: { appendChild() {} } };
+/** @type {any} */ (globalThis).window = globalThis;
 const root = new URL('../src/', import.meta.url).href;
 const THREE = await import(new URL('../node_modules/three/build/three.module.js', import.meta.url).href);
 const { Theme, setTheme } = await import(root + 'core/theme.js');

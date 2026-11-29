@@ -28,9 +28,15 @@ export function withFlags(url) {
   return u.toString();
 }
 
-export async function open(url, { width = 1280, height = 720, wait = true, flags = true } = {}) {
+export async function open(url, { width = 1280, height = 720, wait = true, flags = true, seed = BASE_SEED } = {}) {
   const browser = await chromium.launch({ headless: true, args: ARGS });
   const page = await browser.newPage({ viewport: { width, height } });
+  if (seed !== null && seed !== false && Number.isFinite(seed)) {
+    await page.addInitScript((s) => {
+      let a = s >>> 0;
+      Math.random = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    }, seed >>> 0);
+  }
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + String(e.stack || e.message).slice(0, 600)));
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 400)); });
@@ -61,6 +67,8 @@ export async function serve(dir = 'dist', port = 0) {
 }
 
 // Seeded random source for tests: mulberry32. seedOf() reads --seed=N or HP_SEED, else picks one and returns it so a
-// failing test can print the seed that reproduces it.
+// failing test can print the seed that reproduces it. open() installs the same stream on the page's Math.random.
 export function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-export function seedOf(argv = process.argv) { const a = argv.find((x) => x.startsWith('--seed=')); const s = a ? +a.slice(7) : process.env.HP_SEED ? +process.env.HP_SEED : (Date.now() % 2147483647); return Number.isFinite(s) ? s : 1; }
+export function seedOf(argv = process.argv) { const a = argv.find((x) => x.startsWith('--seed=')), raw = a ? a.slice(7) : process.env.HP_SEED; const s = raw === 'random' || raw === undefined || raw === '' ? (Date.now() % 2147483647) || 1 : +raw; return Number.isFinite(s) ? s : 1; }
+const BASE_SEED = seedOf();
+process.on('exit', (code) => { if (code && !process.env.__HP_SEEDED) console.error(`[seed] this run used HP_SEED=${BASE_SEED}; set it to reproduce`); });

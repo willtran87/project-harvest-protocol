@@ -1,3 +1,4 @@
+// @ts-check
 // War-layer surface polish for frames: the darker service palette, the seed for the painted plating
 // (see WAR SURFACE in src/gfx/build.js), segmented skirt armour, exposed internals and the tracking sensor eye.
 import * as THREE from 'three';

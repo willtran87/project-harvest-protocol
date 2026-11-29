@@ -1,3 +1,4 @@
+// @ts-check
 // Shared runner for the performance tests: serves a build, opens a fresh headless page for each layer and mission (a fresh
 // page, because shader programs made by one mission would hide a late compile in the next), installs the probe and plays
 // the scripted mission.
@@ -14,8 +15,8 @@ export const arg = (k, d) => { const a = process.argv.find((x) => x === '--' + k
 export const PLAY = (name) => name !== 'boot' && name !== 'load';
 
 export async function runAll({ lights = false, missions = 'm1,m5', layers = 'cozy,horror', k = 0.6 } = {}) {
-  const site = arg('url', null) ? null : await serve(arg('dir', 'dist'));
-  const url = arg('url', null) || site.url;
+  const u0 = arg('url', null), site = u0 ? null : await serve(String(arg('dir', 'dist')));
+  const url = String(u0 || (site && site.url));
   const ids = String(arg('missions', missions)).split(','), ls = String(arg('layers', layers)).split(',');
   const out = [];
   try {

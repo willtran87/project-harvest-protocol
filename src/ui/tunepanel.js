@@ -1,3 +1,4 @@
+// @ts-check
 // Tuning panel: ` (backquote) toggles it. Sliders for motion and feedback strength, plus a frame-rate readout.
 import { TUNE, TUNE_DEFAULTS, TUNE_RANGE, saveTune, resetTune } from '../core/tune.js';
 
@@ -19,10 +20,10 @@ function build() {
   document.body.appendChild(el);
   fpsEl = el.querySelector('[data-fps]');
   el.addEventListener('input', (e) => {
-    const k = e.target.dataset.k; if (!k) return;
-    TUNE[k] = +e.target.value; el.querySelector(`[data-v="${k}"]`).textContent = TUNE[k].toFixed(2); saveTune();
+    const t = /** @type {HTMLInputElement} */ (e.target), k = t.dataset.k; if (!k) return;
+    TUNE[k] = +t.value; const v = el?.querySelector(`[data-v="${k}"]`); if (v) v.textContent = TUNE[k].toFixed(2); saveTune();
   });
-  el.querySelector('[data-reset]').addEventListener('click', () => {
+  el.querySelector('[data-reset]')?.addEventListener('click', () => {
     resetTune();
     el.querySelectorAll('input').forEach((i) => { i.value = TUNE[i.dataset.k]; el.querySelector(`[data-v="${i.dataset.k}"]`).textContent = (+TUNE[i.dataset.k]).toFixed(2); });
   });

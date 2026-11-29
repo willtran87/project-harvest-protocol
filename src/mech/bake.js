@@ -1,3 +1,4 @@
+// @ts-check
 // Draw-call reduction for assembled frames.
 // A frame is built from dozens of small part builds, each its own mesh, and every mesh is drawn in several passes.
 // Once the rig has run a few frames, anything the rig does not hold a reference to cannot be animated on its own,
@@ -293,7 +294,8 @@ function* planStrip(mech) {
   { let sy = 0, sn = 0; for (const c of all) if (c.solid && c.cy === c.cy) { sy += c.cy * c.n; sn += c.n; } const bulk = sn ? (sy / sn) * 2 : H; H = Math.max(0.5, Math.min(H, Math.max(bulk, mech.height > 0 ? mech.height : 0))); }
   // the side that takes it: somewhere across the front, and from above
   const a =(Math.random() - 0.5) * 2.6, dl = Math.hypot(1, 0.45), Dx = Math.sin(a) / dl, Dy = 0.45 / dl, Dz = Math.cos(a) / dl, Rn = 0.35 * H;
-  const cols = [null, [], [], []], at = [null, [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], gone = [];
+  // index 0 unused: stations are 1..3
+  const cols = /** @type {number[][]} */ ([null, [], [], []]), at = /** @type {number[][]} */ ([null, [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), gone = [];
   // A frame is hundreds of small pieces, so "small" alone would take whole limbs: each bone gives up only so much of itself
   // by each break (most from the body, least from the legs and head), worst-placed pieces first.
   const CAP = [[0.03, 0.08, 0.15], [0.05, 0.12, 0.22], [0.05, 0.16, 0.3], [0.12, 0.3, 0.5]];
@@ -400,7 +402,7 @@ function* arrange(mech) {
 
 // The plan and the sort are worked out ahead of need, a sliver of a frame at a time, for one frame after another: a frame
 // that has just been marked gets a bigger share, so its pieces are never more than a few frames behind its sparks.
-let _planF = -1, _planMs = 0;
+let /** @type {number | undefined} */ _planF = -1, _planMs = 0;
 function planTick(mech) {
   const S = mech._skin, f = THREE.Object3D._hpFrame, cap = (mech._stripN | 0) > 0 ? 3 : 1.2;
   if (f !== _planF) { _planF = f; _planMs = 0; }

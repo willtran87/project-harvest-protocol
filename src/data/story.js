@@ -1,3 +1,4 @@
+// @ts-check
 // Story beats. s = speaker, m = mood (drives the portrait and text blip), t = text.
 // t is a string, or [market, war] where the two skins need different words (the interface picks by the current layer).
 // Sequel to the first game: the Neural Overmind is gone, the Ark is open, and Tabs (honest now) has found a second
@@ -306,6 +307,7 @@ export const WING_LINES = {
   arrive: ['Line 22, on your wing. Who is covering the pass?', 'LINE 22 ON STATION. I HAVE YOUR LEFT.'],
   mark: ['That one first. Trust me, I trained them.', 'LINE 22: MARKING. I FLEW WITH THAT ONE.'],
   guard: ['Somebody is lying out. I have them.', 'LINE 22: PILOT DOWN AND BREATHING. COVERING.'],
+  pin: ['I will keep the lid looking at me. You go round the back.', 'LINE 22: I HAVE ITS FRONT. TAKE ITS BACK.'],
   low: ['Take a breath. I will hold the table.', 'LINE 22: FALL BACK. I HAVE THE LINE.'],
   leave: ['Back to the canteen. Call if it gets busy.', 'LINE 22 OFF STATION. CALL ME.'],
 };

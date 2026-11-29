@@ -1,3 +1,4 @@
+// @ts-check
 // Arena centerpieces (animated landmarks), mid-size set pieces, and destructible props.
 // Everything has a cozy skin and a war-layer counterpart.
 import * as THREE from 'three';

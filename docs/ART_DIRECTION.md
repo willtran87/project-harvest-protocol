@@ -5,13 +5,15 @@ Rules the models are built to, and the checks that hold them there. Two layers s
 
 ## Shape
 
-- **Food first in the market.** The body is the dish and is the largest thing on the frame (bodies are scaled 1.28,
-  legs 0.78, arms 0.84). The animal shows as a face set into the food, paws, haunches and a tail.
-- **Hardware first in the war layer.** Same silhouette family, read as hull, turret ring, kit and antennas.
+- **Food first in the market.** The body is the dish and is the largest thing on the frame (bodies are scaled 1.22,
+  legs 0.98, arms 0.84, weapons 1.28). The animal shows as a face set into the food, chunky paws, haunches and a tail.
+- **Hardware first in the war layer.** Same silhouette family, read as hull, turret ring, kit and antennas (legs scaled
+  1.14, weapons 1.24).
 - **One idea per part.** A part should be nameable from its black silhouette at game size (about 60 px tall).
   If two parts share a silhouette, one of them gets a different outline, not a different colour.
-- **Bodies sit on their legs.** The wide part of a body rests on the hips. A thin waist between body and legs is a fault
-  (it is what made the mammoth's legs look detached).
+- **Bodies sit on their legs.** The wide part of a body rests on the hips, and both walking stances (hip spread + limb
+  thickness) and non-walker chassis auto-scale to match the seated hull's width. A thin waist between body and legs is
+  a fault (it is what made the mammoth's legs look detached).
 - **Nothing floats.** Every part touches what it hangs from, with a visible joint piece at the seam.
 
 ## Sockets (src/mech/sockets.js)
@@ -21,8 +23,8 @@ sockets are read from that surface:
 
 | Socket | Rule |
 |---|---|
-| Seat | The body sinks until its belt (the lowest height where it reaches 80% of its width) is about 0.3 above the hips. Up to 0.4 on two legs, 0.62 on four, 0.34 on a chassis. A collar covers the join. |
-| Hips | Leg spread scales 0.9 to 1.28 so the hips sit under the body's own edges; the pelvis scales with it. Each hip has a housing (war) or haunch (market) tied back to the pelvis. |
+| Seat | The body sinks until its belt (the lowest height where it reaches 80% of its width) is about 0.3 above the hips, capped at 32% of `L.hipY` so short legs keep clear daylight and weapons clear the floor. A collar covers the join. |
+| Hips & Chassis | Walker leg spread scales 0.96 to 1.36 (with up to 1.24x limb thickness) and non-walker chassis scale up to 1.32x so running gear spans the body's real edges. Each walker hip has a housing (war) or haunch (market) tied back to the pelvis. |
 | Shoulders | A fixed joint runs from the body's side at shoulder height out to the arm pivot. |
 | Back mounts | A pack's front face is let 0.07 into the back surface at its own offset from the centre line, on a mounting plate. |
 | Shoulder mounts | Stand on the real top surface of whichever pauldron is fitted (not its bounding box). |

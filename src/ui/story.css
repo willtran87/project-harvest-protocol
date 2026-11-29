@@ -38,7 +38,6 @@ body.breaking #hud, body.breaking #banner, body.breaking #floats, body.breaking 
 
 /* the opening fly-over: no interface until the frame is on the ground */
 body.flyover #hud, body.flyover #floats { opacity: 0; pointer-events: none; }
-#hud { transition: opacity 0.35s; }
 
 /* boss cards: a strip along the bottom with a portrait inset of the boss, so neither the player nor the boss is covered */
 #cine.inset .bar.t { height: 0 !important; }
@@ -48,8 +47,8 @@ body.flyover #hud, body.flyover #floats { opacity: 0; pointer-events: none; }
 #cine.inset .lab { opacity: 0.85; }
 #cine.inset .skip { font-size: 0; }
 #cine.inset .skip::after { content: 'space to continue'; font-size: 12px; }
-/* while a boss card is up, the objective panel, boss bar and banners stand down: the name is said once */
-body.bosscard #banner, body.bosscard #hud, body.bosscard #floats { opacity: 0; transition: opacity 0.2s; }
+/* while a boss card is up, the objective panel, boss bar and banners stand down: the name is said once (no opacity transition: promoting #hud to a compositor layer mid-fight stalled 280 ms) */
+body.bosscard #banner, body.bosscard #hud, body.bosscard #floats { opacity: 0 !important; transition: none !important; pointer-events: none; }
 /* ================= menus: the title's settings panel and its saved-games block ================= */
 /* the title menu's own buttons are 260 wide; the small ones inside its settings panel must not be (they ran out of the panel) */
 #title .menu .settings .btn { min-width: 0; text-align: center; }

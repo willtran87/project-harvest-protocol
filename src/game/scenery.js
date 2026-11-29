@@ -1,3 +1,4 @@
+// @ts-check
 // Scenery: everything that makes a level a place rather than a floor plan.
 // Living water (ripples, reflected flashes), weather (rain, wet ground, fog banks, wind), ground that reacts (tufts, litter),
 // floor art per district, the world beyond the edge, and the sky over it. One colour script per mission and layer drives the mood.
@@ -122,9 +123,9 @@ export function buildScenery(scene, W, C) {
     });
     // decals: one instanced sheet per kind
     const flat = keep(new THREE.PlaneGeometry(1, 1)); flat.rotateX(-Math.PI / 2);
-    const plan = horror
+    const plan = /** @type {[string, number, number, number, number][]} */ (horror
       ? [['manhole', 12, 2.2, 1.5, 99], ['drain', 12, 1.8, 0.8, 4], ['arrow', 10, 2.6, 1.5, 99], ['number', 8, 3.2, 2, 99], ['stain', 16, 3.4, 1.2, 99], ['cross', 6, 4.5, 1.6, 6]]
-      : [['manhole', 8, 2.0, 1.5, 99], ['drain', 10, 1.7, 0.8, 4], ['chalk', 10, 2.4, 1.2, 6], ['cross', 8, 4.5, 1.6, 6], ['compass', 5, 4.2, 3, 99], ['stain', 10, 2.6, 1.2, 99], ['arrow', 6, 2.4, 1.5, 99]];
+      : [['manhole', 8, 2.0, 1.5, 99], ['drain', 10, 1.7, 0.8, 4], ['chalk', 10, 2.4, 1.2, 6], ['cross', 8, 4.5, 1.6, 6], ['compass', 5, 4.2, 3, 99], ['stain', 10, 2.6, 1.2, 99], ['arrow', 6, 2.4, 1.5, 99]]);
     let yy = 0.034;
     for (const [kind, n, size, s0, s1] of plan) {
       const cols = kind === 'stain' ? [horror ? 0x08080c : mixHex(S.ink, 0x6a4a2a, 0.5), horror ? 0x14141a : mixHex(S.accent, 0xfff0d0, 0.4)] : kind === 'chalk' || kind === 'cross' || kind === 'arrow' || kind === 'number' ? [horror ? mixHex(S.accent, 0xffd84a, 0.5) : 0xfff8ec, S.accent] : [horror ? 0x2a2e36 : 0x7a7068, horror ? 0x0c0e12 : 0x4a423c];
@@ -148,7 +149,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // tufts: grass and flowers (weeds and cable ends in the war layer) that bend away from whatever walks through
-  const T = { n: 0, x: null, z: null, s: null, lx: null, lz: null, yaw: null, buckets: new Map(), blades: null, heads: null, headOf: null };
+  const T = /** @type {any} */ ({ n: 0, x: null, z: null, s: null, lx: null, lz: null, yaw: null, buckets: new Map(), blades: null, heads: null, headOf: null });
   if (F.tufts !== false) {
     const MAX = 1500, pts = [];
     const patches = []; for (let i = 0; i < 14; i++) { const p = spot(2.5, 99); if (p) patches.push([p[0], p[1], rng.range(2.5, 5)]); }
@@ -196,7 +197,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // litter: crumbs and confetti (grit and embers) that fall, settle, and get kicked about
-  const LN = 320, Lit = { n: 0, head: 0, x: new Float32Array(LN), y: new Float32Array(LN), z: new Float32Array(LN), vx: new Float32Array(LN), vy: new Float32Array(LN), vz: new Float32Array(LN), r: new Float32Array(LN), live: new Uint8Array(LN), mesh: null, dirty: false };
+  const LN = 320, Lit = /** @type {any} */ ({ n: 0, head: 0, x: new Float32Array(LN), y: new Float32Array(LN), z: new Float32Array(LN), vx: new Float32Array(LN), vy: new Float32Array(LN), vz: new Float32Array(LN), r: new Float32Array(LN), live: new Uint8Array(LN), mesh: null, dirty: false });
   const litCols = horror ? [0x2a2a30, 0x4a4a52, 0xff7a1a, 0x14141a] : [0xff5a7a, 0x4ac8ff, 0xffd84a, 0x8dff6a, 0xfff0d8, 0xd8a868];
   if (F.tufts !== false) {
     const lg = keep(new THREE.BoxGeometry(0.16, 0.035, 0.11));
@@ -213,7 +214,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // weather: rain, the wet it leaves, fog banks, and wind on anything that can flap
-  const Wx = { rain: 0, wet: S.gloss || 0, wind: new THREE.Vector2(Math.cos(seed), Math.sin(seed)).multiplyScalar(S.wind), gust: 0, rainMesh: null, wetMesh: null, banks: [], sway: [], rx: null };
+  const Wx = /** @type {any} */ ({ rain: 0, wet: S.gloss || 0, wind: new THREE.Vector2(Math.cos(seed), Math.sin(seed)).multiplyScalar(S.wind), gust: 0, rainMesh: null, wetMesh: null, banks: [], sway: [], rx: null });
   if (F.weather !== false) {
     const g = grp('weather');
     const RN = 520, rg = keep(new THREE.BoxGeometry(0.035, 1.3, 0.035));
@@ -249,7 +250,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // the world beyond the edge
-  const Back = { chunks: [], movers: [], cullT: 0 };
+  const Back = /** @type {any} */ ({ chunks: [], movers: [], cullT: 0 });
   let Sk = null; // the large buildings, skyline and horizon behind the edge band (skyline.js)
   if (F.backdrop !== false) {
     const g = grp('backdrop'), CH = 64, B = new Map();
@@ -315,7 +316,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // the sky: clouds and birds over the market; smog, searchlights, flak and ash over the war
-  const Sky = { clouds: [], birds: null, bx: null, beams: [], flakes: null, fx: null, flakT: 2 };
+  const Sky = /** @type {any} */ ({ clouds: [], birds: null, bx: null, beams: [], flakes: null, fx: null, flakT: 2 });
   if (F.sky !== false) {
     const g = grp('sky');
     const nC = W.indoor ? 0 : horror ? 5 : night > 0.6 ? 2 : 5; // (no clouds or birds indoors)

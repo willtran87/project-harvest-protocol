@@ -1,3 +1,4 @@
+// @ts-check
 // In-page instruments for the performance tests. Both functions here are serialised into the page with page.evaluate, so
 // each must be self-contained: no imports, no closures over this module.
 //
@@ -10,10 +11,11 @@
 //   - shader links, texture uploads and buffer uploads inside each long frame.
 // opts: { lights: true (walks the scene every frame: leave off when timing), longMs: 34 }
 export function installProbe(opts) {
-  if (window.__probe) return true;
+  const Win = /** @type {any} */ (window);
+  if (Win.__probe) return true;
   opts = opts || {};
   const app = window.__hp.app, px = app.px, R = px.renderer, gl = R.getContext(), progs = R.info.programs;
-  const P = (window.__probe = {
+  const P = /** @type {any} */ (Win.__probe = {
     phase: 'boot', armed: false, phases: {}, long: [], late: [], lights: [], lightSig: '', bumps: {}, errors: [],
     cnt: { link: 0, compile: 0, tex: 0, buf: 0 }, known: new Set(progs), longMs: opts.longMs || 34, frames: 0,
     arm() { for (const p of progs) P.known.add(p); P.armed = true; P.armedAt = performance.now(); P.programsAtArm = progs.length; P.lightSig = lightSig(); },

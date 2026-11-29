@@ -1,3 +1,4 @@
+// @ts-check
 // Destruction: everything in a level has hull, shows its damage in stages, and comes down in a way that matters.
 //  - adopts every obstacle: props without hull get one, and set pieces baked into the static world mesh are cut out
 //    of it so each of their sections can be damaged, tilted and removed on its own
@@ -24,7 +25,7 @@ export class Destruct {
     this.game = game; this.level = level; this.world = game.world; this.horror = game.horror;
     const scene = game.scene, horror = this.horror;
     this.t = 0; this.seen = 0; this.scanT = 0;
-    this.falling = []; this.smokers = []; this.pits = []; this.cables = []; this.tippers = []; this.queue = []; this.hung = [];
+    this.falling = []; this.smokers = []; this.pits = []; this.cables = []; this.tippers = []; this.queue = []; this.hung = []; /** @type {any[]} */ this._pendX = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color(); this._ax = new THREE.Vector3();
     // cracks, dents, drips: one pooled instanced mesh for the whole level
     this.cracks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), CRACKS);

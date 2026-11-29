@@ -1,3 +1,4 @@
+// @ts-check
 // Floor layers that flash and swap as the camera moves.
 //
 // Levels are built from many merged meshes whose flat tops were authored at round heights (0, 0.0005, 0.001, 0.02, 0.0205,

@@ -21,7 +21,8 @@ import { lerp, rand } from '../core/util.js';
 import { TUNE } from '../core/tune.js';
 import { slices } from '../core/slices.js';
 import { warm } from '../core/warm.js';
-import { enemyPal } from './enemies.js';
+import { ENEMY_DEFS, enemyPal } from './enemies.js';
+import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
 
 const V3 = THREE.Vector3;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _n3 = new THREE.Matrix3(), _v = new V3(), _p3 = new V3(), _s3 = new V3(), _one = new V3(1, 1, 1), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e3 = new THREE.Euler(), _box = new THREE.Box3(), _c = new THREE.Color(), _c2 = new THREE.Color();
@@ -40,7 +41,7 @@ const RUPT = 0.42, SETTLE = 2.1, OOZE = 9, QUIET = 24;
 // Building ahead: how many spills each kind keeps to choose from (frames, small machines) and how many sets of plates per
 // stage of damage; how level the floor under a spill must be for a shared one to be used (anything rougher gets one built
 // to the ground it lies on).
-const RAISE_MS = 1.5, SPILLS = { mech: 2, small: 2 }, SHELLS = 2, FLAT = 0.03, WAIT = 1; // (each spill is also shown mirrored, so a kind has twice that many to show)
+const RAISE_MS = 1.5, SPILLS = { mech: 2, small: 2 }, SHELLS = 2, FLAT = 0.18, WAIT = 1; // (each spill is also shown mirrored, so a kind has twice that many to show)
 const LEVEL_AT = [0, 0, 0, 0, 0, 1.4, 0, 2.7, 0, 3.6, 0.8, 0.8, -0.8, 0.8, 0.7, 2, -0.7, 2, 1.6, 0.6, -1.6, 0.6, 2.6, 0.6, -2.6, 0.6, 2.1, 2.3, -2.1, 2.3, 2, -1, -2, -1]; // where the floor is felt under a spill, in spill radii (x, z along its run); the first is the hull's own middle
 let PHASE = ''; // what the building generators are on (for the record of slow steps: Remains.stat)
 const smallKey = (model, r, pal) => 's|' + model + '|' + r + '|' + ((pal && pal.A) | 0);
@@ -426,7 +427,7 @@ function* wireGen(list, k, gore = 2) {
   for (let wi = 0; wi < list.length; wi++) {
     const w = list[wi];
     const curve = new THREE.CatmullRomCurve3(w.pts, false, 'centripetal'), kind = wi % 3, rad = (kind === 0 ? 0.075 : kind === 1 ? 0.05 : 0.06) * Math.min(k, 1.35), col = WIRE_COLS[kind];
-    b.flex(0.7, false); b._push(ribbed(curve, 14, rad), col, 0, 0, 0, 0, 0, 0, 0); yield;
+    b.flex(0.7, false); b._push(ribbed(curve, 14, rad), col, 0, 0, 0, 0, 0, 0, 0); yield; yield;
     const len = curve.getLength(), nb = Math.min(9, Math.max(3, Math.round(len / (0.34 * Math.min(k, 1.35)))));
     for (let j = 1; j < nb; j++) { const p = curve.getPointAt(j / nb, _v); b._push(new THREE.OctahedronGeometry(rad * 1.6, 0), kind === 1 ? 0x12383c : kind === 2 ? 0x3a3a14 : 0x4a1212, 0, p.x, p.y, p.z, 0, 0, 0); } // (eight faces: a collar on a cable is a couple of pixels)
     b.flex(0); yield;
@@ -931,6 +932,7 @@ export class Remains {
   }
 
   _new(x, y, z, r, plan, o) {
+    if (!this._dry) for (const q of this.list) if (!q.sink && !q.wait && !q.boss && !q.an && Math.hypot(q.x - x, q.z - z) < (q.r + r) * 1.1) q.sink = 1.4; // bury an older settled heap on the same spot so spills do not stack deep
     while (this._live() >= this.max) if (!this._evict()) break;
     const grp = new THREE.Group(); grp.position.set(x, y, z); grp.userData.dyn = true; this.g.scene.add(grp);
     const rem = { id: ID++, x, y, z, r, t: 0, grp, plan, hp0: 780 + 690 * r, stage: 0, small: !!o.small, boss: !!o.boss, mat: null, glowMat: null, husk: null, huskGlow: null, pile: null, sp: null, wires: null, beadMesh: null, beads: null, an: null, sink: 0, smokeT: 0, sparkT: 0, dripT: 1, bubT: rand(2.5, 4), pulse: 0, life: o.small ? rand(18, 24) : Infinity, foodCols: null, H: 0.6, rupt: o.rupt ?? RUPT, slow: o.slow || 1 };
@@ -955,6 +957,7 @@ export class Remains {
   want(e, palFood) {
     try {
       if (!e || this.gone || !e.def || e.def.holo) return null;
+      if (!palFood) palFood = enemyPal(e.type, false);
       if (e.mech) return this._tplMech(e, palFood);
       if (e.type !== 'swarm' && e.mat && e.mat.userData && e.mat.userData.damage && e.root && (e.def.model === 'drone' || e.def.model === 'roller' || e.def.model === 'turret')) return this._tplSmall(e, palFood);
     } catch (err) { report('remains:want', err); }
@@ -1003,16 +1006,28 @@ export class Remains {
     grp.visible = false; grp.userData.dyn = true; this.g.scene.add(grp); this._parked = grp;
   }
   *_prep(ms) {
-    const F = this.g.frames;
-    if (POOL.husk.length < 3) { const made = []; for (let i = 0; i < 3; i++) made.push(huskMatFrom(plainMat()), takeSpill(true), takeGlow(false), takeGlow(false), takeGlow(false), takeGlow(true)); made.forEach(giveMat); } // the first few remains' materials, so the first defeat makes none
+    const F = this.g.frames, tmp = [];
+    if (POOL.husk.length < 4) { const made = []; for (let i = 0; i < 4; i++) made.push(huskMatFrom(plainMat()), takeSpill(true), takeGlow(false), takeGlow(false), takeGlow(false), takeGlow(true)); made.forEach(giveMat); } // the first few remains' materials, so the first defeat makes none
+    if (HUSKS[0].length < 4) { const hs = [takeHusk(false, 2000), takeHusk(false, 4000), takeHusk(false, 6000), takeHusk(true, 2000), takeHusk(true, 4000)]; hs.forEach(giveHusk); }
     if (F && F.all) for (const fr of F.all) { const d = fr.def, m = fr.mech; if (fr.state !== 'free' || !m || !d || !d.lo || d.stock || d.holo) continue; const type = d.base || fr.key; this.want({ type, def: d, mech: m, root: m.root, pal: m.pal, radius: d.radius, state: 'fight' }, enemyPal(type, false)); }
+    const holder = new THREE.Group();
+    for (const type of this.g.roster || []) {
+      const d = ENEMY_DEFS[type]; if (!d || (d.model !== 'drone' && d.model !== 'roller' && d.model !== 'turret')) continue;
+      const pal = enemyPal(type, true), mat = toonMat(); mat.userData.char.value = 0.5;
+      const fp = { ...foodPal(pal), ...pal }, built = d.model === 'drone' ? buildDrone(fp, mat) : d.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat);
+      if (d.scale) built.group.scale.setScalar(d.scale);
+      holder.add(built.group); tmp.push(built.group);
+      this.want({ type, def: d, mat, root: built.group, radius: d.radius || 0.6, x: 0, z: 0, gy: 0, aim: 0, alive: true, state: 'fight' }, enemyPal(type, false));
+    }
     let t = performance.now();
     while (!this.gone && this._step1(4)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
+    for (const grp of tmp) grp.traverse((o) => o.geometry && o.geometry.dispose());
     if (!this._rehearsed && this._rehearse()) { this._rehearsed = true; yield; }
   }
   // One mesh over each template geometry not handed out before, for the warm-up to upload and draw.
   _tplGroup() {
     const grp = new THREE.Group(), solid = plainMat(), lit = warmLit(), add = (g, mat) => { if (g) grp.add(new THREE.Mesh(g, mat)); };
+    if (!this._husksShown) { this._husksShown = true; for (const b of [0, 1]) for (const h of HUSKS[b]) add(h, b ? lit : solid); }
     for (const T of this.tpls.values()) {
       const sig = T.spills[0].length + T.spills[1].length + T.spills[2].length + T.stages.filter(Boolean).length * 100; // (what it had when it was last handed out)
       if (T.shown === sig) continue; T.shown = sig;
@@ -1274,8 +1289,9 @@ export class Remains {
       for (let i = 0; i < LEVEL_AT.length && shared; i += 2) { const g = gnd(LEVEL_AT[i] * D.Rm, i ? LEVEL_AT[i + 1] * D.Rm : -D.back * 0.5); if (g === null || Math.abs(g - g0) > FLAT) shared = false; }
     }
     rem.pileY = shared ? g0 : 0;
+    const V = shared ? this._pickPile(T, D) : null;
+    if (shared && !V && T.spills[gore].length) shared = false; // (its kind has spills, but none to this one's measure: it gets its own)
     if (shared) {
-      const V = this._pickPile(T, D);
       if (V) { this._hangPile(rem, V); this.stat.shared++; }
       else { rem.pileWait = T; T.rush++; if (T.asked[gore] < 1) this._job(T, 2, this._spillJob(T, 0), T.key + ':spill'); } // (the setting was changed, or it fell before its kind's first spill was done)
     } else { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, D, gnd), 'pile'); }
@@ -1473,6 +1489,7 @@ export class Remains {
 
   update(dt) {
     const g = this.g, fx = g.fx, list = this.list;
+    if (g.ways && g.ways.idle) g.ways.idle(dt); // a fallen husk may be stood back up by a support or an elite near it (entries-story.js `raise`)
     this.frame++; this.playing = true;
     if (this._parked) { if (this._parked.parent) this._parked.parent.remove(this._parked); this._parked = null; } // (the templates were parked in the scene for the warm-up: prepSteps)
     this._serve(); // defeats waiting their turn to be raised
@@ -1483,7 +1500,7 @@ export class Remains {
     for (let i = list.length - 1; i >= 0; i--) {
       const rem = list[i];
       if (rem.wait) { if (rem.sink) { this._free(rem); list.splice(i, 1); } continue; } // not raised yet: what was defeated stands as it is, and its clock has not started
-      if (rem.pileWait) { const Tp = rem.pileWait, V = Tp.failed ? null : this._pickPile(Tp, rem.D); if (V || Tp.failed) { Tp.rush = Math.max(0, Tp.rush - 1); rem.pileWait = null; if (V) { this._hangPile(rem, V); this.stat.shared++; } } } // its kind's spill has just been finished
+      if (rem.pileWait) { const Tp = rem.pileWait, V = Tp.failed ? null : this._pickPile(Tp, rem.D); if (V || Tp.failed || Tp.spills[rem.D.gore].length) { Tp.rush = Math.max(0, Tp.rush - 1); rem.pileWait = null; if (V) { this._hangPile(rem, V); this.stat.shared++; } else if (!Tp.failed) { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, rem.D, null), 'pile'); } } } // its kind's spill has just been finished
       rem.t += dt; const t = rem.t, an = rem.an, R0 = rem.rupt;
       if (rem.asleep && !rem.sink) {
         // gone quiet for good: nothing about it moves any more but the ember inside it, and shots still chew at it
@@ -1579,7 +1596,7 @@ export class Remains {
         if (rem.sink <= 0) { this._free(rem); list.splice(i, 1); }
       }
     }
-    this._kick(); // building ahead: handed to the slice scheduler
+    if (this.g.state !== 'won' || this.setPiece) this._kick(); // building ahead: handed to the slice scheduler
     this._raised = 0; this._raiseMs = 0;
   }
 

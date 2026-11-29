@@ -1,3 +1,4 @@
+// @ts-check
 // What the player sees when something goes wrong: a small line for a fault the game can carry on from, and a full panel
 // when it cannot. Styles are inline so this works even if the stylesheet or the renderer never loaded.
 const FONT = "600 14px/1.45 system-ui, 'Segoe UI', sans-serif";
@@ -53,10 +54,10 @@ const skinIsWar = () => typeof document !== 'undefined' && !!document.body && do
 export function about(build) {
   const wrap = panel('Harvest Protocol', '', [['Close', () => { const p = document.getElementById('hp-fault-panel'); if (p) p.remove(); }]]);
   if (!wrap) return;
-  const body = wrap.querySelector('div > div:nth-child(2)'), war = skinIsWar();
+  const body = /** @type {HTMLElement} */ (wrap.querySelector('div > div:nth-child(2)')), war = skinIsWar();
   if (war) { // the credits wear the war layer too (a fault panel keeps the plain card: it has to read whatever else broke)
-    const card = wrap.firstElementChild; Object.assign(card.style, { background: '#0b1210', color: '#cfe9d8', border: '1px solid #3ddc84', borderRadius: '3px', boxShadow: '0 0 0 1px #0b1210, 0 0 28px rgba(61,220,132,.2)' });
-    card.firstElementChild.style.cssText += ";font-family:var(--font-head,'Silkscreen',monospace);font-weight:400;font-size:17px;color:#3ddc84;text-transform:uppercase;letter-spacing:.06em";
+    const card = /** @type {HTMLElement} */ (wrap.firstElementChild); Object.assign(card.style, { background: '#0b1210', color: '#cfe9d8', border: '1px solid #3ddc84', borderRadius: '3px', boxShadow: '0 0 0 1px #0b1210, 0 0 28px rgba(61,220,132,.2)' });
+    /** @type {HTMLElement} */ (card.firstElementChild).style.cssText += ";font-family:var(--font-head,'Silkscreen',monospace);font-weight:400;font-size:17px;color:#3ddc84;text-transform:uppercase;letter-spacing:.06em";
     for (const q of card.querySelectorAll('button')) Object.assign(q.style, { background: 'transparent', color: '#3ddc84', border: '1px solid #3ddc84', borderRadius: '2px' });
   }
   const line = (text, href) => { const d = document.createElement('div'); d.style.margin = '4px 0'; if (href) { const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; a.style.color = war ? '#6ff2c0' : '#b23a22'; d.appendChild(a); } else d.textContent = text; body.appendChild(d); };

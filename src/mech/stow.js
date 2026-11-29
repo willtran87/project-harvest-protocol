@@ -1,3 +1,4 @@
+// @ts-check
 // Stow and deploy.
 // A frame's packed form is a pose laid over the rig after everything else has run: legs folded under, arms raised
 // alongside the head, weapons drawn back in the hand, head retracted, back units closed. Each of those is a channel
@@ -18,7 +19,7 @@ export const STOW = {
   head: 0.26,    // the head sinks this far toward the hull, at most
   nod: 0.5,       // and bows
   back: 0.3,      // back units draw in by this share
-  vulnerable: 1.5, // damage taken while unfolding (drops.js reads it)
+  vulnerable: 1.5, // (name kept) flags a frame as unfolding (drops.js sets it): an ordinary hostile is protected meanwhile (game/arrival.js); a boss takes this factor
   upper: 0.12,    // a jointed arm folds instead of swinging whole: the upper arm hangs,
   elbow: -1.28,   // the forearm folds up against it,
   wrist: -0.3,    // and the wrist tucks the weapon in
@@ -216,6 +217,7 @@ const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kd = new THREE.Vect
 function kitBuild(mech, S) {
   if (S.kit || !mech.torso || !mech.arms || !mech.head) return;
   const G = gearParts(), M = G.mat[Theme.idx ? 1 : 0];
+  /** @type {any} */
   const K = S.kit = { nodes: [], lamp: new THREE.MeshBasicMaterial({ color: 0xff3020, toneMapped: false }), legs: [], arms: [], hatch: [], apron: null, spin: 0, t: mech.time || 0 };
   const tag = (o, parent) => { o.userData.hpGear = true; o.userData.hpSkin = true; parent.add(o); K.nodes.push(o); return o; };
   const put = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat); m.castShadow = false; m.receiveShadow = false; return tag(m, parent); };
@@ -395,6 +397,7 @@ const AT = {}; for (const st of UNFOLD) AT[st.name] = st;
 
 export class Unfold {
   // dir 1 unfolds a stowed frame, -1 packs a deployed one (same stages, run backwards)
+  /** @param {any} mech @param {number} [T] @param {((name: string, m?: any) => void) | null} [on] @param {number} [dir] */
   constructor(mech, T = 1.2, on = null, dir = 1) {
     this.mech = mech; this.T = T; this.on = on; this.dir = dir; this.t = 0; this.done = false; this.fired = 0;
     const S = stowState(mech, dir > 0 ? 1 : 0);

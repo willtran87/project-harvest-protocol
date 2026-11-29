@@ -1,3 +1,4 @@
+// @ts-check
 // Hull pips over held frames that are being worked on: one instanced strip for the whole field (two draw calls),
 // shown for a couple of seconds after a hit and faded out, so a sturdy frame always shows how far along it is.
 // Bosses and guards have their own bars; the swarm dies too fast to need one.
@@ -7,13 +8,13 @@ import { TOUGH } from '../data/tough.js';
 import { ccImmune } from './control.js';
 
 const MAX = 40;
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _u = new THREE.Vector3(), _c = new THREE.Color();
 
 export class HpBars {
   constructor(game) {
     this.g = game;
     const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0.5, 0, 0); // grows from its left edge
-    const mk = (order) => { const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }); const m = new THREE.InstancedMesh(geo, mat, MAX * (order ? 4 : 1)); m.frustumCulled = false; m.renderOrder = 60 + order; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3); game.scene.add(m); return m; };
+    const mk = (order) => { const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }); const m = new THREE.InstancedMesh(geo, mat, MAX * (order ? 5 : 2)); m.frustumCulled = false; m.renderOrder = 60 + order; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3); game.scene.add(m); return m; };
     this.back = mk(0); this.fill = mk(1);
   }
   update() {
@@ -21,8 +22,9 @@ export class HpBars {
     _q.copy(cam.quaternion);
     const war = Theme.idx === 1, cb = typeof document !== 'undefined' && document.body.classList.contains('cb'), marks = TOUGH.marks.length + 1; // four segments, one per damage mark
     let nb = 0, nf = 0;
-    for (const e of g.enemies) {
-      if (nb >= MAX) break;
+    const amb = g.vehMissions && g.vehMissions.amb && !g.vehMissions.ambDone ? g.vehMissions.amb.cars : null;
+    for (let li = 0; li < (amb ? 2 : 1); li++) for (const e of (li ? amb : g.enemies)) {
+      if (nb >= MAX * 2 - 1 || nf >= MAX * 5 - 5) break;
       if (!e.alive || !(e.shownT > 0) || e.isBoss || (e.def && (e.def.swarm || e.def.holo || e.def.mini)) || e.untargetable) continue;
       const a = Math.min(1, e.shownT / 0.5), r = e.radius || 1, w = 1.5 + r * 0.9, h = 0.26 * a; // (0.16 was a five-pixel sliver at 720p: lost against a busy floor) fades by thinning: opacity is per material, not per pip
       const hf = Math.max(0, Math.min(1, e.hp / e.maxHp));
@@ -42,11 +44,25 @@ export class HpBars {
         _c.setHex(reel ? 0xffffff : cb ? (hot ? 0xfff2a0 : 0xffd21a) : war ? (hot ? 0xffb050 : 0xff5a4a) : (hot ? 0xffd84a : 0xff5a84)); // (colour-blind palette: yellow on the dark backing, never red)
         this.fill.setColorAt(nf, _c); nf++;
       }
+      // guard meter (armour.js): its own thin strip above the pips, a cool colour neither layer uses for hull. Empty and
+      // blinking while it is broken (the window to hit it), filling again when the frame has been left alone.
+      const gd = e.gd;
+      if (gd && nb < MAX * 2) {
+        const now = g.time || 0, open = gd.openUntil > now, gh = 0.15 * a, gs = Math.max(0, Math.min(1, gd.v / gd.max));
+        _u.set(-0.05, h / 2 + 0.1 + gh / 2, 0).applyQuaternion(_q); _u.x += _p.x; _u.y += _p.y; _u.z += _p.z;
+        _s.set(w + 0.1, gh + 0.08, 1); _m.compose(_u, _q, _s);
+        this.back.setMatrixAt(nb, _m); this.back.setColorAt(nb, _c.setHex(open && Math.sin(now * 22) > 0 ? 0xffffff : war ? 0x1c2c3c : 0x2c4a52)); nb++;
+        if (gs > 0) {
+          _u.set(0, h / 2 + 0.1 + gh / 2, 0).applyQuaternion(_q); _u.x += _p.x; _u.y += _p.y; _u.z += _p.z;
+          _s.set(w * gs, gh, 1); _m.compose(_u, _q, _s);
+          this.fill.setMatrixAt(nf, _m); this.fill.setColorAt(nf, _c.setHex(gd.fill ? 0xffffff : cb ? 0x9ad8ff : war ? 0xa8dcff : 0x6ae0e8)); nf++;
+        }
+      }
     }
     this.back.count = nb; this.fill.count = nf;
     this.back.material.opacity = 0.85; // a solid dark backing: the empty part of the bar has to read as empty, on pale floors too
-    if (nb) { this.back.instanceMatrix.needsUpdate = true; this.back.instanceColor.needsUpdate = true; }
-    if (nf) { this.fill.instanceMatrix.needsUpdate = true; this.fill.instanceColor.needsUpdate = true; }
+    if (nb) { this.back.instanceMatrix.needsUpdate = true; if (this.back.instanceColor) this.back.instanceColor.needsUpdate = true; }
+    if (nf) { this.fill.instanceMatrix.needsUpdate = true; if (this.fill.instanceColor) this.fill.instanceColor.needsUpdate = true; }
   }
   dispose() { for (const m of [this.back, this.fill]) { if (m.parent) m.parent.remove(m); m.material.dispose(); m.dispose(); } this.back.geometry.dispose(); }
 }

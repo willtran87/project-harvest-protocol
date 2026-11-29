@@ -5,26 +5,117 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Harvest Protocol</title>
     <meta name="description" content="An isometric mech combat game with two faces: a cozy food market and the war underneath it. Build a frame, free the sleepers, find the Chorus. Plays in the browser; nothing to install." />
-    <meta name="theme-color" content="#201a22" />
+    <meta name="theme-color" content="#f8eedb" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Harvest Protocol" />
     <meta property="og:description" content="An isometric mech combat game with two faces: a cozy food market and the war underneath it." />
     <meta name="twitter:card" content="summary" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23201a22'/><rect x='3' y='5' width='10' height='8' fill='%23e8a04a'/><rect x='3' y='3' width='3' height='3' fill='%23e8a04a'/><rect x='10' y='3' width='3' height='3' fill='%23e8a04a'/><rect x='5' y='8' width='2' height='2' fill='%23201a22'/><rect x='9' y='8' width='2' height='2' fill='%23201a22'/></svg>" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
     <style>
-      /* shown until the game script has started (it removes #boot); also what a browser without scripts sees */
-      #boot { position: fixed; inset: 0; z-index: 9990; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #201a22; color: #e8a04a; font: 600 16px/1.4 system-ui, 'Segoe UI', sans-serif; }
-      #boot b { font-size: 26px; letter-spacing: 0.04em; }
-      #boot i { width: 46px; height: 46px; background: #e8a04a; box-shadow: inset 12px 16px 0 -6px #201a22, inset -12px 16px 0 -6px #201a22; animation: hpboot 1s steps(2) infinite; }
-      @keyframes hpboot { 50% { transform: translateY(-6px); } }
-      @media (prefers-reduced-motion: reduce) { #boot i { animation: none; } }
+      /* The boot screen: shown until the game script has started (main.js fades #boot out), and what a browser without
+         scripts sees. The market: a menu card on warm paper (grain and vignette, a faint repeating pattern of fruit, gingham
+         bands, a double-rule frame with corner flourishes, a rosette over the hand-lettered title, light motes drifting up).
+         A save already in the war layer gets a technical sheet (stencil grid, corner brackets, ruled lines, insignia). Real
+         progress while the game's files arrive (the script at the foot of the page). Every animation is transform or
+         opacity, so it keeps moving while the game script starts. */
+      @font-face { font-family: 'Pixelify Sans'; font-style: normal; font-display: swap; font-weight: 700; src: url(@fontsource/pixelify-sans/files/pixelify-sans-latin-700-normal.woff2) format('woff2'); }
+      @font-face { font-family: 'Silkscreen'; font-style: normal; font-display: swap; font-weight: 700; src: url(@fontsource/silkscreen/files/silkscreen-latin-700-normal.woff2) format('woff2'); }
+      #boot { position: fixed; inset: 0; z-index: 9990; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh; color: #4a2f2a; font: 600 16px/1.4 'Pixelify Sans', 'Trebuchet MS', system-ui, sans-serif; transition: opacity 0.4s;
+        background: radial-gradient(ellipse at 50% 45%, rgba(255, 252, 240, 0) 50%, rgba(150, 100, 60, 0.2) 100%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .18 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), #f8eedb; }
+      #boot.out { opacity: 0; pointer-events: none; }
+      #boot > i { position: absolute; display: block; pointer-events: none; }
+      #boot .bt-motif { inset: 0; opacity: 0.07; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cg fill='none' stroke='%234a2f2a' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='22' cy='38' r='6'/%3E%3Ccircle cx='36' cy='41' r='6'/%3E%3Cpath d='M22 32c2-9 6-14 12-17M36 35c0-8-1-14 -2-20M34 15c4-2 9-1 12 2'/%3E%3Cpath d='M104 22c10-6 22-4 28 4-10 6-22 4-28-4zM104 22l26 4'/%3E%3Cpath d='M80 92c-3-6-1-12 4-14 5 2 7 8 4 14 6 6 5 18-4 20-9-2-10-14-4-20zM84 78c0-4 2-7 5-8'/%3E%3C/g%3E%3Cg fill='%234a2f2a'%3E%3Ccircle cx='136' cy='92' r='2.2'/%3E%3Ccircle cx='142' cy='96' r='2.2'/%3E%3Ccircle cx='136' cy='100' r='2.2'/%3E%3Ccircle cx='130' cy='96' r='2.2'/%3E%3Ccircle cx='34' cy='130' r='2.2'/%3E%3Ccircle cx='40' cy='134' r='2.2'/%3E%3Ccircle cx='34' cy='138' r='2.2'/%3E%3Ccircle cx='28' cy='134' r='2.2'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 200px 200px; }
+      #boot .bt-band { left: 0; right: 0; height: 10px; background: linear-gradient(90deg, rgba(200, 80, 58, 0.5) 50%, transparent 0) 0 0 / 16px 16px, linear-gradient(rgba(200, 80, 58, 0.5) 50%, transparent 0) 0 0 / 16px 16px, #f6e2d6; }
+      #boot .bt-band.top { top: 0; } #boot .bt-band.bot { bottom: 0; }
+      #boot .bt-frm { top: 20px; bottom: 20px; left: 16px; right: 16px; border: 1.5px solid #b9926a; box-shadow: inset 0 0 0 5px rgba(248, 238, 219, 0.9), inset 0 0 0 6px #b9926a; }
+      #boot .bt-frm b { position: absolute; width: 56px; height: 56px; border: 0; outline: 0; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cg fill='none' stroke='%23a07a52' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M6 54V22C6 13 13 6 22 6h32'/%3E%3Cpath d='M12 40c0-12 6-22 18-24 8-1 12 4 12 9 0 4-3 7-7 7-3 0-5-2-5-5'/%3E%3Cpath d='M30 16c2-5 7-8 13-8M16 30c-5 2-8 7-8 13'/%3E%3C/g%3E%3Cpath d='M42 9c4-3 9-3 12 0-3 3-8 3-12 0zM9 42c-3 4-3 9 0 12 3-3 3-8 0-12z' fill='%23c8503a' opacity='.7'/%3E%3Ccircle cx='22' cy='22' r='2.6' fill='%23d4a03c'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%; }
+      #boot .bt-frm .tl { left: 9px; top: 9px; } #boot .bt-frm .tr { right: 9px; top: 9px; transform: scaleX(-1); } #boot .bt-frm .bl { left: 9px; bottom: 9px; transform: scaleY(-1); } #boot .bt-frm .br { right: 9px; bottom: 9px; transform: scale(-1, -1); } /* inside the inner rule */
+      #boot .bt-mote { bottom: 8%; width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 236, 190, 0.95), rgba(255, 220, 160, 0) 70%); opacity: 0; animation: btmote 11s linear infinite; }
+      #boot .bt-mote.m2 { left: 24%; animation-delay: -4s; animation-duration: 13s; } #boot .bt-mote.m1 { left: 9%; } #boot .bt-mote.m3 { left: 62%; animation-delay: -7s; } #boot .bt-mote.m4 { left: 86%; animation-delay: -2s; animation-duration: 14s; }
+      #boot .bt-emb { position: relative; width: clamp(64px, 11vh, 120px); height: clamp(64px, 11vh, 120px); color: #5f8f68; }
+      #boot .bt-emb svg { width: 100%; height: 100%; display: block; }
+      #boot .bt-emb .ins { display: none; }
+      #boot .bt-title { position: relative; font-size: clamp(30px, 6.4vh, 76px); font-weight: 700; line-height: 1; color: #c8503a; text-shadow: 0 0.05em 0 #fff6e4, 0 0.09em 0.12em rgba(74, 47, 42, 0.25); letter-spacing: 0.02em; }
+      #boot .bt-rule { position: relative; width: min(360px, 60vw); height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 14'%3E%3Cpath d='M10 7h150M200 7h150' stroke='%23b9926a' stroke-width='1.2'/%3E%3Cpath d='M180 1l6 6-6 6-6-6z' fill='%23d4a03c'/%3E%3Ccircle cx='166' cy='7' r='2' fill='%23b9926a'/%3E%3Ccircle cx='194' cy='7' r='2' fill='%23b9926a'/%3E%3C/svg%3E") no-repeat center / 100% 100%; }
+      #boot .bt-sub { position: relative; font-size: clamp(13px, 1.9vh, 22px); color: #8a6558; font-style: italic; }
+      #boot .bt-bar { position: relative; width: min(440px, 70vw); height: 12px; margin-top: 1.6vh; background: #fffaf0; border: 1px solid #b9926a; border-radius: 6px; box-shadow: 0 0 0 3px #fffaf0, 0 0 0 4px #ead9bd; overflow: hidden; }
+      #boot .bt-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0.04); transition: transform 0.3s linear; background: linear-gradient(90deg, transparent 50%, rgba(255, 255, 255, 0.38) 50%) 0 0 / 10px 10px, linear-gradient(transparent 50%, rgba(255, 255, 255, 0.38) 50%) 0 0 / 10px 10px, #c8503a; }
+      #boot .bt-bar u { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); animation: btglint 1.2s linear infinite; }
+      #boot .bt-say { position: relative; font-size: clamp(13px, 1.8vh, 20px); color: #8a6558; min-height: 1.4em; }
+      #boot noscript { position: relative; }
+      /* the war layer: a save that has already crossed over */
+      #boot.war { color: #cfe9dc; font-family: 'Silkscreen', 'Consolas', monospace; background: linear-gradient(rgba(61, 220, 132, 0.07) 1px, transparent 1px) 0 0 / 96px 96px, linear-gradient(90deg, rgba(61, 220, 132, 0.07) 1px, transparent 1px) 0 0 / 96px 96px, linear-gradient(rgba(61, 220, 132, 0.03) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgba(61, 220, 132, 0.03) 1px, transparent 1px) 0 0 / 24px 24px, radial-gradient(ellipse at 50% 40%, #0f1a17, #050807 80%); }
+      #boot.war .bt-motif, #boot.war .bt-band, #boot.war .bt-mote, #boot.war .bt-frm b { display: none; }
+      #boot.war .bt-frm { top: 12px; bottom: 12px; left: 12px; right: 12px; border: none; box-shadow: none; }
+      #boot.war .bt-frm::before, #boot.war .bt-frm::after { content: ''; position: absolute; width: 36px; height: 36px; border: 0 solid #3ddc84; opacity: 0.8; }
+      #boot.war .bt-frm::before { left: 0; top: 0; border-left-width: 2px; border-top-width: 2px; } #boot.war .bt-frm::after { right: 0; bottom: 0; border-right-width: 2px; border-bottom-width: 2px; }
+      #boot.war .bt-emb { color: #3ddc84; } #boot.war .bt-emb .ros { display: none; } #boot.war .bt-emb .ins { display: block; }
+      #boot.war .bt-title { color: #3ddc84; text-shadow: 0 0 0.3em rgba(61, 220, 132, 0.35); letter-spacing: 0.08em; }
+      #boot.war .bt-rule { background: linear-gradient(rgba(61, 220, 132, 0.45), rgba(61, 220, 132, 0.45)) center / 100% 1px no-repeat, repeating-linear-gradient(90deg, rgba(61, 220, 132, 0.45) 0 1px, transparent 1px 24px) center / 100% 7px no-repeat; }
+      #boot.war .bt-sub, #boot.war .bt-say { color: #8fbfa8; text-transform: uppercase; letter-spacing: 0.08em; font-style: normal; }
+      #boot.war .bt-bar { background: #0a1210; border: 1px solid #3ddc84; border-radius: 0; box-shadow: none; }
+      #boot.war .bt-bar i { background: repeating-linear-gradient(90deg, #22261f 0 3px, #b99a4a 3px 9px, #7a6420 9px 11px, #22261f 11px 12px); }
+      #boot.war::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px); pointer-events: none; }
+      @keyframes btmote { 0% { transform: translate(0, 0) scale(0.7); opacity: 0; } 15% { opacity: 0.9; } 70% { opacity: 0.6; } 100% { transform: translate(24px, -70vh) scale(1.2); opacity: 0; } }
+      @keyframes btglint { from { transform: translateX(-100%); } to { transform: translateX(434%); } }
+      @media (prefers-reduced-motion: reduce) { #boot *, #boot *::after { animation: none !important; } #boot .bt-mote { display: none; } }
     </style>
   </head>
   <body data-theme="cozy">
     <canvas id="game"></canvas>
     <div id="ui"></div>
-    <div id="boot" role="status" aria-live="polite"><i aria-hidden="true"></i><b>Harvest Protocol</b><span>Setting the table…</span><noscript>This game needs JavaScript switched on.</noscript></div>
+    <div id="boot" role="status" aria-live="polite">
+      <i class="bt-motif" aria-hidden="true"></i><i class="bt-band top" aria-hidden="true"></i><i class="bt-band bot" aria-hidden="true"></i>
+      <i class="bt-frm" aria-hidden="true"><b class="tl"></b><b class="tr"></b><b class="bl"></b><b class="br"></b></i>
+      <i class="bt-mote m1" aria-hidden="true"></i><i class="bt-mote m2" aria-hidden="true"></i><i class="bt-mote m3" aria-hidden="true"></i><i class="bt-mote m4" aria-hidden="true"></i>
+      <span class="bt-emb" aria-hidden="true">
+        <svg class="ros" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-dasharray="0.1 10.2" opacity=".55"/><circle cx="32" cy="32" r="19" fill="#fffaf0" stroke="currentColor" stroke-width="1.6"/><circle cx="32" cy="32" r="16" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="1.5 2.5"/><path d="M32 43V27M32 32c-4-1-7-4-7-8 4 0 7 3 7 8zM32 28c3-1 6-4 6-8-4 0-6 3-6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M27 43h10" stroke="#c8503a" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="ins" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M32 4l24 14v28L32 60 8 46V18z"/><path d="M32 10l19 11v22L32 54 13 43V21z" stroke-dasharray="2 2"/><path d="M20 38l12 7 12-7M20 44l12 7 12-7"/></g><path d="M32 16l3 7.5h8l-6.5 5 2.5 8-7-5-7 5 2.5-8-6.5-5h8z" fill="currentColor"/></svg>
+      </span>
+      <b class="bt-title">Harvest Friends</b>
+      <i class="bt-rule" aria-hidden="true" style="position: relative"></i>
+      <span class="bt-sub">Mech Catering Co. · Now serving the Long Table</span>
+      <span class="bt-bar" aria-hidden="true"><i></i><u></u></span>
+      <span class="bt-say">Setting the table…</span>
+      <noscript>This game needs JavaScript switched on.</noscript>
+    </div>
+    <script>
+      // Boot progress, real: the page's own files (the game script, its style sheet, any preloaded pieces) are counted as
+      // each finishes arriving (Resource Timing), the fonts when they are ready. While the big script is still on its way
+      // the bar edges forward slowly within that file's share, and never past it. main.js fades #boot out once started.
+      (function () {
+        var B = document.getElementById('boot'); if (!B) return;
+        var war = false;
+        try { var ns = (/[?&]save=([\w-]{1,24})/.exec(location.search) || [])[1], sl = +(localStorage.getItem('harvest-protocol-slot' + (ns ? '-' + ns : '')) || localStorage.getItem('harvest-protocol-slot') || 0), key = 'harvest-protocol-save-v1' + (ns ? '-' + ns : '') + (sl > 0 ? '-s' + sl : ''); war = /"theme"\s*:\s*"horror"/.test(localStorage.getItem(key) || '') || /[?&]theme=horror/.test(location.search); } catch (e) { /* no storage: the market */ }
+        var bar = B.querySelector('.bt-bar i'), say = B.querySelector('.bt-say');
+        if (war) { B.className = 'war'; B.querySelector('.bt-title').textContent = 'HARVEST PROTOCOL'; B.querySelector('.bt-sub').textContent = 'Project Green Ark // Pilot Recovery'; var ic = document.querySelector('link[rel="icon"]'), tc = document.querySelector('meta[name="theme-color"]'); if (ic) ic.setAttribute('href', 'icon-war.svg'); if (tc) tc.setAttribute('content', '#0a1210'); }
+        var words = war ? ['ESTABLISHING LINK', 'RECEIVING FRAME DATA', 'DECRYPTING', 'WAKING THE FRAME'] : ['Setting the table…', 'Fetching the ingredients…', 'Reading the recipes…', 'Opening the kitchen…'];
+        var want = [], done = {}, t0 = Date.now(), fonts = false;
+        var nodes = document.querySelectorAll('script[type="module"][src], link[rel="stylesheet"][href], link[rel="modulepreload"][href]');
+        for (var i = 0; i < nodes.length; i++) want.push(new URL(nodes[i].getAttribute('src') || nodes[i].getAttribute('href'), location.href).href);
+        var isJs = function (u) { return /\.m?js(\?|$)/.test(u); };
+        var mark = function (name) { for (var j = 0; j < want.length; j++) if (want[j] === name) done[name] = 1; };
+        try { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { mark(e.name); }); }).observe({ type: 'resource', buffered: true }); } catch (e) { /* no Resource Timing: the creep alone */ }
+        try { document.fonts.ready.then(function () { fonts = true; }); } catch (e) { fonts = true; }
+        var shown = 0.04;
+        var tick = function () {
+          if (!B.isConnected || B.classList.contains('out')) return;
+          var js = 0, jsDone = 0, other = 0, otherDone = 0;
+          for (var j = 0; j < want.length; j++) { if (isJs(want[j])) { js++; if (done[want[j]]) jsDone++; } else { other++; if (done[want[j]]) otherDone++; } }
+          var p = 0.06 + (other ? 0.1 * otherDone / other : 0.1) + (fonts ? 0.04 : 0);
+          var jsShare = 0.7, t = (Date.now() - t0) / 1000;
+          if (!js) p += jsShare * (1 - Math.exp(-t / 3)) * 0.9;
+          else p += jsShare * (jsDone + (js - jsDone) * (1 - Math.exp(-t / 3)) * 0.85) / js;
+          if (js && jsDone === js) p = Math.max(p, 0.9) + Math.min(0.07, t * 0.002); // all here: the game is starting up
+          shown = Math.max(shown, Math.min(0.97, p));
+          bar.style.transform = 'scaleX(' + shown.toFixed(3) + ')';
+          say.textContent = words[Math.min(words.length - 1, Math.floor(shown * words.length))];
+          setTimeout(tick, 120);
+        };
+        tick();
+      })();
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

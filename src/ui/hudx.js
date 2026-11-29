@@ -1,3 +1,4 @@
+// @ts-check
 // The in-battle display's second half: everything that keeps the screen readable when a lot is happening.
 //   banners queue instead of stacking, floating numbers merge, the interact prompt has a fixed home, low health is loud,
 //   first-steps prompts are scoped and time out, newcomers come with a tip and a marker, and the pause menu holds a field guide.
@@ -9,26 +10,31 @@ import { tele } from '../game/telegraph.js';
 import { ENEMY_DEFS } from '../game/enemies.js';
 import { PAD_DEFAULTS, PAD_NAMES } from '../core/input.js';
 import { BIND_ACTIONS, DEFAULT_BINDS } from '../core/save.js';
-import { GUIDE, GUIDE_MODS, MOMENTS, CAPTIONS, TIPS } from './guide-data.js';
+import { GUIDE, GUIDE_MODS, GUIDE_ARMOUR, GUIDE_MARKS, GUIDE_ITEMS, MOMENTS, CAPTIONS, TIPS } from './guide-data.js';
+import { inkCss, NEUTRAL_INK } from '../game/marks.js';
 import { TOP_BY } from '../data/toppings.js';
+import { SquadMark } from './squadmark.js';
+import { MarkLabels } from './marklabels.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (a, b) => (Theme.idx ? b : a);
 const NUM = /^[-+]?\d+(\.\d+)?!?$/;
 const keyName = (c) => ({ Space: 'Space', ShiftLeft: 'L Shift', ControlLeft: 'L Ctrl', Mouse0: 'LMB', Mouse2: 'RMB', Escape: 'Esc' }[c] || String(c || '?').replace(/^Key|^Digit/, ''));
-export const HUDX = { bannerGap: 0.25, bannerMax: 5, floatCap: 16, mergeR: 1.7, lowHp: 0.25, promptT: 14, momentT: 8, momentGap: 14, basicsUntil: 2 };
+// banners (guide-fix): objCut / objCutObj = how long the line on screen may stay once an objective line arrives (shown time counted),
+// repeatGap = the same line is not shown again within this many seconds, fluffGap = at most one 'fluff' line per this many seconds
+export const HUDX = { bannerGap: 0.25, bannerMax: 5, objCut: 0.6, objCutObj: 1.2, objGap: 0.1, repeatGap: 60, fluffGap: 8, floatCap: 16, mergeR: 1.7, lowHp: 0.25, promptT: 14, momentT: 8, momentGap: 14, basicsUntil: 2 };
 let DEF_ID = null;
 const idOf = (e) => { if (!DEF_ID) { DEF_ID = new Map(); for (const k in ENEMY_DEFS) DEF_ID.set(ENEMY_DEFS[k], k); } return (e && e.def && DEF_ID.get(e.def)) || (e && e.type) || ''; };
 
 // Captions for sound cues. The audio module (or anything else) calls captions.show('alarm').
 export const captions = {
-  on: false, el: null, last: {}, live: [],
+  on: false, el: /** @type {HTMLElement | null} */ (null), last: /** @type {Record<string, number>} */ ({}), live: /** @type {any[]} */ ([]),
   show(key, text) {
     if (!this.on || !this.el) return;
     const now = performance.now(); if (now - (this.last[key] || 0) < 1400) return; this.last[key] = now;
     const t = text || (CAPTIONS[key] ? tx(CAPTIONS[key]) : null); if (!t) return;
     const d = document.createElement('span'); d.textContent = '[ ' + t + ' ]'; this.el.append(d);
-    while (this.el.children.length > 3) this.el.firstChild.remove();
+    while (this.el.children.length > 3 && this.el.firstChild) this.el.firstChild.remove();
     setTimeout(() => d.remove(), 2200);
   },
 };
@@ -37,7 +43,7 @@ export const captions = {
 export function hudSettingsHtml(st, ui) {
   const ti = Theme.idx, sel = (k, opts) => `<select data-set="${k}">${opts.map(([v, n]) => `<option value="${v}" ${(st[k] ?? 0) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
   const pb = { ...PAD_DEFAULTS, ...(st.padBinds || {}) };
-  const pads = BIND_ACTIONS.filter(([a]) => a in PAD_DEFAULTS).map(([a, , lab]) => `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${ui.padRebind === a ? 'wait' : ''}" data-a="padrebind" data-v="${a}">${ui.padRebind === a ? 'Press a button…' : esc(PAD_NAMES[pb[a]] || '?')}</button>`).join('');
+  const pads = /** @type {[string, string, string[]][]} */ (BIND_ACTIONS).filter(([a]) => a in PAD_DEFAULTS).map(([a, , lab]) => `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${ui.padRebind === a ? 'wait' : ''}" data-a="padrebind" data-v="${a}">${ui.padRebind === a ? 'Press a button…' : esc(PAD_NAMES[pb[a]] || '?')}</button>`).join('');
   return `<div class="sethead">Reading the screen</div>
       <label>Colours</label>${sel('cb', [[0, 'Standard'], [1, 'Colour-blind safe']])}
       <label>${ti ? 'Fringing and scanlines' : 'Screen fuzz'}</label>${sel('fringe', [[1, 'On'], [0, 'Off']])}
@@ -62,7 +68,11 @@ export class HudX {
   constructor(ui) {
     this.ui = ui; this.app = ui.app;
     this.q = []; this.cur = null; this.curT = 0; this.gapT = 0;
-    this.padGlyph = false; this.t = 0;
+    this.padGlyph = false; this.t = 0; this.pT = 0; this.pText = ''; this.lowT = 0; this.metT = 0; this.hpPrev = 0; this.wardK = -1;
+    this.tut = /** @type {any} */ (null); this.mark = /** @type {any} */ (null);
+    this.vig = /** @type {HTMLElement | null} */ (null); this.cap = /** @type {HTMLElement | null} */ (null); this.markEl = /** @type {HTMLElement | null} */ (null);
+    this.statEl = /** @type {HTMLElement | null} */ (null); this.ventEl = /** @type {HTMLElement | null} */ (null); this.useEl = /** @type {HTMLElement | null} */ (null);
+    this.wardEl = /** @type {HTMLElement | null} */ (null); this.tri = /** @type {Element | null} */ (null);
     this.app.input.onDevice = () => { this.devDirty = true; };
     // sound cues that carry information also raise a caption (when captions are on); the audio module can call captions.show itself too
     try { const au = this.app.audio; if (au && au.play && !au._capWrap) { const play = au.play.bind(au); au._capWrap = true; au.play = (k, o) => { if (captions.on && CAPTIONS[k]) captions.show(k); return play(k, o); }; } } catch (e) { report('hudx:captionWrap', e); /* no audio */ }
@@ -89,23 +99,64 @@ export class HudX {
   }
 
   // ---- banners: one at a time, in a strip under the objective panel ----
-  banner(text, kind = 'info', dur = 2) {
-    text = String(text);
+  // tag: 'obj:<key>' an objective line: it goes ahead of everything queued, is never dropped, cuts the line on screen short, and
+  //        a newer line with the same key replaces a stale one; 'win' the win line: the queue is cleared and it shows at once;
+  //      'fluff' colour (Tabs remarks, pick-ups): one per HUDX.fluffGap s, and no Tabs remark in a boss fight or a finale;
+  //      'safe' a warning tied to danger on screen (a boss's attack) or a first-meeting hint: never throttled or dropped.
+  //      Anything but 'obj', 'win' and 'safe' is not shown again within HUDX.repeatGap s of the last time.
+  banner(text, kind = 'info', dur = 2, tag = '') {
+    text = String(text); tag = tag || ''; this.why = '';
+    const obj = tag.startsWith('obj'), t = this.t, said = this.said || (this.said = new Map());
+    if (tag === 'win') { // (a boss's last line with under a second left may finish: the win line is next, nothing in between)
+      this.q.length = 0; this.q.push({ text, kind, dur, tag, keep: true });
+      if (this.cur && this.cur.kind === 'good' && this.curT <= 1) { this.gapT = 0; return; }
+      if (this.cur) { this.cur.d.remove(); this.cur = null; } this.gapT = 0; this._nextBanner(); return;
+    }
+    if (obj) {
+      const old = this.q.findIndex((x) => x.tag === tag);
+      if (old >= 0) this.q.splice(old, 1); // the stale line of the same kind goes
+      else if ((this.cur && this.cur.text === text) || this.q.some((x) => x.text === text)) return;
+      if (this.cur && this.cur.tag === tag && this.cur.text !== text) this.curT = 0;
+      const b = { text, kind, dur, tag }, i = this.q.findIndex((x) => !(x.tag || '').startsWith('obj'));
+      if (i < 0) this.q.push(b); else this.q.splice(i, 0, b);
+      if (this.cur && this.cur.tag !== 'win') {
+        const c = this.cur, own = (c.tag || '').startsWith('obj'), shown = t - (c.at || 0), left = Math.max(0.05, (own ? HUDX.objCutObj : HUDX.objCut) - shown);
+        if (left < this.curT && !own && (c.keep || c.tag === 'safe') && !c.back && this.curT - left > 1) { const j = this.q.indexOf(b) + 1; this.q.splice(j, 0, { text: c.text, kind: c.kind, dur: Math.max(1.5, this.curT), tag: c.tag, keep: c.keep, back: true }); } // an introduction or a hint cut short comes back right after
+        this.curT = Math.min(this.curT, left);
+      }
+      if (!this.cur) { this.gapT = Math.min(this.gapT, HUDX.objGap); if (this.gapT <= 0) this._nextBanner(); }
+      return;
+    }
     if ((this.cur && this.cur.text === text) || this.q.some((b) => b.text === text)) return;
-    const b = { text, kind, dur };
-    if (kind === 'warn' || kind === 'bad') { const i = this.q.findIndex((x) => x.kind !== 'warn' && x.kind !== 'bad'); if (i < 0) this.q.push(b); else this.q.splice(i, 0, b); } else this.q.push(b);
-    while (this.q.length > HUDX.bannerMax) { let i = this.q.findIndex((x) => x.kind === 'info' && !x.keep); if (i < 0) i = this.q.findIndex((x) => !x.keep); this.q.splice(i < 0 ? 0 : i, 1); }
+    if (tag !== 'safe' && said.has(text) && t - said.get(text) < HUDX.repeatGap) { this.why = 'repeat'; return; }
+    if (tag === 'fluff') {
+      const g = this.game, quiet = !!(g && g.bannerQuiet && g.bannerQuiet());
+      if (quiet && /^(Tabs|T\.A\.B\.S)/.test(text)) { this.why = 'quiet'; return; }
+      if (t - (this.fluffAt ?? -1e9) < HUDX.fluffGap || this.q.some((x) => x.tag === 'fluff')) { this.why = 'fluff'; return; }
+      this.fluffAt = t;
+    }
+    const b = { text, kind, dur, tag };
+    if (kind === 'warn' || kind === 'bad') { const i = this.q.findIndex((x) => !(x.tag || '').startsWith('obj') && x.kind !== 'warn' && x.kind !== 'bad'); if (i < 0) this.q.push(b); else this.q.splice(i, 0, b); } else this.q.push(b);
+    while (this.q.length > HUDX.bannerMax) { // (fluff goes first, then small news; an objective line or an introduction never)
+      const can = (x) => !x.keep && !(x.tag || '').startsWith('obj') && x.tag !== 'win' && x.tag !== 'safe';
+      let i = this.q.findIndex((x) => can(x) && x.tag === 'fluff'); if (i < 0) i = this.q.findIndex((x) => can(x) && x.kind === 'info'); if (i < 0) i = this.q.findIndex(can);
+      if (i < 0) break; if (this.q[i] === b) this.why = 'drop'; this.q.splice(i, 1);
+    }
     if (!this.cur && this.gapT <= 0) this._nextBanner();
   }
+  // the mission is won (outro.js): what was queued is old news, and a warning on screen goes now; a 'good' line (a boss's last words) may finish
+  clearBanners() { this.q.length = 0; if (this.cur && this.cur.kind !== 'good') { this.cur.d.remove(); this.cur = null; this.gapT = 0; } }
   _nextBanner() {
     const b = this.q.shift(); if (!b) return;
     const ui = this.ui, d = document.createElement('div'); d.className = 'panel bn ' + b.kind; d.textContent = b.text;
     if (!Theme.idx && /^Tabs\b/.test(b.text)) this.app.audio.play('tabs', { mood: b.kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     ui.bannerEl.innerHTML = ''; ui.bannerEl.append(d);
-    this.cur = { ...b, d }; this.curT = b.keep ? b.dur : Math.max(1.1, b.dur * (this.q.length > 1 ? 0.6 : this.q.length ? 0.8 : 1)); // (an introduction is never hurried along by what is queued behind it)
+    if (this.said) this.said.set(b.text, this.t); else this.said = new Map([[b.text, this.t]]);
+    const firm = b.keep || (b.tag || '').startsWith('obj');
+    this.cur = { ...b, d, at: this.t }; this.curT = firm ? b.dur : Math.max(1.1, b.dur * (this.q.length > 1 ? 0.6 : this.q.length ? 0.8 : 1)); // (an introduction or an objective line is never hurried along by what is queued behind it)
   }
   _bannerTick(dt) {
-    if (this.cur) { this.curT -= dt; if (this.curT <= 0) { const d = this.cur.d; d.classList.add('out'); setTimeout(() => d.remove(), 320); this.cur = null; this.gapT = HUDX.bannerGap; } }
+    if (this.cur) { this.curT -= dt; if (this.curT <= 0) { const d = this.cur.d; d.classList.add('out'); setTimeout(() => d.remove(), 320); this.cur = null; this.gapT = this.q.length && (this.q[0].tag || '').startsWith('obj') ? HUDX.objGap : HUDX.bannerGap; } }
     else if (this.gapT > 0) { this.gapT -= dt; if (this.gapT <= 0) this._nextBanner(); }
     else if (this.q.length) this._nextBanner();
   }
@@ -141,14 +192,16 @@ export class HudX {
   // ---- battle start / end ----
   show(game) {
     const ui = this.ui, hud = ui.hudEl, ti = Theme.idx;
-    this.game = game; this.t = 0; this.pT = 0; this.pText = ''; this.lowT = 0; this.q.length = 0; this.cur = null; this.gapT = 0;
+    this.game = game; this.t = 0; this.pT = 0; this.pText = ''; this.lowT = 0; this.q.length = 0; this.cur = null; this.gapT = 0; this.said = new Map(); this.fluffAt = -1e9;
     this.tut = { id: null, t: 0, hold: 0, moved: 0, lx: game.player.x, lz: game.player.z, doneT: 0, wait: 2.5, gap: 0, tele: null, teleN: 0 };
     this.mark = null; this.metT = 0; this.hpPrev = game.player.hp;
     this.app.save.met = this.app.save.met || {};
-    const add = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); const n = t.content.firstChild; hud.append(n); return n; };
+    const add = (/** @type {string} */ html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); const n = /** @type {HTMLElement} */ (t.content.firstChild); hud.append(n); return n; };
     this.vig = add('<div class="lowvig"></div>');
     this.cap = add('<div class="capstrip"></div>'); captions.el = this.cap;
     this.markEl = add('<div class="newmark hidden"><i></i><span></span></div>');
+    if (!this.sqm) this.sqm = new SquadMark(this); this.sqm.mount(hud);
+    if (!this.mkl) this.mkl = new MarkLabels(); this.mkl.mount(hud); // what a ring on the ground is, when you are near it (marklabels.js) // the squad marker: what a formation is, who is left, whether its leader stands (squadmark.js)
     this.statEl = add('<div class="pstat hidden"></div>'); // what is wrong with your frame right now, worn on the frame itself
     const arms = hud.querySelector('.arms');
     if (arms) {
@@ -157,6 +210,9 @@ export class HudX {
       arms.append(this.ventEl, this.useEl);
     }
     this.tri = hud.querySelector('.vitals');
+    // the shield layer (defence types, game/defencefx.js): a thin strip under the health bar, only on a build that has one
+    this.wardEl = null; this.wardK = -1;
+    { const row = hud.querySelector('#h-hp'); if (row && game.player.wardMax > 0) { const d = document.createElement('div'); d.className = 'wardbar'; d.innerHTML = '<i></i>'; d.title = L('Glaze: soaks up knocks, sets again after a quiet moment', 'Shield layer: absorbs, refills after a few seconds unhit'); row.append(d); this.wardEl = d; } }
     this.devDirty = true; this.applySettings();
   }
   hide() { captions.el = null; this.game = null; this.bnY = null; if (this.ui.bannerEl) this.ui.bannerEl.style.top = ''; this.q.length = 0; this.cur = null; if (this.tut && this.tut.tele) { this.tut.tele.cancel(); } this.app.input.autoFire(false); }
@@ -185,12 +241,13 @@ export class HudX {
     this.bnT = (this.bnT || 0) - dt; if (this.bnT <= 0) { this.bnT = 0.3; const ob = ui.hudEl.querySelector('.obj'); if (ob && ob.offsetHeight) { const y = ob.offsetTop + ob.offsetHeight + 8; if (y !== this.bnY) { this.bnY = y; ui.bannerEl.style.top = y + 'px'; } } }
     // low health: a red edge that breathes, a pulsing bar and a slow repeating cue
     const f = p.hp / p.maxHp, low = p.alive && f < HUDX.lowHp && game.state === 'play';
-    this.vig.classList.toggle('on', low); if (low) this.vig.style.setProperty('--k', String(1 - f / HUDX.lowHp));
+    if (this.vig) { this.vig.classList.toggle('on', low); if (low) this.vig.style.setProperty('--k', String(1 - f / HUDX.lowHp)); }
     if (low) { this.lowT -= dt; if (this.lowT <= 0) { this.lowT = 1.5; this.app.audio.play('beep', { pitch: 0.55, vol: 0.5 }); captions.show('low', tx(['Running on crumbs', 'HULL CRITICAL'])); } } else this.lowT = 0;
     if (p.hp < this.hpPrev - 1) inp.rumble(Math.min(1, (this.hpPrev - p.hp) / (p.maxHp * 0.12) + 0.2), 140);
     this.hpPrev = p.hp;
+    if (this.wardEl) { const k = Math.round((100 * p.ward) / p.wardMax); if (k !== this.wardK) { this.wardK = k; const wi = /** @type {HTMLElement | null} */ (this.wardEl.firstChild); if (wi) wi.style.width = k + '%'; this.wardEl.classList.toggle('down', k <= 0); this.wardEl.classList.toggle('full', k >= 100); } }
     // vent slot: heat as a bar, ready when venting would do something
-    if (this.ventEl) { const k = p.heat / p.heatCap; this.ventEl.querySelector('i').style.width = Math.round(k * 100) + '%'; this.ventEl.classList.toggle('ready', k > 0.45 && !p.overheated); this.ventEl.querySelector('.cdn').textContent = p.overheated ? '!' : p.ventT > 0 ? '…' : ''; }
+    if (this.ventEl) { const k = p.heat / p.heatCap, vi = this.ventEl.querySelector('i'), vc = this.ventEl.querySelector('.cdn'); if (vi) vi.style.width = Math.round(k * 100) + '%'; this.ventEl.classList.toggle('ready', k > 0.45 && !p.overheated); if (vc) vc.textContent = p.overheated ? '!' : p.ventT > 0 ? '…' : ''; }
     // interact slot: whatever can be used right now, else the resupply call with its uses and cooldown
     if (this.useEl) {
       const V = game.vehFriendly; let nm = '', cd = '', ready = false, k = 0;
@@ -199,8 +256,8 @@ export class HudX {
       else if (V && V.supplyLeft !== undefined && !V.ride) { nm = tx(['Hamper', 'Resupply']) + ' ×' + V.supplyLeft; if (V.supplyLeft > 0) { ready = V.supplyCd <= 0; cd = ready ? '' : Math.ceil(V.supplyCd) + 's'; k = ready ? 1 : 1 - Math.min(1, V.supplyCd / 70); } }
       else if (V && V.ride) { nm = tx(['Hop off', 'Dismount']); ready = true; k = 1; }
       this.useEl.classList.toggle('hidden', !nm); this.useEl.classList.toggle('ready', ready); this.useEl.classList.toggle('live', this.pT > 0);
-      const n = this.useEl.querySelector('.nm'); if (n.textContent !== nm) n.textContent = nm;
-      this.useEl.querySelector('.cdn').textContent = cd; this.useEl.querySelector('i').style.width = Math.round(k * 100) + '%';
+      const n = this.useEl.querySelector('.nm'), uc = this.useEl.querySelector('.cdn'), ui2 = this.useEl.querySelector('i'); if (n && n.textContent !== nm) n.textContent = nm;
+      if (uc) uc.textContent = cd; if (ui2) ui2.style.width = Math.round(k * 100) + '%';
     }
     // comfort: auto-fire while something is in reach, and a light pull of a stick-aimed cursor towards the nearest thing
     if (st.autoFire) { const R = Math.max(10, Math.min(p.stats.range || 26, 34)); let on = false; if (game.state === 'play' && p.control !== false) for (const e of game.enemies) if (e.alive && !(e.post && e.post.asleep) && Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < R * 1.3 && Math.hypot(e.x - p.x, e.z - p.z) < R) { on = true; break; } inp.autoFire(on); this._auto = true; }
@@ -210,6 +267,8 @@ export class HudX {
     this.metT -= dt;
     if (this.metT <= 0) { this.metT = 0.6; const met = this.app.save.met; let ch = false; for (const e of game.enemies) { if (!e.alive || (e.post && e.post.asleep)) continue; if (Math.abs(e.x - p.x) + Math.abs(e.z - p.z) > 44) continue; const id = idOf(e); if (id && !met[id] && GUIDE[id]) { met[id] = 1; ch = true; } if (e.mod && e.mod.k && !met['mod_' + e.mod.k]) { met['mod_' + e.mod.k] = 1; ch = true; } } if (ch) this.metDirty = true; }
     this._marker(game, dt);
+    if (this.sqm) this.sqm.update(game, dt);
+    if (this.mkl) this.mkl.update(game, this.app.px);
     { // status on the frame: slowed, held, overheated, with the time left
       const S = this.statEl, V3 = ui._tmpV, S3 = ui._tmpS; let txt = '';
       if ((p.slowT || 0) > 0.1) txt = tx(['Sticky', 'SLOWED']) + ' ' + p.slowT.toFixed(1);
@@ -237,13 +296,13 @@ export class HudX {
     const tip = I && GUIDE[I.type]; if (!tip) return;
     const d = ENEMY_DEFS[I.type], nm = d && d.name ? tx(d.name) : '';
     const tipText = (nm ? nm + ': ' : '') + tx(tip), say = I.say ? String(Array.isArray(I.say) ? tx(I.say) : I.say) : null;
-    this.banner(tipText, 'info', 5.5);
+    this.banner(tipText, 'info', 5.5, 'safe');
     // the introduction jumps the queue (Tabs's line, then the tip) and whatever small news is showing makes way: on a busy
     // opening the pair used to arrive after the newcomer had already come and gone
     const front = [];
     for (const t of [say, tipText]) { const i = t ? this.q.findIndex((b) => b.text === t) : -1; if (i >= 0) { const b = this.q.splice(i, 1)[0]; b.keep = true; front.push(b); } }
-    this.q.unshift(...front);
-    if (this.cur && this.cur.text !== say && this.cur.text !== tipText && this.cur.kind !== 'warn' && this.cur.kind !== 'bad') this.curT = Math.min(this.curT, 0.3);
+    { const at = this.q.findIndex((b) => !(b.tag || '').startsWith('obj')); this.q.splice(at < 0 ? this.q.length : at, 0, ...front); } // (behind any objective line waiting: those go first)
+    if (this.cur && this.cur.text !== say && this.cur.text !== tipText && this.cur.kind !== 'warn' && this.cur.kind !== 'bad' && !(this.cur.tag || '').startsWith('obj') && this.cur.tag !== 'win') this.curT = Math.min(this.curT, 0.3);
     this.mark = { I, t: 9, life: 50, name: nm };
   }
   _marker(game, dt) {
@@ -255,7 +314,7 @@ export class HudX {
     // a newcomer walks in from out of sight: its nine seconds are counted only while it is on the screen, so the marker is actually seen
     if (!(S3.x > 40 && S3.x < window.innerWidth - 40 && S3.y > 90 && S3.y < window.innerHeight - 120)) { hide(); return; }
     m.t -= dt;
-    el.classList.remove('hidden'); if (el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
+    el.classList.remove('hidden'); if (el.lastChild && el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
   }
 
   // ---- first steps and one-time moments ----
@@ -318,8 +377,11 @@ export class HudX {
     const ctl = [['move', 'Move'], ['aim', 'Aim'], ['fireL', L('Left utensil', 'Left weapon')], ['fireR', L('Right utensil', 'Right weapon')], ['dash', 'Dash: gets you off marked ground'], ['special', L('Driver special', 'Pilot special')], ['packL', L('Left pack', 'Left back unit')], ['packR', L('Right pack', 'Right back unit')], ['vent', L('Cool off', 'Vent heat')], ['interact', L('Use, ride, call a hamper', 'Interact, mount, call resupply')], ['pause', 'Pause']].map(([a, t]) => `<span class="kcap">${esc(K(a))}</span><span>${esc(t)}</span>`).join('');
     return `<div class="guide"><div class="gh">${L('How things work', 'Controls')}</div><div class="pausekeys">${ctl}<span class="kcap">M / Tab</span><span>${L('Bigger map', 'Larger minimap')}</span></div>
       <div class="gh">${L('Marked ground', 'Telegraphs')}</div><div class="gr"><span>${esc(tx(MOMENTS.tele))} ${esc(tx(['Lanes, circles and fans all mean the same thing.', 'LANES, CIRCLES AND CONES ALL WORK THE SAME WAY.']))}</span></div>
+      <div class="gh">${L('Marks on the ground', 'Ground marks')}</div>${GUIDE_MARKS.map(([k, sh, t]) => `<div class="gr gmark"><i class="gmk ${sh}" style="color:${k === 'neutral' ? '#' + NEUTRAL_INK[ti ? 1 : 0].toString(16).padStart(6, '0') : inkCss(/** @type {any} */ (k))}">${sh === 'star' ? '★' : ''}</i><span>${esc(t[ti])}</span></div>`).join('')}
+      <div class="gh">${L('Things to pick up', 'Pick-ups')}</div>${GUIDE_ITEMS.map(([, nm, t, ic]) => `<div class="gr gitem"><i class="gic">${ic[ti]}</i><b>${esc(nm[ti])}</b><span>${esc(t[ti])}</span></div>`).join('')}
       <div class="gh">${L('Who you have met', 'Hostiles met')}</div>${rows || `<div class="gr"><span>${L('Nobody yet.', 'None yet.')}</span></div>`}
-      ${mods ? `<div class="gh">${L('Twists', 'Modifiers')}</div>${mods}` : ''}</div>`;
+      ${mods ? `<div class="gh">${L('Twists', 'Modifiers')}</div>${mods}` : ''}
+      <div class="gh">${L('Crusts and soft spots', 'Armour')}</div>${GUIDE_ARMOUR.map((r) => `<div class="gr"><span>${esc(r[ti])}</span></div>`).join('')}</div>`;
   }
 
   // ---- result and defeat screens: what the run opened up, and help after a loss ----

@@ -1,3 +1,4 @@
+// @ts-check
 // What holds what up, worked out from the level as built (called by destruct.js when it cuts set pieces out of the static world).
 //
 // The static world is merged from separate solids (a pillar, a lintel, each slat of a deck, each flag on a line). The cut in
@@ -63,8 +64,8 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   for (const o of list) for (let i = wi(o.x - o.hx - 9); i <= wi(o.x + o.hx + 9); i++) for (let j = wi(o.z - o.hz - 9); j <= wi(o.z + o.hz + 9); j++) wg[i * 256 + j] = 1;
   const wideBox = (x0, x1, z0, z1) => { for (let i = wi(x0), i1 = wi(x1), j0 = wi(z0), j1 = wi(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) if (wg[i * 256 + j]) return true; return false; };
   // "clear of the ground" is measured from the floor that is there: a raised court or a step is ground as well (world.js "height")
-  const stepAt = W.steps && W.steps.length && W.stepAt ? W.stepAt : null, gh = stepAt ? new Float32Array(512 * 512).fill(-1) : null;
-  const gy = stepAt ? (x, z) => { const i = Math.floor(x) + 256, j = Math.floor(z) + 256; if (i < 0 || i > 511 || j < 0 || j > 511) return 0; const k = i * 512 + j; let v = gh[k]; if (v < 0) v = gh[k] = Math.max(0, stepAt(x, z) || 0); return v; } : () => 0;
+  const stepAt = W.steps && W.steps.length && W.stepAt ? W.stepAt : null;
+  const gy = stepAt ? (() => { const gh = new Float32Array(512 * 512).fill(-1); return (x, z) => { const i = Math.floor(x) + 256, j = Math.floor(z) + 256; if (i < 0 || i > 511 || j < 0 || j > 511) return 0; const k = i * 512 + j; let v = gh[k]; if (v < 0) v = gh[k] = Math.max(0, stepAt(x, z) || 0); return v; }; })() : () => 0;
   const M = [], byMesh = new Map(), isl = [];
   for (const m of meshes) {
     const geo = m.geometry, pos = geo.attributes.position; if (geo.index || pos.isInterleavedBufferAttribute) continue;
@@ -243,6 +244,7 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   }
 
   // ---- settle each group of nodes that touch
+  /** @type {number[][]} */
   const adj = nodes.map(() => []); for (const e of edges) { const a = Math.floor(e / 65536), b = e % 65536; adj[a].push(b); adj[b].push(a); }
   const box = (L) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9; for (const I of L) { x0 = Math.min(x0, I.x0); x1 = Math.max(x1, I.x1); y0 = Math.min(y0, I.y0); y1 = Math.max(y1, I.y1); z0 = Math.min(z0, I.z0); z1 = Math.max(z1, I.z1); } return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.max(0.3, (x1 - x0) / 2), hz: Math.max(0.3, (z1 - z0) / 2), y0, y1 }; };
   const supsOf = (I) => { const s = new Set(I.touch); if (I.own) for (const id of I.own.keys()) s.add(list[id]); return s; };
@@ -262,7 +264,7 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   for (let s = 0; s < nodes.length; s++) {
     if (seen[s]) continue;
     yield;
-    const G = [], st = [s]; seen[s] = 1; while (st.length) { const a = st.pop(); G.push(nodes[a]); for (const b of adj[a]) if (!seen[b]) { seen[b] = 1; st.push(b); } }
+    const G = [], st = [s]; seen[s] = 1; while (st.length) { const a = /** @type {number} */ (st.pop()); G.push(nodes[a]); for (const b of adj[a]) if (!seen[b]) { seen[b] = 1; st.push(b); } }
     const sup = new Set(); let ground = false, rests = false; for (const I of G) { for (const q of supsOf(I)) { if (q === GROUND) ground = true; else sup.add(q); } for (const q of I.touch) if (q !== GROUND) rests = true; }
     if (!sup.size) continue;
     // it stands on the level and touches no obstacle: it was only near one (the head of a lamp beside a stall). It stays with the level, whole.
@@ -279,7 +281,7 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
       continue;
     }
     // a line over several supports: each node goes to the span between the two supports nearest to it along the line
-    const src = [GROUND, ...sup], sid = new Map(src.map((q, i) => [q, i])), best = G.map(() => []), gi = new Map(G.map((I, i) => [I.node, i])), Q = [];
+    const src = [GROUND, ...sup], sid = new Map(src.map((q, i) => [q, i])), best = /** @type {Array<Array<{ s: any, d: number, from: any }>>} */ (G.map(() => [])), gi = new Map(G.map((I, i) => [I.node, i])), Q = [];
     const offer = (i, sIdx, d, from) => { const B = best[i]; const same = B.find((r) => r.s === sIdx); if (same) { if (d >= same.d) return false; same.d = d; same.from = from; } else if (B.length < 2) B.push({ s: sIdx, d, from }); else { const w = B[0].d > B[1].d ? 0 : 1; if (d >= B[w].d) return false; B[w] = { s: sIdx, d, from }; } return true; };
     G.forEach((I, i) => { for (const q of supsOf(I)) if (offer(i, sid.get(q), 0, I)) Q.push([i, sid.get(q), 0, I]); });
     for (let h = 0; h < Q.length && h < 200000; h++) {

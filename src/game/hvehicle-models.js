@@ -1,3 +1,4 @@
+// @ts-check
 // Models for the hostile vehicles (hvehicles.js): the second and third reads laid over the kit's chassis, and the gunship,
 // which the ground-vehicle kit has no form for.
 // The rule is the frames' rule: big clear shapes first, then a few bold pieces per vehicle, never small scatter. In the war
@@ -95,12 +96,18 @@ export function detail(kind, b, W, d, S, C) {
   } else if (kind === 'van') {
     if (W) {
       seams(3); skirts(2); aerial(-hx * 0.74, z1 - 0.3, 1.5);
-      b.cyl(M, 0.85, 0.45, 0.75, 8, 0, top + 0.9, -0.9); b.gcyl(G, 1.4, 0.87, 0.87, 0.08, 8, 0, top + 1.28, -0.9); b.cyl(SEAM, 0.76, 0.6, 0.1, 8, 0, top + 1.3, -0.9); // hopper: a lit rim round a dark mouth
-      for (const s of [-1, 1]) { b.cyl(D, 0.1, 0.1, 1.5, 6, s * (hx - 0.1), top + 0.3, -0.9, 0, 0, s * 0.5); b.box(D, 0.12, 1.7, 0.12, s * hx * 0.84, f + Hh * 0.5, z0 - 0.08); } // feed pipes, chute frame
+      b.cyl(M, 0.85, 0.45, 0.75, 10, 0, top + 0.9, -0.9); b.gcyl(G, 1.4, 0.87, 0.87, 0.08, 10, 0, top + 1.28, -0.9); b.cyl(SEAM, 0.76, 0.6, 0.1, 10, 0, top + 1.3, -0.9); // hopper: a lit rim round a dark mouth
+      for (const s of [-1, 1]) {
+        b.cyl(D, 0.1, 0.1, 1.5, 6, s * (hx - 0.1), top + 0.3, -0.9, 0, 0, s * 0.5);
+        b.box(D, 0.12, 1.7, 0.12, s * hx * 0.84, f + Hh * 0.5, z0 - 0.08);
+        for (let k = 0; k < 2; k++) b.cyl(D, 0.18, 0.2, 0.45, 8, s * (hx + 0.05), top - 0.25, -1.4 + k * 0.9, 0, 0, s * -0.9);
+      } // feed pipes, chute frame, launch tubes
       b.box(D, Wd * 0.9, 0.12, 0.12, 0, top - 0.02, z0 - 0.08); chevrons(f + 0.3, z0 - 0.12, Wd * 0.9, 6, 0.18);
     } else {
       b.box(0x9ad8ff, 0.06, Hh * 0.36, 1.4, hx + 0.02, f + Hh * 0.6, -0.6); b.cbox(0xfff6dc, 0.36, 0.07, 1.5, hx + 0.18, f + Hh * 0.4, -0.6, 0.02);
       for (let i = 0; i < 4; i++) b.box(i % 2 ? 0xfff6dc : B, 0.6, 0.07, 0.4, hx + 0.26, f + Hh * 0.94, -1.2 + i * 0.4, 0, 0, -0.4); // striped awning
+      b.box(0xd9a066, 0.1, 0.65, 0.22, 0.28, top + 1.88, -0.45, 0, 0, -0.45); // flake wafer in the soft-serve
+      b.ball(0xd8442f, 0.15, 1, -0.05, top + 2.15, -0.6); // cherry on top
     }
   }
 }
@@ -112,27 +119,57 @@ export function buildGunship(pal, W, mat) {
   const A = W ? lift(pal.A, 1.5) : pal.A, B = pal.B, M = W ? lift(pal.M, 1.5) : pal.M, D = W ? 0x3a3e46 : 0x6a5a55, G = 0xff78dc;
   const b = new Builder();
   if (W) {
-    b.cbox(A, 1.6, 1.2, 4.6, 0, 0, 0, 0.16); b.tbox(M, 1.4, 0.9, 1.6, 0.55, 0.4, 0, -0.08, 3.0, 0, 0, 0, 0, -0.3); b.gbox(0xff4030, 1.8, 0.9, 0.28, 0.08, 0, 0.12, 3.74); // hull, nose, the eye
-    b.cbox(M, 0.56, 0.56, 2.8, 0, 0.2, -3.6, 0.08); b.box(D, 0.14, 1.4, 1.0, 0, 0.95, -4.5); b.box(D, 2.4, 0.12, 0.8, 0, 0.45, -4.6); // tail boom and fins
-    b.cbox(M, 5.6, 0.24, 1.3, 0, 0.3, -0.2, 0.06); for (const s of [-1, 1]) { b.cyl(D, 0.32, 0.32, 1.5, 8, s * 1.55, -0.12, 0.1, H2); b.gcyl(0xff4030, 1.6, 0.26, 0.26, 0.08, 8, s * 1.55, -0.12, 0.88, H2); } // stub wings and rocket pods
-    b.cbox(D, 0.4, 0.4, 0.6, 0, -0.7, 1.9, 0.05); b.cyl(D, 0.09, 0.11, 1.5, 6, 0, -0.78, 2.7, H2); // chin gun
-    for (const s of [-1, 1]) { b.cyl(D, 0.06, 0.06, 3.4, 5, s * 0.75, -1.05, 0.2, H2); for (const z of [-0.8, 1.2]) b.cyl(D, 0.05, 0.05, 0.5, 5, s * 0.7, -0.82, z); } // skids
-    for (let i = 1; i < 4; i++) b.box(SEAM, 1.62, 0.05, 0.09, 0, 0.61, -2.3 + i * 1.15); b.gbox(G, 1.5, 0.12, 0.08, 2.6, 0.5, 0.62, -0.6); // plate breaks; the Chorus's line down the spine
+    // Tandem stepped fuselage, sloped nose radome, armored canopies, stub wings with winglets, chin turret + FLIR ball, V-tail and skids
+    b.cbox(A, 1.66, 1.22, 4.6, 0, 0, 0, 0.16);
+    b.tbox(M, 1.44, 0.88, 1.75, 0.52, 0.4, 0, -0.1, 3.05, 0, 0, 0, 0, -0.32);
+    b.tbox(D, 1.12, 0.52, 1.85, 0.72, 0.62, 0, 0.74, 1.35, 0, 0, 0, 0, -0.15);
+    b.gbox(0xff4030, 1.9, 0.92, 0.26, 0.1, 0, 0.12, 3.82);
+    b.gbox(0xff6a3a, 1.6, 0.86, 0.24, 0.55, 0, 0.76, 2.02, -0.25);
+    b.gbox(0xff6a3a, 1.5, 0.92, 0.22, 0.62, 0, 0.84, 0.95, -0.15);
+    b.tbox(M, 0.72, 0.64, 2.9, 0.58, 0.92, 0, 0.22, -3.65);
+    for (const s of [-1, 1]) {
+      b.tbox(D, 0.12, 1.35, 1.05, 0.6, 0.55, s * 0.62, 0.88, -4.55, 0, 0, s * -0.32, 0, -0.18);
+      b.box(A, 0.14, 0.72, 0.85, s * 2.84, 0.34, -0.25, 0, 0, s * -0.18);
+      b.cyl(D, 0.32, 0.32, 1.55, 8, s * 1.55, -0.14, 0.12, H2);
+      b.gcyl(0xff4030, 1.7, 0.26, 0.26, 0.08, 8, s * 1.55, -0.14, 0.91, H2);
+      for (let k = 0; k < 2; k++) b.cyl(0xd8a020, 0.08, 0.08, 1.15, 6, s * (2.15 + k * 0.22), -0.08, 0.2, H2);
+      b.cyl(D, 0.06, 0.06, 3.5, 5, s * 0.78, -1.06, 0.2, H2);
+      for (const z of [-0.85, 1.25]) b.cyl(D, 0.05, 0.05, 0.52, 5, s * 0.72, -0.82, z);
+    }
+    b.box(D, 2.3, 0.12, 0.78, 0, 0.38, -4.65);
+    b.cbox(M, 5.7, 0.24, 1.32, 0, 0.3, -0.2, 0.06);
+    b.ball(D, 0.28, 1, 0, -0.52, 3.25); b.gball(0xff4030, 2.2, 0.12, 0, 0, -0.56, 3.48);
+    b.cbox(D, 0.44, 0.42, 0.66, 0, -0.7, 1.9, 0.05);
+    for (const s of [-0.09, 0.09]) b.cyl(0x9aa2b0, 0.055, 0.065, 1.55, 6, s, -0.78, 2.75, H2);
+    for (let i = 1; i < 4; i++) b.box(SEAM, 1.68, 0.05, 0.09, 0, 0.62, -2.3 + i * 1.15);
+    b.gbox(G, 1.6, 0.12, 0.08, 2.6, 0.5, 0.63, -0.6);
     for (let i = 0; i < 5; i++) b.box(i % 2 ? SEAM : 0xffd020, 0.34, 0.2, 0.06, -0.68 + i * 0.34, -0.5, 2.31);
     b.cyl(D, 0.03, 0.045, 1.2, 5, -0.5, 1.2, -1.4); b.gball(G, 2.4, 0.1, 1, -0.5, 1.8, -1.4);
   } else {
-    b.ball(A, 1.5, 2, 0, 0.6, 0, 1, 0.85, 1.9); for (let i = 0; i < 4; i++) b.torus(i % 2 ? B : 0xfff6dc, 1.36 - Math.abs(i - 1.5) * 0.22, 0.07, 0, 0.6, -1.5 + i, 0);
-    b.cbox(0xb8834a, 0.9, 0.5, 1.4, 0, -0.9, 0, 0.1); for (const s of [-1, 1]) for (const z of [-0.4, 0.4]) b.cyl(0x7a5a48, 0.03, 0.03, 1.0, 4, s * 0.4, -0.3, z);
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.78; b.tbox(B, 0.1, 1.0, 1.0, 1, 0.3, Math.cos(a) * 0.7, 0.6 + Math.sin(a) * 0.7, -2.7, 0, 0, a - H2, 0, -0.3); } // tail fins
-    for (let i = 0; i < 6; i++) b.box(i % 2 ? 0xfff6dc : B, 0.3, 0.34, 0.04, 0, -1.5 - (i % 2) * 0.05, -0.9 + i * 0.36, 0, 0, 0.78); // pennants under the basket
-    b.cone(0xffd84a, 0.4, 0.5, 8, 0, 0.6, 2.9, H2);
+    // Festive market kite-blimp: ribbed envelope, nose cone, tail fins, wicker gondola with sandbags, awning and bunting
+    b.ball(A, 1.52, 2, 0, 0.62, 0, 1.02, 0.86, 1.92);
+    for (let i = 0; i < 5; i++) b.torus(i % 2 ? B : 0xfff6dc, 1.38 - Math.abs(i - 2) * 0.2, 0.065, 0, 0.62, -1.8 + i * 0.9, 0, 0, 0, 14);
+    b.cbox(0xb8834a, 1.02, 0.54, 1.56, 0, -0.92, 0, 0.1);
+    b.cbox(0x8a5a36, 1.08, 0.1, 1.62, 0, -0.64, 0, 0.03);
+    for (const s of [-1, 1]) {
+      for (const z of [-0.52, 0.52]) b.cyl(0x7a5a48, 0.032, 0.032, 1.08, 4, s * 0.44, -0.22, z);
+      for (const z of [-0.42, 0.42]) b.ball(0xd9a066, 0.14, 0, s * 0.56, -0.82, z, 0.8, 1.2, 0.8);
+    }
+    b.ball(0xf2c9a0, 0.18, 1, 0, -0.44, 0.25); b.cyl(B, 0.2, 0.22, 0.06, 8, 0, -0.28, 0.25);
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.78; b.tbox(B, 0.1, 1.05, 1.05, 1, 0.3, Math.cos(a) * 0.72, 0.62 + Math.sin(a) * 0.72, -2.72, 0, 0, a - H2, 0, -0.3); }
+    for (let i = 0; i < 6; i++) b.box(i % 2 ? 0xfff6dc : B, 0.3, 0.34, 0.04, 0, -1.52 - (i % 2) * 0.05, -0.9 + i * 0.36, 0, 0, 0.78);
+    b.cone(0xffd84a, 0.42, 0.56, 10, 0, 0.62, 2.94, H2);
   }
   for (const s of [-1, 1]) parts['eng' + (s < 0 ? 0 : 1)] = part((q) => {
-    q.cyl(W ? M : 0xfff6dc, 0.46, 0.4, 1.3, 10, 0, 0, 0, H2); q.gcyl(W ? 0xff8a30 : 0x9ad8ff, 1.8, 0.3, 0.3, 0.1, 10, 0, 0, -0.68, H2);
-    if (W) q.box(SEAM, 0.96, 0.06, 0.1, 0, 0.42, 0);
-    for (let i = 0; i < 3; i++) q.box(D, 1.7, 0.05, 0.16, 0, 0, 0.72, 0, 0, i * 1.05);
+    q.cyl(W ? M : 0xfff6dc, 0.48, 0.42, 1.38, 12, 0, 0, 0, H2);
+    q.torus(D, 0.47, 0.045, 0, 0, 0.66, 0, 0, 0, 12);
+    q.cyl(D, 0.38, 0.44, 0.24, 10, 0, 0, -0.74, H2);
+    q.gcyl(W ? 0xff8a30 : 0x9ad8ff, 1.9, 0.31, 0.31, 0.1, 10, 0, 0, -0.86, H2);
+    q.cone(W ? D : B, 0.18, 0.28, 8, 0, 0, 0.88, H2);
+    if (W) q.box(SEAM, 0.98, 0.06, 0.1, 0, 0.44, 0);
+    for (let i = 0; i < 3; i++) q.box(D, 1.76, 0.05, 0.18, 0, 0, 0.74, 0, 0, i * 1.05);
   }, s * (W ? 2.5 : 1.7), W ? 0.3 : -0.5, W ? -0.2 : -0.6);
   const main = b.build(mat); body.add(main); for (const p of Object.values(parts)) body.add(p);
-  g.add(body); g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.add(body); g.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
   return { group: g, body, wheels: [], lights: [], driver: null, cargo: null, parts, footprint: { hx: 2.6, hz: 2.4 } };
 }

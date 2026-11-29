@@ -1,9 +1,11 @@
-// Wreckage: real pieces of destroyed frames and props that tumble, settle, linger, then sink away.
+// @ts-check
+// Wreckage: real pieces of destroyed frames and props thattumble, settle, linger, then sink away.
 import { rand } from '../core/util.js';
 
 export class Wrecks {
   constructor(scene, fx, horror) {
     this.scene = scene; this.fx = fx; this.horror = horror;
+    /** @type {any} */ this.world = null; // battle.js hands it the level's world (water, splashes)
     this.list = [];
     this.max = 46;
   }

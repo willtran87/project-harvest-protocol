@@ -1,3 +1,4 @@
+// @ts-check
 // One reservation map per level. Everything that puts something down asks here first, in a fixed order:
 // routes, tram, gates and spawn; then objective points; then large structures; then small props.
 // The grid is one cell per world unit over the whole square; a cell holds the kinds that have claimed it.
@@ -102,10 +103,10 @@ export class Plan {
       if (Math.hypot(x - c[0], z - c[1]) < 15 || Math.hypot(x - sp[0], z - sp[1]) < 11) return false;
       for (const k of this.keep) if (Math.hypot(x - k.x, z - k.z) < (k.r || 4) + 5) return false;
       if (this.shape.corridor && this.shape.corridor(x, z, 1)) return false;
-      for (const s of this.steps || []) if (Math.abs(x - s.x) < s.hx + 3.6 && Math.abs(z - s.z) < s.hz + 3.6) return false; // raised ground (world.js "height"): the line goes round
+      for (const s of /** @type {any} */ (this).steps || []) if (Math.abs(x - s.x) < s.hx + 3.6 && Math.abs(z - s.z) < s.hz + 3.6) return false; // raised ground (world.js "height"): the line goes round
       return true;
     };
-    let best = null;
+    /** @type {any} */ let best = null;
     const tryDir = (dx, dz) => {
       const nx = -dz, nz = dx;
       for (let off = -h + 8; off <= h - 8; off += 2) {
@@ -232,7 +233,7 @@ export class Plan {
     // ground that can be walked to from the drop point with every gate open and every breakable thing broken
     const blk = new Uint8Array(N * N), seen = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) if (sdf((i % N) + 0.5 - h, ((i / N) | 0) + 0.5 - h) < 0.6) blk[i] = 1;
-    for (const o of obs) { if (o.gate || !hard(o) || o.trigger) continue; const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.5 + h)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.5 + h)), z0 = Math.max(0, Math.floor(o.z - o.hz - 0.5 + h)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.5 + h)); for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blk[z * N + x] = 1; }
+    for (const o of obs) { if (o.gate || !hard(o) || o.trigger || o.moving) continue; const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.5 + h)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.5 + h)), z0 = Math.max(0, Math.floor(o.z - o.hz - 0.5 + h)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.5 + h)); for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blk[z * N + x] = 1; }
     { const q = new Int32Array(N * N); let head = 0, tail = 0, s = this.cell(this.spawn[0], this.spawn[1]); if (blk[s]) for (let r = 1; r < 12 && blk[s]; r++) for (let k = 0; k < 12 && blk[s]; k++) { const c = this.cell(this.spawn[0] + Math.cos(k * 0.52) * r, this.spawn[1] + Math.sin(k * 0.52) * r); if (!blk[c]) s = c; } seen[s] = 1; q[tail++] = s;
       while (head < tail) { const c = q[head++], x = c % N; for (const k of [x > 0 ? c - 1 : -1, x < N - 1 ? c + 1 : -1, c - N, c + N]) if (k >= 0 && k < N * N && !blk[k] && !seen[k]) { seen[k] = 1; q[tail++] = k; } } }
     const walk = (x, z) => { const c = this.cell(x, z); if (seen[c]) return true; for (const d of [1, -1, N, -N, 2, -2, 2 * N, -2 * N, N + 1, N - 1, -N + 1, -N - 1]) if (seen[c + d]) return true; return false; };
@@ -240,9 +241,9 @@ export class Plan {
     // tram
     if (T) {
       for (let u = 0; u <= T.len; u += 2) { const x = T.ax + T.dx * u, z = T.az + T.dz * u; if (sdf(x, z) < 1) { F.push(`tram: off the footprint at ${x.toFixed(0)},${z.toFixed(0)}`); break; } }
-      for (const o of obs) { if (o.gate || o.tramEnd || o.deckPost) continue; const p = this.tramUV(o.x, o.z), ex = Math.abs(T.dx) * o.hz + Math.abs(T.dz) * o.hx, al = Math.abs(T.dx) * o.hx + Math.abs(T.dz) * o.hz; if (p.u > -al && p.u < T.len + al && Math.abs(p.v) < ex + 1.3) F.push(`tram: ${o.kind || 'object'} on the track at ${o.x.toFixed(0)},${o.z.toFixed(0)}`); }
-      for (const d of (W.decks || [])) { if (d.dead) continue; const p = this.tramUV(d.x, d.z), ex = Math.abs(T.dx) * d.hz + Math.abs(T.dz) * d.hx, al = Math.abs(T.dx) * d.hx + Math.abs(T.dz) * d.hz; if (p.u > -al && p.u < T.len + al && Math.abs(p.v) < ex + 1.3 && !(d.bridge && d.y >= 3.4)) F.push(`tram: a terrace on the track at ${d.x.toFixed(0)},${d.z.toFixed(0)}`);
-        if (d.bridge) for (const r of d.ramps || []) { const q = this.tramUV(r.x, r.z), e2 = Math.abs(T.dx) * r.hz + Math.abs(T.dz) * r.hx, a2 = Math.abs(T.dx) * r.hx + Math.abs(T.dz) * r.hz; if (q.u > -a2 && q.u < T.len + a2 && Math.abs(q.v) < e2 + 1.3) F.push(`tram: a bridge ramp on the track at ${r.x.toFixed(0)},${r.z.toFixed(0)}`); } }
+      for (const o of obs) { if (o.gate || o.tramEnd || o.deckPost || o.moving) continue; const p = /** @type {{ u: number, v: number }} */ (this.tramUV(o.x, o.z)), ex = Math.abs(T.dx) * o.hz + Math.abs(T.dz) * o.hx, al = Math.abs(T.dx) * o.hx + Math.abs(T.dz) * o.hz; if (p.u > -al && p.u < T.len + al && Math.abs(p.v) < ex + 1.3) F.push(`tram: ${o.kind || 'object'} on the track at ${o.x.toFixed(0)},${o.z.toFixed(0)}`); }
+      for (const d of (W.decks || [])) { if (d.dead) continue; const p = /** @type {{ u: number, v: number }} */ (this.tramUV(d.x, d.z)), ex = Math.abs(T.dx) * d.hz + Math.abs(T.dz) * d.hx, al = Math.abs(T.dx) * d.hx + Math.abs(T.dz) * d.hz; if (p.u > -al && p.u < T.len + al && Math.abs(p.v) < ex + 1.3 && !(d.bridge && d.y >= 3.4)) F.push(`tram: a terrace on the track at ${d.x.toFixed(0)},${d.z.toFixed(0)}`);
+        if (d.bridge) for (const r of d.ramps || []) { const q = /** @type {{ u: number, v: number }} */ (this.tramUV(r.x, r.z)), e2 = Math.abs(T.dx) * r.hz + Math.abs(T.dz) * r.hx, a2 = Math.abs(T.dx) * r.hx + Math.abs(T.dz) * r.hz; if (q.u > -a2 && q.u < T.len + a2 && Math.abs(q.v) < e2 + 1.3) F.push(`tram: a bridge ramp on the track at ${r.x.toFixed(0)},${r.z.toFixed(0)}`); } }
     }
     // routes keep their width
     for (const r of this.routes) { let worst = null; for (let pi = 4; pi < r.pts.length - 4; pi++) { const [x, z] = r.pts[pi]; for (const o of obs) { if (o.gate || o.trigger || o.moving || o.kind === 'trolley') continue; const dx = Math.max(0, Math.abs(o.x - x) - o.hx), dz = Math.max(0, Math.abs(o.z - z) - o.hz), d = Math.hypot(dx, dz); if (d < (hard(o) ? 1.2 : 2.1) && (!worst || d < worst.d)) worst = { d, o, x, z }; } } if (worst) F.push(`route ${r.a} - ${r.b}: ${worst.o.kind || 'object'} leaves ${worst.d.toFixed(1)} clear at ${worst.x.toFixed(0)},${worst.z.toFixed(0)}`); }
@@ -272,7 +273,7 @@ export class Plan {
     for (const d of W.districts || []) if (sdf(d.x, d.z) < 0.6) F.push(`district ${d.name}: centre is off the footprint`);
     for (const [n, x, z, own] of pts) { if (sdf(x, z) < 0.6) { F.push(`${n}: off the footprint at ${x.toFixed(0)},${z.toFixed(0)}`); continue; } let ob = own ? null : inOb(x, z); if (ob && ob.kind === 'vehicle' && Math.hypot(ob.x - x, ob.z - z) < 0.8) continue; /* a vehicle that is itself the machine (the gun truck) stands on its own point */ if (ob) F.push(`${n}: inside ${ob.kind || 'an object'} at ${x.toFixed(0)},${z.toFixed(0)}`); else if (!walk(x, z) && !(own && [0, 1, 2, 3, 4, 5, 6, 7].some((a) => walk(x + Math.cos(a * 0.785) * 3.4, z + Math.sin(a * 0.785) * 3.4)))) F.push(`${n}: cannot be walked to at ${x.toFixed(0)},${z.toFixed(0)}`); }
     // nothing large buried in something else, nothing off the footprint
-    const big = obs.filter((o) => Math.min(o.hx, o.hz) > 1.6 && !o.gate && !o.trigger);
+    const big = obs.filter((o) => Math.min(o.hx, o.hz) > 1.6 && !o.gate && !o.trigger && !o.moving);
     for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) { const a = big[i], b = big[j]; if (Math.abs(a.x - b.x) < Math.min(a.hx, b.hx) && Math.abs(a.z - b.z) < Math.min(a.hz, b.hz) && !(Math.abs(a.x - b.x) < 0.4 && Math.abs(a.z - b.z) < 0.4) && !(a.wall && b.wall) && !a.boss && !b.boss) F.push(`overlap: ${a.kind || 'object'} and ${b.kind || 'object'} at ${a.x.toFixed(0)},${a.z.toFixed(0)}`); }
     for (const o of obs) if (!o.edge && !o.gate && !o.boundary && sdf(o.x, o.z) < -0.5) F.push(`off the footprint: ${o.kind || 'object'} at ${o.x.toFixed(0)},${o.z.toFixed(0)}`);
     if (inOb(this.spawn[0], this.spawn[1], 0.5)) F.push('drop point: something stands on it');
@@ -287,7 +288,7 @@ export class Plan {
   // ---------------------------------------------------------------- pictures
   // A top-down picture of the whole level: footprint, districts, routes, tram, reservations, objects and goals.
   topDown(game, size = 1024) {
-    const W = this.W, h = this.half, k = size / (h * 2), cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d');
+    const W = this.W, h = this.half, k = size / (h * 2), cv = document.createElement('canvas'); cv.width = cv.height = size; const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
     const X = (x) => (x + h) * k, Z = (z) => (z + h) * k, war = !!(W && W.horror);
     const img = c.createImageData(size, size), D = img.data, water = this.shape.edge === 'water';
     for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const x = i / k - h, z = j / k - h, s = this.sdf(x, z), o = (j * size + i) * 4; let r, g, b; if (s > 0.6) { r = 232; g = 222; b = 200; if (this.shape.corridor && this.shape.corridor(x, z, 0)) { r = 214; g = 204; b = 184; } } else if (water) { r = 96; g = 150; b = 190; } else { r = 120; g = 112; b = 104; } const m = this.at(x, z); if (s > 0.6) { if (m & R.ROUTE) { r -= 6; g += 8; b -= 20; } if (m & R.BIG) { r -= 30; g -= 30; b += 6; } if (m & R.OBJ) { r += 10; g -= 6; b -= 50; } if (m & R.GATE) { r += 14; g -= 50; b -= 50; } if (m & R.SPAWN) { r -= 50; g += 6; b -= 50; } if (m & R.TRAM) { r -= 60; g -= 60; b -= 60; } } D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255; }
@@ -311,7 +312,7 @@ export class Plan {
 }
 
 // F8: the plan drawn over the game (routes coloured by their clear width, reserved zones, faults listed underneath).
-let panel = null, timer = 0;
+let /** @type {any} */ panel = null, /** @type {any} */ timer = 0;
 export function toggleOverlay(app) {
   if (panel) { clearInterval(timer); panel.remove(); panel = null; return false; }
   panel = document.createElement('div');

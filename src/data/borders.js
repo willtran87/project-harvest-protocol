@@ -1,3 +1,4 @@
+// @ts-check
 // What stands beyond the edge of each level (game/skyline.js builds it). Keyed by the mission's world seed, so the ten
 // missions do not share one surround. Colours are [market, war] pairs where the two layers differ.
 //   a / b      storeys of the edge row and of the tall row behind it

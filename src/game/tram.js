@@ -1,3 +1,4 @@
+// @ts-check
 // The tram service: an articulated two-car tram on the level's line. It keeps a timetable (shown on the minimap), stops at a
 // halt mid-line with its doors open, can be called from either end, crushes what stands on the rails after a marked warning,
 // and wears damage in stages until it leaves the rails. The player rides the roof (structures.js reads `tram`).
@@ -19,20 +20,45 @@ const H = Math.PI / 2;
 
 function dressCar(war, lead) {
   return (b, S, w, d) => {
-    const { L, W, H: Hh, floor } = d, P = b.pal, glass = war ? 0xff9a3a : 0xfff0b8;
-    // lit window band (glow), roof, bogies with side frames, a coupling, and on the lead car a cab front and pantograph
-    for (let i = -2; i <= 2; i++) for (const s of [-1, 1]) b.gbox(glass, war ? 1.2 : 1.0, 0.05, Hh * 0.26, L * 0.13, s * (W / 2 + 0.01), floor + Hh * 0.62, i * L * 0.17);
-    b.cbox(war ? 0x23262b : 0xd8442f, W * 1.06, 0.14, L * 1.02, 0, floor + Hh + 0.02, 0, 0.05);
-    for (const z of [-L * 0.3, L * 0.3]) { b.cbox(0x1a1a1e, W * 0.9, 0.3, L * 0.26, 0, floor - 0.12, z, 0.05); for (const s of [-1, 1]) b.box(war ? 0x8a8a92 : 0x5a3a22, 0.08, 0.16, L * 0.3, s * W * 0.46, floor - 0.1, z); }
-    b.cyl(0x1a1a1e, 0.1, 0.1, 0.7, 6, 0, floor + 0.2, -L / 2 - 0.3, H);
-    if (lead) {
-      b.cbox(war ? 0xe9b22a : 0xfffbe8, W * 0.9, Hh * 0.5, 0.2, 0, floor + Hh * 0.3, L / 2 + 0.04, 0.05); b.gbox(war ? 0xff5a1a : 0xffe08a, 1.8, W * 0.5, 0.2, 0.06, 0, floor + Hh * 0.72, L / 2 + 0.06);
-      for (const s of [-1, 1]) b.box(0x23262b, 0.05, 0.9, 0.05, s * 0.3, floor + Hh + 0.5, 0, 0, 0, s * 0.5); b.box(0x23262b, 1.0, 0.05, 0.08, 0, floor + Hh + 0.92, 0);
-      if (!war) b.ball(0xffd84a, 0.16, 0, 0, floor + Hh + 0.2, L * 0.36);
+    const { L, W, H: Hh, floor } = d, glass = war ? 0xff9a3a : 0xfff0b8, trim = war ? 0x8a8f98 : 0xfffbe8;
+    // Framed lit window band, clerestory roof monitor, detailed bogie side-frames + coil springs, accordion bellows and pantograph
+    for (let i = -2; i <= 2; i++) for (const s of [-1, 1]) {
+      const wz = i * L * 0.17, wy = floor + Hh * 0.62;
+      b.box(war ? 0x16181c : 0x6a4228, 0.045, Hh * 0.31, L * 0.145, s * (W / 2 + 0.005), wy, wz);
+      b.gbox(glass, war ? 1.2 : 1.05, 0.055, Hh * 0.25, L * 0.125, s * (W / 2 + 0.012), wy, wz);
     }
-    // passengers at the windows (market) or cargo pods on the roof (war)
+    b.cbox(war ? 0x23262b : 0xd8442f, W * 1.06, 0.14, L * 1.02, 0, floor + Hh + 0.02, 0, 0.05);
+    b.cbox(trim, W * 0.56, 0.16, L * 0.78, 0, floor + Hh + 0.14, 0, 0.04);
+    for (let k = -2; k <= 2; k++) for (const s of [-1, 1]) b.gbox(glass, 0.9, 0.04, 0.08, 0.24, s * W * 0.285, floor + Hh + 0.14, k * L * 0.14);
+    for (const z of [-L * 0.3, L * 0.3]) {
+      b.cbox(0x1a1a1e, W * 0.9, 0.3, L * 0.26, 0, floor - 0.12, z, 0.05);
+      for (const s of [-1, 1]) {
+        b.box(war ? 0x8a8a92 : 0x5a3a22, 0.08, 0.16, L * 0.32, s * W * 0.46, floor - 0.1, z);
+        for (const oz of [-0.28, 0.28]) b.cyl(0x4a4e58, 0.055, 0.055, 0.16, 6, s * W * 0.46, floor - 0.02, z + oz);
+      }
+    }
+    // Articulated accordion coupling at the inner end
+    b.cbox(0x1e2026, W * 0.78, Hh * 0.82, 0.34, 0, floor + Hh * 0.46, -L / 2 - 0.16, 0.04);
+    for (let k = 0; k < 3; k++) b.box(0x323640, W * 0.82, Hh * 0.85, 0.04, 0, floor + Hh * 0.46, -L / 2 - 0.06 - k * 0.1);
+    if (lead) {
+      b.cbox(war ? 0xe9b22a : 0xfffbe8, W * 0.96, Hh * 0.44, 0.18, 0, floor + Hh * 0.26, L / 2 + 0.04, 0.04);
+      b.box(war ? 0x16181c : 0x5a3a22, W * 0.84, Hh * 0.31, 0.05, 0, floor + Hh * 0.64, L / 2 + 0.025);
+      b.gbox(war ? 0xff9a3a : 0x9ad8ff, war ? 1.25 : 1.0, W * 0.76, Hh * 0.25, 0.06, 0, floor + Hh * 0.64, L / 2 + 0.035);
+      b.box(war ? 0x16181c : 0x5a3a22, 0.045, Hh * 0.27, 0.07, 0, floor + Hh * 0.64, L / 2 + 0.04);
+      b.cbox(0x1a1c22, W * 0.56, 0.2, 0.09, 0, floor + Hh * 0.89, L / 2 + 0.035, 0.02);
+      b.gbox(war ? 0xff5a1a : 0xffe08a, 1.9, W * 0.48, 0.13, 0.06, 0, floor + Hh * 0.89, L / 2 + 0.065);
+      // Cowcatcher rail guard under the nose + diamond pantograph on insulators
+      for (let k = -3; k <= 3; k++) b.box(war ? 0xe9b22a : 0x5a3a22, 0.06, 0.26, 0.18, k * W * 0.12, floor - 0.12, L / 2 + 0.12, 0.35);
+      for (const s of [-1, 1]) {
+        b.cyl(0x8a8f98, 0.06, 0.07, 0.12, 6, s * 0.34, floor + Hh + 0.24, 0);
+        b.box(0x23262b, 0.045, 0.52, 0.045, s * 0.32, floor + Hh + 0.48, 0, 0, 0, s * -0.45);
+        b.box(0x23262b, 0.045, 0.52, 0.045, s * 0.32, floor + Hh + 0.84, 0, 0, 0, s * 0.45);
+      }
+      b.box(0xc8ccd4, 1.16, 0.045, 0.08, 0, floor + Hh + 1.06, 0);
+      if (!war) { b.cyl(0xd8a84a, 0.15, 0.18, 0.12, 8, 0, floor + Hh + 0.24, L * 0.36); b.ball(0xffd84a, 0.14, 0, 0, floor + Hh + 0.32, L * 0.36); }
+    }
     if (!war) for (let i = -2; i <= 2; i++) b.ball([0xf2c9a0, 0xc89a70, 0xffe0c0][(i + 2) % 3], 0.16, 0, (i % 2 ? 0.6 : -0.6), floor + Hh * 0.62, i * L * 0.17);
-    else for (const z of [-L * 0.2, L * 0.2]) { b.cyl(0x4a5058, 0.3, 0.3, 1.2, 8, 0, floor + Hh + 0.34, z, 0, 0, H); b.gbox(0xff78dc, 1.6, 0.5, 0.1, 0.24, 0, floor + Hh + 0.46, z); }
+    else for (const z of [-L * 0.2, L * 0.2]) { b.cyl(0x4a5058, 0.28, 0.28, 1.18, 8, 0, floor + Hh + 0.36, z, 0, 0, H); b.gbox(0xff78dc, 1.6, 0.48, 0.1, 0.22, 0, floor + Hh + 0.5, z); }
   };
 }
 
@@ -59,7 +85,9 @@ export class TramService {
     grp.position.set(t.x, 0, t.z); this.n++;
     // solid from the moment it stands in the doorway. Whoever is on the roof is not in its way, and a dash at its side is how it is boarded (structures.js)
     t.body = new Solid(g, { kind: 'tram', x: t.x, z: t.z, y: 0, yaw: TL.yaw, ...TRAM.body, fixed: true, owner: t, skip: (e) => e.onTram === t || !!e.boarder, onDash: (e) => !t.hit.has(e) || t.speed < 3 });
-    g.banner(['Mind the tram!', 'TRAM CROSSING'], 'warn', 1.6); g.audio.play('tramBell');
+    { const cc = Math.abs(Math.cos(TL.yaw)), ss = Math.abs(Math.sin(TL.yaw));
+      t.ob = g.world.addObstacle({ x: t.x, z: t.z, hx: TRAM.body.hx * cc + TRAM.body.hz * ss, hz: TRAM.body.hz * cc + TRAM.body.hx * ss, h: TRAM.body.h, alive: true, hp: 1e9, kind: 'tram', obb: true, nonav: true, moving: true, roofSkip: true, vehicle: { team: -1, _skipBlast: true, damage: (d) => { if (!g.player || g.player.onTram !== t) this.damage(d); } } }); }
+    g.banner(['Mind the tram!', 'TRAM CROSSING'], 'warn', 1.6, 'safe'); g.audio.play('tramBell');
     // the whole run is marked before it moves: nothing on the rails is hit without warning
     t.lane = tele(g).lane(dir > 0 ? TL.ax : TL.bx ?? TL.ax + TL.dx * TL.len, dir > 0 ? TL.az : TL.bz ?? TL.az + TL.dz * TL.len, TL.yaw + (dir > 0 ? 0 : Math.PI), TL.len, 3.4, t.hold + 0.6, 'rush', null);
     return t;
@@ -90,7 +118,7 @@ export class TramService {
         new Solid(g, { kind: 'wreck', x, z, y: 0, yaw: yw, hx, hz, h: 2.4, fixed: true, anchor: true, live: () => o.alive }); }
       g.fx.smoke(x, 2.4, z, 6, 1.1, g.horror ? 0x1c1c20 : 0x8a8480); if (g.wreckArea) g.wreckArea(x, z, 3, 200);
     }
-    if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); g.scene.remove(t.m); this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
+    if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; g.scene.remove(t.m); this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
     if (g.player && g.player.onTram) g.player.onTram = null;
   }
   update(dt, running) {
@@ -120,15 +148,26 @@ export class TramService {
     // --- body motion: braking lean, side sway at speed, wheels turning, doors, brake lights
     const acc = (t.speed - was) / Math.max(dt, 1e-4); t.sway = Math.sin(t.t * 5.2) * 0.012 * (t.speed / TRAM.speed);
     for (let i = 0; i < t.cars.length; i++) { const c = t.cars[i], s = i ? -1 : 1; c.body.rotation.x = clamp(-acc * 0.004, -0.05, 0.05) * s; c.body.rotation.z = (t.stage >= 1 ? 0.035 : 0) + t.sway * s + Math.sin(t.t * 3.1 + i) * 0.006; for (const w of c.wheels) { w.spin += (t.speed * dt * s) / w.r; w.node.rotation.x = w.spin; } if (c.parts.doors) for (const d of c.parts.doors) d.position.z = d.userData.z0 + d.userData.slide * t.door; for (const tl of c.lights.tail) tl.visible = i === 1 && acc < -2; }
-    const fwx = TL.dx * t.dir, fwz = TL.dz * t.dir;
-    if (t.ding <= 0 && t.speed > 2) { t.ding = 0.5; fx.sparks(t.x + fwx * 3.2, 3.6, t.z + fwz * 3.2, 2, hz ? 0xffb060 : 0xbfe8ff, 5); if (hz) fx.sparks(t.x + nx, 0.2, t.z + nz, 3, 0xffb060, 6); if (t.stage >= 2) fx.smoke(t.x, 2.8, t.z, 1, 0.7, hz ? 0x202024 : 0x9a948c); if (t.stage >= 3 && fx.fire) fx.fire(t.x - fwx * 2, 2.4, t.z - fwz * 2, 1, 0.5); }
+    const fwx = TL.dx * t.dir, fwz = TL.dz * t.dir, hardBrake = acc < -3.5 && t.speed > 3;
+    if (!t._brkSnd && acc < -5 && t.speed > 6) { t._brkSnd = true; if (g.audio && g.audio.playAt) g.audio.playAt('vehBrake', t.x, t.z, { vol: 0.45, pitch: 1.25 }); } else if (acc >= -1) t._brkSnd = false;
+    if (hardBrake && Math.random() < dt * 16) {
+      for (const s of [-1, 1]) fx.sparks(t.x + nx * s * 1.05 + fwx * 2.2, 0.22, t.z + nz * s * 1.05 + fwz * 2.2, 2, 0xffd27a, 6);
+    }
+    if (acc > 3.5 && Math.random() < dt * 12) fx.sparks(t.x + fwx * 3.25, 3.65, t.z + fwz * 3.25, 3, hz ? 0xff9a4a : 0xbfe8ff, 6);
+    if (t.ding <= 0 && t.speed > 2) {
+      t.ding = 0.5;
+      fx.sparks(t.x + fwx * 3.25, 3.65, t.z + fwz * 3.25, t.stage >= 1 ? 4 : 2, hz ? 0xffb060 : 0xbfe8ff, 5);
+      if (hz || t.stage >= 2) fx.sparks(t.x + nx, 0.22, t.z + nz, 3, 0xffb060, 6);
+      if (t.stage >= 2) fx.smoke(t.x, 2.8, t.z, 1, 0.7, hz ? 0x202024 : 0x9a948c);
+      if (t.stage >= 3 && fx.fire) fx.fire(t.x - fwx * 2, 2.4, t.z - fwz * 2, 1, 0.5);
+    }
     // --- anything on the rails is shoved clear (it was warned)
     if (t.speed > 3) {
       const shove = (e) => { const rx = e.x - t.x, rz = e.z - t.z, la = rx * nx + rz * nz, al = rx * TL.dx + rz * TL.dz; if (t.hit.has(e) || Math.abs(la) > 1.6 + (e.radius || 1) || Math.abs(al) > t.halfLen + (e.radius || 1) || (e.gy || 0) > 2.2) return 0; t.hit.add(e); const s = la >= 0 ? 1 : -1; if (e.knock) e.knock(s * 15 * nx + fwx * 6, s * 15 * nz + fwz * 6); fx.ring(e.x, e.z, 0.3, 2.4, 0.25, 0xffffff, 1.8, 1); fx.shake(0.2); return s; };
       for (const e of g.enemyTargets) if (e.alive && !(e.def && e.def.fly) && shove(e)) g.damage(e, TRAM.crush, { x: e.x, z: e.z, y: 1.5, dx: fwx, dz: fwz, kind: 'ram' });
       if (pl.alive && pl.y < 1 && !pl.onTram) { const s = shove(pl); if (s) { pl.vx += s * 16 * nx; if (pl.vz !== undefined) pl.vz += s * 16 * nz; pl.x += s * 1.2 * nx; pl.z += s * 1.2 * nz; pl.takeDamage(TRAM.crushPlayer, { dx: s * nx, dz: s * nz }); if (!hz) g.floatText(pl.x, 3, pl.z, 'Ding ding!', 'cozy'); } }
     }
-    t.body.set(t.x, t.z, TL.yaw, dt, 0); // the hull follows, after the marked hit has landed: whatever is still on the rails is shoved off them (below crushing speed, that is all it does)
+    t.body.set(t.x, t.z, TL.yaw, dt, 0); if (t.ob) { t.ob.x = t.x; t.ob.z = t.z; } // the hull follows, after the marked hit has landed: whatever is still on the rails is shoved off them (below crushing speed, that is all it does)
     if (t.u > TL.len - 1.4 || t.u < 1.4) { this._gone(); this.wait = rand(TRAM.every[0], TRAM.every[1]); }
   }
   // At the halt: doors open, and sometimes company steps off.
@@ -141,7 +180,7 @@ export class TramService {
       g.banner(['Somebody is getting off the tram!', 'HOSTILES DISEMBARKING'], 'warn', 1.8);
     }
   }
-  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); this.g.scene.remove(t.m); t.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; }
+  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; this.g.scene.remove(t.m); t.m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; }
   dispose() { this._gone(); this.alive = false; vehiclesOf(this.g).delete(this); }
 }
 export const tramLabel = (svc, war) => (svc && !svc.tram && !svc.wrecked ? tx(['Tram ', 'TRAM ']) + Math.ceil(svc.eta()) + 's' : '');

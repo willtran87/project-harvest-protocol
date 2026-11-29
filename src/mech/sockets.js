@@ -1,3 +1,4 @@
+// @ts-check
 // Body-driven sockets. Every body is measured once (its width and depth at each height) and the places parts
 // attach are read off its real surface: how far it sits down onto the legs, where the shoulders, back mounts
 // and neck are, and how wide the legs should stand under it. Parts hang from these, not from fixed offsets.
@@ -12,24 +13,26 @@ export function profile(key, group) {
   if (cache.has(k)) return cache.get(k);
   group.updateMatrixWorld(true);
   const inv = group.parent ? new THREE.Matrix4().copy(group.parent.matrixWorld).invert() : null, m = new THREE.Matrix4();
-  const sl = [];
+  const sl = []; let outerWide = 0; const yLim = 1.7 * group.scale.x;
   group.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
     m.copy(o.matrixWorld); if (inv) m.premultiply(inv);
-    const a = o.geometry.attributes.position;
-    for (let i = 0; i < a.count; i++) {
+    const a = o.geometry.attributes.position, n = !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count;
+    for (let i = 0; i < n; i++) {
       _v.fromBufferAttribute(a, i).applyMatrix4(m); const s = Math.floor(_v.y / STEP); if (s < 0 || s > 60) continue;
       const q = sl[s] || (sl[s] = { hx: 0, z0: 0, z1: 0, n: 0, zb: [] });
       const ax = Math.abs(_v.x); if (ax > q.hx) q.hx = ax; if (_v.z < q.z0) q.z0 = _v.z; if (_v.z > q.z1) q.z1 = _v.z; q.n++;
       const bi = Math.min(9, Math.floor(ax / XB)); if (q.zb[bi] === undefined || _v.z < q.zb[bi]) q.zb[bi] = _v.z; // the back surface, by distance from the centre line
     }
+    for (let i = n; i < a.count; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); if (_v.y >= 0 && _v.y < yLim && Math.abs(_v.x) > outerWide) outerWide = Math.abs(_v.x); }
   });
   for (let i = 0; i < sl.length; i++) if (!sl[i]) sl[i] = { hx: 0, z0: 0, z1: 0, n: 0, zb: [] };
   // the belt: the lowest height at which the body has spread to most of its width (below it is only the waist stem)
   let wide = 0; const lim = Math.min(sl.length, Math.round(1.7 * group.scale.x / STEP)); for (let i = 0; i < lim; i++) if (sl[i].hx > wide) wide = sl[i].hx;
+  let fullWide = wide; for (let i = lim; i < sl.length; i++) if (sl[i].hx > fullWide) fullWide = sl[i].hx;
   let belt = 0; for (let i = 0; i < lim; i++) if (sl[i].hx >= wide * 0.8) { belt = i; break; }
   let stem = 0; for (let i = 0; i < belt; i++) if (sl[i].hx > stem) stem = sl[i].hx;
-  const P = { sl, beltY: belt * STEP, beltX: sl[belt] ? sl[belt].hx : wide, beltZ0: sl[belt] ? sl[belt].z0 : 0, beltZ1: sl[belt] ? sl[belt].z1 : 0, stem: stem || wide * 0.6, wide, top: sl.length * STEP };
+  const P = { sl, beltY: belt * STEP, beltX: sl[belt] ? sl[belt].hx : wide, beltZ0: sl[belt] ? sl[belt].z0 : 0, beltZ1: sl[belt] ? sl[belt].z1 : 0, stem: stem || wide * 0.6, wide, fullWide, outerWide: Math.max(wide, outerWide), top: sl.length * STEP };
   cache.set(k, P); return P;
 }
 // The slice of a profile at a height (clamped), averaged with its neighbours so a single stray vertex does not decide a socket.
@@ -39,29 +42,111 @@ export function at(P, y) {
   return { hx: Math.max(b.hx, Math.min(a.hx, c.hx)), z0: Math.min(b.z0, Math.max(a.z0, c.z0)), z1: Math.max(b.z1, Math.min(a.z1, c.z1)), n: b.n };
 }
 
-// How far the body sinks onto its legs so the wide part of it, not a thin waist, meets the hips.
-// Four-legged and vehicle chassis take the body lower than two-legged ones (which need room for the thighs to swing).
-export function seatDrop(P, L) {
-  const quad = L.walker && L.walker.legs.length >= 4, walker = L.kind === 'walker';
-  const want = P.beltY - (Theme.idx ? 0.34 : 0.3);
-  return Math.max(0, Math.min(want, quad ? 0.62 : walker ? 0.46 : 0.4));
+// Receptor class of a built leg set: decides how deeply a Cozy dish seats and what mount adapter bridges hip to hull.
+/** @param {any} L @returns {HP.LegMount} */
+export function legMount(L) {
+  if (L.mount) return L.mount;
+  if (L.kind === 'ring') return 'ring';
+  if (L.kind === 'slither') return 'coiled';
+  if (L.kind !== 'walker' || !L.walker) return 'deck';
+  const legs = L.walker.legs;
+  if (legs.length >= 4) return 'quad';
+  if (legs.length === 3) return 'strider';
+  let mr = 0; for (const d of legs) mr = Math.max(mr, d.r ?? 0.22);
+  return mr <= 0.18 && L.hipY >= 1.52 ? 'strider' : 'biped';
 }
 
-// How wide and deep the legs stand for this body: hips sit under the body's own edges, within what the leg set can do.
+// How far the body sinks onto its legs so the wide part of it, not a thin waist, meets the hips.
+// Four-legged and vehicle chassis take the body lower than two-legged ones (which need room for the thighs to swing).
+// Capped at 32% of L.hipY so short crawlers and tracks keep clear daylight and never drag arm-mounted weapons on the floor.
+export function seatDrop(P, L) {
+  const hCap = Math.max(0.24, (L.hipY || 1.3) * 0.32);
+  if (Theme.idx) {
+    const quad = L.walker && L.walker.legs.length >= 4, walker = L.kind === 'walker';
+    const cap0 = quad ? 0.62 : walker ? 0.46 : 0.4;
+    const cap = Math.min(hCap, L.seatCap !== undefined ? Math.min(cap0, L.seatCap) : cap0);
+    return Math.max(0, Math.min(P.beltY - 0.34, cap));
+  }
+  const m = legMount(L);
+  const cap0 = m === 'quad' ? 0.6 : m === 'deck' ? 0.6 : m === 'coiled' ? 0.5 : m === 'strider' ? 0.5 : m === 'ring' ? 0.48 : 0.46;
+  const cap = Math.min(hCap, L.seatCap !== undefined ? Math.min(cap0, L.seatCap) : cap0);
+  const floor = m === 'biped' ? 0.18 : m === 'strider' ? 0.14 : m === 'coiled' ? 0.1 : 0.06;
+  return Math.max(0, Math.min(P.beltY - floor, cap));
+}
+
+const _lbox = new THREE.Box3();
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Hull-driven adaptive sizing for both walking legs and non-walker running gear (tanks, carts, skimmers, flyers, coils).
+// Walkers widen their hip/foot track, gain modest height, and thicken limbs under heavy/wide bodies; vehicles scale so
+// their deck or track spans beyond the seated body's belt while preserving circular wheels/rotors/spheres.
 export function stance(P, L) {
-  if (!L.walker) return { sx: 1, sz: 1 };
-  const legs = L.walker.legs; let hx = 0, hz = 0; for (const d of legs) { hx = Math.max(hx, Math.abs(d.hip[0])); hz = Math.max(hz, Math.abs(d.hip[2])); }
-  const sx = hx > 0.05 ? Math.max(0.9, Math.min(1.28, (P.beltX * 0.6) / hx)) : 1;
-  const depth = (P.beltZ1 - P.beltZ0) / 2, sz = hz > 0.05 ? Math.max(0.9, Math.min(1.25, (depth * 0.72) / hz)) : 1;
-  return { sx, sz };
+  const depth = Math.max(0.35, (P.beltZ1 - P.beltZ0) / 2);
+  if (L.walker) {
+    const legs = L.walker.legs; let hx = 0, hz = 0;
+    for (const d of legs) { hx = Math.max(hx, Math.abs(d.hip[0])); hz = Math.max(hz, Math.abs(d.hip[2])); }
+    const sx = hx > 0.05 ? clamp((P.beltX * 0.78) / hx, 0.96, 1.36) : 1;
+    const sz = hz > 0.05 ? clamp((depth * 0.82) / hz, 0.96, 1.3) : 1;
+    const sy = clamp(1 + (Math.max(1, sx) - 1) * 0.28, 1, 1.12);
+    const limb = clamp(Math.pow(Math.max(1, (P.beltX * 0.88) / Math.max(0.55, hx)), 0.52), 1, 1.24);
+    return { sx, sy, sz, limb };
+  }
+  const src = L.kind === 'slither' && L.body ? L.body : L.group;
+  src.updateMatrixWorld(true);
+  _lbox.setFromObject(src);
+  const cw = Math.max(0.9, _lbox.max.x - _lbox.min.x), cd = Math.max(0.9, _lbox.max.z - _lbox.min.z);
+  if (L.kind === 'ring') {
+    const yz = clamp(Math.max(1, (depth * 1.22) / 1.1, (P.beltX * 1.14) / 1.0), 1, 1.25);
+    const sx = clamp(1 + (yz - 1) * 0.2, 1, 1.04);
+    return { sx, sy: yz, sz: yz, limb: 1 };
+  }
+  if (L.wheel && L.wheel.nodes && L.wheel.nodes.length === 1) {
+    const u = clamp((P.beltX * 1.95) / cw, 1, 1.26);
+    return { sx: u, sy: u, sz: u, limb: 1 };
+  }
+  if (L.kind === 'flyer') {
+    const u = clamp((P.beltX * 2.15) / cw, 1, 1.26);
+    return { sx: u, sy: clamp(1 + (u - 1) * 0.65, 1, 1.18), sz: u, limb: 1 };
+  }
+  if (L.kind === 'slither') {
+    const u = clamp((P.beltX * 1.85) / cw, 1, 1.26);
+    return { sx: u, sy: clamp(1 + (u - 1) * 0.6, 1, 1.16), sz: clamp(1 + (u - 1) * 0.5, 1, 1.14), limb: 1 };
+  }
+  const sx = clamp((P.beltX * 2.16) / cw, 1, 1.32);
+  const yz = clamp(Math.max(1 + (sx - 1) * 0.55, (depth * 2.12) / cd), 1, 1.22);
+  return { sx, sy: yz, sz: yz, limb: 1 };
+}
+
+// Hull-driven adaptive tail sizing: scales reach and cross-sectional girth from the body's real 3D bulk and stance
+// (like stance() does for legs), while trimming vertical/axial droop on low-slung chassis so tails never drag on the floor.
+/** @param {any} P @param {THREE.Box3} cb @param {any} L @param {any} stn @param {number} ty */
+export function tailSize(P, cb, L, stn, ty) {
+  const w = Math.max(0.6, cb.max.x - cb.min.x), h = Math.max(0.6, cb.max.y - cb.min.y), d = Math.max(0.6, cb.max.z - cb.min.z);
+  const vol = Math.cbrt(w * h * d);
+  const span = Math.max(w * 0.5, P.wide || 0.8, (P.beltZ1 - P.beltZ0) * 0.42);
+  const sy = stn?.sy || 1, limb = stn?.limb || 1;
+  const k = clamp((vol * 0.54 + span * 0.46) * (0.55 + sy * 0.45), 1.24, 2.58);
+  const girth = clamp(0.93 + (limb - 1) * 0.65, 0.93, 1.1);
+  const clearK = Math.max(1.18, ((L.hipY || 1.2) + ty - 0.12) / 0.37);
+  const ky = Math.min(k, clearK);
+  const kz = Math.min(k * clamp(0.95 + (vol - 2.0) * 0.05, 0.94, 1.06), clearK * 1.1);
+  return { k, kx: k * girth, ky, kz };
 }
 
 // Sockets on the body surface, in the torso frame, after the body has been seated (C is the builder's result, already moved).
 export function sockets(P, C, seat) {
-  const sh = at(P, C.shoulderY + seat), bk = at(P, C.back[1] + seat);
+  const ySh = C.shoulderY + seat, sh = at(P, ySh), bk = at(P, C.back[1] + seat);
+  let rimHx = sh.hx, rimDy = 0, bandHx = sh.hx;
+  for (let dy = -0.52; dy <= 0.32; dy += 0.06) {
+    const hx = at(P, ySh + dy).hx;
+    if (hx > bandHx) bandHx = hx;
+    if (dy < 0 && dy >= -0.28 && hx > rimHx + 0.14) { rimHx = hx; rimDy = dy; }
+  }
+  const surf = Math.max(sh.hx, rimHx * 0.92);
   return {
     // the shoulder joint sits just inside the body's side at shoulder height (never further out than the surface)
-    shoulderX: Math.max(0.5, Math.min(C.shoulderX, sh.hx + 0.1)), shoulderSurf: sh.hx,
+    shoulderX: Math.max(0.5, Math.min(C.shoulderX, surf + 0.1)), shoulderSurf: surf,
+    pinSurf: sh.hx, rimSurf: rimHx, rimDy, armBandHx: bandHx,
     // the pack plate lies on the back surface at mount height
     backZ: Math.min(-0.2, bk.z0 + 0.04), backSurf: bk.z0,
   };
@@ -78,29 +163,29 @@ export function hipJoints(L, pal, mat) {
   const war = !!Theme.idx, b = new Builder(pal), host = L.body || L.group;
   const kx = host.scale.x, ky = host.scale.y, kz = host.scale.z;
   for (const d of L.walker.legs) {
-    const R = (d.r ?? d.L1 / (d.fk || 1) * 0.2 + 0.04) * (d.fk || 1) / ky; // leg radius, in the host's units
+    const R = (d.r ?? d.L1 / (d.fk || 1) * 0.2 + 0.04) * (d.fkW || d.fk || 1) / ky; // leg radius, in the host's units
     const x = d.hip[0] / kx, y = d.hip[1] / ky, z = d.hip[2] / kz, s = Math.sign(x) || 1;
     if (war) {
-      b.cyl('K', R * 1.18, R * 1.18, R * 1.5, 10, x, y, z, 0, 0, Math.PI / 2);          // housing round the hip pin
-      b.cyl('L', R * 0.6, R * 0.6, R * 1.7, 8, x, y, z, 0, 0, Math.PI / 2);              // pin cap
-      b.cbox('PD', Math.abs(x) + 0.06, R * 0.9, R * 1.3, x / 2, y + R * 0.1, z, 0.03);    // cross-beam to the pelvis
-      b.cbox('P', R * 1.5, R * 0.7, R * 1.9, x + s * R * 0.2, y + R * 1.0, z, 0.04, 0, 0, s * -0.25); // hip guard plate
+      b.cyl('K', R * 1.06, R * 1.06, R * 1.22, 10, x, y, z, 0, 0, Math.PI / 2);         // housing round the hip pin
+      b.cyl('L', R * 0.54, R * 0.54, R * 1.36, 8, x, y, z, 0, 0, Math.PI / 2);          // pin cap
+      b.cbox('PD', Math.abs(x) + 0.06, R * 0.8, R * 1.18, x / 2, y + R * 0.06, z, 0.03);  // cross-beam to the pelvis
+      b.cbox('P', R * 1.06, R * 0.38, R * 1.36, x, y + R * 0.2, z, 0.03, 0, 0, s * -0.34); // low-profile hip guard plate
     } else {
-      b.ball('S', R * 1.32, 1, x, y + R * 0.1, z, 1.05, 1, 1.1);                          // haunch
-      b.ball('S', R * 1.5, 1, x * 0.55, y + R * 0.35, z * 0.8, 1.2, 0.95, 1.15);          // muscle running into the body
-      b.ball('SL', R * 0.5, 0, x + s * R * 1.0, y, z, 0.5, 1, 1);                          // a pale patch on the outside of the haunch
+      b.ball('S', R * 1.18, 1, x, y + R * 0.04, z, 1.0, 0.96, 1.06);                    // haunch
+      b.ball('S', R * 1.38, 1, x * 0.55, y + R * 0.26, z * 0.8, 1.16, 0.92, 1.12);      // muscle running into the body
+      b.ball('SL', R * 0.46, 0, x + s * R * 0.88, y, z, 0.45, 0.95, 0.95);              // a pale patch on the outside of the haunch
     }
   }
   const m = b.build(mat); m.name = 'hipJoints'; host.add(m); return m;
 }
 
 // The skirt: the body carried down to the hips. A body on a thin stem reads as perched on its legs, and the legs as
-// detached from it, so the gap between the hips and the body's belt is filled with a mass nearly as wide as the body:
-// a furry barrel under market food, an armoured basket under a war hull. Sized to both the body and the leg set.
+// detached from it, so the gap between the hips and the body's belt is bridged cleanly:
+// an armoured basket under a war hull, or a receptor-matched culinary/creature mount in the market.
 export function seatCollar(P, L, seat, pal, mat) {
   const war = !!Theme.idx, b = new Builder(pal);
   let hx = 0.5, hz = 0.5; if (L.walker) { hx = 0; hz = 0; for (const d of L.walker.legs) { hx = Math.max(hx, Math.abs(d.hip[0])); hz = Math.max(hz, Math.abs(d.hip[2])); } }
-  const R = Math.max(P.beltX * 0.84, P.wide * 0.8), r0 = Math.max(P.stem * 0.9, Math.min(R, Math.max(P.beltX * 0.62, hx * 0.9)));
+  const R = Math.max(P.beltX * 0.84, P.wide * 0.8, (P.fullWide || P.wide) * 0.82), r0 = Math.max(P.stem * 0.9, Math.min(R, Math.max(P.beltX * 0.62, hx * 0.9)));
   const depth = Math.max(0.3, (P.beltZ1 - P.beltZ0) / 2), rz = Math.max(0.55, Math.min(1.5, Math.max(depth * 0.84, hz + r0 * 0.3) / R)), zc = (P.beltZ0 + P.beltZ1) / 2 * 0.6;
   const y0 = -seat - 0.12, y1 = Math.max(y0 + 0.3, P.beltY - seat + 0.06), hh = y1 - y0;
   if (war) {
@@ -109,27 +194,70 @@ export function seatCollar(P, L, seat, pal, mat) {
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; b.box('L', 0.06, 0.06, 0.05, Math.cos(a) * R * 1.02, y0 + hh * 0.62, zc + Math.sin(a) * R * 1.02 * rz, 0, -a, 0); }
     for (const s of [-1, 1]) b.cbox('K', 0.06, Math.max(0.12, hh * 0.5), 0.3, s * R * 1.0, y0 + hh * 0.6, zc, 0.02);
   } else {
-    b.lathe('S', [[r0 * 0.8, 0], [r0, 0.06], [R, Math.min(0.26, hh * 0.5)], [R * 1.01, hh * 0.8], [R * 0.9, hh]], 16, 0, y0, zc, 0, 0, 0, 1, rz);
-    b.ball('SL', R * 0.62, 1, 0, y0 + hh * 0.5, zc + R * rz * 0.62, 1.05, Math.min(1, hh / (R * 1.1)), 0.55); // pale belly
+    const mnt = legMount(L), R2 = Math.max(R, (P.fullWide || P.wide) * 0.86, (P.outerWide || 0) * 0.82), dz = Math.max(0.58, Math.min(1.38, (depth * 0.92) / R2));
+    /* Rim height in torso space stays <= 0.30 so top-heavy dishes still meet the waist silhouette rule without a bloated barrel. */
+    const yRim = Math.min(0.28, Math.max(0.14, P.beltY - seat)), yb = Math.max(-0.22, -Math.min(seat, 0.22));
+    if (mnt === 'biped') {
+      const rb = Math.min(R2 * 0.76, Math.max(0.32, hx * 0.92));
+      b.lathe('S', [[rb * 0.72, 0], [rb, 0.07], [R2 * 0.92, Math.max(0.14, (yRim - yb) * 0.62)], [R2 * 0.88, yRim - yb]], 16, 0, yb, zc, 0, 0, 0, 1, dz);
+      b.lathe('SL', [[0, 0], [rb * 0.58, 0.02], [R2 * 0.6, (yRim - yb) * 0.5], [0, yRim - yb - 0.02]], 12, 0, yb + 0.02, zc + R2 * dz * 0.34, 0, 0, 0, 1, 0.62);
+      b.lathe('wood', [[R2 * 0.82, 0], [R2 * 1.02, 0.04], [R2 * 1.01, 0.09], [0, 0.09]], 16, 0, yRim - 0.04, zc, 0, 0, 0, 1, dz);
+      b.torus('cream', R2 * 0.98, 0.026, 0, yRim + 0.04, zc, Math.PI / 2, 0, 0, 18);
+    } else if (mnt === 'strider') {
+      const rb = Math.min(0.42, Math.max(0.26, hx * 0.82)), ym = Math.max(yb + 0.1, yRim - 0.12);
+      b.lathe('S', [[rb * 0.75, 0], [rb, 0.06], [rb * 1.08, ym - yb]], 14, 0, yb, zc, 0, 0, 0, 1, Math.min(1.1, dz));
+      b.lathe('woodD', [[rb * 1.02, 0], [R2 * 0.74, 0.05], [R2 * 1.02, 0.11], [R2 * 0.99, 0.15], [0, 0.15]], 16, 0, ym - 0.02, zc, 0, 0, 0, 1, dz);
+      b.lathe('cream', [[R2 * 0.86, 0], [R2 * 1.02, 0.03], [0, 0.04]], 16, 0, ym + 0.11, zc, 0, 0, 0, 1, dz);
+    } else if (mnt === 'quad') {
+      const yq = Math.max(-0.16, yb * 0.75), hq = Math.max(0.18, yRim - yq), rb = Math.min(R2 * 0.8, Math.max(0.42, hx * 0.88));
+      b.lathe('S', [[rb * 0.88, 0], [rb, hq * 0.36], [R2 * 1.0, hq * 0.72], [R2 * 0.96, hq], [0, hq]], 16, 0, yq, zc, 0, 0, 0, 1, Math.max(dz, 0.86));
+      b.lathe('woodD', [[R2 * 0.84, 0], [R2 * 1.01, 0.04], [R2 * 0.97, 0.08], [0, 0.08]], 16, 0, yq + hq - 0.05, zc, 0, 0, 0, 1, dz);
+    } else if (mnt === 'coiled') {
+      const rc = Math.min(0.44, R2 * 0.62), yc0 = Math.max(-0.14, yb * 0.65), hc = Math.max(0.18, yRim - yc0);
+      b.lathe('S', [[rc * 0.88, 0], [rc, hc * 0.45], [R2 * 0.76, hc * 0.8], [R2 * 1.01, hc]], 16, 0, yc0, zc, 0, 0, 0, 1, dz);
+      b.torus('cream', rc * 1.06, 0.036, 0, yc0 + hc * 0.35, zc, Math.PI / 2, 0, 0, 14);
+      b.lathe('wood', [[R2 * 0.78, 0], [R2 * 1.02, 0.05], [0, 0.07]], 16, 0, yc0 + hc - 0.03, zc, 0, 0, 0, 1, dz);
+    } else {
+      /* 'deck' and 'ring': warm wooden serving cradle & cream porcelain rim, no green creature belly on vehicles/flyers. */
+      const yd = Math.max(-0.14, yb * 0.6), hd = Math.max(0.18, yRim - yd), rc = Math.min(0.46, R2 * 0.66);
+      b.lathe('woodD', [[rc * 0.85, 0], [rc, hd * 0.3], [R2 * 0.94, hd * 0.66], [R2 * 1.03, hd - 0.05], [R2 * 1.03, hd], [0, hd]], 16, 0, yd, zc, 0, 0, 0, 1, dz);
+      b.lathe('cream', [[R2 * 0.86, 0], [R2 * 1.04, 0.02], [R2 * 1.04, 0.05], [0, 0.05]], 16, 0, yd + hd - 0.02, zc, 0, 0, 0, 1, dz);
+    }
   }
   const m = b.build(mat); m.name = 'seatCollar'; return m;
 }
 
 // A fixed joint on the body at each shoulder, reaching from the body's side out to the arm's pivot, so the arm
 // is plugged into something at every pose (the arm's own shoulder ball turns inside it).
-export function shoulderJoint(side, C, SK, pal, mat) {
-  const war = !!Theme.idx, b = new Builder(pal), x1 = C.shoulderX, x0 = Math.min(x1 - 0.1, SK.shoulderSurf * 0.82), len = x1 - x0, y = C.shoulderY;
-  if (war) { b.cyl('K', 0.2, 0.22, len, 10, side * (x0 + len / 2), y, 0, 0, 0, Math.PI / 2); b.torus('L', 0.23, 0.035, side * (x0 + 0.04), y, 0, 0, Math.PI / 2, 0, 12); b.cyl('PD', 0.26, 0.26, 0.1, 10, side * (x1 - 0.04), y, 0, 0, 0, Math.PI / 2); }
-  else { b.ball('S', 0.26, 1, side * (x0 + len * 0.45), y - 0.02, 0, Math.max(1, len / 0.3), 0.95, 1); b.ball('SL', 0.12, 0, side * (x1 - 0.06), y + 0.16, 0.08, 1, 0.5, 1); }
+export function shoulderJoint(side, C, SK, pal, mat, armX = C.shoulderX) {
+  const war = !!Theme.idx, b = new Builder(pal), x1 = armX, y = C.shoulderY;
+  if (war) {
+    const x0 = Math.min(x1 - 0.12, Math.max(0.22, (SK.pinSurf || SK.shoulderSurf) * 0.8)), len = x1 - x0;
+    b.cyl('K', 0.19, 0.22, len + 0.05, 10, side * (x0 + (len + 0.05) / 2), y, 0, 0, 0, Math.PI / 2);
+    b.torus('L', 0.23, 0.035, side * (x0 + 0.05), y, 0, 0, Math.PI / 2, 0, 12);
+    b.cyl('PD', 0.26, 0.26, 0.11, 10, side * (x1 - 0.01), y, 0, 0, 0, Math.PI / 2);
+    if (len > 0.34) b.cbox('PD', len * 0.68, 0.08, 0.16, side * (x0 + len * 0.46), y - 0.1, 0, 0.02, 0, 0, side * 0.2);
+  } else if ((SK.pinSurf ?? SK.shoulderSurf) < 0.32 && (SK.rimSurf || 0) > 0.45) {
+    const x0 = Math.min(x1 - 0.12, SK.rimSurf * 0.92), y0 = y + (SK.rimDy || -0.14) * 0.92;
+    const dx = x1 - x0, dy = y - y0, span = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    b.rbox('wood', 0.18, 0.15, 0.26, side * x0, y0 + 0.01, 0, 0.05);
+    b.cyl('S', 0.19, 0.22, span + 0.08, 10, side * (x0 + dx * 0.52), (y0 + y) * 0.5, 0, 0, 0, Math.PI / 2 - side * ang);
+    b.cyl('cream', 0.23, 0.21, 0.09, 10, side * (x1 - 0.01), y, 0, 0, 0, Math.PI / 2);
+  } else {
+    const x0 = Math.min(x1 - 0.14, Math.max(0.2, (SK.pinSurf || SK.shoulderSurf) * 0.66)), len = x1 - x0;
+    b.ball('S', 0.24, 1, side * (x0 + len * 0.48), y - 0.02, 0, Math.max(0.95, (len + 0.08) / 0.44), 0.92, 0.98);
+    b.cyl('cream', 0.23, 0.21, 0.09, 10, side * (x1 - 0.01), y, 0, 0, 0, Math.PI / 2);
+    b.ball('SL', 0.11, 0, side * (x1 - 0.05), y + 0.14, 0.07, 1, 0.5, 1);
+  }
   const m = b.build(mat); m.name = 'shoulderJoint'; return m;
 }
 
 // Where something can stand on top of a part: the middle of its upper mass, and the real surface height there
 // (a bounding box will not do: wings, claws and bowls have their box top far from any surface).
-export function mountPoint(obj, maxY = 1.1) {
+export function mountPoint(obj, maxY = 1.1, hullOnly = false) {
   obj.updateMatrixWorld(true);
   const inv = obj.parent ? new THREE.Matrix4().copy(obj.parent.matrixWorld).invert() : null, m = new THREE.Matrix4(), P = [];
-  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.copy(o.matrixWorld); if (inv) m.premultiply(inv); const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); P.push(_v.x, _v.y, _v.z); } });
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.copy(o.matrixWorld); if (inv) m.premultiply(inv); const a = o.geometry.attributes.position, cnt = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < cnt; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); P.push(_v.x, _v.y, _v.z); } });
   if (!P.length) return [0, 0.3, 0];
   let lo = Infinity, hi = -Infinity; for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
   hi = Math.min(hi, maxY + 0.2);
@@ -157,20 +285,20 @@ export function packPlate(x, y, z, sc, pal, mat, reach = 0) {
   const m = b.build(mat); m.name = 'packPlate'; return m;
 }
 // The highest surface of a part near a point (in the part's own frame), for standing crests and trim on real geometry.
-export function topAt(obj, x, z, r = 0.22, fallback = 0.8) {
+export function topAt(obj, x, z, r = 0.22, fallback = 0.8, hullOnly = false) {
   obj.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(), m = new THREE.Matrix4(); let y = -Infinity;
-  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position, n = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < n; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
   return y > -Infinity ? y : fallback;
 }
 
 // The rear-most point of the body inside a footprint (torso frame), sampled across whole triangles so flat faces count.
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rc = new THREE.Vector3(), _rm = new THREE.Matrix4(), _ri = new THREE.Matrix4();
-export function rearOf(torso, objs, x0, x1, y0, y1) {
+export function rearOf(torso, objs, x0, x1, y0, y1, hullOnly = false) {
   torso.updateMatrixWorld(true); _ri.copy(torso.matrixWorld).invert(); let z = Infinity;
   for (const obj of objs) if (obj) obj.traverse((o) => {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
-    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count; _rm.multiplyMatrices(_ri, o.matrixWorld);
+    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
     for (let i = 0; i < n; i += 3) {
       _ra.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(_rm); _rb.fromBufferAttribute(P, I ? I.getX(i + 1) : i + 1).applyMatrix4(_rm); _rc.fromBufferAttribute(P, I ? I.getX(i + 2) : i + 2).applyMatrix4(_rm);
       if (Math.max(_ra.x, _rb.x, _rc.x) < x0 || Math.min(_ra.x, _rb.x, _rc.x) > x1 || Math.max(_ra.y, _rb.y, _rc.y) < y0 || Math.min(_ra.y, _rb.y, _rc.y) > y1) continue;
@@ -190,9 +318,12 @@ export function surfaceDress(torso, body, pal, mat, seedStr, war, count = 34) {
   const tris = []; let total = 0;
   body.traverse((o) => {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || (o.material && o.material.transparent)) return;
-    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count; _rm.multiplyMatrices(_ri, o.matrixWorld);
+    const P = o.geometry.attributes.position, F = o.geometry.attributes.aFx, I = o.geometry.index, n = I ? I.count : (o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
     for (let i = 0; i < n; i += 3) {
-      const a = new THREE.Vector3().fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(_rm), b = new THREE.Vector3().fromBufferAttribute(P, I ? I.getX(i + 1) : i + 1).applyMatrix4(_rm), c = new THREE.Vector3().fromBufferAttribute(P, I ? I.getX(i + 2) : i + 2).applyMatrix4(_rm);
+      const ia = I ? I.getX(i) : i, ib = I ? I.getX(i + 1) : i + 1, ic = I ? I.getX(i + 2) : i + 2;
+      if (!war && F) { const cls = Math.floor(F.getZ(ia) / 32); if (cls === 1 || cls === 2 || cls === 3 || cls === 8 || cls === 9) continue; }
+      const a = new THREE.Vector3().fromBufferAttribute(P, ia).applyMatrix4(_rm), b = new THREE.Vector3().fromBufferAttribute(P, ib).applyMatrix4(_rm), c = new THREE.Vector3().fromBufferAttribute(P, ic).applyMatrix4(_rm);
+      if (!war && Math.min(a.y, b.y, c.y) < 0.22) continue;
       _de.subVectors(b, a); _df.subVectors(c, a); const nn = new THREE.Vector3().crossVectors(_de, _df), ar = nn.length() / 2; if (ar < 0.004) continue;
       nn.normalize(); total += ar; tris.push({ a, b, c, n: nn, ar, acc: total });
     }

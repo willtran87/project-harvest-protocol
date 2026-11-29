@@ -1,10 +1,11 @@
+// @ts-check
 // Headless effects smoke test: builds the effects system with shaped particles, runs every new emitter and many frames,
 // and fails on a throw, a non-finite matrix, a stolen warning ring or a budget that never thins.  Run: node tests/fx-smoke.mjs
 const root = new URL('../', import.meta.url).href;
-globalThis.localStorage = { getItem: () => null, setItem() {} };
+/** @type {any} */ (globalThis).localStorage = { getItem: () => null, setItem() {} };
 // a canvas stand-in: texture builders only need calls that do nothing
 const ctx2d = new Proxy(function () {}, { get: (t, k) => (k === 'canvas' ? { width: 64, height: 64 } : k === 'data' ? new Uint8ClampedArray(64 * 64 * 4) : ctx2d), set: () => true, apply: () => ctx2d });
-globalThis.document = { createElement: () => ({ width: 64, height: 64, style: {}, getContext: () => ctx2d, addEventListener() {} }), createElementNS: () => ({ style: {} }) };
+/** @type {any} */ (globalThis).document = { createElement: () => ({ width: 64, height: 64, style: {}, getContext: () => ctx2d, addEventListener() {} }), createElementNS: () => ({ style: {} }) };
 globalThis.window = globalThis.window || { addEventListener() {}, devicePixelRatio: 1 };
 const THREE = await import('three');
 const { Fx } = await import(root + 'src/gfx/fx.js');

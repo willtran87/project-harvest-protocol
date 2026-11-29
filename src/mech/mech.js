@@ -1,3 +1,4 @@
+// @ts-check
 // Assembles a mech from a loadout and animates it procedurally: planted-foot IK walking,
 // two-joint arms that aim and recoil, a head on its own neck, working struts, a crouch spring,
 // back units that act, power-up / slump, and damage posture.
@@ -8,10 +9,11 @@ import { PARTS, DEFAULT_LOADOUT, computeStats } from './parts.js';
 import { toonMat, BASE_PAL, Builder, setSkinPat, setSoft } from '../gfx/build.js';
 import { wearOn } from './wear.js';
 import { puffBody } from './soft.js';
-import { foodPal, takeEyes, takeLimb, buildEye, takeMouths, setSleepy } from './animal.js';
+import { foodPal, takeEyes, takeLimb, buildEye, takeMouths, takeNeck, setSleepy } from './animal.js';
 import { tierCrest, tierTrim, warKit, localBox, faceInset, tierGrow, wearMarks, setTrim } from './species-build.js';
-import { profile, seatDrop, stance, sockets, hipJoints, seatCollar, shoulderJoint, mountPoint, backAt, rearOf, surfaceDress, packPlate, topAt, at as sliceAt } from './sockets.js';
+import { profile, legMount, seatDrop, stance, tailSize, sockets, hipJoints, seatCollar, shoulderJoint, mountPoint, backAt, rearOf, surfaceDress, packPlate, topAt, at as sliceAt } from './sockets.js';
 import { tierOf } from './species-data.js';
+import { cozyPartPal } from './species-pal.js';
 import { Theme } from '../core/theme.js';
 import { TUNE } from '../core/tune.js';
 import { MechAnim } from './anim.js';
@@ -31,7 +33,7 @@ const _w = new THREE.Vector3(), _h = new THREE.Vector3(), _t = new THREE.Vector3
 const _a = new THREE.Vector3(), _c = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 // worn flair (hats, scarves) has no pole to carry: give the shop a model of it on a little stand for its picture
-for (const id in PARTS) { const p = PARTS[id]; if (p && p.wear && !BUILDERS[id]) BUILDERS[id] = (pal, mat) => { const b = new Builder(pal), war = !!Theme.idx; if (!war) { b.cyl('wood', 0.05, 0.07, 0.5, 6, 0, 0.25, 0); b.ball('cream', 0.3, 1, 0, 0.72, 0); } else b.ball('M', 0.3, 1, 0, 0.72, 0); wearOn(b, p.wear, { ty: 0.98, cz: 0, r: 0.3, ny: 0.5, nr: 0.24, col: 'B', war }); return { group: b.build(mat) }; }; }
+for (const id in PARTS) { const p = PARTS[id]; if (p && p.kind === 'flair' && p.wear && !BUILDERS[id]) { const w = p.wear; BUILDERS[id] = (pal, mat) => { const b = new Builder(pal), war = !!Theme.idx; if (!war) { b.cyl('wood', 0.05, 0.07, 0.5, 6, 0, 0.25, 0); b.ball('cream', 0.3, 1, 0, 0.72, 0); } else b.ball('M', 0.3, 1, 0, 0.72, 0); wearOn(b, w, { ty: 0.98, cz: 0, r: 0.3, ny: 0.5, nr: 0.24, col: 'B', war }); return { group: b.build(mat) }; }; } }
 const BLOB_GEO = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const PLATE_GEO = new THREE.CylinderGeometry(0.3, 0.22, 0.07, 10);
 const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
@@ -91,6 +93,7 @@ export class Walker {
     this.rock = 0; this.pitch = 0;
     if (def.lag) for (const l of this.legs) l.lag = ((l.i * 0.618) % 1) * def.lag;
     this.extraDrop = 0; // crouch added by the frame (landing, bracing, powering down)
+    this.tuck = 0; this.tuckUp = 0;
   }
 
   reset(root) {
@@ -194,7 +197,7 @@ export class Walker {
       leg.sqz = Math.max(0, leg.sqz - dt * 5.5);
       leg.foot.rotation.x = leg.curl; leg.foot.rotation.y = leg.fy0 + leg.yaw;
       land += leg.sqz;
-      { const fk = leg.fk || 1; leg.foot.scale.set(fk * (1 + leg.sqz * 0.2), fk * (1 - leg.sqz * 0.18), fk * (1 + leg.sqz * 0.2)); }
+      { const fk = leg.fk || 1, fw = leg.fkW || fk; leg.foot.scale.set(fw * (1 + leg.sqz * 0.2), fk * (1 - leg.sqz * 0.18), fw * (1 + leg.sqz * 0.2)); }
     }
     const n = this.legs.length;
     // the weight sits over the standing foot from the moment the other lifts until the next one does (a pulse that lasted only
@@ -238,17 +241,18 @@ const BODY_CLOUDS = new Map();
 function bodyCloudOf(core, fk, seat, objs, torso) {
   const key = core + '|' + Theme.idx + '|' + fk.toFixed(3) + '|' + seat.toFixed(3);
   let c = BODY_CLOUDS.get(key); if (c) return c;
-  c = sampleCloud(objs, torso, 0.07); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
+  c = sampleCloud(objs, torso, 0.07, null, true); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
 }
 // the same, measured with pauses (a frame made a stage at a time)
 function* bodyCloudSteps(core, fk, seat, objs, torso) {
   const key = core + '|' + Theme.idx + '|' + fk.toFixed(3) + '|' + seat.toFixed(3);
   let c = BODY_CLOUDS.get(key); if (c) return c;
-  c = yield* sampleCloudSteps(objs, torso, 0.07); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
+  c = yield* sampleCloudSteps(objs, torso, 0.07, null, true); if (BODY_CLOUDS.size > 90) BODY_CLOUDS.delete(BODY_CLOUDS.keys().next().value); BODY_CLOUDS.set(key, c); return c;
 }
 
 export class Mech {
   constructor(loadout, paint = {}, opts = {}) {
+    /** @type {any} */
     this.loadout = { ...DEFAULT_LOADOUT, ...loadout };
     if (this.loadout.back !== undefined) { if (!loadout.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; }
     this.paint = { ...paint, ...(opts.pal || {}) };
@@ -262,7 +266,7 @@ export class Mech {
     this.capless = !!opts.capless;              // ranked sleepers wear their own hat, so no nightcap
     this.useTiers = !opts.pal && !opts.scale; // only the player's own frame shows its upgrades
     this.root.scale.setScalar(this.scale);
-    this.onStep = null;
+    /** @type {any} */ this.onStep = null;
     this.flash = 0;
     this.time = Math.random() * 10;
     this.pvx = 0; this.pvz = 0;
@@ -274,6 +278,33 @@ export class Mech {
     this.power = 1; this.powerTo = 1; this.hurt = 0; this.twT = 1; this.backK = 0; this.backPop = 0; this._ly = 0;
     if (this.mat.userData.char) { this.mat.userData.char.value = 0.5; this.mat.userData.dmgColor.value.set(Theme.idx ? 0x100e12 : 0x6a3a22); }
     this.heading = 0; this.aim = 0;
+    /** @type {any} */ this.core = null;
+    /** @type {any} */ this.legs = null;
+    /** @type {any} */ this.head = null;
+    this.torso = new THREE.Object3D();
+    /** @type {any[]} */ this.arms = [];
+    /** @type {any[]} */ this.backs = [];
+    /** @type {any} */ this.legStruts = [];
+    /** @type {any[]} */ this._dang = [];
+    /** @type {any[]} */ this.eyes = [];
+    /** @type {any[]} */ this.mouths = [];
+    /** @type {Walker | null} */ this.walker = null;
+    /** @type {THREE.Group | null} */ this.fullG = null;
+    /** @type {THREE.Mesh[] | null} */ this.fullDots = null;
+    /** @type {THREE.Mesh | null} */ this.blob = null;
+    /** @type {THREE.Mesh | null} */ this.arc = null;
+    /** @type {any} */ this._skin = null;
+    this._skinWait = 2; this._skinOff = false; this._baked = false; this._bakeN = 0;
+    /** @type {any} */ this.stw = null;
+    /** @type {any} */ this.stwRelax = null;
+    /** @type {any} */ this.flr = null;
+    /** @type {any} */ this._il = null;
+    /** @type {any} */ this._lost = null;
+    /** @type {any} */ this.wires = null;
+    /** @type {any} */ this.chorusWires = null;
+    this.lod = 0; this.off = false; this.deferWires = false; this.mood = ''; this._now = false;
+    this.blinkT = 1; this.blink = 0; this.eyeOpen = 1; this.lookX = 0; this.height = 2;
+    this._hx = 0; this._hy = 0; this._hz = 0;
     if (!opts.defer) this.build(); // defer: the caller drives buildSteps() itself, a stage per frame (game/framepool.js)
   }
 
@@ -288,18 +319,24 @@ export class Mech {
     const root = this.root;
     for (let i = root.children.length - 1; i >= 0; i--) {
       const c = root.children[i];
-      c.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      c.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); });
       root.remove(c);
     }
-    const wp = warPaint(this.paint, this.hostile), pal = (this.pal = { ...BASE_PAL, ...foodPal(wp), ...wp });
-    const lo = this.loadout, mat = this.mat;
+    const lo = this.loadout, mat = this.mat, war = !!Theme.idx, holo = this.paint.A === 0x2ee6ff;
+    const wp = warPaint(this.paint, this.hostile), basePal = { ...BASE_PAL, ...foodPal(wp), ...wp };
+    const slotPal = (/** @type {string | null | undefined} */ id, fb = basePal) => (war || holo ? basePal : cozyPartPal(id, fb));
+    const pal = (this.pal = this.corePal = slotPal(lo.core));
+    this.legsPal = slotPal(lo.legs, pal);
+    this.headPal = slotPal(lo.head, pal);
+    this.armsPal = slotPal(lo.arms, pal);
+    this._slotPal = slotPal;
     warSurface(mat, !!Theme.idx, warSeed(lo, this.hostile ? (this._wseed || (this._wseed = Math.floor(Math.random() * 60))) : 0), this.hostile);
     this._baked = false; this._bakeN = 0; if (this._skin) unskinMech(this); this._skinOff = false; this._skinWait = 2; this._plan = null; // (a rebuilt frame's staged-damage plan, bake.js, is worked out again)
     this._fitDone = false; this.bodyFit = null;
     this._dang = []; this.anim = null; // loose parts collected while assembling, animated by MechAnim
     if (mat.userData.dmgColor) { mat.userData.dmgColor.value.set(Theme.idx ? 0x100e12 : 0x6a3a22); mat.userData.rim.value = Theme.idx ? (this.hostile ? 1.5 : 1.0) : 0.42; mat.userData.rimColor.value.set(Theme.idx ? (this.hostile ? 0xff78dc : 0x7fd8ff) : 0xfff0d0); } // war: a held frame is rimmed in the Chorus's pink (the same colour as its control wires and lamps), the player's own in cyan
     this.stats = computeStats(lo);
-    const pat = (PARTS[lo.pattern] || {}).pat ?? -1, soft = Theme.idx ? 1 : 1.7, it = this._assemble(root, pal, lo, mat); // market frames are rounder at every edge
+    const pp = PARTS[lo.pattern], pat = pp?.kind === 'pattern' && pp.pat !== undefined ? pp.pat : -1, soft = Theme.idx ? 1 : 1.7, it = this._assemble(root, pal, lo, mat); // market frames are rounder at every edge
     for (;;) { setSkinPat(pat); setSoft(soft); let r; try { r = it.next(); } finally { setSkinPat(-1); setSoft(1); } if (r.done) return; yield; }
   }
 
@@ -308,13 +345,14 @@ export class Mech {
     let h = 0; for (const ch of this.loadout.core + this.loadout.head) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const col = [0x9ad0ff, 0xffb0c8, 0xc8b0ff, 0xa8e0b0, 0xffd89a][h % 5], white = 0xfff6e8;
     try {
-      const hb = new Builder(pal), box = new THREE.Box3().setFromObject(Hd.group); Hd.group.updateMatrixWorld(true);
-      const inv = Hd.group.matrixWorld.clone().invert(); box.applyMatrix4(inv);
-      const ty = box.max.y - 0.1, cz = (box.min.z + box.max.z) / 2 - 0.05, r = Math.min(0.46, Math.max(0.26, (box.max.x - box.min.x) * 0.3));
+      const hb = new Builder(pal), sb = Hd.sbox || localBox(Hd.group, true), hw = sb.max.x - sb.min.x, cz = (sb.min.z + sb.max.z) / 2 - 0.04;
+      const ty = topAt(Hd.group, 0, cz + 0.02, 0.22, sb.max.y - 0.05, true) - 0.04, r = Math.min(0.46, Math.max(0.24, hw * 0.34));
       if (this.capless) throw 0; // straight to the apron
+      const sh = Hd.group.getObjectByName('speciesHat'); if (sh && !sh.userData.sideHat) sh.visible = false;
       hb.torus(white, r, 0.07, 0, ty, cz, Math.PI / 2, 0, 0, 10); hb.cone(col, r * 0.98, 0.5, 8, 0, ty + 0.22, cz, -0.3); hb.cone(col, r * 0.5, 0.42, 6, 0, ty + 0.46, cz - 0.2, -1.3); hb.ball(white, 0.11, 0, 0, ty + 0.44, cz - 0.46);
       for (let i = 0; i < 3; i++) hb.torus(white, r * (0.86 - i * 0.2), 0.022, 0, ty + 0.1 + i * 0.12, cz - i * 0.04, Math.PI / 2 - 0.3, 0, 0, 8);
-      if (h % 3 === 0) wearOn(hb, 'scarf', { ty, cz, r, ny: box.min.y + 0.07, nr: Math.min(0.5, Math.max(0.26, (box.max.x - box.min.x) * 0.36)), col, alt: white }); // some went to bed in their scarf
+      const nk = Hd.neck || { ny: sb.min.y + 0.04, nz: cz - 0.14, nr: Math.min(0.48, Math.max(0.25, hw * 0.36)) };
+      if (h % 3 === 0) wearOn(hb, 'scarf', { ty, cz, r, ny: nk.ny, nz: nk.nz, nr: nk.nr, col, alt: white }); // some went to bed in their scarf
       Hd.group.add(hb.build(mat)); // unnamed, so it is merged into the head it sits on
     } catch (e) { if (e !== 0) report('mech:headDress', e); /* decoration only; a capless frame leaves the block with `throw 0` */ }
     try {
@@ -331,33 +369,50 @@ export class Mech {
     const C = (this.core = BUILDERS[lo.core](pal, mat));
     C.head = [...C.head]; C.back = [...C.back];
     yield; // (only head builders register sockets, eyes and mouths: none is left waiting across this pause)
-    // in the market the food is the silhouette: the body is scaled up and everything hangs off the bigger shape
-    const fk = (this.coreBase = (Theme.idx ? 1 : 1.28) * (1 + (this.useTiers ? tierOf(lo.core) : 0) * 0.04)); // an evolved body is bigger, and everything is fitted to the size it really is
+    // in the market the food is the silhouette: the body is scaled up (1.22x) over sturdy, well-planted legs (0.98x)
+    const fk = (this.coreBase = (Theme.idx ? 1 : 1.22) * (1 + (this.useTiers ? tierOf(lo.core) : 0) * 0.04)); // an evolved body is bigger, and everything is fitted to the size it really is
     if (!Theme.idx) { try { puffBody(C.group, 0.09, 0.7); C.shoulderX += 0.05; } catch (e) { report('mech:puffBody', e); /* softness only */ } yield; } // market bodies are pillowy: fuller volumes, soft edges
     if (fk !== 1) { C.shoulderX *= fk; C.shoulderY *= fk; C.head = C.head.map((v) => v * fk); C.back = C.back.map((v) => v * fk); C.group.scale.setScalar(fk); }
     const BP = (this.bodyProfile = profile(lo.core, C.group));
     yield;
-    const L = (this.legs = yield* partSteps(lo.legs, pal, mat));
-    if (!Theme.idx) { // market frames are food first: a big body on short, stubby legs
-      const k = 0.78; L.hipY *= k;
+    const legsPal = this.legsPal || pal, headPal = this.headPal || pal, armsPal = this.armsPal || pal, slotPal = this._slotPal || ((_id, fb) => fb || pal);
+    const L = (this.legs = yield* partSteps(lo.legs, legsPal, mat));
+    { // layer chassis scale: chunky paws/carts in the market (0.98x), authoritative armoured running gear in war (1.14x)
+      const lk = Theme.idx ? (L.kind === 'ring' ? 1.06 : 1.14) : (L.kind === 'ring' ? 1.04 : 0.98);
+      L.hipY *= lk;
       if (L.walker) {
-        for (const d of L.walker.legs) { d.hip = d.hip.map((v) => v * k); d.home = d.home.map((v) => v * k); d.L1 *= k; d.L2 *= k; d.fk = k; for (const n of [d.upper, d.lower, d.foot]) n.scale.setScalar(k); }
-        L.walker.stepLen *= k; L.walker.stepHeight *= k; if (L.body) L.body.scale.setScalar(k);
-      } else L.group.scale.setScalar(k);
+        for (const d of L.walker.legs) { d.hip = d.hip.map((v) => v * lk); d.home = d.home.map((v) => v * lk); d.L1 *= lk; d.L2 *= lk; d.fk = lk; d.fkW = lk; for (const n of [d.upper, d.lower, d.foot]) n.scale.setScalar(lk); }
+        L.walker.stepLen *= lk; L.walker.stepHeight *= lk; if (L.body) L.body.scale.setScalar(lk);
+      } else L.group.scale.setScalar(lk);
     }
-    // adaptive stance: the hips sit under this body's own edges (wider under a wide body), and each gets a real joint
+    // hull-driven adaptive stance: hips, limbs and vehicle decks scale to carry this body's real footprint
     const stn = (this.stance = stance(BP, L));
     if (L.walker) {
-      if (stn.sx !== 1 || stn.sz !== 1) { for (const d of L.walker.legs) { d.hip = [d.hip[0] * stn.sx, d.hip[1], d.hip[2] * stn.sz]; d.home = [d.home[0] * stn.sx, d.home[1], d.home[2] * stn.sz]; } if (L.body) { L.body.scale.x *= stn.sx; L.body.scale.z *= stn.sz; } }
-      hipJoints(L, pal, mat);
+      const sy = stn.sy || 1, lb = stn.limb || 1;
+      L.hipY *= sy; L.walker.stepLen *= sy; L.walker.stepHeight *= sy;
+      for (const d of L.walker.legs) {
+        const dx = d.home[0] - d.hip[0], dz = d.home[2] - d.hip[2];
+        d.hip = [d.hip[0] * stn.sx, d.hip[1] * sy, d.hip[2] * stn.sz];
+        d.home = [d.hip[0] + dx * sy * 1.02, d.home[1] * sy, d.hip[2] + dz * sy];
+        d.L1 *= sy; d.L2 *= sy;
+        d.fk = (d.fk || 1) * sy; d.fkW = d.fk * lb;
+        for (const n of [d.upper, d.lower, d.foot]) n.scale.set(d.fkW, d.fk, d.fkW);
+      }
+      if (L.body) { L.body.scale.x *= stn.sx; L.body.scale.y *= sy; L.body.scale.z *= stn.sz; }
+      hipJoints(L, legsPal, mat);
+    } else {
+      const sy = stn.sy || 1;
+      L.group.scale.x *= stn.sx; L.group.scale.y *= sy; L.group.scale.z *= stn.sz;
+      L.hipY *= sy;
+      if (L.wheel) L.wheel.r *= L.group.scale.y;
+      if (L.ring) L.ring.r *= L.group.scale.y;
     }
     yield;
     root.add(L.group);
-    // market riders: carts, wheels and saucers are ridden, with feet over the front and a tail out the back
-    if (!Theme.idx && L.kind !== 'walker' && L.kind !== 'slither') {
-      const fb = new Builder(pal), fy = L.hipY / 0.78 - 0.3, HH = Math.PI / 2;
-      fb.sym((s) => { fb.lathe('S', [[0.16, 0], [0.2, 0.2], [0.14, 0.5], [0, 0.52]], 8, s * 0.34, fy, 0.3, HH * 1.15); fb.ball('S', 0.2, 1, s * 0.34, fy - 0.2, 0.86, 1, 0.8, 1.4); for (const i of [-1, 0, 1]) fb.ball('SL', 0.07, 0, s * 0.34 + i * 0.1, fy - 0.2, 1.1); });
-      fb.flex(0.3, true); fb.cone('S', 0.14, 0.5, 5, 0, fy + 0.1, -0.7, -HH - 0.4); fb.flex(0);
+    // market cushion riders (pancake stack, open oyster shell): compact tucked paws resting on the front rim
+    if (!Theme.idx && L.riderPaws) {
+      const fb = new Builder(legsPal), fy = L.hipY / (L.group.scale.y || 1) - 0.16;
+      fb.sym((s) => { fb.ball('S', 0.18, 1, s * 0.36, fy - 0.04, 0.56, 1, 0.72, 1.35); for (const i of [-1, 0, 1]) fb.ball('SL', 0.06, 0, s * 0.36 + i * 0.085, fy - 0.05, 0.76); });
       L.group.add(fb.build(mat));
     }
     this.walker = L.walker ? new Walker(L.walker) : null;
@@ -365,9 +420,9 @@ export class Mech {
     this.legStruts = [];
     if (this.walker) for (const leg of this.walker.legs) {
       if (!leg.upper.parent || !Theme.idx) continue; // struts are war-layer hardware
-      const st = makeStrut(pal, mat, 0.04 + leg.L1 * 0.035);
+      const st = makeStrut(legsPal, mat, 0.035 + leg.L1 * 0.03);
       leg.upper.parent.add(st.g);
-      this.legStruts.push({ st, leg, zo: leg.L1 * 0.24 + 0.08 });
+      this.legStruts.push({ st, leg, zo: -(leg.L1 * 0.22 + 0.07) });
     }
     yield;
     const torso = (this.torso = new THREE.Object3D());
@@ -377,24 +432,27 @@ export class Mech {
     const seat = (this.seat = seatDrop(BP, L));
     C.group.position.y = -seat; C.shoulderY -= seat; C.head[1] -= seat; C.back[1] -= seat;
     const SK = (this.sockets = sockets(BP, C, seat));
+    if (!Theme.idx && SK.shoulderSurf > 0.24) C.shoulderX = Math.min(C.shoulderX, Math.max(0.74, SK.shoulderSurf + 0.26));
     torso.add(seatCollar(BP, L, seat, pal, mat));
     yield;
-    const cb = localBox(C.group); // the body's real extents: faces, toppings, wear and trim are fitted to it
+    const cb = localBox(C.group, true); // the main hull's real extents (excluding flourishes/spikes): faces, toppings, wear and trim are fitted to it
     torso.add(C.group);
-    if (!Theme.idx) { // a furry torso the food sits on, so there is an animal in there
-      const tb = new Builder(pal), tr = Math.min(0.62, C.shoulderX * 0.5), top = C.shoulderY + 0.2;
-      tb.lathe('S', [[tr * 0.7, 0], [tr, top * 0.3], [tr * 0.96, top * 0.75], [tr * 0.6, top], [0, top * 1.04]], 12, 0, 0.12, -0.04);
-      tb.flex(0.3, true); for (let i = 0; i < 3; i++) tb.cone('SL', 0.08, 0.2, 4, (i - 1) * 0.12, top * 0.9, tr * 0.8, 1.2, 0, (i - 1) * -0.3); tb.flex(0);
+    if (!Theme.idx) { // compact inner core backing so open bowls/rings have solid neck & back anchor geometry without leaking green fur
+      const mnt = legMount(L), isVeh = mnt === 'deck' || mnt === 'ring';
+      const tb = new Builder(pal), tr = Math.min(0.46, Math.max(0.24, SK.shoulderSurf * 0.64), C.shoulderX * 0.44), top = Math.max(0.32, C.shoulderY + 0.06);
+      tb.lathe(isVeh ? 'woodD' : 'S', [[0, 0], [tr * 0.62, 0.02], [tr, top * 0.38], [tr * 0.92, top * 0.78], [tr * 0.56, top + 0.12], [0, top + 0.15]], 12, 0, -0.12, -0.02);
+      if (mnt === 'biped') { tb.flex(0.3, true); for (let i = 0; i < 3; i++) tb.cone('SL', 0.07, 0.16, 4, (i - 1) * 0.11, top * 0.86, tr * 0.78, 1.15, 0, (i - 1) * -0.28); tb.flex(0); }
       const fur = tb.build(mat); fur.name = 'fur'; torso.add(fur);
     }
     yield;
-    takeEyes(); takeMouths();
-    const Hd =(this.head = BUILDERS[lo.head](pal, mat));
-    const hbox = localBox(Hd.group), eyeSock = takeEyes(), mSock = takeMouths();
+    takeEyes(); takeMouths(); takeNeck();
+    const Hd =(this.head = BUILDERS[lo.head](headPal, mat));
+    const hbox = localBox(Hd.group), sbox = localBox(Hd.group, true), eyeSock = takeEyes(), mSock = takeMouths();
+    Hd.sbox = sbox; Hd.neck = takeNeck();
     // every market head can chew, cheer and yelp: heads that registered no mouth get one under the eyes
     if (!Theme.idx && !mSock.length && eyeSock.length) { const e = eyeSock.reduce((a, q) => (q.x > a.x ? q : a)); mSock.push({ x: 0, y: e.y - 0.2 * (e.s || 1) - 0.03, z: e.z + 0.03, w: 0.2 }); }
     // a mouth that opens to cheer, yelp and puff (market only; heads register where it goes)
-    this.mouths = mSock.map((mo) => { const mb = new Builder(pal); mb.ao = 0; mb.box('eye', mo.w, 0.035, 0.05, 0, 0, 0); mb.box('cheek', mo.w * 0.5, 0.02, 0.052, 0, -0.008, 0); const mm = mb.build(mat); mm.position.set(mo.x, mo.y, mo.z); Hd.group.add(mm); return mm; });
+    this.mouths = mSock.map((mo) => { const mb = new Builder(headPal); mb.ao = 0; mb.box('eye', mo.w, 0.035, 0.05, 0, 0, 0); mb.box('cheek', mo.w * 0.5, 0.02, 0.052, 0, -0.008, 0); const mm = mb.build(mat); mm.position.set(mo.x, mo.y, mo.z); Hd.group.add(mm); return mm; });
     Hd.group.position.set(...C.head);
     const face = Theme.idx ? null : faceInset(lo.core, C, cb, 0.98); // a small face set into the food, placed per body so it is never buried
     if (face) { const fs = sliceAt(BP, face[1] + seat); Hd.group.position.set(face[0], Math.min(face[1], cb.max.y - 0.1), fs.n === 0 ? face[2] : Math.min(face[2], fs.z1 + 0.36)); }
@@ -403,7 +461,7 @@ export class Mech {
     Hd.group.rotation.order = 'YXZ';
     yield; // (the head's sockets are collected above)
     this.sensor = null;
-    if (Theme.idx) { try { const se = sensorEye(pal, mat, 0.1, this.hostile); se.position.set(hbox.max.x * 0.52, hbox.max.y + 0.04, (hbox.min.z + hbox.max.z) / 2 + 0.14); Hd.group.add(se); if (!this.hostile) this.sensor = se; } catch (e) { report('mech:sensorEye', e); /* decoration only */ } } // war frames carry a hooded sensor that watches the target
+    if (Theme.idx) { try { const se = sensorEye(headPal, mat, 0.1, this.hostile); se.position.set(hbox.max.x * 0.52, hbox.max.y + 0.04, (hbox.min.z + hbox.max.z) / 2 + 0.14); Hd.group.add(se); if (!this.hostile) this.sensor = se; } catch (e) { report('mech:sensorEye', e); /* decoration only */ } } // war frames carry a hooded sensor that watches the target
     // the body's real surface as points (torso frame): heads, crests, evolution pieces and wear are seated on it, not on estimates
     const bodyCloud = () => this._bc || (this._bc = bodyCloudOf(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso));
     yield;
@@ -415,72 +473,78 @@ export class Mech {
       if (best && best[3] > 0.025) { const k = (best[3] + 0.03) / best[3]; Hd.group.position.x += best[0] * k; Hd.group.position.y += best[1] * k; Hd.group.position.z += best[2] * k; }
     } catch (e) { report('mech:headPlace', e); /* placement stays as estimated */ }
     const th = this.useTiers ? tierOf(lo.head) : 0, tc = this.useTiers ? tierOf(lo.core) : 0;
-    if (th) { Hd.group.scale.setScalar(hs * (1 + th * 0.035)); const czc = (hbox.min.z + hbox.max.z) / 2, hcl = sampleCloud([Hd.group], Hd.group, 0.05), cy = hcl.topW(0, czc + 0.02, 0.15, Math.max(0.7, hbox.max.y - 0.08)), cyl = hcl.top(0, czc + 0.02, 0.05) ?? cy; // the crest stands on the skull's real top between the ears, its pin run down to the surface under it
-      const cr = tierCrest(pal, mat, th, cy - 0.02, czc - 0.24, Math.min(0.7, Math.max(0.3, (hbox.max.x - hbox.min.x) / 2 * 0.86)), Math.min(0.9, 0.34 + (cy - cyl))); cr.name = 'tierCrest'; Hd.group.add(cr); this._dang.push({ node: cr, k: 80, d: 6, gain: 0.3, amp: 0.1, idle: 0.008 }); }
+    if (th) { Hd.group.scale.setScalar(hs * (1 + th * 0.035)); const czc = (sbox.min.z + sbox.max.z) / 2, hcl = sampleCloud([Hd.group], Hd.group, 0.05), cy = hcl.topW(0, czc + 0.02, 0.15, Math.max(0.65, sbox.max.y - 0.06)), cyl = hcl.top(0, czc + 0.02, 0.05) ?? cy; // the crest stands on the skull's real top between the ears, its pin run down to the surface under it
+      const cr = tierCrest(headPal, mat, th, cy - 0.02, czc - 0.24, Math.min(0.7, Math.max(0.3, (sbox.max.x - sbox.min.x) / 2 * 0.88)), Math.min(0.9, 0.34 + (cy - cyl))); cr.name = 'tierCrest'; Hd.group.add(cr); this._dang.push({ node: cr, k: 80, d: 6, gain: 0.3, amp: 0.1, idle: 0.008 }); }
     if (Hd.dangly) this._dang.push(...Hd.dangly);
     if (C.dangly) this._dang.push(...C.dangly);
-    if (tc) { const bc = bodyCloud(), ex = C.shoulderX - 0.2, fb = C.shoulderY + 0.3, cx3 = C.shoulderX - 0.3;
-      let barX = ex; const barTop = (x) => { let y; for (const z of [-0.18, 0, 0.18]) { const q = bc.top(x, z, 0.07); if (q !== undefined && (y === undefined || q > y)) y = q; } return y; }; while (barX > 0.16 && (barTop(barX) === undefined || barTop(-barX) === undefined)) barX -= 0.08; // the shoulder bars sit where there is body under them
-      const tt = tierTrim(pal, mat, tc, C, { barX, shL: barTop(barX), shR: barTop(-barX), shTop: Math.max(bc.topW(ex, 0, 0.27, fb), bc.topW(-ex, 0, 0.27, fb)), frontZ: bc.front(0, C.shoulderY + 0.1, 0.17) ?? sliceAt(BP, C.shoulderY + 0.1 + seat).z1, backZ: Math.min(bc.front(cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, bc.front(-cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, backAt(BP, C.shoulderY + 0.1 + seat, cx3)) }); tt.name = 'tierTrim'; torso.add(tt); const gw = tierGrow(lo.core, tc, C, cb, pal, mat, topAt(C.group, 0, ((cb.min.z + cb.max.z) / 2) / fk, 0.34 / fk, cb.max.y / fk) * fk - seat, bc); gw.name = 'tierGrow'; torso.add(gw); this._dang.push({ node: gw, k: 70, d: 5, gain: 0.25, amp: 0.06, idle: 0.006 }); }
+    if (tc) { const bc = bodyCloud(), ex = C.shoulderX - (Theme.idx ? 0.2 : 0.32), fb = C.shoulderY + 0.3, cx3 = C.shoulderX - 0.3;
+      let barX = ex; const barTop = (x) => { const a = bc.top(x, -0.16, 0.08), b = bc.top(x, 0.16, 0.08); if (a === undefined || b === undefined) return undefined; return Math.min(a, b); }; while (barX > 0.16 && (barTop(barX) === undefined || barTop(-barX) === undefined)) barX -= 0.08; // the shoulder bars sit where there is body under both pins
+      const tt = tierTrim(pal, mat, tc, C, { barX, shL: barTop(barX), shR: barTop(-barX), shTop: Math.max(bc.topW(ex, 0, 0.27, fb), bc.topW(-ex, 0, 0.27, fb)), frontZ: bc.front(0, C.shoulderY + 0.1, 0.17) ?? sliceAt(BP, C.shoulderY + 0.1 + seat).z1, backZ: Math.min(bc.front(cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, bc.front(-cx3, C.shoulderY + 0.1, 0.2, true) ?? 9, backAt(BP, C.shoulderY + 0.1 + seat, cx3)) }); tt.name = 'tierTrim'; torso.add(tt); const gw = tierGrow(lo.core, tc, C, cb, pal, mat, topAt(C.group, 0, ((cb.min.z + cb.max.z) / 2) / fk, 0.34 / fk, cb.max.y / fk, true) * fk - seat, bc); gw.name = 'tierGrow'; torso.add(gw); this._dang.push({ node: gw, k: 70, d: 5, gain: 0.25, amp: 0.06, idle: 0.006 }); }
     this.coreK = fk; this.cozy = !Theme.idx;
     // animated eyes at the sockets the head registered
     this.eyes = eyeSock.map((e) => {
       const n = new THREE.Object3D();
       n.position.set(e.x, e.y, e.z);
       Hd.group.add(n);
-      setSleepy(this.sleeper); const built = buildEye(pal, mat, e.s); setSleepy(false);
+      setSleepy(this.sleeper); const built = buildEye(headPal, mat, e.s); setSleepy(false);
       n.add(built.pupil); n.add(built.brow); if (built.rim) n.add(built.rim);
       return { n, pupil: built.pupil, brow: built.brow, side: e.x >= 0 ? 1 : -1 };
     });
     this.blinkT = 1 + Math.random() * 3; this.blink = 0; this.eyeOpen = 1; this.lookX = 0;
     torso.add(Hd.group);
     yield;
+    const self = this;
     this.arms = []; for (const side of [1, -1]) { if (side < 0) yield; this.arms.push(yield* (function* () { // (one arm, then a pause, then the other; pauses inside each, never between a part build and the take* that collects it)
-      const pivot = new THREE.Object3D();
-      pivot.position.set(side * C.shoulderX, C.shoulderY, 0);
-      if (!Theme.idx) pivot.scale.setScalar(0.84); // stubby arms
-      torso.add(pivot);
-      torso.add(shoulderJoint(side, C, SK, pal, mat));
+      const armK = Theme.idx ? 1 : 0.92;
       takeLimb();
-      const A = BUILDERS[lo.arms](pal, mat, side);
-      const abox = localBox(A.group);
+      const A = BUILDERS[lo.arms](armsPal, mat, side);
+      const limb = takeLimb();
+      const abox = localBox(A.group, true);
+      const inw = Math.min(0.32, Math.max(0.15, side > 0 ? -abox.min.x : abox.max.x)) * armK;
+      const band = SK.armBandHx || SK.shoulderSurf || 0.7;
+      const armX = Theme.idx ? Math.max(C.shoulderX * 0.94, 0.78, band + inw - 0.06) : Math.min(1.56, Math.max(0.76, band + inw - 0.02));
+      const pivot = new THREE.Object3D();
+      pivot.position.set(side * armX, C.shoulderY, 0);
+      if (armK !== 1) pivot.scale.setScalar(armK);
+      torso.add(pivot);
+      torso.add(shoulderJoint(side, C, SK, armsPal, mat, armX));
       pivot.add(A.group);
       // shoulder mount on top of the pauldron
       const shId = side > 0 ? lo.sl : lo.sr;
-      if (shId && shId !== 'sh_none' && BUILDERS[shId]) { const SH = BUILDERS[shId](pal, mat, side).group; { const mp = mountPoint(A.group); let my = mp[1]; try { const over = sampleCloud([A.group], A.group, 0.07).top(mp[0], mp[2], 0.22); if (over !== undefined && over - 0.14 > my) my = over - 0.14; } catch (e) { report('mech:shoulderPlace', e); /* keep the estimate */ } SH.position.set(mp[0], my, mp[2]); } SH.name = 'shoulderMount'; A.group.add(SH); this._dang.push({ node: SH, k: 75, d: 6, gain: 0.7, amp: 0.26, idle: 0.01 }); } // sits on top of whatever pauldron is fitted
-      const limb = takeLimb();
+      if (shId && shId !== 'sh_none' && BUILDERS[shId]) { const SH = BUILDERS[shId](slotPal(shId, armsPal), mat, side).group; { const mp = mountPoint(A.group, 1.1, true); let my = mp[1]; try { const over = sampleCloud([A.group], A.group, 0.07, null, true).top(mp[0], mp[2], 0.22); if (over !== undefined && over - 0.04 > my) my = over - 0.04; } catch (e) { report('mech:shoulderPlace', e); /* keep the estimate */ } SH.position.set(mp[0], my, mp[2]); } SH.scale.setScalar(Theme.idx ? 1.28 : 1.3); SH.name = 'shoulderMount'; A.group.add(SH); self._dang.push(Theme.idx ? { node: SH, k: 120, d: 9, gain: 0.3, amp: 0.11, idle: 0.004 } : { node: SH, k: 75, d: 6, gain: 0.7, amp: 0.26, idle: 0.01 }); } // sits on top of whatever pauldron is fitted
       yield;
       const hand = new THREE.Object3D();
       let upper = null, elbow = null, strut = null;
       if (limb) {
         // shoulder -> upper arm -> elbow -> forearm -> hand
         upper = new THREE.Object3D(); pivot.add(upper);
-        if (!Theme.idx) { const sb = new Builder(pal); sb.ball('S', 0.3, 1, limb.x, 0.02, 0, 1, 0.9, 1); upper.add(sb.build(mat)); }
+        if (!Theme.idx) { const sb = new Builder(armsPal); sb.ball('S', 0.3, 1, limb.x, 0.02, 0, 1, 0.9, 1); upper.add(sb.build(mat)); }
         upper.add(limb.u.build(mat));
         elbow = new THREE.Object3D(); elbow.position.set(limb.x, limb.yE, 0); upper.add(elbow);
         elbow.add(limb.f.build(mat));
         hand.position.set(0, 0, limb.zH);
         elbow.add(hand);
-        if (Theme.idx) { strut = makeStrut(pal, mat, 0.045); pivot.add(strut.g); }
+        if (Theme.idx) { strut = makeStrut(armsPal, mat, 0.045); pivot.add(strut.g); }
       } else {
-        hand.position.set(...A.hand);
+        hand.position.set(A.hand[0], A.hand[1], A.hand[2]);
         pivot.add(hand);
       }
-      const wid = side > 0 ? lo.wl : lo.wr;
+      const wid = side > 0 ? lo.wl : lo.wr, wPal = slotPal(wid, armsPal);
       yield;
-      let W; { const it = partSteps(wid, pal, mat); for (;;) { let r; DETAIL.lite = !this.useTiers; try { r = it.next(); } finally { DETAIL.lite = false; } if (r.done) { W = r.value; break; } yield; } } // hostiles (a dozen on screen) get the lighter weapon dressing (set again for each step of it)
-      const wk = Theme.idx ? 1.3 : 1.36; // weapons are a frame's main feature: make them read (the market arm is itself scaled down)
+      let W; { const it = partSteps(wid, wPal, mat); for (;;) { let r; DETAIL.lite = !self.useTiers; try { r = it.next(); } finally { DETAIL.lite = false; } if (r.done) { W = r.value; break; } yield; } } // hostiles (a dozen on screen) get the lighter weapon dressing (set again for each step of it)
+      const wk = Theme.idx ? 1.24 : 1.28; // weapons read boldly without dwarfing the legs and arms
       W.group.scale.setScalar(wk);
       hand.add(W.group);
-      if (!Theme.idx) { const hb = new Builder(pal); hb.ball('S', 0.13, 0, 0, 0.19, 0.14, 1.2, 0.7, 1.4); hb.ball('S', 0.1, 0, 0.17, 0.02, 0.16, 0.7, 1, 1.2); hb.ball('S', 0.1, 0, -0.17, 0.02, 0.16, 0.7, 1, 1.2); const hm = hb.build(mat); hm.scale.setScalar(wk * 1.22); hand.add(hm); } // fingers wrapped round the handle
+      if (!Theme.idx) { const hb = new Builder(armsPal); hb.ball('S', 0.13, 0, 0, 0.19, 0.14, 1.2, 0.7, 1.4); hb.ball('S', 0.1, 0, 0.17, 0.02, 0.16, 0.7, 1, 1.2); hb.ball('S', 0.1, 0, -0.17, 0.02, 0.16, 0.7, 1, 1.2); const hm = hb.build(mat); hm.scale.setScalar(wk * 1.22); hand.add(hm); } // fingers wrapped round the handle
       return { side, pivot, pauld: A.group, upper, elbow, limb, strut, hand, weapon: W, def: PARTS[wid], muzzle: new THREE.Vector3(...W.muzzle).multiplyScalar(wk),
-        kick: 0, swing: 0, spinV: 0, baseX: side * C.shoulderX, ready: 0, pitch: 0, conv: 0, jolt: 0 };
-    }).call(this)); }
+        kick: 0, swing: 0, spinV: 0, baseX: side * armX, ready: 0, pitch: 0, conv: 0, jolt: 0 };
+    })()); }
     // two back hardpoints. A lone unit sits in the middle at full size; a pair sits side by side, a little smaller and angled out.
     yield;
     const bids = [lo.bl || 'b_none', lo.br || 'b_none'], pair = bids[0] !== 'b_none' && bids[1] !== 'b_none';
     const backOf = function* (id, i) {
-      const U = (BUILDERS[id] || BUILDERS.b_none)(pal, mat), side = i ? -1 : 1;
+      const bPal = slotPal(id, pal);
+      const U = (BUILDERS[id] || BUILDERS.b_none)(bPal, mat), side = i ? -1 : 1;
       yield;
       const off = pair ? side * Math.min(0.66, C.shoulderX * 0.56) : 0, sc = pair ? 0.7 : 1, yaw = pair ? side * 0.2 : 0;
       // the pack sits on the body's real back surface at its own offset from the centre line, its front face let into a mounting plate
@@ -489,38 +553,43 @@ export class Mech {
       // measured on the real geometry (hull and the furry barrel under it): the rear-most point under the pack's footprint is where its front face rests,
       // and the surface at the mount centre is where the plate lies; struts bridge whatever is between
       let surf = C.back[2], bz = C.back[2], front = 0;
-      if (fitted) {
+      if (fitted && ubox) {
         const fur = torso.children.find((o) => o.name === 'fur'), bodyObjs = [C.group, fur];
         const cx = px + ((ubox.min.x + ubox.max.x) / 2) * sc, hw = Math.max(0.16, ((ubox.max.x - ubox.min.x) / 2) * sc * 0.85), y0 = C.back[1] + ubox.min.y * sc * 0.85, y1 = C.back[1] + ubox.max.y * sc * 0.85;
-        let rear = Infinity; for (const k of [1, 2, 4, 9]) { rear = rearOf(torso, bodyObjs, cx - hw * k, cx + hw * k, y0 - (k - 1) * 0.3, y1 + (k - 1) * 0.3); if (rear < Infinity) break; }
+        let rear = Infinity; for (const k of [1, 2, 4, 9]) { rear = rearOf(torso, bodyObjs, cx - hw * k, cx + hw * k, y0 - (k - 1) * 0.3, y1 + (k - 1) * 0.3, true); if (rear < Infinity) break; }
         if (rear === Infinity) rear = backAt(BP, C.back[1] + seat, px);
-        let sc0 = rearOf(torso, bodyObjs, px - 0.14, px + 0.14, C.back[1] - 0.14, C.back[1] + 0.14); if (sc0 === Infinity) sc0 = rear;
+        let sc0 = rearOf(torso, bodyObjs, px - 0.14, px + 0.14, C.back[1] - 0.14, C.back[1] + 0.14, true); if (sc0 === Infinity) sc0 = rear;
         front = ubox.max.z * sc; bz = rear - front + 0.1; surf = Math.max(sc0, rear) ;
       }
       U.group.position.set(px, C.back[1], bz); U.group.scale.setScalar(sc); U.group.rotation.y = yaw;
       torso.add(U.group);
-      if (fitted) torso.add(packPlate(px, C.back[1], surf + 0.02, sc, pal, mat, Math.max(0, surf - (bz + front))));
-      if (fitted) { // a carrying arm from the plate into the middle of the pack, so the two are always visibly joined
-        const zc = bz + ((ubox.min.z + ubox.max.z) / 2) * sc, z1 = surf + 0.1, len = z1 - zc; if (len > 0.12) { const ab = new Builder(pal); ab.cyl(Theme.idx ? 'K' : 'wood', 0.085 * sc, 0.085 * sc, len, 6, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, (z1 + zc) / 2, Math.PI / 2); ab.torus(Theme.idx ? 'L' : 'SL', 0.11 * sc, 0.03, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, z1 - 0.12, 0, 0, 0, 8); const am = ab.build(mat); am.name = 'packPlate'; torso.add(am); }
+      if (fitted) torso.add(packPlate(px, C.back[1], surf + 0.02, sc, bPal, mat, Math.max(0, surf - (bz + front))));
+      if (fitted && ubox) { // a carrying arm from the plate into the middle of the pack, so the two are always visibly joined
+        const zc = bz + ((ubox.min.z + ubox.max.z) / 2) * sc, z1 = surf + 0.1, len = z1 - zc; if (len > 0.12) { const ab = new Builder(bPal); ab.cyl(Theme.idx ? 'K' : 'wood', 0.085 * sc, 0.085 * sc, len, 6, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, (z1 + zc) / 2, Math.PI / 2); ab.torus(Theme.idx ? 'L' : 'SL', 0.11 * sc, 0.03, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, z1 - 0.12, 0, 0, 0, 8); const am = ab.build(mat); am.name = 'packPlate'; torso.add(am); }
       }
       yield;
-      const movers = yield* backMotionSteps(U, id, (PARTS[id] || {}).bk || 'none', pal, mat);
-      return { unit: U, group: U.group, base: [px, C.back[1], bz], sc, yaw, kind: (PARTS[id] || {}).bk || 'none', k: 0, pop: 0, movers };
+      const bp = PARTS[id], bk = bp?.kind === 'back' ? bp.bk : 'none';
+      const movers = yield* backMotionSteps(U, id, bk, bPal, mat);
+      return { unit: U, group: U.group, pal: bPal, base: [px, C.back[1], bz], sc, yaw, kind: bk, k: 0, pop: 0, movers };
     };
     this.backs = []; for (let i = 0; i < bids.length; i++) { this.backs.push(yield* backOf(bids[i], i)); yield; } // (a pack in three steps, then a pause)
     this.back = this.backs[0].kind !== 'none' || this.backs[1].kind === 'none' ? this.backs[0].unit : this.backs[1].unit;
     this.backBase = C.back; this.backKind = this.backs[0].kind;
     // light arms kick, heavy arms soak it up; light heads snap round, heavy heads follow; big bodies breathe slowly
-    { const pa = PARTS[lo.arms] || {}, ph = PARTS[lo.head] || {}, pc = PARTS[lo.core] || {}; this.feel = { recoil: clamp(115 / (pa.weight || 100), 0.72, 1.4), head: clamp(600 / ((ph.weight || 60) + 10), 5.5, 15), breath: clamp(300 / (pc.weight || 170), 1.1, 2.4) }; }
+    { const pa = PARTS[lo.arms], ph = PARTS[lo.head], pc = PARTS[lo.core]; this.feel = { recoil: clamp(115 / (pa?.weight || 100), 0.72, 1.4), head: clamp(600 / ((ph?.weight || 60) + 10), 5.5, 15), breath: clamp(300 / (pc?.weight || 170), 1.1, 2.4) }; }
     // flair: carried on a pole behind one shoulder
-    if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !(PARTS[lo.flair] || {}).wear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
+    const flPart = PARTS[lo.flair], flWear = flPart?.kind === 'flair' ? flPart.wear : undefined;
+    if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !flWear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
     // tail and mantle: seated on the hull's own rear and upper back (tailmantle.js). A held frame wears its species' tail.
     yield;
     this.tail = null; this.mantle = null;
     try {
-      const bc2 = bodyCloud(), tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail((PARTS[lo.core] || {}).species) : null);
-      if (tid) { const TL = buildTail(tid, pal, mat); if (TL) { const ty = Math.max(0.16, C.shoulderY * 0.3), rz = bc2.front(0, ty, 0.16, true); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.05); TL.k = Math.min(2.3, Math.max(1.4, C.shoulderX * 1.8)); TL.root.scale.setScalar(TL.k); torso.add(TL.root); this.tail = TL; } }
-      if (lo.mantle && lo.mantle !== 'mt_none' && !L.flying && L.kind !== 'flyer') { const MT = buildMantle(lo.mantle, pal, mat); if (MT) { const sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5))); torso.add(MT.root); this.mantle = MT; } }
+      const tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail(PARTS[lo.core]?.species) : null);
+      const hasMt = !!(lo.mantle && lo.mantle !== 'mt_none' && !L.flying && L.kind !== 'flyer');
+      const bc2 = tid || hasMt ? bodyCloud() : null;
+      if (tid && bc2) { const TL = buildTail(tid, slotPal(tid, pal), mat, !!this.hostile); if (TL) { const hasPack = bids[0] !== 'b_none' || bids[1] !== 'b_none', ty = Math.max(0.12, C.shoulderY * (!Theme.idx && hasPack ? 0.2 : 0.3)), rz = bc2.front(0, ty, 0.16, true), ts = tailSize(BP, cb, L, stn, ty); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.028 * ts.kz); TL.k = ts.k; TL.kx = ts.kx; TL.ky = ts.ky; TL.kz = ts.kz; TL.root.scale.set(ts.kx, ts.ky, ts.kz); torso.add(TL.root); this.tail = TL; if (L.pelvisTail) { L.pelvisTail.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (L.pelvisTail.parent) L.pelvisTail.parent.remove(L.pelvisTail); } } }
+      delete L.pelvisTail;
+      if (hasMt && bc2) { const MT = buildMantle(lo.mantle, slotPal(lo.mantle, pal), mat); if (MT) { const sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5))); torso.add(MT.root); this.mantle = MT; } }
     } catch (e) { report('mech:tailmantle', e); }
     yield;
     // war layer: hardware that says what this hull is for
@@ -528,22 +597,27 @@ export class Mech {
     try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { report('mech:surfaceDress', e); /* dressing is decoration only */ }
     yield;
     if (this.sleeper) { this._dressSleeper(pal, mat, torso, Hd, BP, C, seat, L); yield; }
-    // worn flair: a hat on the skull and a scarf at the neck, drawn as one piece that becomes part of the head
-    { const wr = (PARTS[lo.flair] || {}).wear; if (wr) { try {
-      const wb = new Builder(pal), czc = (hbox.min.z + hbox.max.z) / 2, hw = hbox.max.x - hbox.min.x;
-      const ty = topAt(Hd.group, 0, czc, 0.2, Math.max(0.5, hbox.max.y - 0.08)) - 0.03, r = clamp(hw * 0.3, 0.24, 0.44);
-      wearOn(wb, wr, { ty, cz: czc - 0.02, r, ny: hbox.min.y + 0.07, nr: clamp(hw * 0.36, 0.26, 0.5), col: 'B', war: !!Theme.idx });
+    // worn flair: a hat on the main skull and a scarf at the neck collar, drawn as one piece that becomes part of the head
+    { if (flWear) { try {
+      if (!Theme.idx && flWear !== 'scarf') {
+        const sh = Hd.group.getObjectByName('speciesHat');
+        if (sh && !sh.userData.sideHat) sh.visible = false;
+      }
+      const wb = new Builder(headPal), czc = (sbox.min.z + sbox.max.z) / 2, hw = sbox.max.x - sbox.min.x;
+      const ty = topAt(Hd.group, 0, czc, 0.22, sbox.max.y - 0.05, true) - 0.03, r = clamp(hw * 0.34, 0.22, 0.44);
+      const nk = Hd.neck || { ny: sbox.min.y + 0.04, nz: czc - 0.18, nr: clamp(hw * 0.36, 0.25, 0.48) };
+      wearOn(wb, flWear, { ty, cz: czc - 0.02, r, ny: nk.ny, nz: nk.nz, nr: clamp(nk.nr, 0.24, 0.48), col: 'B', war: !!Theme.idx });
       Hd.group.add(wb.build(mat));
     } catch (e) { report('mech:headWear', e); /* decoration only */ } } }
     // market paws: soft round toes on every foot
-    if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(pal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { report('mech:pawToes', e); /* decoration only */ } }
+    if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(legsPal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { report('mech:pawToes', e); /* decoration only */ } }
     // wear that shows with damage
     yield;
     this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: bodyCloud() }); for (const g of this.wear) torso.add(g);
     yield;
     // a completed set shows on the frame: parts of one species, or parts sharing a trait
-    { let n = 0, key = null; const sp = (PARTS[lo.core] || {}).species;
-      if (sp) { for (const k of ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br']) if ((PARTS[lo[k]] || {}).species === sp) n++; key = sp; }
+    { let n = 0, key = null; const sp = PARTS[lo.core]?.species;
+      if (sp) { for (const k of ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle']) if (PARTS[lo[k]]?.species === sp) n++; key = sp; }
       // five matching parts: a full frame of one species (which is what the starter is) is not enough on its own
       if (n < 5) { try { const st = computeStats({ ...DEFAULT_LOADOUT, ...lo }).sets; if (st && st[0] && st[0].n >= 5) { n = Math.min(7, st[0].n); key = st[0].t; } else n = 0; } catch (e) { n = 0; } }
       this.setN = n; if (n >= 5) { const strim = setTrim(n, key, C, cb, pal, mat); strim.name = 'setTrim'; torso.add(strim); } }
@@ -559,7 +633,7 @@ export class Mech {
       const fm = new THREE.Mesh(BLOB_GEO, BLOB_MAT), fv = new THREE.Vector3(), size = (0.36 + (leg.L2 || 0.6) * 0.22);
       fm.layers.set(1); fm.matrixAutoUpdate = false; fm.frustumCulled = false; fm.name = 'footBlob';
       fm.onBeforeRender = () => {
-        leg.foot.getWorldPosition(fv); const e = root.matrixWorld.elements, gy = e[13], up = Math.max(0, fv.y - gy - (leg.homeV ? leg.homeV.y : 0.2) * this.scale - 0.02);
+        leg.foot.getWorldPosition(fv); const e = root.matrixWorld.elements, gy = this._gy !== undefined ? this._gy : e[13], up = Math.max(0, fv.y - gy - (leg.homeV ? leg.homeV.y : 0.2) * this.scale - 0.02);
         const s = size * this.scale * Math.max(0.35, 1 - up * 1.3);
         fm.matrixWorld.makeScale(s, 1, s).setPosition(fv.x, gy + 0.05, fv.z);
       };
@@ -586,10 +660,10 @@ export class Mech {
     this.heading = heading; this.aim = heading;
     this.root.rotation.y = heading;
     if (this.walker) this.walker.reset(this.root);
-    this.pvx = 0; this.pvz = 0; this._ly = y; this._prevHeading = heading;
+    this.pvx = 0; this.pvz = 0; this._ly = 0; this._gy = y; this._prevHeading = heading;
   }
 
-  _smallShadows() { this.root.traverse((o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); }
+  _smallShadows() { this.root.traverse((/** @type {any} */ o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); }
   // For a frame made a stage at a time (game/framepool.js): the merge and the skinned copy that the next update() would make
   // at its very start are made here first, a mesh at a time, exactly as update() would make them (it then finds them done).
   // Call it, step it to the end, then call update(); nothing may pose the frame in between.
@@ -600,7 +674,7 @@ export class Mech {
       if (!this._skin) this._skinWait = 600; else this._skinNew = true; // the update that skins does not tick the new copy as well
     }
   }
-  // s: { x, z, y, heading, aim, vx, vz, skate, aimDist?, alert?, look?, heat?, overheat?, venting? }
+  // s: { x, z, y, gy?, heading, aim, vx, vz, skate, aimDist?, alert?, look?, heat?, overheat?, venting? }
   update(dt, s) {
     // far level of detail (bake.js lodMech): the rig runs on alternate frames and takes both steps at once
     // off screen (game/view.js, set by whoever drives this frame): the same, on one frame in six. Nothing of the game reads the rig
@@ -617,27 +691,31 @@ export class Mech {
     this.time += dt;
     const T = TUNE;
     const root = this.root;
-    const y = s.y || 0;
+    const y = s.y || 0, gy = s.gy || 0, airY = y - gy;
+    this._gy = gy;
     // the waist only twists so far: past the limit the legs shuffle round to follow the aim
-    let hd = s.heading;
-    const tw = angDiff(hd, s.aim);
-    if (Math.abs(tw) > T.twist) hd = s.aim - Math.sign(tw) * T.twist;
-    root.position.set(s.x, y, s.z);
+    let hd = Number.isFinite(s.heading) ? s.heading : this.heading || 0;
+    const aim = Number.isFinite(s.aim) ? s.aim : hd;
+    const tw = angDiff(hd, aim);
+    if (Math.abs(tw) > T.twist) hd = aim - Math.sign(tw) * T.twist;
+    root.position.set(s.x || 0, y, s.z || 0);
     root.rotation.y = hd;
     // squash and stretch on impact
     this.sq = damp(this.sq, 0, 13, dt); this.flP = damp(this.flP, 0, 9, dt); this.flR = damp(this.flR, 0, 9, dt); this.yawKick = damp(this.yawKick, 0, 12, dt);
     const sq = this.sq * T.squash;
     root.scale.set(this.scale * (1 + sq * 0.7), this.scale * (1 - sq), this.scale * (1 + sq * 0.7));
-    if (this.blob) { const hgt = y / this.scale; this.blob.position.y = 0.045 - hgt; this.blob.visible = hgt < 14; }
-    this.heading = hd; this.aim = s.aim;
+    if (this.blob) { const hgt = Math.max(0, airY) / this.scale; this.blob.position.y = 0.045 - hgt; this.blob.visible = hgt < 14; }
+    this.heading = hd; this.aim = aim;
     root.updateMatrixWorld(true);
     _inv.copy(root.matrixWorld).invert();
     const sh = Math.sin(hd), ch = Math.cos(hd);
     const inv = 1 / this.scale;
-    const vlx = (s.vx * ch - s.vz * sh) * inv, vlz = (s.vx * sh + s.vz * ch) * inv;
-    const speed = Math.hypot(vlx, vlz);
+    const vx = Number.isFinite(s.vx) ? s.vx : 0, vz = Number.isFinite(s.vz) ? s.vz : 0;
+    const vlx = (vx * ch - vz * sh) * inv, vlz = (vx * sh + vz * ch) * inv;
+    const speed = Math.hypot(vlx, vlz) || 0;
     const idle = 1 - Math.min(1, speed * 0.25);
-    this.gait += speed * dt * 1.5;
+    if (!Number.isFinite(this.gait)) this.gait = 0;
+    this.gait += speed * (dt || 0) * 1.5;
     const h = Math.min(dt, 0.033);
 
     // power: 1 = running, 0 = shut down (slumped forward, eyes shut, arms hanging)
@@ -647,11 +725,12 @@ export class Mech {
     const low = this.hurt > 0.7 ? 1 : 0;
     if (low) { this.twT -= dt; if (this.twT <= 0) { this.twT = 0.4 + Math.random() * 1.5; this.flR += (Math.random() - 0.5) * 0.18; this.flP += 0.05; this.headKickY += (Math.random() - 0.5) * 0.5; } }
     // crouch spring: landings and heavy shots push the hips down, then they recover
-    if (this._ly > 0.3 && y <= 0.05) { this.dipV += 3.4 * T.crouch; this.headV += 3.2; this.sq = Math.min(0.2, this.sq + 0.07); }
-    this._ly = y;
+    if (this._ly > 0.3 && airY <= 0.05) { this.dipV += 3.4 * T.crouch; this.headV += 3.2; this.sq = Math.min(0.2, this.sq + 0.07); }
+    this._ly = airY;
     this.dipV += (-this.dip * 120 - this.dipV * 12) * h; this.dip += this.dipV * h;
     this.headV += (-this.headP * 150 - this.headV * 14) * h; this.headP += this.headV * h;
-    const crouch = clamp(Math.max(0, this.dip) * 0.9 + off * 0.28 + low * Math.abs(Math.sin(this.gait * 0.5)) * 0.08 * Math.min(1, speed), 0, 0.5) + (this.sitK || 0) * 0.72 + (this.stw ? clamp(this.stw.rise === undefined ? this.stw.legs : this.stw.rise, 0, 1) * this.stw.lm : 0); // stowed: hips down on folded legs; the rise is its own beat of the unfold (stow.js)
+    const limp = low ? Math.abs(Math.sin(this.gait * 0.5)) * 0.08 * Math.min(1, speed) : 0;
+    const crouch = clamp(Math.max(0, this.dip) * 0.9 + off * 0.28 + limp, 0, 0.5) + (this.sitK || 0) * 0.72 + (this.stw ? clamp(this.stw.rise === undefined ? this.stw.legs : this.stw.rise, 0, 1) * (this.stw.lm || 0) : 0); // stowed: hips down on folded legs; the rise is its own beat of the unfold (stow.js)
 
     const L = this.legs;
     let bob = 0;
@@ -671,7 +750,7 @@ export class Mech {
       W.tuck = this.stw ? this.stw.legs : 0; W.tuckUp = this.stw ? this.stw.up || 0 : 0;
       W.pushX = this.stX; W.pushZ = this.stZ;
       W.idleSway = Math.sin(this.time * 0.55) * 0.03 * idle * this.power * T.fidget;
-      bob = W.update(dt, root, _inv, vlx, vlz, speed, !!s.skate || y > 0.05, this.onStep);
+      bob = W.update(dt, root, _inv, vlx, vlz, speed, !!s.skate || airY > 0.05, this.onStep);
       if (L._bx === undefined) { L._bx = L.body.position.x; L._bz = L.body.position.z; L._bry = L.body.rotation.y; }
       L.body.position.x = L._bx + W.sway + W.pushX; L.body.position.z = L._bz + W.pushZ; L.body.rotation.y = L._bry + W.stride * 0.13 * (W.def.yawK ?? 1);
       L.body.position.y = bob;
@@ -685,8 +764,9 @@ export class Mech {
         setStrut(ls.st, _a, _c);
       }
     } else if (L.kind === 'tread') {
+      const zk = L.group.scale.z || 1;
       for (const c of L.tread.cleats) {
-        c.phase += (vlz - hr * c.side * 0.98) * dt;
+        c.phase += ((vlz - hr * c.side * 0.98) / zk) * dt;
         const sp = L.tread.spacing;
         c.node.position.z = (((c.phase % sp) + sp) % sp) - sp / 2;
       }
@@ -697,12 +777,24 @@ export class Mech {
     } else if (L.kind === 'slither') {
       const sl = L.slither;
       sl.phase += (speed * 1.2 + 0.5) * dt * (sl.rate || 1);
-      if (s.skate) sl.phase += speed * 0.8 * dt;                                     // a dash is a fast, tight ripple
-      const amp = (0.1 + Math.min(0.32, speed * 0.04)) * (s.skate ? 0.4 : 1) * (sl.amp || 1);
-      // a caterpillar humps along (each segment lifts in turn); a sidewinder throws its loops out to the side it is travelling
-      if (sl.hump || sl.side) sl.segs.forEach((seg, i) => { if (seg._y0 === undefined) seg._y0 = seg.position.y; seg.position.y = seg._y0 + (sl.hump ? Math.max(0, Math.sin(sl.phase * 3 - i * 1.1)) * sl.hump * Math.min(1, 0.25 + speed * 0.2) : 0); if (sl.side) seg.rotation.z = Math.sin(sl.phase * 2.2 - i * 0.9) * 0.25; });
-      const bend = clamp(hr * 0.05, -0.3, 0.3);                                        // the tail curls round behind a turn
-      sl.segs.forEach((seg, i) => { seg.position.x = Math.sin(sl.phase * 2.2 - i * 0.9) * amp * (0.4 + i * 0.3) + bend * i * 0.12; seg.rotation.y = Math.cos(sl.phase * 2.2 - i * 0.9) * 0.4 * (s.skate ? 0.5 : 1) + bend * i * 0.5; });
+      if (s.skate) sl.phase += speed * 0.8 * dt;
+      /* Tangent-chained spine kinematics: constant arc-length spacing keeps fast sidewinders continuous in motion. */
+      const wave = clamp((0.1 + Math.min(0.32, speed * 0.04)) * (s.skate ? 0.42 : 1) * Math.min(1.15, sl.amp || 1), 0, 0.72);
+      const bend = clamp(hr * 0.05, -0.28, 0.28);
+      let px = 0, pz = sl.z0 ?? -0.58;
+      const dStep = sl.step ?? 0.4;
+      for (let i = 0; i < sl.segs.length; i++) {
+        const seg = sl.segs[i];
+        if (sl.hump || sl.side) {
+          if (seg._y0 === undefined) seg._y0 = seg.position.y;
+          seg.position.y = seg._y0 + (sl.hump ? Math.max(0, Math.sin(sl.phase * 3 - i * 1.1)) * sl.hump * Math.min(1, 0.25 + speed * 0.2) : 0);
+          if (sl.side) seg.rotation.z = Math.sin(sl.phase * 2.2 - i * 0.85) * 0.22;
+        }
+        const yaw = Math.sin(sl.phase * 2.2 - i * 0.75) * wave * (0.65 + i * 0.08) + bend * (i + 1) * 0.18;
+        if (i > 0) { px -= Math.sin(yaw) * dStep; pz -= Math.cos(yaw) * dStep; }
+        else px = -Math.sin(yaw) * 0.16;
+        seg.position.x = px; seg.position.z = pz; seg.rotation.y = yaw;
+      }
       bob = Math.sin(this.time * 2) * 0.02 - crouch * 0.6;
       L.body.position.y = bob;
     } else if (L.kind === 'wheel') {
@@ -757,17 +849,17 @@ export class Mech {
     this._prevHeading = hd;
 
     // lean into acceleration
-    const ax = (s.vx - this.pvx) / Math.max(dt, 1e-4), az = (s.vz - this.pvz) / Math.max(dt, 1e-4);
-    this.pvx = s.vx; this.pvz = s.vz;
-    const sa = Math.sin(s.aim), ca = Math.cos(s.aim);
-    const af = clamp((ax * sa + az * ca) * 0.004, -0.16, 0.2) + clamp((s.vx * sa + s.vz * ca) * 0.008, -0.08, 0.1);
+    const ax = (vx - this.pvx) / Math.max(dt, 1e-4), az = (vz - this.pvz) / Math.max(dt, 1e-4);
+    this.pvx = vx; this.pvz = vz;
+    const sa = Math.sin(aim), ca = Math.cos(aim);
+    const af = clamp((ax * sa + az * ca) * 0.004, -0.16, 0.2) + clamp((vx * sa + vz * ca) * 0.008, -0.08, 0.1);
     const ar = clamp((ax * ca - az * sa) * 0.004, -0.16, 0.16);
     // secondary motion: flexible vertices trail behind on a damped spring (tails also swing out against a turn)
     {
       const sy = (y - this.py) / Math.max(dt, 1e-4); this.py = y;
       const tk = clamp(hr * 0.05, -0.3, 0.3);
       let rk = 0; for (const a of this.arms) rk += a.kick || 0; rk = Math.min(1.6, rk) * 0.22; // a shot whips everything loose (cables, aerials, tails) back along the barrel
-      const tx = clamp(-s.vx * 0.03 - ax * 0.0016 + ch * tk - sa * rk, -0.5, 0.5), tz = clamp(-s.vz * 0.03 - az * 0.0016 - sh * tk - ca * rk, -0.5, 0.5), ty = clamp(-sy * 0.03 + rk * 0.3, -0.4, 0.4);
+      const tx = clamp(-vx * 0.03 - ax * 0.0016 + ch * tk - sa * rk, -0.5, 0.5), tz = clamp(-vz * 0.03 - az * 0.0016 - sh * tk - ca * rk, -0.5, 0.5), ty = clamp(-sy * 0.03 + rk * 0.3, -0.4, 0.4);
       this.svx += ((tx - this.swx) * 110 - this.svx * 9) * h; this.svy += ((ty - this.swy) * 110 - this.svy * 9) * h; this.svz += ((tz - this.swz) * 110 - this.svz * 9) * h;
       this.swx += this.svx * h; this.swy += this.svy * h; this.swz += this.svz * h;
       const u = this.mat.userData.sway; if (u) u.value.set(this.swx * T.sway, this.swy * T.sway, this.swz * T.sway);
@@ -781,10 +873,10 @@ export class Mech {
     const torso = this.torso;
     torso.position.y = L.hipY + bob + Math.sin(this.time * 23) * 0.004 * this.power + br * 0.022 * idle * this.power;
     if (this._tx0 === undefined || this._txT !== torso) { this._txT = torso; this._tx0 = torso.position.x; this._tz0 = torso.position.z; }
-    torso.position.x = this._tx0 + (this.walker ? this.walker.sway * 0.35 : 0) + this.stX * 0.25; torso.position.z = this._tz0 + this.stZ * 0.6; // the body rides over the standing foot
+    torso.position.x = this._tx0 + (this.walker ? this.walker.sway * 0.35 : 0) + this.stX * 0.25; torso.position.z = (this._tz0 || 0) + this.stZ * 0.6; // the body rides over the standing foot
     torso.rotation.set(0, 0, 0);
     torso.rotation.order = 'YXZ';
-    torso.rotation.y = s.aim - hd + this.yawKick * T.recoil;
+    torso.rotation.y = aim - hd + this.yawKick * T.recoil;
     torso.rotation.x = this.lean - this.pitchKick * T.recoil + this.flP * T.flinch + off * 0.5 - emo * 0.16 + low * 0.06;
     torso.rotation.z = this.roll + this.flR * T.flinch + low * 0.07;
     if (this.walker) { torso.rotation.z += this.walker.rock * 0.55; torso.rotation.x += this.walker.pitch * 0.4; } // the hull rides the gait: a waddle rocks it, a gallop and a stomp pitch it
@@ -808,15 +900,18 @@ export class Mech {
       a.kick = damp(a.kick, 0, 13, dt);
       a.jolt = damp(a.jolt, 0, 10, dt);
       a.swing = Math.max(0, a.swing - dt * 3.4);
+      a.cock = damp(a.cock || 0, a._cockTo || 0, 14, dt);
       a.ready = damp(a.ready, alert ? 1 : 0, alert ? 14 : 3, dt);
       const melee = a.swing > 0 ? Math.sin((1 - a.swing) * Math.PI) : 0;
       const wind = a.swing > 0.78 ? (a.swing - 0.78) / 0.22 : 0;                       // the arm goes up and back before it comes round
+      const st = a.swStyle || 'slash', sd = a.swDir || 1, ck = a.cock || 0;
+      const thrust = st === 'thrust', slam = st === 'slam';
       a.vent = damp(a.vent || 0, s.venting ? 1 : 0, 8, dt);                               // venting: arms out and down, shaking off the heat
       a.coolT = Math.max(0, (a.coolT || 0) - dt); if (!a.coolT && this.fireT > 0.55 && this.fireT < 0.7 && (a.hot || 0) > 0.5) a.coolT = 0.7;
       const cool = a.coolT > 0 ? Math.sin((1 - a.coolT / 0.7) * Math.PI) : 0;            // after a long burst the muzzle tips up to clear
       const shake = a.vent * Math.sin(this.time * 38 + a.side) * 0.03;
       if (a._py === undefined) a._py = a.pivot.position.y;
-      a.pivot.position.y = a._py + a.kick * 0.035 * R - a.vent * 0.03;                    // the shoulder takes the kick too
+      a.pivot.position.y = a._py + a.kick * 0.035 * R - a.vent * 0.03 + (slam ? ck * 0.08 + wind * 0.08 - melee * 0.05 : 0);
       a.pivot.rotation.z = a.side * a.vent * 0.14;
       const l = a.limb;
       // each arm aims for itself: pitch for range, and toe-in so both guns meet at the target
@@ -829,28 +924,32 @@ export class Mech {
       }
       a.pitch = damp(a.pitch, pt * a.ready, 12, dt); a.conv = damp(a.conv, cv * a.ready, 12, dt);
       const sag = low && a.side < 0 ? 1 : 0;
-      a.pivot.rotation.y = -a.side * (a.conv + melee * 1.5 - (a.swing > 0 ? 0.5 * a.swing : 0));
+      const yawM = thrust ? melee * 0.18 - ck * 0.14 : slam ? melee * 0.22 : sd * (melee * 1.48 - (a.swing > 0 ? 0.46 * a.swing : 0));
+      a.pivot.rotation.y = -a.side * (a.conv + yawM);
       a.pivot.position.x = a.baseX + a.side * a.kick * 0.04 * R;
+      const mUx = thrust ? -melee * 0.62 + wind * 0.32 + ck * 0.36 : slam ? melee * 0.78 - wind * 1.05 - ck * 0.95 : -melee * 0.5 - wind * 0.45;
+      const mEx = thrust ? melee * 0.48 - ck * 0.42 : slam ? melee * 0.25 - ck * 0.28 : 0;
+      const mPz = thrust ? melee * 0.38 - wind * 0.2 - ck * 0.28 : slam ? melee * 0.14 : 0;
       if (l) {
         const walk = Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * 0.42 * (1 - a.ready * 0.75) * T.armSwing;
-        let ux = walk + a.kick * 0.3 * R + this.over * 0.12 - melee * 0.5 - wind * 0.45 - emo * 0.5 + off * 0.1 + sag * 0.12 + Math.max(0, this.dip) * 0.5 + a.vent * 0.16 + shake;
-        let ex = -ux + (1 - a.ready) * 0.26 + a.pitch - a.kick * 0.34 * R + this.over * 0.75 + off * 0.85 + sag * 0.4 - emo * 0.35 + a.vent * 0.5 - cool * 0.32 * (1 - a.ready * 0.5);
+        let ux = walk + a.kick * 0.3 * R + this.over * 0.12 + mUx - emo * 0.5 + off * 0.1 + sag * 0.12 + Math.max(0, this.dip) * 0.5 + a.vent * 0.16 + shake;
+        let ex = -ux + (1 - a.ready) * 0.26 + a.pitch - a.kick * 0.34 * R + mEx + this.over * 0.75 + off * 0.85 + sag * 0.4 - emo * 0.35 + a.vent * 0.5 - cool * 0.32 * (1 - a.ready * 0.5);
         if (this.stw) { const fk = stowArmK(this, a.side > 0 ? 0 : 1); if (fk) { ux += (STOW.upper - ux) * fk; ex += (STOW.elbow - ex) * fk; } } // packed: the arm folds at the elbow (the strut below follows)
         a.upper.rotation.x = ux; a.elbow.rotation.x = ex;
-        a.pivot.rotation.x = 0; a.pivot.position.z = -a.kick * 0.1 * R;
+        a.pivot.rotation.x = 0; a.pivot.position.z = -a.kick * 0.1 * R + mPz;
         // bicep strut from the shoulder to the forearm
         _a.set(l.x * 0.5, 0.08, -0.2);
         rotX(_c, 0, 0.05, l.zH * 0.42, ex); _c.x += l.x; _c.y += l.yE;
         rotX(_c, _c.x, _c.y, _c.z, ux);
         if (a.strut) setStrut(a.strut, _a, _c);
       } else {
-        a.pivot.rotation.x = -a.kick * 0.26 * R + (1 - a.ready) * 0.25 + a.pitch + this.over * 0.5 + off * 0.6 + sag * 0.3 + a.vent * 0.4 + shake - cool * 0.25 - wind * 0.4;
-        a.pivot.position.z = -a.kick * 0.24 * R;
+        a.pivot.rotation.x = -a.kick * 0.26 * R + (1 - a.ready) * 0.25 + a.pitch + this.over * 0.5 + off * 0.6 + sag * 0.3 + a.vent * 0.4 + shake - cool * 0.25 + mUx * 0.85;
+        a.pivot.position.z = -a.kick * 0.24 * R + mPz;
       }
       // the pauldron is a loose plate: it lifts as heat builds, rattles while venting, and jolts when struck
       a.pauld.rotation.z = a.side * (this.heatK * 0.2 + a.jolt * 0.3 + (s.venting ? Math.sin(this.time * 41) * 0.05 : 0));
       a.pauld.position.y = clamp(this.swy * 0.3, -0.06, 0.06);
-      a.weapon.group.position.z = -a.kick * 0.14 * R; // the weapon slides in the hand
+      a.weapon.group.position.z = -a.kick * 0.14 * R + (thrust ? melee * 0.22 - ck * 0.12 : 0); // the weapon slides in the hand
       { // the wrist: steadies the weapon against the arm's swing, flicks with recoil, snaps through a swing, hangs limp when shut down
         const sw = l ? Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * (1 - a.ready * 0.75) * T.armSwing : 0, wk = l ? 1 : 0.5;
         const wt = clamp((-a.kick * 0.22 * R - (1 - a.ready) * 0.16 - sw * 0.4 + this.over * 0.28 + off * 0.4 + a.vent * 0.22 - wind * 0.45 + melee * 0.4 + cool * 0.2) * wk, -0.6, 0.6);
@@ -861,18 +960,18 @@ export class Mech {
     }
 
     // ---- head on its own neck: leads the turn, glances at threats, nods, snaps toward hits ----
-    const turn = this._pAim === undefined ? 0 : angDiff(this._pAim, s.aim) / Math.max(dt, 1e-4);
-    this._pAim = s.aim;
+    const turn = this._pAim === undefined ? 0 : angDiff(this._pAim, aim) / Math.max(dt, 1e-4);
+    this._pAim = aim;
     {
       this.headKickY = damp(this.headKickY, 0, 7, dt);
       this.lkT = (this.lkT || 0) - dt;
       if (this.lkT <= 0) { this.lkT = 1.6 + Math.random() * 3.6; this.lkY = alert || speed > 1 ? 0 : (Math.random() - 0.5) * 0.95; }
       let yt = clamp(turn * 0.07 * T.headLead, -0.55, 0.55) + Math.sin(this.time * 0.5) * 0.05 * idle * T.fidget + (alert ? 0 : (this.lkY || 0) * idle * T.fidget);
-      if (s.look !== undefined) yt += clamp(angDiff(s.aim, s.look), -0.8, 0.8) * 0.6;
+      if (s.look !== undefined) yt += clamp(angDiff(aim, s.look), -0.8, 0.8) * 0.6;
       this.headYaw = damp(this.headYaw, (yt + this.headKickY) * this.power, this.feel ? this.feel.head : 10, dt);
       // the eye leads the head: toward the side the head is turning to, further toward a watched threat, and down at a close target.
       // (It was driven by the head's lag alone, a twentieth of the lens at most: the glint never visibly moved.)
-      if (this.sensor) aimGlint(this.sensor, (this.headYaw - yt) - this.headYaw * 0.8 - (s.look !== undefined ? clamp(angDiff(s.aim, s.look), -0.8, 0.8) * 0.4 : 0), this.headP - (this.arms[0].pitch || 0) * 1.5);
+      if (this.sensor) aimGlint(this.sensor, (this.headYaw - yt) - this.headYaw * 0.8 - (s.look !== undefined ? clamp(angDiff(aim, s.look), -0.8, 0.8) * 0.4 : 0), this.headP - (this.arms[0].pitch || 0) * 1.5);
       this.head.group.rotation.set(this.headP + off * 0.45 - emo * 0.42 + br * 0.012 + low * 0.08, this.headYaw, -this.roll * 0.5 + this.flR * 0.4 + (this.wag || 0));
       if (this.cozy) torso.rotation.z += (this.wag || 0) * 0.7;
     }
@@ -918,7 +1017,7 @@ export class Mech {
     if (this.anim) this.anim.update(dt, s, speed, hr, emo);
     if (this.useTiers && !(this.stw && (this.stw.legs > 0 || this.stw.arms[0] > 0 || this.stw.dorm)) && this.anim && (this.anim.idleT > 2.5 || (this._il && this._il.k > 0)) && this.power > 0.9) idleLife(this, dt); // the player's frame, left alone (stow.js)
     if (this.flr || this.stwRelax || this.hurt > STOW.droop || this._lost) poseExtras(this, dt); // ability flare, a dormant frame waking, damage droop
-    if ((off > 0.02 || this.hurt > 0.5) && !this.stw) this._armsOffFloor(y); // a hanging arm keeps its weapon out of the ground
+    if ((off > 0.02 || this.hurt > 0.5) && !this.stw) this._armsOffFloor(gy); // a hanging arm keeps its weapon out of the ground
     if (this.tail || this.mantle) tmTick(this, dt, s); // tail sway and counter-swing, wings, crests
     if (this.stw) stowApply(this); // packed form and unfold, laid over the finished pose
     root.updateMatrixWorld(true);
@@ -957,7 +1056,7 @@ export class Mech {
     this._fitDone = true; const torso = this.torso, cg = this.core && this.core.group; if (!torso || !cg || cg.parent !== torso) return;
     const keep = tracked(this), g = new THREE.Group(); g.position.copy(cg.position);
     for (const c of [...torso.children]) {
-      if (keep.has(c) || c.isLight) continue;
+      if (keep.has(c) || /** @type {any} */ (c).isLight) continue;
       let held = false; c.traverse((o) => { if (keep.has(o)) held = true; }); if (held) continue;
       g.add(c); c.position.sub(g.position);
     }
@@ -969,7 +1068,7 @@ export class Mech {
     for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(PLATE_GEO, new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffe6c0 : 0xfffbe8, toneMapped: false })); m.layers.set(1); m.position.y = i * 0.11; m.visible = false; g.add(m); this.fullDots.push(m); }
     g.position.y = this.height + 0.7; this.root.add(g);
   }
-  setFullness(f) { if (!this.fullDots) return; const n = Math.ceil(f * 5 - 0.001); for (let i = 0; i < 5; i++) this.fullDots[i].visible = i < n; this.fullG.rotation.y += 0.02; }
+  setFullness(f) { if (!this.fullDots || !this.fullG) return; const n = Math.ceil(f * 5 - 0.001); for (let i = 0; i < 5; i++) this.fullDots[i].visible = i < n; this.fullG.rotation.y += 0.02; }
   // A faint arc on the ground behind a hostile frame: shots into it deal bonus damage.
   addRearArc() {
     const g = new THREE.RingGeometry(1.5, 1.85, 14, 1, Math.PI / 2 - 0.98, 1.96).rotateX(-Math.PI / 2);
@@ -977,7 +1076,13 @@ export class Mech {
     m.layers.set(1); m.position.y = -this.legs.hipY + 0.07;
     this.torso.add(m); this.arc = m;
   }
-  swing(side) { this.arms[side > 0 ? 0 : 1].swing = 1; this.fireT = 0; }
+  swing(side, style = 'slash', dir = 1) {
+    const a = this.arms[side > 0 ? 0 : 1];
+    a.swing = 1; a.swStyle = style; a.swDir = dir; a._cockTo = 0; a.cock = 0;
+    if (style === 'slam') this.dipV += 1.4;
+    this.fireT = 0;
+  }
+  cock(side, style = 'thrust', k = 0) { const a = this.arms[side > 0 ? 0 : 1]; a._cockTo = k; a.swStyle = style; }
   spin(side, v) { this.arms[side > 0 ? 0 : 1].spinV = v; }
   backFire(amt = 1, side = 0) { const u = this.backs[side] || this.backs[0]; u.k = Math.min(1.4, u.k + amt); u.elevT = Math.max(u.elevT || 0, 0.45); this.dipV += 0.4 * amt; } // racks tilt and recoil
   backAct(side = 0) { const u = this.backs[side] || this.backs[0]; u.pop = 1; u.elevT = 0.75; }                                                              // a unit opens up as it triggers
@@ -1052,7 +1157,7 @@ export class Mech {
     const cx = this.root.position.x, cz = this.root.position.z, rootRef = this.root, blob = this.blob;
     let left = stages.reduce((n, st) => n + st.length, 0);
     const later = game.fx && game.fx.later && !this._now ? (t, fn) => game.fx.later(t, fn) : (t, fn) => fn();
-    const finish = () => { if (rootRef.parent) rootRef.parent.remove(rootRef); rootRef.traverse((o) => { if (o.geometry && o !== blob) o.geometry.dispose(); }); };
+    const finish = () => { if (rootRef.parent) rootRef.parent.remove(rootRef); rootRef.traverse((/** @type {any} */ o) => { if (o.geometry && o !== blob) o.geometry.dispose(); }); };
     // the body sags over the hit while the limbs fall away
     { const sh = Math.sin(this.aim), ch = Math.cos(this.aim); this.torso.rotation.x += 0.22 + (dx * sh + dz * ch) * 0.2; this.torso.rotation.z += (dx * ch - dz * sh) * -0.25; this.torso.position.y -= 0.14; if (blob) blob.visible = false; }
     if (!left) { finish(); return; }
@@ -1075,7 +1180,7 @@ export class Mech {
 
   dispose() {
     if (this._skin && this._skin.skeleton) this._skin.skeleton.dispose(); // the bone texture is not reached by the geometry sweep
-    this.root.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.geometry && o !== this.blob) o.geometry.dispose(); });
+    this.root.traverse((/** @type {any} */ o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.geometry && o !== this.blob) o.geometry.dispose(); });
     this.mat.dispose();
     if (this.root.parent) this.root.parent.remove(this.root);
   }

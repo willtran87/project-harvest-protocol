@@ -1,3 +1,4 @@
+// @ts-check
 import { speciesPilots, PANTRY } from './species-data.js';
 // Pilots and extensions: they change how a frame plays, never how it looks.
 // Text pairs are [cozy, horror].
@@ -36,10 +37,10 @@ export const EXT_LIST = [
   E('x_cool', ['Mint Leaves', 'Coolant Loop'], 700, ['+30% cooling, and venting works twice as fast.', '+30% cooling. Manual vent is twice as fast.']),
   E('x_energy', ['Second Breakfast', 'Capacitor Bank'], 800, ['+40 pep, and dashing costs 25% less.', '+40 energy. Dash costs 25% less.']),
   E('x_magnet', ['Tip Jar', 'Salvage Magnet'], 600, ['Coins fly to you from much farther away, and you find 20% more.', 'Triple pickup range and +20% salvage.']),
-  E('x_split', ['Double Serving', 'Splitter Chamber'], 1600, ['Bites, shells and plasma throw two extra side servings (55% oomph each).', 'Ballistic and plasma weapons fire two extra angled projectiles at 55% damage.']),
-  E('x_pierce', ['Skewered', 'AP Cores'], 1300, ['Bites pass through the first thing they hit.', 'Bullets pierce one target.']),
-  E('x_bounce', ['Bouncy Peas', 'Ricochet Rounds'], 1400, ['Bites bounce off walls once, and a hit jumps to one nearby guest for 60%.', 'Bullets ricochet once off cover; a hit chains to one nearby hostile for 60%.']),
-  E('x_homing', ['Guided Garnish', 'Smart Rounds'], 1500, ['Bites curve gently toward what you were aiming at.', 'Bullets steer toward targets near the cursor.']),
+  E('x_split', ['Double Serving', 'Splitter Chamber'], 1600, ['Bites, shells and plasma throw two extra side servings (55% oomph); tossed bowls add a side helping (45%); close-up swings sweep 25% wider and follow through.', 'Ballistic and plasma weapons fire two extra angled projectiles (55% damage); lobs launch a 45% companion shell; blades cleave 25% wider and echo a second 45% sweep.']),
+  E('x_pierce', ['Skewered', 'AP Cores'], 1300, ['Bites pass through the first thing they hit; tossed bowls splash wider and slip past pot lids; close-up swings reach farther and slip past pot lids.', 'Bullets pierce one target; lobs gain +12% blast radius and ignore front plates; blades gain +0.85 m reach and punch through front plates.']),
+  E('x_bounce', ['Bouncy Peas', 'Ricochet Rounds'], 1400, ['Bites bounce off walls once, single tossed bowls skip forward once (45%), and a hit (close-up swings included) jumps to one nearby guest.', 'Bullets ricochet once off cover; single-shell lobs skip forward once (45% damage); a hit (including blades) chains to one nearby hostile.']),
+  E('x_homing', ['Guided Garnish', 'Smart Rounds'], 1500, ['Bites and tossed bowls steer gently toward guests near your pointer, and close-up lunges step neatly onto nearby guests.', 'Bullets and lobbed shells steer toward targets near the cursor; blade lunges track onto nearby hostiles.']),
   E('x_burn', ['Extra Spicy', 'Incendiary Payload'], 1500, ['Hits leave things sizzling for extra oomph over 3 seconds.', 'Hits ignite targets: burn damage over 3 s.']),
   E('x_crit', ['Sharp Knives', 'Precision Suite'], 1700, ['+10% critical chance, and criticals hit for 2.5x.', '+10% critical chance. Criticals deal 2.5x.']),
   E('x_combo', ['On a Roll', 'Kill Chain'], 1400, ['Each tidy-up makes you 6% faster on the trigger (up to 8 times). Fades after 4 quiet seconds.', 'Each kill: +6% fire rate, stacking 8 times, lost after 4 s without a kill.']),

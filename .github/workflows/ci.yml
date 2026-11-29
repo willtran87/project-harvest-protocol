@@ -17,9 +17,9 @@ concurrency:
 jobs:
   fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
-      HP_SOFTWARE_GL: '1' # hosted runners have no GPU: the browser smoke test uses the software renderer and the stepped clock
+      HP_SOFTWARE_GL: '1' # hosted runners have no GPU: the browser checks use the software renderer and the stepped clock
       HP_SEED: '1'
     steps:
       - uses: actions/checkout@v4

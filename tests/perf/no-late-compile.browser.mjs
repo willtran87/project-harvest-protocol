@@ -1,3 +1,4 @@
+// @ts-check
 // Nothing is built for the first time during play (docs/PERFORMANCE.md, rules 1 to 3).
 //   npm run build && node tests/perf/no-late-compile.browser.mjs        (serves ./dist; HP_DIST=<folder> for a build elsewhere)
 //   options: --missions=m1,m5  --layers=cozy,horror  --k=0.6  --full  --url=...  --json=<file>

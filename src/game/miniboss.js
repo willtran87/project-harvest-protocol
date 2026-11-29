@@ -1,3 +1,4 @@
+// @ts-check
 // Mini-bosses: one named, larger hostile per mission, standing guard over the side objective.
 // Each is an existing frame at a bigger scale with one bold silhouette piece and two or three marked moves from the
 // ordinary move set (moves.js). It waits at its post, wakes when you come near, and walks back if you leave.
@@ -12,36 +13,49 @@ import { forceMove, MOVE } from './moves.js';
 import { CALLS, MINI_CALLS } from '../data/minicalls.js';
 import { SWARM } from '../data/hordes.js';
 import { control } from './control.js';
+import { attachBoss } from './bosskit.js';
+import { MINI_BOSSES, MID_BOSS } from '../data/minibosses.js';
+
+// The signature fight (data/minibosses.js) goes on when it first wakes: one marked signature attack, a stagger meter, parts
+// where it has them. Its frame's own guns and marked move carry on between (moves.js sigMove runs the kit first).
+function kitOn(e) { if (e.bk !== undefined) return; const def = MINI_BOSSES[e.mini.id]; if (def) { try { attachBoss(e, null, def); } catch (err) { report('miniboss:kit', err); e.bk = null; } } }
+// The mid-boss tier (seam for cmb-squads): call for an elite that anchors a squad. Two phases and a stagger meter.
+export function attachMid(e) { if (!e || e.bk !== undefined || e.isBoss || e.mini || !(e.def && e.def.elite)) return null; try { return attachBoss(e, null, MID_BOSS); } catch (err) { report('miniboss:mid', err); e.bk = null; return null; } }
 
 // knobs for the balance pass. hp is a multiple of the base frame's hull; threat feeds tests/balance-sim.mjs.
-export const MINI = { hp: 12, minHp: 2600, scale: 1.42, radius: 1.32, wake: 21, bossWake: 0.35 /* while a boss is up it only joins if you walk right up to it */, leash: 46, leashT: 5, moveEvery: [5, 7], reward: 110, rewardTier: 26, threat: 3.2 };
+export const MINI = { hp: 36, minHp: 7800, maxHp: 16000, scale: 1.42, radius: 1.32, wake: 21, bossWake: 0.35 /* while a boss is up it only joins if you walk right up to it */, leash: 46, leashT: 5, moveEvery: [5, 7], reward: 110, rewardTier: 26, threat: 3.2 };
 
 // base: the frame it is built from.  moves: keys into moves.js, used in turn on top of the frame's own.  piece: its silhouette.
+// tint: [market, war] colour of its piece's trim and glow, its own (boss-fights): no two read alike across a campaign.
+/** @type {Record<string, { base: string, name: HP.Pair, piece: string, moves: string[], tint: [number, number], escort?: any, every?: number, group?: any[], cap?: number }>} */
 export const MINIBOSSES = {
-  m1: { base: 'grunt', name: ['The Greeter', 'DOORMAN // Raider Ward'], piece: 'tall', moves: ['grunt', 'flak'] },
-  m2: { base: 'flak', name: ['Mister Poppins', 'BREACH // Gatecrasher'], piece: 'horns', moves: ['flak', 'grunt'] },
-  m3: { base: 'sniper', name: ['The Sommelier', 'OVERWATCH // Long Lance'], piece: 'sail', moves: ['sniper', 'grunt'] },
-  m4: { base: 'charger', name: ['Trolley Boss', 'RAM // Road Captain'], piece: 'plow', moves: ['charger', 'flak'] },
-  m5: { base: 'shield', name: ['The Cloche', 'BULWARK // Gatekeeper'], piece: 'dome', moves: ['shield', 'heavy'] },
-  m6: { base: 'bomber', name: ['Egg Baron', 'GRENADIER // Rainmaker'], piece: 'rack', moves: ['bomber', 'flak'] },
-  m7: { base: 'flamer', name: ['Auntie Chili', 'PURIFIER // Cinder Saint'], piece: 'stacks', moves: ['flamer', 'flak', 'grunt'] },
-  m8: { base: 'heavy', name: ['Casserole King', 'SIEGE // Wallbreaker'], piece: 'crown', moves: ['heavy', 'grunt'] },
-  m9: { base: 'mortar', name: ['Grand Ladle', 'MORTAR // Thunder Choir'], piece: 'pipes', moves: ['artillery', 'bomber', 'grunt'] },
-  m10: { base: 'carrier', name: ['Matron Hen', 'CARRIER // Choir Usher'], piece: 'halo', moves: ['carrier', 'grunt', 'flak'] },
+  m1: { base: 'grunt', name: ['The Greeter', 'DOORMAN // Raider Ward'], piece: 'tall', moves: ['grunt', 'flak'], tint: [0xffd84a, 0xf2bc30] },
+  m2: { base: 'flak', name: ['Mister Poppins', 'BREACH // Gatecrasher'], piece: 'horns', moves: ['flak', 'grunt'], tint: [0xff7ab8, 0xff3a7a] },
+  m3: { base: 'sniper', name: ['The Sommelier', 'OVERWATCH // Long Lance'], piece: 'sail', moves: ['sniper', 'grunt'], tint: [0xb03a5a, 0x9a6aff] },
+  m4: { base: 'charger', name: ['Trolley Boss', 'RAM // Road Captain'], piece: 'plow', moves: ['charger', 'flak'], tint: [0x3ad0c0, 0x30e0ff] },
+  m5: { base: 'shield', name: ['The Cloche', 'BULWARK // Gatekeeper'], piece: 'dome', moves: ['shield', 'heavy'], tint: [0xe8eef8, 0x9ad0ff] },
+  m6: { base: 'bomber', name: ['Egg Baron', 'GRENADIER // Rainmaker'], piece: 'rack', moves: ['bomber', 'flak'], tint: [0xffc020, 0xffa020] },
+  m7: { base: 'flamer', name: ['Auntie Chili', 'PURIFIER // Cinder Saint'], piece: 'stacks', moves: ['flamer', 'flak', 'grunt'], tint: [0xff4a2a, 0xff5a1a] },
+  m8: { base: 'heavy', name: ['Casserole King', 'SIEGE // Wallbreaker'], piece: 'crown', moves: ['heavy', 'grunt'], tint: [0xd08a40, 0xffb040] },
+  m9: { base: 'mortar', name: ['Grand Ladle', 'MORTAR // Thunder Choir'], piece: 'pipes', moves: ['artillery', 'bomber', 'grunt'], tint: [0x8ad060, 0x9aff50] },
+  m10: { base: 'carrier', name: ['Matron Hen', 'CARRIER // Choir Usher'], piece: 'halo', moves: ['carrier', 'grunt', 'flak'], tint: [0xffe0a0, 0x2ee6ff] },
 };
+// each one's hull after the rule above, so its fight runs 60-90 s against the reading test player (tests/bot/mini.mjs);
+// m1 is lighter: the first mission's guard keeps calling recruits for as long as it stands, so a longer fight is more recruits
+export const MINI_HK = { m1: 0.6, m3: 0.65, m4: 1.35, m6: 1.35, m7: 0.65, m8: 0.55, m9: 0.8, m10: 0.75 };
 // its company (data/minicalls.js): escort = who lands with it, every / group / cap = who it keeps sending for while it stands
 for (const [id, d] of Object.entries(MINIBOSSES)) {
   Object.assign(d, MINI_CALLS[id] || null);
   const b = ENEMY_DEFS[d.base]; if (!b) continue;
-  ENEMY_DEFS['mb_' + id] = { ...b, name: d.name, hp: Math.max(MINI.minHp, b.hp * MINI.hp), scrap: 0, cost: b.cost * 4, scale: (b.scale || 1) * MINI.scale, radius: b.radius * MINI.radius, elite: true, mini: id, base: d.base };
+  ENEMY_DEFS['mb_' + id] = { ...b, name: d.name, hp: Math.round(Math.min(MINI.maxHp, Math.max(MINI.minHp, b.hp * MINI.hp)) * (MINI_HK[id] || 1)), scrap: 0, cost: b.cost * 4, scale: (b.scale || 1) * MINI.scale, radius: b.radius * MINI.radius, elite: true, mini: id, base: d.base };
 }
 
 // one large piece that changes the outline; merged into the body mesh by the frame's own bake
-function dress(m, piece, war) {
+function dress(m, piece, war, tint) {
   m.root.updateMatrixWorld(true);
   const tg = m.torso, cb = new THREE.Box3().setFromObject(m.core.group).applyMatrix4(tg.matrixWorld.clone().invert());
   const cw = (cb.max.x - cb.min.x) / 2, top = cb.max.y, bz = cb.min.z, fz = cb.max.z, cz = (bz + fz) / 2, cy = (cb.min.y + cb.max.y) / 2;
-  const b = new Builder(m.pal), G = war ? 0xf2bc30 : 0xffd84a, K = war ? 'K' : 0x8a5a3a, A = war ? 'M' : 0xfff6e8;
+  const b = new Builder(m.pal), G = (tint && tint[war ? 1 : 0]) || (war ? 0xf2bc30 : 0xffd84a), K = war ? 'K' : 0x8a5a3a, A = war ? 'M' : 0xfff6e8;
   const glow = (c, k, w, h, d, x, y, z) => (war ? b.gbox(c, k, w, h, d, x, y, z) : b.box(c, w, h, d, x, y, z));
   switch (piece) {
     case 'tall': b.cyl(K, cw * 0.5, cw * 0.56, 1.5, 10, 0, top + 0.75, cz); b.cyl(K, cw * 0.86, cw * 0.86, 0.1, 12, 0, top + 0.05, cz); glow(G, 2, cw * 1.04, 0.2, cw * 1.04, 0, top + 0.3, cz); break; // a top hat / a mast housing
@@ -64,7 +78,7 @@ function dress(m, piece, war) {
 // and dresses it then, before its loose pieces are merged; makeMini below finds it already dressed and adds nothing.
 export function dressMiniFrame(m, key) {
   const D = typeof key === 'string' && key.startsWith('mb_') ? MINIBOSSES[key.slice(3)] : null; if (!D || !m || m._mbDressed) return;
-  m._mbDressed = true; dress(m, D.piece, Theme.idx === 1);
+  m._mbDressed = true; dress(m, D.piece, Theme.idx === 1, D.tint);
 }
 export function makeMini(game, id, x, z) {
   const D = MINIBOSSES[id]; if (!D || !ENEMY_DEFS['mb_' + id]) return null;
@@ -80,6 +94,7 @@ export function makeMini(game, id, x, z) {
 export function miniTick(e, dt) {
   if (e.alive && e.mini.D.every) { try { callTick(e, dt); } catch (err) { report('miniboss:call', err); e.mini.rT = 5; e.mini.call = null; } }
   const g = e.game, S = e.mini; if (!e.alive || e.mv || e.exposeT > 0 || e.stunT > 0) return;
+  if (e.bk && e.bk.state !== 'idle') { S.cd = Math.max(S.cd, 1.2); return; } // its signature attack is in hand (bosskit.js): no borrowed move on top of it
   S.cd -= dt; if (S.cd > 0) return;
   let busy = 0; for (const o of g.enemies) if (o.alive && o.mv) busy++;
   if (busy >= MOVE.budget || g.time < (g._mvNext || 0) || !g.player.alive || !e.los) { S.cd = 0.6; return; }
@@ -113,6 +128,8 @@ export const miniLine = (e) => (e.mini.D.escort || e.mini.D.every ? ['and compan
 // it has just joined the fight (first: the first time this mission)
 export function miniWake(e, first) {
   const g = e.game, S = e.mini, D = S.D;
+  if (g.entries && !e.entry) g.entries.stamp(e, 'berth'); // it came in packed in its berth (drops.js unberth), placed by tactics.js rather than from battle.pending
+  kitOn(e);
   S.call = null; S.rT = first ? CALLS.first : Math.max(S.rT || 0, CALLS.first * 0.5);
   if (!first || !D.escort || S.escorted) return;
   S.escorted = true; tally(g);
@@ -150,7 +167,7 @@ function callTick(e, dt) {
     if (S.cd < 0.4) S.cd = 0.4; // no marked move while it is calling
     if (c.t <= 0) {
       S.call = null; S.rT = D.every * diffRow(g).every;
-      g.spawnGroup(c.list, { close: true, delay: 1, squad: squadOf(e), soft: !!CALLS.soft.recruits, called: 'recruits' });
+      g.spawnGroup(c.list, { close: true, delay: 1, squad: squadOf(e), soft: !!CALLS.soft.recruits, called: 'recruits', ...((g.ways && g.ways.doorNear && g.ways.doorNear(e)) || {}) }); // they file out of the nearest door, which it is seen to open (entries-kit.js doorNear); no door near: they come as any group does
     }
     return;
   }
@@ -174,7 +191,7 @@ function callTick(e, dt) {
   // swarm, which costs none of it, rather than with silence). None fits: it looks again shortly.
   const N = D.group.length, i0 = S.gi || 0; let list = null, k = 0, first = null;
   for (; k < N; k++) { const L = scaled(g, D.group[(i0 + k) % N]), r = fits(L); if (!r) { list = L; break; } if (!first) first = r; }
-  if (!list) { why[first]++; return wait(); }
+  if (!list) { if (first) why[first]++; return wait(); }
   S.gi = i0 + k + 1; S.call = { t: C.tell, p: 0, list }; st.calls++; ahead(g, list);
   if (e.mech && e.mech.emote) e.mech.emote('roar', C.tell);
   if (g.fx.beam) g.fx.beam(e.x, (e.gy || 0) + 4.4, e.z, e.x, (e.gy || 0) + 22, e.z, Theme.idx ? 0xff4030 : 0xff8ab8, 0.28, C.tell, 2.6); // a signal going up from it

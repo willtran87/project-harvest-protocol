@@ -1,3 +1,4 @@
+// @ts-check
 // The escort convoy as a column: a lead vehicle out in front, the float (the Structure the mission is about), a cargo wagon and
 // a rear guard, all following the route. The column brakes when the float halts, limps when it is badly hurt (a smoking wheel),
 // can be mended by standing beside the float, and the rear guard has a seat on its roof with a turret (market: a serving hatch).
@@ -43,7 +44,7 @@ export class EscortTrain {
     const g = this.g, cv = this.cv, pl = g.player, fx = g.fx, war = g.horror; if (!cv.alive) { this.dismount(); return; }
     const k = cv.hp / (cv.maxHp || cv.hp || 1); this.speedK = k < CONVOY.limpAt ? CONVOY.limp : 1;
     this.place(d, false);
-    if (this.floatBody) this.floatBody.set(cv.x, cv.z, this._floatYaw(), dt);
+    if (this.floatBody) this.floatBody.set(cv.x, cv.z, this._floatYaw(), dt, cv.y || 0);
     for (const key in this.cars) { const v = this.cars[key], dx = v._tx - v.x, dz = v._tz - v.z, dist = Math.hypot(dx, dz), was = v.speed;
       let da = v._tyaw - v.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); const turn = clamp(da, -2.2 * dt, 2.2 * dt); v.yaw += turn;
       v.x += dx * Math.min(1, dt * 6); v.z += dz * Math.min(1, dt * 6); v.speed = go ? dist / Math.max(dt, 1e-3) * Math.min(1, dt * 6) : 0; if (v.speed > 6) v.speed = 6;
@@ -61,7 +62,8 @@ export class EscortTrain {
     this.mending = near && !foe && k < CONVOY.mend.cap;
     if (this.mending) { cv.hp = Math.min((cv.maxHp || cv.hp) * CONVOY.mend.cap, cv.hp + CONVOY.mend.rate * dt); if (Math.random() < dt * 5) fx.sparks(cv.x + rand(-1.5, 1.5), 1.4, cv.z + rand(-1.5, 1.5), 2, war ? 0x2ee6ff : 0xffd84a, 3); this.promptT -= dt; if (this.promptT <= 0) { this.promptT = 2.6; g.floatText(cv.x, 4.6, cv.z, war ? 'FIELD REPAIR' : 'Patching it up', war ? 'grim' : 'cozy'); } }
     // --- the seat on the rear guard
-    const gv = this.cars.guard, inp = g.app && g.app.input, dG = Math.hypot(pl.x - gv.x, pl.z - gv.z);
+    const gv = this.cars.guard, inp = g.input || (g.app && g.app.input), dG = Math.hypot(pl.x - gv.x, pl.z - gv.z);
+    this.recoil = Math.max(0, (this.recoil || 0) - dt * 3.0);
     if (!this.rider && pl.alive && dG < CONVOY.mount.reach + 1.2 && !pl.onTram && !pl.zip) {
       this.mT = (this.mT || 0) - dt; if (this.mT <= 0) { this.mT = 2.6; g.floatText(gv.x, 3.8, gv.z, war ? '[G] MAN THE TURRET' : '[G] Hop on the hatch', war ? 'grim' : 'cozy'); }
       if (inp && inp.hit && inp.hit('KeyG')) { this.rider = true; g.audio.play('chime', { pitch: 1.5 }); }
@@ -69,10 +71,33 @@ export class EscortTrain {
       if (!pl.alive || (inp && inp.hit && (inp.hit('KeyG') || inp.hit('Space')))) this.dismount();
       else {
         pl.x = gv.x; pl.z = gv.z; pl.vx = 0; if (pl.vz !== undefined) pl.vz = 0; pl.gyHold = (gv.y || 0) + CONVOY.mount.y;
-        const ap = pl.aimPoint, T = CONVOY.turret; if (ap) { const ang = Math.atan2(ap.x - gv.x, ap.z - gv.z); this.turret.rotation.y = ang - gv.yaw; this.fireT -= dt;
-          let tgt = false; for (const e of g.enemies) if (e.alive && Math.hypot(e.x - gv.x, e.z - gv.z) < T.range) { tgt = true; break; }
-          if (tgt && this.fireT <= 0 && g.proj && g.proj.spawn) { this.fireT = T.every; g.proj.spawn({ team: 0, x: gv.x + Math.sin(ang) * 1.2, y: (gv.y || 0) + 2.6, z: gv.z + Math.cos(ang) * 1.2, ang: ang + rand(-0.03, 0.03), speed: T.speed, dmg: T.dmg, color: war ? 0x2ee6ff : 0xffd84a }); g.audio.play(war ? 'auto' : 'shot', { vol: 0.25, pitch: 1.3 }); } }
+        const ap = pl.aimPoint, T = CONVOY.turret;
+        if (ap) {
+          const ang = Math.atan2(ap.x - gv.x, ap.z - gv.z), loc = ang - gv.yaw;
+          this.fireT -= dt;
+          const trig = !!(inp && inp.mb && inp.mb[0]);
+          let tgt = trig;
+          if (!tgt) for (const e of g.enemies) if (e.alive && Math.hypot(e.x - gv.x, e.z - gv.z) < T.range) { tgt = true; break; }
+          if (tgt && this.fireT <= 0 && g.proj && g.proj.spawn) {
+            this.fireT = trig ? T.every * 0.62 : T.every;
+            this.recoil = 0.2;
+            const mx = gv.x + Math.sin(ang) * 1.2, my = (gv.y || 0) + 2.6, mz = gv.z + Math.cos(ang) * 1.2;
+            g.proj.spawn({ team: 0, x: mx, y: my, z: mz, ang: ang + rand(-0.03, 0.03), speed: T.speed, dmg: T.dmg, color: war ? 0x2ee6ff : 0xffd84a });
+            fx.sparks(mx, my, mz, 2, war ? 0x2ee6ff : 0xffd84a, 5);
+            g.audio.play(war ? 'auto' : 'shot', { vol: 0.25, pitch: 1.3 });
+          }
+          const rc = this.recoil;
+          this.turret.rotation.y = loc;
+          this.turret.rotation.x = -rc * 0.2;
+          this.turret.position.x = -Math.sin(loc) * rc;
+          this.turret.position.z = -gv.built.dims.L * 0.12 - Math.cos(loc) * rc;
+        }
       }
+    } else if (this.recoil > 0) {
+      const loc = this.turret.rotation.y, rc = this.recoil;
+      this.turret.rotation.x = -rc * 0.2;
+      this.turret.position.x = -Math.sin(loc) * rc;
+      this.turret.position.z = -gv.built.dims.L * 0.12 - Math.cos(loc) * rc;
     }
   }
   dismount() { if (!this.rider) return; this.rider = false; const pl = this.g.player, gv = this.cars.guard; if (pl) { pl.x = gv.x + Math.cos(gv.yaw) * 2.6; pl.z = gv.z - Math.sin(gv.yaw) * 2.6; } }

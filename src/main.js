@@ -36,9 +36,12 @@ import { HORDES, NESTS } from './data/hordes.js';
 import { MINI_CALLS } from './data/minicalls.js';
 import { MINIBOSSES } from './game/miniboss.js';
 import './ui/loading.css';
+import './ui/vignette.css';
+import { VignetteStage } from './game/vignette.js';
+import { openLoading, loadProgress, loadGate, closeLoading, dropLoading } from './ui/loading.js'; // the loading screen's content: mission card, roster, map, pod, tips
 
-// Mission set-up steps (game/battle.js _build yields these names): where each one starts on the loading bar, and what the
-// bar says while it runs. [market, war]
+// Mission set-up steps (game/battle.js _build yields these names): where each one starts on the loading bar. (The words the
+// bar shows now come from ui/loading-data.js STEP_LINES; the pairs here are the plain names.) [market, war]
 const LOAD_STEPS = {
   start: [0, ['Unfolding the map', 'ESTABLISHING LINK']], world: [0.03, ['Laying out the market', 'BUILDING SECTOR']], effects: [0.3, ['Lighting the lanterns', 'LOADING EFFECTS']],
   player: [0.33, ['Polishing your Cater-Frame', 'RIGGING WAR-FRAME']], level: [0.36, ['Setting out the stalls', 'MAPPING STRUCTURES']], objective: [0.42, ['Reading the order', 'LOADING OBJECTIVE']],
@@ -64,14 +67,23 @@ class App {
     this.applySettings(true);
     this.state = 'title'; this.paused = false; this.battle = null; this.t = 0; this.camShift = 2.6; this.previewKey = '';
     this._buildHangar();
-    // drag the turntable
+    // drag the turntable, click Tabs or the frame on the title plaza, and subtle title parallax
     this.turn = 1.2; this.spinIdle = 9; this.userSpin = false; this.dragging = false; this.camY = 2; this.fitT = 0; this.fitSlot = null; this.idleT = 4; this.lastSlot = null;
-    this.canvas.addEventListener('pointerdown', (e) => { if (this.state !== 'hub' && this.state !== 'title') return; this.dragging = true; this.dragX = e.clientX; this.dragY = e.clientY; this.canvas.setPointerCapture(e.pointerId); });
-    this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; this.turn += (e.clientX - this.dragX) * 0.011; this.dragX = e.clientX; this.userSpin = true; this.spinIdle = 0;
-      if (this.photo) { this.photo.elev = clamp(this.photo.elev + (e.clientY - this.dragY) * 0.006, 0.16, 1.2); this.px.setAngles(this.px.yaw, this.photo.elev); } this.dragY = e.clientY; });
+    this._tmx = 0; this._tmy = 0; this._dragDist = 0;
+    this.canvas.addEventListener('pointerdown', (e) => { if (this.state !== 'hub' && this.state !== 'title') return; this.dragging = true; this.dragX = e.clientX; this.dragY = e.clientY; this._dragDist = 0; this.canvas.setPointerCapture(e.pointerId); });
+    this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - this.dragX, dy = e.clientY - this.dragY; this._dragDist += Math.hypot(dx, dy); if (this._dragDist > 4) { this.turn += dx * 0.011; this.userSpin = true; this.spinIdle = 0; } this.dragX = e.clientX;
+      if (this.photo) { this.photo.elev = clamp(this.photo.elev + dy * 0.006, 0.16, 1.2); this.px.setAngles(this.px.yaw, this.photo.elev); } this.dragY = e.clientY; });
+    window.addEventListener('pointermove', (e) => {
+      if (this.state !== 'title' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+      const nx = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      const ny = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+      this._tmx = nx; this._tmy = ny;
+      const bd = !this.ui.settingsOpen && document.querySelector('#title .t-board');
+      if (bd) { bd.style.setProperty('--tmx', nx.toFixed(3)); bd.style.setProperty('--tmy', ny.toFixed(3)); }
+    });
     this.canvas.addEventListener('wheel', (e) => { if (!this.photo) return; e.preventDefault(); this.photo.vh = clamp(this.photo.vh * (e.deltaY > 0 ? 1.1 : 0.9), 3.2, 17); }, { passive: false });
-    const endDrag = () => { this.dragging = false; };
-    this.canvas.addEventListener('pointerup', endDrag); this.canvas.addEventListener('pointercancel', endDrag);
+    this.canvas.addEventListener('pointerup', (e) => { const click = this.dragging && this._dragDist <= 5 && this.state === 'title'; this.dragging = false; if (click) this._titleClick(e); });
+    this.canvas.addEventListener('pointercancel', () => { this.dragging = false; });
     window.addEventListener('keydown', (e) => {
       if (this.ui.rebind) return; // the settings panel is waiting for a key
       if (this.input.logical(e.code) === 'Escape' && this.state === 'battle' && this.battle.state === 'play') this.togglePause(); // pause is an action like any other: whichever key it is bound to
@@ -83,6 +95,7 @@ class App {
     // gamepad: Start pauses, A advances dialogue or confirms the obvious button, B backs out of pause
     this.input.onPad = (b) => {
       this.audio.init();
+      if (this.state === 'vignette' && this.vignette && (b === 'start' || b === 'a' || b === 'b')) { this.vignette.finish(); return; }
       if (b === 'start') { if (this.state === 'battle' && this.battle.state === 'play') this.togglePause(); else if (this.state === 'title') this.startGame(); }
       else if (b === 'a') { const f = document.activeElement; if (performance.now() - (this.ui._padAt || 0) < 200) return; /* the menu navigation just pressed a focused button with this same A (ui/orders.js) */ if (this.state === 'title' && f && f.tagName === 'BUTTON' && this.ui.root.contains(f)) return; /* it presses that button, not "start" */ if (this.ui.dlg) this.ui._advance(); else if (this.paused) this.togglePause(false); else if (this.state === 'result' || this.state === 'epilogue') this.ui.padConfirm(); else if (this.state === 'title') this.startGame(); }
       else if (b === 'b' && this.paused) this.togglePause(false);
@@ -105,7 +118,9 @@ class App {
     });
     this.canvas.addEventListener('webglcontextrestored', () => location.reload());
     this._saveNotices();
-    this.gotoTitle();
+    const wantIntro = q.get('intro') === '1' || (!q.get('m') && !q.has('debug') && !(typeof navigator !== 'undefined' && navigator.webdriver) && q.get('intro') !== '0');
+    if (wantIntro) this.playVignette('intro', () => this.gotoTitle({ fromIntro: true }));
+    else this.gotoTitle();
     this.last = performance.now();
     if (q.get('m') && MISSION_BY_ID[q.get('m')]) { this.skipCine = q.get('cine') !== '1'; this._startBattle(MISSION_BY_ID[q.get('m')]); }
     requestAnimationFrame((n) => this.frame(n));
@@ -122,7 +137,49 @@ class App {
     if (SAVE_STATUS.newer) toast(w('This save came from a newer version of the game. A copy was kept aside before loading it here.', 'SAVE IS FROM A NEWER BUILD. A COPY WAS KEPT ASIDE BEFORE LOADING.'), 12000);
   }
   // ---- slots, export, import, reset (the settings panel calls these) ----
-  switchSlot(n) { if (n === currentSlot()) return; this.saveNow(); setSlot(n); location.reload(); }
+  switchSlot(n) {
+    if (n === currentSlot()) return;
+    this.saveNow();
+    setSlot(n);
+    if (this.state === 'title') {
+      this.ui.dipTo(() => {
+        this.save = loadSave();
+        setTheme(this.save.theme);
+        setTiers(this.save.tiers);
+        this.showMech.setPaint(this.save.paint);
+        this._mechTheme = '';
+        this.applySettings(true);
+        this.gotoTitle({ returning: true });
+      });
+      return;
+    }
+    location.reload();
+  }
+  _titleClick(e) {
+    const dio = this.diorama;
+    if (!dio || this.state !== 'title') return;
+    const sc = this._ts || (this._ts = { x: 0, y: 0 });
+    const tv = this._tv || (this._tv = this.px.target.clone());
+    if (dio.tabsPos) {
+      this.px.worldToScreen(tv.set(dio.tabsPos[0], dio.tabsPos[1], dio.tabsPos[2]), sc);
+      if (Math.hypot(e.clientX - sc.x, e.clientY - sc.y) < 52) {
+        dio.stir();
+        this.audio.play(Theme.idx ? 'beep' : 'tabs', Theme.idx ? { pitch: 1.5, vol: 0.55 } : { mood: 'bright', vol: 0.85 });
+        return;
+      }
+    }
+    this.px.worldToScreen(tv.set(0, 1.9, 0), sc);
+    if (Math.hypot(e.clientX - sc.x, e.clientY - sc.y) < 92) {
+      const m = this.showMech;
+      if (m) {
+        if (m.victory) m.victory();
+        else if (m.idleFlourish) m.idleFlourish();
+        m.sq = 0.14;
+      }
+      dio.flourish();
+      this.audio.play('equip', { vol: 0.7 });
+    }
+  }
   exportText() { return exportSave(this.save); }
   importText(text) { const s = importSave(text); this.save = s; writeSave(s); location.reload(); } // throws a readable Error on junk; the caller shows it
   applySettings(silent) {
@@ -153,36 +210,79 @@ class App {
   _hangarView() {
     if (this.hangarTheme !== Theme.name || this.hangarRec !== (this.save.recovered || 0) || this.hangarProg !== MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length) this._buildHangar(); // the wall gains a ticket per order served
     if (this.showMech.root.parent !== this.hangar.anchor) { this.hangar.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0); }
+    this._photoReturn = null;
     if (this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; }
+    else this.px.setAngles(Math.PI / 4, (30 * Math.PI) / 180);
+    this.px.setGrade(null);
+    this.px._todFresh = 0;
+    if (this.px.lights) this.px.lights.clear();
     this.px.applyLook(this.hangar.look ? { ...LOOKS[Theme.name], ...this.hangar.look } : LOOKS[Theme.name]);
     this.px.fx.hurt = 0;
   }
 
   // ---------------- flow ----------------
-  gotoTitle() {
+  playVignette(id = 'intro', onDone = () => this.gotoTitle({ fromIntro: true })) {
     this._endBattle();
+    if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
+    this.titleFade = 1;
+    this.state = 'vignette';
+    this.ui.hideHud();
+    this.vignette = new VignetteStage(this, id, () => { this.vignette = null; if (onDone) onDone(); });
+  }
+  gotoTitle(opts) {
+    const fromIntro = !!(opts && opts.fromIntro), returning = !fromIntro && !!(opts && opts.returning);
+    this._endBattle();
+    if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
     this.state = 'title';
+    if (this._mechTheme !== Theme.name) {
+      this._mechTheme = Theme.name;
+      this.showMech.setLoadout(this.save.loadout);
+      this.previewKey = '';
+    }
     this._hangarView();
     this._titleScene();
+    this._titleCalm = 3.0;
+    this.px.fx.flash = 0;
+    if (!returning) this.px.fx.glitch = 0;
+    this.titleFade = 1;
+    this.px.fx.fade = 1;
+    this.camShift = this.ui.settingsOpen ? 3.8 : 2.65;
+    this.px.viewHeight = this.diorama ? 11.45 : 8.4;
+    this.camY = 2.1;
     this.ui.hideHud();
-    this.ui.showTitle();
-    this.audio.setMusic(Theme.name + '-hub');
+    this.ui.showTitle(fromIntro, returning);
+    if (fromIntro && this.ui.dawnVeil) this.ui.dawnVeil();
+    this.audio.setMusic(Theme.name + '-hub', fromIntro ? { fadeIn: 3.8, delay: 1.35 } : undefined);
   }
   startGame() {
     this.audio.init();
-    if (!this.save.started) {
-      this.save.started = true; this.saveNow();
-      this._hangarView();
-      this.state = 'hub';
-      this.ui.clearScreen();
-      this.ui.dialogue('intro', () => this.gotoHub('hangar'));
-    } else this.gotoHub('hangar');
+    this.audio.play('doorIn');
+    if (this.showMech) this.showMech.sq = 0.12;
+    if (this.diorama && this.diorama.flourish) this.diorama.flourish();
+    this.ui.doorTransition('in', () => {
+      this.titleFade = 1;
+      this.px.fx.fade = 1;
+      if (!this.save.started) {
+        this.save.started = true; this.saveNow();
+        this._hangarView();
+        this.state = 'hub';
+        this._snapHubCam = true;
+        this.ui.clearScreen();
+        this.ui.dialogue('intro', () => this.gotoHub('hangar'));
+      } else {
+        this.gotoHub('hangar');
+      }
+    });
   }
   gotoHub(tab) {
     this._endBattle();
+    if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
+    this.titleFade = 1;
+    this.px.fx.fade = 1;
     this.state = 'hub';
+    this._snapHubCam = true;
     this._hangarView();
-    this.showMech.setLoadout(this.save.loadout); this.previewKey = '';
+    this.showMech.setLoadout(this.save.loadout); this.previewKey = ''; this._mechTheme = Theme.name;
     this.ui.hideHud();
     this.ui.showHub(tab);
     this.audio.setMusic(Theme.name + '-hub');
@@ -190,26 +290,48 @@ class App {
   // The title screen's diorama: the frame idling in a slice of market street. After the break the other layer slips through it.
   _titleScene() {
     const broke = !!this.save.broke;
-    if (!this.diorama || this.dioTheme !== Theme.name || this.dioBroke !== broke) {
+    const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
+    if (!this.diorama || this.dioTheme !== Theme.name || this.dioBroke !== broke || this.dioProg !== prog) {
       if (this.diorama) this.diorama.dispose(); if (this.dioAlt) { this.dioAlt.dispose(); this.dioAlt = null; }
-      this.diorama = buildDiorama(); this.dioTheme = Theme.name; this.dioBroke = broke;
+      this.diorama = buildDiorama(prog); this.dioTheme = Theme.name; this.dioBroke = broke; this.dioProg = prog;
     }
     if (this.altMech) { this.altMech.dispose(); this.altMech = null; }
     if (broke) {
       const kn = Theme.name, ki = Theme.idx; Theme.name = ki ? 'cozy' : 'horror'; Theme.idx = ki ? 0 : 1;
-      try { if (!this.dioAlt) this.dioAlt = buildDiorama(); this.altMech = new Mech(this.save.loadout, this.save.paint); this.dioAlt.anchor.add(this.altMech.root); this.altMech.place(0, 0, 0); this.dioAltLook = LOOKS[Theme.name]; }
-      catch (e) { report('title:altMech', e); this.altMech = null; }
+      try {
+        if (!this.dioAlt) {
+          this.dioAlt = buildDiorama(prog);
+          if (this.px.lights && this.px.lights.twin) this.px.lights.twin(this.dioAlt.scene);
+        }
+        this.altMech = new Mech(this.save.loadout, this.save.paint);
+        this.dioAlt.anchor.add(this.altMech.root);
+        this.altMech.place(0, 0, 0);
+        this.dioAltLook = this.dioAlt.look ? { ...LOOKS[Theme.name], ...this.dioAlt.look } : LOOKS[Theme.name];
+      } catch (e) { report('title:altMech', e); this.altMech = null; }
       finally { Theme.name = kn; Theme.idx = ki; setTiers(this.save.tiers); }
     }
+    this.px.applyLook(this.diorama.look ? { ...LOOKS[Theme.name], ...this.diorama.look } : LOOKS[Theme.name]);
     this.diorama.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0);
-    this.slipT = rand(2.5, 5); this.slip = 0; this.slipLen = 1;
+    this.px._shScene = null;
+    this.px.renderer.shadowMap.needsUpdate = true;
+    this.slipT = rand(6.5, 11); this.slip = 0; this.slipLen = 1;
   }
 
   // ---------------- photo mode (hangar) ----------------
   photoMode(on) {
     if (this.state !== 'hub') return;
-    if (on && !this.photo) { this.photo = { vh: 8.5, y: 2.2, elev: this.px.elev, elev0: this.px.elev, yaw0: this.px.yaw, pose: 0 }; this.previewPart(null); this.ui.showPhoto(); }
-    else if (!on && this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; this.ui.showHub(); }
+    if (on && !this.photo) {
+      this._photoReturn = null;
+      this.photo = { vh: 8.5, y: 2.2, elev: this.px.elev, elev0: this.px.elev, yaw0: this.px.yaw, pose: 0 };
+      this.previewPart(null);
+      this.ui.showPhoto();
+    } else if (!on && this.photo) {
+      if (this.hold) this.px.setAngles(this.photo.yaw0, this.photo.elev0);
+      else this._photoReturn = { yaw: this.photo.yaw0, elev: this.photo.elev0 };
+      this.photo = null;
+      this.ui._lastHubTab = '';
+      this.ui.showHub();
+    }
   }
   snap() {
     this.px.fx.flash = 0; this.px.render(this.hangar.scene, 0);
@@ -245,16 +367,21 @@ class App {
   _grab(cine) {
     const want = cine.want, cap = cine.wantCap; cine.want = 0;
     try {
-      const c = document.createElement('canvas'); c.width = 480; c.height = 270;
-      const g = c.getContext('2d'), W = this.canvas.width, H = this.canvas.height; let sw = W, sh = (W * 9) / 16; if (sh > H) { sh = H; sw = (H * 16) / 9; }
-      g.imageSmoothingEnabled = false; g.drawImage(this.canvas, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, 480, 270);
-      c.toBlob((blob) => {
+      const W = this.canvas.width, H = this.canvas.height; let sw = W, sh = (W * 9) / 16; if (sh > H) { sh = H; sw = (H * 16) / 9; }
+      const c = this._grabC || (this._grabC = Object.assign(document.createElement('canvas'), { width: 480, height: 270 }));
+      const g = this._grabG || (this._grabG = c.getContext('2d'));
+      const finish = () => c.toBlob((blob) => {
         if (!blob || want < cine.best) return; // a better shot was kept while this one was encoding
         const old = cine.postcard, pend = [cine.want, cine.wantCap]; // a shot chosen since then, still waiting for its frame
         cine.want = want; cine.wantCap = cap; cine.took(URL.createObjectURL(blob));
         if (pend[0] > cine.best) { cine.want = pend[0]; cine.wantCap = pend[1]; }
         if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
       }, 'image/jpeg', 0.84);
+      if (typeof createImageBitmap === 'function') {
+        createImageBitmap(this.canvas, Math.round((W - sw) / 2), Math.round((H - sh) / 2), Math.max(1, Math.round(sw)), Math.max(1, Math.round(sh))).then((bmp) => {
+          g.imageSmoothingEnabled = false; g.drawImage(bmp, 0, 0, 480, 270); bmp.close(); finish();
+        }, () => {});
+      } else { g.imageSmoothingEnabled = false; g.drawImage(this.canvas, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, 480, 270); finish(); }
     } catch (e) { /* no postcard this time */ }
   }
 
@@ -312,7 +439,8 @@ class App {
     // the equip moment (step, below): the new part starts drawn back on its mount and is held there while the frame turns it to
     // the camera and the view closes on it; then it slides home, then the clamp and the lamp
     try { boltOn(this.showMech, slot); this.showMech.stwRelax = 0; } catch (e) { report('hangar:boltOn', e); /* pose only */ }
-    this.equipHold = { slot, t: 0, at: -1 }; this.userSpin = false;
+    this.equipHold = { slot, t: 0, at: -1 };
+    if (['bl', 'br', 'tail', 'mantle'].includes(slot)) this.userSpin = false;
     const m = this.showMech, hy = m.legs.hipY;
     m.sq = 0.14;
     if (slot === 'wl' || slot === 'wr') { const sd = slot === 'wl' ? 1 : -1; m.kick(sd, 1.3); m.spin(sd, 44); }
@@ -364,6 +492,7 @@ class App {
   launch(id) {
     const m = MISSION_BY_ID[id];
     if (!m || !computeStats(this.save.loadout).valid) { this.audio.play('error'); return; }
+    if (this.ui.ghostHub) this.ui.ghostHub(true);
     this.ui.clearScreen();
     this.skipCine = false;
     if (!this.save.seen[id]) {
@@ -371,27 +500,39 @@ class App {
     } else this._startBattle(m);
   }
   _startBattle(m) {
+    this._autoDeploy = !!this._fromTestStart || !!(m && m.bare);
+    this._fromTestStart = false;
+    const token = (this._loadN = (this._loadN || 0) + 1);
     // the frame on the hangar floor folds into its packed form before the screen goes (the same sequence it unfolds from on landing)
     const fold = this.state === 'hub' && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
-    if (fold) { try { document.querySelectorAll('#bleft, #sheet, .left.orders, .right.odetail, .ocard').forEach((n) => { n.style.transition = 'transform 0.2s ease, opacity 0.2s'; n.style.opacity = '0'; n.style.pointerEvents = 'none'; }); } catch (e) { report('launch:hidePanels', e); /* no panels up */ } } // the panels clear away so the fold can be seen
-    if (fold) { try { this.launchFold = new Unfold(this.showMech, 0.45, (n) => { if (n === 'arms') this.audio.play('equip', { vol: 0.5, pitch: 0.7 }); else if (n === 'legs') this.audio.play('vent', { vol: 0.4 }); }, -1); } catch (e) { this.launchFold = null; } setTimeout(() => this.ui.fade(true), fold); }
-    else this.ui.fade(true);
+    if (fold) {
+      try {
+        document.querySelectorAll('.topbar, #bleft, #sheet, .left.orders, .right.odetail, .ocard, .ocol, .obar, .bgo').forEach((n) => {
+          n.style.transition = 'transform 0.2s ease, opacity 0.2s';
+          n.style.opacity = '0';
+          n.style.pointerEvents = 'none';
+        });
+      } catch (e) { report('launch:hidePanels', e); }
+      try {
+        this.launchFold = new Unfold(this.showMech, 0.45, (n) => {
+          if (n === 'arms') this.audio.play('equip', { vol: 0.5, pitch: 0.7 });
+          else if (n === 'legs') this.audio.play('vent', { vol: 0.4 });
+        }, -1);
+      } catch (e) { this.launchFold = null; }
+      setTimeout(() => { if (token === this._loadN && this.ui.passPreFade) this.ui.passPreFade(); }, Math.max(0, fold - 165));
+      setTimeout(() => { if (token === this._loadN) { this.ui.fade(true, true); openLoading(this, m); } }, fold);
+    } else {
+      this.ui.fade(true, true);
+      openLoading(this, m);
+    }
     this.state = 'loading';
-    this.ready = false; // true once set-up and warm-up are done and the mission is running (tests wait on it: __hp.ready / __hp.start's promise)
-    const token = (this._loadN = (this._loadN || 0) + 1);
+    this.ready = false;
     setTimeout(() => { if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err)); }, 380 + fold);
   }
-  // The loading bar inside the fade screen (ui/loading.css): real progress through the set-up steps, with the step's name.
+  // The loading bar inside the fade screen (ui/loading.js, loading.css): real progress through the set-up steps, with the step's line.
   _loadBar(frac, key) {
-    const host = this.ui.fadeEl; if (!host) return;
-    let el = host.querySelector('.loadbar');
-    if (!el) {
-      el = document.createElement('div'); el.className = 'loadbar'; el.setAttribute('role', 'progressbar'); el.setAttribute('aria-valuemin', '0'); el.setAttribute('aria-valuemax', '100');
-      el.innerHTML = '<div class="track"><div class="fill"></div><div class="glint"></div></div><div class="lbl"></div>'; host.appendChild(el);
-    }
-    const f = clamp(frac, 0, 1), st = LOAD_STEPS[key];
-    el.querySelector('.fill').style.transform = 'scaleX(' + f.toFixed(3) + ')'; el.setAttribute('aria-valuenow', String(Math.round(f * 100)));
-    if (st) el.querySelector('.lbl').textContent = tx(st[1]);
+    const f = clamp(frac, 0, 1);
+    loadProgress(this, f, key);
     this.loadStep = key; this.loadFrac = f;
   }
   // Mission set-up, a step at a time behind the loading screen (docs/PERFORMANCE.md, rule 10): the page is handed back to the
@@ -434,15 +575,31 @@ class App {
     }
     this._loading = null;
     this._loadBar(1, 'ready');
+    this._readGate = false;
+    const gateRes = await loadGate(this);
+    if (token !== this._loadN || gateRes === 'abort') {
+      slices.clear(b); b.dispose(); warm.release();
+      if (gateRes === 'abort' && token === this._loadN) {
+        this.loading = false; this._hudFor = null; this._settleReady(false);
+        this.audio.play('doorOut');
+        this.ui.doorTransition('abort', () => {
+          dropLoading(); this.ui.fade(false); this.gotoHub('hangar');
+        });
+      }
+      return;
+    }
     this.battle = b;
     this.state = 'battle'; this.paused = false;
     this.input.captureKeys = true;
     this.canvas.style.cursor = '';
     if (this._hudFor !== b) this.ui.showHud(this.battle); // (already up when the warm-up ran)
     this._hudFor = null;
-    this.loading = false;
+    if (b.cine && b.cine.fly) this.ui.nameCard(tx(m.name), tx(m.goal), b.cine.fly.T - 0.4, this._readGate ? 'open quiet' : 'open');
     this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
+    const closed = closeLoading(this); // the hand-off: card away, pod launches, the loading bed fades under the music
     this.ui.fade(false);
+    if (!this.skipCine && !this.hold) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); followBattle(this.audio, b, 1 / 120, this.px); this.px.render(b.scene, 1 / 60, null); await closed; for (let i = 0; i < 4; i++) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); this.px.render(b.scene, 1 / 120, null); await paint(); } if (token !== this._loadN) { b.dispose(); warm.release(); return; } }
+    this.loading = false;
     if (this.query.get('god')) { this.battle.player.maxHp = this.battle.player.hp = 99999; }
     times.total = Math.round(performance.now() - t0);
     this.last = performance.now(); // the first frame of the mission is an ordinary step
@@ -459,6 +616,7 @@ class App {
     report('load', err);
     this.loading = false; this._loading = null; this._settleReady(false);
     try { warm.release(); } catch (e) { /* nothing held */ }
+    try { dropLoading(); } catch (e) { /* nothing up */ }
     try { this.ui.fade(false); this.gotoHub('missions'); toast(w('That order could not be set up. Nothing was lost; try it again.', 'MISSION SET-UP FAILED. NOTHING WAS LOST. TRY AGAIN.')); } catch (e) { report('load:recover', e); }
   }
   _endBattle() {
@@ -467,19 +625,24 @@ class App {
     this.battle.dispose();
     try { warm.release(); } catch (e) { report('warm:release', e); }
     this.battle = null;
-    if (this.ui) this.ui._mapBake = null;
+    if (this.ui) { this.ui._mapBake = null; this.ui._ha = {}; } // (_ha: the HUD's last readings, which name the boss it last showed)
     this.input.captureKeys = false;
     this.px.fx.glitch = 0; this.px.fx.flash = 0; this.px.fx.hurt = 0;
   }
   // Switch between the market layer and the war layer (hangar only; a mission keeps the layer it started in).
   toggleLayer() {
-    if (this.state !== 'hub') return;
-    if (!this.save.broke && !this.save.finished) return; // until the broadcaster falls (mission 5) there is only the market: the key cannot spoil the break
+    if (this.state !== 'hub' && this.state !== 'title') return;
+    if (!this.save.broke && !this.save.finished && this.save.theme !== 'horror') return; // until the broadcaster falls (mission 5) there is only the market: the key cannot spoil the break
+    const wasWar = Theme.idx === 1, onTitle = this.state === 'title';
     const n = Theme.name === 'horror' ? 'cozy' : 'horror';
-    this.save.theme = n; setTheme(n); this.saveNow();
-    this.audio.play('glitch', { vol: 0.4 }); this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.5);
-    this.gotoHub(this.ui.hubState.tab || 'hangar');
-    this.showMech.flash = 0.4;
+    this.audio.play('glitch', { vol: 0.38 });
+    this.ui.layerTransition(wasWar, () => {
+      this.save.theme = n; setTheme(n); this.saveNow();
+      this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.42);
+      if (onTitle) this.gotoTitle({ returning: true });
+      else this.gotoHub(this.ui.hubState.tab || 'hangar');
+      this.showMech.flash = 0.36;
+    });
   }
 
   togglePause(force) {
@@ -489,8 +652,13 @@ class App {
     this.audio.suspend(this.paused); // sound stops with the game; the pause menu's own clicks are silent by design
     this.input.endFrame();
   }
-  abortMission() { this.paused = false; this.gotoHub('missions'); }
-  retry() { const m = this.battle?.mission || this.lastMission; this.paused = false; this.ui.clearScreen(); this.ui.hideHud(); this._noFlyin = true; if (m) this._startBattle(m); }
+  abortMission() {
+    this.paused = false;
+    this.audio.suspend(false);
+    this.audio.play('doorOut');
+    this.ui.doorTransition('abort', () => { this.gotoHub('missions'); });
+  }
+  retry(o) { const m = this.battle?.mission || this.lastMission; this.atBoss = o && o.boss && m ? m.id : null; this.paused = false; this.ui.clearScreen(); this.ui.hideHud(); this._noFlyin = true; if (m) this._startBattle(m); } // retry({ boss: true }): back in at the boss, not at the start (bosskit.js startAtBoss)
 
   endMission(r) {
     const m = this.battle.mission, s = this.save;
@@ -547,32 +715,44 @@ class App {
     this.audio.mood = r.win ? 1 : -1; this.audio.setMusic(Theme.name + '-debrief'); // a slow version of the mission's tune under the result: brighter for a win, lower for a loss
     const cn = this.battle.cine;
     const why = (() => { try { if (r.win || !this.battle) return {}; const B = this.battle, P = B.player; let near = null, nd = 1e9; for (const e of B.enemies) { if (!e.alive || !e.def || !e.def.name) continue; const d = Math.abs(e.x - P.x) + Math.abs(e.z - P.z); if (d < nd) { nd = d; near = e; } } return { cause: near && nd < 40 ? tx(['Closest at the end: ', 'Closest hostile at the end: ']) + tx(near.def.name) : '', progress: B.obj && B.obj.text ? B.obj.text + (B.obj.progress != null ? ' (' + Math.round(B.obj.progress * 100) + '%)' : '') : '' }; } catch (e) { return {}; } })();
-    this.ui.showResult({ id: m.id, first: !!(r.win && r.first), rewards: r.rewards || [], cards: r.cards || [], ...why, win: r.win, lines, total, sub, stats: r.stats, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
+    this.ui.showResult({ id: m.id, first: !!(r.win && r.first), rewards: r.rewards || [], cards: r.cards || [], ...why, win: r.win, lines, total, sub, stats: r.stats, bossTip: r.bossTip || null, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
   }
   _afterResult(m, r) {
-    this.ui.clearScreen();
-    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) return this._realityBreak(); // once: afterwards the market is the dream kept on purpose, and it does not break again
+    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) { this.ui.clearScreen(); return this._realityBreak(); } // once: afterwards the market is the dream kept on purpose, and it does not break again
     const post = m.id + '_post';
     if (r.win && !m.final && !m.breaksReality && STORY[post] && !this.save.seen[post]) {
-      this._endBattle(); this.state = 'hub'; this._hangarView(); this.audio.setMusic(Theme.name + '-hub');
-      if (!Theme.idx) { this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.35); this.audio.play('glitch', { vol: 0.25 }); } // the shell slips for a moment
-      this.ui.dialogue(post, () => { this.save.seen[post] = true; this.saveNow(); this.gotoHub('hangar'); });
+      this.audio.play('doorIn');
+      this.ui.doorTransition('return-kitchen', () => {
+        this.ui.clearScreen();
+        this._endBattle(); this.state = 'hub'; this._snapHubCam = true; this._hangarView(); this.audio.setMusic(Theme.name + '-hub');
+        if (!Theme.idx) { this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.35); this.audio.play('glitch', { vol: 0.25 }); }
+        this.ui.dialogue(post, () => { this.save.seen[post] = true; this.saveNow(); this.gotoHub('hangar'); });
+      });
       return;
     }
     if (r.win && m.final && !this.save.finished) {
+      this.ui.clearScreen();
       this.save.finished = true; this.saveNow();
-      this._endBattle(); this.state = 'hub'; this._hangarView();
+      this._endBattle(); this.state = 'hub'; this._snapHubCam = true; this._hangarView();
       this.audio.setMusic(Theme.name + '-hub');
       // the lattice lets go: the war layer stutters, falls silent, and the kitchen lights come back on
       this.px.fx.glitch = 1; this.px.fx.flash = 1; this.audio.play('glitch'); this.audio.play('rumble');
       setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 500); setTimeout(() => { this.audio.play('win'); this.audio.play('chime'); }, 1300);
       this.ui.dialogue('m10_post', () => {
         this.state = 'epilogue'; this.audio.setMusic(Theme.name + '-epilogue');
-        this.ui.showEpilogue(this.save, () => { this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU'])); this.gotoHub('hangar'); });
+        this.ui.showEpilogue(this.save, () => {
+          this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU']));
+          this.audio.play('doorIn');
+          this.ui.doorTransition('return-kitchen', () => { this.gotoHub('hangar'); });
+        });
       });
       return;
     }
-    this.gotoHub(r.win ? 'hangar' : 'missions');
+    this.audio.play('doorIn');
+    this.ui.doorTransition(r.win ? 'return-kitchen' : 'return-orders', () => {
+      this.ui.clearScreen();
+      this.gotoHub(r.win ? 'hangar' : 'missions');
+    });
   }
   _realityBreak() {
     this.state = 'reveal';
@@ -596,7 +776,7 @@ class App {
     const p = b.player, st = (b._tw = b._tw || { t: 0, cool: 5, open: false, low: false, kills: 0, streakT: 0, streak: 0, heat: 0, wasHot: false, clean: 0, lastHp: p.hp, half: false });
     st.t += dt; st.cool -= dt;
     const ti = Theme.idx, who = ti ? 'T.A.B.S.' : 'Tabs';
-    const say = (pair, kind = 'good', gap = 16) => { if (st.cool > 0) return false; st.cool = gap; b.banner([who + ': ' + pair[0], who + ' // ' + pair[1]], kind, 2.6); return true; };
+    const say = (pair, kind = 'good', gap = 16) => { if (st.cool > 0 || (b.bannerQuiet && b.bannerQuiet())) return false; st.cool = gap; b.banner([who + ': ' + pair[0], who + ' // ' + pair[1]], kind, 2.6, 'fluff'); return true; }; // (quiet in a boss fight or a finale: guide-fix)
     // opening line about the build
     if (!st.open && st.t > 3.5) {
       st.open = true; const S = p.stats, P = S.parts, last = this.save.last;
@@ -653,16 +833,18 @@ class App {
     if (this.loading) { this.ui.update(dt); this.input.endFrame(); return; } // a mission is being set up behind the loading screen (_loadBattle): nothing is simulated or drawn
     const px = this.px;
     this._bleed(dt);
-    if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
+    if (this.state === 'vignette' && this.vignette) {
+      this.vignette.update(dt);
+    } else if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
+      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);
       if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); } // the results postcard
     } else {
       const title = this.state === 'title', dio = title && this.diorama && this.showMech.root.parent === this.diorama.anchor ? this.diorama : null;
-      if (dio) dio.update(dt); else this.hangar.update(dt);
+      if (dio) dio.update(dt, { dragging: this.dragging, turn: this.turn, audio: this.audio }); else this.hangar.update(dt);
       this.hangarFx.update(dt);
       const m = this.showMech;
       if (this.launchFold) this.launchFold.update(dt);
@@ -678,16 +860,16 @@ class App {
         tail: [hy + 0.6, 8.8, Q + Math.PI - 0.4], mantle: [hy + 1.4, 8.8, Q + Math.PI - 0.4], sl: [hy + 1.2, 8.6, -Q + 0.5], sr: [hy + 1.2, 8.6, 3 * Q - 0.5], ml: [hy + 0.8, 8.6, -Q + 0.5], mr: [hy + 0.8, 8.6, 3 * Q - 0.5], dash: [hy * 0.5 + 0.6, 8.4, Q + 0.5] };
       const V = VT[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : !title && this.ui.hubState.tab === 'missions' ? [5.6, 15.5, null] : [2.6, 11.5, null]); // on the mission list the frame stands smaller and lower, under the level preview
       if (this.photo) { const ks = this.input.keys; if (ks.has('KeyW')) this.photo.y = Math.min(7, this.photo.y + dt * 2.4); if (ks.has('KeyS')) this.photo.y = Math.max(0.4, this.photo.y - dt * 2.4); }
-      if (slot !== this.lastSlot) { this.lastSlot = slot; this.userSpin = false; this.spinIdle = 9; }
+      if (slot !== this.lastSlot) { this.lastSlot = slot; if (V[2] !== null && Math.abs(angDiff(this.turn, V[2])) > 1.35) this.userSpin = false; this.spinIdle = 9; }
       // The equip moment (set in pickPart): turn the new part to the camera, close the view on it, let it run home, hold about half a second.
       if (this.equipHold && (title || this.photo)) { if (this.equipHold.at < 0) m.stwRelax = 1; this.equipHold = null; }
       const EQ = this.equipHold, eqV = EQ ? VT[EQ.slot] || null : null;
       if (EQ) { EQ.t += dt;
-        if (EQ.at < 0 && EQ.t > 0.12 && (!eqV || !slot || Math.abs(angDiff(this.turn, eqV[2])) < 0.3 || EQ.t > 0.45)) { EQ.at = EQ.t; m.stwRelax = 1; this.boltT = 0.3; } // facing: let it go
+        if (EQ.at < 0 && EQ.t > 0.12 && (!eqV || !slot || this.userSpin || Math.abs(angDiff(this.turn, eqV[2])) < 0.3 || EQ.t > 0.45)) { EQ.at = EQ.t; m.stwRelax = 1; this.boltT = 0.3; } // facing: let it go
         if (EQ.at >= 0 && EQ.t - EQ.at > 0.6) this.equipHold = null; }
       this.spinIdle += dt;
       if (!this.dragging) {
-        if (eqV) this.turn += angDiff(this.turn, eqV[2]) * (1 - Math.exp(-14 * dt)); // the equip moment turns the new part to the camera, quickly
+        if (eqV && !this.userSpin) this.turn += angDiff(this.turn, eqV[2]) * (1 - Math.exp(-14 * dt)); // the equip moment turns the new part to the camera, quickly
         else if (V[2] !== null && !this.userSpin) this.turn += angDiff(this.turn, V[2]) * (1 - Math.exp(-4.5 * dt));
         else if (this.spinIdle > 3 && !this.photo) this.turn += dt * 0.3;
       }
@@ -706,15 +888,36 @@ class App {
       const hf = !title && !this.photo ? this.hFit : null, whole = hf && hf.vh > this.viewTarget[1];
       // during the equip moment the view closes on the slot itself (its place on the frame, from the build screen), still centred in the gap, so no panel covers it
       // (with reduced motion asked for, the view stays where it is: the part still turns to face and bolts home)
-      const eqA = EQ && hf && this.ui.build && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? this.ui.build.anchor(EQ.slot, this._eqA || (this._eqA = px.target.clone())) : null, camK = eqA ? 9 : 5;
-      this.camShift = damp(this.camShift, title ? 2.7 : hf ? hf.shift - (eqA ? eqA.dot(px.right) : 0) : 0, camK, dt);
-      px.viewHeight = damp(px.viewHeight, title ? (dio ? 9.4 : 7.6) : eqA ? Math.max(6.2, hf.vh * 0.64) : whole ? hf.vh : this.viewTarget[1], camK, dt);
-      this.camY = damp(this.camY, title ? 2.0 : (eqA ? eqA.y : whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0), camK, dt);
+      if (this._photoReturn && !this.photo) {
+        const pr = this._photoReturn, dy = angDiff(px.yaw, pr.yaw), de = pr.elev - px.elev;
+        if (Math.abs(dy) < 0.0015 && Math.abs(de) < 0.0015) { px.setAngles(pr.yaw, pr.elev); this._photoReturn = null; }
+        else px.setAngles(px.yaw + dy * (1 - Math.exp(-6.5 * dt)), damp(px.elev, pr.elev, 6.5, dt));
+      }
+      const noMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      const eqA = EQ && hf && this.ui.build && !noMotion ? this.ui.build.anchor(EQ.slot, this._eqA || (this._eqA = px.target.clone())) : null, camK = eqA ? 9 : 5;
+      const gShift = title ? (this.ui.settingsOpen ? 3.8 : 2.65) : hf ? hf.shift - (eqA ? eqA.dot(px.right) : 0) : 0;
+      const gVh = title ? (dio ? 11.45 : 8.4) : eqA ? Math.max(6.2, hf.vh * 0.64) : whole ? hf.vh : this.viewTarget[1];
+      const gY = title ? 2.1 : (eqA ? eqA.y : whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0);
+      if (this._snapHubCam) {
+        this._snapHubCam = false;
+        this.camShift = gShift;
+        px.viewHeight = gVh;
+        this.camY = gY;
+      } else {
+        this.camShift = Math.abs(this.camShift - gShift) < 0.002 ? gShift : damp(this.camShift, gShift, camK, dt);
+        px.viewHeight = Math.abs(px.viewHeight - gVh) < 0.002 ? gVh : damp(px.viewHeight, gVh, camK, dt);
+        this.camY = Math.abs(this.camY - gY) < 0.002 ? gY : damp(this.camY, gY, camK, dt);
+      }
       px.target.set(0, this.camY, 0).addScaledVector(px.right, -this.camShift);
       this.canvas.style.cursor = this.dragging ? 'grabbing' : 'grab';
       px.fx.glitch = Math.max(0, px.fx.glitch - dt * 0.35);
       px.fx.flash = Math.max(0, px.fx.flash - dt * 1.5);
-      if (Theme.idx && Math.random() < dt * 0.25) px.fx.glitch = Math.max(px.fx.glitch, 0.25);
+      if (title && this.titleFade !== undefined && this.titleFade < 1) {
+        this.titleFade = Math.min(1, this.titleFade + dt / 1.75);
+        px.fx.fade = this.titleFade * this.titleFade * (3 - 2 * this.titleFade);
+      }
+      if (this._titleCalm > 0) this._titleCalm = Math.max(0, this._titleCalm - dt);
+      if (Theme.idx && !(title && this._titleCalm > 0) && Math.random() < dt * 0.25) px.fx.glitch = Math.max(px.fx.glitch, 0.25);
       // before the break the kitchen itself slips now and then, more often the closer you get to the peak
       if (!Theme.idx && !title && !this.save.broke) {
         const prog = MISSIONS.slice(0, 5).filter((q) => this.save.missions[q.id]?.cleared).length;
@@ -745,7 +948,10 @@ class App {
 const MISSING = capability();
 if (MISSING.length) panel('This browser cannot run Harvest Protocol', 'The game needs ' + MISSING.join(', ') + ', which this browser or graphics driver does not offer.\n\nA current version of Chrome, Edge or Firefox with hardware acceleration switched on should work.', []);
 const app = MISSING.length ? null : new App();
-{ const boot = document.getElementById('boot'); if (boot) boot.remove(); } // the static splash from index.html
+if (app && !app.loading && !app.dead && !app.ctxLost) {
+  try { app.step(1 / 60); app.last = performance.now(); } catch (e) { report('boot:warm', e); }
+}
+{ const boot = document.getElementById('boot'); if (boot) requestAnimationFrame(() => { boot.classList.add('out'); setTimeout(() => boot.remove(), 420); }); } // the boot screen from index.html fades over an already-rendered first frame
 // build id and credits, bottom-left of the title and pause screens
 if (app) buildTag(typeof __BUILD__ !== 'undefined' ? __BUILD__ : null, () => app.state === 'title' || (app.paused && app.state === 'battle'));
 
@@ -771,12 +977,14 @@ if (app && DEBUG) window.__hp = {
   // all done. { warm: false } skips the warm-up; it is also skipped while the clock is held, unless { warm: true } asks for it.
   // Returns a promise of true once the mission is running (false if set-up failed): `await __hp.start('m1')`. Fire-and-forget
   // callers can poll `__hp.ready` instead (false from the call until then).
-  start(id, opts) { app.skipCine = !(opts && opts.cine); app.noWarm = !!(opts && opts.warm === false); app.forceWarm = !!(opts && opts.warm === true); app._startBattle(MISSION_BY_ID[id]); return app.whenReady(); },
+  start(id, opts) { app.skipCine = !(opts && opts.cine); app.noWarm = !!(opts && opts.warm === false); app.forceWarm = !!(opts && opts.warm === true); app._fromTestStart = true; app._startBattle(MISSION_BY_ID[id]); return app.whenReady(); },
   get ready() { return !!(app.ready && app.battle && app.state === 'battle'); },
   whenReady: () => app.whenReady(),
   slices, warm,
   theme(n) { app.save.theme = n; setTheme(n); app.saveNow(); app.gotoHub('hangar'); },
   win() { if (app.battle) app.battle._win(); },
+  // live squads, one a line: template, state, members and their slots (formations.js). squads(true) also pins the list on screen.
+  squads(show) { const T = app.battle && app.battle.tactics; if (!T || !T.forms) return ''; if (show !== undefined) T.forms.show(!!show); return T.readout(); },
   advance(ms) { const n = Math.ceil(ms / (1000 / 60)); for (let i = 0; i < n; i++) app.step(1 / 60); },
 };
 if (app && DEBUG) window.render_game_to_text = () => {

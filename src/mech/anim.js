@@ -1,3 +1,4 @@
+// @ts-check
 // Character animation layered on top of the rig: loose parts that lag and sway, anticipation and squash,
 // faces that react, weapons that heat up and get grubby, and a signature idle / victory move per animal.
 // Everything here is additive: Mech.update lays down the base pose each frame, then MechAnim.update adjusts it.
@@ -12,30 +13,30 @@ const hash = (s) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 
 
 // ---- moves: p runs 0..1, w is an in/out envelope, o collects offsets, E is how broadly this layer plays it ----
 const MOVES = {
-  hop: (p, w, o, E) => { const j = Math.abs(Math.sin(p * TAU)); o.y += j * 0.45 * E * w; o.sy += (j - 0.4) * 0.12 * E * w; o.arm -= j * 0.5 * w; },
+  hop: (p, w, o, E) => { const j = Math.abs(Math.sin(p * TAU)); o.y += j * 0.45 * E * w; o.sy += (j - 0.4) * 0.12 * E * w; o.arm -= j * 0.5 * w; o.wagB += Math.sin(p * TAU * 2) * 0.5 * w; },
   tuck: (p, w, o) => { o.headZ -= w * 0.34; o.y -= w * 0.22; o.pitch += w * 0.16; o.sy -= w * 0.08; o.headP += w * 0.2; },
   wag: (p, w, o, E) => { const s = Math.sin(p * TAU * 3); o.roll += s * 0.15 * w * E; o.yaw += Math.cos(p * TAU * 3) * 0.2 * w; o.wagB += s * w; },
-  spin: (p, w, o, E) => { o.yaw += ease(p) * TAU; o.y += w * 0.2 * E; o.arm -= w * 0.4; },
+  spin: (p, w, o, E) => { o.yaw += ease(p) * TAU; o.y += w * 0.2 * E; o.arm -= w * 0.4; o.wagB += Math.sin(p * TAU * 2) * 0.7 * w; },
   flex: (p, w, o, E) => { o.arm -= w * 1.3; o.pitch -= w * 0.14; o.sx += w * 0.06 * E; o.headP -= w * 0.15; },
-  wiggle: (p, w, o, E) => { const s = Math.sin(p * TAU * 4); o.roll += s * 0.13 * w * E; o.y += Math.abs(s) * 0.08 * w * E; o.headY += s * 0.2 * w; },
+  wiggle: (p, w, o, E) => { const s = Math.sin(p * TAU * 4); o.roll += s * 0.13 * w * E; o.y += Math.abs(s) * 0.08 * w * E; o.headY += s * 0.2 * w; o.wagB += s * 0.85 * w; },
   salute: (p, w, o) => { o.armR -= w * 1.55; o.headP -= w * 0.1; o.pitch -= w * 0.05; },
   nod: (p, w, o) => { o.headP += Math.sin(p * TAU * 2) * 0.3 * w; },
   stomp: (p, w, o, E) => { const s = Math.sin(p * TAU * 2); o.y -= Math.abs(s) * 0.14 * w; o.roll += s * 0.13 * w * E; o.sy -= Math.abs(s) * 0.05 * w * E; },
-  shimmy: (p, w, o, E) => { const s = Math.sin(p * TAU * 5); o.yaw += s * 0.13 * w; o.roll -= s * 0.07 * w * E; o.arm -= w * 0.25; },
-  stretch: (p, w, o, E) => { o.sy += w * 0.13 * E; o.arm -= w * 0.95; o.headP -= w * 0.28; o.pitch -= w * 0.08; o.mouth += w * 0.6; },
+  shimmy: (p, w, o, E) => { const s = Math.sin(p * TAU * 5); o.yaw += s * 0.13 * w; o.roll -= s * 0.07 * w * E; o.arm -= w * 0.25; o.wagB += s * 0.9 * w; },
+  stretch: (p, w, o, E) => { o.sy += w * 0.13 * E; o.arm -= w * 0.95; o.headP -= w * 0.28; o.pitch -= w * 0.08; o.mouth += w * 0.6; o.wagB += Math.sin(p * TAU) * 0.45 * w; },
   bow: (p, w, o) => { o.pitch += w * 0.48; o.headP += w * 0.28; o.arm += w * 0.2; },
-  roar: (p, w, o, E) => { o.pitch -= w * 0.24; o.headP -= w * 0.4; o.arm -= w * 0.55; o.mouth += w; o.sx += w * 0.05 * E; },
+  roar: (p, w, o, E) => { o.pitch -= w * 0.24; o.headP -= w * 0.4; o.arm -= w * 0.55; o.mouth += w; o.sx += w * 0.05 * E; o.wagB += Math.sin(p * TAU * 3) * 0.6 * w; },
   peck: (p, w, o) => { o.headP += Math.abs(Math.sin(p * TAU * 3)) * 0.45 * w; o.headZ += Math.abs(Math.sin(p * TAU * 3)) * 0.08 * w; },
-  coil: (p, w, o, E) => { const s = Math.sin(p * TAU * 2); o.yaw += s * 0.38 * w; o.headY -= s * 0.4 * w; o.headP -= w * 0.18; o.y += w * 0.14 * E; },
-  strut: (p, w, o, E) => { const s = Math.sin(p * TAU * 4); o.headZ += s * 0.1 * w; o.y += Math.abs(s) * 0.05 * w * E; o.pitch -= w * 0.08; },
+  coil: (p, w, o, E) => { const s = Math.sin(p * TAU * 2); o.yaw += s * 0.38 * w; o.headY -= s * 0.4 * w; o.headP -= w * 0.18; o.y += w * 0.14 * E; o.wagB -= s * 0.95 * w; },
+  strut: (p, w, o, E) => { const s = Math.sin(p * TAU * 4); o.headZ += s * 0.1 * w; o.y += Math.abs(s) * 0.05 * w * E; o.pitch -= w * 0.08; o.wagB += s * 0.5 * w; },
   pound: (p, w, o) => { const s = Math.sin(p * TAU * 4); o.armL -= Math.max(0, s) * 0.9 * w; o.armR -= Math.max(0, -s) * 0.9 * w; o.pitch -= w * 0.1; o.mouth += w * 0.5; },
-  wave: (p, w, o) => { o.armL -= w * 1.4; o.roll += Math.sin(p * TAU * 3) * 0.06 * w; o.headY += w * 0.2; },
-  shiver: (p, w, o, E) => { o.roll += Math.sin(p * TAU * 12) * 0.035 * w * E; o.sy -= w * 0.04; o.arm += w * 0.15; },
+  wave: (p, w, o) => { o.armL -= w * 1.4; o.roll += Math.sin(p * TAU * 3) * 0.06 * w; o.headY += w * 0.2; o.wagB += Math.sin(p * TAU * 3) * 0.55 * w; },
+  shiver: (p, w, o, E) => { o.roll += Math.sin(p * TAU * 12) * 0.035 * w * E; o.sy -= w * 0.04; o.arm += w * 0.15; o.wagB += Math.sin(p * TAU * 10) * 0.45 * w; },
   // a sleeper waking: one long yawn with both arms up, then down onto its seat, a nod, and a look round
   wakesit: (p, w, o, E) => { const q = p * 1.25, up = Math.sin(clamp(q / 0.42, 0, 1) * PI), s = ease(clamp((q - 0.34) / 0.3, 0, 1)), look = clamp((q - 0.68) / 0.2, 0, 1); o.arm -= up * 1.25 - s * 0.25; o.headP += -up * 0.34 + s * 0.26 - look * 0.2; o.headY += Math.sin(look * PI) * 0.35; o.sy += up * 0.1 * E - s * 0.05; o.sx += s * 0.04; o.mouth += up * 0.8; o.pitch -= up * 0.1 + s * 0.12; o.y -= s * 0.1; o.roll += Math.sin(q * TAU * 1.5) * 0.03 * s; },
   // a look round: left, right, and back to the front (the hangar plays it when a head is pointed at; it used to fall through to a nod)
   scan: (p, w, o) => { o.headY += Math.sin(p * TAU) * 0.7 * w; o.headP -= w * 0.08; o.yaw += Math.sin(p * TAU) * 0.12 * w; },
-  cheer: (p, w, o, E) => { const j = Math.abs(Math.sin(p * TAU * 1.5)); o.y += j * 0.4 * E * w; o.arm -= w * 1.35; o.headP -= w * 0.2; o.mouth += w; o.sy += (j - 0.4) * 0.1 * E * w; },
+  cheer: (p, w, o, E) => { const j = Math.abs(Math.sin(p * TAU * 1.5)); o.y += j * 0.4 * E * w; o.arm -= w * 1.35; o.headP -= w * 0.2; o.mouth += w; o.sy += (j - 0.4) * 0.1 * E * w; o.wagB += Math.sin(p * TAU * 4) * 0.85 * w; },
 };
 // [idle flourish, victory] for each head; anything not listed is dealt a pair by its name
 const SIGNATURE = {
@@ -80,6 +81,7 @@ export class MechAnim {
     this.headBase = head.position.clone();
     const id = (m.loadout.head || '').replace(/^head_/, ''), h = hash(id);
     this.sig = SIGNATURE[id] || [IDLES[h % IDLES.length], WINS[(h >>> 4) % WINS.length]];
+    /** @type {any[]} */ this.dang = []; // loose parts (filled by _dangly)
     this._dangly();
     this._weapons();
   }
@@ -163,10 +165,11 @@ export class MechAnim {
     const moving = speed > 0.4, alert = !!s.alert || m.fireT < 1.2;
 
     // ---- world motion in the frame of the aim ----
-    const ax = (s.vx - this.pvx) / Math.max(dt, 1e-4), az = (s.vz - this.pvz) / Math.max(dt, 1e-4); this.pvx = s.vx; this.pvz = s.vz;
+    const vx = Number.isFinite(s.vx) ? s.vx : 0, vz = Number.isFinite(s.vz) ? s.vz : 0, aim = Number.isFinite(s.aim) ? s.aim : 0;
+    const ax = (vx - this.pvx) / Math.max(dt, 1e-4), az = (vz - this.pvz) / Math.max(dt, 1e-4); this.pvx = vx; this.pvz = vz;
     const y = s.y || 0, vy = (y - this.py) / Math.max(dt, 1e-4); this.py = y;
-    const sa = Math.sin(s.aim), ca = Math.cos(s.aim);
-    const fa = clamp(ax * sa + az * ca, -60, 60), ra = clamp(ax * ca - az * sa, -60, 60), fv = s.vx * sa + s.vz * ca;
+    const sa = Math.sin(aim), ca = Math.cos(aim);
+    const fa = clamp(ax * sa + az * ca, -60, 60), ra = clamp(ax * ca - az * sa, -60, 60), fv = vx * sa + vz * ca;
 
     // ---- 15. signature moves and held poses ----
     if (!this.lod) {
@@ -191,7 +194,14 @@ export class MechAnim {
     torso.rotation.y += o.yaw;
     torso.position.y += o.y;
     for (const a of m.arms) { // a swing winds up against its direction, then the whole body follows through
-      if (a.swing > 0) { const ph = 1 - a.swing, f = ph < 0.2 ? -(ph / 0.2) * 0.3 : ph < 0.5 ? -0.3 + ease((ph - 0.2) / 0.3) * 0.8 : 0.5 * (1 - (ph - 0.5) / 0.5); torso.rotation.y += -a.side * f * 0.55 * (0.5 + E * 0.5); torso.rotation.x += Math.max(0, f) * 0.12; }
+      if (a.cock > 0.05) { torso.rotation.x -= a.cock * (a.swStyle === 'slam' ? 0.15 : 0.08); torso.rotation.y += a.side * a.cock * 0.18; }
+      if (a.swing > 0) {
+        const ph = 1 - a.swing, f = ph < 0.2 ? -(ph / 0.2) * 0.3 : ph < 0.5 ? -0.3 + ease((ph - 0.2) / 0.3) * 0.8 : 0.5 * (1 - (ph - 0.5) / 0.5);
+        const st = a.swStyle || 'slash', sd = a.swDir || 1;
+        if (st === 'thrust') { torso.rotation.y += -a.side * f * 0.26; torso.rotation.x += f * 0.22; }
+        else if (st === 'slam') { torso.rotation.y += -a.side * f * 0.16; torso.rotation.x += f * 0.32; }
+        else { torso.rotation.y += -a.side * sd * f * 0.55 * (0.5 + E * 0.5); torso.rotation.x += Math.max(0, f) * 0.12; }
+      }
       const v = o.arm + (a.side > 0 ? o.armL : o.armR);
       if (v) { if (a.upper) a.upper.rotation.x += v; else a.pivot.rotation.x += v * 0.7; }
     }

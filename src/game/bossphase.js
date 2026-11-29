@@ -1,3 +1,4 @@
+// @ts-check
 // Boss phases. Every boss crosses two thresholds (66% and 33% hull). Each crossing changes the arena:
 // stalls collapse, hazard patches open on the floor, reinforcements arrive, and for a moment the other layer shows through.
 import { Theme } from '../core/theme.js';
@@ -10,11 +11,12 @@ const NAMES = [['Second helping!', 'PHASE TWO // HULL BREACH'], ['Last course!',
 // Call after a boss loses health.
 export function bossPhase(b, g) {
   if (!b || b.hp <= 0 || !b.maxHp || g.state !== 'play') return;
+  if (b.bk) return; // seam (bosskit.js): a boss on the kit has its own phases (data/bosses.js); this template is for those not yet moved over
   const f = b.hp / b.maxHp, want = f < 0.33 ? 2 : f < 0.66 ? 1 : 0;
   if (want <= (b.phase || 0)) return;
   b.phase = want;
   const fx = g.fx, pl = g.player, war = !!Theme.idx, x = b.x, z = b.z;
-  g.banner(NAMES[want - 1], 'warn', 1.8);
+  g.banner(NAMES[want - 1], 'warn', 1.8, 'safe');
   g.hitstop(0.12); fx.shake(0.6);
   if (g.px && g.px.fx) { g.px.fx.flash = Math.max(g.px.fx.flash || 0, 0.45); g.px.fx.glitch = 1; }
   g.audio.play('glitch', { vol: 0.7 }); g.audio.play('warn3', { vol: 0.7 });

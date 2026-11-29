@@ -1,3 +1,4 @@
+// @ts-check
 // Every change this game makes to three.js itself, in one place.
 //
 // PINNED: written against three 0.170.0 (package.json pins the exact version). These patches lean on how that version walks
@@ -23,8 +24,8 @@ export const THREE_PINNED = '170';
   if (!P._hpLazy) {
     P._hpLazy = true;
     const add = P.add;
-    P.add = function (o) { if (arguments.length === 1 && o && o.isObject3D) o.matrixWorldNeedsUpdate = true; else for (let i = 0; i < arguments.length; i++) if (arguments[i] && arguments[i].isObject3D) arguments[i].matrixWorldNeedsUpdate = true; return add.apply(this, arguments); };
-    P.updateMatrix = function () {
+    P.add = function (o) { if (arguments.length === 1 && o && o.isObject3D) o.matrixWorldNeedsUpdate = true; else for (let i = 0; i < arguments.length; i++) if (arguments[i] && arguments[i].isObject3D) arguments[i].matrixWorldNeedsUpdate = true; return add.apply(this, /** @type {any} */ (arguments)); };
+    P.updateMatrix = /** @this {THREE.Object3D} */ function () {
       const p = this.position, q = this.quaternion, s = this.scale; let c = this._hpM;
       if (c === undefined) c = this._hpM = new Float64Array(10);
       else if (c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q._x && c[4] === q._y && c[5] === q._z && c[6] === q._w && c[7] === s.x && c[8] === s.y && c[9] === s.z) return;

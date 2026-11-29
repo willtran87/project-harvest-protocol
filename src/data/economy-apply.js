@@ -1,3 +1,4 @@
+// @ts-check
 // Runs the price layer over the part, driver and extras lists as soon as it is imported, and lines the payout constants up
 // with data/economy.js. Import this before anything reads a price (main.js does, first thing).
 import { PART_LIST } from '../mech/parts.js';

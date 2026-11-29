@@ -1,3 +1,4 @@
+// @ts-check
 // One place for things that go wrong.
 //   report(tag, err)   log a fault once per tag and count it (use in catch blocks that used to swallow errors)
 //   guard(tag, fn)     run fn; on a throw, report it and, after LIMIT throws, stop calling that tag (returns undefined)
@@ -41,7 +42,7 @@ export function guard(tag, fn) {
 export function installHandlers() {
   if (typeof window === 'undefined' || window.__hpFaultsOn) return;
   window.__hpFaultsOn = true;
-  window.addEventListener('error', (e) => { report('window:' + (e.filename ? e.filename.split('/').pop().split('?')[0] + ':' + e.lineno : 'error'), e.error || e.message); });
+  window.addEventListener('error', (e) => { report('window:' + (e.filename ? (e.filename.split('/').pop() || '').split('?')[0] + ':' + e.lineno : 'error'), e.error || e.message); });
   window.addEventListener('unhandledrejection', (e) => { report('promise', e.reason); });
 }
 

@@ -1,3 +1,4 @@
+// @ts-check
 // Arena props. Each adds geometry to the builder at its current origin and
 // returns a footprint { hx, hz, h } (h < 1.2 = low cover: blocks movement, not shots).
 const H = Math.PI / 2;

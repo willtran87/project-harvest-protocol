@@ -1,0 +1,30 @@
+{
+  // Type checking for plain JavaScript (docs/TYPES.md). Nothing is emitted and nothing here reaches the bundle.
+  // Files opt in one at a time with `// @ts-check` on their first line; shared shapes live in src/types/*.d.ts.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false, // opt-in per file; `npm run typecheck:all` (tests/typecheck.mjs --all) reports on everything
+    "noEmit": true,
+    "target": "ES2022", // same as vite.config.js build.target
+    "module": "ESNext",
+    "moduleResolution": "bundler", // resolves like Vite: bare `three/addons/...` through package exports, no forced extensions
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"], // import.meta.env and css imports for src; node: modules for tests
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+
+    // Strictness chosen for JSDoc-typed JavaScript:
+    "strictNullChecks": true, // "restoring a value that was never saved", "reading a list that does not exist"
+    "strictBindCallApply": true,
+    "strictFunctionTypes": true,
+    "noImplicitThis": true,
+    "noImplicitAny": false, // off for now: an unannotated parameter is `any`, so a file can opt in before every function is typed
+    "useUnknownInCatchVariables": false,
+    "noFallthroughCasesInSwitch": true,
+    // allowUnreachableCode left at its default (an editor hint, not an error): the code switches pieces off with `if (false)`
+    "forceConsistentCasingInFileNames": true // CI is Linux, development is Windows
+  },
+  "include": ["src", "tests"],
+  "exclude": ["dist", "node_modules", "tests/tmp"]
+}

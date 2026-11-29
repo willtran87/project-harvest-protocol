@@ -1,3 +1,4 @@
+// @ts-check
 // Arena construction, collision, line of sight, and flow-field navigation.
 import * as THREE from 'three';
 import { report } from '../core/report.js';
@@ -70,7 +71,7 @@ function texturedPlane(size, tex, y) {
 export const SHAPE_OF = { cross: 'trail', piers: 'islands', ring: 'lake', line: 'ell', open: 'arena', maze: 'ringroad', parade: 'pier', halls: 'cross', gauntlet: 'crescent' };
 const CHOKE = 4.9, STREET = 6.6; // half-widths: the narrowest lane still leaves a route its 6 clear after the edge wobble
 export function makeShape(kind, h, seed, opts) { // (exported for the mission list's level preview: pure maths, no scene)
-  const P = [], D = [], ST = [], GT = [], HT = []; // HT: raised ground this shape asks for, [kind, district index, top half-size x, z, tiers] (placed by buildWorld, see "height")
+  const P = /** @type {any[]} */ ([]), D = /** @type {any[]} */ ([]), ST = /** @type {any[]} */ ([]), GT = /** @type {any[]} */ ([]), HT = /** @type {[string, number, number, number, number][]} */ ([]); // HT: raised ground this shape asks for, [kind, district index, top half-size x, z, tiers] (placed by buildWorld, see "height")
   const disc =(u, v, r) => P.push([0, u * h, v * h, r * h]);
   const lane = (u0, v0, u1, v1, w) => P.push([1, u0 * h, v0 * h, u1 * h, v1 * h, w]);
   const room = (u, v, hu, hv) => P.push([4, u * h, v * h, hu * h, hv * h]);
@@ -248,7 +249,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const T = A.themes[ti];
   const P = { ...T.pal, ...((opts.pal && opts.pal[ti]) || {}), bgc: T.bg };
   // the war layer's props were near-black on a dark floor: what things are made of is lifted to mid-dark values (the floor stays put)
-  if (horror) { const c = new THREE.Color(), hsl = {}; for (const k of ['metal', 'metalD', 'stone', 'stoneD', 'wood', 'woodD', 'cloth1', 'cloth2', 'cloth3', 'plant']) { if (typeof P[k] !== 'number') continue; c.set(P[k]).getHSL(hsl); if (hsl.l < 0.34) { c.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), Math.min(0.36, hsl.l * 1.45 + 0.05)); P[k] = c.getHex(); } } }
+  if (horror) { const c = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 }; for (const k of ['metal', 'metalD', 'stone', 'stoneD', 'wood', 'woodD', 'cloth1', 'cloth2', 'cloth3', 'plant']) { if (typeof P[k] !== 'number') continue; c.set(P[k]).getHSL(hsl); if (hsl.l < 0.34) { c.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), Math.min(0.36, hsl.l * 1.45 + 0.05)); P[k] = c.getHex(); } } }
   const WMAT = horror ? warWorldMat() : undefined; // war-layer props and scenery carry a cold rim light, as held frames do
   const PLACE = PLACES[opts.place] || PLACES[arenaId] || null; // what makes this mission's level its own (places.js)
   const rng = makeRng(seed * 1013 + ti * 0 + 7);
@@ -259,7 +260,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const inside = (x, z) => sdf(x, z) > 0.6;
   const sdL = SHP.sdLand, WL = WATER_LEVEL, CUT = SHP.edge !== 'town'; // the land as drawn (no bridged lanes); water and cliff levels cut the floor to it
   // anything placed straight into the scene during the build is checked against the footprint at the end
-  const _sceneAdd = scene.add, _added = [];
+  const _sceneAdd = scene.add; /** @type {any[]} */ const _added = [];
   scene.add = function (...o) { for (const k of o) _added.push(k); return _sceneAdd.apply(scene, o); };
   scene.background = new THREE.Color((opts.bg && opts.bg[ti]) ?? T.bg);
   // time of day in the market: each course is a little later than the last
@@ -324,9 +325,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   }
 
   // ---------- layout: avenues, plaza, market grid ----------
-  const obstacles = [];
-  const emitters = [];
-  const crowd = [], live = { cheer: 0 };
+  /** @type {any[]} */ const obstacles = [];
+  /** @type {any[]} */ const emitters = [];
+  /** @type {any[]} */ const crowd = []; /** @type {any} */ const live = { cheer: 0 };
   const keep = [...(opts.keep || [])];
   const placed = [];
   // the reservation map: lanes, gates and the drop point are claimed before anything is put down
@@ -349,13 +350,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const mask = MASK[LAY] || MASK.cross;
   const SKIP = { maze: 0.08, open: 0.5, piers: 0.1, ring: 0.1, line: 0.12 }[LAY] ?? 0.26;
   const hasRing = !['piers', 'ring', 'line', 'open'].includes(LAY);
-  const lanes = [], spots = { interactive: [], vendors: [], walkers: [] };
+  const lanes = /** @type {any[]} */ ([]), spots = /** @type {{ interactive: any[], vendors: any[], walkers: any[] }} */ ({ interactive: [], vendors: [], walkers: [] });
   // ---------- height: stepped terraces and ringed courts (the shape asks for them by district: makeShape HT) ----------
   // Each is a stack of plain rectangles, every one a step higher than the one round it: broad steps on all sides, so anything on
   // legs walks up from anywhere and the flat navigation grid needs no ramps or rails. They are found here, before anything is put
   // down: props stand on a level part or off it (never across a riser), the tram and the routes go round, and the ground is
   // claimed so nothing is planned onto it later. world.steps holds the rectangles; world.heightAt (and structures.js) read them.
-  const steps = [], feats = [], TREAD = 1.8;
+  const steps = /** @type {any[]} */ ([]), feats = /** @type {any[]} */ ([]); const TREAD = 1.8;
   const hAt = (x, z) => { let y = 0; for (let i = 0; i < feats.length; i++) { const f = feats[i]; if (Math.abs(x - f.x) > f.ox || Math.abs(z - f.z) > f.oz) continue; for (const s of f.rects) if (s.y > y && Math.abs(x - s.x) <= s.hx && Math.abs(z - s.z) <= s.hz) y = s.y; } return y; };
   const flat = (x, z, rad) => { if (!feats.length) return true; const y = hAt(x, z), q = rad + 0.4; for (const [a, c] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (hAt(x + a * q, z + c * q) !== y) return false; return true; };
   {
@@ -404,7 +405,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       }
       feats.push({ kind, x, z, hx, hz, ox, oz, y: court ? rise * 2 : n * rise, rects, di }); steps.push(...rects);
     }
-    PLAN.steps = steps;
+    /** @type {any} */ (PLAN).steps = steps;
   }
   // A pool of light on the ground under a landmark (additive, fades to nothing at the rim).
   const lightPool = (x, z, r, color, k) => {
@@ -465,7 +466,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // running the same way; across a plaza or a court they are left out, and long strips are cut into lengths so each is judged where it lies.
   const box0 = b.box.bind(b);
   const streetish = (x, z, ax, az) => { const lim = SHP.kind === 'ringroad' ? 40 : 10.5, s = sdf(x, z); if (s < 0.6 || s > lim) return false; const a = sdf(x + ax * 7, z + az * 7), c = sdf(x - ax * 7, z - az * 7); return a > 0.3 && c > 0.3 && a < lim + 3 && c < lim + 3; };
-  b.box = (c, w, h, d, x, y, z, rx, ry, rz) => {
+  b.box = (c, w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
     if (h > 0.14 || (Math.abs(x) < 1.3 && w < 3 && d < 3)) return box0(c, w, h, d, x, y, z, rx, ry, rz); // solid things and the tram line are not paving
     const alongZ = d >= w, L = alongZ ? d : w, ax = alongZ ? 0 : 1, az = alongZ ? 1 : 0;
     if (L <= 8) return streetish(x, z, ax, az) ? box0(c, w, h, d, x, y, z, rx, ry, rz) : b;
@@ -541,7 +542,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   if (cpos) {
     centerpiece = PLACE && PLACE.center && PLACE_CENTER[PLACE.center] ? PLACE_CENTER[PLACE.center](P, horror) : buildCenterpiece(arenaId, P, horror);
     centerpiece.group.position.set(cpos[0], 0, cpos[1]);
-    centerpiece.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    centerpiece.group.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(centerpiece.group); centerpiece.group.userData.turns = true; // (parts of it move by themselves: tests/supports.browser.mjs)
     for (const bx of centerpiece.boxes) obstacles.push({ x: cpos[0] + bx.x, z: cpos[1] + bx.z, hx: bx.hx, hz: bx.hz, h: bx.h, alive: true });
     placed.push({ x: cpos[0], z: cpos[1], r: 5.5 });
@@ -701,7 +702,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         for (const s of [1, -1]) { addBridge(s * 24, 0, false, AV * 2 + 3.6); lane(s * RING, 0, 2.2, RING - 4); lane(0, s * RING, RING - 4, 2.2); }
     }
     // things to set off on purpose: bells, hanging signs, carts to tip into cover
-    for (const [kind, count] of [['icart', 4], ['isign', 3], ['ibell', 2]]) for (let i = 0, t = 0; i < count && t < 200; t++) {
+    for (const [kind, count] of /** @type {[string, number][]} */ ([['icart', 4], ['isign', 3], ['ibell', 2]])) for (let i = 0, t = 0; i < count && t < 200; t++) {
       const onX = lr.chance(0.5), off = (AV + 2.7) * lr.sign(), along = lr.range(9, half - 9) * lr.sign();
       const x = onX ? off : along, z = onX ? along : off;
       if (LAY === 'parade' && Math.abs(x) < 9) continue;
@@ -890,7 +891,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         if (flat(wx, wz, 3.2)) { b.at(wx, f.y, wz, 0); addStatic(lowWall(b, P, lr, horror), wx, wz, 0); b.at(wx + 1.9, f.y, wz + 1.1, HP2); addStatic(lowWall(b, P, lr, horror), wx + 1.9, wz + 1.1, 1); b.at(0, 0, 0, 0); }
       }
     }
-    const sm = hb.build(WMAT); sm.userData.dyn = true; /* never cut up for the breakable props that stand on it (destruct.js) */ sm.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(sm);
+    const sm = hb.build(WMAT); sm.userData.dyn = true; /* never cut up for the breakable props that stand on it (destruct.js) */ sm.traverse((/** @type {any} */ o) => { o.matrixAutoUpdate = false; o.updateMatrix(); if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(sm);
   }
   for (const d of districts) {
     const dr = makeRng(seed * 131 + d.id * 977 + 3);
@@ -985,7 +986,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   }
 
   // ---------- travelling levels: gates between one space and the next ----------
-  const stages = SHP.stages.map((s, i) => ({ id: i, x: s.x, z: s.z, r: s.r, gate: null, open: false }));
+  /** @type {any[]} */ const stages = SHP.stages.map((s, i) => ({ id: i, x: s.x, z: s.z, r: s.r, gate: null, open: false }));
   const gates = [];
   SHP.gates.forEach((g, i) => {
     const gb = new Builder(P), w = g.w + 1.4;
@@ -1007,7 +1008,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
 
   // ---------- what lies beyond the edge: water, town blocks, or cliff ----------
   const waterMats = [];
-  let edgeInfo = { TH: 0, off: 1.3, gateways: [] };
+  /** @type {any} */ let edgeInfo = { TH: 0, off: 1.3, gateways: [] };
   const eb = new Builder(P);
   {
     const EDGE = SHP.edge, quads = [];
@@ -1180,8 +1181,8 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       // picked per level from its seed so the two ends differ and levels differ; a tunnel only where the line really meets the edge
       const ei = u === 0 ? 0 : 1, ORD = [1, 2, 3, 0], pick = (i) => ORD[(seed + i * (1 + ((seed >> 2) & 1)) + i) % 4];
       let style = pick(ei); const other = pick(1 - ei);
-      if (style === 1 && !(T.edges && T.edges[ei])) style = [2, 3, 0].find((q) => q !== other);
-      if (ei === 1 && style === T.ends[0]) style = [2, 3, 0, 1].find((q) => q !== T.ends[0] && (q !== 1 || (T.edges && T.edges[1])));
+      if (style === 1 && !(T.edges && T.edges[ei])) style = [2, 3, 0].find((q) => q !== other) ?? 0;
+      if (ei === 1 && style === T.ends[0]) style = [2, 3, 0, 1].find((q) => q !== T.ends[0] && (q !== 1 || (T.edges && T.edges[1]))) ?? 0;
       // the barn's clock tower is 17 tall: at an end on the camera's side it would stand in front of 20 units of floor. A low design there.
       if (style === 3) { const ex = T.ax + T.dx * u, ez = T.az + T.dz * u; let hides = false; for (const hh of [6, 10, 14, 17]) if (sdf(ex - 1.2247 * hh, ez - 1.2247 * hh) > 1.5) hides = true; if (hides) style = [2, 0].find((q) => q !== (ei === 1 ? T.ends[0] : -1)) ?? 2; }
       (T.ends = T.ends || [])[ei] = style;
@@ -1224,7 +1225,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       if (axial) { put(2.25, zm, 0.4, len / 2); put(-2.25, zm, 0.4, len / 2); put(0, z0, 2.2, 0.3); } else for (const lz of [z0, zm, z1]) { put(2.25, lz, 0.5, 0.5); put(-2.25, lz, 0.5, 0.5); }
       PLAN.claim('BIG', { x: T.ax + T.dx * zm, z: T.az + T.dz * zm, r: 4.2 }, 0, 'tram door');
     }
-    const tm = tb.build(); tm.position.set(T.ax, 0, T.az); tm.rotation.y = T.yaw; tm.userData.dyn = true; tm.traverse((m) => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; } }); scene.add(tm);
+    const tm = tb.build(); tm.position.set(T.ax, 0, T.az); tm.rotation.y = T.yaw; tm.userData.dyn = true; tm.traverse((/** @type {any} */ m) => { if (m.isMesh) { m.receiveShadow = true; m.castShadow = true; } }); scene.add(tm);
   }
   // ---------- navigation grid ----------
   const N = half * 2;
@@ -1349,11 +1350,12 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     return hit;
   };
   // Ray vs. shot-blocking obstacles. Returns distance (or maxT) and sets ray.ob.
-  const ray = { ob: null }, edgeOb = { x: 0, z: 0, hx: 0.6, hz: 0.6, h: 9, alive: true, edge: true, sturdy: true };
+  /** @type {{ ob: any }} */ const ray = { ob: null }, edgeOb = { x: 0, z: 0, hx: 0.6, hz: 0.6, h: 9, alive: true, edge: true, sturdy: true };
   const rayHit = (x, z, dx, dz, maxT) => {
     let best = maxT; ray.ob = null;
     for (const o of obstacles) {
       if (!o.alive || o.h < 1.2) continue;
+      if (o.roofSkip && Math.abs(x - o.x) <= o.hx + 0.4 && Math.abs(z - o.z) <= o.hz + 0.4) continue;
       let t0 = 0, t1 = best;
       if (Math.abs(dx) < 1e-8) { if (Math.abs(x - o.x) > o.hx) continue; }
       else { let a = (o.x - o.hx - x) / dx, c = (o.x + o.hx - x) / dx; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
@@ -1437,7 +1439,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     return false;
   };
   // decks are filled in by whoever builds raised structures: { x, z, hx, hz, y, ramps: [{ x, z, hx, hz, axis: 'x'|'z', dir: 1|-1 }] }
-  const decks = [];
+  /** @type {any[]} */ const decks = [];
   const heightAt = (x, z) => {
     let y = BR.heightAt(x, z); // bridge decks (a pontoon rides below the bank, so this can be negative)
     if (feats.length) { const hs = hAt(x, z); if (hs > y) y = hs; } // stepped terraces and courts
@@ -1574,16 +1576,17 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   };
 
   const look = { ...LOOKS[Theme.name], ...(T.look || {}) };
+  /** @type {any} */
   const W = {
     live,
     shape: { kind: SHP.kind, edge: SHP.edge, travel: SHP.travel, bounds: { minX: -half, maxX: half, minZ: -half, maxZ: half } }, inside, sdf, maskGrid: { N, half, data: maskG },
     districts, districtAt, district: null, onDistrict: null, randomSpot, snap, reachable,
     stages, stage: 0, stageLock: false, onStage: null, openGate(i) { const ok = openGate(i); if (ok) W.stage = Math.max(W.stage, i + 1); return ok; },
-    decks, steps, heights: feats, stepAt: hAt, heightAt, navDir, navDirty(o) { if (time > 0) { navWant = true; if (o) navPatch(o); } else { rebuildNav(); navCache.clear(); } }, cull,
+    decks, steps, heights: feats, stepAt: hAt, heightAt, navDir, navDirty(o) { if (o && o.nonav) return; if (time > 0) { navWant = true; if (o) navPatch(o); } else { rebuildNav(); navCache.clear(); } }, cull,
     arena: A, theme: T, pal: P, half, obstacles, lights, look, horror,
     layout: LAY, plan: PLAN, tramLine, corridor: SHP.corridor, layoutCheck(game) { return PLAN.check(game); }, lanes, spots, AV, RING, hasRing, inLane(x, z) { for (const l of lanes) if (Math.abs(x - l.x) < l.hx && Math.abs(z - l.z) < l.hz) return true; return false; },
     collide, rayHit, ray, los, edgePoint, freePoint, spawnPoint, center: cpos, makeFlow, computeFlow, flowDir, rebuildNav, update,
-    removeObstacle(o) { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } W.navDirty(o); }, // (the routes: at once round it, in full within 0.15 s)
+    removeObstacle(o) { o.alive = false; if (o.mesh) { o.mesh.traverse((m) => m.geometry && m.geometry.dispose()); scene.remove(o.mesh); } if (!o.nonav) W.navDirty(o); }, // (the routes: at once round it, in full within 0.15 s)
     addObstacle(o) { obstacles.push(o); W.navDirty(o); return o; },
     dispose() { for (const d of disposables) d.dispose(); for (const wm of waterMats) wm.dispose(); BR.dispose(); if (W.waterLife) W.waterLife.dispose(); },
     // the border: water level, the land as drawn, bridges and the boat lanes under them, and the places things come in by

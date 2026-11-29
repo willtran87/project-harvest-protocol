@@ -1,3 +1,4 @@
+// @ts-check
 // Signature moves. Every kind of hostile has one large attack that is drawn on the ground before it lands
 // (see telegraph.js for the shapes), a wind-up pose and sound, and a punish window afterwards.
 // Elites chain a second, larger move. Bosses run arena-scale attacks that reshape the level.
@@ -5,6 +6,10 @@ import { Theme } from '../core/theme.js';
 import { clamp, angDiff, rand } from '../core/util.js';
 import { tele } from './telegraph.js';
 import { impact } from './drops.js';
+import { bossRun, kitTick } from './bosskit.js';
+import { stageOf } from './bossstage.js';
+import { ink } from './marks.js';
+import { TOUGH, liftOf } from '../data/tough.js';
 
 const war = () => Theme.idx === 1;
 const say = (g, e, a, b, cls = 'warn') => g.floatText(e.x, 4.2, e.z, war() ? b : a, cls);
@@ -332,7 +337,7 @@ const MOVES = {
     cd: [10, 13], expose: 1.0, can: (e, t, d) => d < 26,
     start(e, g, t, M) {
       const n = e.def.elite ? 7 : 4, a0 = rand(6.283);
-      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.283, r = i % 2 ? 5.5 : 3.5; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.6, t: 1.2 + i * 0.15, dmg: 18, src: e, sound: 'land', then: (o) => g.pending.push({ t: 0.01, type: 'swarm', x: o.x, z: o.z, opts: { noDrop: true } }) }); }
+      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.283, r = i % 2 ? 5.5 : 3.5; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 2.6, t: 1.2 + i * 0.15, dmg: 18, src: e, sound: 'land', then: (o) => g.pending.push({ t: 0.01, type: 'swarm', x: o.x, z: o.z, opts: { noDrop: true, handler: e } }) }); }
       say(g, e, 'Chicks, go!', 'LAUNCHING'); g.audio.play('spawn'); if (e.mech) e.mech.backFire(1.2);
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.6) wind(e); return M.t > 1.0; },
@@ -445,7 +450,7 @@ function finish(e, g, M, cut) {
     if (k === 'nova' || e.chainN < (e.def.ai === 'heavy' ? 3 : 2)) { const tg = e._tgt; if (tg && tg.alive) { begin(e, g, tg, k, { second: k === 'nova' || e.chainN >= (e.def.ai === 'heavy' ? 2 : 1), partner: true }); return; } }
   }
   e.chainN = 0;
-  e.mcd = rand(base.cd[0], base.cd[1]) * MOVE.cd * (e.def.elite ? 0.8 : 1);
+  e.mcd = rand(base.cd[0], base.cd[1]) * MOVE.cd * (e.def.elite ? 0.8 : 1) * (e.isBoss || !(liftOf(e.rtype || e.type, e.def) > 1) ? 1 : TOUGH.moveGap); // (a sturdier, harder-hitting hostile winds up its big moves less often: data/tough.js moveGap)
   const ex = cut ? 0 : base.expose + (e.exposeBonus || 0); e.exposeBonus = 0;
   if (ex > 0 && e.alive) { e.exposeT = ex; e.markT = Math.max(e.markT || 0, ex); if (e.mech) e.mech.slump(0.45); if (ex > 1.1) say(g, e, 'Open!', 'EXPOSED', war() ? 'grim' : 'cozy'); }
 }
@@ -454,16 +459,51 @@ function finish(e, g, M, cut) {
 // (one more once `crowd` hostiles are on the field), `gap` the least time between two starting.
 export const MOVE = { cd: 0.55,budget: 3, crowd: 9, gap: 0.55 };
 
+// ---------------------------------------------------------------------------------------------
+// The back line's jobs (roles.js reads these; every number is a knob). Distances in metres, times in seconds, damage at tier 0
+// before the kind's own multiplier (data/tough.js eases it like any other hit).
+// Siege: the kind stops, takes `deploy` to set up (legs out, tube raised), then drops `n` shells a salvo on a marked area, one
+// every `beat`; each shell has its own landing circle that fills for `warn` (never under 0.7). The first shell of a salvo is on
+// where you stand, the rest fall anywhere within `area` of it: walk out of the ring and it is harmless. It packs up (`pack`) and
+// moves when you come within `close`, and waits `again` before setting up somewhere else. `stay`: keeps shelling salvo after
+// salvo (re-marking the area on you after `rest`) instead of moving after one. `over`: what its arc clears (roofs always stop it).
+export const SIEGE = {
+  artillery: { deploy: 1.6, pack: 1.0, close: 13, min: 15, range: 36, n: 5, beat: 0.95, rest: 2.2, warn: 1.05, r: 2.8, area: 4.2, dmg: 34, h: 9, over: 8, again: 3, stay: true, lead: 0.5 },
+  bomber: { deploy: 0.8, pack: 0.5, close: 9, min: 10, range: 25, n: 4, beat: 0.6, rest: 0, warn: 0.95, r: 2.5, area: 3.0, dmg: 26, h: 6, over: 3.7, again: 1.6, stay: false, lead: 0.4 },
+};
+// Suppression: a gunner holding one of the FIRE turns (enemies.js FIRE.slots: total gunfire does not rise) rakes a lane instead of
+// firing its ordinary shots. The lane is marked for `wind`, then live for `hold`; it turns after you at `turn` rad/s and stops
+// at the first solid thing. Standing in it costs `d0` a tick at first, rising to `d1` after `ramp` seconds inside (it cools at
+// `cool` times that rate once you are out). No shove, no slow, no stun. `cd`: pause before the same gunner does it again.
+export const SUPPRESS = { kinds: { heavy: 1, turret: 1 }, wind: 0.85, hold: 3.2, len: 24, wid: 3.2, turn: 0.42, tick: 0.2, d0: 2, d1: 8, ramp: 2.4, cool: 1.5, min: 7, cd: [8, 11], first: [2, 6] };
+// Lancer: the aim line starts `wid0` wide, follows you at `turn` rad/s and tightens to `wid1` over `aim` seconds; it stops
+// following `lock` before the shot. Anything solid cuts the line (and the shot); out of sight for `lose` and the shot is
+// given up. When you come within `close` it leaves for a new place about `relDist` away (not again within `relAgain`).
+export const SNIPE = { aim: 1.15, lock: 0.32, wid0: 2.6, wid1: 0.7, turn: 2.4, len: 46, dmg: 42, hitW: 0.4, cd: [2.2, 3.0], range: 40, close: 12, lose: 0.45, relDist: 15, relT: 3.2, relAgain: 7 };
+// spot: a spotter that has had you in sight for `lock` has you painted (a mark on you and a line back to it) until it is stopped,
+//   stunned or loses sight for `hold`: siege salvos then come at `beat` times their usual interval and scatter `acc` as wide.
+// jam: a jammer hides a patch of the minimap `r` across; the patch sits within `off` of the jammer, so it shows roughly where to look.
+// decoy: every `every` it draws `n` false marks (radius `r`, lasting `T`) near you; they are drawn hollow and flickering, and nothing lands.
+// back: a ranged or support member with you within `near` and not at least `clear` behind its squad's front line walks to
+//   `behind` the line (decided every `think`, blended into its movement at weight `w`).
+export const ROLE = {
+  spot: { lock: 1.2, hold: 0.4, range: 28, beat: 0.7, acc: 0.3 },
+  jam: { r: 15, off: 4.5, pulse: 1.4 },
+  decoy: { every: [3.6, 5.2], n: 2, r: 2.6, T: 1.3, near: 4.5, range: 24 },
+  back: { near: 10.5, clear: 2, behind: 6, think: 0.4, w: 0.85, say: 9 },
+};
+
 // Called from Enemy.update. Returns true while a move (or its recovery) has control of the hostile.
 export function sigMove(e, dt, tgt, dist, active) {
   const g = e.game;
-  if (e.isBoss) { bossMoves(e, dt); return false; }
+  if (e.isBoss) return bossMoves(e, dt) === true; // seam (bosskit.js): true while a boss on the kit is winding up, recovering or down, so its own walking and guns wait
+  if (e.bk && bossRun(e, dt) === true) return true; // (boss-fights) a mini-boss or mid-boss with a kit def (miniboss.js): its signature attack has the body (a move of its own in hand is dropped below as interrupted); otherwise its own move carries on
   const def = MOVES[e.def.ai];
   if (!def || e.def.holo) return false;
   e._tgt = tgt;
   if (e.chainT > 0) e.chainT -= dt;
   if (e.guardT > 0) { e.guardT -= dt; if (e.guardT <= 0) e.guard = null; }
-  if (e.def.elite && (e.auraT = (e.auraT || 0) - dt) <= 0) { e.auraT = 0.6; g.fx.ring(e.x, e.z, e.radius + 0.5, e.radius + 0.9, 0.6, war() ? 0xe9b22a : 0xffd84a, 1.6, 0.1); }
+  if (e.def.elite && (e.auraT = (e.auraT || 0) - dt) <= 0) { e.auraT = 0.6; g.fx.ring(e.x, e.z, e.radius + 0.5, e.radius + 0.9, 0.6, ink('threat'), 1.6, 0.1); } // (an elite's aura is a hostile's ring: the threat colour, marks.js)
   const M = e.mv;
   if (M) {
     if (g.time - M.last > 0.35) { finish(e, g, M, true); return false; } // interrupted (stunned): the move is lost
@@ -538,6 +578,8 @@ const BNAMES = { lane: ['Clean sweep!', 'LANE STRIKE'], cross: ['Criss-cross!', 
 
 export function bossMoves(b, dt, kind) {
   const g = b.game, pl = g.player;
+  stageOf(g); // (boss-fights) g.stage: the arena's cover, light and music, which a boss's data reaches as c.g.stage (bossstage.js)
+  { const r = bossRun(b, dt, kind); if (r !== undefined) return r; } // seam (bosskit.js): a boss with an entry in data/bosses.js runs on the kit; the rest of this function is the old fixed-order timer for those not yet moved over
   const S = b._bm || (b._bm = { cd: 6.5, i: 0, set: SETS[kind || (b.def && b.def.ai)] || SETS.warden });
   if (!pl || !pl.alive || g.state !== 'play' || !(b.hp > 0) || b.alive === false || b.state === 'intro' || b.state === 'drop') return;
   S.cd -= dt;
@@ -559,6 +601,6 @@ export function forceBoss(b, key) { bossMoves(b, 0); if (b._bm) { b._bm.force = 
 
 // Other modules (archetypes.js) add their own kinds' moves to the table, and a once-a-frame tick of their own.
 // The same budget, gap, punish window and forceMove then apply to them. `mvKit` is the toolkit the moves above are written with.
-const TICKS = [];
+const TICKS = [kitTick]; // (bosskit.js: a boss's marks, strikes and meters, once a frame; costs nothing in a battle with no boss on the kit)
 export function registerMoves(m, tick) { Object.assign(MOVES, m); if (tick) TICKS.push(tick); }
 export const mvKit = { strike, sched, land, wind, face, hold, aimAt, inCircle, inLane, inCone, say, cam, begin };

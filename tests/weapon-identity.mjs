@@ -1,3 +1,4 @@
+// @ts-check
 // Prints each weapon's effect signature (muzzle / flight / impact / linger shapes) and fails when a weapon
 // has none or two weapons share the same four-part signature.  Run: node tests/weapon-identity.mjs
 import { PART_LIST } from '../src/mech/parts.js';

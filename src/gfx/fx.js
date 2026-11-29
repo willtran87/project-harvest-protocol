@@ -1,3 +1,4 @@
+// @ts-check
 import { TUNE } from '../core/tune.js';
 // Effects: instanced cube particles (lit + emissive), fireballs, ground rings,
 // beams, pooled point lights, scorch decals, screen shake.
@@ -32,6 +33,8 @@ export const legFamily = (id) => LEGFAM[id] || 'foot';
 class PSys {
   constructor(scene, max, glow, soft = false) {
     this.max = max; this.n = 0; this.glow = glow; this.soft = soft; // soft = market layer: rounded blobs and twinkles that drift
+    /** @type {(() => boolean) | null} */ this.gate = null;   // Fx sets it: drop new particles while the frame is thin
+    /** @type {Function | null} */ this.pixTo = null;        // Fx sets it: hand a particle to the pixel sprite sheet instead
     const f = (k = 1) => new Float32Array(max * k);
     this.p = f(3); this.v = f(3); this.life = f(); this.maxLife = f();
     this.s0 = f(); this.s1 = f(); this.c0 = f(3); this.c1 = f(3);
@@ -42,7 +45,7 @@ class PSys {
     const mesh = (this.mesh = new THREE.InstancedMesh(soft ? (glow ? new THREE.OctahedronGeometry(0.66, 0) : new THREE.IcosahedronGeometry(0.62, 1)) : new THREE.BoxGeometry(1, 1, 1), mat, max));
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.setColorAt(0, _c.set(0xffffff));
-    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    /** @type {THREE.InstancedBufferAttribute} */ (mesh.instanceColor).setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.count = 0;
     if (glow) mesh.layers.set(1);
@@ -67,7 +70,7 @@ class PSys {
 
   update(dt) {
     const { p, v, life, maxLife, s0, s1, c0, c1, grav, drag, rot, rotV, bounce } = this;
-    const m = this.mesh.instanceMatrix.array, col = this.mesh.instanceColor.array;
+    const m = this.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (this.mesh.instanceColor).array;
     let i = 0;
     while (i < this.n) {
       life[i] -= dt;
@@ -104,7 +107,7 @@ class PSys {
     }
     this.mesh.count = this.n;
     this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor.needsUpdate = true;
+    /** @type {THREE.InstancedBufferAttribute} */ (this.mesh.instanceColor).needsUpdate = true;
   }
   clear() { this.n = 0; this.mesh.count = 0; }
 }
@@ -119,12 +122,14 @@ export class Fx {
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.horror = !!opts.horror;
+    /** @type {((x: number, z: number) => number) | null} */ this.groundY = null; // floor height under a mark (structures.js sets it)
+    this._flickT = 0; this._fx = 0; this._fz = 0; this._hz0 = false; // flicker() state
     this.px = opts.px || null; // the pixel renderer, for screen-space lights, shockwaves and haze (optional)
     this.sched = [];
     { // ribbons behind fast shots: one tapered triangle per shot per frame
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 0, -1], 3)); g.setIndex([0, 1, 2]);
       const mat = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.9 : 0.7 });
-      const m = new THREE.InstancedMesh(g, mat, 320); m.layers.set(1); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      const m = new THREE.InstancedMesh(g, mat, 320); m.layers.set(1); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
       scene.add(m); this.st = { m, n: 0, max: 320 };
     }
     { // impact frames: flat shapes that face the camera for a few frames
@@ -152,7 +157,7 @@ export class Fx {
     // turns the sheet off and the pools draw their own meshes again.
     { const toPix = (glow) => (x, y, z, vx, vy, vz, life, s0, s1, c0, c1, grav, drag, bounce, k) => {
         const sp = this.sp; if (!sp || !sp.ok || !sp.pix || !sp.usePix) return false;
-        const hz = this.horror, big = Math.max(s0, s1); let kind, o;
+        const hz = this.horror, big = Math.max(s0, s1); let kind, /** @type {any} */ o;
         if (glow) { const fast = vx * vx + vy * vy + vz * vz > 30; kind = big > 0.62 ? 'halo' : fast ? 'sliver' : 'ember'; o = { k: Math.max(k * (hz ? 1.25 : 1), hz ? 1.6 : 1.1), bounce, along: fast && hz && big <= 0.62 ? 1 : 0 }; if (kind === 'halo') { o.spin = 0; o.rot = 0; } }
         else { kind = s1 > s0 * 1.25 && grav <= 2 ? 'puff' : 'shard'; o = { bounce }; }
         return sp.spawn(kind, x, y, z, vx, vy, vz, life, Math.max(0.05, s0 * 0.7), s1 * 0.7, c0, c1, grav, drag, o);
@@ -183,6 +188,7 @@ export class Fx {
       this.rings.push({ mesh, t: 0, T: 0, r0: 0, r1: 1, k: 1, color: new THREE.Color(), fade: true, live: false });
     }
     // beams
+    /** @type {any[]} beam pool: { mesh, halo, t, T, w, held, live } and the set()/release() a held beam gets */
     this.beams = [];
     const beamGeo = new THREE.BoxGeometry(1, 1, 1);
     beamGeo.translate(0, 0, 0.5);
@@ -273,7 +279,7 @@ export class Fx {
   mark(x, z, rx, rz = rx, a = 0, color = 0x000000, life = 8) {
     const k = this.mk, i = k.i++ % this.markMax;
     k.x[i] = x; k.z[i] = z; k.rx[i] = rx; k.rz[i] = rz; k.a[i] = a; k.life[i] = life; k.max[i] = life; (k.gy || (k.gy = []))[i] = this.groundY ? this.groundY(x, z) : 0;
-    this.marks.setColorAt(i, _c.set(color)); this.marks.instanceColor.needsUpdate = true;
+    this.marks.setColorAt(i, _c.set(color)); /** @type {THREE.InstancedBufferAttribute} */ (this.marks.instanceColor).needsUpdate = true;
     this.marks.count = Math.min(this.markMax, Math.max(this.marks.count, i + 1)); k.live = this.marks.count;
   }
   splat(x, z, r, color) { // a food splat (market) or a scorch (war)
@@ -367,7 +373,7 @@ export class Fx {
   decal(x, z, r, color) {
     const i = this.decalI++ % 70;
     this.decals.setColorAt(i, _c.set(color ?? (this.horror ? 0x08060a : SPLATS[i % SPLATS.length])));
-    this.decals.instanceColor.needsUpdate = true;
+    /** @type {THREE.InstancedBufferAttribute} */ (this.decals.instanceColor).needsUpdate = true;
     this._dm.makeScale(r, 1, r).setPosition(x, 0.035 + (i % 7) * 0.002, z);
     this.decals.setMatrixAt(i, this._dm);
     this.decals.count = Math.min(70, Math.max(this.decals.count, i + 1));
@@ -383,7 +389,7 @@ export class Fx {
     if (this.horror) {
       for (let i = 0; i < 6; i++) {
         const sp = rand(6, 18) * size;
-        this.glow.spawn(x + dx * 0.15, y, z + dz * 0.15, dx * sp + rand(-2.5, 2.5), rand(-1, 2), dz * sp + rand(-2.5, 2.5), rand(0.03, 0.08), 0.4 * size, 0.06, 0xffffff, 0xff7a1a, 0, 0, 0, 2.8);
+        this.glow.spawn(x + dx * 0.15, y, z + dz * 0.15, dx * sp + rand(-2.5, 2.5), rand(-1, 2), dz * sp + rand(-2.5, 2.5), rand(0.03, 0.08), 0.4 * size, 0.06, 0xffffff, color ?? 0xff7a1a, 0, 0, 0, 2.8); // the weapon's own colour (a soda carbine flashes blue, cryo icy, plasma green)
       }
       this.lit.spawn(x + dx * 0.4, y, z + dz * 0.4, dx * 2 + rand(-0.5, 0.5), rand(0.6, 1.4), dz * 2 + rand(-0.5, 0.5), rand(0.3, 0.5), 0.14 * size, 0.4 * size, 0x2a282e, 0x18161a, -0.3, 1.5);
       this.light(x + dx * 0.5, y + 0.3, z + dz * 0.5, color ?? 0xffb060, 7 * size, 0.06);
@@ -581,7 +587,7 @@ export class Fx {
     const o = S.n++ * 16, m = S.m.instanceMatrix.array, s = Math.sin(ang), c = Math.cos(ang);
     m[o] = c * wid; m[o + 1] = 0; m[o + 2] = -s * wid; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = 1; m[o + 6] = 0; m[o + 7] = 0;
     m[o + 8] = s * len; m[o + 9] = 0; m[o + 10] = c * len; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
-    _c.set(color); const cl = S.m.instanceColor.array, j = (o / 16) * 3; cl[j] = _c.r * k; cl[j + 1] = _c.g * k; cl[j + 2] = _c.b * k;
+    _c.set(color); const cl = /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).array, j = (o / 16) * 3; cl[j] = _c.r * k; cl[j + 1] = _c.g * k; cl[j + 2] = _c.b * k;
   }
 
   // ---------- destruction spectacle ----------
@@ -723,7 +729,7 @@ export class Fx {
         this.sp.still(hz ? 'crack' : 'plaster', t.x + s.lx * c + s.lz * sn, s.y + (t.gy || 0), t.z - s.lx * sn + s.lz * c, 0.22, s.age < 0.07 ? 0xffffff : hz ? 0x16121a : 0xfff4e6, s.age < 0.07 ? 0 : 1, (t.radius || 1) * 1.3); } }
     this.sp.update(dt, this.px && this.px.camera);
     { const l = this._load(); if (l > this.bud.peak) this.bud.peak = l; }
-    { const S = this.st; S.m.count = S.n; if (S.n) { S.m.instanceMatrix.needsUpdate = true; S.m.instanceColor.needsUpdate = true; } S.n = 0; }
+    { const S = this.st; S.m.count = S.n; if (S.n) { S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; } S.n = 0; }
     { const cam = this.px && this.px.camera;
       for (const k in this.hf) { const H = this.hf[k]; if (!H.live) continue; let any = false;
         for (let i = 0; i < H.max; i++) { const o = H.it[i]; let s = 0;

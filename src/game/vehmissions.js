@@ -17,7 +17,7 @@ import { control } from './control.js';
 
 export const VEHM = {
   crawler: {
-    mission: 'm9', at: 85, minFrom: 34,                 // seconds into the mission; how far from the player it enters. Not m4/m6/m8: their objectives use the boss slot
+    mission: 'm9', at: 105, minFrom: 34,                // seconds into the mission; how far from the player it enters. Not m4/m6/m8: their objectives use the boss slot
     name: ['The Banquet Roller', 'SIEGE CRAWLER // Road Warden'],
     hpMul: 0.42, dmgMul: 0.6, hamper: 'mend',           // against the roster crawler (hvehicles.js HVEH_DEFS.v_crawler); an orb from Tabs as it arrives
     phases: [0.66, 0.33], cdCap: [4.2, 3.2],            // hull shares that shift phase; move cooldown ceiling in phase 1 and 2
@@ -25,7 +25,7 @@ export const VEHM = {
     bounty: 240, orbs: ['mend', 'rapid'],
   },
   ambush: {
-    mission: 'm4', at: 70, minLen: 46,                  // seconds in; shortest route worth running
+    mission: 'm4', missions: ['m4', 'm6'], at: 70, minLen: 46, // seconds in; shortest route worth running
     speed: 3.0, gap: 2.6,                               // units per second; seconds between vehicles setting off
     cars: [['lead', 620], ['wagon', 460], ['guard', 560]],
     escorts: [['v_bike', 2]],
@@ -34,11 +34,17 @@ export const VEHM = {
     lead: { every: [7, 9], range: 15, T: 0.9, len: 14, wid: 2.8, dmg: 16 },   // the lead marks the road ahead of it and shunts down it
   },
   chase: {
-    missions: ['m8', 'm3'], slow: 0.32,                 // tram speed while the run is on (share of cruise)
+    missions: ['m8', 'm3', 'm1', 'm6'], slow: 0.32,     // tram speed while the run is on (share of cruise)
     bikes: 3, gunshipAfter: 3.5, minRide: 6,            // seconds on the roof that count as a run
     endAt: 12,                                          // this close to the end of the line counts as riding it out: the rider is set down 11 short of the doorway (structures.js), so the old 8 could never be met and every run read as lost
     bounty: 170, orb: 'rapid',
     board: { first: 5, every: [7, 10], max: 2, type: 'grunt', roofY: 2.7, halfWid: 1.3 }, // an outrider's passenger jumps aboard and fights on the roof
+  },
+  barge: {
+    missions: ['m2', 'm7'], at: 64, minLen: 36,
+    speed: 3.1, gap: 3.0,
+    boats: [[['spice', 'ammo'], 380], [['crates', 'crates'], 340], [['catering', 'barrels'], 360]],
+    each: 55, all: 135, orb: 'rapid',
   },
 };
 
@@ -48,6 +54,30 @@ export class VehMissions {
   constructor(game) {
     this.g = game; this.id = game.mission && game.mission.id; this.t = 0;
     this.centre = null; this.centreDone = false; this.amb = null; this.ambDone = false; this.run = null; this.runDone = false;
+    this.brg = null; this.brgDone = false; this._bargePool = [];
+  }
+
+  // behind the loading screen (battle.js, once hveh exists): the centrepiece crawler's hull is made now and kept hidden, so
+  // nothing is built when it rolls in (hvehicles.js prebuild; make() takes it)
+  prepare() {
+    const H = this.g.hveh; if (!H || !H.prebuild) return;
+    if (this.id === VEHM.crawler.mission) { H.prebuild('v_crawler', null, 1); H.prebuild('v_bike', null, 4); }
+    if ((VEHM.ambush.missions || [VEHM.ambush.mission]).includes(this.id)) H.prebuild('v_bike', null, 2);
+    if (VEHM.chase.missions.includes(this.id)) { H.prebuild('v_bike', null, VEHM.chase.bikes); H.prebuild('v_gunship', null, 1); }
+    if (VEHM.barge.missions.includes(this.id) && this.g.world && this.g.world.waterY != null) {
+      const w = war(), P = this.g.world.pal;
+      for (const [cg] of VEHM.barge.boats) {
+        const built = buildVehicle({ ...SPECS.boat(w), cargo: cg[w ? 1 : 0] }, P, w);
+        built.group.visible = false;
+        this.g.scene.add(built.group);
+        this._bargePool.push(built);
+      }
+    }
+    for (const id of this.g.roster || []) if (H.is(id)) H.prebuild(id, null, 1);
+  }
+  targets(et) {
+    const S = this.amb; if (S && !this.ambDone) for (const c of S.cars) if (c.alive && !c._gone && !c._out) et.push(c);
+    const B = this.brg; if (B && !this.brgDone) for (const c of B.cars) if (c.alive && !c._gone && !c._out) et.push(c);
   }
 
   update(dt) {
@@ -55,6 +85,7 @@ export class VehMissions {
     try { this._centre(dt); } catch (e) { if (!this._w1) { this._w1 = 1; report('vehmissions:centre', e); } this.centreDone = true; }
     try { this._ambush(dt); } catch (e) { if (!this._w2) { this._w2 = 1; report('vehmissions:ambush', e); } this._endAmbush(true); }
     try { this._chase(dt); } catch (e) { if (!this._w3) { this._w3 = 1; report('vehmissions:chase', e); } this.runDone = true; }
+    try { this._barge(dt); } catch (e) { if (!this._w5) { this._w5 = 1; report('vehmissions:barge', e); } this._endBarge(true); }
   }
 
   // ---- 41: the crawler as a centrepiece --------------------------------------------------------------------
@@ -70,6 +101,7 @@ export class VehMissions {
       if (!W.inside(E.x, E.z)) { const q = W.freePoint(E.x, E.z, 0, 8); E = { x: q.x, z: q.z }; }
       v = this.centre = H.make('v_crawler', E.x, E.z, { hpMul: C.hpMul, dmgMul: C.dmgMul, home: { x: E.x, z: E.z } });
       if (!v) { this.centreDone = true; return; }
+      if (g.entries) g.entries.stamp(v, 'drive'); // it rolls in from a gateway, announced by hvehicles.js make() (banner and ping): an entrance, for entries.js's guarantee
       v.name = tx(C.name); v.centre = true; v.phase = 0; v.noMod = true;
       if (C.hamper) { const q = W.freePoint(p.x, p.z, 4, 8); g.zones.orb(q.x, q.z, C.hamper); }
       if (!g.boss || !g.boss.alive) { g.boss = v; this.ownBoss = true; } // name card (cine.js) and the main bar; the director holds reinforcements while it is up
@@ -77,7 +109,7 @@ export class VehMissions {
     }
     if (v.alive) {
       const k = v.hp / v.maxHp, ph = k <= C.phases[1] ? 2 : k <= C.phases[0] ? 1 : 0;
-      if (ph > v.phase) { // phase shift: outriders join, and it works faster
+      if (ph > v.phase && !v.bk) { // phase shift: outriders join, and it works faster (not on the kit: its phases are data/bosses.js `crawler`)
         v.phase = ph; const list = C.escorts[ph - 1] || [];
         g.banner([ph === 1 ? 'The Roller calls its scooters!' : 'The Roller is boiling over!', ph === 1 ? 'CRAWLER // OUTRIDERS CALLED' : 'CRAWLER // OVERDRIVE'], 'warn', 2.4);
         if (list.length) g.spawnGroup(list.map((q) => [q[0], q[1]]), { delay: 0.8 });
@@ -90,7 +122,8 @@ export class VehMissions {
     this.centreDone = true; if (this.ownBoss && g.boss === v) g.boss = null;
     for (const w of H.wrecks) if (w.v === v) { w.T = 1e9; w.shrink = false; }
     const x = v.x, z = v.z, q = g.world.freePoint(x, z, 3.5, 6);
-    g.banner(['The road is clear!', 'SIEGE CRAWLER DESTROYED // ROAD CLEAR'], 'good', 2.8);
+    g.banner(['The road is clear!', 'SIEGE CRAWLER DESTROYED // ROAD CLEAR'], 'good', 2.8, 'obj:crawler');
+    if (g.cine && g.cine.defeat) { g.cine.finCd = 0; g.cine.finish(x, z, 1.1, true); g.cine.defeat(v); } // its last beat, like the other four (cine.js): the slow moment and its own line
     g.dropScrap(q.x, q.z, C.bounty); C.orbs.forEach((o, i) => g.zones.orb(q.x + (i ? 1.4 : -1.4), q.z, o));
     if (war() && g.remains && g.remains.addHeap) { try { g.remains.addHeap({ x: x - Math.sin(v.heading) * 3.4, z: z - Math.cos(v.heading) * 3.4, r: 2.4, wires: 8 }); } catch (e) { report('vehmissions:hullHeap', e); /* the hull alone will do */ } }
     else if (g.fx._confetti) g.fx._confetti(x, 3, z, 30);
@@ -98,7 +131,7 @@ export class VehMissions {
 
   // ---- 40: the convoy ambush -------------------------------------------------------------------------------
   _ambush(dt) {
-    const g = this.g, A = VEHM.ambush; if (this.ambDone || this.id !== A.mission) return;
+    const g = this.g, A = VEHM.ambush; if (this.ambDone || !(A.missions || [A.mission]).includes(this.id)) return;
     let S = this.amb;
     if (!S) {
       if (this.t < A.at || (g.boss && g.boss.alive)) return;
@@ -119,7 +152,7 @@ export class VehMissions {
       const car = new Vehicle(g, built, { x: a.x, z: a.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), hp: hp * (1 + (g.tier || 0) * 0.06), speed: A.speed, team: 1, crush: false, cost: 0.5, kind: 'chorus-' + kind,
         onWreck: (v) => { S.stopped++; const q = g.world.freePoint(v.x, v.z, 2.5, 5); g.dropScrap(q.x, q.z, A.each); g.floatText(v.x, 4, v.z, tx(['Cart stopped!', 'VEHICLE STOPPED']), 'good'); },
         onArrive: (v) => { if (!v.alive || v._gone) return; v._gone = true; S.away++; g.floatText(g.player.x, 4.6, g.player.z, tx(['One got through', 'ONE VEHICLE ESCAPED']), 'warn'); } });
-      car.setPath(S.pts, { loop: false, speed: A.speed }); car._role = kind; S.cars.push(car);
+      car.setPath(S.pts, { loop: false, speed: A.speed }); car._role = kind; car._asTarget = true; S.cars.push(car);
     }
     for (const c of S.cars) { if (c._gone && !c._out) { c._out = true; if (c._m && c._m.h) c._m.h.cancel(); try { c.dispose(); } catch (e) { report('vehmissions:carGone', e); } continue; } if (!c._out) { c.update(dt); this._carFight(c, dt); } }
     if (S.next >= A.cars.length && S.stopped + S.away >= A.cars.length) {
@@ -205,5 +238,51 @@ export class VehMissions {
     list.length = 0;
   }
 
-  dispose() { this._endAmbush(true); if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { report('vehmissions:dispose', e); } } this.amb = null; this.centre = null; this.run = null; }
+  // ---- 42: canal / harbor supply barge intercept -----------------------------------------------------------
+  _barge(dt) {
+    const g = this.g, B = VEHM.barge; if (this.brgDone || !B.missions.includes(this.id)) return;
+    let S = this.brg;
+    if (!S) {
+      if (this.t < B.at || (g.boss && g.boss.alive)) return;
+      const W = g.world, p = g.player, WLf = W && W.waterLife, lanes = (WLf && WLf.boats) || [];
+      let best = null, bl = 0;
+      for (const b of lanes) if (b.L && b.L.pts && b.L.pts.length >= 4 && b.len > bl) { bl = b.len; best = b.L.pts; }
+      if (!best || bl < B.minLen) { this.brgDone = true; return; }
+      let fi = 0, fd = -1;
+      for (let i = 0; i < best.length; i++) { const d = Math.hypot(best[i][0] - p.x, best[i][1] - p.z); if (d > fd) { fd = d; fi = i; } }
+      const nPts = Math.max(4, Math.ceil(best.length * 0.78)), pts = [];
+      for (let k = 0; k < nPts; k++) { const q = best[(fi + k) % best.length]; pts.push({ x: q[0], z: q[1] }); }
+      S = this.brg = { pts, cars: [], next: 0, nextT: 0, stopped: 0, away: 0 };
+      g.banner(['A pantry flotilla is crossing the canal. Tip every barge!', 'SUPPLY BARGES IN THE CHANNEL // SINK ALL THREE'], 'warn', 3.2);
+      g.audio.play('vehHorn', { vol: 0.75, pitch: 0.72 });
+      if (g.pings) { g.pings.push({ x: pts[0].x, z: pts[0].z, t: 0, T: 8, big: true }); g.pings.push({ x: pts[pts.length - 1].x, z: pts[pts.length - 1].z, t: 0, T: 8, big: false }); }
+    }
+    S.nextT -= dt;
+    if (S.next < B.boats.length && S.nextT <= 0) {
+      const [cg, hp] = B.boats[S.next++]; S.nextT = B.gap;
+      const a = S.pts[0], b = S.pts[1] || a, w = war();
+      let built = this._bargePool.pop();
+      if (built) built.group.visible = true;
+      else built = buildVehicle({ ...SPECS.boat(w), cargo: cg[w ? 1 : 0] }, g.world.pal, w);
+      const boat = new Vehicle(g, built, { x: a.x, z: a.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), hp: hp * (1 + (g.tier || 0) * 0.06), speed: B.speed, team: 1, solid: false, obstacle: false, crush: false, cost: 0.35, kind: 'chorus-barge', payoff: cg[w ? 1 : 0],
+        onWreck: (v) => { S.stopped++; const q = g.world.freePoint(v.x, v.z, 2.5, 9); g.dropScrap(q.x, q.z, B.each); g.floatText(v.x, (v.y || 0) + 3.6, v.z, tx(['Barge tipped!', 'BARGE SUNK']), 'good'); },
+        onArrive: (v) => { if (!v.alive || v._gone) return; v._gone = true; S.away++; g.floatText(g.player.x, 4.6, g.player.z, tx(['One sailed through', 'ONE BARGE ESCAPED']), 'warn'); } });
+      boat.setPath(S.pts, { loop: false, speed: B.speed }); boat._asTarget = true; S.cars.push(boat);
+    }
+    for (const c of S.cars) { if (c._gone && !c._out) { c._out = true; try { c.dispose(); } catch (e) { report('vehmissions:bargeGone', e); } continue; } if (!c._out) c.update(dt); }
+    if (S.next >= B.boats.length && S.stopped + S.away >= B.boats.length) {
+      if (S.away === 0) { const p = g.player, q = g.world.freePoint(p.x, p.z, 3, 6); g.dropScrap(q.x, q.z, B.all); g.zones.orb(q.x + 1.4, q.z, B.orb); g.banner(['Every barge tipped. The hampers are yours!', 'BARGES SUNK // CARGO RECOVERED'], 'good', 2.8); }
+      else g.banner([`${S.stopped} of ${B.boats.length} barges tipped`, `BARGES: ${S.stopped}/${B.boats.length} SUNK`], S.stopped ? 'info' : 'warn', 2.6);
+      this._endBarge(false);
+    }
+  }
+  _endBarge(force) { const S = this.brg; this.brgDone = true; if (!S) return; if (force) for (const c of S.cars) { if (!c._out) { c._out = true; try { c.dispose(); } catch (e) { report('vehmissions:bargeEnd', e); } } } }
+
+  dispose() {
+    this._endAmbush(true); this._endBarge(true);
+    if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { report('vehmissions:dispose', e); } }
+    if (this.brg) for (const c of this.brg.cars) { try { c.dispose(); } catch (e) { report('vehmissions:disposeBarge', e); } }
+    for (const b of this._bargePool) { b.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (b.group.parent) b.group.parent.remove(b.group); }
+    this._bargePool.length = 0; this.amb = null; this.brg = null; this.centre = null; this.run = null;
+  }
 }

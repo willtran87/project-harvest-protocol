@@ -1,8 +1,10 @@
+// @ts-check
 // Hub scene: the mech on a turntable. Cozy = "The Kitchen", horror = "Frame Bay".
 import * as THREE from 'three';
 import { Builder, toonMat } from '../gfx/build.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { Theme } from '../core/theme.js';
+export { buildDiorama } from './title-diorama.js';
 
 export function addLights(scene, def, shadowSize = 30) {
   const hemi = new THREE.HemisphereLight(def.hemi[0], def.hemi[1], def.hemi[2]);
@@ -236,7 +238,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
       back.update(dt, t);
       if (kitchen) kitchen.update(dt, t);
     },
-    dispose() { scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); }); tex.dispose(); },
+    dispose() { scene.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); }); tex.dispose(); },
   };
 }
 
@@ -267,61 +269,6 @@ function buildBackdrop(scene, horror) {
   return { update(dt, t) { for (const p of parts) { if (!horror) { const k = p.onX ? 'x' : 'z'; p.m.position[k] += dt * p.sp; if (p.m.position[k] > 20) p.m.position[k] = -18; } else { const a = Math.sin(t * p.sp + (p.ph || 0)) * 0.6; if (p.onX) p.m.rotation.z = a; else p.m.rotation.x = a; } } } };
 }
 
-// The title screen's diorama: the frame standing in a slice of market street (or what is under it).
-// Built in whichever layer Theme says at the time of the call.
-export function buildDiorama() {
-  const horror = Theme.idx === 1;
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(horror ? 0x0b100e : 0xbfe6f5);
-  const lights = addLights(scene, horror
-    ? { hemi: [0x6f8a86, 0x1a1418, 1.2], sun: [0xcfe6d8, 1.4], sunDir: [-0.5, 1, 0.5] }
-    : { hemi: [0xfff1dc, 0xc79a78, 1.2], sun: [0xfff2d6, 1.8], sunDir: [-0.5, 1, 0.5] }, 16);
-  lights.sun.target.position.set(0, 0, 0);
-  const tex = groundTexture(horror ? 'plate' : 'checker', horror ? [0x3a3f45, 0x2c3036, 0x15171b] : [0xf2e6cf, 0xe8c9a0, 0xb08a6a], horror ? 5 : 3);
-  const fg = new THREE.CircleGeometry(15, 28); fg.rotateX(-Math.PI / 2);
-  const uv = fg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 30 / TEX_UNITS, uv.getY(i) * 30 / TEX_UNITS);
-  const floor = new THREE.Mesh(fg, toonMat({ vertexColors: false, map: tex })); floor.receiveShadow = true; scene.add(floor);
-  const b = new Builder();
-  // the island's rim, and the sea or the pit it stands in
-  b.cyl(horror ? 0x15171b : 0x9a6a55, 15.3, 14.6, 1.2, 28, 0, -0.62, 0);
-  b.cyl(horror ? 0x070a09 : 0x7cc6dc, 40, 40, 0.2, 24, 0, -1.4, 0);
-  const W = horror ? { wood: 0x2a2c30, woodD: 0x1c1e22, a1: 0x4a2a26, a2: 0x3a3f45, post: 0x3a3f45, lamp: 0xff3b2a, crate: 0x33373c, leaf: 0x2a3a30, leaf2: 0x1e2a24 } : { wood: 0xb07a4a, woodD: 0x8a5a36, a1: 0xd8553a, a2: 0xfaf3e4, post: 0x8a5a36, lamp: 0xffd27a, crate: 0xc89a5a, leaf: 0x5fa052, leaf2: 0x7fc06a };
-  // stalls behind and beside the frame (the camera looks in from +x, +z)
-  const stalls = [[-6.5, -3.5, 0.5], [-2.5, -7, 0], [3.5, -8, -0.3], [-8.5, 2.5, 1.2]];
-  stalls.forEach(([x, z, r], i) => {
-    const c = Math.cos(r), s = Math.sin(r), P = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
-    const tilt = horror ? (i % 2 ? 0.18 : -0.12) : 0;
-    { const [px, pz] = P(0, 0); b.box(W.wood, 3.4, 1.1, 1.6, px, 0.55, pz, 0, r, tilt * 0.3); b.box(W.woodD, 3.6, 0.14, 1.8, px, 1.16, pz, 0, r, tilt * 0.3); }
-    for (const sx of [-1.6, 1.6]) { const [px, pz] = P(sx, -0.7); b.box(W.post, 0.16, 3.2, 0.16, px, 1.6, pz, 0, r, tilt); }
-    for (let k = 0; k < 5; k++) { const [px, pz] = P(-1.44 + k * 0.72, -0.2); if (horror && k === 2 && i % 2) continue; b.box(k % 2 ? W.a1 : W.a2, 0.72, 0.12, 2.3, px, 3.15 - (horror ? k * 0.05 : 0), pz, 0.22, r, tilt); }
-    for (let k = 0; k < 4; k++) { const [px, pz] = P(-1.1 + k * 0.72, 0.1); if (horror) b.box(k % 2 ? 0x3c4148 : 0x2a2c32, 0.4, 0.3, 0.4, px, 1.38, pz, 0, k); else b.ball([0xd8442f, 0xe9b22a, 0x7fb65a, 0xff8ab0][(k + i) % 4], 0.24, 0, px, 1.42, pz); }
-    if (horror) { const [px, pz] = P(0.6, 0.4); b.gbox(0xff5a1a, 2, 0.5, 0.08, 0.5, px, 0.06, pz); }
-  });
-  // lamp posts with bunting (or dead cable) strung between them
-  const posts = [[-9.5, -6.5], [-4.5, -10], [1.5, -10.5], [7, -8]];
-  posts.forEach(([x, z], i) => { b.cyl(W.post, 0.12, 0.16, 5, 6, x, 2.5, z); b.gball(W.lamp, horror ? (i % 2 ? 2.6 : 0.4) : 1.6, 0.3, 0, x, 5.1, z); });
-  for (let i = 0; i < posts.length - 1; i++) { const [ax, az] = posts[i], [bx, bz] = posts[i + 1]; for (let k = 1; k < 7; k++) { const u = k / 7, x = ax + (bx - ax) * u, z = az + (bz - az) * u, y = 4.9 - Math.sin(u * Math.PI) * (horror ? 1.2 : 0.6); if (horror) b.box(0x15171b, 0.1, 0.1, 0.6, x, y, z, 0, Math.atan2(bx - ax, bz - az)); else b.cone([0xd8553a, 0xe9b22a, 0x8fc9a8, 0xfaf3e4][(k + i) % 4], 0.26, 0.5, 3, x, y - 0.25, z, Math.PI, 0, 0); } }
-  // crates, barrels, a tree and planters
-  for (const [x, z, s] of [[6.5, -4.5, 1], [7.6, -3.6, 0.8], [-10, -1, 1], [4.5, -10.5, 0.9]]) b.box(W.crate, s, s, s, x, s / 2, z, 0, x);
-  b.cyl(W.woodD, 0.35, 0.45, 3.4, 7, -11, 1.7, -5); b.ball(W.leaf, 2.2, 1, -11, 4.4, -5, 1, 0.9, 1); b.ball(W.leaf2, 1.4, 1, -10.2, 5.4, -4.6);
-  for (const [x, z] of [[9, -1.5], [-3, 9.5], [10, 4]]) { b.cyl(horror ? 0x2c3036 : 0xc2743c, 0.6, 0.5, 0.7, 8, x, 0.35, z); if (horror) b.cone(0x3a3f45, 0.3, 1.2, 4, x, 1.2, z); else { b.ball(W.leaf, 0.7, 1, x, 1.1, z); b.ball([0xff8ab0, 0xffd84a, 0xffffff][(x + 20) % 3 | 0], 0.22, 0, x + 0.3, 1.6, z + 0.2); } }
-  // the paw sign: the one thing both layers keep
-  b.box(W.post, 0.2, 3.6, 0.2, 9.5, 1.8, -6); b.box(horror ? 0x7a2a22 : 0xd8553a, 2.2, 1.3, 0.2, 9.5, 3.9, -6, 0, -0.6, horror ? 0.2 : 0); b.ball(0xfaf3e4, 0.3, 0, 9.4, 3.8, -5.86, 1, 1, 0.3);
-  for (let k = 0; k < 3; k++) b.ball(0xfaf3e4, 0.13, 0, 9.4 + (k - 1) * 0.3, 4.25, -5.86 + (k - 1) * 0.2, 1, 1, 0.3);
-  if (horror) { for (let i = 0; i < 7; i++) b.box(i % 2 ? 0x2a2c32 : 0x3c4148, 0.8 + (i % 3) * 0.4, 0.5, 0.7, -2 + i * 1.3, 0.25, 8.5 - (i % 2) * 0.8, 0.1 * i, i, 0); b.gbox(0x49ff8a, 1.6, 0.14, 1.6, 0.14, -7, 1.9, 6.5); b.box(0x1c2026, 0.3, 1.8, 0.3, -7, 0.9, 6.5); }
-  else { b.cyl(0xd9d2c0, 1.6, 1.8, 0.6, 14, -6, 0.3, 7); b.cyl(0x8fd8ff, 1.4, 1.4, 0.1, 14, -6, 0.62, 7); b.cyl(0xd9d2c0, 0.3, 0.4, 1.4, 8, -6, 1.2, 7); b.gball(0xdff6ff, 1.2, 0.3, 0, -6, 2.0, 7); }
-  scene.add(b.build());
-  const lamp = new THREE.PointLight(horror ? 0xff4030 : 0xffd9a0, horror ? 12 : 5, 20, 1.4); lamp.position.set(-4, 4, -4); scene.add(lamp);
-  const fill = new THREE.PointLight(horror ? 0x49ff8a : 0xff9ab8, horror ? 8 : 4, 16, 1.5); fill.position.set(5, 3, 4); scene.add(fill);
-  // a little pinwheel (or a beacon) that keeps turning
-  const spin = new THREE.Group(); { const sb = new Builder(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; if (horror) sb.gbox(k % 2 ? 0xff3b2a : 0x15171b, 2, 0.9, 0.16, 0.16, Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5, 0, -a, 0); else sb.box([0xd8553a, 0xe9b22a, 0x8fc9a8, 0xfaf3e4][k], 0.9, 0.1, 0.4, Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5, 0.4, -a, 0); } spin.add(sb.build()); } spin.position.set(6.5, 1.4, -4.5); scene.add(spin);
-  const anchor = new THREE.Group(); anchor.position.y = 0.02; scene.add(anchor);
-  let t = 0;
-  return { scene, anchor, lights, horror, flourish() {},
-    update(dt) { t += dt; spin.rotation.y += dt * (horror ? 2.6 : 1.4); lamp.intensity = horror ? 10 + Math.sin(t * 3) * 2 + (Math.sin(t * 31) > 0.95 ? -7 : 0) : 5 + Math.sin(t * 1.3) * 0.5; fill.position.set(Math.cos(t * 0.4) * 6, 3, Math.sin(t * 0.4) * 6); },
-    dispose() { scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); }); tex.dispose(); } };
-}
-
 // The market hangar is a working kitchen: spare parts on hooks, a counter under the window, a kettle on the hob,
 // and Tabs asleep on a stool beside the turntable. Tabs hops awake when you fit a part, then goes back to sleep.
 function buildKitchen(scene, P) {
@@ -339,7 +286,7 @@ function buildKitchen(scene, P) {
   b.box(0xf6d98a, 1.5, 0.8, 1.0, 5.9, 2.06, -8.0); b.box(0xe0a020, 1.54, 0.1, 1.04, 5.9, 2.5, -8.0);
   b.ball(0xc98a4a, 0.34, 0, 3.4, 1.86, -7.7, 1.5, 0.8, 1); b.ball(0xfaf3e4, 0.3, 0, 7.1, 1.92, -7.8, 1, 0.9, 1); b.cyl(0xfaf3e4, 0.05, 0.08, 0.36, 6, 7.44, 1.96, -7.8, 0, 0, -0.8);
   for (const x of [6.5, 7.6]) { b.cyl(0xfaf3e4, 0.16, 0.12, 0.2, 8, x, 1.76, -7.3); b.cyl(0xc98a4a, 0.13, 0.13, 0.02, 8, x, 1.86, -7.3); }
-  { const ct = b.build(); ct.position.x = KX; ct.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(ct); b = new Builder(); }
+  { const ct = b.build(); ct.position.x = KX; ct.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(ct); b = new Builder(); }
   // a rail of hooks on the side wall, with spare bits of frame hanging from it
   b.box(0x8a6a4a, 0.12, 0.12, 13, -8.55, 2.75, 0);
   for (let i = 0; i < 9; i++) {
@@ -354,13 +301,13 @@ function buildKitchen(scene, P) {
   // a rug by the turntable and a stool
   b.cyl(0xe9b22a, 2.0, 2.0, 0.03, 16, 4.6, 0.02, -4.4); b.cyl(0xd8553a, 1.5, 1.5, 0.035, 16, 4.6, 0.02, -4.4); b.cyl(0xfaf3e4, 0.9, 0.9, 0.04, 16, 4.6, 0.02, -4.4);
   b.cyl(P.wood, 0.5, 0.5, 0.1, 10, 6.6, 1.0, -5.6); for (const [dx, dz] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) b.cyl(P.wood, 0.05, 0.07, 1.0, 5, 6.6 + dx, 0.5, -5.6 + dz);
-  const st = b.build(); st.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(st);
+  const st = b.build(); st.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(st);
 
   // Tabs, loafing on a cushioned stool to the right of the turntable, where the build screen's panels leave it in view
   const CX = 0.05, CZ = -5.05, CY = 1.02;
   { const sb = new Builder(); sb.cyl(P.wood, 0.62, 0.62, 0.1, 12, CX, 0.86, CZ); for (const [dx, dz] of [[0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]]) sb.cyl(P.wood, 0.05, 0.07, 0.84, 5, CX + dx, 0.42, CZ + dz);
     sb.cyl(P.cloth1, 0.6, 0.64, 0.14, 12, CX, 0.96, CZ); sb.cyl(P.cloth2, 0.42, 0.42, 0.03, 12, CX, 1.035, CZ);
-    const sm = sb.build(); sm.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(sm); }
+    const sm = sb.build(); sm.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.add(sm); }
   const cat = new THREE.Group(); cat.position.set(CX, CY, CZ); cat.rotation.y = -Math.PI / 2 + 0.25; cat.scale.setScalar(1.25); g.add(cat); // nose towards the frame and the camera
   const cb = new Builder(); cb.ball(0xf2a65a, 0.5, 1, 0, 0.3, 0, 1.35, 0.72, 0.95); cb.ball(0xfaf3e4, 0.3, 0, 0.3, 0.22, 0.3, 1, 0.6, 0.6);
   for (const x of [-0.3, 0, 0.3]) cb.box(0xd98a3a, 0.09, 0.02, 0.5, x - 0.1, 0.65, 0, 0, 0, 0);
@@ -372,7 +319,7 @@ function buildKitchen(scene, P) {
   const eyes = []; for (const s of [1, -1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.12), new THREE.MeshBasicMaterial({ color: 0x4a2f2a })); e.position.set(0.27, 0.05, 0.12 + s * 0.13); head.add(e); eyes.push(e); }
   const tail = new THREE.Group(); tail.position.set(-0.62, 0.22, 0.1); cat.add(tail);
   const tb = new Builder(); for (let i = 0; i < 5; i++) tb.ball(i === 4 ? 0xfaf3e4 : 0xf2a65a, 0.1 - i * 0.006, 0, -i * 0.05, 0, 0.14 + i * 0.15); tail.add(tb.build());
-  cat.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  cat.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
 
   // kettle steam: a few soft puffs that rise, swell and fade
   const puffs = []; const pg = new THREE.SphereGeometry(0.12, 6, 5);

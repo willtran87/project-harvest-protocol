@@ -1,3 +1,4 @@
+// @ts-check
 // The level's edge at ground level: what the footprint ends in, out to about a dozen units beyond the play boundary.
 // Water levels get a lowered water table with banks (quay, sea wall, beach, rocks, reeds); town levels sit below a retaining
 // wall with the town on a terrace above it; cliff levels drop away into a chasm. The edge is drawn from a smooth contour of the
@@ -59,7 +60,7 @@ export function contours(f, half, level = 0.25, step = 2, pad = 3) {
   const out = [];
   for (const L of loops) {
     if (L.keys.length < 4) continue;
-    const P = L.keys.map((k) => { const [x, z] = pts.get(k); let gx = f(x + 0.7, z) - f(x - 0.7, z), gz = f(x, z + 0.7) - f(x, z - 0.7); const gl = Math.hypot(gx, gz) || 1; return { x, z, nx: -gx / gl, nz: -gz / gl }; });
+    const P = /** @type {any} */ (L.keys.map((k) => { const [x, z] = pts.get(k); let gx = f(x + 0.7, z) - f(x - 0.7, z), gz = f(x, z + 0.7) - f(x, z - 0.7); const gl = Math.hypot(gx, gz) || 1; return /** @type {any} */ ({ x, z, nx: -gx / gl, nz: -gz / gl }); }));
     // two passes of smoothing take the facets off without moving the line
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < P.length; i++) { const a = P[(i - 1 + P.length) % P.length], b = P[(i + 1) % P.length]; if (!L.closed && (i === 0 || i === P.length - 1)) continue; P[i].sx = (a.x + P[i].x * 2 + b.x) / 4; P[i].sz = (a.z + P[i].z * 2 + b.z) / 4; P[i].snx = a.nx + P[i].nx * 2 + b.nx; P[i].snz = a.nz + P[i].nz * 2 + b.nz; }
     for (const p of P) if (p.sx !== undefined) { p.x = p.sx; p.z = p.sz; const l = Math.hypot(p.snx, p.snz) || 1; p.nx = p.snx / l; p.nz = p.snz / l; }
@@ -102,7 +103,7 @@ export function hidesFloor(sdf, x, z, top, from = 1.2, pad = 0.6) { for (let h =
 
 export function buildEdge(o) {
   const { scene, eb, P, horror, sdf, sdL, half, EDGE, WL, rimWater, mkWater, kind, seed, toon, TU, bg, BR } = o;
-  const out = { TH: 0, off: 1.3, gateways: [], barriers: 0, loops: 0, kind: EDGE };
+  const out = { TH: 0, off: 1.3, gateways: /** @type {any[]} */ ([]), barriers: 0, loops: 0, kind: EDGE };
   const stone = horror ? P.metalD : P.stoneD, stoneL = horror ? P.stoneD : P.stone, wood = horror ? P.metalD : 0x9a6a42, woodD = horror ? 0x1a1c22 : 0x6f4a2c;
   const sand = horror ? 0x2a2c26 : 0xe8d6a0, sandW = horror ? 0x1c2420 : 0xcdb884, rock = horror ? 0x1a1c24 : 0x9aa4ae, reed = horror ? 0x2c3a30 : 0x6fa84a;
   const nearSpan = (x, z, pad) => BR && BR.near(x, z, pad);

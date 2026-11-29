@@ -1,3 +1,4 @@
+// @ts-check
 // Floors must not flash. Two flat surfaces lying within a hair of each other over the same ground depth-fight: as the camera
 // slides, the winner changes from pixel to pixel and tiles seem to pulse or flash another colour. src/game/overlaybias.js
 // separates them at load. This test loads missions and measures the ground area where a solid flat top lies within EPS of

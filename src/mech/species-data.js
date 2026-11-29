@@ -1,3 +1,4 @@
+// @ts-check
 // Species roster: compact specs that drive the generic head / body / limb / weapon / back builders,
 // plus trait tags, set bonuses, evolution tiers and one pilot per species.
 // REF (names, traits, rarity, forms) is generated from the reference roster.
@@ -52,6 +53,25 @@ export const ARMS = [
   { id: 'arms_ribbon', sp: 'saltwater_taffy_otter', k: 'ribbon', n: ['Taffy Ribbons', 'TETHER Arms'], d: ['Stretchy, stripy, sticky.', 'Elastic mounts. Balanced and quick.'], st: { armor: 160, weight: 80, power: 70, rof: 1.14, spread: 0.85, melee: 1.1 } },
   { id: 'arms_tentacle', sp: 'croissant_kraken', k: 'tentacle', n: ['Kraken Tentacles', 'ABYSS Arms'], d: ['Layer upon buttery layer of grab.', 'Tentacle mounts. Strong all round, heavy.'], st: { armor: 240, weight: 125, power: 95, rof: 1.12, spread: 0.8, melee: 1.3 } },
   { id: 'arms_slab', sp: 'gingerbread_golem', k: 'slab', n: ['Gingerbread Arms', 'SLAB Arms'], d: ['Iced on. Surprisingly solid.', 'Flat slab arms. Maximum armour.'], st: { armor: 320, weight: 150, power: 55, rof: 0.92, spread: 1.0, melee: 1.3 } },
+  // ---- arms that decide how weapons HANDLE (the mechanic of each is its limb signature, limb-sigs.js; run by game/framefx.js) ----
+  { id: 'arms_twin', sp: 'hot_chip_hamster', k: 'scoop', n: ['Chip Scoops', 'SALVO Arms'], d: ['Two scoops that move as one. Best with both hands busy.', 'Linked mounts. Both triggers together fire as a pair that hits harder and runs hotter.'], st: { armor: 170, weight: 95, power: 80, rof: 1.0, spread: 1.0, melee: 1.0 } },
+  { id: 'arms_paw', sp: 'fortune_cookie_fox', k: 'quickpaw', n: ['Fox Paws', 'RELAY Arms'], d: ['Left, right, left, right. Never both at once, never a pause.', 'Alternating mounts. Both triggers together take turns: faster and much cooler.'], st: { armor: 130, weight: 65, power: 75, rof: 1.02, spread: 0.95, melee: 1.0 } },
+  { id: 'arms_trunk', sp: 'mochi_mammoth', k: 'trunk', n: ['Mammoth Trunks', 'PILEDRIVER Arms'], d: ['Winds right back and lets go all at once. Hold, then release.', 'Charging mounts. Hold a trigger to charge, release for one shot worth the wait and a quarter more.'], st: { armor: 300, weight: 150, power: 85, rof: 0.95, spread: 0.8, melee: 1.4 } },
+  { id: 'arms_pad', sp: 'pico_de_gallo_gecko', k: 'pad', n: ['Gecko Pads', 'SWITCH Arms'], d: ['Sticky pads that like a change. Swap hands often.', 'Switching mounts. A weapon rested while the other works comes back hitting much harder.'], st: { armor: 150, weight: 75, power: 70, rof: 1.1, spread: 0.9, melee: 1.1 } },
+  { id: 'arms_lynx', sp: 'lemon_meringue_lynx', k: 'rake', n: ['Lynx Rakes', 'RAKE Arms'], d: ['One, two, and the third one really counts.', 'Combo mounts. Every third melee swing in a row is a finisher.'], st: { armor: 150, weight: 80, power: 80, rof: 1.1, spread: 0.9, melee: 1.45 } },
+  { id: 'arms_buckler', sp: 'curry_crab', k: 'buckler', n: ['Crab Bucklers', 'RIPOSTE Arms'], d: ['A little round lid on each arm. Flick it up at the right moment and whatever was coming goes back.', 'Buckler mounts. A fresh trigger pull is also a parry: time it and the hit is returned.'], st: { armor: 260, weight: 125, power: 60, rof: 0.96, spread: 0.95, melee: 1.3 } },
+  { id: 'arms_tongue', sp: 'kimchi_chameleon', k: 'lash', n: ['Chameleon Lashers', 'GRAPPLE Arms'], d: ['A long sticky reach. Whoever it lands on comes to you.', 'Grapple mounts. Every few seconds a hit yanks a distant light hostile to you.'], st: { armor: 150, weight: 85, power: 90, rof: 1.05, spread: 0.85, melee: 1.2 } },
+  { id: 'arms_hare', sp: 'herb_hare', k: 'thumper', n: ['Hare Thumpers', 'FAN Arms'], d: ['Thump, thump, thump. Tap for it; it sulks if you hold.', 'Fanning mounts. Tapping the trigger fires much faster than holding it.'], st: { armor: 120, weight: 60, power: 70, rof: 1.0, spread: 1.1, melee: 0.9 } },
+  { id: 'arms_crank', sp: 'donut_dodo', k: 'crank', n: ['Dodo Cranks', 'WINDUP Arms'], d: ['Slow to get going. Keep winding and it fairly flies.', 'Winding mounts. Sustained fire speeds up and loosens; letting go loses it.'], st: { armor: 170, weight: 95, power: 90, rof: 1.0, spread: 1.0, melee: 1.0 } },
+  { id: 'arms_quill', sp: 'popcorn_porcupine', k: 'quill', n: ['Quill Launchers', 'BURST Arms'], d: ['Three at a time, then a breath.', 'Burst mounts. Weapons fire in threes that land together.'], st: { armor: 160, weight: 85, power: 85, rof: 1.04, spread: 0.9, melee: 1.0 } },
+  { id: 'arms_grip', sp: 'kelp_koala', k: 'grip', n: ['Koala Grips', 'TRACKER Arms'], d: ['Holds on to whoever you point near and does not let go. Not quick about it.', 'Tracking mounts. Shots go to the hostile nearest your cursor. Slow cycling.'], st: { armor: 240, weight: 120, power: 70, rof: 0.88, spread: 0.7, melee: 1.1 } },
+  { id: 'arms_tusk', sp: 'waffle_walrus', k: 'tuskbrace', n: ['Walrus Braces', 'TWO-HAND Arms'], d: ['Both arms to one job. Do one thing at a time and do it properly.', 'Bracing mounts. One weapon fired alone hits much harder and steadier; both together are weaker.'], st: { armor: 290, weight: 145, power: 65, rof: 0.94, spread: 0.9, melee: 1.5 } },
+  { id: 'arms_mortar', sp: 'shakshuka_shark', k: 'mortar', n: ['Skillet Lobbers', 'ARTILLERY Cradles'], d: ['Cast-iron pans for tossing big bowls right over the counter.', 'Elevated cradles. Lobbed shells travel faster and burst wider; direct ranged mounts cycle slower.'], st: { armor: 270, weight: 135, power: 75, rof: 0.98, spread: 0.9, melee: 1.25 } },
+  { id: 'arms_siphon', sp: 'boba_basilisk', k: 'siphon', n: ['Boba Sleeves', 'CONDUIT Arms'], d: ['Wide straws for a steady pour, with a cool puff at the end.', 'Pressurised conduits. Continuous beams and flames build output and reach, then vent on release.'], st: { armor: 180, weight: 90, power: 95, rof: 1.0, spread: 0.9, melee: 1.0 } },
+  { id: 'arms_duelist', sp: 'breakfast_burrito_boar', k: 'duelist', n: ['Foil Bracers', 'COMBINED Arms'], d: ['Two different styles in your hands: one sets the table, the other clears it.', 'Cross-fed mounts. With two different weapon kinds fitted, hits from one empower and cool the other.'], st: { armor: 210, weight: 105, power: 80, rof: 1.04, spread: 0.92, melee: 1.2 } },
+  { id: 'arms_shell', sp: 'iceberg_oyster', k: 'shell', n: ['Oyster Clasps', 'AEGIS Valves'], d: ['Chilled half-shells. Steady as ice while the glaze holds.', 'Cryo-valves. Spread is halved while your ward holds, and hits periodically chill.'], st: { armor: 280, weight: 130, power: 75, rof: 0.96, spread: 0.85, melee: 1.15 } },
+  { id: 'arms_frill', sp: 'avocado_axolotl', k: 'frill', n: ['Avocado Cuffs', 'BIO-VENT Arms'], d: ['Breezy gill cuffs. Keep moving to stay cool, and a big sigh mends you.', 'Radiator cuffs. Faster cooling on the move; venting restores ward and mends hull.'], st: { armor: 190, weight: 85, power: 75, rof: 1.04, spread: 0.92, melee: 1.05 } },
+  { id: 'arms_fang', sp: 'vinaigrette_viper', k: 'fang', n: ['Vinaigrette Coils', 'INFUSER Arms'], d: ['A sharp splash for anyone already seasoned, and the neighbour gets a drop too.', 'Infuser mounts. Extra damage to status-afflicted hostiles, and defeating one splashes a status nearby.'], st: { armor: 165, weight: 80, power: 85, rof: 1.08, spread: 0.88, melee: 1.15 } },
 ];
 const DASH = { type: 'boost', speed: 27, time: 0.22, cost: 27, cd: 0.9 };
 // roll: a tucked tumble that shrugs off half of what hits it. glide: a long low hop that clears gaps and hazards.
@@ -103,24 +123,24 @@ export const LEGS = [
 export const WEAPONS = [
   { id: 'w_curry', sp: 'curry_crab', n: ['Curry Ladle', 'BREACH Thrower'], d: ['A good hot ladleful, poured from close by, softens anything up.', 'Heavy short-range gouts strip armour: the target takes 30% more damage for 4 s.'], price: 2200, g: [0xb06a2a, 0xe8a020, 0xd8442f, 'wide'],
     st: { weight: 95, power: 80, wk: 'flame', dmg: 15, rate: 8, heat: 1.6, spread: 0.1, speed: 16, range: 11, color: 0xe8a020, snd: 'flame', dpsK: 1.3, rider: { shred: 4 }, fl: { r: 0.62 } } },
-  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit. Pot lids, trays and jelly domes are no trouble to it.', 'SHIELD BREAKER: ignores front plates and walls, and bursts screens 2.5x as fast. Each kill with this weapon grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
-    st: { weight: 100, power: 85, wk: 'bullet', dmg: 56, rate: 1.8, heat: 6, spread: 0.03, speed: 46, range: 28, color: 0xffd27a, snd: 'auto', kick: 1.0, rider: { steal: 45, ap: true } } },
-  { id: 'w_cleaver', sp: 'taco_tiger', n: ['Taco Cleaver', 'COLUMN Cleaver'], d: ['One swing, the whole queue.', 'Short-range slash that hits everything in a line.'], price: 2000, g: [0xc0c4cc, 0xe8b84a, 0x8fd05a, 'blade'],
-    st: { weight: 90, power: 70, wk: 'rail', dmg: 82, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 7.5, color: 0xffe08a, snd: 'blade', kick: 1.2 } },
+  { id: 'w_cracker', sp: 'crab_cake_caterpillar', n: ['Shell Cracker', 'SALVAGE Driver'], d: ['Crack one open, keep the good bit. Pot lids, trays and jelly domes are no trouble to it.', 'GUARD-BREAKER: an instant armour-piercing slug that ignores front plates and walls and wears a guard down twice as fast. Each kill with it grants a 45-point barrier.'], price: 2300, g: [0xd89a4a, 0xb8742e, 0xfffbe8, 'short'],
+    st: { weight: 100, power: 85, wk: 'rail', single: true, dmg: 60, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 28, color: 0xffd27a, snd: 'rail', kick: 1.0, rider: { steal: 45, ap: true } } },
+  { id: 'w_cleaver', sp: 'taco_tiger', n: ['Taco Cleaver', 'COLUMN Cleaver'], d: ['One wide, heavy chop down the whole queue — pot lids and all — and the further down the queue, the harder it lands!', 'Broad column cleave that cuts every hostile in a 9.5 m x 3 m lane through shield walls. QUEUE: each hostile further along the lane takes 30% more than the one before.'], price: 2000, g: [0xc0c4cc, 0xe8b84a, 0x8fd05a, 'blade'],
+    st: { weight: 90, power: 70, wk: 'blade', dmg: 90, rate: 1.7, heat: 7, spread: 0, speed: 0, range: 9.5, aoe: 2.6, color: 0xffe08a, snd: 'blade', kick: 1.2, arc: 0.5, style: 'thrust', wc: 'area', line: 0.3, laneWid: 3.0 } },
   { id: 'w_kernel', sp: 'popcorn_porcupine', n: ['Kernel Combo', 'CASCADE Repeater'], d: ['Every pop makes the next one louder.', 'Each consecutive hit on the same target adds 12% damage, up to +96%.'], price: 2400, g: [0xd8442f, 0xfffbe8, 0xffe08a, 'multi'],
     st: { weight: 80, power: 85, wk: 'bullet', dmg: 11, rate: 8, heat: 1.8, spread: 0.05, speed: 46, range: 27, color: 0xffe08a, snd: 'auto', kick: 0.3, dpsK: 1.8, rider: { combo: true } } },
   { id: 'w_syrup', sp: 'waffle_walrus', n: ['Syrup Pourer', 'LANE Layer'], d: ['Leaves a sticky stripe wherever it goes.', 'Slow orb that lays a slowing strip along its whole path.'], price: 2100, g: [0x8a4a1c, 0xe6ac62, 0xffd84a, 'wide'],
     st: { weight: 100, power: 90, wk: 'plasma', dmg: 62, aoe: 2, rate: 0.9, heat: 11, spread: 0.02, speed: 17, range: 26, color: 0xc8782a, snd: 'plasma', kick: 0.9, rider: { trail: 'slow', slow: 2 } } },
-  { id: 'w_kimchi', sp: 'kimchi_chameleon', n: ['Ferment Jar', 'CONTAGION Lobber'], d: ['Tossed over counters and walls, it sticks to whoever is nearest and goes off a moment later, wherever they have carried it. It spreads. Oh, it spreads.', 'Sticky charge lobbed over low cover and walls: it clings to the nearest hostile, bursts a second later wherever that one has run to and leaves a burning patch; anything it kills bursts into another.'], price: 2600, g: [0xdff4ff, 0xd8442f, 0xf2902a, 'short'],
-    st: { weight: 115, power: 100, wk: 'lob', dmg: 50, aoe: 2.6, rate: 0.9, heat: 14, spread: 0.3, speed: 0, range: 26, color: 0xf2602a, snd: 'mortar', kick: 1.4, dpsK: 1.7, rider: { zone: { type: 'burn', r: 2.6, t: 4, dmg: 26 }, spread: true }, lob: { sticky: 1.1, h: 3.6, hk: 0.1 } } }, // dpsK: patches overlap, measured about 108 sustained
-  { id: 'w_sour', sp: 'yogurt_yeti', n: ['Sour Scoop', 'SUPPRESSOR Caster'], d: ['A quick, flat flick that hops low counters (a wall stops it) and bursts overhead. One taste and they lose all enthusiasm.', 'Fast, flat lob that bursts overhead: it arcs over low cover only (a wall stops it) and weakens every hostile under the burst: they deal 40% less damage for 5 s.'], price: 2300, g: [0xdff4ff, 0xfffbe8, 0xff5a7a, 'wide'],
-    st: { weight: 100, power: 100, wk: 'lob', dmg: 56, aoe: 3.2, rate: 1.1, heat: 10, spread: 0.2, speed: 0, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.9, rider: { weak: 5 }, lob: { air: 1, h: 1.5, hk: 0.05, tk: 0.6, over: 2.6 } } },
-  { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move.', 'Hits jam the target: it cannot fire for 1.5 s.'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
-    st: { weight: 85, power: 95, wk: 'bullet', dmg: 36, rate: 2.4, heat: 5, spread: 0.02, speed: 56, range: 32, color: 0xbfefff, snd: 'rail', kick: 0.8, rider: { lock: 1.5 } } },
-  { id: 'w_poke', sp: 'pepper_prawn', n: ['Pepper Poke', 'LUNGE Spike'], d: ['Dart in, poke, dart out.', 'Melee jab that lunges you forward with each strike.'], price: 1900, g: [0xff7a5a, 0x3a2a22, 0xc0c4cc, 'blade'],
-    st: { weight: 65, power: 55, wk: 'blade', dmg: 74, rate: 3, heat: 2.6, spread: 0, speed: 0, range: 3.6, color: 0xff9a7a, snd: 'blade', lunge: 15 } },
-  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided.', 'Precise round that deals 2.5 times damage to targets below 30% hull. LONG RANGE: up to +40% beyond 30 m.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
-    st: { weight: 100, power: 100, wk: 'bullet', dmg: 66, rate: 1.3, heat: 9, spread: 0.005, speed: 70, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3, far: 1.4 } } },
+  { id: 'w_kimchi', sp: 'kimchi_chameleon', n: ['Ferment Jar', 'CONTAGION Lobber'], d: ['Zipped fast over counters and walls to cling to the nearest sleeper, slowing them down before popping into a sizzling puddle — and anyone sent home pops into another!', 'Fast-pitched sticky charge (clears low cover and walls): clings to and slows the nearest hostile, detonates 0.72 s later (+25% to carrier) into a burning patch, and chains on kill.'], price: 2600, g: [0xdff4ff, 0xd8442f, 0xf2902a, 'short'],
+    st: { weight: 115, power: 100, wk: 'lob', dmg: 68, aoe: 3.1, rate: 0.95, heat: 13, spread: 0.2, speed: 0, range: 26, color: 0xf2602a, snd: 'mortar', kick: 1.3, dpsK: 1.65, rider: { zone: { type: 'burn', r: 3.0, t: 4, dmg: 28 }, spread: true }, lob: { sticky: 0.72, tk: 0.54, h: 2.6, hk: 0.08 } } },
+  { id: 'w_sour', sp: 'yogurt_yeti', n: ['Sour Scoop', 'SUPPRESSOR Caster'], d: ['A lightning-quick flat flick over low counters (a wall stops it) that pops overhead — extra sharp on floaters, and one taste saps everyone below!', 'Ultra-fast flat-arc airburst (clears low cover only): pops overhead for 1.5x damage vs flyers, shoves lightly, and weakens every hostile under the burst (-40% damage for 5 s).'], price: 2300, g: [0xdff4ff, 0xfffbe8, 0xff5a7a, 'wide'],
+    st: { weight: 100, power: 100, wk: 'lob', dmg: 45, aoe: 3.4, rate: 1.48, heat: 8.5, spread: 0.15, speed: 0, range: 26, color: 0xdff4ff, snd: 'plasma', kick: 0.8, rider: { weak: 5, air: 1.5 }, lob: { air: 1, h: 1.4, hk: 0.04, tk: 0.45, over: 2.6, shove: 5 } } },
+  { id: 'w_iceberg', sp: 'iceberg_oyster', n: ['Ice Pick', 'LOCKOUT Needler'], d: ['Tap tap. Nobody move. Little ice picks that find their own way; three quick taps and they freeze solid.', 'Homing darts. Each hit jams the target (it cannot fire for 1.5 s) and CHILLS it; three in quick succession FREEZE it (shorter on elites and bosses).'], price: 2700, g: [0xbfe8f4, 0xdff4ff, 0xfffbe8, 'long'],
+    st: { weight: 85, power: 95, wk: 'missile', dmg: 34, rate: 2.2, heat: 5, spread: 0.1, speed: 26, range: 32, color: 0xbfefff, snd: 'missile', kick: 0.8, rider: { lock: 1.5, status: { chill: 0.34 } } } },
+  { id: 'w_poke', sp: 'pepper_prawn', n: ['Pepper Poke', 'LUNGE Spike'], d: ['Dart in, sweep a broad wedge, dart out! Straight out of a dash it lands half as hard again, and connecting tops up your pep and gets your next dash ready sooner.', 'Broad 6 m spear wedge. RUNNING CUT: +50% damage during or just after a dash, and landing a dash-jab refunds 45% of dash recovery and 10 energy. Whiffs recover slowly.'], price: 1900, g: [0xff7a5a, 0x3a2a22, 0xc0c4cc, 'blade'],
+    st: { weight: 65, power: 55, wk: 'blade', dmg: 68, rate: 3, heat: 2.6, spread: 0, speed: 0, range: 6.0, aoe: 2.0, color: 0xff9a7a, snd: 'blade', arc: 0.82, style: 'thrust', wc: 'area', lunge: 15, dashMul: 1.5, dashRefund: 0.45, whiff: 1.5 } },
+  { id: 'w_omakase', sp: 'sushi_seal', n: ['Omakase Knife', 'COUP Rifle'], d: ['The chef decides. The chef has decided. Instantly.', 'Instant coil round (no travel time): 2.5 times damage to targets below 30% hull. LONG RANGE: up to +40% beyond 30 m.'], price: 2800, g: [0x1f2a24, 0xff8a6a, 0xfbf4e6, 'long'],
+    st: { weight: 100, power: 100, wk: 'rail', single: true, dmg: 62, rate: 1.3, heat: 9, spread: 0, speed: 0, range: 42, color: 0xff8a6a, snd: 'rail', kick: 1.3, rider: { execute: 0.3, far: 1.4 } } },
 ];
 // Signature back units. g = [main colour, trim, shape].
 export const BACKS = [
@@ -131,6 +151,9 @@ export const BACKS = [
   { id: 'b_syrup', sp: 'pancake_penguin', n: ['Syrup Jug', 'OPENING Shield'], d: ['Start the day properly.', 'Start each mission with a 220-point barrier. Use: refresh 160 points for 8 s.'], price: 1800, g: [0x8a4a1c, 0xffd84a, 'bottle'], st: { weight: 85, power: 80, bk: 'opening', amount: 160, dur: 8, cd: 18 } },
   { id: 'b_income', sp: 'bao_bun_badger', n: ['Tip Jar', 'SALVAGE Scoop'], d: ['Every little helps.', 'Passive: +30% scrap from everything you collect.'], price: 2200, g: [0xdff4ff, 0xffd84a, 'drum'], st: { weight: 60, power: 50, bk: 'income' } },
   { id: 'b_taunt', sp: 'toast_tortoise', n: ['Toast Rack', 'BULWARK Stance'], d: ['Stand firm. Take it all on the crust.', 'For 5 s you take half damage and cannot be slowed.'], price: 1600, g: [0xc0c4cc, 0xe6ac62, 'slab'], st: { weight: 110, power: 60, bk: 'taunt', dur: 5, cd: 14 } },
+  // active defence (game/framefx.js): cover you put down, and a mirror you hold up
+  { id: 'b_cover', sp: 'gingerbread_golem', n: ['Gingerbread Counter', 'BARRICADE Kit'], d: ['Puts a counter down in front of you. Whatever is thrown at it stops there, until it crumbles.', 'Drops a 5 m barricade 3 m ahead: it stops incoming shots until it has taken 260 or 10 s pass. Beams and blasts are not stopped.'], price: 1700, g: [0xb06a2a, 0xfffbe8, 'slab'], st: { weight: 95, power: 60, bk: 'cover', amount: 260, dur: 10, cd: 16 } },
+  { id: 'b_mirror', sp: 'iceberg_oyster', n: ['Pearl Mirror', 'REFLECTOR Dish'], d: ['Hold it up for a moment: whatever comes at your front goes straight back, harder.', 'For 1.4 s, incoming shots within 3.8 m of your front arc are returned at 150%.'], price: 2100, g: [0xbfe8f4, 0xfffbe8, 'ball'], st: { weight: 70, power: 90, bk: 'mirror', dur: 1.4, cd: 10 } },
 ];
 
 // Which species an existing part belongs to (for trait tags and evolution names).
@@ -147,10 +170,11 @@ const OWN = {
 };
 const WTRAIT = {
   spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue'], sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow'],
-  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk'], bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade'],
-  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz'], street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy'],
-  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'], fresh: ['w_pea'],
+  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk'], bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade', 'w_tender'],
+  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz'], street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy', 'w_lash'],
+  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'], fresh: ['w_pea', 'w_slicer'],
 };
+const ATRAIT = { arms_shield: ['bakery', 'sweet'], arms_mitt: ['bakery', 'breakfast'], arms_cannoli: ['sweet', 'bakery'] };
 
 export const TRAITS = {
   breakfast: { n: ['Breakfast', 'DAWN'], t: ['+15% pep regen', '+30% pep regen'], f: (s, k) => { s.regen *= 1 + 0.15 * k; } },
@@ -187,20 +211,28 @@ const CORE_SIG = {
 };
 // What each signature actually does in play. A head or a body carries it; wearing both makes it stronger.
 export const SIG_DESC = {
-  taunt_guard: 'Take less damage from the front.', execute: 'Hits on targets below 30% deal more.', cleave: 'Melee swings also strike what is behind the target.', back_row: 'Shots that land beyond 15 m deal more.',
-  heal: 'Slowly mend all the time.', pepper_dash: 'Starting a dash briefly speeds your fire.', kernel_combo: 'Every few shots, one pops for nearly double.', syrup_start: 'Begin each mission with a barrier.',
+  taunt_guard: 'Take 10% less from the front, 20% while standing still.', execute: 'Hits on targets below 30% deal a quarter more.', cleave: 'Melee swings also strike what is behind the target, and every fifth shot carries on through what it hits.', back_row: 'Shots deal more the further they travel: nothing inside 12 m, up to a quarter more at 28 m.',
+  heal: 'Mend steadily whenever two seconds pass without a knock.', pepper_dash: 'Starting a dash briefly speeds your fire.', kernel_combo: 'Every sixth shot pops for nearly double.', syrup_start: 'Begin each mission with a barrier.',
   armor_break: 'Critical hits strip armour.', slow: 'Hits sometimes slow.', sour_aura: 'Hostiles close to you hit more weakly.', bagel_build: 'Each defeat adds a little barrier.',
   treat_income: 'Each defeat drops extra coins.', status_spread: 'Defeated hostiles sometimes leave a burning patch.', sticky_lane: 'Dashing leaves a slowing trail.', row_shield: 'Gain a barrier every 20 seconds.',
-  cleanse: 'Venting clears slows and mends a little.', shakshuka_burn: 'Hits sometimes leave a burning patch.', pull_start: 'Your pilot special also drags hostiles in.', copy_luck: 'Back units sometimes come straight back off cooldown.',
-  survive_scale: 'Damage grows the longer the mission runs.', ginger_decoy: 'A decoy appears the first time you drop below 40%.', pearl_stun: 'Every few hits stuns the target (shorter on elites and bosses).', iceberg_lock: 'An overheat is cancelled once every half minute.',
-  thorns: 'Hostiles near you take part of the damage you take.', formation_captain: 'Sentries and shoulder pods hit harder.', shield_breaker: 'Deal more to elites and bosses.',
+  cleanse: 'Venting is a third quicker, clears slows, shrugs off hazards for three seconds and mends a little.', shakshuka_burn: 'Hits sometimes leave a burning patch.', pull_start: 'Your pilot special also drags hostiles in.', copy_luck: 'Every third use of a back unit comes straight back off cooldown.',
+  survive_scale: 'Every five hostiles down adds 3% to your damage for the rest of the mission, up to 18%.', ginger_decoy: 'A decoy appears the first time you drop below 40%.', pearl_stun: 'Every few hits stuns the target (shorter on elites and bosses).', iceberg_lock: 'An overheat is cancelled once every half minute.',
+  thorns: 'Hostiles near you take part of the damage you take.', formation_captain: 'With the wingmate or a helper within 12 m you take 12% less; sentries and shoulder pods hit harder.', shield_breaker: 'Every fourth shot goes through a front plate, and you deal more to elites and bosses.',
+};
+// The name of each signature in this game's own terms (the reference roster's names came from a grid battler: rows, columns, carts).
+export const SIG_NAME = {
+  taunt_guard: 'Front Guard', execute: 'Finisher', cleave: 'Follow-Through', back_row: 'Far Sight', heal: 'Steady Mend', pepper_dash: 'Pepper Rush', kernel_combo: 'Sixth Pop', syrup_start: 'Opening Screen',
+  armor_break: 'Plate Cracker', slow: 'Sticky Touch', sour_aura: 'Sour Air', bagel_build: 'Layer Up', treat_income: 'Finders Keepers', status_spread: 'Messy Exit', sticky_lane: 'Sticky Trail', row_shield: 'Timed Screen',
+  cleanse: 'Fresh Breath', shakshuka_burn: 'Hot Sauce', pull_start: 'Drag Along', copy_luck: 'Third Time Lucky', survive_scale: 'Warming Up', ginger_decoy: 'Lookalike', pearl_stun: 'Pearl Daze', iceberg_lock: 'Ice Reserve',
+  thorns: 'Prickly', formation_captain: 'Good Company', shield_breaker: 'Plate Punch',
 };
 const MODTXT = { armor: 'hull', regen: 'energy regen', cooling: 'cooling', rof: 'fire rate', melee: 'melee', speed: 'speed', radar: 'radar', lock: 'lock speed', rangeMul: 'range', scrapMul: 'scrap', luck: 'drop luck', pickup: 'pickup range', critMul: 'crit damage', energy: 'energy', ventMul: 'vent speed' };
 // A short readable line for a part's stat changes, e.g. "+8% hull, +4% crit".
 export function modText(m) {
   if (!m) return '';
   return Object.entries(m).map(([k, v]) => {
-    if (k === 'critAdd') return '+' + Math.round(v * 100) + '% crit'; if (k === 'energyAdd') return '+' + v + ' energy'; if (k === 'heatCapAdd') return '+' + v + ' heat capacity';
+    const sg = (n) => (n >= 0 ? '+' : '') + n; // a fitting may take as well as give
+    if (k === 'critAdd') return sg(Math.round(v * 100)) + '% crit'; if (k === 'energyAdd') return sg(v) + ' energy'; if (k === 'heatCapAdd') return sg(v) + ' heat capacity';
     if (k === 'dashCost') return Math.round((v - 1) * 100) + '% dash cost'; if (k === 'backCdMul') return Math.round((v - 1) * 100) + '% back cooldown'; if (k === 'spread') return Math.round((v - 1) * 100) + '% spread';
     return (v >= 1 ? '+' : '') + Math.round((v - 1) * 100) + '% ' + (MODTXT[k] || k);
   }).join(', ');
@@ -216,9 +248,11 @@ function vary(st, sp, kind) {
 }
 
 // All generated catalogue entries, as plain part objects.
+/** @returns {HP.Part[]} */
 export function speciesParts() {
+  /** @type {HP.Part[]} */
   const out = [];
-  const mk = (id, kind, n, d, price, st, sp) => out.push({ id, kind, name: n, desc: d, price, ...(kind === 'head' || kind === 'core' ? vary(st, sp, kind) : st), species: sp });
+  const mk = (id, kind, n, d, price, st, sp) => out.push(/** @type {HP.Part} */ ({ id, kind, name: n, desc: d, price, ...(kind === 'head' || kind === 'core' ? vary(st, sp, kind) : st), species: sp }));
   for (const [sp, S] of Object.entries(SPEC)) {
     const R = REF[sp], [k, price] = TIER[R.rarity];
     if (S.h) mk('head_' + S.s, 'head', [R.name, up(S.s) + ' Casque'], [ROLE[S.a][0], ROLE[S.a][1]], price, scale(HEAD[S.a], k), sp);
@@ -234,8 +268,9 @@ export function speciesParts() {
 // Tag every part with its species and traits (called once on the finished catalogue).
 export function tagParts(PARTS) {
   for (const [sp, ids] of Object.entries(OWN)) for (const id of ids) if (PARTS[id] && !PARTS[id].species) PARTS[id].species = sp;
-  for (const p of Object.values(PARTS)) if (p.species && REF[p.species]) { p.traits = REF[p.species].traits; if (p.kind === 'head' || p.kind === 'core') { p.forms = REF[p.species].forms; if (!p.mod) { const sig = (p.kind === 'head' ? HEAD_SIG : CORE_SIG)[REF[p.species].ability]; if (sig) { p.mod = sig; p.sig = REF[p.species].abilityText; p.sigKey = REF[p.species].ability; } } } }
+  for (const p of Object.values(PARTS)) if (p.species && REF[p.species]) { p.traits = REF[p.species].traits; if (p.kind === 'head' || p.kind === 'core') { p.forms = REF[p.species].forms; if (!p.mod) { const sig = (p.kind === 'head' ? HEAD_SIG : CORE_SIG)[REF[p.species].ability]; if (sig) { p.mod = sig; p.sig = SIG_NAME[REF[p.species].ability] || REF[p.species].abilityText; p.sigKey = REF[p.species].ability; } } } }
   for (const [t, ids] of Object.entries(WTRAIT)) for (const id of ids) if (PARTS[id] && !PARTS[id].traits) PARTS[id].traits = [t];
+  for (const [id, ts] of Object.entries(ATRAIT)) if (PARTS[id] && !PARTS[id].traits) PARTS[id].traits = ts;
 }
 
 // Evolution tiers (0-3) for heads and bodies, held per part id.
@@ -251,7 +286,7 @@ export function traitCounts(parts) {
   return n;
 }
 export function applySets(stats) {
-  const P = stats.parts, list = [P.head, P.core, P.arms, P.legs, P.wl, P.wr, P.bl, P.br];
+  const P = stats.parts, list = [P.head, P.core, P.arms, P.legs, P.wl, P.wr, P.bl, P.br, P.sl, P.sr, P.tail, P.mantle].filter(Boolean);
   const counts = traitCounts(list);
   stats.sets = [];
   stats.sigs = {}; for (const p of [P.head, P.core]) if (p.sigKey) stats.sigs[p.sigKey] = (stats.sigs[p.sigKey] || 0) + 1;
@@ -289,7 +324,7 @@ const PK = {
   gold: [['Packed Lunch', 'FIELD RATION'], ['Eat on the go: mend 14% of your health and fill your pep at once.', 'Instant 14% hull and full energy.'], 20],
   mark: [['Season', 'DESIGNATE'], ['Mark everyone nearby: they take 30% more oomph for 6 seconds.', 'Mark hostiles within 14 m: +30% damage taken for 6 s.'], 18],
   strike: [['Order Up', 'FIRE MISSION'], ['Call five strikes around the cursor.', 'Five delayed strikes at the cursor.'], 22],
-  sentry: [['Helper', 'DEPLOY SENTRY'], ['Drop a small turret that fights for 12 seconds.', 'Deploy a sentry for 12 s.'], 22],
+  sentry: [['Helper', 'DEPLOY SENTRY'], ['Drop a small turret that helps out for 12 seconds.', 'Deploy a sentry for 12 s.'], 22],
   decoy: [['Lookalike', 'DECOY'], ['Leave a copy of yourself for 6 seconds.', 'Decoy for 6 s.'], 18],
   finish: [['Last Bite', 'EXECUTE'], ['Finish off everyone nearby who is below 25% health.', 'Destroys hostiles within 16 m below 25% hull.'], 22],
   brake: [['Slow Sip', 'TIME BRAKE'], ['Slow time for 3 seconds.', 'Time runs at 40% for 3 s.'], 24],

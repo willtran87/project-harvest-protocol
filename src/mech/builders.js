@@ -1,6 +1,8 @@
+// @ts-check
 import { SPECIES_BUILDERS } from './species-build.js';
 import { report } from '../core/report.js';
 import { layerWeapon } from './detail.js';
+import { fitLegPart } from './legs-polish.js';
 import { PARTS } from './parts.js';
 import { smallWar } from './warsurf.js';
 // Weapon, back-unit and drone models. Chassis parts (legs, cores, heads, arms) live in animal.js.
@@ -616,6 +618,27 @@ export function buildTurret(pal, mat) {
 }
 
 // Small autonomous drone (wingman + enemy drones share the silhouette).
+// The barricade a cover pack puts down (game/framefx.js): 5.2 wide along x, facing +z, standing on y = 0.
+// Market: a gingerbread counter with piped icing, gumdrops and candy-cane posts. War: three steel plates on splayed feet.
+export function buildBarricade(pal, mat) {
+  const group = new THREE.Group(), b = nb(pal), W = 5.2;
+  if (hz()) {
+    for (let i = -1; i <= 1; i++) { const x = i * (W / 3); b.cbox('M', W / 3 - 0.08, 1.5, 0.22, x, 0.85, 0, 0.05); b.cbox('A', W / 3 - 0.5, 0.5, 0.06, x, 1.1, 0.13, 0.02); bolts(b, [[x - 0.7, 1.45, 0.12], [x + 0.7, 1.45, 0.12], [x - 0.7, 0.3, 0.12], [x + 0.7, 0.3, 0.12]], 'L', 0.07); }
+    for (let i = 0; i < 12; i++) b.box(i % 2 ? 'B' : 'K', W / 12, 0.16, 0.05, -W / 2 + (i + 0.5) * (W / 12), 0.5, 0.13);
+    b.cbox('K', W + 0.1, 0.12, 0.3, 0, 1.64, 0, 0.03);
+    for (const s of [-1, 1]) for (const z of [-1, 1]) b.cbox('K', 0.16, 0.9, 0.16, s * (W / 2 - 0.2), 0.42, z * 0.42, 0.03, z * 0.5, 0, 0);
+    b.gbox('G', 2.2, 1.2, 0.06, 0.05, 0, 1.36, 0.13);
+  } else {
+    b.rbox(0xb06a2a, W, 1.4, 0.34, 0, 0.8, 0, 0.1);
+    for (let i = 0; i < 13; i++) b.ball('cream', 0.16, 0, -W / 2 + 0.2 + i * ((W - 0.4) / 12), 1.5, 0, 1, 0.7, 1.3);
+    for (let i = 0; i < 5; i++) b.ball([0xff5a7a, 0x6fd0ff, 0xffd84a, 0x8dff6a, 0xff8ab0][i], 0.17, 0, -W / 2 + 0.6 + i * ((W - 1.2) / 4), 1.7, 0, 1, 0.9, 1);
+    for (let i = 0; i < 9; i++) b.box('cream', 0.26, 0.05, 0.03, -W / 2 + 0.5 + i * ((W - 1) / 8), 0.9 + (i % 2 ? 0.14 : -0.14), 0.18, 0, 0, i % 2 ? 0.5 : -0.5);
+    for (const s of [-1, 1]) { b.cyl('cream', 0.14, 0.14, 1.9, 8, s * (W / 2 - 0.08), 0.95, 0); for (let k = 0; k < 4; k++) b.torus(0xd8442f, 0.145, 0.03, s * (W / 2 - 0.08), 0.3 + k * 0.45, 0); }
+  }
+  group.add(b.build(mat));
+  return { group };
+}
+
 export function buildDrone(pal, mat) {
   const group = new THREE.Group();
   const b = nb(pal);
@@ -916,6 +939,173 @@ function b_timer(pal, mat) {
   return { group: b.build(mat) };
 }
 
+// Meat mallet / siege hammer
+function w_tender(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.36, 0.38, 0.7);
+  b.tube(hz() ? 'K' : 'wood', 0.075, 1.35, 8, 0, 0, 1.05);
+  b.torus('L', 0.09, 0.025, 0, 0, 0.62, 0, 0, 0, 8);
+  b.torus('L', 0.095, 0.028, 0, 0, 1.56, 0, 0, 0, 8);
+  if (hz()) {
+    b.cbox('A', 0.78, 0.42, 0.46, 0, 0.02, 1.92, 0.05);
+    b.cbox('M', 0.34, 0.48, 0.52, 0, 0.02, 1.92, 0.04);
+    b.sym((s) => {
+      b.cbox('L', 0.08, 0.36, 0.38, s * 0.4, 0.02, 1.92, 0.02);
+      b.gbox('G', 2.3, 0.03, 0.24, 0.24, s * 0.44, 0.02, 1.92);
+      b.cyl('K', 0.035, 0.035, 0.85, 5, s * 0.16, -0.14, 1.15, H);
+    });
+    b.gtube('R', 2.1, 0.11, 0.14, 8, 0, 0.28, 1.84);
+    bolts(b, [[0.24, 0.24, 1.92], [-0.24, 0.24, 1.92]]);
+  } else {
+    b.cyl('wood', 0.24, 0.24, 0.74, 12, 0, 0.02, 1.92, 0, 0, H);
+    b.cyl('cheese', 0.25, 0.25, 0.16, 12, 0, 0.02, 1.92, 0, 0, H);
+    b.sym((s) => {
+      b.cyl('L', 0.23, 0.23, 0.05, 12, s * 0.38, 0.02, 1.92, 0, 0, H);
+      for (let iy = -1; iy <= 1; iy++) for (let iz = -1; iz <= 1; iz++) {
+        b.cone('L', 0.04, 0.06, 4, s * 0.43, 0.02 + iy * 0.09, 1.92 + iz * 0.09, 0, 0, -s * H);
+      }
+    });
+    b.rbox('butter', 0.16, 0.07, 0.16, 0, 0.28, 1.94, 0.02, 0, 0.3, 0);
+    b.ball('leaf', 0.05, 0, 0.08, 0.32, 1.9, 1.6, 0.4, 1);
+  }
+  return { group: b.build(mat), muzzle: [0, 0.02, 2.18] };
+}
+// Noodle whip / plasma flail
+function w_lash(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.32, 0.55);
+  if (hz()) {
+    b.cbox('A', 0.32, 0.28, 0.56, 0, 0, 0.48, 0.04);
+    b.torus('L', 0.18, 0.03, 0, 0, 0.76, 0, 0, 0, 8);
+    b.gcyl('G', 2.4, 0.13, 0.13, 0.22, 8, 0, 0, 0.62, H);
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6, x = Math.sin(t * 4.2) * (0.05 + t * 0.14), y = Math.cos(t * 3.1) * 0.06, z = 0.92 + i * 0.24;
+      b.cbox(i % 2 ? 'M' : 'L', 0.13 - t * 0.05, 0.13 - t * 0.05, 0.16, x, y, z, 0.02, 0, Math.cos(t * 4.2) * 0.28, 0);
+      b.gball('G', 2.5, 0.055 - t * 0.015, 0, x, y, z + 0.09);
+    }
+    b.cone('L', 0.08, 0.24, 5, Math.sin(4.2) * 0.19, Math.cos(3.1) * 0.06, 2.56, H);
+  } else {
+    b.lathe('pot', [[0, 0], [0.18, 0.03], [0.22, 0.18], [0.2, 0.34], [0, 0.35]], 10, 0, -0.02, 0.42, H);
+    b.torus('tomato', 0.21, 0.022, 0, -0.02, 0.68, 0, 0, 0, 10);
+    b.sym((s) => b.cyl('woodD', 0.022, 0.014, 0.65, 5, s * 0.11, 0.12, 0.68, H * 0.92, s * -0.1, 0));
+    for (let i = 0; i < 8; i++) {
+      const t = i / 7, x = Math.sin(t * 4.5) * (0.06 + t * 0.16), y = Math.sin(t * 3.0) * 0.08, z = 0.84 + i * 0.22;
+      b.ball('noodle', 0.085 - t * 0.025, 0, x, y, z, 0.9, 0.85, 1.8);
+      if (i % 3 === 1) b.torus('leaf', 0.065, 0.018, x + 0.04, y + 0.05, z, H * 0.6, 0.4, 0, 7);
+    }
+    b.cyl('cream', 0.09, 0.09, 0.035, 10, -0.08, 0.16, 0.82, 0.4);
+    b.torus('icing', 0.045, 0.014, -0.08, 0.18, 0.83, H + 0.4, 0, 0, 8);
+  }
+  return { group: b.build(mat), muzzle: [0, 0, 2.48] };
+}
+// Mandoline twin / backstab katar
+function w_slicer(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.32, 0.28, 0.5);
+  if (hz()) {
+    b.cbox('A', 0.42, 0.2, 0.52, 0, 0, 0.46, 0.04);
+    b.cbox('B', 0.36, 0.08, 0.34, 0, 0.13, 0.42, 0.02);
+    b.sym((s) => {
+      b.cyl('M', 0.03, 0.03, 0.42, 5, s * 0.2, 0, 0.44);
+      b.tbox('L', 0.045, 0.22, 1.35, 1, 0.35, s * 0.14, 0, 1.34);
+      b.gbox('G', 2.5, 0.025, 0.045, 1.25, s * 0.14, -0.09, 1.32);
+    });
+    b.box('K', 0.34, 0.05, 0.12, 0, 0, 0.82);
+  } else {
+    b.cbox('L', 0.44, 0.07, 1.32, 0, 0, 1.05, 0.02);
+    b.sym((s) => b.cbox('leaf', 0.06, 0.14, 1.36, s * 0.23, 0.02, 1.05, 0.02));
+    b.box('K', 0.38, 0.025, 0.18, 0, 0.045, 1.1, 0, 0.38, 0);
+    b.cyl('tomato', 0.13, 0.15, 0.1, 10, 0, 0.11, 0.72);
+    b.ball('tomato', 0.07, 0, 0, 0.2, 0.72);
+    for (let i = 0; i < 3; i++) {
+      const z = 1.28 + i * 0.18;
+      b.cyl('leaf', 0.11, 0.11, 0.028, 10, (i - 1) * 0.06, 0.06 + i * 0.015, z, 0.18);
+      b.cyl('cream', 0.08, 0.08, 0.03, 8, (i - 1) * 0.06, 0.062 + i * 0.015, z, 0.18);
+    }
+  }
+  return { group: b.build(mat), muzzle: [0, 0, 1.9] };
+}
+// Salsa cup / concussion sling
+function w_salsa(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.3, 0.3, 0.5);
+  if (hz()) {
+    b.cbox('A', 0.38, 0.24, 0.62, 0, 0, 0.48, 0.04);
+    b.sym((s) => {
+      b.cbox('M', 0.08, 0.14, 0.9, s * 0.19, 0.04, 0.96, 0.02);
+      b.cyl('K', 0.035, 0.035, 0.72, 6, s * 0.19, -0.09, 0.88, H);
+      b.gbox('G', 2.2, 0.03, 0.04, 0.6, s * 0.22, 0.05, 1.0);
+    });
+    b.cyl('K', 0.18, 0.14, 0.24, 8, 0, 0.02, 0.98, 0.55);
+    b.torus('B', 0.18, 0.028, 0, 0.12, 1.04, 0.55 - H, 0, 0, 8);
+  } else {
+    b.cyl('wood', 0.075, 0.09, 0.6, 8, 0, -0.02, 0.42, H);
+    b.sym((s) => {
+      b.cyl('woodD', 0.045, 0.055, 0.62, 6, s * 0.16, 0.12, 0.82, H * 0.82, s * -0.22, 0);
+      b.cyl('butter', 0.02, 0.02, 0.42, 5, s * 0.14, 0.2, 1.05, H * 0.9, s * 0.28, 0);
+    });
+    b.lathe('pot', [[0, 0], [0.2, 0.03], [0.25, 0.18], [0.23, 0.28], [0, 0.29]], 10, 0, 0.02, 1.12);
+    b.cyl('tomato', 0.21, 0.21, 0.04, 10, 0, 0.29, 1.12);
+    b.ball('leaf', 0.065, 0, 0.06, 0.34, 1.14, 1.5, 0.4, 1);
+    b.box('cheese', 0.14, 0.03, 0.14, -0.08, 0.35, 1.08, 0.4, 0.3, 0.5);
+  }
+  return { group: b.build(mat), muzzle: [0, 0.18, 1.28] };
+}
+// Dim sum stack / carpet mortar
+function w_dimsum(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.36, 0.36, 0.55);
+  if (hz()) {
+    b.cbox('A', 0.54, 0.44, 0.92, 0, 0.04, 0.68, 0.05);
+    b.cbox('B', 0.56, 0.1, 0.4, 0, 0.24, 0.46, 0.02);
+    for (let i = 0; i < 4; i++) {
+      const z = 0.42 + i * 0.2, y = 0.22 + i * 0.03;
+      b.cyl('K', 0.095, 0.1, 0.28, 8, (i % 2 ? 0.12 : -0.12), y, z, H - 0.55);
+      b.gcyl('G', 2.0, 0.075, 0.075, 0.04, 8, (i % 2 ? 0.12 : -0.12), y + 0.12, z + 0.08, H - 0.55);
+    }
+    b.sym((s) => bolts(b, [[s * 0.26, 0.16, 0.44], [s * 0.26, 0.16, 0.92]]));
+  } else {
+    b.cbox('woodD', 0.44, 0.1, 0.86, 0, -0.1, 0.68, 0.03);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.0 + i * 0.17, z = 0.72 + i * 0.04;
+      b.cyl('wood', 0.28, 0.28, 0.15, 12, 0, y, z);
+      b.torus('woodD', 0.285, 0.022, 0, y + 0.06, z);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.4;
+      b.ball('cream', 0.1, 0, Math.cos(a) * 0.11, 0.63, 0.84 + Math.sin(a) * 0.11, 1, 0.82, 1);
+    }
+    b.sym((s) => b.cyl('tomato', 0.022, 0.016, 0.78, 5, s * 0.29, 0.24, 0.72, H * 0.85));
+  }
+  return { group: b.build(mat), muzzle: [0, 0.45, 1.08] };
+}
+// Watermelon sling / siege catapult
+function w_melon(pal, mat) {
+  const b = nb(pal);
+  mount(b, 0.4, 0.4, 0.65);
+  if (hz()) {
+    b.cbox('M', 0.56, 0.22, 1.15, 0, -0.06, 0.76, 0.04);
+    b.sym((s) => {
+      b.cbox('A', 0.12, 0.44, 0.82, s * 0.28, 0.16, 0.86, 0.03, -0.22);
+      b.cyl('K', 0.065, 0.065, 0.78, 7, s * 0.22, 0.08, 0.62, H * 0.78);
+      b.gcyl('G', 2.3, 0.045, 0.045, 0.52, 6, s * 0.28, 0.28, 0.92, H * 0.8);
+    });
+    b.cyl('K', 0.26, 0.2, 0.28, 10, 0, 0.2, 1.1, 0.45);
+    b.gball('R', 2.4, 0.18, 1, 0, 0.3, 1.12);
+  } else {
+    b.cbox('woodD', 0.42, 0.16, 0.96, 0, -0.08, 0.68, 0.04);
+    b.sym((s) => {
+      b.cyl('wood', 0.07, 0.085, 0.72, 8, s * 0.24, 0.22, 0.86, -0.35, 0, s * -0.18);
+      b.torus('L', 0.085, 0.02, s * 0.28, 0.52, 0.98, 0, H, 0, 8);
+      b.cyl('butter', 0.026, 0.026, 0.52, 5, s * 0.18, 0.36, 1.06, H * 0.75, s * 0.32, 0);
+    });
+    b.ball('leaf', 0.28, 1, 0, 0.26, 1.12, 1.05, 0.95, 1.25);
+    for (let i = 0; i < 4; i++) b.torus('woodD', 0.275, 0.02, 0, 0.26, 1.12, 0, (i / 4) * Math.PI, 0, 10);
+    b.ball('tomato', 0.12, 0, 0, 0.52, 1.14, 1.2, 0.45, 0.8);
+  }
+  return { group: b.build(mat), muzzle: [0, 0.34, 1.34] };
+}
+
 export const BUILDERS = {
   ...ANIMAL,
   w_auto, w_needle, w_burst, w_flak, w_flame, w_grenade, w_cannon, w_blade, w_lance, w_chain, w_laser, w_tesla, w_micro, w_plasma, w_rail,
@@ -924,7 +1114,7 @@ export const BUILDERS = {
   b_ventburst, b_over, b_mines,
   w_gravy, w_boomer, w_skewer, w_fizz, w_fondue, b_sentry, b_field, b_ring,
   w_gumball, w_vortex, w_popcandy, w_straw, b_blink, b_picnic, b_barrage,
-  w_wok, w_fortune, w_meatball, w_snow, b_cutout, b_jelly, b_timer,
+  w_wok, w_fortune, w_meatball, w_snow, w_tender, w_lash, w_slicer, w_salsa, w_dimsum, w_melon, b_cutout, b_jelly, b_timer,
 };
 
 Object.assign(BUILDERS, SPECIES_BUILDERS);
@@ -948,6 +1138,8 @@ const FIT = {
   w_meatball: 'pad drum post none sling', w_snow: 'tank none post ring charm', w_curry: 'tank hose dot flash guard', w_cracker: 'wood drum ladder crown tag', w_cleaver: 'pommel none none none charm',
   w_kernel: 'skel belt iron brake heat', w_syrup: 'tank jar none ring charm', w_kimchi: 'wood jar ring flash sling', w_sour: 'coil cells dot ring tag', w_iceberg: 'skel cells scope crown bipod',
   w_poke: 'pommel none none none guard', w_omakase: 'skel clip scope ring bayonet',
+  w_tender: 'pommel none none none guard', w_lash: 'coil none none none charm', w_slicer: 'pommel none none none charm',
+  w_salsa: 'wood none dot none charm', w_dimsum: 'pad none post none tag', w_melon: 'pad none post none sling',
 };
 function fitWeapon(id, W, b) {
   const [st, fd, si, mk, ex] = (FIT[id] || 'wood jar iron ring tag').split(' ');
@@ -1041,9 +1233,13 @@ function fitWeapon(id, W, b) {
 // One outline family per weapon kind, so a flame weapon, a lobber, a launcher and a beam read apart at a glance even when
 // the bodies behind them are similar. Everything hangs off the barrel line and stops at the muzzle: the firing point does not move.
 // Weapons whose own model already is the outline (a gumball machine, a wok, a boomerang) are left alone.
-const KIND_SKIP = new Set(['w_gumball', 'w_boomer', 'w_hive', 'w_micro', 'w_meatball', 'w_fondue', 'w_wok', 'w_snow', 'w_gravy', 'w_popcandy', 'w_grater', 'w_tesla', 'w_chain']);
+const KIND_SKIP = new Set(['w_gumball', 'w_boomer', 'w_hive', 'w_micro', 'w_meatball', 'w_fondue', 'w_wok', 'w_snow', 'w_gravy', 'w_popcandy', 'w_grater', 'w_tesla', 'w_chain', 'w_salsa', 'w_dimsum', 'w_melon']);
+// Weapons whose shot kind changed (prt-weapons) keep the dressing their model always had, so the kebab skewer, the cracker, the
+// ice pick and the knife are not dressed as a rail or a missile pod (the cheese wheel is left alone above).
+/** @type {Record<string, HP.WeaponKind>} */
+const LOOK_KIND = { w_skewer: 'bullet', w_cracker: 'bullet', w_iceberg: 'bullet', w_omakase: 'bullet' };
 function kindShape(id, W, b) {
-  const d = PARTS[id]; if (!d || !d.wk || d.wk === 'blade' || KIND_SKIP.has(id)) return;
+  const p0 = PARTS[id], d0 = p0?.kind === 'weapon' ? p0 : null, d = d0 && LOOK_KIND[id] ? { ...d0, wk: LOOK_KIND[id] } : d0; if (!d || !d.wk || d.wk === 'blade' || KIND_SKIP.has(id)) return;
   const war = hz(), mz = W.muzzle[2], y = W.muzzle[1] || 0, x = W.muzzle[0] || 0;
   let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   const v = h % 3, body = war ? 'M' : 'cream', dark = war ? 'K' : 'woodD', hi = war ? 'L' : 'butter', red = war ? 'B' : 'tomato';
@@ -1117,76 +1313,11 @@ const BACK_EXTRA = {
 };
 for (const id of Object.keys(BACK_EXTRA)) { const f = BUILDERS[id]; if (f) BUILDERS[id] = (pal, mat) => { const U = f(pal, mat), b = nb(pal); BACK_EXTRA[id](b); U.group.add(b.build(mat)); return U; }; }
 
-// Leg fittings. The rigs are untouched: each chassis gets its own knee, shin and foot trim (walkers) or bodywork (vehicles),
-// so no two sets of legs read the same. c = [market colour, war key].
-const LEG_FIT = {
-  legs_biped: { knee: 'pad', shin: 'band', foot: 'sole', c: [0xc8a070, 'L'] }, legs_rj: { knee: 'spike', shin: 'fin', foot: 'spur', c: [0x8dff6a, 'G'] },
-  legs_quad: { knee: 'plate', shin: 'stripe', foot: 'toecap', c: [0xd8442f, 'B'] }, legs_hex: { knee: 'ring', shin: 'none', foot: 'claws', c: [0xffb060, 'R'] },
-  legs_tripod: { knee: 'bolt', shin: 'laces', foot: 'cuff', c: [0xfff1d0, 'W'] }, legs_trot: { knee: 'pad', shin: 'spats', foot: 'toecap', c: [0x9a6a34, 'K'] },
-  legs_ostrich: { knee: 'ring', shin: 'laces', foot: 'claws', c: [0xffd84a, 'L'] }, legs_crab: { knee: 'spike', shin: 'stripe', foot: 'cuff', c: [0xff8a5a, 'R'] },
-  legs_flipper: { knee: 'none', shin: 'band', foot: 'sole', c: [0x6fd0ff, 'G'] }, legs_waddle: { knee: 'bolt', shin: 'spats', foot: 'toecap', c: [0xffb060, 'L'] },
-  legs_paddle: { knee: 'plate', shin: 'band', foot: 'cuff', c: [0x7a4a22, 'K'] }, legs_hopper: { knee: 'pad', shin: 'fin', foot: 'spur', c: [0xff8ab0, 'B'] },
-  legs_pillar: { knee: 'plate', shin: 'laces', foot: 'sole', c: [0xfff1d0, 'W'] }, legs_tentacle: { knee: 'ring', shin: 'band', foot: 'none', c: [0xffd84a, 'G'] },
-  legs_slab: { knee: 'bolt', shin: 'stripe', foot: 'sole', c: [0xffffff, 'W'] },
-};
-const VEH_FIT = { legs_tread: ['bumper', 'rack'], legs_hover: ['lamp', 'pennant'], legs_wheel: ['bumper', 'pennant'], legs_ball: ['lamp', 'rack'], legs_slither: ['pennant', 'lamp'] };
-const nodeBox = (n) => { n.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(n); if (bx.isEmpty()) return null; return bx.applyMatrix4(n.matrixWorld.clone().invert()); };
-function legFit(id, L, pal, mat) {
-  const war = hz();
-  if (L.walker) {
-    const F = LEG_FIT[id] || { knee: 'ring', shin: 'band', foot: 'cuff', c: [0xfff1d0, 'L'] }, col = war ? F.c[1] : F.c[0];
-    let knee = F.knee, foot = F.foot;
-    if (!war) { if (knee === 'spike') knee = 'bobble'; if (foot === 'claws') foot = 'bow'; if (foot === 'spur') foot = 'heel'; } // nothing sharp in the market
-    for (const d of L.walker.legs) {
-      const L2 = d.L2, R = d.r ? d.r * 0.95 : L2 * 0.16 + 0.05, u = nb(pal);
-      switch (knee) {
-        case 'pad': u.ball(col, R * 1.15, 0, 0, 0, R * 0.7, 1, 1, 0.6); break;
-        case 'spike': u.cone(col, R * 0.6, R * 2.2, 4, 0, 0, R * 1.3, H); break;
-        case 'bobble': u.ball(col, R * 0.7, 0, 0, 0, R * 1.1); u.ball(0xffffff, R * 0.34, 0, 0, R * 0.3, R * 1.6); break;
-        case 'plate': u.cbox(col, R * 2.2, R * 2.0, 0.06, 0, -R * 0.2, R * 1.05, 0.02); break;
-        case 'ring': u.torus(col, R * 1.15, 0.035, 0, 0, 0, H); break;
-        case 'bolt': u.sym((s) => u.cyl(col, R * 0.5, R * 0.5, 0.08, 6, s * (R + 0.04), 0, 0, 0, 0, H)); break;
-      }
-      switch (F.shin) {
-        case 'band': u.torus(col, R * 1.08, 0.03, 0, -L2 * 0.5, 0, H); break;
-        case 'stripe': u.box(col, R * 0.5, L2 * 0.5, 0.03, 0, -L2 * 0.5, R * 1.0); break;
-        case 'laces': for (let i = 0; i < 3; i++) u.box(col, R * 1.3, 0.03, 0.03, 0, -L2 * (0.35 + i * 0.15), R * 1.0, 0, 0, i % 2 ? 0.4 : -0.4); break;
-        case 'fin': u.box(col, 0.04, L2 * 0.5, R * 1.2, 0, -L2 * 0.45, -R * 1.3); break;
-        case 'spats': u.cyl(col, R * 1.15, R * 1.5, L2 * 0.22, 8, 0, -L2 * 0.86, 0); break;
-      }
-      d.lower.add(u.build(mat));
-      const fb = foot === 'none' ? null : nodeBox(d.foot);
-      if (fb) {
-        const f = nb(pal), fx = fb.max.x - fb.min.x, fh = fb.max.y - fb.min.y, fz = fb.max.z - fb.min.z, cx = (fb.min.x + fb.max.x) / 2, cz = (fb.min.z + fb.max.z) / 2;
-        switch (foot) {
-          case 'sole': f.rbox(col, fx * 1.06, 0.06, fz * 1.06, cx, fb.min.y + 0.03, cz, 0.02); break;
-          case 'toecap': f.rbox(col, fx * 0.9, fh * 0.5, fz * 0.3, cx, fb.min.y + fh * 0.28, fb.max.z - fz * 0.12, 0.05); break;
-          case 'claws': for (const x of [-1, 0, 1]) f.cone('nail', 0.06, 0.22, 4, cx + x * fx * 0.3, fb.min.y + 0.07, fb.max.z + 0.06, H); break;
-          case 'bow': f.sym((s) => f.ball(col, 0.09, 0, cx + s * 0.1, fb.max.y + 0.02, fb.max.z - fz * 0.3, 1.2, 0.8, 0.6)); f.ball(0xffffff, 0.05, 0, cx, fb.max.y + 0.02, fb.max.z - fz * 0.3); break;
-          case 'cuff': f.torus(col, Math.min(fx, fz) * 0.4, 0.04, cx, fb.max.y - 0.04, cz, H); break;
-          case 'spur': f.cone(col, 0.07, 0.26, 4, cx, fb.min.y + fh * 0.4, fb.min.z - 0.06, -H); break;
-          case 'heel': f.ball(col, 0.1, 0, cx, fb.min.y + fh * 0.4, fb.min.z - 0.02, 1, 1, 0.7); break;
-        }
-        d.foot.add(f.build(mat));
-      }
-    }
-    return;
-  }
-  const body = L.body || L.group, bx = nodeBox(body); if (!bx) return;
-  const b = nb(pal), w = bx.max.x - bx.min.x, h = bx.max.y - bx.min.y, cx = (bx.min.x + bx.max.x) / 2, cy = (bx.min.y + bx.max.y) / 2;
-  const col = war ? 'B' : 0xd8442f, trim = war ? 'L' : 0xfff1d0, glow = war ? 'G' : 0xfff0a0, stick = war ? 'L' : 0xc8a070;
-  for (const k of VEH_FIT[id] || ['lamp']) switch (k) {
-    case 'bumper': b.cbox(trim, w * 0.8, 0.1, 0.1, cx, bx.min.y + h * 0.35, bx.max.z + 0.04, 0.03); b.sym((s) => b.gball(glow, 2, 0.06, 0, cx + s * w * 0.3, bx.min.y + h * 0.35, bx.max.z + 0.1)); break;
-    case 'rack': b.rbox(col, 0.3, 0.24, 0.26, cx - 0.18, bx.min.y + h * 0.7, bx.min.z - 0.1, 0.04); b.rbox(trim, 0.24, 0.2, 0.22, cx + 0.16, bx.min.y + h * 0.68, bx.min.z - 0.08, 0.04, 0, 0.3, 0); b.box('K', 0.62, 0.03, 0.03, cx, bx.min.y + h * 0.58, bx.min.z - 0.2); break;
-    case 'lamp': b.sym((s) => { b.cyl('K', 0.02, 0.02, 0.2, 4, cx + s * (w * 0.5 + 0.02), cy + 0.1, bx.max.z * 0.5); b.gball(glow, 2.2, 0.07, 0, cx + s * (w * 0.5 + 0.02), cy + 0.24, bx.max.z * 0.5); }); break;
-    case 'pennant': b.cyl(stick, 0.012, 0.012, 0.7, 3, cx - w * 0.35, bx.max.y + 0.35, bx.min.z + 0.12); b.flex(0.5, true); b.box(col, 0.02, 0.16, 0.26, cx - w * 0.35, bx.max.y + 0.6, bx.min.z - 0.02); b.flex(0); break;
-  }
-  body.add(b.build(mat));
-}
+// Leg fittings (walkers and surface-snapped vehicle trims) live in legs-polish.js.
 for (const id of Object.keys(BUILDERS)) {
   if (!id.startsWith('legs_')) continue;
   const f = BUILDERS[id];
-  const steps = function* (pal, mat) { const L = f(pal, mat); yield; try { legFit(id, L, pal, mat); } catch (e) { report('legfit:' + id, e); } return L; };
+  const steps = function* (pal, mat) { const L = f(pal, mat); yield; try { fitLegPart(id, L, pal, mat); } catch (e) { report('legfit:' + id, e); } return L; };
   BUILDERS[id] = (pal, mat) => runSteps(steps(pal, mat));
   STEPS.set(id, [BUILDERS[id], steps]);
 }

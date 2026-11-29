@@ -1,9 +1,11 @@
+// @ts-check
 // What flies off a species when it attacks and when its shots land: sesame, syrup, rice, sprinkles...
 // and in the war layer the hardware version of the same thing (shrapnel, coolant, casings, tracer sparks).
 import { SPEC } from '../mech/species-data.js';
 import { rand } from '../core/util.js';
 
 // food word in the species id -> particle kind
+/** @type {Array<[RegExp, string]>} */
 const WORDS = [
   [/sushi|onigiri|rice|risotto|paella|bento|omakase/, 'grain'], [/noodle|ramen|spaghetti|pasta|pho|udon|pretzel/, 'strand'], [/pancake|waffle|syrup|french|honey|maple|caramel|fondue/, 'drip'],
   [/bagel|burger|sesame|bun|bao|seed|pita|falafel/, 'seed'], [/donut|cupcake|sprinkle|cake|gelato|sundae|parfait|candy|macaron|churro|cookie/, 'sprinkle'],

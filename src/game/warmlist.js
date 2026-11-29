@@ -1,3 +1,4 @@
+// @ts-check
 // The warm-up list (docs/PERFORMANCE.md, rule 1): things a mission can show that do not exist in the scene when its set-up
 // ends, because their owner makes them at first use. Each entry makes one, behind the loading screen, so core/warm.js can
 // compile its shader programs, upload its textures and geometry and draw it once.
@@ -36,7 +37,7 @@ warm.add('shadow-variants', () => {
 }, { dispose: true });
 
 // ground marks for incoming strikes: the layer and its first shapes (disc, lane and cone outlines, the line material)
-warm.add('telegraphs', (ctx) => { safe('telegraphs', () => tele(ctx.battle).prewarm(9)); });
+warm.add('telegraphs', (ctx) => { safe('telegraphs', () => tele(ctx.battle).prewarm(ctx.battle.mission && /^(m4|m5|m8|m9|m10)$/.test(ctx.battle.mission.id) ? 27 : 9)); }); // a boss draws many marks at once (bosskit.js): its mission has them all made here
 
 // the landing rings under the cursor for a lobbed weapon (combat.js _makeAim; the shells, their ground discs and hostile tosses use pools made up front)
 warm.add('lob-aim', (ctx) => { safe('lob-aim', () => { const p = ctx.battle.proj; if (p && p._makeAim) p._makeAim(); }); });
@@ -44,5 +45,5 @@ warm.add('lob-aim', (ctx) => { safe('lob-aim', () => { const p = ctx.battle.proj
 // the small hostiles drawn as instanced crowds: one instanced body and limb set per kind this mission can bring on
 warm.add('swarm', (ctx) => {
   const sw = ctx.battle.swarm; if (!sw || !sw._set) return;
-  for (const t of ctx.roster) { const d = ENEMY_DEFS[t]; if (d && d.swarm) safe('swarm:' + t, () => sw._set(d.kind || d.swarm.kind || t)); }
+  for (const t of ctx.roster) { const d = ENEMY_DEFS[t]; if (d && d.swarm) safe('swarm:' + t, () => sw._set(d.kind || (typeof d.swarm === 'object' && d.swarm.kind) || t)); }
 });

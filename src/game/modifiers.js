@@ -1,3 +1,4 @@
+// @ts-check
 // Modifiers: now and then an ordinary hostile frame arrives with one extra rule, shown by one bold marker.
 // Never more than one per hostile, none on the first mission. Every number here is data for the balance pass.
 import * as THREE from 'three';
@@ -70,7 +71,8 @@ export class Modifiers {
   give(e, k) {
     const D = MODS[k]; if (!D || e.mod) return null;
     const war = Theme.idx === 1, r = e.radius;
-    const M = (e.mod = { k, hitT: -9, t: rand(6) });
+    /** @type {any} */
+    const M = (e.mod = { k, hitT: -9, t: rand(6) }); // grows: mat, m, pool, sh, downT (shielded), plate (armoured)
     if (k === 'shielded') {
       if (!this.bubbleGeo) this.bubbleGeo = new THREE.IcosahedronGeometry(1, 2);
       M.mat = new THREE.MeshBasicMaterial({ color: war ? 0x2ee6ff : 0xffb0d0, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false, blending: war ? THREE.AdditiveBlending : THREE.NormalBlending });
@@ -134,7 +136,7 @@ export class Modifiers {
 
   onDeath(e) {
     const M = e.mod; if (!M) return;
-    if (M.k === 'volatile') { const D = MODS.volatile, g = this.g; tele(g).circle(e.x, e.z, D.r, D.fuse, 'blast', null); this.fuses.push({ t: D.fuse, x: e.x, z: e.z, r: D.r, dmg: D.dmg * (e.dmgMul || 1) }); g.audio.play('charge', { dur: D.fuse, vol: 0.4 }); say(g, e, ['Mind the splash!', 'COOK-OFF']); }
+    if (M.k === 'volatile') { const D = MODS.volatile, g = this.g; tele(g).circle(e.x, e.z, D.r + 0.6, D.fuse + 0.2, 'blast', null); /* (cmb-squads: the mark outlasts the blast and covers the edge of its reach, so the blast never lands after its mark has gone) */ this.fuses.push({ t: D.fuse, x: e.x, z: e.z, r: D.r, dmg: D.dmg * (e.dmgMul || 1) }); g.audio.play('charge', { dur: D.fuse, vol: 0.4 }); say(g, e, ['Mind the splash!', 'COOK-OFF']); }
     this.drop(e);
   }
   dispose() { for (const e of this.live) this.drop(e); this.live.length = 0; this.fuses.length = 0; if (this.bubbleGeo) this.bubbleGeo.dispose(); }

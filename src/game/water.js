@@ -1,3 +1,4 @@
+// @ts-check
 // Water that sits below the land. The surface shader shows depth (pale shallows with the bed showing, darkening outward), a wet
 // shadow line under the banks, foam, drifting reflections, rain rings, sparkle in the market and oil lit from below in the war
 // layer. waterLife adds what floats on it, spray when something lands in it, wreckage after a fight, and stand-in boats on the
@@ -105,21 +106,48 @@ export function waterLife(scene, W, o) {
     if (fxRef && fxRef.lit) for (let k = 0; k < Math.min(10, 3 + size * 4); k++) fxRef.lit.spawn(x + (Math.random() - 0.5) * 0.5, WL + 0.1, z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 2.2, 2.5 + Math.random() * 3 * Math.min(2, size), (Math.random() - 0.5) * 2.2, 0.5 + Math.random() * 0.4, 0.12, 0.05, horror ? 0x4affc0 : 0xffffff, horror ? 0x1c3a34 : 0xbfefff, 1.6, 0);
     if (size >= 1.6) wreck(x, z, 2);
   };
+  const hitBoat = (b, d) => {
+    if (!b || b.down > 0 || d <= 0) return;
+    b.hp = (b.hp ?? 180) - d;
+    b.hitRoll = (b.hitRoll ? -Math.sign(b.hitRoll) : (Math.random() < 0.5 ? 1 : -1)) * Math.min(0.32, 0.14 + d * 0.0015);
+    splash(b.x, b.z, 0.9);
+    if (fxRef && fxRef.sparks) fxRef.sparks(b.x, WL + 0.7, b.z, 4, 0xffd27a, 6);
+    if (b.hp <= 0) { b.down = 28; b.hitRoll = 0; if (b.ob) b.ob.alive = false; splash(b.x, b.z, 2.4); wreck(b.x, b.z, 5); }
+  };
+  const blast = (x, z, r, dmg) => {
+    wreck(x, z, 2);
+    for (const b of boats) if (b.down <= 0 && b.x !== undefined && Math.hypot(b.x - x, b.z - z) < r + 2.2) hitBoat(b, dmg);
+  };
   const update = (dt, focus, fx) => {
     time += dt; fxRef = fx || fxRef;
     if (floats) { floats.position.y = Math.sin(time * 1.1) * 0.05; floats.visible = !focus || true; }
     if (W.waterU && W.waterU.uRain && W.scenery && W.scenery.weather) W.waterU.uRain.value = W.scenery.weather.rain || 0;
     for (const b of boats) {
+      if (b.hp === undefined) { b.hp = 180; b.down = 0; }
+      if (!b.ob && W.obstacles) { b.ob = { x: 0, z: 0, hx: 1.5, hz: 1.5, h: 1.35, alive: false, hp: 1e9, edge: true, obb: true, nonav: true, moving: true, kind: 'boat', vehicle: { team: -1, _skipBlast: true, damage: (d) => hitBoat(b, d) } }; W.obstacles.push(b.ob); }
+      if (b.down > 0) {
+        b.down -= dt;
+        const sk = Math.min(1, (28 - b.down) / 1.8); b.m.position.y = WL - sk * 1.6; b.m.rotation.z = sk * 0.55; b.m.rotation.x = sk * 0.25;
+        if (sk >= 1) b.m.visible = false;
+        if (b.down <= 0) { b.hp = 180; b.u = (b.u + b.len * 0.35) % b.len; b.m.rotation.x = 0; b.m.visible = true; }
+        continue;
+      }
       b.u = (b.u + b.v * dt) % b.len; let k = 0; while (k < b.acc.length - 2 && b.acc[k + 1] < b.u) k++;
       const a = b.L.pts[k % b.L.pts.length], c = b.L.pts[(k + 1) % b.L.pts.length], f = (b.u - b.acc[k]) / Math.max(0.001, b.acc[k + 1] - b.acc[k]);
       b.x = a[0] + (c[0] - a[0]) * f; b.z = a[1] + (c[1] - a[1]) * f;
-      b.m.position.set(b.x, WL + Math.sin(time * 1.6 + b.len) * 0.05, b.z); b.m.rotation.y = Math.atan2(c[0] - a[0], c[1] - a[1]); b.m.rotation.z = Math.sin(time * 1.3) * 0.03;
+      b.hitRoll = (b.hitRoll || 0) * Math.exp(-4.2 * dt);
+      const dmgList = b.hp < 90 ? 0.09 : 0;
+      b.m.position.set(b.x, WL + Math.sin(time * 1.6 + b.len) * 0.05 - (b.hp < 90 ? 0.05 : 0), b.z);
+      b.m.rotation.y = Math.atan2(c[0] - a[0], c[1] - a[1]);
+      b.m.rotation.z = Math.sin(time * 1.3) * 0.03 + dmgList + Math.cos(time * 14) * b.hitRoll;
+      if (b.hp < 90 && fx && fx.smoke && Math.random() < dt * 3.5) fx.smoke(b.x, WL + 0.9, b.z, 1, 0.5, horror ? 0x1e1e22 : 0xa8a098);
+      if (b.ob) { b.ob.x = b.x; b.ob.z = b.z; b.ob.alive = !(W.bridges && W.bridges.near && W.bridges.near(b.x, b.z, 2.5)); }
       if (fx && fx.lit && Math.random() < dt * 5) fx.lit.spawn(b.x - Math.sin(b.m.rotation.y) * 2, WL + 0.05, b.z - Math.cos(b.m.rotation.y) * 2, 0, 0.1, 0, 0.9, 0.3, 0.6, horror ? 0x1c3a34 : 0xffffff, horror ? 0x10221f : 0xbfefff, 0, 0);
     }
     for (const w of wrecks) { if (w.t <= 0) continue; w.t -= dt; w.x += w.vx * dt; w.z += w.vz * dt; const sink = w.t < 3 ? (3 - w.t) * 0.3 : 0; w.m.position.set(w.x, WL + 0.04 + Math.sin(time * 1.7 + w.ph) * 0.04 - sink, w.z); w.m.rotation.z = Math.sin(time * 1.2 + w.ph) * 0.12; if (w.t <= 0) w.m.visible = false; }
   };
   // anything that ends up over the water goes under: returns how far down it should be drawn, 0 on land
   const sink = (x, z) => (sdL(x, z) < -0.6 && !(W.bridges && W.bridges.at(x, z)) ? WL : 0);
-  const dispose = () => { if (floats) { floats.traverse((q) => q.geometry && q.geometry.dispose()); scene.remove(floats); } for (const b of boats) { b.m.traverse((q) => q.geometry && q.geometry.dispose()); scene.remove(b.m); } for (const w of wrecks) scene.remove(w.m); wg.dispose(); wm.dispose(); };
-  return { update, splash, wreck, sink, boats, dispose, floats: nFloat };
+  const dispose = () => { if (floats) { floats.traverse((/** @type {any} */ q) => q.geometry && q.geometry.dispose()); scene.remove(floats); } for (const b of boats) { if (b.ob) b.ob.alive = false; b.m.traverse((q) => q.geometry && q.geometry.dispose()); scene.remove(b.m); } for (const w of wrecks) scene.remove(w.m); wg.dispose(); wm.dispose(); };
+  return { update, splash, wreck, blast, sink, boats, dispose, floats: nFloat };
 }

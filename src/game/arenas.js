@@ -1,3 +1,4 @@
+// @ts-check
 // Six arenas, each with a cozy food-market skin and its post-human war-layer counterpart.
 // Theme entries are [cozy, horror].
 const C = (o) => o;

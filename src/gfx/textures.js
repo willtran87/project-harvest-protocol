@@ -1,4 +1,5 @@
-// Procedural pixel-art ground textures (16 px per world unit, 128 px tiles).
+// @ts-check
+// Procedural pixel-art ground textures (16 px per world unit, 128 pxtiles).
 import * as THREE from 'three';
 import { makeRng } from '../core/util.js';
 
@@ -20,7 +21,7 @@ export function groundTexture(style, cols, seed = 1) {
   const S = 128;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
-  const g = cv.getContext('2d');
+  const g = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
   const rng = makeRng(seed * 7919 + 13);
   const [c1, c2, c3] = cols;
   const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(((x % S) + S) % S, ((y % S) + S) % S, w, h); };
@@ -143,8 +144,8 @@ export { css as cssColor, mix as mixHex };
 // Everything is drawn in a few flat tones on a transparent ground so the base floor shows through.
 function inkCanvas(S) {
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'); g.clearRect(0, 0, S, S);
-  return [cv, g];
+  const g = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')); g.clearRect(0, 0, S, S);
+  return /** @type {[HTMLCanvasElement, CanvasRenderingContext2D]} */ ([cv, g]);
 }
 function inkTexture(cv, repeat) {
   const tex = new THREE.CanvasTexture(cv);

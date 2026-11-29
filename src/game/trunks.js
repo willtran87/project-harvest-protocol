@@ -1,3 +1,4 @@
+// @ts-check
 // Trunk lines: the Chorus made visible in the war layer.
 //  - a network of ribbed ground cable from the level's centre out to every district, with spurs into buildings,
 //    up pylons and to machines (one merged mesh, one material, a pulse that runs outward in the shader);
@@ -50,7 +51,7 @@ function cableMat() {
 
 // Writes vertices either into growing lists (the level network) or into fixed typed arrays at a cursor (moving lines).
 class Out {
-  constructor(n) { this.fixed = n > 0; this.i = 0; this.pos = n ? new Float32Array(n * 3) : []; this.nor = n ? new Float32Array(n * 3) : []; this.col = n ? new Float32Array(n * 3) : []; this.ap = n ? new Float32Array(n * 2) : []; }
+  constructor(n) { this.fixed = n > 0; this.i = 0; this.pos = /** @type {any} */ (n ? new Float32Array(n * 3) : []); this.nor = /** @type {any} */ (n ? new Float32Array(n * 3) : []); this.col = /** @type {any} */ (n ? new Float32Array(n * 3) : []); this.ap = /** @type {any} */ (n ? new Float32Array(n * 2) : []); }
   v(x, y, z, nx, ny, nz, c, k, s, gw) {
     const i = this.i++;
     if (this.fixed) { const a = i * 3, b = i * 2; this.pos[a] = x; this.pos[a + 1] = y; this.pos[a + 2] = z; this.nor[a] = nx; this.nor[a + 1] = ny; this.nor[a + 2] = nz; this.col[a] = c[0] * k; this.col[a + 1] = c[1] * k; this.col[a + 2] = c[2] * k; this.ap[b] = s; this.ap[b + 1] = gw; }
@@ -101,6 +102,7 @@ export class Trunks {
   constructor(game) {
     this.g = game; this.on = !!game.horror && !!game.world;
     this.taps = []; this.links = []; this.bossT = []; this.risers = []; this.slots = []; this.t = 0; this.scanT = 0.5; this.length = 0;
+    /** @type {THREE.Mesh | null} */ this.dynMesh = null; /** @type {THREE.Mesh | null} */ this.net = null; /** @type {THREE.MeshBasicMaterial | undefined} */ this.mat = undefined;
     if (!this.on) return;
     this.mat = cableMat();
     const safe = (name, fn) => { try { fn(); } catch (e) { report('trunks:' + name, e); } };
@@ -138,7 +140,7 @@ export class Trunks {
   // ------------------------------------------------------------------ the level network
   _route(a, b, amp, ph) {
     const W = this.g.world, len = Math.hypot(b.x - a.x, b.z - a.z); if (len < 0.5) return null;
-    const n = Math.max(2, Math.ceil(len / STEP)), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len, pts = [];
+    const n = Math.max(2, Math.ceil(len / STEP)), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len, pts = /** @type {any} */ ([]);
     for (let k = 0; k <= n; k++) {
       const u = k / n, off = amp * Math.sin(u * Math.PI) * Math.sin(u * len * 0.31 + ph);
       const x = a.x + (b.x - a.x) * u + dz * off, z = a.z + (b.z - a.z) * u - dx * off;
@@ -232,15 +234,16 @@ export class Trunks {
   }
   // line k's run of each buffer has changed: only that run is uploaded (a long backlog, when the mesh has not been drawn, falls back to the whole buffer)
   _sent(k) {
+    if (!this.dynMesh) return;
     const A = this.dynMesh.geometry.attributes, PER = NSEG * VSEG;
-    for (let i = 0; i < 4; i++) { const at = A[DYN_ATTRS[i]]; if (at.updateRanges.length > 48) at.clearUpdateRanges(); else at.addUpdateRange(k * PER * at.itemSize, PER * at.itemSize); at.needsUpdate = true; }
+    for (let i = 0; i < 4; i++) { const at = /** @type {THREE.BufferAttribute} */ (A[DYN_ATTRS[i]]); if (at.updateRanges.length > 48) at.clearUpdateRanges(); else at.addUpdateRange(k * PER * at.itemSize, PER * at.itemSize); at.needsUpdate = true; }
   }
   // Each line owns a fixed run of the buffer. A line is drawn again only when the end it follows has moved (or it is whipping
   // back after a cut, or the ground under it may have changed: once every couple of seconds), and only the runs that were
   // redrawn are sent to the graphics card. It used to rebuild and upload all sixteen lines' worth every frame, and ask the
   // ground height 23 times per line per frame. A time cap carries the rest over to the next frame if many move at once.
   _draw() {
-    const out = this.dyn; if (!out) return;
+    const out = this.dyn; if (!out || !this.dynMesh) return;
     const T = this._to || (this._to = { x: 0, y: 0, z: 0 }), geo = this.dynMesh.geometry, PER = NSEG * VSEG, S = this.slots, n = S.length;
     const t0 = performance.now(); let top = 0, drew = 0; this._rr = ((this._rr || 0) + 1) % n;
     for (let q = 0; q < n; q++) {
@@ -350,7 +353,7 @@ export class Trunks {
     const g = this.g;
     this.t += dt;
     // the signal dies with the Chorus's hold on the place
-    const want = g.state === 'won' ? 0 : 1; this.mat.userData.live.value += (want - this.mat.userData.live.value) * Math.min(1, dt * 1.5);
+    const want = g.state === 'won' ? 0 : 1; if (this.mat) this.mat.userData.live.value += (want - this.mat.userData.live.value) * Math.min(1, dt * 1.5);
     this.scanT -= dt;
     if (this.scanT <= 0) {
       this.scanT = 0.3;

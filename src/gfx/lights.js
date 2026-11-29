@@ -1,3 +1,4 @@
+// @ts-check
 // Dynamic lighting for the pixel pipeline.
 // - A fixed pool of point lights lives in whichever scene is being drawn. Effects ask for a light with add();
 //   every frame the brightest / nearest requests are dealt onto the pool. The pool size never changes, so
@@ -89,6 +90,7 @@ export class LightRig {
   }
 
   // life <= 0 (or Infinity) keeps the light until its handle is killed. opts: { flicker: 0..1 }
+  /** @param {{ flicker?: number } | null} [opts] */
   add(x, y, z, color = 0xffffff, intensity = 1, radius = 8, life = 0.3, opts = null) {
     if (this.live.length >= 64) { const i = this.live.findIndex((l) => l.life > 0); if (i < 0) return null; this.live.splice(i, 1); }
     const L = { x, y, z, color: new THREE.Color(color), i: intensity, radius, life: life > 0 && isFinite(life) ? life : 0, age: 0, flicker: (opts && opts.flicker) || 0, seed: (this._seed += 1.7), dead: false, k: 1, kill() { this.dead = true; } };

@@ -218,7 +218,7 @@ body[data-theme='horror'] .card h1 { font-size: 24px; color: var(--accent2); }
 #reveal .big { font-family: 'Silkscreen', monospace; font-size: clamp(22px, 4vw, 54px); color: #ff3b2a; text-shadow: 3px 0 0 #2ee6ff, -3px 0 0 #3ddc84; animation: jit 0.12s steps(2) infinite; }
 #reveal .sm { font-family: 'Silkscreen', monospace; font-size: clamp(12px, 1.5vw, 18px); color: #cfe9d8; }
 @keyframes jit { 50% { transform: translate(3px, -2px) skewX(-2deg); } }
-#fade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+#fade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.35s; will-change: opacity; pointer-events: none; }
 #fade.on { opacity: 1; }
 .toast { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); padding: 8px 18px; font-weight: 700; }
 
@@ -334,8 +334,6 @@ body[data-theme='horror'] #hud .tut { font-size: 13px; }
 @keyframes labin { 0% { opacity: 0; transform: translateY(8px); } 18%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 #cine .skip { position: absolute; right: 22px; bottom: 2.6vh; font-size: 12px; color: rgba(255, 255, 255, 0.6); text-transform: uppercase; letter-spacing: 0.08em; }
 #cine.out { opacity: 0; transition: opacity 0.3s; }
-body:has(#cine.open) #hud, body:has(#cine.boss) #hud { opacity: 0.25; transition: opacity 0.3s; }
-#hud { transition: opacity 0.4s; }
 
 /* ---------- the war layer in the corners of the page, for a blink ---------- */
 #ui.bleed::before, #ui.bleed::after { content: 'WAR LAYER // SIGNAL'; position: absolute; font-family: 'Silkscreen', monospace; font-size: 11px; color: #ff3b2a; text-shadow: 2px 0 0 #2ee6ff; padding: 6px 10px; border: 2px solid #ff3b2a; background: rgba(8, 12, 10, 0.85); z-index: 50; pointer-events: none; }

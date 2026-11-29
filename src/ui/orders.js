@@ -1,3 +1,4 @@
+// @ts-check
 // The mission list ("Catering Orders" / "War Manifest"): the rows you have opened (the locked ones fold into one line), a charted
 // level map with its legend, the newcomer you will meet, who else is there, what is still left to do, difficulty, and the build
 // card beside the launch button. Also the menu navigation (keyboard and gamepad) for the hub's top bar, this screen, the title
@@ -16,7 +17,7 @@ import { ECON, DIFFICULTY } from '../core/save.js';
 import { ECONOMY, SLOT_NAME, diffFor, rewardsFor, cardsFor, goalsOf, secondOpen, secondOn, setSecond } from '../data/economy.js';
 import { MODS } from '../mech/mods.js';
 import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
-import { frameThumb, objThumb } from './thumbs.js';
+import { thumb, frameThumb, objThumb } from './thumbs.js';
 import { enemyPal } from '../game/enemies.js';
 import { buildHostile } from '../game/hvehicles.js';
 import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
@@ -30,7 +31,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const svg = (d, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="${d}"/></svg>`;
 
 // ---- small pictures: one per objective family, plus the row markers (never colour alone) ----
-const IC = {
+export const IC = {
   sweep: svg('M7 1h2v3h3v3h3v2h-3v3H9v3H7v-3H4V9H1V7h3V4h3z M7 7h2v2H7z'),         // cross-hair: clear the place out
   guard: svg('M3 2h10v6c0 3-2 5-5 6-3-1-5-3-5-6z M5 4v4c0 2 1 3 3 4 2-1 3-2 3-4V4z'), // shield: hold or defend
   clock: svg('M5 1h6v2h2v2h2v6h-2v2h-2v2H5v-2H3v-2H1V5h2V3h2z M7 4v5h4V7H9V4z'),      // clock: last it out
@@ -60,7 +61,7 @@ const KIND = { // objective type -> [picture, market name, war name]
   overmind: ['crown', 'Special order', 'Final boss'], deliver: ['box', 'Delivery round', 'Supply run'], hold: ['guard', 'Stall cover', 'Point capture'],
   chase: ['flag', 'Runaway order', 'Pursuit'], escort: ['wheel', 'Parade duty', 'Convoy escort'], rush: ['clock', 'Dinner rush', 'Assault waves'],
 };
-const kindOf = (m) => KIND[m.obj && m.obj.type] || ['sweep', 'Order', 'Operation'];
+export const kindOf = (m) => KIND[m.obj && m.obj.type] || ['sweep', 'Order', 'Operation'];
 // how busy a mission is, 1 to 5: a rising scale with the two boss missions as peaks (the same shape as the balance curve)
 const HEAT = [1, 1, 2, 3, 4, 3, 4, 4, 5, 5];
 const heatOf = (i) => HEAT[Math.min(i, HEAT.length - 1)];
@@ -97,8 +98,8 @@ function chart(app, b) {
 // ---- level preview: the footprint, its quarters, water, spans, what stands beyond the edge, and whatever has been charted ----
 const mapCache = new Map();
 const PAL = [
-  { land: [243, 222, 188], tint: [[255, 214, 190], [214, 236, 208], [250, 232, 170], [222, 214, 240], [200, 230, 236]], span: [176, 124, 84], water: [143, 208, 224], shallow: [190, 232, 238], town: [226, 196, 164], roof: [200, 96, 66], cliff: [150, 132, 116], line: [112, 70, 56], you: [216, 85, 58], goal: [226, 150, 30], rail: [90, 78, 96], gate: [60, 130, 110], ink: [70, 44, 36], paper: [255, 250, 240] },
-  { land: [36, 46, 54], tint: [[52, 44, 52], [34, 56, 52], [56, 52, 36], [44, 44, 66], [30, 54, 62]], span: [120, 110, 70], water: [10, 34, 34], shallow: [24, 78, 62], town: [20, 24, 30], roof: [70, 40, 44], cliff: [14, 16, 20], line: [61, 220, 132], you: [255, 90, 60], goal: [255, 196, 60], rail: [150, 160, 176], gate: [255, 120, 220], ink: [6, 16, 11], paper: [210, 255, 230] },
+  { land: [243, 222, 188], tint: [[255, 214, 190], [214, 236, 208], [250, 232, 170], [222, 214, 240], [200, 230, 236]], span: [176, 124, 84], water: [143, 208, 224], shallow: [190, 232, 238], town: [226, 196, 164], roof: [214, 184, 154], cliff: [150, 132, 116], line: [112, 70, 56], you: [216, 85, 58], goal: [226, 150, 30], rail: [90, 78, 96], gate: [60, 130, 110], ink: [70, 44, 36], paper: [255, 250, 240] },
+  { land: [36, 46, 54], tint: [[52, 44, 52], [34, 56, 52], [56, 52, 36], [44, 44, 66], [30, 54, 62]], span: [120, 110, 70], water: [10, 34, 34], shallow: [24, 78, 62], town: [18, 24, 26], roof: [24, 34, 34], cliff: [14, 16, 20], line: [61, 220, 132], you: [255, 90, 60], goal: [255, 196, 60], rail: [150, 160, 176], gate: [255, 120, 220], ink: [6, 16, 11], paper: [210, 255, 230] },
 ];
 const css = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
 function optsOf(m) { // the same options a battle builds its level with (src/game/battle.js)
@@ -113,11 +114,11 @@ function quarterNames(m, n) { const names = DISTRICT_NAMES[m.place] || DISTRICT_
 export function levelPreview(m, sv, rec) {
   const ti = Theme.idx ? 1 : 0, key = m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
   if (mapCache.has(key)) return mapCache.get(key);
-  let out = { url: '', kind: '', edge: 'town', spans: 0, quarters: [], bar: 20, goals: 0, gates: {}, tram: false };
+  let out = { url: '', kind: '', edge: 'town', spans: 0, quarters: /** @type {any[]} */ ([]), pins: /** @type {any[]} */ ([]), bar: 20, goals: 0, gates: {}, tram: false };
   try {
     const A = ARENAS[m.arena], half = A.half, opts = optsOf(m), kind = opts.shape || SHAPE_OF[opts.layout] || 'trail';
     const S = makeShape(kind, half, m.seed, opts), P = PAL[ti], N = 168, R = half + 16, cv = document.createElement('canvas');
-    cv.width = cv.height = N; const cx = cv.getContext('2d'), img = cx.createImageData(N, N), d = img.data, land = new Uint8Array(N * N);
+    cv.width = cv.height = N; const cx = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')), img = cx.createImageData(N, N), d = img.data, land = new Uint8Array(N * N);
     const sdL = S.sdLand || S.sd, D = S.districts || [];
     const put = (i, c, k = 1) => { d[i * 4] = c[0] * k; d[i * 4 + 1] = c[1] * k; d[i * 4 + 2] = c[2] * k; d[i * 4 + 3] = 255; };
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -148,7 +149,23 @@ export function levelPreview(m, sv, rec) {
     if (sv && sv.mb && !(sv.s && Math.hypot(sv.mb[0] - sv.s[0], sv.mb[1] - sv.s[1]) < 9)) mark(sv.mb[0], sv.mb[1], sv.mb[2] ? '!' : '?', P.paper);
     { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); box(sx - 3, sz - 3, 7, 7, P.ink); box(sx - 2, sz - 2, 5, 5, P.you); box(sx - 1, sz - 1, 3, 3, ti ? P.ink : [255, 255, 255]); }
     { const want = half > 90 ? 40 : 20, len = Math.round(want / (2 * R) * N), y = N - 7; box(5, y - 2, len + 2, 6, P.ink); box(6, y - 1, len, 4, P.paper); box(6 + Math.round(len / 2), y - 1, 1, 4, P.ink); out.bar = want; } // the scale
-    out = { ...out, url: cv.toDataURL(), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: quarterNames(m, D.length) };
+    const qNames = quarterNames(m, D.length), pins = [];
+    const pinAt = (px, py, pk, tip) => pins.push({ x: +((px / N) * 100).toFixed(1), y: +((py / N) * 100).toFixed(1), k: pk, tip });
+    D.forEach((q, n) => { const [px, py] = at(q.x, q.z); if (qNames[n]) pinAt(px, Math.max(8, py - 8), 'dist', `${n + 1} · ${tx(qNames[n])}`); });
+    for (const g of goals.slice(0, 3)) { const [px, py] = at(g[0], g[1]); pinAt(px + 2, py - 3, 'goal', `${tx(['The order', 'OBJECTIVE'])}${m.goal ? ' · ' + tx(m.goal) : ''}`); }
+    if (sv && sv.s) {
+      const [px, py] = at(sv.s[0], sv.s[1]);
+      const sNm = sv.sn ? tx(sv.sn) : tx(['Extra credit', 'SECONDARY']);
+      const sSt = rec && rec.side ? tx(['earned', 'COMPLETED']) : tx(['open', 'CHARTED']);
+      pinAt(px, py, 'side', `${sNm} (${sSt})`);
+    }
+    if (sv && sv.mb && !(sv.s && Math.hypot(sv.mb[0] - sv.s[0], sv.mb[1] - sv.s[1]) < 9)) {
+      const [px, py] = at(sv.mb[0], sv.mb[1]);
+      const gNm = sv.mb[2] && MINIBOSSES[m.id] ? tx(MINIBOSSES[m.id].name) : tx(['Minding the extra', 'SECONDARY GUARD']);
+      pinAt(px, py, 'side', gNm);
+    }
+    { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); pinAt(sx, sz, 'you', `${tx(['Starting spot', 'DROP POINT'])}${qNames[0] ? ' · ' + tx(qNames[0]) : ''}`); }
+    out = { ...out, url: cv.toDataURL(), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: qNames, pins };
   } catch (e) { report('orders:preview', e); }
   mapCache.set(key, out); return out;
 }
@@ -174,6 +191,7 @@ function meetList(m, sv) {
   if (m.obj && m.obj.boss) add(m.obj.boss);
   const fresh = [m.intro && m.intro.type, ...(m.newcomers || []).map((n) => n.type)].filter(Boolean); for (const id of fresh) add(id);
   const T = tally(m), top = Math.max(1, ...ids.filter((id) => !isBig(id, m)).map((id) => T[id] || 1));
+  /** @type {Array<{ id: string, pic: string | null, fresh?: boolean, big: boolean, hint?: any, ask?: boolean, name: string }>} */
   const list = ids.map((id) => { const big = isBig(id, m), share = (T[id] || 1) / top, h = big ? null : HINT[share >= 0.55 ? 2 : share >= 0.22 ? 1 : 0];
     return { id, pic: id, fresh: fresh.includes(id), big, hint: h, name: tx((ENEMY_DEFS[id] && ENEMY_DEFS[id].name) || THREAT_NAMES[id] || [id, id]) }; });
   // whoever guards the extra: a question mark until met
@@ -183,12 +201,14 @@ function meetList(m, sv) {
 }
 function glyphOf(id) { const D = ENEMY_DEFS[id] || {}; return D.vehicle || /^v_/.test(id) ? (D.fly || /gunship/.test(id) ? IC.wing : IC.van) : D.swarm ? IC.dots : D.fly ? IC.wing : D.boss || /^mb_/.test(id) ? IC.crown : IC.cog; }
 // one picture of a hostile at a given turn: a frame, a vehicle, a small machine or one of the swarm
+let hostMat = null;
 function shootHostile(id, size, yaw) {
   const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
-  if (D.swarm && D.kind) { const mat = toonMat(); const g = swarmModels(D.kind, war)[0].build(mat); const url = objThumb(g, { size, yaw, pitch: 0.4 }) || ''; mat.dispose(); return url; }
+  const mat = hostMat || (hostMat = toonMat());
+  if (D.swarm && D.kind) { const g = swarmModels(D.kind, war)[0].build(mat); return objThumb(g, { size, yaw, pitch: 0.4 }) || ''; }
   if (D.lo) return frameThumb(D.lo, { size, yaw, frames: 3, opts: { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite) } }) || '';
-  if (D.vehicle) { const mat = toonMat(); const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat); const url = objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45 }) || ''; mat.dispose(); return url; }
-  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const mat = toonMat(), pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); const url = objThumb(b.group, { size, yaw }) || ''; mat.dispose(); return url; }
+  if (D.vehicle) { const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat); return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45 }) || ''; }
+  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); return objThumb(b.group, { size, yaw }) || ''; }
   return '';
 }
 const canShoot = (id) => { const D = ENEMY_DEFS[id]; return !!(D && (D.lo || D.vehicle || (D.swarm && D.kind) || /^(drone|roller|turret)$/.test(D.model || ''))); };
@@ -199,7 +219,13 @@ function pumpIcons(ui) {
   if (iconBusy || !iconQueue.length) return; iconBusy = true;
   const run = () => {
     iconBusy = false;
-    if (ui.app.state !== 'hub' || ui.hubState.tab !== 'missions') { iconQueue = []; return; }
+    if (ui.app.state !== 'hub') { iconQueue = []; return; }
+    const f = ui.fadeEl;
+    if ((f && (f.classList.contains('veil-in') || f.classList.contains('veil-out'))) || document.getElementById('layer-wipe') || (ui.hubState.tab === 'hangar' && ui.build && (ui.build._thRaf || ui.app.dragging))) {
+      iconBusy = true;
+      setTimeout(run, 260);
+      return;
+    }
     const job = iconQueue.shift(); if (!job) return;
     try {
       if (job.k === 'icon') {
@@ -213,8 +239,8 @@ function pumpIcons(ui) {
           parts.push(shootHostile(job.id, SPIN_PX, 0.78 + (parts.length / SPIN) * Math.PI * 2)); spinParts.set(key, parts);
           if (parts.length < SPIN) iconQueue.unshift(job);
           else { // lay the eight side by side
-            const cv = document.createElement('canvas'); cv.width = SPIN_PX * SPIN; cv.height = SPIN_PX; const cx = cv.getContext('2d'); let left = SPIN;
-            parts.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { try { cx.drawImage(im, i * SPIN_PX, 0, SPIN_PX, SPIN_PX); } catch (e) { /* a blank turn */ } if (--left === 0) { const url = cv.toDataURL(); iconCache.set(key, url); spinParts.delete(key); for (const n of document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`)) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); } } }; im.src = u || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='; });
+            const cv = document.createElement('canvas'); cv.width = SPIN_PX * SPIN; cv.height = SPIN_PX; const cx = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')); let left = SPIN;
+            parts.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { try { cx.drawImage(im, i * SPIN_PX, 0, SPIN_PX, SPIN_PX); } catch (e) { /* a blank turn */ } if (--left === 0) { const url = cv.toDataURL(); iconCache.set(key, url); spinParts.delete(key); for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); } } }; im.src = u || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='; });
           }
         }
       } else if (job.k === 'me') {
@@ -231,8 +257,36 @@ function pumpIcons(ui) {
 // ---- the build you are taking: a proper card beside the launch button, with the way back to change it ----
 const sameBuild = (s, b) => b && JSON.stringify(b.loadout) === JSON.stringify(s.loadout) && b.pilot === s.pilot && JSON.stringify(b.exts || []) === JSON.stringify(s.exts || []);
 const meKey = (s) => 'me:' + skin() + JSON.stringify(s.loadout) + JSON.stringify(s.paint || {});
+// The loading screen (ui/loading.js) shows who is on the order and your frame with the pictures this card already made: a
+// lookup only, never a new render (a picture not made yet comes back '' and the loading screen draws its glyph instead).
+export function madePics(m, s) {
+  const sv = s.survey && s.survey[m.id];
+  return {
+    meet: meetList(m, sv).map((q) => ({
+      id: q.id, name: q.name, fresh: !!q.fresh, big: q.big, ask: !!q.ask,
+      hint: q.hint ? q.hint[1] : 0,
+      url: (q.pic && iconCache.get(q.pic + '|' + skin())) || '',
+      spin: (q.pic && iconCache.get('spin:' + q.pic + '|' + skin())) || '',
+      glyph: glyphOf(q.id)
+    })),
+    me: iconCache.get(meKey(s)) || ''
+  };
+}
+export function warmOrderPics(ui) {
+  if (!ui || !ui.app || ui.app.state !== 'hub') return;
+  const s = ui.app.save, mId = ui.hubState.mission || ui.app.nextMissionId(), m = MISSIONS.find((q) => q.id === mId) || MISSIONS[0];
+  if (!iconCache.has(meKey(s)) && !iconQueue.some((j) => j.k === 'me' && j.key === meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
+  if (m) {
+    const newcomer = [m.intro, ...(m.newcomers || [])].filter((n) => n && n.type && ENEMY_DEFS[n.type])[0] || null;
+    const spinIds = [m.obj && m.obj.boss, newcomer && newcomer.type].filter(Boolean);
+    for (const sid of spinIds) if (canShoot(sid) && !iconCache.has('spin:' + sid + '|' + skin()) && !iconQueue.some((j) => j.k === 'spin' && j.id === sid)) iconQueue.push({ k: 'spin', id: sid });
+    const meet = meetList(m, s.survey && s.survey[m.id]);
+    for (const q of meet) if (q.pic && canShoot(q.pic) && !iconCache.get(q.pic + '|' + skin()) && !iconQueue.some((j) => j.k === 'icon' && j.id === q.pic)) iconQueue.push({ k: 'icon', id: q.pic });
+  }
+  pumpIcons(ui);
+}
 function buildSummary(s, st) {
-  const ti = Theme.idx, nm = (k) => (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti];
+  const ti = Theme.idx, nm =(k) => (PARTS[s.loadout[k]] || { name: ['–', '–'] }).name[ti];
   const builds = (s.builds || []).filter(Boolean), kept = builds.findIndex((b) => sameBuild(s, b));
   const warn = [];
   if (st.overweight) warn.push(ti ? 'OVER LOAD' : 'Over-packed');
@@ -322,6 +376,7 @@ export function ordersScreen(ui) {
   iconQueue = [];
   if (!iconCache.has(meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
   if (spotId && canShoot(spotId) && !iconCache.has('spin:' + spotId + '|' + skin())) iconQueue.push({ k: 'spin', id: spotId });
+  if (M.obj && M.obj.boss && M.obj.boss !== spotId && canShoot(M.obj.boss) && !iconCache.has('spin:' + M.obj.boss + '|' + skin())) iconQueue.push({ k: 'spin', id: M.obj.boss });
   for (const q of meet) if (q.pic && canShoot(q.pic) && !cached(q.pic)) iconQueue.push({ k: 'icon', id: q.pic });
   const pic = (q) => { if (q.ask || !q.pic) return IC.ask; const u = cached(q.pic); return u ? `<img src="${u}" alt="">` : glyphOf(q.pic); };
   const tile = (q) => { const hint = q.hint ? tx(q.hint[0]) : '', title = q.name + (q.fresh ? (ti ? ' — NEW CONTACT' : ' — new here') : '') + (hint ? ` — ${hint}` : '');
@@ -377,7 +432,7 @@ export function ordersScreen(ui) {
       <div class="segnote">${esc(tx(DIFFS[diff][1]))}</div>
     </div>`;
   const bar = `<div class="deploybar obar">${buildSummary(s, st)}<button class="btn go" data-a="launch" ${st.valid ? '' : 'disabled'}>${esc(w('deploy'))}</button></div>`;
-  setTimeout(() => pumpIcons(ui), 60);
+  setTimeout(() => { try { const lo = s.loadout || {}; for (const k of ['wl', 'wr', 'bl', 'br']) if (lo[k] && lo[k] !== 'b_none') thumb(lo[k], s.paint || {}); } catch (e) { /* idle warm */ } pumpIcons(ui); }, 60);
   return left + `<div class="ocol">${mid}${spot}${guests}</div>` + right + bar;
 }
 
@@ -415,7 +470,7 @@ export function ask(ui, o) {
   const ta = n.querySelector('textarea'), first = ta || n.querySelector(o.danger ? '[data-a="askcancel"]' : '[data-a="askok"]') || n.querySelector('button'); // a destructive question starts on "no"
   if (first) { first.focus({ preventScroll: true }); if (ta && o.readonly) ta.select(); }
   n.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') { e.preventDefault(); closeAsk(ui); } else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && ta && (e.ctrlKey || !e.shiftKey) && document.activeElement === ta && !o.readonly) { e.preventDefault(); askOk(ui); }
-    else if (/^Arrow/.test(e.code) && e.target.tagName === 'BUTTON') { const bs = [...n.querySelectorAll('button')], i = bs.indexOf(e.target); bs[(i + (e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length].focus(); e.preventDefault(); } });
+    else if (/^Arrow/.test(e.code) && /** @type {HTMLElement} */ (e.target).tagName === 'BUTTON') { const bs = [...n.querySelectorAll('button')], i = bs.indexOf(/** @type {HTMLButtonElement} */ (e.target)); bs[(i + (e.code === 'ArrowLeft' || e.code === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length].focus(); e.preventDefault(); } });
   return n;
 }
 export function closeAsk(ui) { const q = ui._ask; if (!q) return false; ui._ask = null; q.n.remove(); try { if (q.back && q.back.isConnected) q.back.focus({ preventScroll: true }); } catch (e) { report('orders:focusBack', e); /* nothing to go back to */ } return true; }
@@ -455,12 +510,15 @@ export function fitTopbar() {
 }
 // the title's settings panel opens beside the menu; it is moved clear of the logo, which is wider than the menu and sits just above it
 function placeSettings(root) {
-  const logo = root.querySelector('#title .logo'), sw = root.querySelector('#title .setwrap'), menu = root.querySelector('#title .menu'); if (!logo || !sw || !menu) return;
-  sw.style.left = ''; const z = parseFloat(getComputedStyle(menu).zoom) || 1, lr = logo.getBoundingClientRect(), mr = menu.getBoundingClientRect(), sr = sw.getBoundingClientRect();
-  if (!(lr.left < sr.right && sr.left < lr.right && lr.top < sr.bottom && sr.top < lr.bottom)) return; // already clear
-  const need = (lr.right - mr.left) / z + 44, wide = sr.width / z;
-  if (mr.left + (need + wide) * z + 24 <= window.innerWidth - 8) { sw.style.left = Math.round(need) + 'px'; const got = sw.getBoundingClientRect().left, want = lr.right + 14; if (got < want) sw.style.left = Math.round(need + (want - got) / z) + 'px'; } // (measured twice: the panel's own offset parent is not the menu's edge)
-  else sw.style.maxHeight = Math.max(160, Math.round((mr.bottom - lr.bottom - 10) / z)) + 'px'; // no room beside it: stay under the logo instead
+  const logo = root.querySelector('#title .logo'), sub = root.querySelector('#title .sub'), sw = root.querySelector('#title .setwrap'), menu = root.querySelector('#title .menu'); if (!logo || !sw || !menu) return;
+  sw.style.left = ''; const z = parseFloat(getComputedStyle(menu).zoom) || 1, lr = logo.getBoundingClientRect(), sbr = sub ? sub.getBoundingClientRect() : lr, mr = menu.getBoundingClientRect(), sr = sw.getBoundingClientRect();
+  const hitLogo = lr.left < sr.right && sr.left < lr.right && lr.top < sr.bottom && sr.top < lr.bottom;
+  const hitSub = sbr.left < sr.right && sr.left < sbr.right && sbr.top < sr.bottom && sr.top < sbr.bottom;
+  if (!hitLogo && !hitSub) return;
+  const rightEdge = Math.max(hitLogo ? lr.right : 0, hitSub ? sbr.right : 0);
+  const need = (rightEdge - mr.left) / z + 28, wide = sr.width / z;
+  if (mr.left + (need + wide) * z + 24 <= window.innerWidth - 8) { sw.style.left = Math.round(need) + 'px'; const got = sw.getBoundingClientRect().left, want = rightEdge + 14; if (got < want) sw.style.left = Math.round(need + (want - got) / z) + 'px'; }
+  else sw.style.maxHeight = Math.max(160, Math.round((mr.bottom - Math.max(lr.bottom, sbr.bottom) - 10) / z)) + 'px';
 }
 function liveSettings(app) {
   const b = app.battle, st = app.save && app.save.settings; if (!b || !st) return;
@@ -489,7 +547,7 @@ export function installNav(ui) {
   // as the new setting says (their hull stays as it was built), new arrivals and the director's caps follow it, and remains and pods too.
   { const as = app.applySettings.bind(app); app.applySettings = (...a) => { const r = as(...a); try { liveSettings(app); } catch (e) { report('orders:liveSettings', e); } return r; }; }
   const live = () => !ui.dlg && !ui.rebind && !app.photo && (app.state === 'title' || (app.state === 'hub'));
-  const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions') return true; const f = document.activeElement; return !!(f && f.closest && f.closest('.topbar')); };
+  const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions') return true; const f = /** @type {any} */ (document.activeElement); return !!(f && f.closest && f.closest('.topbar')); };
   const items = () => [...(ui._ask ? ui._ask.n : root).querySelectorAll(ui._ask ? 'button:not([disabled])' : FOCUSABLE)].filter(/* while a question is up, only its own buttons */(e) => { if (e.offsetParent === null) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
   window.addEventListener('mousedown', () => document.body.classList.remove('navkeys'), true);
   const move = (dx, dy) => {
@@ -500,7 +558,7 @@ export function installNav(ui) {
     for (const e of list) { if (e === cur) continue; const r = e.getBoundingClientRect(), ex = r.left + r.width / 2, ey = r.top + r.height / 2, vx = ex - ax, vy = ey - ay, along = vx * dx + vy * dy; if (along < 4) continue; const across = Math.abs(vx * dy) + Math.abs(vy * dx), sc = along + across * 2.4; if (sc < bs) { bs = sc; best = e; } }
     if (!best) return false; best.focus(); best.scrollIntoView({ block: 'nearest' }); app.audio.play('hover'); return true;
   };
-  const adjust = (dir) => { const f = document.activeElement; if (!f) return false; if (f.tagName === 'SELECT') { const n = Math.max(0, Math.min(f.options.length - 1, f.selectedIndex + dir)); if (n !== f.selectedIndex) { f.selectedIndex = n; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); } return true; } if (f.tagName === 'INPUT' && f.type === 'range') { const st = +f.step || 1; f.value = String(Math.max(+f.min, Math.min(+f.max, +f.value + dir * st))); f.dispatchEvent(new Event('input', { bubbles: true })); return true; } return false; };
+  const adjust = (dir) => { const f = /** @type {any} */ (document.activeElement); if (!f) return false; if (f.tagName === 'SELECT') { const n = Math.max(0, Math.min(f.options.length - 1, f.selectedIndex + dir)); if (n !== f.selectedIndex) { f.selectedIndex = n; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); } return true; } if (f.tagName === 'INPUT' && f.type === 'range') { const st = +f.step || 1; f.value = String(Math.max(+f.min, Math.min(+f.max, +f.value + dir * st))); f.dispatchEvent(new Event('input', { bubbles: true })); return true; } return false; };
   const back = () => {
     if (ui._ask) { closeAsk(ui); app.audio.play('click'); return true; }
     if (app.state === 'hub' && ui.hubState.tab === 'missions') { ui.hubState.tab = 'hangar'; app.audio.play('click'); ui.renderHub(); return true; }
@@ -510,17 +568,17 @@ export function installNav(ui) {
   const tabStep = (dir) => { if (app.state !== 'hub') return; const order = ['hangar', 'missions'], n = order[(order.indexOf(ui.hubState.tab) + dir + order.length) % order.length]; if (n === 'missions' && root.querySelector('.deploybar [data-v="missions"][disabled]')) { app.audio.play('error'); return; } ui.hubState.tab = n; app.audio.play('click'); ui.renderHub(); };
   window.addEventListener('keydown', (e) => {
     if (!live() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const f = document.activeElement, typing = f && (f.tagName === 'SELECT' || f.tagName === 'INPUT');
+    const f = /** @type {any} */ (document.activeElement), typing = f && (f.tagName === 'SELECT' || f.tagName === 'INPUT');
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
     if (dir) { if (!scopeOk() && !(app.state === 'hub' && ui.hubState.tab === 'missions')) return; if (typing && dir[0]) return; /* left / right change the control itself */ if (move(dir[0], dir[1])) e.preventDefault(); return; }
     if (e.code === 'Escape' && scopeOk()) { if (typing) f.blur(); else if (back()) e.preventDefault(); }
   });
   // keep the keyboard focus where it was when the screen is redrawn
   const keyOf = (e) => (e && e.dataset && e.dataset.a ? e.dataset.a + '|' + (e.dataset.v ?? '') + '|' + (e.dataset.k ?? '') : e && e.dataset && e.dataset.set ? 'set|' + e.dataset.set : null);
-  const wrap = (name) => { const orig = ui[name].bind(ui); ui[name] = (...args) => { const f = document.activeElement, k = root.contains(f) ? keyOf(f) : null; const r = orig(...args); if (k) { const [a, v, kk] = k.split('|'); const n = k.startsWith('set|') ? root.querySelector(`[data-set="${k.slice(4)}"]`) : [...root.querySelectorAll(`[data-a="${a}"]`)].find((e) => (e.dataset.v ?? '') === v && (e.dataset.k ?? '') === kk) || (a === 'mission' ? root.querySelector('.mission.on') : null); if (n && !n.disabled) n.focus({ preventScroll: true }); } return r; }; };
+  const wrap = (name) => { const orig = ui[name].bind(ui); ui[name] = (...args) => { const f = /** @type {any} */ (document.activeElement), k = root.contains(f) ? keyOf(f) : null; const r = orig(...args); if (k) { const [a, v, kk] = k.split('|'); const n = k.startsWith('set|') ? root.querySelector(`[data-set="${k.slice(4)}"]`) : [...root.querySelectorAll(`[data-a="${a}"]`)].find((e) => (e.dataset.v ?? '') === v && (e.dataset.k ?? '') === kk) || (a === 'mission' ? root.querySelector('.mission.on') : null); if (n && !n.disabled) n.focus({ preventScroll: true }); } return r; }; };
   wrap('renderHub'); wrap('showTitle');
   // opening the settings puts the focus on its first control (the panel sits beside the menu, not under the button)
-  { const st = ui.showTitle; let was = false; ui.showTitle = (...a) => { const r = st(...a), now = !!ui.settingsOpen, f = document.activeElement; if (now && !was && f && f.dataset && f.dataset.a === 'settings') { const n = root.querySelector('.setwrap select, .setwrap input, .setwrap button'); if (n) n.focus({ preventScroll: true }); } was = now; if (now) placeSettings(root); return r; }; }
+  { const st = ui.showTitle; let was = false; ui.showTitle = (...a) => { const r = st(...a), now = !!ui.settingsOpen, f = /** @type {any} */ (document.activeElement); if (now && !was && f && f.dataset && f.dataset.a === 'settings') { const n = root.querySelector('.setwrap select, .setwrap input, .setwrap button'); if (n) n.focus({ preventScroll: true }); } was = now; if (now) placeSettings(root); return r; }; }
   window.addEventListener('resize', () => { if (app.state === 'title' && ui.settingsOpen) placeSettings(root); });
   // gamepad: polled only while a menu is up
   let prev = [], rep = 0, heldDir = '';
@@ -533,11 +591,11 @@ export function installNav(ui) {
     const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     const d = b(14) || ax < -0.55 ? 'L' : b(15) || ax > 0.55 ? 'R' : b(12) || ay < -0.55 ? 'U' : b(13) || ay > 0.55 ? 'D' : '';
     if (d && (d !== heldDir || t > rep)) {
-      rep = t + (d !== heldDir ? 380 : 140); const f = document.activeElement, on = f && (f.tagName === 'SELECT' || (f.tagName === 'INPUT' && f.type === 'range'));
+      rep = t + (d !== heldDir ? 380 : 140); const f = /** @type {any} */ (document.activeElement), on = f && (f.tagName === 'SELECT' || (f.tagName === 'INPUT' && f.type === 'range'));
       if (on && (d === 'L' || d === 'R')) adjust(d === 'L' ? -1 : 1); else move(d === 'L' ? -1 : d === 'R' ? 1 : 0, d === 'U' ? -1 : d === 'D' ? 1 : 0);
     }
     heldDir = d;
-    if (hit(0)) { const f = document.activeElement; if (f && root.contains(f) && f.tagName === 'BUTTON') { ui._padAt = performance.now(); f.click(); } else if (app.state !== 'title') move(0, 1); }
+    if (hit(0)) { const f = /** @type {any} */ (document.activeElement); if (f && root.contains(f) && f.tagName === 'BUTTON') { ui._padAt = performance.now(); f.click(); } else if (app.state !== 'title') move(0, 1); }
     if (hit(1)) back();
     if (hit(4)) tabStep(-1); if (hit(5)) tabStep(1);
     prev = gp.buttons.map((q) => q.pressed);

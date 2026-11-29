@@ -24,6 +24,8 @@ import { toonMat } from '../gfx/build.js';
 import { skinSteps, unskinMech, planAhead, unstrip } from '../mech/bake.js';
 import { wireFrame, wireTick } from '../mech/wires.js';
 import { dressMiniFrame } from './miniboss.js';
+import { MINI_CALLS } from '../data/minicalls.js';
+import { BOSSES } from '../data/bosses.js';
 
 export const FRAMES = { on: true, perType: 12, total: 56, spare: 0, wait: 8, rush: 4 }; // perType / total: most frames held; spare: extra of each kind made at load; wait: seconds an arrival is held for its frame before one is built on the spot; rush: ms a frame given, over the shared allowance, to a frame an arrival is being held for (still in small steps)
 if (DEBUG && typeof window !== 'undefined') window.__hpFrames = FRAMES;
@@ -116,6 +118,9 @@ function missionNeeds(g) {
     for (const k in v) { const x = v[k]; if (typeof x === 'string' && (k === 'boss' || k === 'type') && ENEMY_DEFS[x]) add(x, 1); else walk(x, depth + 1, k === 'waves' || k === 'ambush' || k === 'escorts'); }
   };
   const m = g.mission || {}; walk(m.obj, 0); walk(m.director, 0); walk(m.roster, 0); walk(m.intro, 0); walk(m.newcomers, 0);
+  for (const t of g.roster || []) add(t, 1);
+  if (MINI_CALLS[m.id]) walk(MINI_CALLS[m.id], 0, true);
+  if (m.obj && m.obj.boss && BOSSES[m.obj.boss] && BOSSES[m.obj.boss].helpers) walk(BOSSES[m.obj.boss].helpers, 0, true);
   // a director keeps about `cap` frames on the field, drawn from its pool by weight: each type's likely share of that, less one
   // in four (garrison frames come back to the pool as they fall, and a type is rarely at its full share at once)
   const D = g.director && g.director.cfg;
@@ -125,6 +130,13 @@ function missionNeeds(g) {
     for (const q of D.pool) { const d = ENEMY_DEFS[q[0]]; if (!d || !d.lo || d.holo) continue; add(q[0], (q[2] || 0) > 0.5 || !tot ? 1 : Math.min(5, Math.max(1, Math.ceil(cap * 0.75 * (q[1] || 1) / tot)))); }
   }
   if (ENEMY_DEFS['mb_' + m.id]) add('mb_' + m.id, 1);
+  if (need.has('a_wall')) need.set('a_wall', Math.max(2, (need.get('a_wall') || 1) * 2)); // each a_wall spawns its twin 0.3 s later (archetypes.js)
+  if (need.has('shield')) add('shield', 3); // wall, cell and nest formations
+  if (need.has('sniper')) add('sniper', 2); // wall and nest formations
+  if (need.has('charger')) add('charger', 2); // pack formations take 2+ chargers
+  if (need.has('flak')) add('flak', 3); // mini-boss escorts and breach pairs
+  if (need.has('grunt')) add('grunt', 6); // line formations, dropships and level ways
+  if ((g.tier || 0) >= 1) for (const t of [...need.keys()]) if (!t.startsWith('x_') && ENEMY_DEFS['x_' + t]) add('x_' + t, 1); // eliteRoll upgrades base types on tier >= 1
   return need;
 }
 
@@ -195,7 +207,7 @@ export class FramePool {
     m.place(0, 0, 0);
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
-    for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
+    for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
     for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.5); i++) yield;
     m.update(1 / 60, REST);
     m._pool = F; m.dispose = () => this.give(m);
@@ -206,6 +218,7 @@ export class FramePool {
   _prime(F) {
     const D = this.g.drops, Z = this.g.zones, def = F.def, key = F.key; if (this._primed.has(key)) return; this._primed.add(key);
     try { if (!Theme.idx && !def.stock && Z && Z.primeDish) Z.primeDish(F.mech.loadout.core, F.mech.pal); } catch (e) { report('framepool:primeDish', e); } // market: the plate a guest of this kind leaves (zones.js)
+    try { const R = this.g.remains; if (R && R.want && !def.stock) R.want({ type: def.base || key, def, mech: F.mech, pal: enemyPal(key, Theme.idx === 1), radius: def.radius || 1, x: 0, z: 0, alive: true, root: F.mech.root }); } catch (e) { report('framepool:remainsWant', e); } // war: what this kind leaves behind is measured from this frame now (remains.js), not from the first one to fall
     if (!D || !D.primeIn) return;
     try {
       if (def.stock) { D.primeAlly(F.mech, def.radius); return; }
@@ -311,6 +324,7 @@ export class FramePool {
     if (this.dead) return;
     const g = this.g;
     if (this.loading) { this.loading = false; if (this.park.parent) this.park.parent.remove(this.park); for (const F of this.jobs.slice()) { const i = this.jobs.indexOf(F); this.jobs.splice(i, 1); this._queue(F, 3); } } // play has begun: whatever was still being made carries on a slice per frame
+    if (g.state === 'won' || g.state === 'lost') return;
     // arrivals that are announced but not yet here: their frames are made while the announcement runs
     if (g.pending.length || (g.director && g.director.queue.length) || this._expect.size) {
       const n = this._need || (this._need = new Map()); n.clear();

@@ -1,3 +1,4 @@
+// @ts-check
 // The economy in one place: what things cost, what growing costs, what a mission pays, what is given rather than bought,
 // and what there is to play for once the ten missions are done.
 //
@@ -24,13 +25,14 @@ export const ECONOMY = {
   // field coins (drops from defeats, crates, set-pieces): a per-mission budget as a share of the mission's first-clear pay.
   // Past it, further drops are worth `over`; a win that picked up less than `floor` is topped up to it. This evens out the
   // missions with vehicle set-pieces (which poured out coins) and the ones with almost nothing lying about.
-  field: { budget: 0.5, over: 0.3, floor: 0.22 },
+  field: { budget: 0.5, over: 0.3, floor: 0.22, purse: 1.5 }, // purse: the budget's share again since hostiles got sturdier (data/tough.js lift: missions run longer, kills pay more; ?lift=off sets 1)
   dupe: 0.5,                          // a reward you already own pays this share of its shop price instead
   // --- second service: the ten missions again, harder and better paid, once mission 10 is cleared
   second: { pay: 1.6, count: 1.15, dmg: 1.15, hp: 1.2, mod: 1.6, name: ['Second service', 'SECOND TOUR'] },
   // --- challenge cards: each pays this share of the mission's first-clear pay, once
   cardPay: 0.5,
 };
+if (typeof window !== 'undefined' && window.location && /[?&]lift=off/.test(window.location.search)) ECONOMY.field.purse = 1; // the measurement switch of data/tough.js's second pass
 
 const PRICE = Object.create(null), BASE = Object.create(null), KIND = Object.create(null);
 let CATALOG = [];
@@ -83,7 +85,7 @@ export function fieldCoins(g, v, fieldK = 0.62, raw = false) {
   const F = ECONOMY.field, st = g.stats || (g.stats = {});
   let amt = v * (raw ? 1 : fieldK) * payK(g);
   if (!raw && g.mission && g.mission.reward) {
-    const budget = firstPay(g.mission) * F.budget * payK(g), had = st._dropped || 0;
+    const budget = firstPay(g.mission) * F.budget * payK(g) * (F.purse || 1), had = st._dropped || 0;
     if (had >= budget) amt *= F.over; else if (had + amt > budget) amt = (budget - had) + (had + amt - budget) * F.over;
     st._dropped = had + amt;
   }
@@ -106,14 +108,14 @@ export const SLOT_NAME = {
 };
 export const REWARD_PLAN = {
   m1: { clear: ['weapon', 0.12], side: ['wmod', 0.3], mini: ['shoulder', 0.3], par: ['flair', 0.2], spicy: ['head', 0.55] },
-  m2: { clear: ['back', 0.15], side: ['tune', 0.4], mini: ['arms', 0.3], par: ['pattern', 0.3], spicy: ['weapon', 0.6] },
-  m3: { clear: ['head', 0.25], side: ['ext', 0.2], mini: ['weapon', 0.3], par: ['flair', 0.4], spicy: ['legs', 0.6] },
+  m2: { clear: ['back', 0.15], side: ['tune', 0.4], mini: ['arms', 0.3], par: ['tail', 0.18], spicy: ['weapon', 0.6] },
+  m3: { clear: ['head', 0.25], side: ['ext', 0.2], mini: ['weapon', 0.3], par: ['mantle', 0.3], spicy: ['legs', 0.6] },
   m4: { clear: ['arms', 0.45], side: ['perk', 0.3], mini: ['back', 0.35], par: ['ext', 0.35], spicy: ['core', 0.6] },
-  m5: { clear: ['pilot', 0.25], side: ['dash', 0.5], mini: ['legs', 0.35], par: ['flair', 0.6], spicy: ['back', 0.7] },
-  m6: { clear: ['legs', 0.5], side: ['wmod', 0.7], mini: ['weapon', 0.5], par: ['ext', 0.5], spicy: ['pilot', 0.6] },
-  m7: { clear: ['weapon', 0.65], side: ['shoulder', 0.7], mini: ['head', 0.5], par: ['pattern', 0.7], spicy: ['arms', 0.85] },
+  m5: { clear: ['pilot', 0.25], side: ['dash', 0.5], mini: ['legs', 0.35], par: ['shoulder', 0.5], spicy: ['back', 0.7] },
+  m6: { clear: ['legs', 0.5], side: ['wmod', 0.7], mini: ['weapon', 0.5], par: ['tail', 0.52], spicy: ['pilot', 0.6] },
+  m7: { clear: ['weapon', 0.65], side: ['shoulder', 0.7], mini: ['head', 0.5], par: ['tail', 0.82], spicy: ['arms', 0.85] },
   m8: { clear: ['core', 0.5], side: ['perk', 0.7], mini: ['back', 0.6], par: ['ext', 0.7], spicy: ['weapon', 0.85] },
-  m9: { clear: ['back', 0.8], side: ['ext', 0.85], mini: ['core', 0.7], par: ['flair', 0.85], spicy: ['head', 0.9] },
+  m9: { clear: ['back', 0.8], side: ['ext', 0.85], mini: ['core', 0.7], par: ['shoulder', 0.9], spicy: ['head', 0.9] },
   m10: { clear: ['pilot', 0.8], side: ['perk', 0.95], mini: ['weapon', 0.75], par: ['ext', 0.95], spicy: ['core', 0.95] },
 };
 const REWARD = Object.create(null); // missionId -> { slot: itemId }

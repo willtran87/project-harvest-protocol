@@ -1,3 +1,4 @@
+// @ts-check
 // ---------------------------------------------------------------------------------------------
 // SHADING API (pixel-art look) — for anyone painting model detail:
 //  * Every toon material shades through a stepped ramp (SHADE.cfg: on, steps, dither, rim) with a hue shift:
@@ -28,7 +29,7 @@ gradTex.needsUpdate = true;
 function makePatterns() {
   const T = 32, cv = document.createElement('canvas');
   cv.width = T * 16; cv.height = T;
-  const g = cv.getContext('2d');
+  const g = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const px = (t, x, y, w, h, v) => { g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(t * T + ((x % T) + T) % T, ((y % T) + T) % T, w, h); };
@@ -71,7 +72,8 @@ function makePatterns() {
 }
 let PATTERNS = null;
 export const FX_TIME = { value: 0 };
-const PAT_COZY = { toast: 1, crust: 1, bun: 12, cake: 1, taco: 1, cream: 11, icing: 11, butter: 6, cheese: 6, tomato: 16, K: 10, S: 2, SD: 2, SL: 14, P: 2, PD: 2, PL: 2, A: 3, B: 3, M: 3, L: 3, K: 3, W: 3, R: 3, pot: 3, pick: 4, wood: 4, woodD: 4, lettuce: 5, leaf: 5, avo: 5, avoD: 5, berry: 5, berryD: 5 };
+// K once appeared twice here (K: 10 after tomato, then K: 3): the later one always won, so K: 3 is what players see; the dead K: 10 was removed.
+const PAT_COZY = { toast: 1, crust: 1, bun: 12, cake: 1, taco: 1, cream: 11, icing: 11, butter: 6, cheese: 6, tomato: 16, S: 2, SD: 2, SL: 14, P: 2, PD: 2, PL: 2, A: 3, B: 3, M: 3, L: 3, K: 3, W: 3, R: 3, pot: 3, pick: 4, wood: 4, woodD: 4, lettuce: 5, leaf: 5, avo: 5, avoD: 5, berry: 5, berryD: 5 };
 let SYM_ONE = false;
 export const setSymOne = (v) => { SYM_ONE = v; };
 let SKIN_PAT = -1; // a coat chosen in the hangar replaces the default skin pattern while a frame is being built
@@ -175,7 +177,7 @@ export function toonMat(opts = {}) {
   // A geometry without the aFx attribute (floors, paving, anything not made by the Builder) must read it as all zeros. WebGL's
   // own default for a missing attribute is (0, 0, 0, 1), and w is the sway weight: every such mesh was bobbing and sliding by
   // up to 0.03 on a timer, so floors rose through the tints and patterns lying on them and tiles appeared to pulse and change.
-  mat.defaultAttributeValues = { aFx: [0, 0, 0, 0] };
+  /** @type {any} */ (mat).defaultAttributeValues = { aFx: [0, 0, 0, 0] }; // read by WebGLRenderer for any material, typed only on ShaderMaterial
   if (!PATTERNS) PATTERNS = makePatterns();
   const U = (mat.userData = { sway: { value: new THREE.Vector3() }, damage: { value: 0 }, dmgColor: { value: new THREE.Color(0x141214) }, char: { value: 1 }, rim: { value: 0 }, rimColor: { value: new THREE.Color(1, 0.95, 0.85) }, war: { value: new THREE.Vector4(0, 0, 0, 0) } }); // war = (on, seed, heat, ground y): see WAR SURFACE
   mat.onBeforeCompile = (sh) => {
@@ -275,6 +277,10 @@ export class Builder {
     this.pal = pal;
     this.solid = [];
     this.glow = [];
+    this.decoSolid = [];
+    this.decoGlow = [];
+    this.isDeco = false;
+    this.noFlex = false;
     this.ao = 0.26;
     this.fadeT = 0;
     this.fadeC = new THREE.Color(0, 0, 0);
@@ -284,6 +290,9 @@ export class Builder {
 
   at(x = 0, y = 0, z = 0, yaw = 0) { this.ox = x; this.oy = y; this.oz = z; this.oyaw = yaw; return this; }
   fade(t, color) { this.fadeT = t; if (color !== undefined) this.fadeC.set(color); return this; }
+  // Mark following primitives as non-structural flourishes (toppings, straws, picks, handles, spikes):
+  // still merged into the single draw-call mesh, but appended after `hullVerts` so sockets & attachments bind to the main body.
+  deco(on = true) { this.isDeco = !!on; return this; }
 
   _color(c) {
     if (typeof c === 'string') c = this.pal[c] ?? BASE_PAL[c] ?? 0xff00ff;
@@ -292,6 +301,8 @@ export class Builder {
 
   // Flex state for following primitives: k = how far tips move, tip = weight by local height.
   flex(k = 0, tip = false) { this.fk = k; this.ftip = tip; return this; }
+  // Suppress automatic colour/shape vertex sway (FLUTTER / tipFlex) on parts driven by their own skeletal rig.
+  rigid(on = true) { this.noFlex = !!on; return this; }
 
   _push(geo, color, glow, x, y, z, rx, ry, rz, tipFlex = 0) {
     let g = geo.index ? geo.toNonIndexed() : geo;
@@ -300,7 +311,7 @@ export class Builder {
     const n = pos.count;
     // flex weights from local shape (before it is moved into place)
     let fk = this.fk || 0, tip = this.ftip;
-    if (!fk && !glow && typeof color === 'string') {
+    if (!fk && !this.noFlex && !glow && typeof color === 'string') {
       if (tipFlex && !RIGID[color]) { fk = tipFlex; tip = true; }
       else if (FLUTTER[color]) { fk = FLUTTER[color]; tip = false; }
     }
@@ -346,7 +357,7 @@ export class Builder {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aFx', new THREE.BufferAttribute(fx, 4));
-    (glow ? this.glow : this.solid).push(g);
+    (glow ? (this.isDeco ? this.decoGlow : this.glow) : (this.isDeco ? this.decoSolid : this.solid)).push(g);
     return this;
   }
 
@@ -449,23 +460,30 @@ export class Builder {
 
   build(mat = SHARED_TOON, { shadow = true, glowMat = SHARED_GLOW } = {}) {
     const group = new THREE.Group();
-    if (this.solid.length) {
-      const geo = mergeGeometries(this.solid, false);
+    const hullVerts = this.solid.reduce((s, g) => s + g.attributes.position.count, 0);
+    const solids = this.decoSolid.length ? [...this.solid, ...this.decoSolid] : this.solid;
+    if (solids.length) {
+      const geo = mergeGeometries(solids, false);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = shadow; mesh.receiveShadow = true;
+      if (this.decoSolid.length) mesh.userData.hullVerts = hullVerts;
       group.add(mesh);
       group.userData.solid = mesh;
     }
-    if (this.glow.length) {
-      const geo = mergeGeometries(this.glow, false);
+    const glowHull = this.glow.reduce((s, g) => s + g.attributes.position.count, 0);
+    const glows = this.decoGlow.length ? [...this.glow, ...this.decoGlow] : this.glow;
+    if (glows.length) {
+      const geo = mergeGeometries(glows, false);
       geo.deleteAttribute('normal');
       const mesh = new THREE.Mesh(geo, glowMat);
+      if (this.decoGlow.length) mesh.userData.hullVerts = glowHull;
       group.add(mesh);
       group.userData.glow = mesh;
     }
-    for (const g of this.solid) g.dispose();
-    for (const g of this.glow) g.dispose();
-    this.solid = []; this.glow = [];
+    for (const g of solids) g.dispose();
+    for (const g of glows) g.dispose();
+    this.solid = []; this.glow = []; this.decoSolid = []; this.decoGlow = [];
+    this.isDeco = false;
     return group;
   }
 }

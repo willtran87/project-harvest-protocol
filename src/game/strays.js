@@ -1,3 +1,4 @@
+// @ts-check
 // Strays: a hostile that cannot reach the player, cannot be reached, or has been left standing somewhere far off while
 // the mission waits on it. None of those may hold a mission open, so each is put back on walkable ground (or, failing
 // that, quietly stood down). Checked once a second; costs nothing measurable.

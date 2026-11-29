@@ -1,3 +1,4 @@
+// @ts-check
 // Page-side warm-up (docs/PERFORMANCE.md, rule 1, for the HUD): the browser rasterises page content on the GPU and makes a
 // GPU pipeline the first time it meets a new kind of drawing (an animated box-shadow, a filter, a rotated arrow). Measured:
 // the first `.wslot.flare` animation of a mission stalled a frame for 400-600 ms, with no script running in it. Here, behind
@@ -8,8 +9,11 @@
 const EFFECTS = [
   ['.wslot', 'flare'], ['.vitals', 'hit'], ['#h-boss', 'hit target'], ['#h-mini', 'hit'], ['.vrow .n', 'pop'], ['#h-goal', 'pop'], ['#h-scrap', 'pulse'],
   ['#h-hp', 'low'], ['#h-en', 'low'], ['#h-ht', 'hot over'], ['#h-tut', ''],
+  ['#h-boss .bk', 'f-phase'], ['.bk-stag', 'down'], ['.bk-call', 'on'], ['.bk-rage', 'on'], ['.bk-ward', ''], ['#bk-hit', 'on'], // the boss bar's second storey (ui/bossbar.js)
+  ['.sqm', ''], // the squad marker's chips (ui/squadmark.js): plain boxes, drawn once so their first appearance costs nothing
 ];
 const FLOATS = ['dmg', 'crit', 'heal', 'scrap', 'warn', 'cozy', 'horror'];
+/** @returns {Promise<void>} */
 const frame = () => new Promise((res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(go); setTimeout(go, 50); });
 
 // The browser keeps those pipelines for the rest of the session, so this runs once per layer (the two HUD looks differ),
@@ -31,8 +35,18 @@ export async function warmCss(ui, ms = 700) {
     // the HUD as shown (ids kept so the HUD's own rules match; this copy comes after the real one, so lookups by id find the real one)
     const hud = ui.hudEl.cloneNode(true); hud.classList.remove('hidden');
     for (const [sel, cls] of EFFECTS) for (const n of hud.querySelectorAll(sel)) { n.classList.remove('hidden'); for (const c of cls.split(' ')) if (c) n.classList.add(c); }
-    for (const i of hud.querySelectorAll('.meter i, .meter b')) i.style.width = '60%'; // bars that are empty at load (the leader's, cozy: a striped fill) must be drawn too
+    { const hb = hud.querySelector('#h-boss'); if (hb) {
+      const q = (s) => hb.querySelector(s);
+      if (q('.bk-ticks')) q('.bk-ticks').innerHTML = '<i style="left:33%"></i><i style="left:66%"></i>';
+      if (q('.bk-lab')) q('.bk-lab').textContent = 'Fluster';
+      if (q('.bk-ph')) q('.bk-ph').textContent = 'Helping 1 of 3';
+      if (q('.bk-ward')) q('.bk-ward').textContent = 'Looked after';
+      if (q('.bk-rage')) q('.bk-rage').textContent = 'Patience 0:30';
+      if (q('.bk-parts')) q('.bk-parts').innerHTML = '<span class="bk-chip bk-part"><b></b>Aa</span><span class="bk-chip bk-part hot"><b></b>Bb</span><span class="bk-chip bk-part gone"><b></b>Cc</span>';
+    } }
+    for (const i of hud.querySelectorAll('.meter i, .meter b, .bk-m i, .bk-part b')) i.style.width = '60%'; // bars that are empty at load (the leader's, cozy: a striped fill) must be drawn too
     const big = hud.querySelector('.vitals'); if (big) { const v = big.cloneNode(true); v.classList.remove('hit'); v.classList.add('hitbig'); hud.appendChild(v); }
+    const bfull = hud.querySelector('#h-boss'); if (bfull) { const b2 = /** @type {HTMLElement} */ (bfull.cloneNode(true)); b2.id = ''; b2.classList.remove('target', 'hit'); const bk2 = b2.querySelector('.bk'); if (bk2) bk2.classList.remove('f-phase'); const st2 = b2.querySelector('.bk-stag'); if (st2) st2.classList.remove('down'); hud.appendChild(b2); }
     const arrows = [...hud.querySelectorAll('.tarrow')], kinds = ['', 'near', 'big', 'boss', 'near big'];
     arrows.forEach((a, i) => { if (i >= kinds.length) return; a.className = ('tarrow ' + kinds[i]).trim(); a.style.transform = `translate(${120 + i * 90}px, ${160 + i * 40}px) translate(-50%, -50%) rotate(${0.4 + i}rad)`; });
     const buffs = hud.querySelector('#h-buffs'); if (buffs) for (const k of ['', 'bad', 'soon']) { const s = document.createElement('span'); s.className = ('buff ' + k).trim(); s.innerHTML = 'Aa <b>9</b>'; buffs.appendChild(s); }
@@ -41,6 +55,10 @@ export async function warmCss(ui, ms = 700) {
     const fl = document.createElement('div'); fl.className = ui.floats ? ui.floats.className : ''; if (ui.floats && ui.floats.id) fl.id = ui.floats.id;
     FLOATS.forEach((c, i) => { const d = document.createElement('div'); d.className = 'ft ' + c; d.textContent = '+12'; d.style.transform = `translate(${200 + i * 70}px, 300px) translate(-50%, -50%) scale(${0.7 + i * 0.1})`; d.style.opacity = '1'; fl.appendChild(d); });
     box.appendChild(fl);
+    // the results overlay card (ui.showResult), so endMission at the close of a fight does not build its pipelines cold
+    const res = document.createElement('div'); res.className = 'overlay';
+    res.innerHTML = '<div class="panel card result thanks"><h1 class="h">Aa</h1><div class="subt">Bb</div><div class="thankrow"><div class="notes"><div class="stamp">Cc</div><div class="tnote"><i>Dd</i><span>Ee</span></div></div><div class="tipjar"><div class="jar"><div class="fill" style="height:50%"></div><span>+9</span></div></div></div><div class="rgot"><span class="rg new"><b>Aa</b>Bb</span><span class="rg gift"><b>Cc</b>Dd</span><span class="rg shop"><b>1</b>Ee</span></div><div class="lines"><span>Aa</span><span class="a">+9</span><span class="tot">Bb</span><span class="a tot">+9</span></div><div class="lines notes"><span class="mute">Cc</span><span class="a mute">1</span></div><div class="btns"><button class="btn">Dd</button></div></div>';
+    box.appendChild(res);
     ui.root.appendChild(box);
     while (performance.now() - t0 < ms * 0.45) await frame();
     // then the way play shows it: a slot that was recharging (not ready, meter part full) turns ready and flares in the same
@@ -55,7 +73,7 @@ export async function warmCss(ui, ms = 700) {
     if (ui.cineEl) {
       const c = ui.cineEl.cloneNode(true); box.appendChild(c);
       const set = (k) => { c.className = k; const q = (s, t) => { const n = c.querySelector(s); if (n) n.textContent = t; }; q('.cn', 'Aa Bb'); q('.cs', 'Aa bb cc'); q('.lab', 'Aa bb'); const l = c.querySelector('.lab'); if (l) l.classList.add('in'); };
-      for (const [k, d] of [['boss inset', 300], ['boss', 300], ['open', 250], ['open out', 120]]) { set(k); void c.offsetWidth; const t2 = performance.now(); while (performance.now() - t2 < d) await frame(); } // long enough for each card to be drawn past its 0.15 s delay
+      for (const [k, d] of /** @type {const} */ ([['boss inset', 300], ['boss inset out', 120], ['boss', 300], ['open', 250], ['open out', 120]])) { set(k); void c.offsetWidth; const t2 = performance.now(); while (performance.now() - t2 < d) await frame(); } // long enough for each card to be drawn past its 0.15 s delay
     }
   } finally { box.remove(); for (const c of held) B.add(c); }
   return Math.round(performance.now() - t0);

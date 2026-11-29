@@ -1,3 +1,4 @@
+// @ts-check
 // Buildings you can walk through, decks and bridges you can stand on, zip lines, the tram as a ride,
 // and the camera that goes with them. Everything here is added on top of a built world:
 //   world.decks      [{ x, z, hx, hz, y, bridge, ramps: [{ x, z, hx, hz, dir: [dx, dz] }] }]   (dir points uphill)
@@ -17,7 +18,7 @@ const _v = new THREE.Vector3();
 export class Structures {
   constructor(game) {
     const g = (this.game = game), W = (this.world = game.world), war = (this.war = !!Theme.idx);
-    this.buildings = []; this.zips = []; this.used = []; this.t = 0; this.promptT = 0; this.collT = 0;
+    /** @type {any[]} */ this.buildings = []; /** @type {any[]} */ this.zips = []; /** @type {any[]} */ this.used = []; this.t = 0; this.promptT = 0; this.collT = 0;
     this.decks = W.decks || (W.decks = []);
     const half = W.half || 58, sb = (W.shape && W.shape.bounds) || null;
     this.b = sb ? { x0: sb.x0 ?? sb.minX ?? -half, x1: sb.x1 ?? sb.maxX ?? half, z0: sb.z0 ?? sb.minZ ?? -half, z1: sb.z1 ?? sb.maxZ ?? half } : { x0: -half, x1: half, z0: -half, z1: half };
@@ -31,7 +32,7 @@ export class Structures {
     try { this._bridge(); } catch (e) { report('structures:bridge', e); }
     try { for (let i = 0; i < 2; i++) this._terrace(); } catch (e) { report('structures:terrace', e); }
     try { const n = (this.b.x1 - this.b.x0) * (this.b.z1 - this.b.z0) > 16000 ? 3 : 2; for (let i = 0; i < n; i++) this._building(i); } catch (e) { report('structures:building', e); }
-    try { this._zips(); this._pads(); } catch (e) { report('structures:traversal', e); }
+    try { this._pads(); } catch (e) { report('structures:traversal', e); } /* zip lines removed by the owner's decision (2026-11-28): they confused more than they helped. _zips() is left unused; this.zips stays empty, so every reader of it sees none. */
     this.plats = [];
     try { if (game.mission && game.mission.id === 'm4') { this.addPlatform(); this.addPlatform(); } } catch (e) { report('structures:platform', e); }
     if (W.rebuildNav) W.rebuildNav();
@@ -117,7 +118,7 @@ export class Structures {
     // far = how far on the next floor is once the border has been crossed (a winding level has floor behind its far banks too).
     const RAYS = [[-1, -1], [1, -1], [-1, 1], [0, -1], [-1, 0]];
     const beyond = (x, z, hx, hz) => { let t = 0, far = 99; for (const [ox, oz] of RAYS) { let out = -1; for (let s = 0.5; s < 34; s += 1) { const v = W.sdf(x + ox * hx - s, z + oz * hz - s); if (out < 0) { if (v < 0.5) { out = s; if (s > t) t = s; } } else if (v > 0.8) { if (s < far) far = s; break; } } if (out < 0) t = 34; } return { t, far }; };
-    let best = null;
+    /** @type {any} */ let best = null;
     for (const [hx, hz, m, lim, any] of [[6.6, 5, 3.4, 6, 0], [5.6, 4.6, 3.4, 8, 0], [4.8, 4.2, 3.2, 11, 0], [5.6, 4.6, 3.2, 11, 1], [4.8, 4.2, 3.1, 99, 1]]) {
       for (let z = b.z0 + hz + 3; z <= b.z1 - hz - 3; z += 1.5) for (let x = b.x0 + hx + 3; x <= b.x1 - hx - 3; x += 1.5) {
         const s0 = W.sdf(x, z); if (s0 < m + 3 || (lim < 99 && s0 > 28)) continue;
@@ -139,7 +140,7 @@ export class Structures {
     if (B) { B.border = true; B.bd = best.bd; B.noAnnex = best.noAnnex; this.border = B; let n = 0; for (let i = n0; i < g.scene.children.length; i++) g.scene.children[i].traverse(() => n++); B.nodes = n; } // (scene nodes it cost: kept for the level budget)
     return B;
   }
-  _building(i, at) {
+  _building(i, /** @type {any} */ at = null) {
     const war = this.war, kind = ['hall', 'kitchen', 'store'][i % 3];
     // placed from the mission's seed: the same building stands in the same place in both layers, and every time the mission is played
     const R0 = this._brng || (this._brng = makeRng(((this.game.mission && this.game.mission.seed) || 7) * 29 + 3)), rand = (a, b) => a + R0() * (b - a);
@@ -152,6 +153,7 @@ export class Structures {
     const C = war
       ? { wall: [0x5a6272, 0x4c5462, 0x687080][i % 3], trim: 0x343a46, floor: 0x3a4048, roof: [0x39404b, 0x4a3a34, 0x2f3a36][i % 3], glow: [0xff5a3a, 0x4affc8, 0xffb02e][i % 3] }
       : { wall: [0xfff1d6, 0xffd9c2, 0xd9ecd0][i % 3], trim: [0xd8442f, 0x3f8f7a, 0xb06a2a][i % 3], floor: [0xe8c9a0, 0xf4f0e6, 0xc9a070][i % 3], roof: [0xd8553a, 0x4f9a8a, 0xc98a3a][i % 3], glow: 0xffe08a };
+    /** @type {any} */
     const B = { x, z, hx, hz, kind, k: 0, name: at && at.name ? at.name[war ? 1 : 0] : war ? ['DEPOT', 'GALLEY', 'STORES'][i % 3] : ['Market Hall', 'Kitchen', 'Pantry'][i % 3], color: C.roof, walls: [], lintels: [], C };
     // floor
     { const b = new Builder(); b.box(C.floor, hx * 2 - 0.2, 0.06, hz * 2 - 0.2, 0, 0.03, 0); for (let k = -1; k <= 1; k++) b.box(C.trim, hx * 2 - 1.2, 0.02, 0.18, 0, 0.07, k * hz * 0.55); const m = b.build(); m.position.set(x, 0, z); this.game.scene.add(m); }
@@ -166,7 +168,7 @@ export class Structures {
       else { for (let q = 0; q < 5; q++) b.ball(war ? 0x6a7060 : 0xe6c890, 0.5, 0, -hx * 0.4 + (q % 3) * 0.8, 0.4 + (q > 2 ? 0.6 : 0), hz * 0.5 + (q > 2 ? 0.2 : 0), 1.3, 0.8, 1); b.box(war ? 0x565e6e : 0xc98a4a, 1.4, 1.2, 1.2, hx * 0.4, 0.6, hz * 0.5); }
       const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); m.userData.dyn = true; m.matrixAutoUpdate = false; m.updateMatrix(); this.game.scene.add(m); } // (dyn: the room is never cut up as part of the level, whatever is set down in it later)
     // walls: doors front and back, one in a side wall; each run is cut into sections that break on their own
-    const sideDoor = sideOpen || (R0() < 0.5 ? 1 : -1), doors = { zp: 0, zn: 0, [sideDoor > 0 ? 'xp' : 'xn']: 0 };
+    const sideDoor = sideOpen || (R0() < 0.5 ? 1 : -1), doors = /** @type {Record<string, number | undefined>} */ ({ zp: 0, zn: 0, [sideDoor > 0 ? 'xp' : 'xn']: 0 });
     B.doors = [{ x, z: z + hz, nx: 0, nz: 1 }, { x, z: z - hz, nx: 0, nz: -1 }, { x: x + sideDoor * hx, z, nx: sideDoor, nz: 0 }];
     if (at) { delete doors.zn; B.doors.splice(1, 1); } // the border building backs onto the edge: no back door
     for (const d of B.doors) { const ax = d.x + d.nx * 3, az = d.z + d.nz * 3; this._sweep(ax, az, 2, 2); if (this.world.plan) this.world.plan.claim('OBJ', { x: ax, z: az, r: 2.3 }, 0, 'doorway'); } // the ground outside each doorway stays open
@@ -285,6 +287,7 @@ export class Structures {
     const { x, z } = p, war = this.war, y = TERRACE_Y;
     this._sweep(x, z, hx + 5, hz + 5); this._claim({ x, z, hx: hx + 4.6, hz: hz + 4.6, tag: 'terrace' }, 0.5);
     const C = war ? { top: 0x4a5160, side: 0x33383f, trim: 0x23272e } : { top: 0xf2e2c2, side: 0xd9b98c, trim: 0xb06a2a };
+    /** @type {any} */
     const d = { x, z, hx, hz, y, bridge: false, ramps: [], posts: [] };
     const rl = 2.2, rw = 1.9, a = Math.random() < 0.5 ? 1 : -1, c = Math.random() < 0.5 ? 1 : -1;
     d.ramps.push({ x: x + a * (hx + rl), z, hx: rl, hz: rw, dir: [-a, 0] });
@@ -306,7 +309,8 @@ export class Structures {
     }
     // something worth climbing for
     { const b = new Builder(); if (war) { b.box(0x5a5f48, 1.1, 0.8, 1.1, 0, 0.4, 0); b.gbox(0x4affc8, 2, 0.5, 0.1, 0.5, 0, 0.86, 0); } else { b.cyl(0xb0563a, 0.5, 0.4, 0.6, 8, 0, 0.3, 0); b.cyl(0x4f9a3a, 0.7, 0.5, 0.7, 7, 0, 0.9, 0); b.cyl(0xff8ab0, 0.3, 0.2, 0.3, 6, 0.2, 1.3, 0.1); }
-      const m = b.build(); m.position.set(x - a * (hx - 1), y, z - c * (hz - 1)); this.game.scene.add(m); }
+      const px = x - a * (hx - 1), pz = z - c * (hz - 1), m = b.build(); m.position.set(px, y, pz); this.game.scene.add(m);
+      this.world.obstacles.push({ x: px, z: pz, hx: 0.55, hz: 0.55, h: 0.95, y0: y, alive: true, hp: 75, mesh: m, scrap: 8, sparks: war, colors: war ? [0x5a5f48, 0x4affc8] : [0xb0563a, 0x4f9a3a, 0xff8ab0] }); }
     this.decks.push(d);
   }
   _bridge() {
@@ -334,6 +338,7 @@ export class Structures {
         if (PL.hit(deck, 0, 2)) { const uv = PL.tramUV(c.x, c.z), perp = TL && (ax ? Math.abs(TL.dx) > 0.99 : Math.abs(TL.dz) > 0.99); if (!perp || Math.abs(uv.v) > 1.3 || uv.u < 12 || uv.u > TL.len - 12) continue; }
       }
       for (const e of ends) this._sweep(e.x, e.z, ax ? hw + 0.4 : rl + 0.4, ax ? rl + 0.4 : hw + 0.4);
+      /** @type {any} */
       const d = { x: c.x, z: c.z, hx: ax ? hw : dl, hz: ax ? dl : hw, y: BRIDGE_Y, bridge: true, ramps: [], posts: [] };
       for (const e of ends) d.ramps.push({ x: e.x, z: e.z, hx: ax ? hw : rl, hz: ax ? rl : hw, dir: ax ? [0, -e.s] : [-e.s, 0] });
       const C = war ? { top: 0x4a5160, side: 0x33383f, trim: 0x23272e } : { top: 0xc98a4a, side: 0xb06a2a, trim: 0x8a4f22 };
@@ -469,7 +474,7 @@ export class Structures {
     };
     const spot = () => { for (let i = 0; i < 60; i++) { const x = rand(b.x0 + 8, b.x1 - 8), z = rand(b.z0 + 8, b.z1 - 8); if (this._free(x, z, 1.4, 1.4, 2)) return { x, z }; } return null; };
     for (let n = 0; n < 2; n++) {
-      let best = null;
+      /** @type {any} */ let best = null;
       for (let i = 0; i < 24 && !best; i++) { const a = spot(), c = spot(); if (!a || !c) break; const L = Math.hypot(a.x - c.x, a.z - c.z); if (L > span * 0.3 && L < span * 0.75 && (!this.world.reachable || (this.world.reachable(a.x, a.z, c.x, c.z) && (!this.spawn || this.world.reachable(this.spawn.x, this.spawn.z, a.x, a.z))))) best = { a, b: c, L }; }
       if (!best) continue;
       tower(best.a.x, best.a.z); tower(best.b.x, best.b.z);

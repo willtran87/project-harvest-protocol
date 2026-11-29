@@ -1,3 +1,4 @@
+// @ts-check
 // Fully synthesised audio: SFX and generative music. No asset files.
 import { Theme } from './theme.js';
 import { DEBUG, report } from './report.js';
@@ -5,6 +6,37 @@ const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
+// Market voices of the beams and flames (prt-weapons): the loop name is 'laserL:<weapon id>' / 'flameR:<weapon id>'.
+// Beams: f, f2 = the two notes, w = the main wave, wob = a wobble in Hz. Flames: f = the hiss's centre, hp = a high hiss, q.
+const COZY_LOOP = {
+  w_laser: { f: 520, f2: 782, wob: 7 },                     // soda jet: a bright fizzy hum that wobbles
+  w_honey: { f: 262, f2: 330, w: 'triangle', peak: 0.07 },  // honey dipper: a low, slow, sweet hum
+  w_snow: { f: 1046, f2: 1568, peak: 0.04 },                // snow cone: a thin, high, cold whistle
+  w_tesla: { f: 196, f2: 294, w: 'square', wob: 13, peak: 0.035 }, // wasabi arc: a buzzy, sneezy rasp
+  w_straw: { f: 330, f2: 247, wob: 3, peak: 0.06 },         // bendy straw: a slurp that rises and falls
+  w_flame: { f: 2200, q: 1.2 },                             // hot sauce: a pan's sizzle
+  w_chili: { f: 1500, q: 0.8, peak: 0.12 },                 // chili breath: a deeper, rougher hiss
+  w_wok: { f: 4200, hp: true, peak: 0.08 },                 // wok burner: a high, crackling sear
+  w_curry: { f: 1100, q: 1.6, peak: 0.09 },                 // curry ladle: a bubbling simmer
+};
+// Market fire sounds of single weapons that would otherwise share their kind's voice (prt-weapons). (a = this, p pitch, v volume)
+const COZY_FIRE = {
+  w_burst: (a, p, v) => { for (let i = 0; i < 2; i++) a.noise(0.035, 0.12 * v, { t: i * 0.07, type: 'bandpass', f0: 6500, q: 2.2 }); },      // shk-shk
+  w_gumball: (a, p, v) => { a.noise(0.06, 0.16 * v, { type: 'lowpass', f0: 2600, f1: 700 }); a.tone('triangle', 340 * p, 160 * p, 0.06, 0.1 * v); }, // crunch
+  w_fortune: (a, p, v) => { a.noise(0.05, 0.12 * v, { type: 'lowpass', f0: 3200, f1: 900 }); a.tone('triangle', 520 * p, 260 * p, 0.04, 0.06 * v); }, // a cookie snaps
+  w_pop: (a, p, v) => { a.tone('square', 1900 * p, 1400 * p, 0.015, 0.06 * v); a.noise(0.2, 0.14 * v, { t: 0.01, type: 'highpass', f0: 4200, f1: 2200, attack: 0.005 }); }, // a can cracks: pssht
+  w_skewer: (a, p, v) => { a.tone('sine', 170 * p, 60 * p, 0.1, 0.3 * v); a.noise(0.04, 0.1 * v, { type: 'lowpass', f0: 900 }); }, // thunk
+  w_fizz: (a, p, v) => { a.noise(0.06, 0.05 * v, { type: 'highpass', f0: 6000 }); a.tone('sine', 1400 * p, 2300 * p, 0.03, 0.03 * v); }, // a hiss and a bubble
+  w_chili: (a, p, v) => { a.noise(0.3, 0.3 * v, { type: 'lowpass', f0: 400, f1: 1800, attack: 0.04 }); a.tone('sine', 90, 160, 0.25, 0.3 * v); }, // the vent: whoomph (a flame's only single sound)
+  w_rail: (a, p, v) => { a.noise(0.16, 0.12 * v, { type: 'bandpass', f0: 900, f1: 2600, q: 1.4 }); a.tone('sine', 220 * p, 520 * p, 0.12, 0.12 * v); }, // an espresso machine's gasp
+  w_whisk: (a, p, v) => { a.noise(0.1, 0.16 * v, { type: 'bandpass', f0: 3200, f1: 5800, q: 1.8, attack: 0.01 }); a.tone('triangle', 1200 * p, 1750 * p, 0.06, 0.045 * v); },
+  w_lance: (a, p, v) => { a.tone('sine', 190 * p, 480 * p, 0.11, 0.22 * v); a.noise(0.11, 0.16 * v, { type: 'bandpass', f0: 1400, f1: 3800, q: 1.4 }); },
+  w_poke: (a, p, v) => { a.tone('triangle', 1350 * p, 680 * p, 0.045, 0.1 * v); a.noise(0.07, 0.14 * v, { type: 'highpass', f0: 3600 }); },
+  w_cleaver: (a, p, v) => { a.tone('triangle', 320 * p, 120 * p, 0.09, 0.22 * v); a.noise(0.08, 0.18 * v, { type: 'bandpass', f0: 1900, f1: 800, q: 1.3 }); },
+  w_tender: (a, p, v) => { a.tone('sine', 180 * p, 72 * p, 0.16, 0.32 * v); a.noise(0.09, 0.2 * v, { type: 'lowpass', f0: 1600, f1: 360 }); },
+  w_lash: (a, p, v) => { a.noise(0.11, 0.22 * v, { type: 'bandpass', f0: 900, f1: 5200, q: 2.2, attack: 0.015 }); a.tone('triangle', 980 * p, 2200 * p, 0.04, 0.09 * v, { t: 0.05 }); },
+  w_slicer: (a, p, v) => { a.noise(0.075, 0.16 * v, { type: 'highpass', f0: 4600, f1: 2400 }); a.tone('sine', 1650 * p, 1150 * p, 0.05, 0.06 * v); },
+};
 
 // Every cue the game may play: [category, priority, minimum gap in ms].
 // Priority decides who keeps a voice when the mix is full: 3 = never dropped (what the player must hear: their own state,
@@ -27,6 +59,7 @@ export const CUES = {
   alarm: ['warn', 3, 500], warn1: ['warn', 3, 350], warn2: ['warn', 3, 450], warn3: ['warn', 3, 700], charge: ['warn', 3, 80], beep: ['warn', 2, 130], spawn: ['warn', 2, 150],
   // interface
   click: ['ui', 3, 20], hover: ['ui', 3, 20], equip: ['ui', 3, 60], buy: ['ui', 3, 60], error: ['ui', 3, 120], coin: ['ui', 2, 30],
+  doorIn: ['ui', 3, 150], doorOut: ['ui', 3, 150],
   // voices and colour
   talk: ['voice', 3, 28], tabs: ['voice', 3, 0], purr: ['voice', 2, 400], chime: ['voice', 1, 200], glitch: ['voice', 2, 900], drop: ['set', 2, 200],
   win: ['set', 3, 800], lose: ['set', 3, 800],
@@ -47,7 +80,21 @@ const CAPTION = {
 
 export class AudioSys {
   constructor() {
+    /** @type {AudioContext | null} */
     this.ctx = null;
+    // The graph init() builds. Declared for the type checker only (still undefined until init()): every reader tests
+    // this.ctx first, and init() sets all of these before it sets anything running.
+    /** @type {GainNode} */ this.master = /** @type {any} */ (undefined);
+    /** @type {GainNode} */ this.sfx = /** @type {any} */ (undefined);
+    /** @type {GainNode} */ this.duck = /** @type {any} */ (undefined);
+    /** @type {GainNode} */ this.mus = /** @type {any} */ (undefined);
+    /** @type {GainNode} */ this.bedG = /** @type {any} */ (undefined);
+    /** @type {GainNode} */ this.amb = /** @type {any} */ (undefined);
+    /** @type {DelayNode} */ this.delay = /** @type {any} */ (undefined);
+    /** @type {AudioBuffer} */ this.noiseBuf = /** @type {any} */ (undefined);
+    /** @type {StereoPannerNode[] | null} */ this.pans = /** @type {any} */ (undefined);
+    /** @type {any[] | null} */ this.bedNodes = /** @type {any} */ (undefined);
+    /** @type {GainNode | null} */ this.murG = /** @type {any} */ (undefined);
     this.vol = 0.7; this.musicVol = 0.6; this.fxVol = 0.7;
     this._pri = 1; this._out = null; this._warned = {}; this._win = {}; this._all = []; this._streak = { id: '', n: 0, t: 0 }; this._deepT = 0;
     this.stats = { cues: 0, gated: 0, dropped: [0, 0, 0, 0] }; // for the measuring harness
@@ -56,6 +103,7 @@ export class AudioSys {
     this.last = {};
     this.loops = {};
     this.mode = 'none'; this.step = 0; this.nextT = 0; this.timer = null;
+    /** @type {{ fadeIn: number, delay: number } | null} */ this._pendingFade = null;
     this.coinChain = 0; this.coinT = 0;
     this.live = 0; this.voiceCache = {};
     this.hush = 0; this.ambT = 3; // market ambience: 0 = lively, 1 = hushed by a fight close by
@@ -103,9 +151,10 @@ export class AudioSys {
   // The setting lapses half a millisecond later (a sound is built in far less), and play()/playAt() never inherit it.
   bump(pri, out) { if (this._bumpT) this._unbump(true); this._b = [this._pri, this._out]; this._pri = pri; if (out) this._out = out; this._bumpT = performance.now(); }
   _unbump(force) { if (this._bumpT && (force || performance.now() - this._bumpT > 0.5)) { this._bumpT = 0; this._pri = this._b[0]; this._out = this._b[1]; } }
-  _emitAt(dx, dz, att, fn) {
-    const ch = this.pans[(this._pi = ((this._pi || 0) + 1) % this.pans.length)];
-    ch.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * this.lrx + dz * this.lrz) / 20)), this.ctx.currentTime, 0.005);
+  _emitAt(dx, dz, att, fn) { // both callers have tested this.ctx and this.pans
+    const pans = /** @type {StereoPannerNode[]} */ (this.pans), ctx = /** @type {AudioContext} */ (this.ctx);
+    const ch = pans[(this._pi = ((this._pi || 0) + 1) % pans.length)];
+    ch.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * this.lrx + dz * this.lrz) / 20)), ctx.currentTime, 0.005);
     const was = this._out; this._out = ch; try { fn(); } finally { this._out = was; }
   }
   // Rate limits, same-frame merging and the unknown-name check. True when the cue may sound.
@@ -163,8 +212,19 @@ export class AudioSys {
     const buf = (this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate));
     const d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.mus.gain.value = 0.0001;
     this.setVolumes(this.vol, this.musicVol);
-    this._bed();
+    const pf = this._pendingFade; this._pendingFade = null;
+    if (pf) {
+      this.nextT = ctx.currentTime + pf.delay;
+      this.mus.gain.cancelScheduledValues(ctx.currentTime);
+      this.mus.gain.setValueAtTime(0.0001, ctx.currentTime);
+      this.bedG.gain.setValueAtTime(0.0001, ctx.currentTime);
+      this._bed(Math.max(0.8, pf.fadeIn * 0.45));
+      this._musGain(pf.fadeIn * 0.42, pf.delay * 0.5);
+    } else {
+      this._bed();
+    }
     this.timer = setInterval(() => this._schedule(), 60);
   }
 
@@ -177,14 +237,14 @@ export class AudioSys {
     this._musGain();
   }
   // Music sits about 7 dB under the effects in a fight (it measured 10-13 dB under at the old 0.42), and a little lower in the hub where nothing covers it.
-  _musGain(T = 0.4) {
+  _musGain(T = 0.4, delay = 0) {
     if (!this.ctx) return;
     const battle = this.mode.endsWith('battle') || this.mode.endsWith('boss');
     // per layer: the war layer's effects are louder (about -26.5 dB RMS in a fight against the market's -30.4), so its music is set higher to keep the same distance
     const I = this.inten === 'quiet' ? 0 : this.inten === 'skirmish' ? 1 : 2;
     const k = !battle ? 0.5 : this.mode.startsWith('cozy') ? [0.34, 0.4, 0.46][I] : [0.56, 0.68, 0.76][I];
-    this.mus.gain.setTargetAtTime(this.musicVol * k, this.ctx.currentTime, T);
-    this.amb.gain.setTargetAtTime(this.fxVol / 0.7 * (1 - this.hush * 0.6), this.ctx.currentTime, 0.6);
+    this.mus.gain.setTargetAtTime(this.musicVol * k, this.ctx.currentTime + delay, T);
+    this.amb.gain.setTargetAtTime(this.fxVol / 0.7 * (1 - this.hush * 0.6), this.ctx.currentTime + delay * 0.4, Math.max(0.6, T));
   }
 
   // ------------- primitives -------------
@@ -204,6 +264,8 @@ export class AudioSys {
     g.gain.linearRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
+  /** @param {OscillatorType} type @param {number} f0 @param {number} f1 @param {number} dur @param {number} gain
+   *  @param {{ t?: number, dest?: AudioNode | null, attack?: number, lp?: number }} [opts] */
   tone(type, f0, f1, dur, gain, { t = 0, dest, attack = 0.004, lp } = {}) {
     const ctx = this.ctx; if (!ctx) return;
     if (!dest) { if (this._full(gain)) return; dest = this._out; }
@@ -213,11 +275,13 @@ export class AudioSys {
     if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
     const g = ctx.createGain();
     this._env(g, at, attack, dur, gain);
-    let node = o;
+    /** @type {AudioNode} */ let node = o;
     if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); node = f; }
     node.connect(g); g.connect(dest || this.sfx);
     o.start(at); o.stop(at + dur + attack + 0.05);
   }
+  /** @param {number} dur @param {number} gain
+   *  @param {{ t?: number, type?: BiquadFilterType, f0?: number, f1?: number, q?: number, dest?: AudioNode | null, attack?: number }} [opts] */
   noise(dur, gain, { t = 0, type = 'lowpass', f0 = 2000, f1, q = 0.8, dest, attack = 0.002 } = {}) {
     const ctx = this.ctx; if (!ctx) return;
     if (!dest) { if (this._full(gain)) return; dest = this._out; }
@@ -265,6 +329,34 @@ export class AudioSys {
       case 'vehBrake': this.noise(0.4, (cozy ? 0.08 : 0.16) * v, { type: 'bandpass', f0: cozy ? 2600 : 3400, f1: cozy ? 1800 : 2200, q: 6, attack: 0.05 }); return true;
       case 'vehDoor': if (cozy) this.noise(0.25, 0.08 * v, { type: 'bandpass', f0: 900, f1: 1500, q: 1.2, attack: 0.05 }); else { this.noise(0.3, 0.16 * v, { type: 'highpass', f0: 3200, f1: 1600, attack: 0.03 }); this.tone('square', 180, 120, 0.08, 0.1 * v, { t: 0.26, lp: 900 }); } return true;
       case 'tramBell': for (let i = 0; i < 2; i++) { this.tone('sine', mtof(cozy ? 88 : 81), 0, 0.5, 0.12 * v, { t: i * 0.22, attack: 0.003 }); this.tone('sine', mtof(cozy ? 88 : 81) * 2.76, 0, 0.2, 0.03 * v, { t: i * 0.22 }); } return true;
+      case 'doorIn':
+        if (cozy) {
+          this.noise(0.14, 0.075 * v, { type: 'bandpass', f0: 980, f1: 420, q: 1.3, attack: 0.01 });
+          this.tone('triangle', 250, 140, 0.06, 0.085 * v, { t: 0.04 });
+          [84, 88].forEach((n, i) => {
+            this.tone('sine', mtof(n), 0, 0.42, 0.095 * v, { t: 0.09 + i * 0.1, attack: 0.003 });
+            this.tone('sine', mtof(n) * 2.76, 0, 0.18, 0.025 * v, { t: 0.09 + i * 0.1, attack: 0.002 });
+          });
+        } else {
+          this.noise(0.24, 0.15 * v, { type: 'bandpass', f0: 2400, f1: 680, q: 1.5, attack: 0.015 });
+          this.tone('sine', 124, 52, 0.16, 0.2 * v, { t: 0.11 });
+          this.tone('square', 660, 660, 0.06, 0.085 * v, { t: 0.15, lp: 2200 });
+          this.tone('square', 880, 880, 0.09, 0.095 * v, { t: 0.22, lp: 2400 });
+        }
+        return true;
+      case 'doorOut':
+        if (cozy) {
+          [88, 84].forEach((n, i) => {
+            this.tone('sine', mtof(n), 0, 0.34, 0.075 * v, { t: i * 0.095, attack: 0.003 });
+            this.tone('sine', mtof(n) * 2.76, 0, 0.15, 0.02 * v, { t: i * 0.095, attack: 0.002 });
+          });
+          this.noise(0.18, 0.065 * v, { t: 0.06, type: 'bandpass', f0: 620, f1: 1100, q: 1.1, attack: 0.03 });
+        } else {
+          this.noise(0.22, 0.13 * v, { type: 'highpass', f0: 2800, f1: 1200, attack: 0.015 });
+          this.tone('square', 880, 587, 0.11, 0.08 * v, { t: 0.05, lp: 2100 });
+          this.tone('sine', 105, 48, 0.14, 0.16 * v, { t: 0.12 });
+        }
+        return true;
     }
     return false;
   }
@@ -299,8 +391,8 @@ export class AudioSys {
     if (V) {
       p *= V.p;
       if (cozy) {
-        const n = mtof(72 + V.note), b = V.br;
-        switch (name) {
+        const n = mtof(72 + V.note), b = V.br, own = COZY_FIRE[o.wid];
+        if (own) own(this, p, v); else switch (name) {
           case 'auto': this.tone('sine', 520 * p * r(), 900 * p, 0.05, 0.16 * v); this.noise(0.03, 0.08 * v, { type: 'bandpass', f0: 2400 * b, q: 1.2 }); break; // pop
           case 'chain': this.tone('triangle', 1300 * p * r(), 900 * p, 0.03, 0.1 * v); break; // tick
           case 'flak': this.noise(0.16, 0.26 * v, { f0: 2200 * b, f1: 400 }); this.tone('sine', 240 * p, 120 * p, 0.14, 0.22 * v); break; // poof
@@ -400,7 +492,13 @@ export class AudioSys {
       case 'charge': this.tone('sawtooth', 180, 1400, o.dur || 0.55, 0.12 * v, { lp: 2600, attack: 0.08 }); break;
       case 'missile': this.noise(0.34, 0.3 * v, { type: 'bandpass', f0: 500 * r(), f1: 2600, q: 1.4, attack: 0.03 }); break;
       case 'mortar': this.tone('sine', 220 * p, 90 * p, 0.2, 0.42 * v); this.noise(0.16, 0.3 * v, { f0: 900, f1: 200 }); break;
-      case 'blade': this.noise(0.16, 0.4 * v, { type: 'highpass', f0: 5000, f1: 900, attack: 0.01 }); this.tone('sawtooth', 900 * p, 180 * p, 0.16, 0.18 * v, { lp: 3000 }); break;
+      case 'blade':
+        if (o.wid === 'w_tender') { this.tone('sine', 140 * p, 38 * p, 0.22, 0.42 * v); this.noise(0.16, 0.38 * v, { f0: 1800, f1: 180 }); this.tone('sawtooth', 320 * p, 90 * p, 0.14, 0.16 * v, { lp: 1800 }); }
+        else if (o.wid === 'w_lash') { this.noise(0.13, 0.38 * v, { type: 'bandpass', f0: 1200, f1: 6200, q: 2.8, attack: 0.015 }); this.tone('sawtooth', 1400 * p, 420 * p, 0.07, 0.18 * v, { t: 0.04, lp: 4200 }); }
+        else if (o.wid === 'w_lance') { this.tone('sine', 160 * p, 44 * p, 0.18, 0.38 * v); this.noise(0.14, 0.38 * v, { type: 'highpass', f0: 3800, f1: 700 }); this.tone('sawtooth', 680 * p, 140 * p, 0.14, 0.18 * v, { lp: 2600 }); }
+        else if (o.wid === 'w_slicer') { this.noise(0.09, 0.32 * v, { type: 'highpass', f0: 6200, f1: 1800, attack: 0.005 }); this.tone('sawtooth', 1400 * p, 420 * p, 0.08, 0.14 * v, { lp: 4200 }); }
+        else { this.noise(0.16, 0.4 * v, { type: 'highpass', f0: 5000, f1: 900, attack: 0.01 }); this.tone('sawtooth', 900 * p, 180 * p, 0.16, 0.18 * v, { lp: 3000 }); }
+        break;
       case 'flame': this.noise(0.14, 0.2 * v, { type: 'bandpass', f0: 600 * r(), f1: 1100, q: 0.6, attack: 0.03 }); break;
       case 'eshot': this.tone('square', 520 * r() * p, 180, 0.07, 0.11 * v); this.noise(0.05, 0.12 * v, { type: 'bandpass', f0: 1400, q: 1 }); break;
       case 'explode': {
@@ -453,8 +551,10 @@ export class AudioSys {
       const g = ctx.createGain(); g.gain.value = 0; g.connect(this.sfx);
       const nodes = [];
       if (Theme.idx === 0) { // market: a hum for beams, a simmer for sprays, never a roar
-        if (name.startsWith('laser')) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 520; const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 782; const g2 = ctx.createGain(); g2.gain.value = 0.3; o.connect(g); o2.connect(g2); g2.connect(g); o.start(); o2.start(); nodes.push(o, o2); L = { g, nodes, peak: 0.06 }; }
-        else { const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = name.startsWith('flame') ? 2200 : 3000; f.Q.value = 1.2; s.connect(f); f.connect(g); s.start(); nodes.push(s); L = { g, nodes, peak: name.startsWith('flame') ? 0.1 : 0.05 }; }
+        const T = COZY_LOOP[name.split(':')[1]] || null; // each beam hums and each flame hisses in its own voice (the weapon id rides on the loop's name)
+        if (name.startsWith('laser')) { const o = ctx.createOscillator(); o.type = (T && T.w) || 'sine'; o.frequency.value = T ? T.f : 520; const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = T ? T.f2 : 782; const g2 = ctx.createGain(); g2.gain.value = 0.3; o.connect(g); o2.connect(g2); g2.connect(g); o.start(); o2.start(); nodes.push(o, o2);
+          if (T && T.wob) { const lf = ctx.createOscillator(), lg = ctx.createGain(); lf.frequency.value = T.wob; lg.gain.value = T.f * 0.04; lf.connect(lg); lg.connect(o.frequency); lf.start(); nodes.push(lf); } L = { g, nodes, peak: T && T.peak ? T.peak : 0.06 }; }
+        else { const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = T && T.hp ? 'highpass' : 'bandpass'; f.frequency.value = T ? T.f : name.startsWith('flame') ? 2200 : 3000; f.Q.value = T && T.q ? T.q : 1.2; s.connect(f); f.connect(g); s.start(); nodes.push(s); L = { g, nodes, peak: T && T.peak ? T.peak : name.startsWith('flame') ? 0.1 : 0.05 }; }
       } else if (name.startsWith('laser')) {
         const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440;
         const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = 663;
@@ -479,13 +579,32 @@ export class AudioSys {
   stopLoops() { for (const k of Object.keys(this.loops)) this.loop(k, false); }
 
   // ------------- music -------------
-  setMusic(mode) {
+  /** @param {string} mode @param {{ fadeIn?: number, delay?: number }} [opts] */
+  setMusic(mode, opts) {
     if (this.held && typeof document !== 'undefined' && !document.hidden) this.suspend(false); // leaving a paused battle by any road starts the sound again
-    if (mode === this.mode) return;
+    const fi = opts && opts.fadeIn ? opts.fadeIn : 0;
+    const dl = opts && opts.delay !== undefined ? opts.delay : 1.25;
+    if (mode === this.mode && !fi) return;
     this.mode = mode; this.step = 0;
     if (!(mode.endsWith('battle') || mode.endsWith('boss'))) { this.hush = 0; this.inten = 'skirmish'; this.danger = 0; this.bossOn = false; this.murmur = 0; }
-    if (this.ctx) this.nextT = this.ctx.currentTime + 0.1;
-    this._bed(); this._musGain(0.25);
+    if (!this.ctx) {
+      this._pendingFade = fi > 0 ? { fadeIn: fi, delay: dl } : null;
+      return;
+    }
+    this._pendingFade = null;
+    if (fi > 0) {
+      this.nextT = this.ctx.currentTime + dl;
+      this.mus.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.mus.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+      this.bedG.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.bedG.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+      this._bed(Math.max(0.8, fi * 0.45));
+      this._musGain(fi * 0.42, dl * 0.5);
+    } else {
+      this.nextT = this.ctx.currentTime + 0.1;
+      this._bed();
+      this._musGain(0.25);
+    }
   }
   // ---- what the fight is doing, set once a frame by followBattle() in music.js ----
   // intensity follows the director: 'quiet' (travel), 'skirmish', 'peak', 'surge' (a horde); the music thins or thickens to match.
@@ -495,7 +614,7 @@ export class AudioSys {
   setMotif(n) { this.motif = n | 0; }                    // each mission has its own turn of the tune and its own key
   setMurmur(k) { this.murmur = clamp01(k); if (this.ctx && this.murG) this.murG.gain.setTargetAtTime(this.murmur * 0.5, this.ctx.currentTime, 0.8); } // the Chorus, louder near its taps and nodes
   // A continuous bed under the notes: a warm room hum in the market, wind and a low drone in the war layer.
-  _bed() {
+  _bed(tau = 0.8) {
     const ctx = this.ctx; if (!ctx) return;
     const layer = this.mode === 'none' ? '' : this.mode.startsWith('cozy') ? 'cozy' : 'horror';
     const battle = this.mode.endsWith('battle') || this.mode.endsWith('boss');
@@ -510,6 +629,7 @@ export class AudioSys {
         const ng = ctx.createGain(); ng.gain.value = layer === 'cozy' ? 0.05 : 0.22;
         s.connect(f); f.connect(ng); ng.connect(out); s.start(); nodes.push(s);
         const lfo = ctx.createOscillator(); lfo.frequency.value = layer === 'cozy' ? 0.11 : 0.07; const lg = ctx.createGain(); lg.gain.value = layer === 'cozy' ? 0.02 : 0.1; lfo.connect(lg); lg.connect(ng.gain); lfo.start(); nodes.push(lfo); // slow swell
+        /** @type {Array<[number, OscillatorType, number]>} */
         const tones = layer === 'cozy' ? [[mtof(48), 'sine', 0.05], [mtof(55), 'sine', 0.035], [mtof(64), 'triangle', 0.018]] : [[mtof(26), 'sawtooth', 0.07], [mtof(26.12), 'sawtooth', 0.07], [mtof(33), 'sine', 0.05]];
         for (const [fr, type, g] of tones) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = fr; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = layer === 'cozy' ? 900 : 180; const og = ctx.createGain(); og.gain.value = g; o.connect(lp); lp.connect(og); og.connect(out); o.start(); nodes.push(o); }
         if (layer === 'cozy') { // people talking, something frying: two more quiet layers that the fight hushes
@@ -541,7 +661,7 @@ export class AudioSys {
         this.bedNodes = nodes;
       }
     }
-    if (layer) this.bedG.gain.setTargetAtTime(battle ? (layer === 'cozy' ? 0.7 : 0.45) : 1, ctx.currentTime + 0.25, 0.8);
+    if (layer) this.bedG.gain.setTargetAtTime(battle ? (layer === 'cozy' ? 0.7 : 0.45) : 1, ctx.currentTime + 0.25, tau);
   }
   // 0 = the market carries on, 1 = a fight is right here and everyone has gone quiet.
   setHush(k) {
@@ -576,12 +696,12 @@ export class AudioSys {
   }
   // reeds: two slightly spread squares behind a low filter, slow to speak (accordion)
   _reed(midi, t, dur, gain) {
-    const ctx = this.ctx;
+    const ctx = /** @type {AudioContext} */ (this.ctx); // music clock only (see _mnote)
     for (const det of [-5, 6]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(f); f.connect(g); g.connect(this.mus); o.start(t); o.stop(t + dur + 0.05); }
   }
   // soft brass: a saw that opens as it swells
   _horn(midi, t, dur, gain) {
-    const ctx = this.ctx, o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(midi);
+    const ctx = /** @type {AudioContext} */ (this.ctx), o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(midi);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1300, t + dur * 0.4); f.frequency.linearRampToValueAtTime(500, t + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.12, dur * 0.3)); g.gain.linearRampToValueAtTime(0.0001, t + dur);
     o.connect(f); f.connect(g); g.connect(this.mus); g.connect(this.delay); o.start(t); o.stop(t + dur + 0.05);
@@ -594,19 +714,23 @@ export class AudioSys {
     if (Math.random() < 0.7) { const f = 2600 + Math.random() * 1400, n = 2 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) this.tone('sine', f * (1 + (i % 2) * 0.12), f * 1.25, 0.07, 0.035 * q, { t: i * 0.11, dest: d, attack: 0.01 }); }
     else { const m = mtof(64 + [0, 5, 7][(Math.random() * 3) | 0]); this.tone('sine', m, m, 1.6, 0.03 * q, { dest: d, attack: 0.004 }); this.tone('sine', m * 2.76, m * 2.76, 0.7, 0.008 * q, { dest: d, attack: 0.004 }); }
   }
+  /** Called only by the music clock, which init() starts once the context exists.
+   *  @param {OscillatorType} type @param {number} midi @param {number} t @param {number} dur @param {number} gain
+   *  @param {{ lp?: number, wet?: boolean, attack?: number }} [opts] */
   _mnote(type, midi, t, dur, gain, { lp, wet, attack = 0.008 } = {}) {
-    const ctx = this.ctx;
+    const ctx = /** @type {AudioContext} */ (this.ctx);
     const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(midi);
     const g = ctx.createGain();
     this._env(g, t, attack, dur, gain);
-    let n = o;
+    /** @type {AudioNode} */ let n = o;
     if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
     n.connect(g); g.connect(this.mus);
     if (wet) g.connect(this.delay);
     o.start(t); o.stop(t + dur + attack + 0.1);
   }
+  /** music clock only (see _mnote) @param {number} t @param {number} dur @param {number} gain @param {number} f0 @param {BiquadFilterType} [type] */
   _mnoise(t, dur, gain, f0, type = 'highpass') {
-    const ctx = this.ctx;
+    const ctx = /** @type {AudioContext} */ (this.ctx);
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = f0;
     const g = ctx.createGain(); this._env(g, t, 0.002, dur, gain);

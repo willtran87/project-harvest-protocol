@@ -1,3 +1,4 @@
+// @ts-check
 // Shaped particles: small flat silhouettes that always face the camera.
 // Two renderers share one spawn call:
 //   pixel sheet (default): every kind is a 12x12 pixel sprite in four crisp frames (pop, hold, hold, dither out), drawn
@@ -140,7 +141,8 @@ class Layer {
     this.p = f(3); this.v = f(3); this.life = f(); this.maxLife = f(); this.s0 = f(); this.s1 = f(); this.c0 = f(3); this.c1 = f(3);
     this.grav = f(); this.drag = f(); this.rot = f(); this.rotV = f(); this.flag = new Uint8Array(max); // 1 bounce, 2 lie along velocity
     const m = (this.mesh = new THREE.InstancedMesh(geo, mat || new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }), max));
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
+    /** @type {Uint8Array} */ this.row = /** @type {any} */ (null); // frame rows: only the pixel sheet's layer (Sprites.P) has them
     m.frustumCulled = false; m.count = 0; m.layers.set(1); scene.add(m);
   }
 }
@@ -151,6 +153,10 @@ export class Sprites {
   constructor(scene, horror) {
     this.scene = scene; this.horror = !!horror; this.L = {}; this.n = 0; this.ok = true;
     this.usePix = true; this.pix = false; this.texel = 0; this.stills = [];
+    // the pixel sheet (set below; readers test this.pix first)
+    /** @type {Layer} */ this.P = /** @type {any} */ (undefined);
+    /** @type {THREE.InstancedBufferAttribute} */ this.cellAttr = /** @type {any} */ (undefined);
+    /** @type {THREE.Texture} */ this.atlas = /** @type {any} */ (undefined);
     const geos = {};
     try { for (const k in SHAPES) { geos[k] = SHAPES[k](); this.L[k] = new Layer(scene, geos[k], CAP[k] || 80); } } catch (e) { this.ok = false; this.L = {}; }
     try { // the pixel sheet: one atlas, one draw call
@@ -184,7 +190,7 @@ export class Sprites {
   still(kind, x, y, z, s, color, frame = 1, lift = 0) { if (this.pix && this.usePix && ROW[kind] !== undefined && this.stills.length < 80) this.stills.push(ROW[kind], x, y, z, s, color, frame, lift); }
   _snap(s) { const q = this.texel * PX * 0.5; return q > 0 ? Math.max(1, Math.round(s / q)) * q : s; } // whole art pixels per sprite pixel
   _step(L, dt, pix) {
-    const { p, v, life, maxLife, s0, s1, c0, c1, grav, drag, rot, rotV, flag } = L, m = L.mesh.instanceMatrix.array, col = L.mesh.instanceColor.array, row = L.row, cell = pix ? this.cellAttr.array : null;
+    const { p, v, life, maxLife, s0, s1, c0, c1, grav, drag, rot, rotV, flag } = L, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, row = L.row, cell = /** @type {Float32Array} */ (pix ? this.cellAttr.array : null);
     let i = 0;
     while (i < L.n) {
       life[i] -= dt;
@@ -226,11 +232,11 @@ export class Sprites {
     for (const key in this.L) {
       const L = this.L[key]; if (!L.n) { if (L.mesh.count) L.mesh.count = 0; continue; }
       this._step(L, dt, false);
-      L.mesh.count = L.n; L.mesh.instanceMatrix.needsUpdate = true; L.mesh.instanceColor.needsUpdate = true; total += L.n;
+      L.mesh.count = L.n; L.mesh.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).needsUpdate = true; total += L.n;
     }
     if (this.pix) {
       const L = this.P; if (L.n) this._step(L, dt, true);
-      let n = L.n; const S = this.stills, m = L.mesh.instanceMatrix.array, col = L.mesh.instanceColor.array, cell = this.cellAttr.array, k = this.horror ? 1.9 : 1.15;
+      let n = L.n; const S = this.stills, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, cell = this.cellAttr.array, k = this.horror ? 1.9 : 1.15;
       for (let q = 0; q < S.length && n < L.max; q += 8, n++) { // this frame's fixed marks go after the live particles
         const s = this._snap(S[q + 4]), o = n * 16, lift = S[q + 7];
         m[o] = _r.x * s; m[o + 1] = _r.y * s; m[o + 2] = _r.z * s; m[o + 3] = 0; m[o + 4] = _u.x * s; m[o + 5] = _u.y * s; m[o + 6] = _u.z * s; m[o + 7] = 0;
@@ -240,7 +246,7 @@ export class Sprites {
       }
       S.length = 0;
       L.mesh.count = n;
-      if (n) { L.mesh.instanceMatrix.needsUpdate = true; L.mesh.instanceColor.needsUpdate = true; this.cellAttr.needsUpdate = true; }
+      if (n) { L.mesh.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).needsUpdate = true; this.cellAttr.needsUpdate = true; }
       total += L.n;
     }
     this.n = total;

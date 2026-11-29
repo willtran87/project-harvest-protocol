@@ -1,3 +1,4 @@
+// @ts-check
 // Headless gait audit: every leg set is built as a full frame in both layers and driven through
 // walk, turn on the spot, dash and stop. Measures planted-foot slide (world speed of a foot that is down),
 // planted-foot spin, step rate, the muzzle's sideways distance from the aim line, and any NaN.
@@ -7,7 +8,7 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = pathToFileURL(path.join(here, '..', 'src')).href + '/';
 const ctx = new Proxy({}, { get: (t, k) => (k === 'getImageData' || k === 'createImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray((w || 1) * (h || 1) * 4) }) : typeof k === 'string' && /^(create|measure)/.test(k) ? () => new Proxy({}, { get: () => () => {} }) : typeof k === 'string' ? () => {} : undefined), set: () => true });
-globalThis.document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {} }) }; globalThis.window = globalThis;
+/** @type {any} */ (globalThis).document = { createElement: () => ({ width: 32, height: 32, getContext: () => ctx, style: {} }) }; /** @type {any} */ (globalThis).window = globalThis;
 const THREE = await import(pathToFileURL(path.join(here, '..', 'node_modules', 'three', 'build', 'three.module.js')).href);
 const { Theme } = await import(src + 'core/theme.js');
 const { Mech } = await import(src + 'mech/mech.js');
@@ -19,19 +20,20 @@ const legsParts = PART_LIST.filter((p) => p.kind === 'legs');
 const rows = [], bad = [];
 const finite = (m) => { let ok = true; m.root.traverse((o) => { if (!ok) return; const p = o.position, r = o.quaternion, s = o.scale; for (const x of [p.x, p.y, p.z, r.x, r.y, r.z, r.w, s.x, s.y, s.z]) if (!Number.isFinite(x)) ok = false; }); return ok; };
 
-// scenario: (frame) -> { vx, vz, turn (rad/s of heading and aim), skate }
+// scenario: (frame) -> { vx, vz, turn (rad/s of heading and aim), skate, gy? }
 const SCN = {
-  walk: (f) => ({ vx: Math.sin(f / 60) * 2, vz: 6, turn: 0.3, skate: false }),
-  turn: () => ({ vx: 0, vz: 0, turn: 2.2, skate: false }),
-  dash: (f) => ({ vx: 0, vz: f > 20 && f < 90 ? 18 : 6, turn: 0.4, skate: f > 20 && f < 90 }),
-  stop: (f) => ({ vx: 0, vz: f < 70 ? 7 : 0, turn: 0, skate: false }),
+  walk: (f) => ({ vx: Math.sin(f / 60) * 2, vz: 6, turn: 0.3, skate: false, gy: 0 }),
+  bridge: (f) => ({ vx: 0, vz: 6.5, turn: 0.15, skate: false, gy: f < 45 ? (f / 45) * 4.2 : 4.2 - Math.max(0, (f - 135) / 45) * 2.7 }),
+  turn: () => ({ vx: 0, vz: 0, turn: 2.2, skate: false, gy: 0 }),
+  dash: (f) => ({ vx: 0, vz: f > 20 && f < 90 ? 18 : 6, turn: 0.4, skate: f > 20 && f < 90, gy: 0 }),
+  stop: (f) => ({ vx: 0, vz: f < 70 ? 7 : 0, turn: 0, skate: false, gy: 0 }),
 };
 
 for (const idx of [0, 1]) {
   Theme.idx = idx;
   for (const part of legsParts) {
     for (const enemy of [false, true]) {
-      const r = { layer: idx ? 'war' : 'market', legs: part.id, enemy, kind: '?', slide: 0, slideMean: 0, spin: 0, steps: 0, muzzle: 0, nan: 0 };
+      const r = { layer: idx ? 'war' : 'market', legs: part.id, enemy, kind: '?', slide: 0, slideMean: 0, spin: 0, steps: 0, bridgeSteps: 0, muzzle: 0, nan: 0 };
       let m;
       try { m = new Mech({ ...DEFAULT_LOADOUT, legs: part.id }, {}, enemy ? { scale: 0.9, pal: {} } : {}); } catch (err) { bad.push(part.id + ' build: ' + err.message); continue; }
       r.kind = m.legs.kind + (m.walker ? m.walker.legs.length : '');
@@ -39,14 +41,14 @@ for (const idx of [0, 1]) {
       for (const name of Object.keys(SCN)) {
         m.place(0, 0, 0);
         let x = 0, z = 0, hd = 0; const prev = [], wasDown = [];
-        m.onStep = () => { r.steps++; };
+        m.onStep = () => { r.steps++; if (name === 'bridge') r.bridgeSteps++; };
         for (let f = 0; f < 180; f++) {
-          const s = SCN[name](f);
+          const s = SCN[name](f), gy = s.gy || 0;
           hd += s.turn * DT;
           const sh = Math.sin(hd), ch = Math.cos(hd), wx = s.vz * sh + s.vx * ch, wz = s.vz * ch - s.vx * sh;
           x += wx * DT; z += wz * DT;
           if (f % 9 === 0) m.kick(f % 18 ? 1 : -1, 0.5);
-          try { m.update(DT, { x, z, y: 0, heading: hd, aim: hd, vx: wx, vz: wz, skate: s.skate, aimDist: 14, alert: true }); } catch (err) { bad.push(part.id + ' ' + name + ' f' + f + ': ' + err.message); break; }
+          try { m.update(DT, { x, z, y: gy, gy, heading: hd, aim: hd, vx: wx, vz: wz, skate: s.skate, aimDist: 14, alert: true }); } catch (err) { bad.push(part.id + ' ' + name + ' f' + f + ': ' + err.message); break; }
           if (f % 20 === 0 && !finite(m)) r.nan++;
           // planted feet: a foot that is down this frame and was down last frame must not have moved
           if (m.walker && f > 4) m.walker.legs.forEach((leg, i) => {
@@ -80,6 +82,7 @@ for (const idx of [0, 1]) {
       }
       rows.push(r);
       if (r.nan) bad.push(part.id + ' NaN in ' + r.layer);
+      if (m.walker && r.bridgeSteps < 4) bad.push(`${part.id} ${r.layer}${enemy ? ' hostile' : ''}: did not walk on bridge (${r.bridgeSteps} steps)`);
       if (r.slide > LIMIT.slide) bad.push(`${part.id} ${r.layer}${enemy ? ' hostile' : ''}: planted foot slides ${r.slide.toFixed(2)} u/s`);
       if (r.spin > LIMIT.spin) bad.push(`${part.id} ${r.layer}${enemy ? ' hostile' : ''}: planted foot spins ${r.spin.toFixed(2)} rad/s`);
       if (r.muzzle > LIMIT.muzzle) bad.push(`${part.id} ${r.layer}: muzzle ${r.muzzle.toFixed(2)} off the aim line`);

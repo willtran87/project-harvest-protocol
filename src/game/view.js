@@ -1,3 +1,4 @@
+// @ts-check
 // What the play camera can see, for work that only matters on screen (docs/PERFORMANCE.md, rule 6: per-frame work is
 // proportional to what is on screen).
 //
@@ -7,10 +8,13 @@
 // taking damage exactly as before (that is all in Enemy), but its rig, wires and matrices run on one frame in six
 // (Mech.update) instead of every frame. The test is generous on purpose, so the change of rate happens out of sight: the
 // frame's own reach, how far it and the view can travel before the next test, and the length of its shadow along the sun.
+import { DEBUG } from '../core/report.js';
 const PAD = 5; // world units past the edge of the picture: about half a second of the fastest frame closing on a moving view
+export const VIEW = { on: true }; // off: every frame is treated as on screen (for measuring what the rest saves)
+if (DEBUG && typeof window !== 'undefined') window.__hpView = VIEW;
 
 export function offScreen(game, e) {
-  const px = game && game.px, m = e.mech; if (!px || !m || !px.camera || !px.right || !(px.ppu > 0)) return false;
+  const px = game && game.px, m = e.mech; if (!VIEW.on || !px || !m || !px.camera || !px.right || !(px.ppu > 0)) return false;
   const c = px.camera.position, R = px.right, U = px.up, k = px.scale > 0 ? px.scale : 1;
   const hw = px.W / k / 2 / px.ppu, hh = px.H / k / 2 / px.ppu;
   const h = (m.height || 2.6) * (m.scale || 1), r = (e.radius || 1) + PAD, y0 = (e.y || 0) + (e.gy || 0);

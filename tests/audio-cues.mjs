@@ -1,3 +1,4 @@
+// @ts-check
 // Audio cue check: every cue name the source plays must exist in the audio module's table.
 // A name that is not in the table is silent in the game (two such names shipped unnoticed), so this fails on any.
 //   node tests/audio-cues.mjs

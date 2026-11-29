@@ -1,3 +1,4 @@
+// @ts-check
 // One shared language for danger on the ground.
 //   lane   (rush)  : a strip that fills from its near end        - something is about to travel down it
 //   circle (blast) : a disc that fills from the centre           - something is about to land on it
@@ -22,6 +23,9 @@ const PAL_CB = [
 // `own`: where one of the PLAYER's lobbed shells will land. Drawn hollow (an outline and a faint timing fill), so a mark of
 // your own is never read as danger: market blue, war cyan, and pale cyan in the colour-blind set (the same as your other marks).
 PAL[0].own = 0x1e8fd8; PAL[1].own = 0x6ff2ff; PAL_CB[0].own = 0x0a6a9a; PAL_CB[1].own = 0x6ff2ff;
+// `fake`: a decoy's false mark (roles.js). The colour of a real blast, but hollow, faint and flickering, it never blinks white at
+// the end and nothing lands: at a glance it is a mark, read properly it is plainly the weaker thing.
+for (const P of [PAL[0], PAL[1], PAL_CB[0], PAL_CB[1]]) P.fake = P.blast;
 // The colour a mark of this kind is drawn in right now (layer and comfort setting), for effects that belong with it.
 export function teleColor(kind = 'blast') { const cb = typeof document !== 'undefined' && document.body.classList.contains('cb'); const P = (cb ? PAL_CB : PAL)[Theme.idx === 1 ? 1 : 0]; return P[kind] || P.blast; }
 const MAX = 72;
@@ -39,25 +43,30 @@ const coneGeo = (half) => new THREE.CircleGeometry(1, 18, -Math.PI / 2 - half, h
 class Shape {
   constructor(scene, war) {
     const g = (this.group = new THREE.Group());
-    this.base = new THREE.Mesh(DISC, mat(0.18)); this.fill = new THREE.Mesh(DISC, mat(0.42));
+    /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
+    this.base = new THREE.Mesh(DISC, mat(0.18));
+    /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
+    this.fill = new THREE.Mesh(DISC, mat(0.42));
     if (!war && GINGHAM) this.base.material.map = GINGHAM; // set before it is ever drawn: a map added later is a different shader program, compiled at that moment (docs/PERFORMANCE.md, rule 3)
+    /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
     this.edge = new THREE.Mesh(RING, mat(0.9));
+    /** @type {THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>} */
     this.line = new THREE.LineSegments(RECT_E, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
     this.fill.position.y = 0.012; this.edge.position.y = 0.02; this.line.position.y = 0.02;
     for (const m of [this.base, this.fill, this.edge, this.line]) { m.layers.set(1); m.frustumCulled = false; m.renderOrder = 6; g.add(m); }
     g.visible = false; scene.add(g);
-    this.h = null; this.half = 0; this.cone = null; this.coneE = null;
+    /** @type {any} */ this.h = null; this.half = 0; /** @type {THREE.BufferGeometry | null} */ this.cone = null; /** @type {THREE.EdgesGeometry | null} */ this.coneE = null;
   }
   shape(kind, half, war) {
     { const map = war ? null : GINGHAM; if (this.base.material.map !== map) { this.base.material.map = map; this.base.material.needsUpdate = true; } }
     if (kind === 'c') { this.base.geometry = DISC; this.fill.geometry = DISC; this.edge.geometry = war ? RING : DOILY; this.edge.visible = true; this.line.visible = false; }
     else if (kind === 'r') { this.base.geometry = RECT; this.fill.geometry = RECT; this.line.geometry = RECT_E; this.edge.visible = false; this.line.visible = true; }
     else {
-      if (!this.cone || Math.abs(this.half - half) > 0.005) { if (this.cone) { this.cone.dispose(); this.coneE.dispose(); } this.cone = coneGeo(half); this.coneE = new THREE.EdgesGeometry(this.cone); this.half = half; }
+      if (!this.cone || !this.coneE || Math.abs(this.half - half) > 0.005) { if (this.cone) this.cone.dispose(); if (this.coneE) this.coneE.dispose(); this.cone = coneGeo(half); this.coneE = new THREE.EdgesGeometry(this.cone); this.half = half; }
       this.base.geometry = this.cone; this.fill.geometry = this.cone; this.line.geometry = this.coneE; this.edge.visible = false; this.line.visible = true;
     }
   }
-  dispose(scene) { scene.remove(this.group); for (const m of [this.base, this.fill, this.edge, this.line]) m.material.dispose(); if (this.cone) { this.cone.dispose(); this.coneE.dispose(); } }
+  dispose(scene) { scene.remove(this.group); for (const m of [this.base, this.fill, this.edge, this.line]) m.material.dispose(); if (this.cone) this.cone.dispose(); if (this.coneE) this.coneE.dispose(); }
 }
 
 export class Telegraphs {
@@ -91,7 +100,7 @@ export class Telegraphs {
     if (h.k === 'c') { s.base.scale.setScalar(h.r); s.edge.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
     else if (h.k === 'r') { s.base.scale.set(h.wid, 1, h.len); s.line.scale.set(h.wid, 1, h.len); s.fill.scale.set(h.wid, 1, Math.max(0.01, h.len * f)); }
     else { s.base.scale.setScalar(h.r); s.line.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
-    const left = h.T - h.t, blink = !h.full && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
+    const left = h.T - h.t, blink = !h.full && h.kind !== 'fake' && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 9 + h.x);
     s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.1 : 0.2) + (this.cb ? 0.1 : 0) + pulse * 0.05; // light fills and a strong outline: overlapping marks no longer hide the floor
     s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : (h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2) + (this.cb ? 0.14 : 0); // the colour-blind set is laid on thicker: it has to carry on lightness alone
@@ -99,6 +108,7 @@ export class Telegraphs {
     if (h.kind === 'own') { s.base.material.opacity = 0.05; s.fill.material.color.set(c); s.fill.material.opacity = 0.1 + f * 0.14; } // your own mark: an outline and a faint fill
     if (h.t > h.T) { const k = Math.max(0, 1 - (h.t - h.T) / 0.14); s.base.material.opacity *= k; s.fill.material.opacity = 0.8 * k; s.fill.material.color.set(0xffffff); s.edge.material.opacity = 0.9 * k; s.line.material.opacity = 0.9 * k; }
     else { const eo = this.cb && Math.sin(this.time * 16) < -0.2 ? 0.45 : 1; s.edge.material.opacity = eo; s.line.material.opacity = eo; }
+    if (h.kind === 'fake') { const fl = Math.sin(this.time * 31 + h.x * 3) > 0.2 ? 1 : 0.45, k = h.t > h.T ? Math.max(0, 1 - (h.t - h.T) / 0.14) : 1; s.base.material.opacity = 0.06 * k; s.fill.material.color.set(c); s.fill.material.opacity = (0.1 + f * 0.1) * fl * k; s.edge.material.color.set(c); s.line.material.color.set(c); s.edge.material.opacity = s.line.material.opacity = 0.8 * fl * k; } // a false mark: an outline that stutters, a fill you can see the floor through, no flash when it "lands"
   }
   update(dt) {
     this.time += dt; this.cb = typeof document !== 'undefined' && document.body.classList.contains('cb');
