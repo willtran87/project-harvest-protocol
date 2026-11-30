@@ -658,7 +658,6 @@ export class UI {
             <div class="menu">
               <button class="btn t-primary" data-a="start"><i class="bi" aria-hidden="true">${ti ? '◈' : '★'}</i><span>${esc(s.started ? w('cont') : w('start'))}</span><b class="bchv" aria-hidden="true">${ti ? '▸' : 'Serve ▸'}</b></button>
               ${s.started ? `<button class="btn alt t-reset" data-a="newgame"><i class="bi" aria-hidden="true">↺</i><span>${ti ? 'Purge Record' : 'Start Fresh'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>` : ''}
-              <button class="btn alt" data-a="intro"><i class="bi" aria-hidden="true">${ti ? '▷' : '❦'}</i><span>Prologue</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>
               <button class="btn alt" data-a="titlejournal"><i class="bi" aria-hidden="true">${ti ? '▤' : '📖'}</i><span>${ti ? 'Chronicle' : 'Recipe Book'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>
               <button class="btn alt ${this.settingsOpen ? 'on' : ''}" data-a="settings"><i class="bi" aria-hidden="true">⚙</i><span>${ti ? 'Calibration' : 'Settings'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">${this.settingsOpen ? '▾' : '▸'}</b></button>
               ${canLayer ? `<button class="btn alt" data-a="layer"><i class="bi" aria-hidden="true">◐</i><span>${ti ? 'Market Layer' : 'War Layer'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>` : ''}

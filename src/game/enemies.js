@@ -23,6 +23,7 @@ import { roleTick, roleSteer } from './roles.js';
 import { armourIntake, armourTick, armourBounty } from './armour.js';
 import { ARMOUR } from '../data/tough.js';
 import { arriveTick, guarded, glance, readyNow } from './arrival.js';
+import { tele } from './telegraph.js';
 
 const _v = new THREE.Vector3();
 const _d = { x: 0, z: 0 };
@@ -85,7 +86,7 @@ Object.assign(ENEMY_DEFS, ARCH_DEFS); // the new kinds (archetypes.js)
 Object.assign(ENEMY_DEFS, HVEH_DEFS); // hostile vehicles: spawnable by id, built and driven by hvehicles.js, not by Enemy
 // Elite variants for the five that make sense as a bigger, tougher one; the rest (pairs, emplacements, drones, the unseen and the
 // Chorus support kinds) have none, so the elite roll in Enemy passes them by.
-for (const k of ['a_hook', 'a_jump', 'a_split', 'a_miner', 'a_conduct', 'a_brawl', 'a_trapper']) {
+for (const k of ['a_hook', 'a_jump', 'a_split', 'a_miner', 'a_conduct', 'a_brawl', 'a_trapper', 'a_laser', 'a_lobber']) {
   const d = ENEMY_DEFS[k]; if (!d) continue;
   ENEMY_DEFS['x_' + k] = { ...d, name: ['Head ' + d.name[0], d.name[1].replace(' Frame', '') + ' PRIME'], hp: d.hp * 2.3, scrap: d.scrap * 2.6, cost: d.cost * 2.2, scale: (d.scale || 1) * 1.16, radius: d.radius * 1.12, elite: true, base: k };
 }
@@ -203,6 +204,9 @@ export class Enemy {
   /** @type {boolean | undefined} */ braced;
   /** @type {number | undefined} */ cmdUntil;
   /** @type {number | undefined} */ _leadRate;
+  /** @type {boolean | undefined} */ _enraged;
+  /** @type {number | undefined} */ _aegisUntil;
+  /** @type {number | undefined} */ _aegisK;
 
   /** @param {any} game @param {string} type @param {number} x @param {number} z @param {HP.EnemyOpts} [opts] */
   constructor(game, type, x, z, opts = {}) {
@@ -704,10 +708,11 @@ export class Enemy {
         else if (dist > 30 || (!this.los && dist > 22)) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
         else { mx = px_ * 0.4; mz = pz_ * 0.4; }
         if (active && dist < range && this.cd <= 0) {
-          this.cd = rand(3.2, 4.0);
+          this.cd = rand(2.9, 3.7);
           const p = this.mech.backPort(0, _v);
-          const lead = tgt === pl ? 0.9 : 0;
-          g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: tgt.x + (pl.vx || 0) * lead + rand(-1, 1), z1: tgt.z + (pl.vz || 0) * lead + rand(-1, 1), T: 1.5, dmg: 36 * this.dmgMul, aoe: 3.2 });
+          const lead = tgt === pl ? 0.9 : 0, tx = tgt.x + (pl.vx || 0) * lead + rand(-1, 1), tz = tgt.z + (pl.vz || 0) * lead + rand(-1, 1), h = tele(g).circle(tx, tz, 3.2, 1.35, 'blast', null);
+          const L = g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: tx, z1: tz, T: 1.35, dmg: 36 * this.dmgMul, aoe: 3.2, mark: h });
+          if (!L) h.cancel();
           g.audio.playAt('mortar', p.x, p.z, { vol: 0.6 }); fx.smoke(p.x, p.y, p.z, 3, 0.5);
         }
         break;
@@ -750,9 +755,13 @@ export class Enemy {
         else if (dist > 21 || (!this.los && dist > 16)) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
         else { mx = px_ * 0.5; mz = pz_ * 0.5; }
         if (active && dist < range && this.cd <= 0) {
-          this.cd = rand(2.6, 3.4);
+          this.cd = rand(2.3, 3.1);
           const m = this.mech.muzzle(1, _v);
-          for (let i = 0; i < 2; i++) g.proj.lob({ team: 1, x0: m.x, y0: m.y, z0: m.z, x1: tgt.x + (pl.vx || 0) * 0.6 + rand(-2.2, 2.2), z1: tgt.z + (pl.vz || 0) * 0.6 + rand(-2.2, 2.2), T: 1.1 + i * 0.3, dmg: 24 * this.dmgMul, aoe: 2.6, height: 6 });
+          for (let i = 0; i < 2; i++) {
+            const tx = tgt.x + (pl.vx || 0) * 0.6 + rand(-2.2, 2.2), tz = tgt.z + (pl.vz || 0) * 0.6 + rand(-2.2, 2.2), T = 1.05 + i * 0.28, h = tele(g).circle(tx, tz, 2.6, T, 'blast', null);
+            const L = g.proj.lob({ team: 1, x0: m.x, y0: m.y, z0: m.z, x1: tx, z1: tz, T, dmg: 24 * this.dmgMul, aoe: 2.6, height: 6, mark: h });
+            if (!L) h.cancel();
+          }
           this.mech.kick(1, 1); g.audio.playAt('mortar', m.x, m.z, { vol: 0.5 });
         }
         break;

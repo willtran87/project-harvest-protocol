@@ -22,12 +22,12 @@ const missionNo = (id) => parseInt(String(id || 'm0').slice(1), 10) || 0;
 const ARCH_FIRST = {}; for (const a of ARCH_TABLE) ARCH_FIRST[a.id] = missionNo(a.first);
 
 export const BUDGET = {
-  frames: 16,        // hard ceiling on full hostile frames engaged at once (measured: ~16 holds 60 fps, 25 does not); set per battle from frames0 (below)
-  frames0: 16,       // the ceiling as written; with the second toughness pass a battle uses frames0 x TOUGH.ceilK (data/tough.js: fewer, sturdier, harder-hitting frames at once)
+  frames: 18,        // hard ceiling on full hostile frames engaged at once; set per battle from frames0 (below)
+  frames0: 18,       // ceiling raised for denser combined-arms packs while holding 60 fps
   margin: 2,         // room() keeps this much free below the ceiling for arrivals it cannot hold back (with 1, forced stress still peaked at 16.5-17)
   floor: 8,          // the smallest cap a level is scaled down to
   areaRef: 30000,    // level area (square units) at which director.cap applies unscaled
-  swarmCap: 12,      // default cheap bodies ('swarm') on top of the frame cap
+  swarmCap: 15,      // default cheap bodies ('swarm') on top of the frame cap
   offscreen: 28,     // reinforcements never appear closer to the player than this
   entryMax: 78,      // nor further than this, or the walk in takes too long
   noticeNear: 11,    // noticed without line of sight
@@ -281,7 +281,7 @@ export class Director {
     this.spT -= dt; if (this.spT > 0) return;
     const ev = D.every, sz = D.size, peak = this.phase === 'peak' && !steady;
     this.spT = (peak ? 7 : lerp(ev[0], ev[1], p)) * TOUGH.pace; // sturdier frames stay longer, so the next group comes later (data/tough.js)
-    let lim = steady || peak ? this.cap : Math.max(4, Math.round(this.cap * 0.55));
+    let lim = steady || peak ? this.cap : Math.max(5, Math.round(this.cap * 0.78));
     { // squads asleep close by are about to wake: leave room for them inside the frame budget
       const pl = g.player; let risk = 0; for (const S of this.squads) if (!S.cleared && S.asleep) for (const e of S.members) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 48) risk += weightOf(e.rtype || e.type);
       lim = Math.max(3, Math.min(lim, BUDGET.frames - risk));
@@ -290,7 +290,7 @@ export class Director {
     if (peak && this.peakN >= 2) return;
     if (!peak && this._held()) { this.spT = 0.6; return; } // the last formation is still being dealt with: each one is its own problem (a set-piece peak mixes them)
     const fk = TOUGH.off || TOUGH.noLift ? 1 : TOUGH.fewDir; // fewer, sturdier frames per group (data/tough.js, the second pass)
-    const want = peak ? Math.min(lim - ld, Math.max(2, Math.round(7 * fk))) : Math.min(lim - ld, Math.max(1, Math.round(lerp(sz[0], sz[1], p) * fk)));
+    const want = peak ? Math.min(lim - ld, Math.max(3, Math.round(8 * fk))) : Math.min(lim - ld, Math.max(2, Math.round(lerp(sz[0], sz[1], p) * fk)));
     // a formation chosen on purpose (data/squads.js); a raw mixed group only when the pool has nothing that makes one
     const first = !this.taught && !peak, intro = this.intro; if (first && intro && intro.state < 2 && SQUAD_TEACH[this.m.id].some((q) => q[0] === intro.type)) { this.spT = 1; return; } // the taught formation waits for its newcomer to be met alone
     let plan = null; try { plan = first ? this._teachPlan(want) : this.compose(p, Math.min(lim - ld, Math.max(want, FORM.dirMin))); } catch (err) { report('director:compose', err); } // (a formation may ask for up to FORM.dirMin frames even when the thinned group size is less, inside the frame budget: two plates and a gun are the least a wall is)

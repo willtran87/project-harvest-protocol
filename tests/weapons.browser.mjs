@@ -29,7 +29,7 @@ for (const theme of LAYERS) {
     const r = await page.evaluate(async ({ th, W }) => {
       const hp = window.__hp, app = hp.app; hp.theme(th); hp.unlockAll && hp.unlockAll();
       Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none' });
-      await hp.start('m1'); hp.hold(true);
+      await hp.start('m1', { warm: false }); hp.hold(true);
       const b = app.battle, p = b.player, inp = app.input, px = app.px, out = {};
       const keep = () => { p.hp = p.maxHp; p.alive = true; p.invulnT = 1; p.heat = 0; p.rollCrit = () => false; }; // no crits: each check reads one hit's size
       for (let i = 0; i < 90; i++) { keep(); hp.step(1 / 60, 1, false); }

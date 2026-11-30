@@ -39,6 +39,13 @@ try {
         asked = true;
         await page.waitForTimeout(350);
         if (await page.evaluate(() => __hp.ready || /** @type {any} */ (window).__loadDone)) fail('deploy gate: the mission started before the start button was clicked');
+        // Under slow software rendering, loadProgress may have auto-cycled past Card 1 before the gate opened; return to Card 1 first.
+        for (let stepBack = 0; stepBack < 6; stepBack++) {
+          const curIdx = await page.evaluate(() => { const n = document.querySelector('#fade .spot-idx'); return n ? (n.textContent || '').trim() : ''; });
+          if (!curIdx || curIdx.startsWith('1 /')) break;
+          await page.click('#fade .spot-btn[data-dir="-1"]');
+          await page.waitForTimeout(120);
+        }
         const btnInfo = await page.evaluate(() => {
           const b = /** @type {HTMLButtonElement | null} */ (document.querySelector('#fade .hpl-go'));
           const bk = /** @type {HTMLButtonElement | null} */ (document.querySelector('#fade .hpl-back'));

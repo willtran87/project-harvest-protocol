@@ -58,8 +58,8 @@ export function control(e, kind, sec) {
     e.stunT = Math.max(e.stunT || 0, d); return d;
   }
   if (!HARD[kind]) { e.stunT = Math.max(e.stunT || 0, sec); return sec; }
-  // a boss frame that does not stop for stuns at all (the Giraffe, the Chorus), or any hostile seeing a marked move through
-  if (e.static || (rank === 'boss' && !e.def) || busy(e) || t < c.imm) { resist(e); return 0; }
+  // a boss frame that does not stop for stuns at all (the Giraffe, the Chorus), or any hostile seeing a marked move through (a full cryo freeze still halts ordinary units)
+  if (e.static || (rank === 'boss' && !e.def) || ((kind !== 'freeze' || rank) && busy(e)) || t < c.imm) { resist(e); return 0; }
   if (t - c.last > CONTROL.window) c.n = 0;
   const f = CONTROL.dr[Math.min(c.n, CONTROL.dr.length - 1)];
   if (!(f > 0)) { resist(e); return 0; }

@@ -14,7 +14,8 @@ day of many agents editing the same tree at once. Read it with `CLAUDE.md`, `doc
   comment inserted mid-line swallows the rest of the line and breaks the build. Use `/* */` or put the comment on its own
   line.
 - Keep the tree buildable and lint-clean after every edit. Create a file before importing it. Run `node tests/lint.mjs`
-  after a set of edits; it checks the syntax of every file.
+  after a set of edits; it checks syntax, mid-line swallowed comments, gated debug globals, and WebGLRenderer /
+  `PointLight` caps.
 - Edit files with an editor or edit tool, not with `sed` or scripts that rewrite files.
 - Part ids are stable: saves refer to them. Removing or merging an id needs a migration in `src/core/save.js` and a case
   in `tests/save-migration.test.mjs`.
@@ -38,8 +39,9 @@ Every visible thing exists in the market layer (theme `'cozy'`) and the war laye
   set; `npm run test:perf` is the frame budget and the no-late-compile rule (needs a real GPU and a quiet machine;
   numbers from a busy machine find causes but do not sign anything off). A browser test that needs real drawing or takes
   more than about a minute without a GPU belongs in the long suite.
-- Game randomness inside the page is not seeded by `HP_SEED` (only Node is), so browser checks can vary run to run.
-  A check that fails once and passes on re-run is a flake to fix, not to retry away.
+- Both Node and `open()` in `tests/lib/headless.mjs` seed `Math.random` from `HP_SEED` / `--seed=N` (printed on
+  failure), though un-held rAF timing can still introduce run-to-run variation. A check that fails once and passes on
+  re-run is a flake to fix, not to retry away.
 - If a failure is clearly in a file someone else is editing, re-run once after a few minutes and say so; otherwise fix
   the cause, not the test.
 

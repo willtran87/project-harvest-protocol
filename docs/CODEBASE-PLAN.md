@@ -6,9 +6,10 @@ every open change.
 
 ## Why
 
-- The code is about 4.2 MB in 150-odd files, written in dense one-line statements, so line counts understate size: the
-  largest files are 80–160 KB each (src/game/remains.js, world.js, player.js, battle.js; src/mech/animal.js,
-  species-build.js, builders.js, mech.js; src/ui/hangar-ui.js, ui.js).
+- The code is about 6.3 MB across ~230 `src/` files (268 `.js`/`.mjs` files including `tests/`), with older modules
+  written in dense one-line statements so line counts understate size: the largest files are 80–160 KB each
+  (src/game/remains.js, world.js, player.js, battle.js; src/mech/animal.js, species-build.js, builders.js, mech.js;
+  src/ui/hangar-ui.js, ui.js).
 - Most edit collisions between parallel workstreams happened in these files, because unrelated features share them.
 - They are the hardest files to type-check (battle.js alone: about 460 type findings) and where bugs have hidden.
 

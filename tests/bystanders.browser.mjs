@@ -18,7 +18,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const HELP = () => {
   const hp = window.__hp, app = hp.app, S = (window.__by = /** @type {any} */ ({}));
   S.prep = async (id, th) => {
-    hp.theme(th); await hp.start(id); hp.hold(true);
+    hp.theme(th); await hp.start(id, { warm: false }); hp.hold(true);
     const b = app.battle, p = b.player; for (let i = 0; i < 600 && b.state !== 'play'; i++) hp.step(1 / 60, 1, false); b.state = 'play'; hp.step(1 / 60, 10, false); p.control = true; p.y = 0;
     if (b.allies) { for (const a of b.allies.list) a.leave(false); b.allies.list.length = 0; b.allies.join = () => null; b.allies.summon = () => {}; }
     for (const e of b.enemies) if (e.mech && e.constructor && e.constructor.name !== 'Object') { S.Enemy = e.constructor; break; }

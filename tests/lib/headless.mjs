@@ -41,7 +41,12 @@ export async function open(url, { width = 1280, height = 720, wait = true, flags
   }
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + String(e.stack || e.message).slice(0, 600)));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text().slice(0, 400)); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return;
+    const t = m.text().slice(0, 400);
+    if (/KHR_parallel_shader_compile|GL Driver Message|GPU stall/i.test(t)) return; // software renderer WebGL chatter in CI
+    errors.push(m.type() + ': ' + t);
+  });
   await page.goto(flags ? withFlags(url) : url);
   if (wait) await page.waitForFunction(() => window.__hp, null, { timeout: 60000 });
   return { browser, page, errors, close: () => browser.close() };

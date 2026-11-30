@@ -26,6 +26,7 @@ import { Builder, toonMat, SHARED_GLOW } from '../gfx/build.js';
 import { warSurface } from '../mech/warsurf.js';
 import { control } from './control.js';
 import { mvKit } from './moves.js';
+import { tele } from './telegraph.js';
 import { TOUGH, ARMOUR } from '../data/tough.js';
 import { attachMid } from './miniboss.js';
 import { bossFight } from './bosskit.js';
@@ -38,8 +39,15 @@ const SEEN = new Set(); // formations already explained this session (the missio
 const BY_LAT = (a, b) => a.slot.lat - b.slot.lat;
 const typeOf = (m) => (m.def.elite ? 'x_' : '') + m.type;
 const up = (m) => m.alive && m.state === 'fight' && !(m.stunT > 0);
-const TPL_STD = { line: 0, hunters: 2, pack: 2, wall: 3, nest: 4, battery: 3, cell: 1 };
-const COZY_RINGS = [0xe05260, 0x4ca2c8, 0xea8b34, 0xd86048, 0xe05278];
+const TPL_STD = { line: 0, cell: 1, hunters: 2, battery: 3, nest: 4, crossfire: 4, wall: 5, pack: 5 };
+const STD_META = [
+  { col: [0xe8a018, 0xffc830], title: ['Bell Captain', 'SIGNAL STANDARD'], cast: ['More helpers, please!', 'CALLING ESCORTS'], enrage: ['All hands to the table!', 'OVERDRIVE // SQUAD DROP'] },
+  { col: [0x1ea87a, 0x3aff8a], title: ['Tea Master', 'TRIAGE STANDARD'], cast: ['Warm tea coming round!', 'MENDING PULSE'], enrage: ['Second helpings for all!', 'OVERDRIVE // MASS MEND'] },
+  { col: [0x9a4ad8, 0xd84aff], title: ['Taffy Boss', 'LOCKDOWN STANDARD'], cast: ['Mind your step!', 'DEPLOYING SNARES'], enrage: ['Nobody leaves early!', 'OVERDRIVE // SNARE RING'] },
+  { col: [0xd85028, 0xff5a24], title: ['Head Roaster', 'ORDNANCE STANDARD'], cast: ['Hot pans overhead!', 'CALLING BARRAGE'], enrage: ['Everything off the stove!', 'OVERDRIVE // SWATH SALVO'] },
+  { col: [0x2298d8, 0x2ee6ff], title: ['Torch Bearer', 'PRISM STANDARD'], cast: ['Watch the gleam!', 'BANNER BEAM'], enrage: ['Turn up the lamps!', 'OVERDRIVE // PRISM CROSS'] },
+  { col: [0xd83a68, 0xff3ad0], title: ['Head Waiter', 'AEGIS STANDARD'], cast: ['Lids up, step in!', 'AEGIS RALLY'], enrage: ['Hold the table!', 'OVERDRIVE // PHALANX SURGE'] },
+];
 
 // What kind of place this is, for choosing a formation: 'interior' | 'corridor' | 'high' | 'open' | 'mixed'. Not for per-frame use.
 export function placeAt(g, x, z) {
@@ -321,9 +329,37 @@ export class Formations {
         pb.gball(0xffe484, 2.3, 0.075, 0, 0, -0.4, 0);
         variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.68, 1.06, 0] });
       }
+
+      // ---- Cozy Variant 5: Silver Cloche Platter Shield + Crossed Golden Ladles + Velvet Escutcheon ----
+      {
+        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
+        const silver = 0xd6dce6, velvet = 0xc82e58;
+        oakPole(cb, 1.54);
+        cb.axle(gold, 0.052, 1.54, 8, 0, 1.34, 0);
+        cb.sym((s) => {
+          cb.ball(gold, 0.09, 1, s * 0.8, 1.34, 0);
+          cb.cyl(gold, 0.024, 0.028, 0.88, 6, s * 0.22, 1.52, 0.08, 0, 0, s * -0.58);
+          cb.ball(gold, 0.085, 1, s * 0.46, 1.84, 0.08, 1, 0.7, 1);
+        });
+        cb.cyl(silver, 0.28, 0.3, 0.06, 12, 0, 1.58, 0);
+        cb.ball(silver, 0.26, 2, 0, 1.66, 0, 1.05, 0.85, 1.05);
+        cb.ball(gold, 0.07, 1, 0, 1.9, 0);
+        cb.cbox(cream, 1.08, 1.14, 0.1, 0, 0.68, 0, 0.06);
+        cb.cbox(velvet, 0.9, 0.96, 0.125, 0, 0.68, 0, 0.05);
+        for (const fz of [0.08, -0.08]) {
+          cb.cyl(silver, 0.3, 0.3, 0.04, 12, 0, 0.68, fz, H);
+          cb.torus(gold, 0.3, 0.028, 0, 0.68, fz * 1.15, 0, 0, 0, 12);
+          cb.gball(0xff7aa8, 2.2, 0.09, 0, 0, 0.68, fz * 1.3);
+        }
+        pb.cyl(gold, 0.018, 0.018, 0.14, 5, 0, -0.06, 0);
+        pb.cyl(silver, 0.16, 0.12, 0.22, 8, 0, -0.24, 0);
+        pb.gball(0xff7aa8, 2.2, 0.1, 0, 0, -0.38, 0);
+        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [-0.72, 1.3, 0] });
+      }
     } else {
       // War dorsal harness: Chorus command spine, armored pauldron crests, whip aerials & glowing spine conduit
       const dark = 0x242832, mid = 0x444d5e, steel = 0x687388, pink = 0xff3ad0, haz = 0xf2bc30;
+      const goldG = 0xffc830, mendG = 0x3aff8a, lockG = 0xd84aff, ordG = 0xff5a24, prismG = 0x2ee6ff;
       hb.cbox(dark, 0.82, 0.62, 0.34, 0, -0.04, -0.16, 0.05);
       hb.tbox(mid, 0.68, 0.46, 0.16, 0.82, 0.85, 0, -0.02, -0.32);
       hb.gbox(pink, 2.2, 0.14, 0.42, 0.06, 0, -0.02, -0.4);
@@ -339,52 +375,142 @@ export class Formations {
       hb.gbox(pink, 2.1, 0.045, 1.36, 0.18, 0, 0.94, -0.22);
       for (const y of [0.42, 0.96, 1.48]) hb.box(haz, 0.19, 0.07, 0.2, 0, y, -0.22);
 
-      const warSpine = (cb, topY = 1.42) => {
+      const warSpine = (cb, topY = 1.42, gc = pink) => {
         cb.cbox(0x323846, 0.12, topY + 1.1, 0.13, 0, (topY - 1.1) / 2, 0, 0.03);
-        cb.gbox(pink, 2.0, 0.04, topY + 0.9, 0.15, 0, (topY - 1.1) / 2, 0);
+        cb.gbox(gc, 2.0, 0.04, topY + 0.9, 0.15, 0, (topY - 1.1) / 2, 0);
       };
 
-      // ---- War Variant 0: Winged Signum + Transceiver Halo + Plasma Censer ----
+      // ---- War Variant 0 (Signal): Winged Signum + Gold Transceiver Halo + Flare Censer ----
       {
         const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
-        warSpine(cb, 1.42);
+        warSpine(cb, 1.42, goldG);
         cb.torus(0x3a4252, 0.28, 0.055, 0, 1.6, 0, 0, 0, 0, 12);
         cb.torus(steel, 0.24, 0.04, 0, 1.6, 0, 0, H, 0, 10);
-        cb.gball(pink, 2.6, 0.145, 1, 0, 1.6, 0);
-        cb.cone(haz, 0.06, 0.24, 4, 0, 1.96, 0);
+        cb.gball(goldG, 2.7, 0.15, 1, 0, 1.6, 0);
+        cb.cone(haz, 0.06, 0.26, 4, 0, 1.98, 0);
         cb.cbox(dark, 1.58, 0.16, 0.18, 0, 1.28, 0, 0.04);
         cb.sym((s) => {
           cb.box(haz, 0.22, 0.18, 0.2, s * 0.46, 1.28, 0);
           cb.tbox(mid, 0.36, 0.44, 0.14, 0.55, 0.8, s * 0.84, 1.4, 0, 0, 0, s * -0.46);
-          cb.gbox(pink, 2.3, 0.26, 0.055, 0.16, s * 0.82, 1.4, 0, 0, 0, s * -0.46);
-          cb.gbox(pink, 2.3, 0.08, 1.08, 0.155, s * 0.45, 0.64, 0);
+          cb.gbox(goldG, 2.4, 0.26, 0.055, 0.16, s * 0.82, 1.4, 0, 0, 0, s * -0.46);
+          cb.gbox(goldG, 2.3, 0.08, 1.08, 0.155, s * 0.45, 0.64, 0);
           cb.tbox(dark, 0.34, 0.38, 0.11, 1.18, 1, s * 0.28, -0.1, 0);
           for (const y of [0.84, 0.6]) cb.box(haz, 0.34, 0.075, 0.175, s * 0.13, y, 0, 0, 0, s * -0.46);
         });
         cb.cbox(dark, 1.02, 1.2, 0.12, 0, 0.64, 0, 0.04);
-        cb.cbox(0x6e184c, 0.8, 1.0, 0.14, 0, 0.64, 0, 0.03);
-        cb.gbox(0xff8ae8, 2.6, 0.2, 0.2, 0.185, 0, 0.36, 0, 0, 0, Math.PI / 4);
+        cb.cbox(0x523e14, 0.8, 1.0, 0.14, 0, 0.64, 0, 0.03);
+        cb.gbox(0xffe680, 2.6, 0.22, 0.22, 0.185, 0, 0.36, 0, 0, 0, Math.PI / 4);
         pb.cyl(steel, 0.022, 0.022, 0.14, 5, 0, -0.06, 0);
         pb.cyl(dark, 0.15, 0.12, 0.34, 6, 0, -0.26, 0);
-        pb.gcyl(pink, 2.5, 0.158, 0.158, 0.12, 8, 0, -0.26, 0);
+        pb.gcyl(goldG, 2.5, 0.158, 0.158, 0.12, 8, 0, -0.26, 0);
         pb.cone(haz, 0.09, 0.17, 6, 0, -0.5, 0, Math.PI);
         variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.68, 1.26, 0] });
       }
 
-      // ---- War Variant 1: Aegis Tuning-Fork Bulwark Standard + Louvre Shield + Hex Plummet ----
+      // ---- War Variant 1 (Triage): Emerald Bio-Caduceus Cross + Twin Med-Vials + Restoration Censer ----
       {
         const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
-        warSpine(cb, 1.44);
+        warSpine(cb, 1.5, mendG);
+        cb.torus(mid, 0.34, 0.05, 0, 1.62, 0, 0, 0, 0, 12);
+        cb.gbox(mendG, 2.6, 0.48, 0.14, 0.14, 0, 1.62, 0);
+        cb.gbox(mendG, 2.6, 0.14, 0.48, 0.14, 0, 1.62, 0);
+        cb.cbox(dark, 1.46, 0.16, 0.18, 0, 1.24, 0, 0.04);
+        cb.sym((s) => {
+          cb.cyl(mid, 0.13, 0.13, 0.68, 8, s * 0.56, 0.68, 0);
+          cb.gcyl(mendG, 2.4, 0.1, 0.1, 0.48, 8, s * 0.56, 0.68, 0);
+          cb.torus(steel, 0.14, 0.03, s * 0.56, 0.94, 0, H, 0, 0, 8);
+          cb.torus(steel, 0.14, 0.03, s * 0.56, 0.42, 0, H, 0, 0, 8);
+        });
+        cb.cbox(dark, 0.88, 1.06, 0.12, 0, 0.64, 0, 0.04);
+        cb.cbox(0x164a32, 0.7, 0.88, 0.14, 0, 0.64, 0, 0.03);
+        cb.gbox(mendG, 2.5, 0.44, 0.14, 0.17, 0, 0.64, 0);
+        cb.gbox(mendG, 2.5, 0.14, 0.44, 0.17, 0, 0.64, 0);
+        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
+        pb.gcyl(mendG, 2.5, 0.13, 0.13, 0.28, 8, 0, -0.26, 0);
+        pb.cyl(dark, 0.15, 0.15, 0.06, 8, 0, -0.13, 0);
+        pb.cyl(dark, 0.15, 0.15, 0.06, 8, 0, -0.39, 0);
+        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [-0.68, 1.22, 0] });
+      }
+
+      // ---- War Variant 2 (Lockdown): Twin-Vane Snare Split-Pennant + Violet Trident + Tether Pod ----
+      {
+        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
+        warSpine(cb, 1.54, lockG);
+        cb.cone(haz, 0.07, 0.42, 4, 0, 1.82, 0);
+        cb.sym((s) => {
+          cb.cbox(mid, 0.88, 0.14, 0.16, s * 0.42, 1.32, 0, 0.03, 0, 0, s * 0.24);
+          cb.cone(lockG, 0.055, 0.34, 4, s * 0.32, 1.68, 0, 0, 0, s * -0.28);
+          cb.tbox(dark, 0.46, 1.24, 0.11, 0.42, 0.88, s * 0.42, 0.56, 0, 0, 0, s * -0.22);
+          cb.tbox(0x461868, 0.32, 1.08, 0.13, 0.42, 0.88, s * 0.42, 0.58, 0, 0, 0, s * -0.22);
+          cb.gbox(lockG, 2.4, 0.07, 1.14, 0.145, s * 0.58, 0.58, 0, 0, 0, s * -0.22);
+          cb.box(haz, 0.28, 0.07, 0.15, s * 0.38, 0.86, 0, 0, 0, s * -0.22);
+        });
+        cb.gball(lockG, 2.6, 0.15, 1, 0, 1.26, 0);
+        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
+        pb.ball(dark, 0.15, 1, 0, -0.24, 0);
+        pb.gball(lockG, 2.5, 0.09, 0, 0, -0.24, 0.1);
+        pb.gball(lockG, 2.5, 0.09, 0, 0, -0.24, -0.1);
+        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.76, 1.38, 0] });
+      }
+
+      // ---- War Variant 3 (Ordnance): Rotating Telemetry Dish + Orange Crosshair Grid + Targeter Beacon ----
+      {
+        const cb = new Builder(), pb = new Builder(), sb = new Builder();
+        cb.rigid(true); pb.rigid(true); sb.rigid(true);
+        warSpine(cb, 1.42, ordG);
+        cb.cbox(mid, 1.48, 0.16, 0.18, 0, 1.2, 0, 0.03);
+        cb.sym((s) => {
+          cb.cyl(dark, 0.14, 0.14, 0.28, 8, s * 0.68, 1.2, 0, H);
+          cb.gcyl(ordG, 2.4, 0.09, 0.09, 0.31, 8, s * 0.68, 1.2, 0, H);
+        });
+        cb.cbox(dark, 0.96, 1.1, 0.12, 0, 0.58, 0, 0.04);
+        cb.cbox(0x4e2218, 0.78, 0.92, 0.14, 0, 0.58, 0, 0.03);
+        cb.gbox(ordG, 2.5, 0.64, 0.07, 0.16, 0, 0.58, 0);
+        cb.gbox(ordG, 2.5, 0.07, 0.76, 0.16, 0, 0.58, 0);
+        cb.torus(haz, 0.24, 0.035, 0, 0.58, 0.07, 0, 0, 0, 10);
+        cb.torus(haz, 0.24, 0.035, 0, 0.58, -0.07, 0, 0, 0, 10);
+        sb.cyl(mid, 0.1, 0.12, 0.14, 8, 0, 0, 0);
+        sb.cyl(steel, 0.4, 0.12, 0.15, 12, 0, 0.16, 0.06, 0.75);
+        sb.gball(ordG, 2.6, 0.085, 0, 0, 0.24, 0.19);
+        sb.cyl(steel, 0.02, 0.03, 0.48, 5, -0.18, 0.26, -0.08);
+        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
+        pb.torus(mid, 0.15, 0.03, 0, -0.26, 0, 0, 0, 0, 10);
+        pb.gball(ordG, 2.5, 0.095, 0, 0, -0.26, 0);
+        variants.push({ cg: finish(cb), pg: finish(pb), sg: finish(sb), pPos: [-0.66, 1.14, 0], sPos: [0, 1.4, 0], sAxis: 'y' });
+      }
+
+      // ---- War Variant 4 (Prism): Choir Reliquary Cage + Cyan Harmonic Prism + Beam Chimes ----
+      {
+        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
+        warSpine(cb, 1.54, prismG);
+        for (let i = 0; i < 4; i++) cb.torus(mid, 0.42, 0.042, 0, 1.0, 0, 0, (i / 4) * Math.PI, 0, 12);
+        cb.torus(haz, 0.44, 0.035, 0, 1.0, 0, H, 0, 0, 12);
+        cb.gbox(prismG, 2.8, 0.28, 0.42, 0.28, 0, 1.0, 0, 0.4, 0.6, 0.4);
+        cb.cone(haz, 0.12, 0.26, 6, 0, 1.56, 0);
+        cb.gball(0x9af8ff, 2.7, 0.1, 0, 0, 1.74, 0);
+        cb.sym((s) => {
+          cb.torus(steel, 0.28, 0.04, s * 0.46, 1.16, 0, 0, 0, 0, 10);
+          cb.tbox(0x14425c, 0.24, 0.88, 0.1, 0.65, 1, s * 0.58, 0.44, 0, 0, 0, s * -0.14);
+          cb.gbox(prismG, 2.4, 0.07, 0.82, 0.12, s * 0.58, 0.44, 0, 0, 0, s * -0.14);
+        });
+        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
+        for (const cx of [-0.06, 0, 0.06]) pb.gcyl(prismG, 2.3, 0.025, 0.025, 0.32, 5, cx, -0.28, 0);
+        pb.box(haz, 0.2, 0.06, 0.1, 0, -0.14, 0);
+        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.68, 1.06, 0] });
+      }
+
+      // ---- War Variant 5 (Aegis): Tuning-Fork Bulwark Standard + Louvre Shield + Hex Plummet ----
+      {
+        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
+        warSpine(cb, 1.44, pink);
         cb.cbox(mid, 1.54, 0.18, 0.2, 0, 1.34, 0, 0.04);
         for (let i = -3; i <= 3; i++) cb.box(i % 2 ? haz : dark, 0.18, 0.2, 0.22, i * 0.2, 1.34, 0);
-        // Twin upward Choir tuning-fork prongs suspending a pulsing core
         cb.sym((s) => {
           cb.cbox(mid, 0.14, 0.64, 0.14, s * 0.28, 1.74, 0, 0.02, 0, 0, s * -0.08);
           cb.gbox(pink, 2.3, 0.05, 0.48, 0.16, s * 0.24, 1.76, 0);
           cb.tbox(mid, 0.28, 0.96, 0.14, 0.72, 1, s * 0.56, 0.68, 0, 0, 0, s * 0.08);
         });
         cb.gball(0xff8ae8, 2.8, 0.16, 1, 0, 1.82, 0);
-        // Heavy octagonal bastion shield plate with 3 glowing armor louvres
         cb.cbox(dark, 1.06, 1.18, 0.14, 0, 0.66, 0, 0.08);
         for (const y of [0.36, 0.66, 0.96]) {
           cb.box(mid, 0.84, 0.14, 0.18, 0, y, 0);
@@ -395,79 +521,6 @@ export class Formations {
         pb.gbox(haz, 2.2, 0.22, 0.08, 0.22, 0, -0.26, 0);
         pb.cone(dark, 0.14, 0.18, 6, 0, -0.46, 0, Math.PI);
         variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [-0.7, 1.26, 0] });
-      }
-
-      // ---- War Variant 2: Twin-Vane Hunter Split-Pennant + Sensor Trident + Optic Pod ----
-      {
-        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
-        warSpine(cb, 1.54);
-        // Tri-blade sensor trident finial
-        cb.cone(haz, 0.07, 0.42, 4, 0, 1.82, 0);
-        cb.sym((s) => {
-          cb.cbox(mid, 0.88, 0.14, 0.16, s * 0.42, 1.32, 0, 0.03, 0, 0, s * 0.24);
-          cb.cone(pink, 0.055, 0.34, 4, s * 0.32, 1.68, 0, 0, 0, s * -0.28);
-          // Aggressive swept V-split blade pennants
-          cb.tbox(dark, 0.46, 1.24, 0.11, 0.42, 0.88, s * 0.42, 0.56, 0, 0, 0, s * -0.22);
-          cb.tbox(0x6e184c, 0.32, 1.08, 0.13, 0.42, 0.88, s * 0.42, 0.58, 0, 0, 0, s * -0.22);
-          cb.gbox(pink, 2.4, 0.07, 1.14, 0.145, s * 0.58, 0.58, 0, 0, 0, s * -0.22);
-          cb.box(haz, 0.28, 0.07, 0.15, s * 0.38, 0.86, 0, 0, 0, s * -0.22);
-        });
-        cb.gball(0xff8ae8, 2.6, 0.15, 1, 0, 1.26, 0);
-        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
-        pb.ball(dark, 0.15, 1, 0, -0.24, 0);
-        pb.gball(0xff4030, 2.5, 0.09, 0, 0, -0.24, 0.1);
-        pb.gball(0xff4030, 2.5, 0.09, 0, 0, -0.24, -0.1);
-        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.76, 1.38, 0] });
-      }
-
-      // ---- War Variant 3: Rotating Telemetry Dish + Rangefinder Spire + Gyro Beacon ----
-      {
-        const cb = new Builder(), pb = new Builder(), sb = new Builder();
-        cb.rigid(true); pb.rigid(true); sb.rigid(true);
-        warSpine(cb, 1.42);
-        cb.cbox(mid, 1.48, 0.16, 0.18, 0, 1.2, 0, 0.03);
-        cb.sym((s) => {
-          cb.cyl(dark, 0.14, 0.14, 0.28, 8, s * 0.68, 1.2, 0, H);
-          cb.gcyl(0x2ee6ff, 2.3, 0.09, 0.09, 0.31, 8, s * 0.68, 1.2, 0, H);
-        });
-        // Stepped armored signal-grid standard with glowing crosshairs
-        cb.cbox(dark, 0.96, 1.1, 0.12, 0, 0.58, 0, 0.04);
-        cb.cbox(mid, 0.78, 0.92, 0.14, 0, 0.58, 0, 0.03);
-        cb.gbox(pink, 2.4, 0.64, 0.07, 0.16, 0, 0.58, 0);
-        cb.gbox(pink, 2.4, 0.07, 0.76, 0.16, 0, 0.58, 0);
-        cb.torus(haz, 0.24, 0.035, 0, 0.58, 0.07, 0, 0, 0, 10);
-        cb.torus(haz, 0.24, 0.035, 0, 0.58, -0.07, 0, 0, 0, 10);
-        // Rotating orbital radar dish topper
-        sb.cyl(mid, 0.1, 0.12, 0.14, 8, 0, 0, 0);
-        sb.cyl(steel, 0.4, 0.12, 0.15, 12, 0, 0.16, 0.06, 0.75);
-        sb.gball(pink, 2.6, 0.085, 0, 0, 0.24, 0.19);
-        sb.cyl(steel, 0.02, 0.03, 0.48, 5, -0.18, 0.26, -0.08);
-        // Swinging gyro beacon
-        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
-        pb.torus(mid, 0.15, 0.03, 0, -0.26, 0, 0, 0, 0, 10);
-        pb.gball(0x2ee6ff, 2.4, 0.095, 0, 0, -0.26, 0);
-        variants.push({ cg: finish(cb), pg: finish(pb), sg: finish(sb), pPos: [-0.66, 1.14, 0], sPos: [0, 1.4, 0], sAxis: 'y' });
-      }
-
-      // ---- War Variant 4: Choir Reliquary Cage + Emitter Horns + Harmonic Chime-Censer ----
-      {
-        const cb = new Builder(), pb = new Builder(); cb.rigid(true); pb.rigid(true);
-        warSpine(cb, 1.54);
-        // Reliquary rib-cage housing a glowing harmonic prism
-        for (let i = 0; i < 4; i++) cb.torus(mid, 0.42, 0.042, 0, 1.0, 0, 0, (i / 4) * Math.PI, 0, 12);
-        cb.torus(haz, 0.44, 0.035, 0, 1.0, 0, H, 0, 0, 12);
-        cb.gbox(pink, 2.7, 0.28, 0.42, 0.28, 0, 1.0, 0, 0.4, 0.6, 0.4);
-        cb.cone(haz, 0.12, 0.26, 6, 0, 1.56, 0);
-        cb.gball(0xff8ae8, 2.6, 0.1, 0, 0, 1.74, 0);
-        cb.sym((s) => {
-          cb.torus(steel, 0.28, 0.04, s * 0.46, 1.16, 0, 0, 0, 0, 10);
-          cb.tbox(0x6e184c, 0.24, 0.88, 0.1, 0.65, 1, s * 0.58, 0.44, 0, 0, 0, s * -0.14);
-          cb.gbox(pink, 2.3, 0.07, 0.82, 0.12, s * 0.58, 0.44, 0, 0, 0, s * -0.14);
-        });
-        pb.cyl(steel, 0.02, 0.02, 0.14, 5, 0, -0.06, 0);
-        for (const cx of [-0.06, 0, 0.06]) pb.gcyl(pink, 2.2, 0.025, 0.025, 0.32, 5, cx, -0.28, 0);
-        pb.box(haz, 0.2, 0.06, 0.1, 0, -0.14, 0);
-        variants.push({ cg: finish(cb), pg: finish(pb), sg: null, pPos: [0.68, 1.06, 0] });
       }
     }
 
@@ -511,11 +564,21 @@ export class Formations {
     this.flags = [];
     for (let i = 0; i < 6; i++) { const grp = makeStd(); grp.visible = false; grp.traverse((o) => { o.frustumCulled = false; o.userData.dyn = true; }); sc.add(grp); this.flags.push(grp); }
   }
+  _stdCol(vIdx) { const m = STD_META[vIdx] || STD_META[0]; return m.col[this.war ? 1 : 0]; }
+  _prefStd(sq) {
+    const L = sq.leader, ai = L && L.def && L.def.ai;
+    if (ai === 'medic' || ai === 'a_relink') return 1;
+    if (ai === 'a_trapper' || ai === 'a_tether' || ai === 'a_hook') return 2;
+    if (ai === 'artillery' || ai === 'bomber' || ai === 'a_lobber') return 3;
+    if (ai === 'sniper' || ai === 'a_laser' || ai === 'turret') return 4;
+    if (ai === 'shield' || ai === 'a_wall' || ai === 'heavy') return 5;
+    return TPL_STD[sq.tpl] ?? 0;
+  }
   _variantOf(sq) {
     if (sq.stdVar !== undefined) return sq.stdVar;
-    const nV = 5, inUse = new Set();
+    const nV = STD_META.length, inUse = new Set();
     for (const o of this.T.all) if (o !== sq && o.stdVar !== undefined && o.leader && o.leader.alive && !o.broken) inUse.add(o.stdVar);
-    const pref = TPL_STD[sq.tpl] ?? 0, rec = this._recentStd, seq = this._stdSeq++;
+    const pref = this._prefStd(sq), rec = this._recentStd, seq = this._stdSeq++;
     let pick = -1;
     if (!inUse.has(pref) && !rec.includes(pref)) pick = pref;
     for (let pass = 0; pick < 0 && pass < 3; pass++) {
@@ -544,7 +607,8 @@ export class Formations {
     return (L._leadMount = { shY, bz, crestY, fitK: clamp(cw / 0.68, 0.88, 1.18) });
   }
   _placeFlag(F, L, sq, now) {
-    const g = this.g, M = this._mountOf(L), surge = sq.raisedT > now || sq.orderT > now ? 1 : 0;
+    const g = this.g, M = this._mountOf(L);
+    const surge = sq.cast ? 1.85 : L._enraged ? 1.28 : sq.raisedT > now || sq.orderT > now ? 1 : 0;
     const vIdx = this._variantOf(sq), vars = F.userData.variants;
     for (let i = 0; i < vars.length; i++) vars[i].visible = i === vIdx;
     const active = vars[vIdx], pendant = active.userData.pendant, spin = active.userData.spin;
@@ -557,23 +621,23 @@ export class Formations {
       F.position.copy(_v2);
       tg.getWorldQuaternion(_qw); F.quaternion.copy(_qw);
       _eu.setFromQuaternion(_qw, 'YXZ'); tyaw = _eu.y;
-      const ms = L.mech.scale || L.def.scale || 1, s = ms * M.fitK * FORM.flag.k * (L.def.elite ? 1.06 : 1);
+      const ms = L.mech.scale || L.def.scale || 1, s = ms * M.fitK * FORM.flag.k * (L.def.elite ? 1.06 : 1) * (L._enraged ? 1.08 : 1);
       F.scale.set(s, s * FORM.flag.tall, s);
       crest.position.set(0, M.crestY + lift * 0.36, -0.2);
     } else {
       F.position.set(L.x, (L.gy || 0) + (L.y || 0) + 1.15, L.z);
       F.rotation.set(0, tyaw, 0);
-      const s = FORM.flag.k; F.scale.set(s, s * FORM.flag.tall, s);
+      const s = FORM.flag.k * (L._enraged ? 1.08 : 1); F.scale.set(s, s * FORM.flag.tall, s);
       crest.position.set(0, 1.56 + lift * 0.36, -0.2);
     }
     const cam = g.px && g.px.camera, cyaw = cam ? Math.atan2(cam.position.x - L.x, cam.position.z - L.z) : 0;
     let rel = angDiff(tyaw, cyaw);
     if (rel > 1.5708) rel -= Math.PI; else if (rel < -1.5708) rel += Math.PI;
     crest.scale.setScalar(1 + lift * (FORM.flag.raised - 1));
-    crest.rotation.y = clamp(rel * 0.68, -0.82, 0.82) + Math.sin(now * 2.5 + L.x * 0.7) * (0.08 + lift * 0.08);
-    pendant.rotation.z = Math.sin(now * (3.6 + lift * 3) + L.z) * (0.18 + lift * 0.16);
+    crest.rotation.y = clamp(rel * 0.68, -0.82, 0.82) + Math.sin(now * (L._enraged ? 5.2 : 2.5) + L.x * 0.7) * (0.08 + lift * 0.08);
+    pendant.rotation.z = Math.sin(now * (3.6 + lift * 3.4) + L.z) * (0.18 + lift * 0.16);
     pendant.rotation.x = Math.cos(now * 2.9 + L.x) * 0.12;
-    if (spin) spin.rotation[active.userData.sAxis] = now * (2.2 + lift * 2.4) + L.x;
+    if (spin) spin.rotation[active.userData.sAxis] = now * (2.2 + lift * 3.0) + L.x;
     return vIdx;
   }
   _bar(kind, ax, ay, az, bx, by, bz, w) {
@@ -589,8 +653,10 @@ export class Formations {
       const L = sq.leader;
       if (L && L.alive && !sq.broken && f < this.flags.length) { // the dorsal command standard worn by whoever leads
         const F = this.flags[f++]; F.visible = true; const vIdx = this._placeFlag(F, L, sq, now);
-        const rCol = this.war ? this.flagCol : COZY_RINGS[vIdx];
-        if (now >= (sq.ringAt || 0)) { sq.ringAt = now + 0.9; g.fx.ring(L.x, L.z, L.radius + 0.45, L.radius + 1.45, 0.9, rCol, 1.9, 0.12); } // and a slow command ring under the leader's feet
+        const rCol = this._stdCol(vIdx), enr = !!L._enraged;
+        if (now >= (sq.ringAt || 0)) { sq.ringAt = now + (enr ? 0.48 : 0.85); g.fx.ring(L.x, L.z, L.radius + 0.45, L.radius + (enr ? 2.2 : 1.5), enr ? 0.55 : 0.9, rCol, enr ? 2.4 : 1.9, enr ? 0.22 : 0.12); }
+        if (enr && g.fx.glow && Math.random() < 0.35) g.fx.glow.spawn(F.position.x + rand(-0.4, 0.4), F.position.y + 1.8, F.position.z + rand(-0.4, 0.4), rand(-0.6, 0.6), rand(1.2, 2.4), rand(-0.6, 0.6), 0.35, 0.16, 0.02, 0xffffff, rCol, 0, 0, 0, 2);
+        if (sq.cast) g.fx.beam(F.position.x, F.position.y + 1.8 * F.scale.y, F.position.z, F.position.x, F.position.y + 8.5, F.position.z, rCol, sq.cast.enrage ? 0.22 : 0.12, 0.05, 2.4);
         if (sq.orderT > now) {
           const ly = F.position.y + 1.8 * F.scale.y; let c = 0;
           for (const m of sq.members) if (m !== L && m.alive && (m.cmdUntil || 0) > now && c++ < 3) this._bar('order', F.position.x, ly, F.position.z, m.x, 1.85 + (m.gy || 0), m.z, 0.09 * pulse);
@@ -615,7 +681,7 @@ export class Formations {
   _say(sq, x, z, pair, key, gap = 2.5, cls = 'warn') { const now = this.g.time, k = (sq ? sq.id : 0) + ':' + key; if (now < (this.sayAt[k] || 0)) return false; this.sayAt[k] = now + gap; this.g.floatText(x, 4.6, z, P(pair), cls); return true; }
   _horn(kind) {
     const a = this.g.audio; if (!a || !a.ctx || !(a.vol > 0) || !a.tone) return;
-    const N = { form: [[196, 196, 0.16, 0], [262, 262, 0.22, 0.17]], lock: [[131, 131, 0.3, 0], [131, 131, 0.3, 0.34]], push: [[147, 220, 0.5, 0]], broke: [[330, 110, 0.6, 0]], open: [[392, 294, 0.2, 0]], pincer: [[523, 523, 0.08, 0], [659, 659, 0.12, 0.1]], order: [[262, 262, 0.11, 0], [330, 330, 0.11, 0.12], [392, 440, 0.22, 0.24]] }[kind] || [];
+    const N = { form: [[196, 196, 0.16, 0], [262, 262, 0.22, 0.17]], lock: [[131, 131, 0.3, 0], [131, 131, 0.3, 0.34]], push: [[147, 220, 0.5, 0]], broke: [[330, 110, 0.6, 0]], open: [[392, 294, 0.2, 0]], pincer: [[523, 523, 0.08, 0], [659, 659, 0.12, 0.1]], order: [[262, 262, 0.11, 0], [330, 330, 0.11, 0.12], [392, 440, 0.22, 0.24]], enrage: [[220, 330, 0.14, 0], [330, 494, 0.16, 0.14], [494, 659, 0.32, 0.3]] }[kind] || [];
     for (const n of N) a.tone(kind === 'broke' ? 'triangle' : 'sawtooth', n[0], n[1], n[2], 0.05, { t: n[3] });
   }
 
@@ -662,7 +728,12 @@ export class Formations {
   // frame budget), for at most FORM.waitIn seconds after it was planned. On the squad timer only.
   waiting(sq) { const g = this.g; if (!sq.planned || g.time - (sq.born || 0) > FORM.waitIn) return false; for (const r of g.pending) if (r.opts && r.opts.squad === sq) return true; return false; }
   make(sq, id) { sq.tpl = id; sq.def = SQUADS[id]; sq.fstate = 'march'; sq.stT = 0; sq.ax = undefined; sq.fa = 0; sq.links = sq.links || []; sq.links.length = 0; sq.wallRow = sq.wallRow || []; sq.broken = false; sq.fitDone = true; sq.openUntil = 0; sq.nextOpen = 0; sq.hunt = null; this.assign(sq); }
-  unmake(sq) { sq.tpl = null; sq.def = null; sq.ax = undefined; sq.fstate = null; sq.broken = false; if (sq.links) sq.links.length = 0; if (sq.wallRow) sq.wallRow.length = 0; for (const m of sq.members) this._free(m); this.T._slots(sq); }
+  _endBannerFx(sq) {
+    if (sq.cast) { if (sq.cast.h) sq.cast.h.cancel(); sq.cast = null; }
+    if (sq.prism) { for (const h of sq.prism.hs) if (h) h.cancel(); sq.prism = null; }
+    if (sq.bLaser) { if (sq.bLaser.h) sq.bLaser.h.cancel(); sq.bLaser = null; }
+  }
+  unmake(sq) { this._endBannerFx(sq); sq.tpl = null; sq.def = null; sq.ax = undefined; sq.fstate = null; sq.broken = false; if (sq.links) sq.links.length = 0; if (sq.wallRow) sq.wallRow.length = 0; for (const m of sq.members) this._free(m); this.T._slots(sq); }
   _free(m) { m.slot = null; m.braced = false; m.linkN = 0; m.watching = false; this._unbuff(m); }
   // a loose group that arrived together: is it one of the formations this mission knows?
   fit(sq) {
@@ -789,7 +860,8 @@ export class Formations {
   _meet(sq, tg) {
     const g = this.g, pl = g.player, d = hyp(sq.cx - pl.x, sq.cz - pl.z); if (d > 40 || (d > 22 && !g.world.los(sq.cx, sq.cz, pl.x, pl.z))) return;
     sq.met = true; const id = sq.tpl, D = sq.def, first = !this.stats.met[id]; this.stats.met[id] = (this.stats.met[id] || 0) + 1;
-    const L = sq.leader || sq.members[0]; if (L) g.floatText(L.x, 5.2, L.z, P(D.name), 'warn');
+    const L = sq.leader || sq.members[0], vIdx = this._variantOf(sq);
+    if (L) { g.floatText(L.x, 5.4, L.z, P(D.name), 'warn'); g.floatText(L.x, 4.5, L.z, P(STD_META[vIdx].title), 'info'); }
     if (first && (id === this.teach || !SEEN.has(id))) { SEEN.add(id); g.banner(D.hint, 'info', 5.5, 'safe'); this.stats.hints = (this.stats.hints || 0) + 1; }
     this._horn('form');
   }
@@ -845,33 +917,146 @@ export class Formations {
     for (const m of ms) if (m.def.ai === 'shield' && m.slot && m.slot.role === 'guard' && m.mcd !== undefined && m.mcd < 1.2) m.mcd = 1.2; // a bulwark on guard stays in front of its ward: no solo rush
     this._buffs(sq); this._watch(sq); this._combo(sq); this._order(sq, tg, now);
   }
-  _order(sq, tg, now) {
-    const L = sq.leader, FL = FORM.leader, st = sq.fstate;
-    if (!L || !up(L) || sq.broken) return;
-    const engaged = st === 'hold' || st === 'locked' || st === 'push' || (sq.def && sq.def.shape === 'hunt' && sq.hunt && sq.hunt.phase === 'strike');
-    if (!engaged || !tg || hyp(tg.x - L.x, tg.z - L.z) > 30) return;
-    if (!sq.orderAt) { sq.orderAt = now + 3.4 + (sq.id % 3) * 1.1; return; }
-    if (now < sq.orderAt) return;
-    sq.orderAt = now + (FL.orderEvery || 8.5);
-    sq.orderT = now + (FL.orderT || 3.5);
-    sq.raisedT = Math.max(sq.raisedT || 0, now + 2.4);
+  _startBannerCast(sq, vIdx, enrage) {
+    const g = this.g, L = sq.leader; if (!L || !L.alive) return;
+    if (sq.cast && sq.cast.h) sq.cast.h.cancel();
+    const meta = STD_META[vIdx] || STD_META[0], col = this._stdCol(vIdx), T = enrage ? 1.35 : 1.1;
+    const tKind = vIdx === 1 ? 'heal' : vIdx === 2 || vIdx === 5 ? 'wall' : vIdx === 4 ? 'sweep' : 'blast';
+    const r = vIdx === 1 ? (enrage ? 13.5 : 9.5) : enrage ? 3.4 : 2.3;
+    const h = tele(g).circle(L.x, L.z, r, T, tKind, L);
+    sq.cast = { vIdx, enrage: !!enrage, t: 0, T, h };
+    sq.raisedT = Math.max(sq.raisedT || 0, g.time + T + 1.8);
+    L.tellT = Math.max(L.tellT || 0, T);
+    if (L.mech) { L.mech.flash = 0.8; L.mech.emoT = 0.9; }
+    this._horn(enrage ? 'enrage' : 'order');
+    g.fx.ring(L.x, L.z, L.radius * 0.6, L.radius + (enrage ? 6.5 : 4.2), 0.5, col, 2.4, 0.24);
+    this._say(sq, L.x, L.z, enrage ? meta.enrage : meta.cast, enrage ? 'enr' : 'cast', enrage ? 1 : 4.5, enrage ? 'crit' : 'warn');
+  }
+  _fireBanner(sq, L, vIdx, enrage, tg) {
+    const g = this.g, now = g.time, col = this._stdCol(vIdx), testArena = !!(g.obj && g.obj.wave === 99);
+    sq.orderT = now + (FORM.leader.orderT || 3.8) + (enrage ? 2 : 0);
     this.stats.orders = (this.stats.orders || 0) + 1;
-    if (L.mech) { L.mech.flash = 0.65; L.mech.emoT = 0.75; }
-    this._horn('order');
-    this.g.fx.ring(L.x, L.z, L.radius * 0.7, L.radius + 4.8, 0.55, this.flagCol, 2.2, 0.24);
-    this._say(sq, L.x, L.z, ['Order up! Step lively!', 'COMMAND ORDER // PRESS ON'], 'order', 6);
     let rallied = 0;
     for (const m of sq.members) {
       if (!up(m)) continue;
       m.cmdUntil = sq.orderT;
-      if (m !== L && m.cd > 0.35 && !m.watching && !(m.holdFire > now)) m.cd = Math.max(0.35, m.cd - 0.5);
-      if (m !== L && rallied++ < 4) {
-        if (m.mech) m.mech.flash = 0.38;
-        this.g.fx.beam(L.x, (L.gy || 0) + 3.4, L.z, m.x, (m.gy || 0) + 1.9, m.z, this.flagCol, 0.1, 0.38, 2.2);
+      if (m !== L && m.cd > 0.3 && !m.watching && !(m.holdFire > now)) m.cd = Math.max(0.3, m.cd - (enrage ? 0.9 : 0.45));
+      if (m !== L && rallied++ < 5) g.fx.beam(L.x, (L.gy || 0) + 3.4, L.z, m.x, (m.gy || 0) + 1.9, m.z, col, 0.11, 0.35, 2.2);
+    }
+    if (vIdx === 0) {
+      if (testArena) return;
+      const room = g.director ? g.director.room() : 15 - g.enemies.filter((o) => o.alive && !o.isBoss).length;
+      if (enrage && !sq._dropDone && room > -1.5) {
+        sq._dropDone = true;
+        const rSq = this.plan('line'), pool = ['a_brawl', 'a_laser', 'a_lobber', 'grunt'], cnt = Math.min(4, Math.max(2, Math.round(room + 2)));
+        for (let i = 0; i < cnt; i++) {
+          const a = sq.fa + (i - (cnt - 1) / 2) * 0.65, p = g.world.freePoint(L.x - Math.sin(a) * 5.2, L.z - Math.cos(a) * 5.2, 0, 2);
+          tele(g).circle(p.x, p.z, 2.1, 1.0, 'rush', null);
+          g.fx.beam(p.x, 26, p.z, p.x, 0.2, p.z, col, 0.22, 0.45, 2.4);
+          g.pending.push({ t: 0.95 + i * 0.08, type: pool[i % pool.length], x: p.x, z: p.z, entry: 'made', opts: { noDrop: false, called: true, soft: true, squad: rSq } });
+        }
+        g.audio.play('warn2', { vol: 0.55 });
+      } else if (room >= 1 && (sq._callN || 0) < 3) {
+        sq._callN = (sq._callN || 0) + 1;
+        const kinds = g.tier >= 1 ? ['grunt', Math.random() < 0.5 ? 'a_laser' : 'a_lobber'] : ['grunt', 'drone'], n = room >= 2 ? 2 : 1;
+        for (let i = 0; i < n; i++) {
+          const p = g.world.freePoint(L.x + (i ? 3.2 : -3.2), L.z + rand(-2, 2), 0, 1.8);
+          tele(g).circle(p.x, p.z, 1.9, 0.9, 'rush', null);
+          g.fx.beam(p.x, 22, p.z, p.x, 0.2, p.z, col, 0.16, 0.38, 2.2);
+          g.pending.push({ t: 0.88, type: kinds[i], x: p.x, z: p.z, entry: 'made', opts: { noDrop: false, called: true, soft: true } });
+        }
       }
+    } else if (vIdx === 1) {
+      const r = enrage ? 13.5 : 9.5, share = enrage ? 0.36 : 0.18;
+      g.fx.ring(L.x, L.z, 0.8, r, 0.45, col, 2.4, 0.2);
+      for (const o of g.enemies) {
+        if (!o.alive || o.isBoss || o.def.holo || hyp(o.x - L.x, o.z - L.z) > r) continue;
+        o.hp = Math.min(o.maxHp, o.hp + o.maxHp * share);
+        if (enrage) { o.slowT = 0; o.shredT = 0; }
+        if (o.gd) { o.gd.v = Math.min(o.gd.max, o.gd.v + o.gd.max * (enrage ? 0.6 : 0.25)); if (enrage) o.guardDownT = 0; }
+        g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, o.x, (o.gy || 0) + 1.8, o.z, col, 0.14, 0.4, 2.3);
+      }
+      g.audio.play('beep', { pitch: 1.35, vol: 0.35 });
+    } else if (vIdx === 2) {
+      const cx = tg.x + (tg.vx || 0) * 0.75, cz = tg.z + (tg.vz || 0) * 0.75;
+      let live = 0; for (const o of g.enemies) if (o.alive && o.def.arch === 'snare') live++;
+      if (enrage) {
+        const n = 7, gap = (Math.random() * n) | 0;
+        for (let i = 0; i < n; i++) {
+          if (i === gap) continue;
+          const a = (i / n) * 6.283, p = g.world.freePoint(cx + Math.cos(a) * 5.6, cz + Math.sin(a) * 5.6, 0, 1.2);
+          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, p.x, 0.4, p.z, col, 0.1, 0.3, 2.2);
+          g.fx.ring(p.x, p.z, 0.4, 2.4, 0.4, col, 1.9, 0.12);
+          if (!testArena && live < 10) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: p.x, z: p.z, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
+          else if (g.zones) g.zones.add({ x: p.x, z: p.z, r: 2.5, t: 4.0, type: 'snare', team: 1 });
+        }
+        if (g.zones) g.zones.add({ x: cx, z: cz, r: 3.0, t: 3.6, type: 'slow', team: 1 });
+      } else {
+        for (let i = -1; i <= 1; i++) {
+          const a = Math.atan2(cx - L.x, cz - L.z) + i * 0.48, p = g.world.freePoint(cx + Math.sin(a) * 2.8, cz + Math.cos(a) * 2.8, 0, 1.2);
+          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, p.x, 0.4, p.z, col, 0.09, 0.28, 2.1);
+          if (!testArena && live < 8) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: p.x, z: p.z, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
+          else if (g.zones && i === 0) g.zones.add({ x: p.x, z: p.z, r: 2.8, t: 3.4, type: 'snare', team: 1 });
+        }
+      }
+      g.audio.play('mortar', { vol: 0.5, pitch: 1.35 });
+    } else if (vIdx === 3) {
+      const cx = tg.x + (tg.vx || 0) * 0.5, cz = tg.z + (tg.vz || 0) * 0.5, baseA = Math.atan2(cx - L.x, cz - L.z);
+      if (enrage) {
+        for (const off of [-0.62, 0.62]) {
+          const a = baseA + off, sx = Math.sin(a), sz = Math.cos(a);
+          mvKit.sched(g, { shape: 'l', x: cx - sx * 12, z: cz - sz * 12, a, len: 24, wid: 3.7, t: 1.25, dmg: 32, push: 8, src: L, kind: 'blast', sound: 'cannon' });
+        }
+        for (let i = 0; i < 4; i++) {
+          const a = baseA + i * 1.5708, x = cx + Math.sin(a) * 6.2, z = cz + Math.cos(a) * 6.2;
+          mvKit.sched(g, { shape: 'c', x, z, r: 3.3, t: 1.42, dmg: 29, boom: true, wreck: 160, src: L, keep: true });
+        }
+      } else {
+        const sx = Math.sin(baseA), sz = Math.cos(baseA);
+        for (let i = 0; i < 4; i++) {
+          const u = -3.5 + i * 3.8, x = cx + sx * u, z = cz + sz * u;
+          g.fx.beam(x, 22, z, x, 0.4, z, col, 0.08, 0.3, 2);
+          mvKit.sched(g, { shape: 'c', x, z, r: 3.2, t: 0.95 + i * 0.16, dmg: 27, boom: true, wreck: 150, src: L, keep: true });
+        }
+      }
+      g.audio.play('mortar', { vol: 0.6, pitch: 0.95 });
+    } else if (vIdx === 4) {
+      if (enrage) {
+        if (sq.prism) for (const h of sq.prism.hs) if (h) h.cancel();
+        const a0 = Math.atan2(tg.x - L.x, tg.z - L.z) + 0.42, hs = [];
+        for (let i = 0; i < 4; i++) { const h = tele(g).lane(L.x, L.z, a0 + i * 1.5708, 19, 1.45, 4.0, 'sweep', L); h.full = true; hs.push(h); }
+        sq.prism = { t: 0, T: 4.0, a: a0, tk: 0, hs };
+        g.audio.play('rail', { vol: 0.65, pitch: 1.25 });
+      } else {
+        if (sq.bLaser && sq.bLaser.h) sq.bLaser.h.cancel();
+        const c = Math.atan2(tg.x - L.x, tg.z - L.z), dir = L.strafe || 1, h = tele(g).lane(L.x, L.z, c - dir * 0.52, 24, 1.5, 1.15, 'sweep', L);
+        h.full = true;
+        sq.bLaser = { t: 0, T: 1.15, c, dir, tk: 0, h };
+        g.audio.play('rail', { vol: 0.5, pitch: 1.4 });
+      }
+    } else {
+      const r = enrage ? 16 : 13, dur = enrage ? 6.0 : 4.5, ak = enrage ? 0.56 : 0.68;
+      g.fx.ring(L.x, L.z, 0.8, r, 0.45, col, 2.4, 0.22);
+      for (const o of g.enemies) {
+        if (!o.alive || o.isBoss || o.def.holo || hyp(o.x - L.x, o.z - L.z) > r) continue;
+        o._aegisUntil = now + dur; o._aegisK = ak;
+        if (o.gd) { o.gd.v = Math.min(o.gd.max, o.gd.v + o.gd.max * (enrage ? 0.55 : 0.25)); if (enrage) o.guardDownT = 0; }
+        if (enrage && o.role === 'front' && !(o.slot && o.slot.role === 'wall')) { o._rushT = Math.max(o._rushT || 0, 4.2); if (o.mcd !== undefined && o.mcd > 0.28) o.mcd = 0.28; }
+      }
+      g.audio.play('shield', { vol: 0.6, pitch: enrage ? 0.85 : 1.05 });
     }
   }
-  _rest(sq) { if (sq.links) sq.links.length = 0; for (const m of sq.members) { m.braced = false; m.linkN = 0; m.watching = false; this._unbuff(m); } }
+  _order(sq, tg, now) {
+    const L = sq.leader, FL = FORM.leader, st = sq.fstate;
+    if (!L || !up(L) || sq.broken || sq.cast) return;
+    const engaged = st === 'hold' || st === 'locked' || st === 'push' || (sq.def && sq.def.shape === 'hunt' && sq.hunt && sq.hunt.phase === 'strike');
+    if (!engaged || !tg || hyp(tg.x - L.x, tg.z - L.z) > 32) return;
+    if (!sq.orderAt) { sq.orderAt = now + 2.8 + (sq.id % 3) * 0.9; return; }
+    if (now < sq.orderAt) return;
+    sq.orderAt = now + (FL.orderEvery || 8.5) * (L._enraged ? 0.78 : 1);
+    this._startBannerCast(sq, this._variantOf(sq), false);
+  }
+  _rest(sq) { this._endBannerFx(sq); if (sq.links) sq.links.length = 0; for (const m of sq.members) { m.braced = false; m.linkN = 0; m.watching = false; this._unbuff(m); } }
   // the push: a marked strip in front of the wall, a shove on whoever is still in it, then the wall walks forward unbraced
   _pushTell(sq) {
     const g = this.g, WL = FORM.wall, row = sq.wallRow, src = row[(row.length / 2) | 0] || sq.leader; if (!src) return;
@@ -942,7 +1127,11 @@ export class Formations {
     }
   }
   // damage taken by a squad member (Enemy.takeDamage asks: cmb-armour's seam)
-  intake(e, d) { return e.wardK && e.wardK !== 1 && e.buffBy && e.buffBy.alive ? d * e.wardK : d; }
+  intake(e, d) {
+    if (e.wardK && e.wardK !== 1 && e.buffBy && e.buffBy.alive) d *= e.wardK;
+    if ((e._aegisUntil || 0) > this.g.time) d *= e._aegisK || 0.68;
+    return d;
+  }
   // overwatch: one member holds its turn while the player is in reach and in sight
   _watch(sq) {
     const g = this.g, pl = g.player, Wt = FORM.watch, now = g.time;
@@ -988,8 +1177,9 @@ export class Formations {
     this.assign(sq); this._say(sq, e.x, e.z, ['Close up!', 'CLOSE RANKS'], 'close', 4);
   }
   _break(sq, at) {
+    this._endBannerFx(sq);
     const g = this.g, L = FORM.leader; sq.broken = true; sq.brokenUntil = g.time + L.brokenT; sq.fstate = 'broken'; sq.links.length = 0; sq.leader = null; sq.openUntil = 0; sq.orderT = 0; sq.raisedT = 0; this.stats.broken++;
-    for (const m of sq.members) { m.braced = false; m.linkN = 0; m.watching = false; m.isLead = false; m.holdFire = 0; m.cmdUntil = 0; m._leadRate = 1; this._unbuff(m); if (m.alive) { m._mvBreak = true; control(m, 'open', L.stagger * rand(0.8, 1.25)); if (m.mech) m.mech.flash = 0.9; g.fx.icon && g.fx.icon('stun', m.x, 3.6, m.z); } }
+    for (const m of sq.members) { m.braced = false; m.linkN = 0; m.watching = false; m.isLead = false; m.holdFire = 0; m.cmdUntil = 0; m._leadRate = 1; m._aegisUntil = 0; this._unbuff(m); if (m.alive) { m._mvBreak = true; control(m, 'open', L.stagger * rand(0.8, 1.25)); if (m.mech) m.mech.flash = 0.9; g.fx.icon && g.fx.icon('stun', m.x, 3.6, m.z); } }
     if (g.armour && g.armour.onLeaderDown) { try { g.armour.onLeaderDown(sq, at); } catch (err) { /* the reward is cmb-armour's */ } }
     g.floatText(at.x, 5, at.z, P(['Oh no! Who is in charge?', 'FORMATION BROKEN']), 'warn'); g.fx.ring(at.x, at.z, 0.8, 10, 0.55, Theme.idx ? 0xff3ad0 : 0xffc83a, 2.2); this._horn('broke');
   }
@@ -1068,13 +1258,13 @@ export class Formations {
   }
 
   _syncLeaders(dt) {
-    const es = this.g.enemies, FL = FORM.leader, now = this.g.time;
+    const g = this.g, es = g.enemies, FL = FORM.leader, now = g.time;
     for (let i = 0; i < es.length; i++) {
       const e = es[i]; if (!e || !e.alive || e.isBoss || (e.def && (e.def.mini || e.def.swarm || e.def.holo))) continue;
       const sq = e.squad, active = !!(sq && sq.tpl && !sq.broken && sq.leader === e);
       if (active) {
         if (e._baseScale === undefined) { e._baseScale = e.mech ? e.mech.scale : e.def.scale || 1; e._baseRadius = e.radius; }
-        const want = e.def.elite ? FL.eliteScale || 1.12 : sq.reformed ? FL.reformScale || 1.2 : FL.scale || 1.28;
+        const want = (e.def.elite ? FL.eliteScale || 1.12 : sq.reformed ? FL.reformScale || 1.2 : FL.scale || 1.28) * (e._enraged ? 1.06 : 1);
         if (e._leadK === undefined) {
           const snap = now - (sq.born || 0) < 1.8 || !!(e.post && e.post.asleep);
           e._leadK = snap ? want : 1;
@@ -1083,7 +1273,20 @@ export class Formations {
         if (e.mech) e.mech.scale = e._baseScale * e._leadK;
         else if (e.root) e.root.scale.setScalar(e._baseScale * e._leadK);
         e.radius = e._baseRadius * (1 + (e._leadK - 1) * (FL.radK ?? 0.5));
-        e._leadRate = FL.rate || 1.18;
+        e._leadRate = e._enraged ? 1.42 : FL.rate || 1.18;
+        if (!e._enraged && g.state === 'play' && !(e.post && e.post.asleep) && e.hp > 0 && e.hp <= e.maxHp * 0.42) {
+          e._enraged = true;
+          e.spdK = Math.max(e.spdK || 1, 1.25);
+          if (e.gd) { e.gd.v = Math.min(e.gd.max, e.gd.v + e.gd.max * 0.45); e.guardDownT = 0; }
+          if (e.mech) { e.mech.flash = 1; e.mech.sq = -0.18; }
+          const pl = g.player;
+          if (pl && pl.alive && hyp(pl.x - e.x, pl.z - e.z) < 4.5) {
+            const dx = pl.x - e.x, dz = pl.z - e.z, d = hyp(dx, dz) || 1;
+            pl.vx += (dx / d) * 14; pl.vz += (dz / d) * 14;
+          }
+          g.fx.shake && g.fx.shake(0.24);
+          this._startBannerCast(sq, this._variantOf(sq), true);
+        }
       } else if (e._leadK !== undefined && e._leadK > 1.001) {
         e._leadK = damp(e._leadK, 1, 8, dt); if (e._leadK < 1.005) e._leadK = 1;
         if (e.mech) e.mech.scale = e._baseScale * e._leadK;
@@ -1093,11 +1296,68 @@ export class Formations {
       }
     }
   }
+  _tickBanners(dt) {
+    const g = this.g, now = g.time;
+    for (const sq of this.T.all) {
+      if (!sq.tpl || sq.broken) { if (sq.cast || sq.prism || sq.bLaser) this._endBannerFx(sq); continue; }
+      const L = sq.leader;
+      if (!L || !L.alive) { if (sq.cast || sq.prism || sq.bLaser) this._endBannerFx(sq); continue; }
+      const tg = sq.target && sq.target.alive !== false ? sq.target : g.player;
+      if (sq.cast) {
+        if (L.stunT > 0 || L.guardDownT > now) {
+          if (sq.cast.h) sq.cast.h.cancel();
+          sq.cast = null;
+          this._say(sq, L.x, L.z, ['Bell dropped!', 'BANNER INTERRUPTED'], 'int', 2, this.war ? 'grim' : 'cozy');
+        } else {
+          sq.cast.t += dt;
+          if (sq.cast.h) { sq.cast.h.x = L.x; sq.cast.h.z = L.z; }
+          if (sq.cast.t >= sq.cast.T) {
+            const C = sq.cast; sq.cast = null;
+            if (tg) this._fireBanner(sq, L, C.vIdx, C.enrage, tg);
+          }
+        }
+      }
+      if (sq.bLaser) {
+        const B = sq.bLaser;
+        if (L.stunT > 0) { if (B.h) B.h.cancel(); sq.bLaser = null; }
+        else {
+          B.t += dt;
+          const u = Math.min(1, B.t / B.T), a = B.c + B.dir * (-0.52 + 1.04 * u), sx = Math.sin(a), sz = Math.cos(a);
+          const len = this.wallLen(L.x, L.z, sx, sz, Math.min(24, g.world.rayHit(L.x, L.z, sx, sz, 24)));
+          if (B.h) { B.h.x = L.x; B.h.z = L.z; B.h.a = a; B.h.len = len; }
+          const bc = this._stdCol(4), ly = (L.gy || 0) + 2.8;
+          g.fx.beam(L.x, ly, L.z, L.x + sx * len, 1.1, L.z + sz * len, 0xffffff, 0.14, 0.06, 3);
+          g.fx.beam(L.x, ly, L.z, L.x + sx * len, 1.1, L.z + sz * len, bc, 0.3, 0.07, 2.4);
+          if ((B.tk -= dt) <= 0) { B.tk = 0.11; mvKit.strike(g, L, 10, mvKit.inLane(L.x, L.z, a, len, 1.4), 0, sx, sz); g.fx.sparks(L.x + sx * len, 1.0, L.z + sz * len, 2, bc, 4); }
+          if (B.t >= B.T) { if (B.h) B.h.cancel(); sq.bLaser = null; }
+        }
+      }
+      if (sq.prism) {
+        const PR = sq.prism;
+        if (L.stunT > 0) { for (const h of PR.hs) if (h) h.cancel(); sq.prism = null; }
+        else {
+          PR.t += dt; PR.a += 0.78 * dt;
+          const bc = this._stdCol(4), ly = (L.gy || 0) + 2.9, fire = (PR.tk -= dt) <= 0;
+          if (fire) PR.tk = 0.11;
+          for (let i = 0; i < 4; i++) {
+            const a = PR.a + i * 1.5708, sx = Math.sin(a), sz = Math.cos(a);
+            const len = this.wallLen(L.x, L.z, sx, sz, Math.min(19, g.world.rayHit(L.x, L.z, sx, sz, 19)));
+            const h = PR.hs[i]; if (h) { h.x = L.x; h.z = L.z; h.a = a; h.len = len; }
+            g.fx.beam(L.x, ly, L.z, L.x + sx * len, 1.1, L.z + sz * len, 0xffffff, 0.13, 0.06, 3);
+            g.fx.beam(L.x, ly, L.z, L.x + sx * len, 1.1, L.z + sz * len, bc, 0.28, 0.07, 2.4);
+            if (fire) { mvKit.strike(g, L, 9.5, mvKit.inLane(L.x, L.z, a, len, 1.35), 0, sx, sz); g.fx.sparks(L.x + sx * len, 1.0, L.z + sz * len, 2, bc, 4); }
+          }
+          if (PR.t >= PR.T) { for (const h of PR.hs) if (h) h.cancel(); sq.prism = null; }
+        }
+      }
+    }
+  }
 
   // ---------------------------------------------------------------- frame
   update(dt) {
     const g = this.g, pl = g.player, now = g.time;
     this._syncLeaders(dt);
+    this._tickBanners(dt);
     if ((this.chT -= dt) <= 0) { this.chT = 0.2; this._chargers(); }
     if (pl && pl.alive) {
       const dashing = pl.dashT > 0;
@@ -1141,6 +1401,7 @@ export class Formations {
   }
 
   dispose() {
+    for (const sq of this.T.all) this._endBannerFx(sq);
     this.show(false); const sc = this.g.scene;
     for (const k in this.bars) for (const m of this.bars[k]) sc.remove(m);
     for (const f of this.flags) sc.remove(f);

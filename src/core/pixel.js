@@ -294,6 +294,7 @@ void main(){
     float n = hash(floor(sp.y * 180.0) + floor(sp.x * 320.0) * 1.7 + time * 60.0);
     col = mix(col, vec3(n), glitch * 0.09);
   }
+  float permCov = 0.0;
   if (wipe.z > 0.0 && wipeFx.x < -0.5) {
     /* artistic eclipse dissolve: a diagonal shadow-band sweeps across the model on whole art pixels using 8x8 Bayer dithering and a rose-gold Chorus seam */
     vec2 ap = floor(uv * compSize);
@@ -308,17 +309,34 @@ void main(){
     float bth = (bv * 4.0 + b2 + 0.5) / 64.0;
     float row = floor(ap.y * 0.5);
     float jtr = (hash(row + floor(time * 8.0) * 13.7) - 0.5) * 0.042 * wipeFx.y;
-    float ax = (vUv.x - wipe.x) * wipe.w * 0.84 + (vUv.y - wipe.y) * 0.54 + jtr;
-    float cov = clamp((wipe.z - abs(ax)) / 0.135, 0.0, 1.0);
     vec2 buv = uv + vec2(jtr * 0.12, 0.0);
     vec4 b4 = texture2D(tCompB, buv);
-    float sil = max(mk, b4.a);
-    if (sil > 0.5 && cov > 0.0) {
-      float edgeK = cov * (1.0 - cov) * 4.0;
-      float seamSpark = step(abs(cov - bth), 0.055) * edgeK * wipeFx.y;
-      vec3 ghost = texture2D(tCompB, buv + vec2(2.0 / compSize.x, 0.0)).rgb;
-      if (cov > bth) col = b4.rgb + ghost * vec3(0.40, 0.12, 0.36) * edgeK * wipeFx.y + vec3(0.55, 0.26, 0.48) * seamSpark;
-      else col = mix(col, col * vec3(0.90, 0.80, 0.98) + ghost * vec3(0.30, 0.08, 0.26), edgeK * 0.65) + vec3(0.50, 0.36, 0.24) * seamSpark;
+    if (wipeFx.z > 0.5) {
+      float diag = vUv.x * 0.72 + (1.0 - vUv.y) * 0.28 + jtr * 0.5;
+      float cov = clamp((wipe.z - 0.20 - diag) / 0.16, 0.0, 1.0);
+      if (cov > 0.0) {
+        float edgeK = cov * (1.0 - cov) * 4.0;
+        float seamSpark = step(abs(cov - bth), 0.055) * edgeK * wipeFx.y;
+        vec3 ghost = texture2D(tCompB, buv + vec2(2.0 / compSize.x, 0.0)).rgb;
+        if (cov > bth) {
+          col = b4.rgb + ghost * vec3(0.40, 0.12, 0.36) * edgeK * wipeFx.y + vec3(0.55, 0.26, 0.48) * seamSpark;
+          mk = b4.a;
+          permCov = 1.0;
+        } else {
+          col = mix(col, col * vec3(0.90, 0.80, 0.98) + ghost * vec3(0.30, 0.08, 0.26), edgeK * 0.65) + vec3(0.50, 0.36, 0.24) * seamSpark;
+        }
+      }
+    } else {
+      float ax = (vUv.x - wipe.x) * wipe.w * 0.84 + (vUv.y - wipe.y) * 0.54 + jtr;
+      float cov = clamp((wipe.z - abs(ax)) / 0.135, 0.0, 1.0);
+      float sil = max(mk, b4.a);
+      if (sil > 0.5 && cov > 0.0) {
+        float edgeK = cov * (1.0 - cov) * 4.0;
+        float seamSpark = step(abs(cov - bth), 0.055) * edgeK * wipeFx.y;
+        vec3 ghost = texture2D(tCompB, buv + vec2(2.0 / compSize.x, 0.0)).rgb;
+        if (cov > bth) col = b4.rgb + ghost * vec3(0.40, 0.12, 0.36) * edgeK * wipeFx.y + vec3(0.55, 0.26, 0.48) * seamSpark;
+        else col = mix(col, col * vec3(0.90, 0.80, 0.98) + ghost * vec3(0.30, 0.08, 0.26), edgeK * 0.65) + vec3(0.50, 0.36, 0.24) * seamSpark;
+      }
     }
   } else if (wipe.z > 0.0 && wipeFx.x > 0.0) {
     // staged reveal: the picture is cut into tiles that turn over one at a time as the edge reaches them,
@@ -358,7 +376,7 @@ void main(){
     }
   }
   vec3 bl = texture2D(tBloom, uv).rgb;
-  col += sqrt(bl) * bloom * (1.0 - mk * 0.55);
+  col += sqrt(bl) * bloom * (1.0 - mk * 0.55) * (1.0 - permCov);
   if (gAmt > 0.0) { // split-tone grade
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(col, col * mix(gShadow, gHigh, smoothstep(0.1, 0.8, lum)), gAmt);

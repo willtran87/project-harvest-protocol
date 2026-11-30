@@ -1,9 +1,11 @@
 # Open work
 
-The pre-`0.2.0` workstreams and merge checks above `e82238b` have been completed (toughness/pacing & mission pars,
-squad guard-break & wall checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-pod bystanders,
-HUD guidance & `1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED`
-seeding, and the mid-line swallowed-comment lint guard).
+The pre-`0.2.0` workstreams and post-`9400db8` expansions have been completed (toughness/pacing & mission pars, squad
+guard-break & wall checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-pod bystanders, HUD
+guidance & `1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED` seeding,
+swallowed-comment & WebGL/`PointLight` lint guards, exotic chassis/heads/tails, expanded ranged arsenal & 3D munitions,
+back-unit overhaul, chiaroscuro campaign chapters & Hub Journal, stereo score/voices, War Frame Bay & Hub perf budgets,
+and 100% `checkJs` across all 268 `.js`/`.mjs` files).
 
 ## Known gaps accepted for now
 

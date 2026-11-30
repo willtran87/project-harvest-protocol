@@ -1124,11 +1124,17 @@ if (app && DEBUG) window.__hpFaults = FAULTS;
 if (app && DEBUG) window.__hp = {
   // deterministic capture: hold(true) stops the frame loop, step(dt, n) advances the game exactly n fixed steps and draws
   hold(on = true) { app.hold = !!on; },
-  // draw = false simulates without drawing all but the last step: a software renderer (CI) takes about a second a frame
+  // draw = false simulates without drawing (for n > 1, draws only the last step): a software renderer (CI) takes ~0.5-1 s a frame
   step(dt = 1 / 60, n = 1, draw = true) {
     app.hold = true;
     const px = app.px, real = px.render;
-    try { for (let i = 0; i < n; i++) { px.render = draw || i === n - 1 ? real : () => {}; app.step(dt); } } finally { px.render = real; }
+    const camOnly = (_sc, d = 0.016) => {
+      if (px.zoomHold > 0) px.zoomHold -= d;
+      const zt = px.zoomHold > 0 ? Math.max(px.zoomTo, px.zoomBase) : px.zoomBase, k = Math.min(1, d * (zt > px.zoom ? 3.2 : 1.6));
+      px.zoom += (zt - px.zoom) * k; px._lift += (px.lift - px._lift) * Math.min(1, d * 5);
+      px._updateCamera();
+    };
+    try { for (let i = 0; i < n; i++) { px.render = draw || (n > 1 && i === n - 1) ? real : camOnly; app.step(dt); } } finally { px.render = real; }
   },
   layout: () => (app.battle && app.battle.world.plan ? app.battle.world.plan.check(app.battle) : ['no level']),
   topDown: (size = 1024) => (app.battle && app.battle.world.plan ? app.battle.world.plan.topDown(app.battle, size).toDataURL('image/png') : null),

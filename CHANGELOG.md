@@ -6,6 +6,34 @@ Newest first. Version numbers follow `package.json`; the build id on the title s
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
 
+### Exotic parts, ranged & back overhauls, chapters, journal, audio score and Hub perf (after `9400db8`)
+- **Exotic chassis, heads, tails, and snug monowheel:** twelve bespoke non-walking chassis across four waves — Archimedes
+  screws, whirling Lazy Susan / gyro-top, steamroller drum, fajita airboat sled, conveyor hotpot / orbital pontoon,
+  waffle-iron jaw-trap, gelato resurfacer / cryo-sled, eggbeater / Tesla-coil skates, mortar & pestle pile-driver, gravy
+  sidewheeler, wind-up escapement, and dim-sum minelayer trolley (`mech/legs-exotic*.js`, `game/exoticlegs*.js`) — plus a
+  resized snug wide monowheel (`legs_hotwheel`), twelve standalone appliance/creature heads (`mech/heads-exotic.js`) with
+  per-head signature mechanics across all 61 heads (`mech/head-sigs.js`), and twenty expansion tail rigs across eight
+  non-spine kinematic archetypes (`mech/tails-exotic.js`, `game/tailfx-exotic.js`).
+- **Expanded ranged arsenal, 3D munitions, and back-unit overhaul:** sixteen new ranged weapons with Cozy/War models and
+  trigger/beam/projectile mechanics (`mech/weapons-new.js`, `game/rangedmech.js`); ten pooled 3D direct & lobbed munition
+  archetypes, curved melee slash arcs, continuous beams, and material blast/zone profiles (`gfx/proj-shapes.js`,
+  `tests/projectile-fx.browser.mjs`); twelve new shoulder heavy weapons & tactical packs plus nine species packs, active
+  payoffs on former pure passives, and dual-mount (`bl` + `br`) stacking across all 46 active back units
+  (`mech/backs-new.js`, `game/backmech.js`, `tests/backs.browser.mjs`), bringing the catalogue to 464 parts across 15
+  part kinds, 44 pilots, and 29 extensions.
+- **Chiaroscuro campaign chapters and Hub Journal:** four new 3-act procedural 3D still-life chapters (`break` on `m5`,
+  `nursery` on `m7`, `guardian` on `m8`, and `epilogue` on `m10` in `gfx/still-life-*.js`, `data/vignettes.js`) alongside
+  the cold-open `intro`; new **Recipe Book / Chronicle** Hub tab (`ui/journal.js`, `data/journal-data.js`) with 3-act
+  triptych reel previews & replay, sortie/course logs with briefing and debrief replay, and evolving cast dossiers.
+- **Generative audio score and weapon voices:** continuous stereo room/Chorus beds, tempo-synced damped stereo delay,
+  16-bar B-sections, and boss harmonic tension (`core/audio-score.js`), plus distinct Market & War continuous weapon
+  loops and fire voices (`core/audio-voices.js`) isolated from SFX voice stealing.
+- **War-layer Frame Bay, fast swaps, Hub budgets, and 100% `checkJs`:** bespoke War-layer Frame Bay rig with armoured
+  turntable, gantry arms, racks, telemetry desk, and T.A.B.S. on watch (`game/hangar-war.js`); fast-path Hangar preview
+  swaps (`mech/quick-swap.js`), shared thumbnail renderer with idle offscreen deferral, and `PointLight` scene parity
+  enforced by `tests/lint.mjs`, `perf/hub-budget.browser.mjs`, and `ui/hangar-clicks.browser.mjs`; 100% JSDoc
+  `// @ts-check` + `checkJs: true` across all 268 `.js`/`.mjs` files (`tsconfig.json`, `docs/TYPES.md`).
+
 ### Performance, formations, bosses, entrances and closing (after `e82238b`)
 - **Stepped loading and zero-late-compile warm-up:** missions build one step per frame behind a plain-DOM mission card
   with roster portraits, map preview, counterplay tips, deploy gate, and an ambient bed (`ui/loading.js`,

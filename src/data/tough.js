@@ -17,8 +17,8 @@ export const TOUGH = {
   soft: 0.2,     // helpers a boss summons or a courier calls take this share of their kind's increase (spawn option `soft`)
   prime: 0.8,      // "x_" variants already carry 2.3x their base: this much of the base kind's factor on top
   dmg: 0.55,       // damage dealt by a kind whose hull was raised (bosses and swarm excluded)
-  pace: 2.8,       // the director's gap between reinforcement groups (1.6 before the armour pass, 2.2 before the second pass)
-  awake: 0.58,     // share of a mission's cap on frames awake at once that the director keeps (director.js; the armour pass and the second pass pay with this: 0.78 before the second)
+  pace: 2.35,      // the director's gap between reinforcement groups (tightened so denser mixed squads keep arriving)
+  awake: 0.78,     // share of a mission's cap on frames awake at once that the director keeps
   lead: 1.42,      // hull of a formation's first leader (formations.js applies it once, as the squad forms up)
   // staged damage: crossing each mark is a visible break and a short reel
   marks: [0.75, 0.5, 0.25],
@@ -38,15 +38,15 @@ export const TOUGH = {
   // a lifted kind, on top of `dmg`, against what it dealt before this pass. Fire rate is unchanged. What keeps a mission
   // winnable is the frame budget (`awake`), the reinforcement pace, thinner groups (`few`, `fewDir`) and fewer big marked moves
   // (`moveGap`), not softer hits.
-  ceilK: 0.8,    // the director's hard ceiling on frames engaged at once (director.js BUDGET.frames0, 16) is this share of it: woken posts stand down above it
-  floorK: 0.65,   // the director's smallest cap on frames awake (director.js BUDGET.floor, 8) is this share of it: without it `awake` could not take a mission below 8
+  ceilK: 1.0,    // the director's hard ceiling on frames engaged at once
+  floorK: 0.8,    // the director's smallest cap on frames awake
   moveGap: 1.0,  // a lifted kind's wait between its big marked moves (moves.js) is this much longer
   liftDmg: 1.5,
   liftDmgBy: { shield: 1.7, charger: 1.7, heavy: 1.7, flamer: 1.7, a_wall: 1.7, a_wall_b: 1.7, a_hook: 1.7, a_brawl: 1.75 }, // front-liners the most
   liftDmgElite: 1.75, // PRIME variants and elites
   liftDmgSwarm: 1.2,  // the swarm's marked group attacks, the least
-  few: 0.35,      // a scripted round (exterminate / hunt waves) brings this share of its ordinary frames (at least one of each); swarm and PRIME as written
-  fewDir: 0.6,     // the director's reinforcement groups (and peak pulses) ask for this share of the frames they did (director.js reinforce)
+  few: 0.58,      // a scripted round brings a denser pack of full-hull frames (at least one of each)
+  fewDir: 0.85,    // the director's reinforcement groups arrive as full combined-arms squads
   pay: 0.55,       // coin per kill rises by this share of the kind's lift (kills come slower; coin per minute stays about level)
 };
 // ?tough=off in the address runs the old numbers, for before-and-after measurement

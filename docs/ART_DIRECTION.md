@@ -74,7 +74,7 @@ A part is done when all of these hold:
 
 | Check | Run | What it covers |
 |---|---|---|
-| Attachment audit | `node tests/attachment-audit.mjs` (`-v` lists every fault, `--only=legs,arms,...`, `--quick` market only) | Every legs, arms, head, back (single and pair), shoulder mount, weapon, flair, tier piece, crest, wear and war kit combination: floating (gap over 0.08), buried, feet off the ground. Exits 1 on any fault. About 10 minutes for the full 19,855 combinations. |
+| Attachment audit | `node tests/attachment-audit.mjs` (`-v` lists every fault, `--only=legs,arms,legarm,cable,stow,...`, `--quick` one-layer subset) | Every legs, arms, leg/arm stride clearance (`legarm`), head, back (single and pair), shoulder mount, weapon, flair, tier piece, crest, wear, war kit, cable, and stowed-pose (`stow`) combination: floating (gap over 0.08), buried, feet off the ground. Exits 1 on any fault (`--only=cable,legarm --quick` runs in `npm test`; ~80 min full across all 464 parts). |
 | Gallery | `npx vite`, then open `/gallery.html` | Contact sheets from the live builders: `?set=head|core|arms|legs|weapon|back|shoulder|flair|frames|hostiles&layer=0|1`, or `?set=legs&on=core_mammoth` to see every leg set under one body. |
 | Regression picture set | `node tests/gallery-sink.mjs`, then open `/gallery.html?batch=1` in a front tab | Writes every sheet for both layers to `shots-models/` (not committed). Compare against the previous set after any model change. |
 

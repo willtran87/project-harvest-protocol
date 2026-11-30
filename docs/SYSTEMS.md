@@ -95,8 +95,11 @@ Each fixed step (`1/60 s`, clamped in `App.frame`):
 - **Results & progression (`App.endMission`):** scores par time, hull/flawless bonus, collateral (`mess`), side task,
   site-sweep floor (`fieldFloor`), five per-mission part/mod reward slots (`grantRewards`), challenge cards
   (`scoreCards`), and first-clear topping (`nextTopping`), then writes `save` (`src/core/save.js`).
-- **Cut-scenes (`VignetteStage` in `src/game/vignette.js`):** 3D still-life vignettes (`src/gfx/still-life.js`,
-  `src/data/vignettes.js`) play on cold boot (`intro`) and story transitions without touching battle state.
+- **Cut-scenes (`VignetteStage` in `src/game/vignette.js`):** five 3-act chiaroscuro 3D still-life chapters (`intro`,
+  `break` on `m5`, `nursery` on `m7`, `guardian` on `m8`, and `epilogue` on `m10`; `src/gfx/still-life.js`,
+  `src/gfx/still-life-*.js`, `src/data/vignettes.js`) play at cold boot and campaign milestones, and can be replayed from
+  the Hub's **Recipe Book / Chronicle** journal (`src/ui/journal.js`, `src/data/journal-data.js`) without touching battle
+  state.
 
 ---
 
@@ -111,7 +114,7 @@ and `dispose()` when `App._endBattle()` tears the mission down.
 | File | Owns | Key interface |
 |---|---|---|
 | `pixel.js` | Isometric low-res WebGL 2 renderer, depth/normal outlines, dithered palette quantise, bloom, layer-bleed composite (`alt`) | `PixelRenderer`: `render(scene, dt, alt)`, `setQuality(rows)`, `applyLook(look)`, `worldToScreen(v, out)` |
-| `audio.js`, `music.js` | Procedural WebAudio SFX, voice stealing, stereo/distance attenuation, adaptive battle/boss/hub music, sound captions | `AudioSys`: `play(name, opts)`, `setMusic(id)`, `suspend(on)`; `followBattle(app, dt)` |
+| `audio.js`, `audio-score.js`, `audio-voices.js`, `music.js` | Procedural WebAudio SFX, per-weapon Market/War loop & fire voices, voice stealing, stereo/distance attenuation, generative stereo score & room/Chorus beds, sound captions | `AudioSys`: `play(name, opts)`, `setMusic(id)`, `suspend(on)`; `followBattle(app, dt)` |
 | `input.js` | Keyboard, mouse, and gamepad polling mapped onto logical codes; key and pad rebinding | `Input`: `axis()`, `down(code)`, `hit(...codes)`, `logical(code)`, `endFrame()` |
 | `save.js` | Save schema (`SAVE_VERSION = 5`), migrations, 3 slots, corrupt/newer backups, JSON import/export | `loadSave()`, `writeSave(s)`, `migrate(raw)`, `setSlot(i)`, `exportSave()`, `importSave(str)` |
 | `theme.js` | Active layer (`Theme.name`: `'cozy' \| 'horror'`, `Theme.idx`: `0 \| 1`), colour looks, `[market, war]` text picker | `setTheme(name)`, `tx(pair)`, `w(market, war)`, `LOOKS` |
@@ -125,10 +128,10 @@ and `dispose()` when `App._endBattle()` tears the mission down.
 
 | File | Owns | Key interface |
 |---|---|---|
-| `gfx/build.js`, `lights.js`, `textures.js`, `sprites.js`, `fx.js` | Procedural mesh `Builder`, toon/outline/spring/damage shader, fixed sun+dynamic light pool, procedural ground textures, pooled particles & decals | `Builder`, `toonMat(opts)`, `Fx`: `sparks`, `fire`, `ring`, `dust`, `decal`, `telegraph`, `shake` |
-| `gfx/still-life.js`, `still-life-*.js` | Procedural 3D food still-life props, actors, and sculpts for story vignettes | Used by `game/vignette.js` and `vignette-score.js` (`src/data/vignettes.js`) |
-| `mech/parts.js`, `mods.js`, `extras-data.js`, `tailmantle-data.js`, `frame-data.js`, `defence-data.js` | 219 parts across 7 core slots + tail, mantle, shoulder mounts, weapon mods, dashes, pilots, extensions, `computeStats` | `PARTS`, `PART_LIST`, `PILOTS`, `EXTS`, `computeStats(loadout, extra)` |
-| `mech/mech.js`, `animal.js`, `cores-cozy.js`, `species-build.js`, `builders.js`, `legs-new.js`, `legs-polish.js`, `tails.js`, `shoulders.js` | Assembles a playable or hostile `Mech` with planted-foot IK, recoil/flinch (`anim.js`), species heads/bodies/tails/shoulders, and LOD/draw-call baking (`bake.js`) | `new Mech(loadout, paint, opts)`, `update(dt, pose)`, `place(x, z, yaw)`, `dispose()` |
+| `gfx/build.js`, `lights.js`, `textures.js`, `sprites.js`, `proj-shapes.js`, `fx.js` | Procedural mesh `Builder`, toon/outline/spring/damage shader, fixed sun+dynamic light pool, procedural ground textures, 10 pooled 3D munition geometries, pooled particles & decals | `Builder`, `toonMat(opts)`, `buildMunitionGeos(food)`, `Fx`: `sparks`, `fire`, `ring`, `dust`, `decal`, `telegraph`, `shake` |
+| `gfx/still-life.js`, `still-life-*.js` | Procedural 3D food still-life props, actors, sculpts, and the 5 chiaroscuro campaign chapters | `STILL_LIFE`, used by `game/vignette.js`, `vignette-score.js`, and `ui/journal.js` |
+| `mech/parts.js`, `mods.js`, `extras-data.js`, `tailmantle-data.js`, `frame-data.js`, `defence-data.js`, `head-sigs.js`, `limb-sigs.js` | 464 parts across 15 part kinds (`head`, `core`, `arms`, `legs`, `weapon`, `back`, `tail`, `mantle`, `shoulder`, `wmod`, `dash`, `tune`, `perk`, `pattern`, `flair`), per-head/limb signatures, 44 pilots, 29 extensions, `computeStats` | `PARTS`, `PART_LIST`, `PILOTS`, `EXTS`, `HEAD_MECH`, `computeStats(loadout, extra)` |
+| `mech/mech.js`, `animal.js`, `heads-exotic.js`, `cores-cozy.js`, `species-build.js`, `builders.js`, `weapons-new.js`, `backs-new.js`, `legs-new.js`, `legs-exotic*.js`, `legs-polish.js`, `tails.js`, `tails-exotic.js`, `shoulders.js`, `quick-swap.js` | Assembles a playable or hostile `Mech` with planted-foot IK, recoil/flinch (`anim.js`), species & exotic heads/bodies/chassis/weapons/backs/tails, fast Hangar swaps (`applyLoadoutFast`), and LOD/draw-call baking (`bake.js`) | `new Mech(loadout, paint, opts)`, `applyLoadoutFast(mech, loadout)`, `update(dt, pose)`, `place(x, z, yaw)`, `dispose()` |
 | `mech/stow.js` | Packs any `Mech` into a compact crate/pod pose and animates staged unfolding or hangar part bolt-ons | `new Unfold(mech, opts)`, `stowPose(mech)`, `stowClear(mech)`, `boltOn(mech, slot)` |
 | `mech/wires.js`, `warsurf.js`, `detail.js`, `gold.js`, `soft.js`, `wear.js` | Layer-specific frame dressing (war cables/plates/lamps vs. market softness, hats, and gilded trim) | Called from `Mech` assembly and damage thresholds (`game/framefx.js`) |
 
@@ -141,12 +144,13 @@ and `dispose()` when `App._endBattle()` tears the mission down.
 | `level.js`, `structures.js`, `destruct.js`, `supports.js` | Buildings, walk-on bridge decks, zip lines, breakable obstacles, structural support graph so unsupported roofs/spans collapse | `Level`, `Structures` (`heightAt`, `goal`), `Destruct` (`hung`, `damageObstacle`) |
 | `content.js`, `events.js`, `machines.js`, `zones.js`, `cozy.js`, `bystanders.js`, `trunks.js` | Side objectives, timed arena hazards, interactive machines (`G`), ground pools/dishes/mend orbs, bystanders/sleeper pods, Chorus trunk cables | `Content`, `Zones` (`orb`, `addZone`), `Cozy`, `Trunks` |
 | `vehkit.js`, `tram.js`, `convoy.js`, `parked.js`, `vehicles-friendly.js`, `hvehicles.js`, `vehmissions.js` | Shared vehicle chassis/physics (`vehkit.js`), rideable tram/ferry/cable car/gun truck/scooter, escort convoy, alarmed parked vans, 8 hostile vehicle types, mission vehicle set-pieces | `FriendlyVehicles`, `HostileVehicles` (`HVEH_DEFS`), `VehMissions` (`prepare`, `update`) |
+| `hangar.js`, `hangar-war.js`, `title-diorama.js` | Market Kitchen and War Frame Bay 3D turntable scenes (`PointLight` parity = `2`) and title plaza diorama | `buildHangar(prog, rec)`, `buildDiorama()` |
 
 ### Combat, AI, Entrances & Bosses (`src/game/`, `src/data/`)
 
 | File | Owns | Key interface |
 |---|---|---|
-| `player.js`, `weaponmech.js`, `combat.js`, `munitions.js`, `status.js` | Player movement, heat, dash/parry, per-weapon fire mechanics (charge, spin-up, burst, volley, reload, tether, blades), projectiles, elemental statuses (`chill`, `shock`, `sticky`) | `Player`, `Projectiles`, `Pickups`, `statusHit`, `statusTick` |
+| `player.js`, `weaponmech.js`, `rangedmech.js`, `backmech.js`, `exoticlegs*.js`, `tailfx.js`, `tailfx-exotic.js`, `melee.js`, `combat.js`, `weaponfx.js`, `munitions.js`, `status.js` | Player movement, exotic-chassis dashes/passives, heat, parry, weapon triggers/beams/projectiles, all 46 active/tactical back units & dual-mount stacking, tail rigs, melee strikes, elemental statuses (`chill`, `shock`, `sticky`) | `Player`, `Projectiles`, `Pickups`, `statusHit`, `statusTick` |
 | `enemies.js`, `archetypes.js`, `swarm.js`, `framepool.js`, `framefx.js`, `remains.js` | Hostile `Enemy` state/brains (`ENEMY_DEFS`), 13 specialist archetypes (`ARCH_DEFS`), instanced/grouped swarms (`HORDES`), pooled hostile `Mech` frames, 75/50/25% damage states, war-layer frame splits & pilot recovery | `Enemy`, `Swarm`, `FramePool` (`take`, `give`, `want`, `prebuildSteps`), `Remains` |
 | `armour.js`, `defencefx.js`, `control.js`, `data/tough.js`, `data/control.js` | Directional front/flank/back armour multipliers, weapon-class matchups (`rapid`, `heavy`, `beam`, `area`), breakable guard meters, stagger/parry reward caps, diminishing stun/slow control rules | `Armour` (`hit`, `weaponClass`, `priorityTarget`), `control`, `TOUGH`, `ARMOUR` | |
 | `tactics.js`, `formations.js`, `roles.js`, `modifiers.js`, `data/squads.js` | Squad templates (`wall`, `hammer`, `screen`, `pack`, `column`, `nest`, `lance`), slot keeping, linked shield walls, role coordination, elite modifiers | `Tactics` (`plan`, `waveOpts`, `keepForm`, `wallHit`, `priority`, `readout`) |
@@ -154,11 +158,11 @@ and `dispose()` when `App._endBattle()` tears the mission down.
 | `entries.js`, `entries-kit.js`, `entries-sky.js`, `entries-veh.js`, `entries-level.js`, `entries-story.js`, `entries-ways.js`, `drops.js`, `data/entries.js`, `data/entryways.js` | Entrance registry ("nothing just appears"): pods, gliders, carriers, doors, lifts, hatches, breaches, tram/ferry landings, burrows, market cakes/war taps | `Entries` (`launch`, `arrived`, `standDown`, `flush`), `Drops` (`incoming`, `playerStart`, `extract`) |
 | `moves.js`, `telegraph.js` | Ground-marked hostile and boss attacks (lanes, cones, circles, rings, chases, lobbed charges) and strike resolution | `sigTick(battle, dt)`, `battle.tele` |
 | `bosskit.js`, `bosses.js`, `bossstage.js`, `bosscover.js`, `bossphase.js`, `miniboss.js`, `finale.js`, `data/bosses.js`, `data/minibosses.js`, `data/finales.js` | Shared boss state machine (phases, breakable parts, weak arcs, channels, feints, punish windows, retry-at-boss), Giraffe & Overmind bespoke stages, boss-fight bystander cover rules, per-mission mini-bosses, non-boss finales | `BossKit`, `bossFight(battle)`, `startAtBoss(battle)`, `Finale` |
-| `cine.js`, `outro.js`, `vignette.js`, `marks.js`, `warmlist.js` | Fly-ins & boss cards + results postcard capture (`cine.js`), victory coin-stream & crate pickup (`outro.js`), story vignettes (`vignette.js`), unified objective/side beacon colours (`marks.js`), warm-up registrations (`warmlist.js`) | `Cine`, `Outro`, `VignetteStage`, `ink(kind)`, `MARK_LABEL` |
+| `cine.js`, `outro.js`, `vignette.js`, `vignette-score.js`, `marks.js`, `warmlist.js` | Fly-ins & boss cards + results postcard capture (`cine.js`), victory coin-stream & crate pickup (`outro.js`), story vignettes & chapter score (`vignette.js`, `vignette-score.js`), unified objective/side beacon colours (`marks.js`), warm-up registrations (`warmlist.js`) | `Cine`, `Outro`, `VignetteStage`, `ink(kind)`, `MARK_LABEL` |
 
 ### UI (`src/ui/`)
 
 | File | Owns | Key interface |
 |---|---|---|
-| `ui.js`, `hangar-ui.js`, `orders.js`, `thumbs.js`, `portraits.js` | Title, pause, settings/rebinding, results, epilogue, kitchen/frame bay (`hangar-ui.js`), order sheet (`orders.js`), cached part/frame thumbnails, 2D canvas portraits | `UI`: `showTitle`, `showHub(tab)`, `renderHub`, `showHud(battle)`, `showResult`, `dialogue(id, cb)` |
+| `ui.js`, `hangar-ui.js`, `hangar-chips.js`, `orders.js`, `journal.js`, `thumbs.js`, `portraits.js` | Title, pause, settings/rebinding, results, epilogue, kitchen/frame bay (`hangar-ui.js`, `hangar-chips.js`), order sheet (`orders.js`), Recipe Book / Chronicle journal (`journal.js`, `data/journal-data.js`), shared-renderer part/still-life thumbnails, 2D canvas portraits | `UI`: `showTitle`, `showHub(tab)`, `renderHub`, `showHud(battle)`, `showResult`, `dialogue(id, cb)` |
 | `hudx.js`, `bossbar.js`, `squadmark.js`, `marklabels.js`, `loading.js`, `faultui.js`, `tunepanel.js` | In-battle HUD (prioritised banner queue with `'win'`, `'obj:*'`, `'fluff'`, `'safe'` tags, ability bar, minimap, sound captions), segmented boss/part bar, squad formation pips, world-space objective labels, loading card, fault toasts/panels, live backquote tuning panel | `hudx.banner`, `BossBar`, `openLoading`/`closeLoading`, `toast`/`panel` |

@@ -59,12 +59,18 @@ export const ARCH_DEFS = {
   a_trapper: { name: ['Syrup Slinger', 'Snare Frame'], arch: 'trapper', ai: 'a_trapper', hp: 165, speed: 5.8, radius: 1.0, scrap: 24, scale: 0.84, cost: 3.5, range: 20, pal: P(0xf6d898, 0xc8781e, 0xffb84a, 0x685648, 0xb84ad8, 0xe050ff),
     lo: { legs: 'legs_crab', core: 'core_waffle', head: 'head_newt', arms: 'arms_tongs', wl: 'w_needle', wr: 'w_needle' } },
   a_snare: { name: ['Sticky Tart', 'Jaw Snare'], arch: 'snare', ai: 'a_snare', hp: 26, speed: 0, radius: 0.55, scrap: 0, model: 'roller', scale: 0.55, cost: 0.25, base: 'swarm', pal: P(0xf6d898, 0xc8781e, 0xf09020, 0x58485e, 0xb84ad8, 0xe050ff) },
+  a_laser: { name: ['Crème Torch', 'Prism Frame'], arch: 'laser', ai: 'a_laser', hp: 155, speed: 5.5, radius: 1.0, scrap: 24, scale: 0.84, cost: 3.5, range: 28, pal: P(0xfff2d6, 0x28a8d8, 0x6ef0ff, 0x4e6072, 0x1ec8ff, 0x5af4ff),
+    lo: { legs: 'legs_rj', core: 'core_parfait', head: 'head_owl', arms: 'arms_light', wl: 'w_laser', wr: 'w_laser' } },
+  a_lobber: { name: ['Custard Pitcher', 'Saturation Frame'], arch: 'lobber', ai: 'a_lobber', hp: 165, speed: 4.9, radius: 1.05, scrap: 24, scale: 0.86, cost: 4, range: 28, pal: P(0xfff0b8, 0xe87828, 0xffbe3a, 0x62584c, 0xe86418, 0xff8a24),
+    lo: { legs: 'legs_crab', core: 'core_bao', head: 'head_badger', arms: 'arms_mortar', wl: 'w_egg', wr: 'w_grenade' } },
 };
 
 // For the balance pass: what each kind is for, where it could first appear, and its threat per second (the sim's unit: what a
 // standing player takes from one of them). `spawn` is the id to hand to battle.spawnGroup.
 export const ARCH_TABLE = [
   { id: 'a_brawl', first: 'm1', threat: 8.5, role: 'fast plated melee brawler; lunges into a wide cleave and overhead slam' },
+  { id: 'a_laser', first: 'm1', threat: 8, role: 'mobile prism backliner; projects telegraphed tracking lances and twin scissor-sweep beams' },
+  { id: 'a_lobber', first: 'm1', threat: 8, role: 'saturation area lobber; arcs telegraphed shell fans and ring-cage barrages over cover' },
   { id: 'a_trapper', first: 'm2', threat: 7, role: 'flings predictive jaw snares ahead of the player that pin and lock out dash' },
   { id: 'a_split', first: 'm2', threat: 6, role: 'melee slam; divides into two when stopped' },
   { id: 'a_jump', first: 'm2', threat: 7, role: 'leaps over cover onto a marked circle' },
@@ -369,6 +375,73 @@ const MOVES = {
       return true;
     },
   },
+  // Prism frame: projects two angled telegraph beams on both sides of you, then scissors them inward across the middle.
+  a_laser: {
+    cd: [6.5, 9], expose: 1.15, can: (e, t, d) => e.los && d > 5.5 && d < 27,
+    start(e, g, t, M) {
+      if (e._lz && e._lz.h) { e._lz.h.cancel(); e._lz = null; }
+      M.c = Math.atan2(t.x + (t.vx || 0) * 0.25 - e.x, t.z + (t.vz || 0) * 0.25 - e.z);
+      M.span = e.def.elite ? 0.78 : 0.62;
+      M.h = tele(g).lane(e.x, e.z, M.c - M.span, 28, 1.55, 0.9, 'sweep', e);
+      M.h2 = tele(g).lane(e.x, e.z, M.c + M.span, 28, 1.55, 0.9, 'sweep', e);
+      g.audio.playAt('charge', e.x, e.z, { dur: 0.85, vol: 0.42, pitch: 1.25 }); K.say(g, e, 'Mind the glaze!', 'PRISM SWEEP');
+    },
+    run(e, g, dt, t, M) {
+      K.hold(e, dt);
+      if (M.t < 0.9) {
+        K.wind(e, 1.15);
+        if (M.t < 0.5) M.c += clamp(angDiff(M.c, K.aimAt(e, t)), -1.8 * dt, 1.8 * dt);
+        K.face(e, M.c);
+        for (const [h, s] of [[M.h, -1], [M.h2, 1]]) if (h) { const a = M.c + s * M.span; h.x = e.x; h.z = e.z; h.a = a; h.len = beamStop(g, e, Math.sin(a), Math.cos(a), 28); }
+        return false;
+      }
+      if (!M.live) {
+        M.live = true; if (M.h2) M.h2.cancel(); M.h2 = null;
+        M.l1 = tele(g).lane(e.x, e.z, M.c - M.span, 28, 1.35, 1.15, 'sweep', e); M.l1.full = true;
+        M.l2 = tele(g).lane(e.x, e.z, M.c + M.span, 28, 1.35, 1.15, 'sweep', e); M.l2.full = true;
+        g.audio.playAt('rail', e.x, e.z, { vol: 0.55, pitch: 1.35 });
+      }
+      const dur = 1.15, u = Math.min(1, (M.t - 0.9) / dur), end = e.def.elite ? -0.38 : -0.16;
+      const cur = M.span + (end - M.span) * u, bc = war() ? 0x4af4ff : 0xff8ad8;
+      K.face(e, M.c); M.tk = (M.tk || 0) - dt;
+      const fireTick = M.tk <= 0; if (fireTick) M.tk = 0.1;
+      for (const [h, s] of [[M.l1, -1], [M.l2, 1]]) {
+        const a = M.c + s * cur, sx = Math.sin(a), sz = Math.cos(a), len = beamStop(g, e, sx, sz, 28);
+        if (h) { h.x = e.x; h.z = e.z; h.a = a; h.len = len; }
+        g.fx.beam(e.x + sz * s * 0.45, 1.75, e.z - sx * s * 0.45, e.x + sx * len, 1.2, e.z + sz * len, 0xffffff, 0.14, 0.06, 3);
+        g.fx.beam(e.x + sz * s * 0.45, 1.75, e.z - sx * s * 0.45, e.x + sx * len, 1.2, e.z + sz * len, bc, 0.3, 0.07, 2.4);
+        if (fireTick) {
+          K.strike(g, e, 10.5, K.inLane(e.x, e.z, a, len, 1.3), 0, sx, sz);
+          g.fx.sparks(e.x + sx * len, 1.0, e.z + sz * len, 2, bc, 5);
+        }
+      }
+      if (u >= 1) {
+        if (M.l1) M.l1.cancel(); if (M.l2) M.l2.cancel();
+        if (e.def.elite && g.zones) { const d = Math.min(18, hyp(t.x - e.x, t.z - e.z)); g.zones.add({ x: e.x + Math.sin(M.c) * d, z: e.z + Math.cos(M.c) * d, r: 2.8, t: 3.5, type: 'burn', dmg: 6 * e.dmgMul, team: 1 }); }
+        return true;
+      }
+      return false;
+    },
+  },
+  // Saturation lobber: rings your position with telegraphed mortar circles (one gap out) plus a delayed centre shell.
+  a_lobber: {
+    cd: [7, 9.5], expose: 1.15, can: (e, t, d) => d > 6.5 && d < 28 && !!gLob(e),
+    start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.8, 0.72, 'blast', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.68, vol: 0.35, pitch: 0.9 }); K.say(g, e, 'Fresh custard!', 'RING BARRAGE'); },
+    run(e, g, dt, t, M) {
+      K.hold(e, dt); K.face(e, K.aimAt(e, t)); M.h.x = e.x; M.h.z = e.z;
+      if (M.t < 0.72) { K.wind(e, 1.2); return false; }
+      const cx = t.x + (t.vx || 0) * 0.55, cz = t.z + (t.vz || 0) * 0.55, n = e.def.elite ? 7 : 6, gap = (Math.random() * n) | 0, r0 = 4.6;
+      for (let i = 0; i < n; i++) {
+        if (i === gap) continue;
+        const a = (i / n) * Math.PI * 2, p = g.world.freePoint(cx + Math.cos(a) * r0, cz + Math.sin(a) * r0, 0, 1.2);
+        lobTele(g, e, p.x, p.z, 0.95 + i * 0.05, 2.6, 25, i % 2 === 0 ? 'slow' : null);
+      }
+      const cp = g.world.freePoint(cx, cz, 0, 0.8);
+      lobTele(g, e, cp.x, cp.z, 1.28, 3.1, 30, e.def.elite ? 'burn' : 'slow');
+      g.audio.playAt('mortar', e.x, e.z, { vol: 0.6, pitch: 1.05 }); if (e.mech) e.mech.backFire(1.1);
+      return true;
+    },
+  },
   // Conductor: a wide sweep on the downbeat.
   a_conduct: {
     cd: [8, 11], expose: 1.1, can: (e, t, d) => e.los && d < 10.5,
@@ -404,6 +477,20 @@ const MOVES = {
   },
 };
 const FIELD = 7.5;
+function beamStop(g, e, sx, sz, max) {
+  let len = Math.min(max, g.world.rayHit(e.x, e.z, sx, sz, max));
+  if (g.tactics && g.tactics.wallLen) len = g.tactics.wallLen(e.x, e.z, sx, sz, len);
+  return len;
+}
+function gLob(e) { return e.game && e.game.proj; }
+function lobTele(g, e, x, z, T, r, dmg, zoneType) {
+  if (!g.proj) return;
+  if (g.proj.lobClear && !g.proj.lobClear(e.x, e.z, x, z, 4.5)) return;
+  const h = tele(g).circle(x, z, r, T, 'blast', null);
+  const L = g.proj.lob({ team: 1, x0: e.x, y0: 2.2 + (e.gy || 0), z0: e.z, x1: x, z1: z, T, dmg: dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1), aoe: r, hitR: Math.max(0.9, r - 0.9), height: 6.5, over: 4.5, mark: h });
+  if (!L) { h.cancel(); return; }
+  if (zoneType && g.fx && g.fx.later) g.fx.later(T, () => { if (g.state === 'play' && g.zones) g.zones.add({ x, z, r: r * 0.85, t: zoneType === 'burn' ? 3.2 : 2.6, type: zoneType, dmg: zoneType === 'burn' ? 5 * (e.dmgMul || 1) : 0, team: 1 }); });
+}
 // the pair's drive down their lane: 11 units in a third of a second, stopped by anything solid
 function drive(e, g, dt, M) {
   const k = M.t - 0.85; if (k > 0.36) return true;
@@ -426,6 +513,8 @@ export function archInit(e, opts) {
   else if (a === 'conduct') e.beat = rand(1, 2.4);
   else if (a === 'relink') { e.scan = 1; e.made = 0; }
   else if (a === 'stalk') e.revealT = 1.5;
+  else if (a === 'laser') e.lzCd = rand(1.1, 2.4);
+  else if (a === 'lobber') e.lobCd = rand(1.0, 2.2);
 }
 
 // Called every frame from Enemy.update before its signature move runs. Sets the direction to walk in (e.amx, e.amz).
@@ -441,6 +530,52 @@ export function archTick(e, dt, tgt, dist, active) {
       keep(e, tgt, dist, 7, 12); break;
     case 'miner': keep(e, tgt, dist, 9, 15); break;
     case 'trapper': keep(e, tgt, dist, 9.5, 16, 0.85); break;
+    case 'laser': {
+      if (!e.mv && e._mvH) { for (const q of e._mvH) if (q) q.cancel(); e._mvH = null; }
+      if (e.mv && e.mv.key === 'a_laser') e._mvH = [e.mv.h2, e.mv.l1, e.mv.l2];
+      const Z = e._lz;
+      if (Z) {
+        if (!active || e.mv || e.exposeT > 0 || (g.tactics && g.tactics.mayAct && !g.tactics.mayAct(e) && !Z.live)) { if (Z.h) Z.h.cancel(); e._lz = null; e.lzCd = 1.4; break; }
+        Z.t += dt; e.vx *= 0.82; e.vz *= 0.82;
+        if (Z.t < 0.6) Z.a += clamp(angDiff(Z.a, K.aimAt(e, tgt)), -1.9 * dt, 1.9 * dt);
+        K.face(e, Z.a);
+        const sx = Math.sin(Z.a), sz = Math.cos(Z.a), len = beamStop(g, e, sx, sz, 28);
+        if (Z.h) { Z.h.x = e.x; Z.h.z = e.z; Z.h.a = Z.a; Z.h.len = len; }
+        if (Z.t < 0.85) { K.wind(e, 0.85); return true; }
+        if (!Z.live) { Z.live = true; if (Z.h) Z.h.cancel(); Z.h = tele(g).lane(e.x, e.z, Z.a, len, 1.35, 0.55, 'sweep', e); Z.h.full = true; g.audio.playAt('rail', e.x, e.z, { vol: 0.45, pitch: 1.5 }); }
+        else Z.a += clamp(angDiff(Z.a, K.aimAt(e, tgt)), -0.55 * dt, 0.55 * dt);
+        const bc = war() ? 0x4af4ff : 0xff8ad8;
+        fx.beam(e.x, 1.75, e.z, e.x + sx * len, 1.2, e.z + sz * len, 0xffffff, 0.12, 0.06, 3);
+        fx.beam(e.x, 1.75, e.z, e.x + sx * len, 1.2, e.z + sz * len, bc, 0.26, 0.07, 2.3);
+        if ((Z.tk -= dt) <= 0) { Z.tk = 0.11; K.strike(g, e, 8.5, K.inLane(e.x, e.z, Z.a, len, 1.25), 0, sx, sz); fx.sparks(e.x + sx * len, 1.0, e.z + sz * len, 2, bc, 4); }
+        if (Z.t >= 1.4) { if (Z.h) Z.h.cancel(); e._lz = null; e.lzCd = rand(2.6, 3.6) / (e._leadRate || 1); }
+        return true;
+      }
+      keep(e, tgt, dist, 12, 21, 0.75);
+      e.lzCd = (e.lzCd ?? 1.6) - dt;
+      if (active && !e.mv && !(e.exposeT > 0) && e.lzCd <= 0 && e.los && dist > 4.5 && dist < 27 && !(g.tactics && g.tactics.mayAct && !g.tactics.mayAct(e))) {
+        const a0 = Math.atan2(tgt.x + (tgt.vx || 0) * 0.28 - e.x, tgt.z + (tgt.vz || 0) * 0.28 - e.z);
+        e._lz = { t: 0, a: a0, tk: 0, live: false, h: tele(g).lane(e.x, e.z, a0, 28, 1.35, 0.85, 'sweep', e) };
+        g.audio.playAt('charge', e.x, e.z, { dur: 0.8, vol: 0.3, pitch: 1.4 });
+        return true;
+      }
+      break;
+    }
+    case 'lobber': {
+      keep(e, tgt, dist, 13, 23, 0.65);
+      e.lobCd = (e.lobCd ?? 1.5) - dt;
+      if (active && !e.mv && !(e.exposeT > 0) && e.lobCd <= 0 && dist > 6 && dist < 28 && !(g.tactics && g.tactics.mayAct && !g.tactics.mayAct(e))) {
+        e.lobCd = rand(2.6, 3.6) / (e._leadRate || 1);
+        const lx = tgt.x + (tgt.vx || 0) * 0.55, lz = tgt.z + (tgt.vz || 0) * 0.55, ba = Math.atan2(lx - e.x, lz - e.z), rx = Math.cos(ba), rz = -Math.sin(ba);
+        for (let i = -1; i <= 1; i++) {
+          const p = g.world.freePoint(lx + rx * i * 3.1, lz + rz * i * 3.1 + (i ? 0 : 0.4), 0, 0.9);
+          lobTele(g, e, p.x, p.z, 0.95 + Math.abs(i) * 0.08, 2.4, 21, i === 0 ? 'slow' : null);
+        }
+        e.tellT = Math.max(e.tellT || 0, 0.35);
+        g.audio.playAt('mortar', e.x, e.z, { vol: 0.5, pitch: 1.15 }); if (e.mech) e.mech.backFire(0.9);
+      }
+      break;
+    }
     case 'brawl': e.spdK = dist > 5 ? 1.15 : 1; keep(e, tgt, dist, 0, 3.0, 0.35); break;
     case 'jump': keep(e, tgt, dist, 11, 19); break;
     case 'hook': keep(e, tgt, dist, 9, 15, 0.5); break;
@@ -582,6 +717,8 @@ export function archDeath(e, silent) {
   if (e.root) e.root.visible = true;
   if (g._leash && g._leash.e === e) endLeash(g, true);
   if (e.chan) { e.chan.h.cancel(); e.chan = null; }
+  if (e._lz && e._lz.h) { e._lz.h.cancel(); e._lz = null; }
+  if (e._mvH) { for (const q of e._mvH) if (q) q.cancel(); e._mvH = null; }
   const live = !silent && g.state === 'play';
   if (!d.arch) { // a small machine that leaves nothing behind can be brought back by a Relink frame
     if (live && !e.mech && !d.holo && !e.isBoss && (!war() || e.type === 'swarm')) noteFallen(g, e.type, e.x, e.z);

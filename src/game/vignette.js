@@ -405,7 +405,9 @@ export class VignetteStage {
 
     const cur = this.acts[actIdx];
     const A = cur.def;
-    const useAlt = !!(A.forceAlt && !this.pureLayer);
+    const S = A.slip;
+    const permDone = !!(S && S.permanent && !this.pureLayer && t >= S.peak);
+    const useAlt = !!((A.forceAlt && !this.pureLayer) || permDone);
     const localT = Math.max(0, t - A.t0);
     const actSpan = Math.max(0.01, A.t1 - A.t0);
     const ak = clamp(localT / actSpan, 0, 1);
@@ -577,15 +579,16 @@ export class VignetteStage {
       }
     }
 
-    // Diagonal 8x8 Bayer-dithered eclipse reveal per act (supports permanent layer shifts!)
-    const S = A.slip;
+    // Diagonal 8x8 Bayer-dithered eclipse reveal per act (supports permanent full-scene layer swaps!)
     let slipK = 0;
     let sweepU = 0.5;
-    if (S && !this.pureLayer && t >= S.start && t <= S.end) {
-      sweepU = clamp((t - S.start) / (S.end - S.start), 0, 1);
-      if (S.permanent) {
-        slipK = smooth(clamp((t - S.start) / Math.max(0.01, S.peak - S.start), 0, 1));
+    const isPermSweep = !!(S && S.permanent);
+    if (S && !this.pureLayer && !permDone && t >= S.start && t <= S.end) {
+      if (isPermSweep) {
+        sweepU = clamp((t - S.start) / Math.max(0.01, S.peak - S.start), 0, 1);
+        slipK = smooth(sweepU);
       } else {
+        sweepU = clamp((t - S.start) / (S.end - S.start), 0, 1);
         slipK = t < S.peak
           ? smooth(clamp((t - S.start) / (S.peak - S.start), 0, 1))
           : smooth(clamp((S.end - t) / (S.end - S.peak), 0, 1));
@@ -612,7 +615,7 @@ export class VignetteStage {
 
     const calm = !!(this.px.reduce && (this.px.reduce.flash || this.px.reduce.distortion));
     let alt = null;
-    if (slipK > 0.01) {
+    if (slipK > 0.002) {
       const cx = lerp(0.24, 0.76, sweepU);
       const cy = lerp(0.66, 0.34, sweepU);
       alt = {
@@ -620,16 +623,16 @@ export class VignetteStage {
         look: otherLook,
         cx,
         cy,
-        r: 0.0001 + slipK * S.band,
+        r: isPermSweep ? (0.001 + slipK * 1.42) : (0.0001 + slipK * S.band),
         aspect: (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720),
         tiles: -1,
-        stray: calm ? 0 : slipK * (S.permanent ? (1 - slipK * 0.65) : 0.85),
-        drain: 0,
+        stray: calm ? 0 : (isPermSweep ? Math.sin(sweepU * Math.PI) * 0.65 : slipK * 0.85),
+        drain: isPermSweep ? 1 : 0,
         calm: 1,
       };
     }
 
-    const capWar = S && S.permanent && !this.pureLayer && t >= S.peak ? !activeWar : activeWar;
+    const capWar = activeWar;
     const capLayerIdx = capWar ? 1 : 0;
 
     let capIdx = -1;

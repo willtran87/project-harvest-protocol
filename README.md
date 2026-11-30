@@ -23,12 +23,12 @@ wakes, including some who had chosen to stay.
 npm install
 npm run dev        # http://127.0.0.1:5199
 npm run build      # static build in dist/
-npm run lint       # syntax pass, swallowed-comment check, and debug-global gate
-npm run typecheck  # TypeScript check over opted-in JS files and data contracts
+npm run lint       # syntax, swallowed-comment, debug-global, and WebGL/PointLight budget checks
+npm run typecheck  # TypeScript checkJs pass over all 268 JS/MJS files and data contracts
 npm run test:quick # fast Node checks without Playwright (~2 min)
 npm test           # the fast suite (build first; set HP_DIST=<dir> to test another build folder)
 npm run test:long  # the nightly set: full attachment audit, seeded layouts, full browser suite
-npm run test:perf  # frame-budget and no-late-shader-compile checks (needs a real GPU)
+npm run test:perf  # mission & Hub frame-budget, fast-swap, and no-late-shader-compile checks (needs a real GPU)
 ```
 
 Node 20 or newer. The browser tests use Playwright; run `npx playwright install chromium` once.
@@ -67,16 +67,22 @@ colour-blind palette, captions for sound cues, and three save slots with export 
 
 In the kitchen (frame bay): hover a part to try it on, click to wear what you own, and use the card's button to buy.
 Anything bought on this visit can be handed back for what you paid until you leave. "Test kitchen" opens a practice
-range with dummies. Outfits (O) keep four named builds; "Pick for me" (P) suggests one.
+range with dummies. Outfits (O) keep four named builds; "Pick for me" (P) suggests one. Alongside the build screen and
+the order sheet, the **Recipe Book / Chronicle** journal replays all five 3D chiaroscuro campaign chapters, mission
+briefings and debriefs, and evolving cast dossiers.
 
 ## Game shape
 
-- 10 missions, each with a market and a war-layer skin. Levels are shaped (trails, islands, lakes, piers, crescents…),
-  split into named districts, and edged by water with banks and bridges, a town on a terrace, or a drop, with a skyline
-  behind. Everything in them breaks.
-- Your frame: head, body, arms, legs, two weapons, two back units, a tail and a mantle, plus mods, a dash, tunes and
-  perks. 50 leg types including a hoop wheel, flyers, coils and carts. Weight is a slope, not a wall: up to 115% of what
-  the legs carry, with handling cut hard past 100%. Before a mission you pick up to three toppings, drinks or sides.
+- 10 missions, each with a market and a war-layer skin, framed by five 3D chiaroscuro still-life chapters (`intro`,
+  `break`, `nursery`, `guardian`, `epilogue`). Levels are shaped (trails, islands, lakes, piers, crescents…), split into
+  named districts, and edged by water with banks and bridges, a town on a terrace, or a drop, with a skyline behind.
+  Everything in them breaks.
+- Your frame: head, body, arms, legs, two weapons, two back units, a tail and a mantle, plus shoulder mounts, weapon
+  mods, a dash drive, tunes, perks, coat patterns and flair. 63 leg types including 12 exotic non-walking chassis
+  (Archimedes screws, whirling Lazy Susan, steamroller drum, airboat skillet, orbital pontoon, waffle-iron jaw-trap,
+  cryo-resurfacer, Tesla skates, mortar pile-driver, sidewheeler, wind-up escapement, minelayer trolley), a snug wide
+  monowheel, flyers, coils and species legs. Weight is a slope, not a wall: up to 115% of what the legs carry, with
+  handling cut hard past 100%. Before a mission you pick up to three toppings, drinks or sides.
 - Hostiles: about 20 frame types plus elite versions, 13 archetypes with a signature move each (burrower, tether, hook,
   cloaked stalker, splitter…), three swarm kinds that arrive in dozens, eight vehicles (troop carrier, siege crawler,
   relay truck, harvester, outriders, gunship, ram truck, dispenser van), a named mini-boss per mission, and the bosses.
@@ -88,10 +94,12 @@ range with dummies. Outfits (O) keep four named builds; "Pick for me" (P) sugges
 - Vehicles: a tram you can ride and call, a convoy to escort (and one to ambush), ferries, a cable car, a gun truck, a
   courier scooter, a supply drone, parked vans with alarms, and traffic that gets out of the way.
   Objective types: clear-out, delivery, hold-out, convoy defence, chase, ace hunt, bosses, plus a side objective each.
-- 219 parts in 7 slots: head, core, arms, legs, left weapon, right weapon, back unit, plus paint.
-  Builds are limited by leg load and core power output.
-- 8 pilots (one seated; a passive plus an active special on F) and 16 extensions (three sockets).
-  These change how the frame plays, not how it looks. Defined in `src/mech/mods.js`.
+- 464 parts across 15 part kinds (`61` heads with per-head signature mechanics, `51` cores, `39` arm sets, `63` leg sets,
+  `69` weapons, `47` back entries including `46` active/tactical packs, `43` tails, `12` mantles, `16` shoulder mounts,
+  `10` weapon mods, `12` dash drives, `6` tunes, `12` perks, `7` patterns, `16` flairs) plus paint. Builds are limited by
+  leg load and core power output.
+- 44 pilots (starter plus one per species; a passive plus an active special on F) and 29 extensions (two to four sockets
+  depending on body size). Defined in `src/mech/mods.js`.
 - Missions pay out a base reward, par-time and hull bonuses, and salvage collected in the field.
   Cleared missions can be replayed at half pay.
 - Progress saves to `localStorage` (`harvest-protocol-save-v1`, plus `-s1` and `-s2` for the other two slots). A save
@@ -106,19 +114,23 @@ conventions.
 - `src/core/pixel.js`: the model-to-pixel-art renderer (low-res isometric render, depth/normal
   outlines, dithered quantise, texel-snapped camera, integer upscale, bloom, glitch).
 - `src/gfx/`: geometry builder and the shared model shader — surface patterns, spring sway, damage states,
-  character mask (`build.js`), particles and effects (`fx.js`), ground textures, 3D vignette props (`still-life.js`).
-- `src/mech/`: part catalogue and stats (`parts.js`), food-animal chassis models (`animal.js`),
-  weapon and back-unit models (`builders.js`),
-  assembly and procedural animation with planted-foot IK (`mech.js`).
-- `src/game/`: arenas and props, wreckage (`wrecks.js`), per-weapon mechanics and effects (`weaponmech.js`, `weaponfx.js`),
-  world/collision/navigation, player, enemies, bosses (`bosskit.js`, `bosses.js`), projectiles, and the mission runtime (`battle.js`).
+  character mask (`build.js`), particles and effects (`fx.js`), 3D munition geometries (`proj-shapes.js`), ground
+  textures, 3D vignette chapters (`still-life.js`, `still-life-*.js`).
+- `src/mech/`: part catalogue and stats (`parts.js`), food-animal and exotic chassis/head/tail models (`animal.js`,
+  `heads-exotic.js`, `legs-exotic*.js`, `tails-exotic.js`), weapon and back-unit models (`builders.js`,
+  `weapons-new.js`, `backs-new.js`), fast Hangar swaps (`quick-swap.js`), and assembly/IK animation (`mech.js`).
+- `src/game/`: arenas and props, wreckage (`wrecks.js`), per-weapon, ranged, back-unit, and exotic-chassis mechanics
+  (`weaponmech.js`, `rangedmech.js`, `backmech.js`, `exoticlegs*.js`, `weaponfx.js`), world/collision/navigation,
+  player, enemies, bosses (`bosskit.js`, `bosses.js`), projectiles, and the mission runtime (`battle.js`).
 - `src/data/`: mission definitions (`missions.js`), bosses (`bosses.js`, `minibosses.js`, `finales.js`), squads (`squads.js`),
-  entrances (`entries.js`, `entryways.js`), toughness and armour (`tough.js`), story script, surges, border themes, vignettes.
+  entrances (`entries.js`, `entryways.js`), toughness and armour (`tough.js`), story script, journal reels/notes/dossiers
+  (`journal-data.js`), surges, border themes, vignettes (`vignettes.js`).
 - `src/ui/`: DOM interface — title and settings, mission loading card (`loading.js`), the build screen (`hangar-ui.js`),
-  the mission list (`orders.js`), dialogue and portraits, the in-battle display (`hudx.js`, `bossbar.js`, `squadmark.js`,
-  `marklabels.js`), results, and the fault notices (`faultui.js`).
+  the mission list (`orders.js`), the campaign journal (`journal.js`), dialogue and portraits, the in-battle display
+  (`hudx.js`, `bossbar.js`, `squadmark.js`, `marklabels.js`), results, and the fault notices (`faultui.js`).
 - `src/types/`: ambient `HP.*` type declarations (`*.d.ts`) verified by `npm run typecheck` and `tests/types/contracts.mjs`.
-- `src/core/audio.js`: synthesised SFX and generative music; there are no audio files.
+- `src/core/audio.js`, `audio-score.js`, `audio-voices.js`: synthesised SFX, per-weapon Market/War voices, and generative
+  stereo music/ambience; there are no audio files.
 - `src/core/report.js`: where faults go (`report`, `guard`), the debug switch, and the browser capability check.
 - `src/core/three-patches.js`: every change made to three.js itself, pinned to its version, with a boot self-test.
 - `src/core/save.js`: the save shape, its migrations, slots, export and import.
@@ -152,19 +164,22 @@ The rest, by folder:
   level is made of and dressed with), `level.js`, `content.js`, `events.js`, `machines.js`, `zones.js` (set pieces,
   side tasks, events and hazards, usable machines, ground zones and drops), `destruct.js` (hull and collapse for
   everything in a level), `combat.js` and `melee.js` (projectiles, shells, pickups, close-quarters strikes), `munitions.js`, `speciesfx.js`, `cues.js`,
-  `tailfx.js`, `shoulderfx.js`, `pickart.js` (what shots, abilities, tails, mantles, shoulders, and pickups look like),
+  `tailfx.js`, `tailfx-exotic.js`, `shoulderfx.js`, `pickart.js` (what shots, abilities, tails, mantles, shoulders, and pickups look like),
   `bossphase.js` (boss thresholds), `cine.js` (fly-ins, boss introductions, the finishing beat, results postcards),
   `allies.js` (wingmates), `strays.js` (hostiles that got stuck), `hpbars.js` (hull pips), `archetype-models.js` and
-  `hvehicle-models.js` (models for the new hostiles and the hostile vehicles), `hangar.js` and `title-diorama.js` (the hub and title scenes).
+  `hvehicle-models.js` (models for the new hostiles and the hostile vehicles), `hangar.js`, `hangar-war.js`, and `title-diorama.js` (the Market/War hub and title scenes).
 - `src/gfx/`: `lights.js` (dynamic lights and the sun rig), `sprites.js` (shaped particles), `textures.js`
-  (procedural ground textures and decals), `still-life-*.js` (procedural still-life actors and sculpts).
+  (procedural ground textures and decals), `still-life-kit.js` / `still-life-acts.js` / `still-life-head.js` /
+  `still-life-newt.js` / `still-life-sculpt.js` / `still-life-break.js` / `still-life-nursery.js` /
+  `still-life-guardian.js` / `still-life-epilogue.js` (procedural 3D still-life actors, sculpts, and campaign chapters).
 - `src/mech/`: `species-data.js`, `species-build.js`, `species-pal.js`, `species-ref.js`, `cores-cozy.js`, `arms.js`, `frame-data.js`,
-  `defence-data.js` (the species roster, chassis/arm builders, palettes, and frame/defence metadata), `legs-new.js` and
-  `legs-polish.js` (running gear and leg details), `limb-sigs.js` (arm and leg signature mechanics), `extras-data.js`
-  and `mods.js` (extra slots, pilots, extensions), `tailmantle.js`, `tailmantle-data.js`, `tails.js`, `shoulders.js`
-  (tails, mantles, and shoulder mounts), `sockets.js` (where parts sit on a measured body), `anim.js` (sway,
-  anticipation, squash), `soft.js` (market softness), `wear.js` (hats and scarves), `bake.js` (draw-call reduction and
-  detail levels).
+  `defence-data.js` (the species roster, chassis/arm builders, palettes, and frame/defence metadata), `heads-exotic.js` and
+  `head-sigs.js` (standalone appliance/creature heads and per-head signature mechanics), `legs-new.js`, `legs-polish.js`,
+  and `legs-exotic*.js` (running gear, exotic chassis, and leg details), `limb-sigs.js` (arm and leg signature mechanics),
+  `extras-data.js` and `mods.js` (extra slots, pilots, extensions), `tailmantle.js`, `tailmantle-data.js`, `tails.js`,
+  `tails-exotic.js`, `shoulders.js` (tails, mantles, and shoulder mounts), `sockets.js` (where parts sit on a measured
+  body), `anim.js` (sway, anticipation, squash), `soft.js` (market softness), `wear.js` (hats and scarves), `bake.js`
+  (draw-call reduction and detail levels).
 - `src/ui/`: `ui.js` (screens and the base display), `hangar-chips.js` (build-screen chips), `portraits.js` / `portraits-cast.js` / `portraits-kit.js` (dialogue portraits), `thumbs.js` (part
   thumbnails), `guide-data.js` (field guide and tips), `voc-data.js` (one vocabulary per layer), `loading-data.js` and
   `loading-sound.js` (loading copy and audio bed), `tunepanel.js` (the tuning panel), `fonts.css` (the two pixel faces,
@@ -179,8 +194,8 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 
 | Script | What it checks | Time |
 |---|---|---|
-| `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals | ~5 s |
-| `typecheck.mjs` (`npm run typecheck`) | TypeScript over opted-in JS files and `tests/types/contracts.mjs` | ~10 s |
+| `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, WebGLRenderer & `PointLight` caps | ~5 s |
+| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 268 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~15 s |
 | `save-migration.test.mjs`, `input-binds.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules | < 1 s |
 | `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
 | `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |
@@ -189,15 +204,15 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | `fx-smoke.mjs` | effects run headless | 1 s |
 | `gait-audit.mjs` | planted feet do not slide; muzzle offsets | ~30 s |
 | `layout.test.mjs` | every level: routes, bridges, boat lanes, sightlines (`--seeds 30` in `test:long`) | ~70 s |
-| `attachment-audit.mjs` | every part sits on its body (`--only=cable --quick` in fast; full + `--only=stow` in long) | ~80 min full |
+| `attachment-audit.mjs` | every part sits on its body (`--only=cable,legarm --quick` in fast; full + `--only=stow` in long) | ~80 min full |
 | `smoke.browser.mjs`, `debug-gate.browser.mjs` | built game loads, missions start in both layers without faults; prod hides debug hooks | ~1 min |
-| `ui/tabs-smoke.browser.mjs`, `ui/loading.browser.mjs` | build/order tabs and the mission loading screen + deploy gate in both layers | ~1 min |
+| `ui/tabs-smoke.browser.mjs`, `ui/hangar-clicks.browser.mjs`, `ui/loading.browser.mjs` | build/order tabs, real-mouse Kitchen/Frame Bay hover & buy/equip clicks, loading card + deploy gate | ~1–2 min |
 | `ui/layout-stability.browser.mjs`, `ui/guidance.browser.mjs` | nothing on build/orders resizes or scrolls (`--all` in long); banner queue, beacons, captions, and `1024x640` HUD | minutes |
 | `supports.browser.mjs`, `flat-stack.browser.mjs` | destroyed supports leave nothing hanging in the air; coplanar flat surfaces do not z-fight | minutes |
-| `armour.browser.mjs`, `weapons.browser.mjs`, `squads.browser.mjs`, `control-chain.browser.mjs` | directional armour, guard meters, weapon mechanics/statuses, shield walls, squad formations, and stun/stagger caps | ~1–6 min |
+| `armour.browser.mjs`, `weapons.browser.mjs`, `backs.browser.mjs`, `projectile-fx.browser.mjs`, `squads.browser.mjs`, `control-chain.browser.mjs` | directional armour, guard meters, weapon mechanics/statuses, all 46 back units & dual-mount stacking, 3D munitions & beams, shield walls, formations, stun caps | ~1–6 min |
 | `entries.browser.mjs`, `entry-ways.browser.mjs`, `arrivals.browser.mjs` | every sky, vehicle, level, and layer entrance; pod unfolds leave finite, visible frames | minutes |
 | `bystanders.browser.mjs`, `outro.browser.mjs` | bystanders flee and return; victory coin stream matches results total and skips cleanly (key, mouse, or pad) | minutes |
-| `perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs` | `npm run test:perf`: zero shader compiles after loading closes; frame-time budgets on a GPU | minutes |
+| `perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs`, `perf/hub-budget.browser.mjs` | `npm run test:perf`: zero late shader compiles, mission frame budgets, Hub `PointLight` parity, fast swaps & steady Kitchen frame times | minutes |
 | `soak.browser.mjs` | memory and step time over many start-and-leave cycles | ~5 min |
 | `bot/run.mjs`, `bot/boss.mjs`, `bot/mini.mjs` | scripted players (`BOT=smart LOS=1`, `PROFILE=typical`, `FULL=1`, `KIT=k4\|k7\|k10`, `DIFF=`); `ui/*.mjs` walk menus by key/pad | minutes |
 | `layout-seeds.browser.js`, `threat-measure.browser.js`, `gallery-sink.mjs` | dev-server seed/DPS probes and `gallery.html` regression capture | manual |

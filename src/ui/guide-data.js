@@ -26,6 +26,8 @@ export const GUIDE = {
   a_split: ['Slams a marked circle; splits into two little ones when sent home.', 'Slam circle; divides into two smaller frames when dropped. Save an area effect.'],
   a_brawl: ['Rushes in and swings wide, then brings the mallet down on a marked circle. Step round the chop and pounce.', 'Sprints in for a wide cleave followed by an overhead slam. Sidestep the slam and punish the recovery.'],
   a_trapper: ['Tosses sticky tarts ahead of where you walk. Step in one and you cannot hop for a moment; pop them early.', 'Throws jaw snares ahead of your path. Stepping on one pins you briefly and jams thrusters; clear them from range.'],
+  a_laser: ['Sweeps bright beams across marked lanes. Step behind cover or slip through as they cross.', 'Projects telegraphed prism lances and scissor-sweep beams. Break line of sight or dash past the sweep.'],
+  a_lobber: ['Arcs custard onto a ring of marked circles with one gap left open. Walk out through the gap.', 'Lobs telegraphed shell fans and ring-cage barrages over cover. Exit through the open gap before impact.'],
   a_jump: ['Leaps over cover onto a marked circle. It is dizzy after it lands.', 'Vaults cover onto a marked circle. Open for a moment after landing.'],
   a_miner: ['Lays three ticking crumbs. Pop one or walk out.', 'Lays three timed charges. Shoot a charge to defuse it, or leave.'],
   a_burrow: ['A crack runs along the ground to you. Move when it stops.', 'Burrows; a crack tracks you, stops, then erupts. Move when it stops.'],

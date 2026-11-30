@@ -20,7 +20,7 @@ const war = () => Theme.idx === 1;
 const hue = (cozy, horror) => (Theme.idx ? horror : cozy);
 const say = (g, p, cozy, horror) => g.floatText(p.x, 3.8, p.z, Theme.idx ? horror : cozy, Theme.idx ? 'grim' : 'cozy');
 // who to deal with first when the squad code has no opinion: menders and callers, then the back line, then the nearest
-const ORDER = { medic: 0, a_relink: 0, a_conduct: 0, a_spot: 0, carrier: 0, a_tether: 0, a_trapper: 0, a_lull: 0, sniper: 1, mortar: 1, bomber: 1, a_hazard: 1, a_miner: 1, blinker: 1 };
+const ORDER = { medic: 0, a_relink: 0, a_conduct: 0, a_spot: 0, carrier: 0, a_tether: 0, a_trapper: 0, a_lull: 0, sniper: 1, a_laser: 1, a_lobber: 1, mortar: 1, bomber: 1, a_hazard: 1, a_miner: 1, blinker: 1 };
 const RANGED = (d) => d && d.wk !== 'blade' && d.wk !== 'laser' && d.wk !== 'flame';
 const DISCRETE = (d) => d && d.wk !== 'laser' && d.wk !== 'flame';
 const PLAIN = (d) => RANGED(d) && !d.charge && !d.burst && !d.spin; // ranged weapons a burst arm set may re-time

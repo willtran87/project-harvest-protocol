@@ -152,28 +152,40 @@ const MOVES = {
       return false;
     },
   },
-  // Lancer: an aim line that follows you and tightens, locks, then fires.
+  // Lancer: an aim line that follows you and tightens, locks, then fires (elites and banner leaders project a tri-beam fan).
   sniper: {
-    cd: [8, 11], expose: 1.4, can: (e, t, d) => e.los && d > 10,
+    cd: [6.5, 9], expose: 1.4, can: (e, t, d) => e.los && d > 9,
     start(e, g, t, M) {
-      M.a = aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 42, 3, 1.3, 'rush', e); g.audio.playAt('charge', e.x, e.z, { dur: 1.2, vol: 0.45 });
-      // a nearby bulwark steps in to cover the shot
+      M.a = aimAt(e, t); M.tri = !!(e.def.elite || e.isLead);
+      M.h = tele(g).lane(e.x, e.z, M.a, 42, 3, 1.25, 'rush', e);
+      if (M.tri) { M.hL = tele(g).lane(e.x, e.z, M.a - 0.25, 42, 2.2, 1.25, 'sweep', e); M.hR = tele(g).lane(e.x, e.z, M.a + 0.25, 42, 2.2, 1.25, 'sweep', e); }
+      g.audio.playAt('charge', e.x, e.z, { dur: 1.15, vol: 0.45 });
       let best = null, bd = 18; for (const o of g.enemies) if (o.alive && o.def.ai === 'shield' && !o.mv) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; best = o; } }
       if (best) { best.escort = e; best.escortT = 3.2; e.guard = best; e.guardT = 3.2; say(g, best, 'Covering!', 'SCREENING'); }
     },
     run(e, g, dt, t, M) {
       hold(e, dt);
-      if (M.t < 1.3) {
+      if (M.t < 1.25) {
         wind(e, 0.6);
-        if (M.t < 0.95) M.a += clamp(angDiff(M.a, aimAt(e, t)), -2.6 * dt, 2.6 * dt); // locks for the last third of a second
-        face(e, M.a); M.h.x = e.x; M.h.z = e.z; M.h.a = M.a; M.h.wid = 3 - 2.4 * Math.min(1, M.t / 0.95);
+        if (M.t < 0.9) M.a += clamp(angDiff(M.a, aimAt(e, t)), -2.6 * dt, 2.6 * dt);
+        face(e, M.a);
+        const w = 3 - 2.35 * Math.min(1, M.t / 0.9);
+        M.h.x = e.x; M.h.z = e.z; M.h.a = M.a; M.h.wid = w;
+        if (M.hL) { M.hL.x = e.x; M.hL.z = e.z; M.hL.a = M.a - 0.25; M.hL.wid = w * 0.75; }
+        if (M.hR) { M.hR.x = e.x; M.hR.z = e.z; M.hR.a = M.a + 0.25; M.hR.wid = w * 0.75; }
         return false;
       }
-      const sx = Math.sin(M.a), sz = Math.cos(M.a), len = Math.min(42, g.world.rayHit(e.x, e.z, sx, sz, 42));
-      g.fx.beam(e.x, 1.6, e.z, e.x + sx * len, 1.6, e.z + sz * len, war() ? 0xff5a2a : 0xffffff, 0.3, 0.3, 3);
-      strike(g, e, 44, inLane(e.x, e.z, M.a, len, 1.1), 6, sx, sz);
-      wreck(g, e.x + sx * len, e.z + sz * len, 1.2, 160);
-      g.audio.play('rail', { vol: 0.7 }); g.fx.shake(0.15); if (e.mech) { e.mech.kick(1, 1.5); e.mech.kick(-1, 1.5); }
+      const angles = M.tri ? [M.a, M.a - 0.25, M.a + 0.25] : [M.a];
+      for (let i = 0; i < angles.length; i++) {
+        const a = angles[i], sx = Math.sin(a), sz = Math.cos(a);
+        let len = Math.min(42, g.world.rayHit(e.x, e.z, sx, sz, 42));
+        if (g.tactics && g.tactics.wallLen) len = g.tactics.wallLen(e.x, e.z, sx, sz, len);
+        g.fx.beam(e.x, 1.6, e.z, e.x + sx * len, 1.6, e.z + sz * len, 0xffffff, i ? 0.2 : 0.3, 0.24, 3);
+        g.fx.beam(e.x, 1.6, e.z, e.x + sx * len, 1.6, e.z + sz * len, war() ? 0xff4028 : 0xff7ab8, i ? 0.42 : 0.58, 0.32, 2.4);
+        strike(g, e, i ? 34 : 44, inLane(e.x, e.z, a, len, i ? 0.95 : 1.1), 6, sx, sz);
+        wreck(g, e.x + sx * len, e.z + sz * len, 1.2, 160);
+      }
+      g.audio.play('rail', { vol: 0.72 }); g.fx.shake(0.16); if (e.mech) { e.mech.kick(1, 1.5); e.mech.kick(-1, 1.5); }
       return true;
     },
   },
@@ -206,22 +218,38 @@ const MOVES = {
       return M.wave >= 0.55;
     },
   },
-  // Mortar frame: a line of blasts walks toward and past you.
+  // Mortar frame: a walking cross-bracket barrage that marches along your line and flanks both sides.
   artillery: {
-    cd: [9, 12], expose: 1.2, can: (e, t, d) => d > 10,
+    cd: [7.5, 10], expose: 1.2, can: (e, t, d) => d > 9,
     start(e, g, t, M) {
-      const a = aimAt(e, t), d = Math.hypot(t.x - e.x, t.z - e.z);
-      for (let i = 0; i < 6; i++) { const u = d - 10 + i * 4.4; sched(g, { shape: 'c', x: e.x + Math.sin(a) * u, z: e.z + Math.cos(a) * u, r: 3.4, t: 0.95 + i * 0.24, dmg: 30, boom: true, wreck: 200, src: e, keep: true }); }
+      const a = aimAt(e, t), d = Math.hypot(t.x - e.x, t.z - e.z), sx = Math.sin(a), sz = Math.cos(a), rx = sz, rz = -sx;
+      for (let i = 0; i < 6; i++) { const u = d - 9 + i * 4.2; sched(g, { shape: 'c', x: e.x + sx * u, z: e.z + sz * u, r: 3.4, t: 0.92 + i * 0.2, dmg: 31, boom: true, wreck: 200, src: e, keep: true }); }
+      for (const s of [-1, 1]) sched(g, { shape: 'c', x: t.x + (t.vx || 0) * 0.5 + rx * s * 4.2, z: t.z + (t.vz || 0) * 0.5 + rz * s * 4.2, r: 3.1, t: 1.15, dmg: 28, boom: true, wreck: 160, src: e, keep: true });
       g.audio.play('mortar'); if (e.mech) e.mech.backFire(1.2);
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.2; },
   },
-  // Grenadier: a carpet of marked circles around you.
+  // Grenadier: alternates a velocity-leading walking carpet and a ring-cage around you.
   bomber: {
-    cd: [8, 11], expose: 1.2, can: (e, t, d) => d < 26,
+    cd: [6.5, 9], expose: 1.15, can: (e, t, d) => d < 26,
     start(e, g, t, M) {
-      const n = e.def.elite ? 12 : 8;
-      for (let i = 0; i < n; i++) { const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 8 : 0; sched(g, { shape: 'c', x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r, r: 3.1, t: 1.0 + i * 0.11, dmg: 27, boom: true, wreck: 160, src: e, keep: true, zone: e.def.elite ? { type: 'slow', t: 5 } : null }); }
+      e._bMode = !e._bMode;
+      const sp = Math.hypot(t.vx || 0, t.vz || 0), zed = e.def.elite ? { type: 'slow', t: 4.5 } : null;
+      if (e._bMode && sp > 1.2) {
+        const ux = (t.vx || 0) / sp, uz = (t.vz || 0) / sp, rx = -uz, rz = ux, n = e.def.elite ? 7 : 5;
+        for (let i = 0; i < n; i++) {
+          const lat = (i % 2 ? 1 : -1) * 1.4, u = -1.5 + i * 3.3;
+          sched(g, { shape: 'c', x: t.x + ux * u + rx * lat, z: t.z + uz * u + rz * lat, r: 3.0, t: 0.92 + i * 0.13, dmg: 27, boom: true, wreck: 160, src: e, keep: true, zone: zed });
+        }
+      } else {
+        const cx = t.x + (t.vx || 0) * 0.45, cz = t.z + (t.vz || 0) * 0.45, n = e.def.elite ? 8 : 6, gap = (Math.random() * n) | 0;
+        for (let i = 0; i < n; i++) {
+          if (i === gap) continue;
+          const a = (i / n) * 6.283;
+          sched(g, { shape: 'c', x: cx + Math.cos(a) * 4.5, z: cz + Math.sin(a) * 4.5, r: 2.9, t: 0.95 + i * 0.06, dmg: 26, boom: true, wreck: 150, src: e, keep: true, zone: zed });
+        }
+        sched(g, { shape: 'c', x: cx, z: cz, r: 3.2, t: 1.28, dmg: 29, boom: true, wreck: 180, src: e, keep: true, zone: zed });
+      }
       g.audio.play('mortar', { pitch: 1.3 }); if (e.mech) { e.mech.swing(1); e.mech.swing(-1); }
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.1; },
@@ -251,7 +279,7 @@ const MOVES = {
   },
   // Sentry turret: shows the arc, then drags a beam across it.
   turret: {
-    cd: [9, 12], expose: 1.6, can: (e, t, d) => e.los && d < 24,
+    cd: [7, 9.5], expose: 1.5, can: (e, t, d) => e.los && d < 24,
     start(e, g, t, M) { M.c = aimAt(e, t); M.dir = e.strafe; M.h = tele(g).cone(e.x, e.z, M.c, 22, 0.7, 0.9, 'sweep', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.9, vol: 0.4 }); },
     run(e, g, dt, t, M) {
       if (M.t < 0.9) { wind(e); e.aim = M.c - M.dir * 0.7; return false; }
@@ -461,6 +489,8 @@ function begin(e, g, tgt, key, extra) {
 function finish(e, g, M, cut) {
   if (M.h && M.h.cancel && cut) M.h.cancel();
   if (M.front) M.front.cancel(); if (M.arc) M.arc.cancel();
+  if (M.hL) M.hL.cancel(); if (M.hR) M.hR.cancel();
+  if (M.h2) M.h2.cancel(); if (M.l1) M.l1.cancel(); if (M.l2) M.l2.cancel();
   e.mv = null; e.y = 0; e._mvBreak = false;
   if (M.key === 'toss') { // a toss is the answer to cover, not the kind's signature: no follow-up, no punish window, and its own pause
     if (cut && M.pts) for (const p of M.pts) if (p.h) p.h.cancel();
@@ -473,14 +503,14 @@ function finish(e, g, M, cut) {
     if (k === 'nova' || e.chainN < (e.def.ai === 'heavy' ? 3 : 2)) { const tg = e._tgt; if (tg && tg.alive) { begin(e, g, tg, k, { second: k === 'nova' || e.chainN >= (e.def.ai === 'heavy' ? 2 : 1), partner: true }); return; } }
   }
   e.chainN = 0;
-  e.mcd = rand(base.cd[0], base.cd[1]) * MOVE.cd * (e.def.elite ? 0.8 : 1) * (e.isBoss || !(liftOf(e.rtype || e.type, e.def) > 1) ? 1 : TOUGH.moveGap); // (a sturdier, harder-hitting hostile winds up its big moves less often: data/tough.js moveGap)
+  e.mcd = (rand(base.cd[0], base.cd[1]) * MOVE.cd * (e.def.elite ? 0.8 : 1) * (e.isBoss || !(liftOf(e.rtype || e.type, e.def) > 1) ? 1 : TOUGH.moveGap)) / (e._leadRate || 1);
   const ex = cut ? 0 : base.expose + (e.exposeBonus || 0); e.exposeBonus = 0;
   if (ex > 0 && e.alive) { e.exposeT = ex; e.markT = Math.max(e.markT || 0, ex); if (e.mech) e.mech.slump(0.45); if (ex > 1.1) say(g, e, 'Open!', 'EXPOSED', war() ? 'grim' : 'cozy'); }
 }
 
 // How often marked moves come: `cd` scales every pause between them, `budget` is how many may be in flight at once,
 // (one more once `crowd` hostiles are on the field), `gap` the least time between two starting.
-export const MOVE = { cd: 0.45, budget: 5, crowd: 7, gap: 0.38 };
+export const MOVE = { cd: 0.44, budget: 6, crowd: 7, gap: 0.34 };
 
 // ---------------------------------------------------------------------------------------------
 // The back line's jobs (roles.js reads these; every number is a knob). Distances in metres, times in seconds, damage at tier 0
@@ -491,18 +521,18 @@ export const MOVE = { cd: 0.45, budget: 5, crowd: 7, gap: 0.38 };
 // moves when you come within `close`, and waits `again` before setting up somewhere else. `stay`: keeps shelling salvo after
 // salvo (re-marking the area on you after `rest`) instead of moving after one. `over`: what its arc clears (roofs always stop it).
 export const SIEGE = {
-  artillery: { deploy: 1.6, pack: 1.0, close: 13, min: 15, range: 36, n: 5, beat: 0.95, rest: 2.2, warn: 1.05, r: 2.8, area: 4.2, dmg: 34, h: 9, over: 8, again: 3, stay: true, lead: 0.5 },
-  bomber: { deploy: 0.8, pack: 0.5, close: 9, min: 10, range: 25, n: 4, beat: 0.6, rest: 0, warn: 0.95, r: 2.5, area: 3.0, dmg: 26, h: 6, over: 3.7, again: 1.6, stay: false, lead: 0.4 },
+  artillery: { deploy: 1.2, pack: 0.85, close: 12, min: 13.5, range: 36, n: 5, beat: 0.85, rest: 1.7, warn: 1.0, r: 2.85, area: 4.2, dmg: 34, h: 9, over: 8, again: 2.2, stay: true, lead: 0.55 },
+  bomber: { deploy: 0.6, pack: 0.45, close: 8.5, min: 9.5, range: 25, n: 5, beat: 0.52, rest: 0, warn: 0.92, r: 2.55, area: 3.1, dmg: 26, h: 6, over: 3.7, again: 1.2, stay: false, lead: 0.48 },
 };
 // Suppression: a gunner holding one of the FIRE turns (enemies.js FIRE.slots: total gunfire does not rise) rakes a lane instead of
 // firing its ordinary shots. The lane is marked for `wind`, then live for `hold`; it turns after you at `turn` rad/s and stops
 // at the first solid thing. Standing in it costs `d0` a tick at first, rising to `d1` after `ramp` seconds inside (it cools at
 // `cool` times that rate once you are out). No shove, no slow, no stun. `cd`: pause before the same gunner does it again.
-export const SUPPRESS = { kinds: { heavy: 1, turret: 1 }, wind: 0.85, hold: 3.2, len: 24, wid: 3.2, turn: 0.42, tick: 0.2, d0: 2, d1: 8, ramp: 2.4, cool: 1.5, min: 7, cd: [8, 11], first: [2, 6] };
+export const SUPPRESS = { kinds: { heavy: 1, turret: 1 }, wind: 0.8, hold: 3.3, len: 25, wid: 3.2, turn: 0.46, tick: 0.2, d0: 2.5, d1: 8.5, ramp: 2.2, cool: 1.5, min: 6.5, cd: [6.5, 9], first: [1.2, 3.8] };
 // Lancer: the aim line starts `wid0` wide, follows you at `turn` rad/s and tightens to `wid1` over `aim` seconds; it stops
 // following `lock` before the shot. Anything solid cuts the line (and the shot); out of sight for `lose` and the shot is
 // given up. When you come within `close` it leaves for a new place about `relDist` away (not again within `relAgain`).
-export const SNIPE = { aim: 1.15, lock: 0.32, wid0: 2.6, wid1: 0.7, turn: 2.4, len: 46, dmg: 42, hitW: 0.4, cd: [2.2, 3.0], range: 40, close: 12, lose: 0.45, relDist: 15, relT: 3.2, relAgain: 7 };
+export const SNIPE = { aim: 1.1, lock: 0.3, wid0: 2.6, wid1: 0.7, turn: 2.5, len: 46, dmg: 42, hitW: 0.4, cd: [1.8, 2.6], range: 40, close: 11.5, lose: 0.45, relDist: 15, relT: 3.0, relAgain: 6.5 };
 // spot: a spotter that has had you in sight for `lock` has you painted (a mark on you and a line back to it) until it is stopped,
 //   stunned or loses sight for `hold`: siege salvos then come at `beat` times their usual interval and scatter `acc` as wide.
 // jam: a jammer hides a patch of the minimap `r` across; the patch sits within `off` of the jammer, so it shows roughly where to look.

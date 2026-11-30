@@ -68,7 +68,7 @@ export function inflict(g, e, kind, v = 0) {
       control(e, 'slow', STATUS.chill.slow); S.chillT = t + STATUS.chill.hold;
       if (e.def && !e.static) {
         e.chill = (e.chill || 0) + (v || 0.1);
-        if (e.chill >= 1) { e.chill = 0; const f = control(e, 'freeze', STATUS.chill.freeze); if (f > 0) { S.frozenT = t + f; frozenFx(g, e); } }
+        if (e.chill >= 1) { const f = control(e, 'freeze', STATUS.chill.freeze); if (f > 0) { e.chill = 0; S.frozenT = t + f; frozenFx(g, e); } else e.chill = 0.85; }
       }
       break; }
     case 'shock': S.shockT = Math.max(S.shockT, t + (v || STATUS.shock.t) * k); break;

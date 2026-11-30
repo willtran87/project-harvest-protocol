@@ -8,7 +8,8 @@ Unfinished work and the pre-commit checklist are in `docs/OPEN-WORK.md`.
   frame after loading may exceed 50 ms. Run `npm run test:perf` and report the worst frame.
 - **Tests:** `npm test` (fast suite) must pass before work is called done. Browser checks run headless
   (`tests/lib/headless.mjs`), never in a visible browser.
-- **Types:** new files start with `// @ts-check`; see `docs/TYPES.md` (JSDoc conventions, shared shapes in `src/types/`).
+- **Types:** every `.js`/`.mjs` file is checked (`checkJs: true`), and new files start with `// @ts-check`; see
+  `docs/TYPES.md` (JSDoc conventions, shared shapes in `src/types/`).
 - **File size:** new files have one responsibility and stay under about 30 KB; add new features as focused modules with a
   small hook rather than growing the large files. The split / reformat / TypeScript plan is in `docs/CODEBASE-PLAN.md`.
 - **Camera:** no zoom during play.

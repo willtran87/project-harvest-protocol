@@ -130,6 +130,29 @@ const FRAME = {
       t.gball(war ? 'G' : 0xf09020, 2.3, 0.08, 0, s * D.cw * 0.65, D.top + 0.56, D.fz + 0.22);
     }
   },
+  // twin shoulder prism lenses and a V-fin capacitor crest: telegraphed sweeping beams
+  laser(D, h, t, war) {
+    const gc = war ? 0x4af4ff : 0x6ef0ff;
+    for (const s of [1, -1]) {
+      t.cbox('B', 0.09, 1.05, 0.36, s * D.cw * 0.62, D.top + 0.48, D.bz + 0.04, 0.02, -0.22, 0, s * -0.32);
+      t.gbox(gc, 2.5, 0.04, 0.82, 0.08, s * D.cw * 0.68, D.top + 0.5, D.bz + 0.06, -0.22, 0, s * -0.32);
+      t.cyl('K', 0.16, 0.2, 0.52, 8, s * D.cw * 0.82, D.top + 0.18, D.fz + 0.05, HPI);
+      t.torus('L', 0.18, 0.035, s * D.cw * 0.82, D.top + 0.18, D.fz + 0.3, 0, 0, 0, 10);
+      t.gball(gc, 2.7, 0.11, 0, s * D.cw * 0.82, D.top + 0.18, D.fz + 0.32);
+    }
+    h.gbox(gc, 2.4, D.hw * 1.15, 0.07, 0.08, 0, D.hy + 0.04, D.hf + 0.04);
+  },
+  // triple fanned mortar tubes on the back with side drums: saturation area lobber
+  lobber(D, h, t, war) {
+    const z = D.bz - 0.22, y = D.top + 0.18, gc = war ? 0xff7a24 : 0xffbe3a;
+    for (let i = -1; i <= 1; i++) {
+      const x = i * D.cw * 0.48, rz = i * -0.24;
+      t.cyl('K', 0.18, 0.23, 0.92, 8, x, y + 0.24, z, -0.42, 0, rz);
+      t.torus('B', 0.2, 0.04, x - Math.sin(rz) * 0.38, y + 0.62, z + 0.18, 0.42, 0, rz, 10);
+      t.gball(gc, 2.3, 0.11, 0, x - Math.sin(rz) * 0.36, y + 0.58, z + 0.16);
+    }
+    for (const s of [1, -1]) t.cyl('B', 0.28, 0.28, 0.34, 10, s * D.cw * 0.82, D.cy + 0.15, z + 0.08, 0, 0, HPI);
+  },
 };
 
 const SMALL = {

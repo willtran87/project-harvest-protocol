@@ -37,7 +37,7 @@ import { BossCover } from './bosscover.js';
 
 // every number is a knob for the balance pass
 export const TACTICS = {
-  think: 0.4, squadThink: 0.5, squadMax: 6, joinGap: 0.5, joinDist: 26,
+  think: 0.4, squadThink: 0.5, squadMax: 8, joinGap: 0.5, joinDist: 26,
   slot: { gap: 2.9, back: 5.5, support: 8.5, w: 0.65, catchUp: 0.92, lag: 2.5, leaderWait: 0.6 },
   cover: { reach: 8, w: 0.8, hold: 0.85, minCd: 0.9 },
   high: { reach: 28, gain: 0.8, w: 0.8, every: 3, giveUp: 9, ban: 12 },
@@ -53,7 +53,7 @@ export const TACTICS = {
 const ROLE = { grunt: 'front', flak: 'front', heavy: 'front', shield: 'front', flamer: 'front', charger: 'front', sniper: 'ranged', artillery: 'ranged', bomber: 'ranged', blinker: 'ranged', carrier: 'ranged', medic: 'support',
   // the archetypes: who stands in a line with the others. Left out on purpose (they work alone or have their own movement):
   // a_burrow (under the ground), a_stalk (unseen), a_lull (an emplacement), a_mine, and every swarm kind (ai 'swarm': it flocks).
-  a_brawl: 'front', a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_tether: 'ranged', a_spot: 'ranged', a_trapper: 'support', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support', a_jam: 'support', a_decoy: 'support' }; // (a_jam / a_decoy: a back-row slot in nest / battery, data/squads.js; their trick is roles.js's)
+  a_brawl: 'front', a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_laser: 'ranged', a_lobber: 'ranged', a_tether: 'ranged', a_spot: 'ranged', a_trapper: 'support', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support', a_jam: 'support', a_decoy: 'support' }; // (a_jam / a_decoy: a back-row slot in nest / battery, data/squads.js; their trick is roles.js's)
 const SCATTER = { swarm: 1, rusher: 1 };
 const P = (pair) => pair[Theme.idx ? 1 : 0];
 const hyp = Math.hypot;

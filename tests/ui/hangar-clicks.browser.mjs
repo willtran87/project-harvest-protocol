@@ -31,6 +31,11 @@ async function boxOf(sel) {
 try {
   const LITE = !!process.env.HP_SOFTWARE_GL && !process.argv.includes('--all');
   await page.waitForFunction(() => window.__hp && __hp.app, null, { timeout: 30000 });
+  if (LITE) {
+    // Under CPU SwiftShader a single 3D hangar frame stalls the main thread for ~600 ms and starves 175 ms hover-corridor timers;
+    // keep __hp.hold(false) so live rAF + BuildScreen timers run at 60 Hz without CPU WebGL rasterization stalls.
+    await page.evaluate(() => { __hp.app.px.render = () => {}; });
+  }
 
   for (const skin of /** @type {('cozy' | 'horror')[]} */ (LITE ? ['cozy'] : ['cozy', 'horror'])) {
     await page.evaluate((skin) => {
@@ -45,9 +50,9 @@ try {
       __hp.app.ui.hubState.slot = 'wl';
       __hp.app.ui.renderHub();
     }, skin);
-    await wait(260);
+    await wait(LITE ? 900 : 260);
     await page.mouse.move(8, 8);
-    await wait(80);
+    await wait(LITE ? 200 : 80);
 
     // Pick three distinct unequipped visible rows near the top of #blist so lower rows sit between row[0] and #bdetail.
     const cand = await page.evaluate(() => {
@@ -71,7 +76,14 @@ try {
 
     // 1. Downward #bdetail corridor: hover cand[0], sweep straight down across lower rows onto #bdetail [data-b="take"], click once.
     await page.mouse.move(cand[0].x, cand[0].y);
-    await wait(95);
+    if (LITE) {
+      await page.waitForFunction((want) => {
+        const b = /** @type {HTMLElement | null} */ (document.querySelector('#bdetail [data-b="take"]'));
+        return !!(b && b.dataset.v === want);
+      }, cand[0].id, { timeout: 2500 }).catch(() => {});
+    } else {
+      await wait(95);
+    }
     const detBefore = await page.evaluate(() => {
       const b = /** @type {HTMLElement | null} */ (document.querySelector('#bdetail [data-b="take"]'));
       return b ? b.dataset.v : null;

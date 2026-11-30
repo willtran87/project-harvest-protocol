@@ -22,7 +22,7 @@ const HELP = () => {
   // a mission with nothing on it but the player, standing at the end of a clear strip that lies across the screen
   S.prep = async (id, th) => {
     hp.theme(th); Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none' });
-    await hp.start(id); hp.hold(true);
+    await hp.start(id, { warm: false }); hp.hold(true);
     const b = app.battle, p = b.player; for (let i = 0; i < 600 && b.state !== 'play'; i++) hp.step(1 / 60, 1, false); b.state = 'play'; hp.step(1 / 60, 10, false); p.control = true; p.y = 0; p.untargetable = false;
     if (b.allies) { for (const a of b.allies.list) a.leave(false); b.allies.list.length = 0; b.allies.join = () => null; b.allies.summon = () => {}; }
     for (const e of b.enemies) if (e.mech && e.constructor && e.constructor.name !== 'Object') { S.Enemy = e.constructor; break; }
