@@ -58,7 +58,7 @@ const HELP = () => {
       if (o.each) o.each(b, i);
       hp.step(1 / 60, 1, false); if (b.state !== 'play') b.state = 'play';
     }
-    hp.step(0, 1, true);
+    if (o.draw) hp.step(0, 1, true);
   };
   S.until = (pred, max = 20) => { let t = 0; while (t < max && !pred()) { S.step(0.25); t += 0.25; } return pred() ? +t.toFixed(2) : -1; };
   S.role = (...roles) => S.sq.members.filter((m) => m.alive && m.slot && roles.includes(m.slot.role));
@@ -92,7 +92,7 @@ for (const th of themes) for (const sc of list) {
   const ok = (cond, what, got) => { if (!cond) fails.push(`${tag}: ${what}${got !== undefined ? ' (got ' + JSON.stringify(got) + ')' : ''}`); return cond; };
   const shot = async (name) => {
     if (!SHOTS) return;
-    const c = await ev(() => { const b = __hp.app.battle, p = b.player, sq = __sq.sq; let cx = p.x, cz = p.z; if (sq && sq.members.length) { cx = 0; cz = 0; for (const m of sq.members) { cx += m.x; cz += m.z; } cx /= sq.members.length; cz /= sq.members.length; } return [__sq.screen(p.x, 1.5, p.z), __sq.screen(cx, 1.5, cz)]; });
+    const c = await ev(() => { __hp.step(0, 1, true); const b = __hp.app.battle, p = b.player, sq = __sq.sq; let cx = p.x, cz = p.z; if (sq && sq.members.length) { cx = 0; cz = 0; for (const m of sq.members) { cx += m.x; cz += m.z; } cx /= sq.members.length; cz /= sq.members.length; } return [__sq.screen(p.x, 1.5, p.z), __sq.screen(cx, 1.5, cz)]; });
     const far = Math.abs(c[0][0] - c[1][0]) > CW - 260 || Math.abs(c[0][1] - c[1][1]) > CH - 200, w = far ? VW : CW, h = far ? 620 : CH, mx = (c[0][0] + c[1][0] * (far ? 1 : 2)) / (far ? 2 : 3), my = (c[0][1] + c[1][1] * (far ? 1 : 2)) / (far ? 2 : 3);
     await page.screenshot({ path: `${SHOTS}/${sc}-${th}-${name}.png`, clip: { x: Math.max(0, Math.min(VW - w, Math.round(mx - w / 2))), y: Math.max(0, Math.min(VH - h, Math.round(my - h / 2))), width: w, height: h } });
   };
@@ -226,7 +226,7 @@ for (const th of themes) for (const sc of list) {
       // the real missions: the post nearest the start holds the formation the mission teaches; walk up and let it notice
       for (const [id, tpl] of [['m1', 'line'], ['m2', 'hunters'], ['m3', 'pack'], ['m4', 'wall'], ['m6', 'nest'], ['m7', 'battery'], ['m8', 'cell']]) {
         const r = await ev(async ([id, th]) => {
-          const hp = __hp, app = hp.app; hp.theme(th); await hp.start(id); hp.hold(true); const b = app.battle, p = b.player;
+          const hp = __hp, app = hp.app; hp.theme(th); await hp.start(id, { warm: false }); hp.hold(true); const b = app.battle, p = b.player;
           for (let i = 0; i < 600 && b.state !== 'play'; i++) hp.step(1 / 60, 1, false); b.state = 'play'; p.control = true; p.y = 0;
           if (b.director) { b.director.reinforce = () => {}; b.director.intro = null; b.director.introQ = []; } b.obj = Object.assign(b.obj || {}, { waves: [], wave: 99 });
           hp.step(1 / 60, 120, false);
@@ -240,9 +240,9 @@ for (const th of themes) for (const sc of list) {
           return { before, awake: !sq.members[0].post.asleep };
         }, [id, th]);
         if (!ok(!r.err, id + ' taught post', r.err)) continue;
-        if (SHOTS) await page.screenshot({ path: `${SHOTS}/teach-${th}-${id}-1-noticed.png` });
+        if (SHOTS) { await ev(() => __hp.step(0, 1, true)); await page.screenshot({ path: `${SHOTS}/teach-${th}-${id}-1-noticed.png` }); }
         const l = await ev(() => { __sq.step(7); const b = __hp.app.battle, F = b.tactics.forms; return { state: __sq.sq.fstate, met: F.stats.met, hints: F.stats.hints || 0 }; });
-        if (SHOTS) await page.screenshot({ path: `${SHOTS}/teach-${th}-${id}-2-formed.png` });
+        if (SHOTS) { await ev(() => __hp.step(0, 1, true)); await page.screenshot({ path: `${SHOTS}/teach-${th}-${id}-2-formed.png` }); }
         ok(r.before.tpl === tpl && r.before.asleep && r.awake, id + ': the taught formation stands asleep at the nearest post and wakes when approached', r);
         ok(l.met[tpl] === 1 && l.hints === 1, id + ': it is named and its hint line is shown once', l);
       }
