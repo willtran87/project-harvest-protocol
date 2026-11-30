@@ -23,15 +23,30 @@ const LOOK = {
 // weapon id): c = [market, war] tint of its sparks, decal = [market, war] floor colour, bit = [market, war] rising bits.
 // Its outline rings are white (combat.js OWN_RING), so it is never read as a hostile telegraph.
 const STYLE = {
-  w_flame: { c: [0xd8442f, 0xff5a1a], decal: [0xb83020, 0x1a0e0a], bit: [0xe8553a, 0xff7a2a] },  // hot sauce red / burning ground
-  w_fondue: { c: [0xffc21a, 0xff8a1a], decal: [0xffd84a, 0x2a1408], bit: [0xfff0a0, 0xff9a2a], gloss: [0xfff6c8, 0x4a200c] }, // a glossy cheese pool / napalm orange
-  w_kimchi: { c: [0xd8442f, 0xff5a3a], decal: [0xc83a2a, 0x1a0e0a], bit: [0xf2902a, 0xff6a3a] },
-  w_gravy: { c: [0x8a5a2a, 0x9ae8ff], decal: [0x7a4c22, 0x16303a], bit: [0xb07a3a, 0x9ae8ff] },  // gravy brown / cryo blue
-  w_vortex: { c: [0xc48aff, 0xb9a2ff], decal: [0x6a3a9a, 0x2a1a44], bit: [0xe0c8ff, 0xb9a2ff] },
-  w_plasma: { c: [0xf2a81e, 0x8dff6a], decal: [0xe89a1a, 0x0c2a10], bit: [0xffd84a, 0x8dff6a], gloss: [0xffe89a, 0x1a4420] },
-  w_honey: { c: [0xffc84a, 0xffc84a], decal: [0xe89a1a, 0x2a1c08], bit: [0xffe08a, 0xffc84a], gloss: [0xfff0a8, 0x442c0c] },
-  w_syrup: { c: [0x8a4a1c, 0xc8782a], decal: [0x6a3814, 0x241408], bit: [0xc8782a, 0xe8a04a] },
-  w_gelato: { c: [0xbfefff, 0x7ae8ff], decal: [0xdff6ff, 0x122c38], bit: [0xffffff, 0x9ae8ff] },
+  w_flame:     { c: [0xd8442f, 0xff5a1a], decal: [0xb83020, 0x1a0e0a], bit: [0xe8553a, 0xff7a2a], kind: 'sauce' },
+  w_fondue:    { c: [0xffc21a, 0xff8a1a], decal: [0xffd84a, 0x2a1408], bit: [0xfff0a0, 0xff9a2a], gloss: [0xfff6c8, 0x4a200c], kind: 'honey' },
+  w_kimchi:    { c: [0xd8442f, 0x8ef22e], decal: [0xc83a2a, 0x182a10], bit: [0xf2902a, 0xb4ff5a], kind: 'acid' },
+  w_sour:      { c: [0xffe866, 0x8ef22e], decal: [0xe8d448, 0x182a10], bit: [0xfff8b8, 0xb4ff5a], kind: 'acid' },
+  w_gravy:     { c: [0x8a5a2a, 0x9ae8ff], decal: [0x7a4c22, 0x16303a], bit: [0xb07a3a, 0x9ae8ff], kind: 'cryo_war' },
+  w_vortex:    { c: [0xc48aff, 0xb9a2ff], decal: [0x6a3a9a, 0x2a1a44], bit: [0xe0c8ff, 0xb9a2ff], kind: 'void' },
+  w_taro:      { c: [0xc48aff, 0xb9a2ff], decal: [0x6a3a9a, 0x24123c], bit: [0xf2dcff, 0xc48aff], kind: 'void' },
+  w_plasma:    { c: [0xf2a81e, 0x8dff6a], decal: [0xd9860b, 0x0c2a10], bit: [0xffd84a, 0x8dff6a], gloss: [0xffea96, 0x1a4420], kind: 'honey' },
+  w_honey:     { c: [0xffc84a, 0xffc84a], decal: [0xd9860b, 0x2a1c08], bit: [0xffe48e, 0xffc84a], gloss: [0xfff2a8, 0x442c0c], kind: 'honey' },
+  w_syrup:     { c: [0x9a5220, 0xc8782a], decal: [0x6e3814, 0x241408], bit: [0xd88838, 0xe8a04a], gloss: [0xc8782a, 0x382010], kind: 'honey' },
+  w_custard:   { c: [0xffe066, 0xffb84a], decal: [0xe6b432, 0x2a1808], bit: [0xfff4a8, 0xffd27a], gloss: [0xfff8c8, 0x442810], kind: 'honey' },
+  w_gelato:    { c: [0xbfefff, 0x7ae8ff], decal: [0xdff6ff, 0x122c38], bit: [0xffffff, 0x9ae8ff], kind: 'cryo' },
+  w_snow:      { c: [0xcff4ff, 0x7ae8ff], decal: [0xe6f9ff, 0x122c38], bit: [0xffffff, 0xbfefff], kind: 'cryo' },
+  w_iceberg:   { c: [0xbfefff, 0x7ae8ff], decal: [0xdff6ff, 0x122c38], bit: [0xffffff, 0x9ae8ff], kind: 'cryo' },
+  w_chili:     { c: [0xd8442f, 0xff6a1a], decal: [0xa82818, 0x1a0c08], bit: [0x7fc24a, 0xff9a3a], kind: 'sauce' },
+  w_curry:     { c: [0xe8a020, 0xff8a20], decal: [0xc47e14, 0x221408], bit: [0xffd866, 0xffb04a], gloss: [0xffe896, 0x38200c], kind: 'sauce' },
+  w_brule:     { c: [0xffb84a, 0xff7a2a], decal: [0xb8681c, 0x201008], bit: [0xfff0b0, 0xff9a3c], kind: 'sauce' },
+  w_salsa:     { c: [0xd8442f, 0xff6a2a], decal: [0xb82e1e, 0x1c0c08], bit: [0x8fd05a, 0xff9a4a], kind: 'sauce' },
+  w_melon:     { c: [0xff5a78, 0xff5a6a], decal: [0xd83a58, 0x220c12], bit: [0x3f9a2a, 0xff8a6a], kind: 'sauce' },
+  b_carpet:    { c: [0xe89a28, 0xff6a1a], decal: [0xb86a18, 0x201008], bit: [0xffe498, 0xff9a3a], gloss: [0xfff0b8, 0x3a1c0c], kind: 'honey' },
+  b_ring:      { c: [0xffd84a, 0xff5a1a], decal: [0xd89228, 0x1e0e08], bit: [0xfff0a8, 0xff8a2a], kind: 'sauce' },
+  b_cryobomb:  { c: [0xbfefff, 0x7ae8ff], decal: [0xdff8ff, 0x122c38], bit: [0xffffff, 0x9ae8ff], kind: 'cryo' },
+  b_field:     { c: [0xffe6c0, 0x7ae8ff], decal: [0xf2dcc0, 0x142a38], bit: [0xffffff, 0x9ae8ff], kind: 'cryo_war' },
+  b_beacon:    { c: [0x8dff6a, 0x4affc8], decal: [0x4a8a3e, 0x123228], bit: [0xffffff, 0x8dffd8], kind: 'heal' },
 };
 const OWN_RING = 0xffffff;
 const ORBS = {
@@ -99,6 +114,55 @@ export class Zones {
       const kind = RECIPE[i], m = this.pick.get(kind, x, 0.7, z);
       this.bits.push({ x, z, m, kind, ph: rand(6), tag: this._tag(x, z, kind) });
     }
+    // pre-built 3D Hot Table (market) / Field Uplink (war) + hold progress disc, warmed behind the loading screen
+    {
+      const hc = horror ? 0x4affc8 : 0x3ad89a, hb = new Builder(), ht = new Builder(), grp = new THREE.Group();
+      if (horror) {
+        hb.cyl(0x282c34, 1.05, 1.18, 0.14, 6, 0, 0.07, 0);
+        hb.gcyl(hc, 1.9, 1.12, 1.12, 0.04, 6, 0, 0.12, 0);
+        for (let i = 0; i < 3; i++) {
+          const a = i * 2.094;
+          hb.box(0x3c4148, 0.16, 0.14, 0.95, Math.sin(a) * 0.92, 0.14, Math.cos(a) * 0.92, -0.18, a, 0);
+          hb.cbox(0x23272e, 0.48, 0.56, 0.08, Math.sin(a) * 0.58, 1.05, Math.cos(a) * 0.58, 0.02, -0.45, a, 0);
+          hb.gbox(hc, 1.8, 0.36, 0.42, 0.04, Math.sin(a) * 0.59, 1.05, Math.cos(a) * 0.59, -0.45, a, 0);
+        }
+        hb.cyl(0x4a505a, 0.16, 0.22, 1.55, 8, 0, 0.85, 0);
+        ht.cyl(0x8a929e, 0.62, 0.16, 0.24, 10, 0, 0.12, 0, 0.35);
+        ht.torus(0x3c4148, 0.6, 0.035, 0, 0.2, 0.04, 1.57 + 0.35, 0, 0, 10);
+        ht.gball(hc, 2.6, 0.18, 1, 0, 0.38, 0.08);
+      } else {
+        hb.cyl(0xfffbe8, 1.15, 1.22, 0.06, 14, 0, 0.03, 0);
+        hb.torus(hc, 1.16, 0.045, 0, 0.06, 0, 1.57, 0, 0, 14);
+        hb.cyl(0x7a5234, 0.11, 0.16, 0.94, 8, 0, 0.5, 0);
+        hb.cyl(0xfff6e0, 0.92, 0.86, 0.1, 14, 0, 0.96, 0);
+        hb.box(0xe86a58, 1.72, 0.11, 0.34, 0, 0.97, 0);
+        for (const s of [-1, 1]) {
+          hb.cyl(0x7a5234, 0.08, 0.1, 0.48, 6, s * 1.18, 0.26, 0);
+          hb.cyl(hc, 0.32, 0.3, 0.1, 10, s * 1.18, 0.52, 0);
+        }
+        hb.cyl(0x8a5e3c, 0.05, 0.05, 1.65, 6, 0, 1.82, 0);
+        hb.cone(0xfffbe8, 1.32, 0.52, 10, 0, 2.62, 0);
+        for (let k = 0; k < 5; k++) { const a = k * 1.2566; hb.box(0xe86a58, 0.28, 0.06, 1.15, Math.sin(a) * 0.56, 2.52, Math.cos(a) * 0.56, 0.38, a, 0); }
+        hb.gball(0xffe9a0, 2.2, 0.14, 0, 0, 2.32, 0);
+        ht.cyl(0xfffbe8, 0.44, 0.38, 0.06, 12, 0, 0.03, 0);
+        ht.ball(0xffd84a, 0.34, 1, 0, 0.12, 0, 1, 0.78, 1);
+        ht.torus(0xfffbe8, 0.09, 0.025, 0, 0.42, 0, 0, 0, 0, 8);
+      }
+      const baseM = hb.build(), topM = ht.build();
+      baseM.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      topM.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      topM.position.y = horror ? 1.68 : 1.02;
+      const fillGeo = new THREE.CircleGeometry(3.35, 32).rotateX(-Math.PI / 2);
+      const fillMat = new THREE.MeshBasicMaterial({ color: hc, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true });
+      const fillM = new THREE.Mesh(fillGeo, fillMat);
+      fillM.position.y = 0.055; fillM.layers.set(1); fillM.scale.setScalar(0.02);
+      grp.add(baseM, topM, fillM);
+      grp.visible = false;
+      game.scene.add(grp);
+      this.props.push(baseM, topM);
+      /** @type {any} */
+      this.hotProp = { grp, top: topM, fill: fillM, fillGeo, fillMat, baseY: topM.position.y, col: hc };
+    }
   }
 
   // o: { x, z, r, t, type: 'slow' | 'burn' | 'heal', dmg?, team? (0 = hurts hostiles, 2 = hurts everyone) }
@@ -107,11 +171,11 @@ export class Zones {
     const z = { r: 3, t: 5, dmg: 0, team: 0, tick: 0, ...o };
     if (z.gy === undefined) z.gy = this.game.levelAt ? this.game.levelAt(z.x, z.z) : 0; // the surface it lies on
     const S = z.team !== 1 && z.style ? STYLE[z.style] : null; z.S = S;
-    z.color = z.team === 1 ? (this.horror ? 0xff2a2a : 0xff5a7a) : S ? S.c[this.ti] : (LOOK[z.type] || LOOK.slow)[this.ti]; // hostile zones are always red
+    z.color = z.team === 1 ? (z.type === 'snare' ? (this.horror ? 0xe050ff : 0xf09020) : this.horror ? 0xff2a2a : 0xff5a7a) : S ? S.c[this.ti] : (LOOK[z.type] || LOOK.slow)[this.ti]; // hostile zones are red, or amber/violet for snare fields
     const rc = z.team === 0 ? OWN_RING : z.color; // the player's own patches are outlined in white
     z.ring = fx.ring(z.x, z.z, z.r, z.r, z.t, rc, 1.6, 0.07, false);
     z.ring2 = fx.ring(z.x, z.z, z.r * 0.55, z.r * 0.55, z.t, rc, 0.9, 0.06, false);
-    fx.decal(z.x, z.z, z.r * 0.95, S ? S.decal[this.ti] : z.type === 'burn' ? (this.horror ? 0x1a0e0a : 0xf2b632) : z.type === 'slow' ? (this.horror ? 0x16303a : 0x7a4c22) : z.type === 'pull' ? 0x2a1a44 : 0x2c5a30);
+    fx.decal(z.x, z.z, z.r * 0.95, S ? S.decal[this.ti] : z.type === 'burn' ? (this.horror ? 0x1a0e0a : 0xf2b632) : z.type === 'snare' ? (this.horror ? 0x221030 : 0x8a5218) : z.type === 'slow' ? (this.horror ? 0x16303a : 0x7a4c22) : z.type === 'pull' ? 0x2a1a44 : 0x2c5a30);
     if (S && S.gloss) { fx.decal(z.x + z.r * 0.2, z.z - z.r * 0.15, z.r * 0.45, S.gloss[this.ti]); fx.decal(z.x - z.r * 0.25, z.z + z.r * 0.2, z.r * 0.2, S.gloss[this.ti]); } // a shine on the pool
     fx.ring(z.x, z.z, 0.3, z.r, 0.3, rc, 2.2, 0.1);
     if (this.list.length > 40) this._end(this.list.shift());
@@ -163,8 +227,8 @@ export class Zones {
     for (let i = 0; i < 18; i++) fx.lit.spawn(e.x + rand(-0.8, 0.8), rand(0.4, 2.6), e.z + rand(-0.8, 0.8), rand(-2.5, 2.5), rand(1, 4), rand(-2.5, 2.5), rand(0.6, 1.2), 0.4, 1.1, 0xffffff, 0xfff0e6, -0.3, 1.6);
     if (fx._confetti) fx._confetti(e.x, 2, e.z, 10, 6);
     if (fx._hearts) fx._hearts(e.x, 2.2, e.z, 4);
-    g.audio.play('chime', { vol: 0.5 });
-    if (g.audio.ctx && g.audio.vol > 0) { g.audio.tone('sine', 2200, 2600, 0.05, 0.05); g.audio.tone('sine', 2900, 3100, 0.05, 0.04, { t: 0.07 }); } // a plate set down
+    g.audio.playAt('chime', e.x, e.z, { vol: 0.5 });
+    if (g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0) g.audio.at(e.x, e.z, () => { g.audio.tone('sine', 2200, 2600, 0.05, 0.05); g.audio.tone('sine', 2900, 3100, 0.05, 0.04, { t: 0.07 }); }); // a plate set down
   }
   _dropDish(d) { this.game.scene.remove(d.grp); } // (its geometry and material belong to the kind's plate, shared: freed with the mission, dishClear)
   // Behind the loading screen (framepool.js, for each kind of guest the mission can bring on): its plate is made now and held,
@@ -189,7 +253,7 @@ export class Zones {
     fx.ring(d.x, d.z, 0.3, 2.2, 0.25, 0xffd84a, 2, 0.4);
     for (let i = 0; i < 8; i++) fx.glow.spawn(d.x + rand(-0.6, 0.6), rand(0.4, 1.6), d.z + rand(-0.6, 0.6), 0, rand(1.5, 4), 0, 0.5, 0.14, 0.03, 0xffffff, 0xffd84a, 0, 0, 0, 2);
     g.audio.play('buy', { vol: 0.5 });
-    if (g.audio.ctx && g.audio.vol > 0) { g.audio.tone('triangle', 420, 300, 0.08, 0.07); g.audio.tone('triangle', 380, 260, 0.08, 0.06, { t: 0.1 }); } // nom nom
+    if (g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0) { g.audio.tone('triangle', 420, 300, 0.08, 0.07); g.audio.tone('triangle', 380, 260, 0.08, 0.06, { t: 0.1 }); } // nom nom
   }
 
   // the name over a pick-up while the player is near it (pickart.js PICK_INFO), drawn by the ground-mark labels (ui/marklabels.js
@@ -224,12 +288,12 @@ export class Zones {
     const TL = g.world.tramLine;
     if (TL) { if (!this.tramSvc) this.tramSvc = new TramService(g); this.tramSvc.update(dt, g.state === 'play' && !g.convoy && !g.boss); this.tram = this.tramSvc.tram; }
     // ---- market ambience: a murmuring crowd, and now and then a passing shower ----
-    const snd = g.audio.ctx && g.audio.vol > 0;
+    const snd = g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0;
     if (!hz && g.state === 'play') {
       this.murT = (this.murT ?? 1) - dt;
       if (this.murT <= 0) {
         this.murT = rand(1.6, 3.2);
-        if (snd) { g.audio.noise(0.9, 0.045, { type: 'bandpass', f0: 500 + rand(500), f1: 300, q: 0.7 }); for (let i = 0; i < 2; i++) g.audio.tone('sine', 300 + rand(500), 250 + rand(400), 0.12, 0.018, { t: rand(0.6) }); }
+        if (snd) { g.audio.noise(0.9, 0.045, { dest: g.audio.amb, type: 'bandpass', f0: 500 + rand(500), f1: 300, q: 0.7 }); for (let i = 0; i < 2; i++) g.audio.tone('sine', 300 + rand(500), 250 + rand(400), 0.12, 0.018, { t: rand(0.6), dest: g.audio.amb }); }
       }
       this.rainT = (this.rainT ?? rand(40, 70)) - dt;
       const wet = g.world.theme && (g.world.theme.weather === 'rain' || g.world.theme.weather === 'snow');
@@ -239,7 +303,7 @@ export class Zones {
         for (let i = 0; i < 14; i++) fx.lit.spawn(pl.x + rand(-17, 17), rand(8, 13), pl.z + rand(-17, 17), -2, -24, 0.6, 0.5, 0.13, 0.1, 0xeaf8ff, 0xbfe6f8, 0, 0);
         if (Math.random() < dt * 30) fx.ring(pl.x + rand(-14, 14), pl.z + rand(-14, 14), 0.1, 0.9, 0.35, 0xeaf8ff, 1.5, 0.06);
         for (const z of this.list) if (z.type === 'burn') z.t = Math.min(z.t, 0.3); // rain puts out anything hot
-        if (snd && Math.random() < dt * 3) g.audio.noise(0.5, 0.03, { type: 'highpass', f0: 3000, f1: 5000, q: 0.5 });
+        if (snd && Math.random() < dt * 3) g.audio.noise(0.5, 0.03, { dest: g.audio.amb, type: 'highpass', f0: 3000, f1: 5000, q: 0.5 });
       }
     }
     // ---- bounce pads ----
@@ -289,25 +353,45 @@ export class Zones {
       if (d.eaten && d.t - d.eaten > 0.25) { this._dropDish(d); this.dishes.splice(i, 1); }
     }
     // ---- the hot table: an optional spot worth holding for a few seconds ----
-    if (g.state === 'play' && pl.alive) {
-      const c = hz ? 0x4affc8 : 0xffd84a;
+    if (g.state === 'play' && pl.alive && this.hotProp) {
+      const HP = this.hotProp, c = HP.col;
       if (!this.hot) {
         this.hotT -= dt;
         if (this.hotT <= 0) {
+          const fp = g.world.freePoint ? g.world.freePoint(pl.x, pl.z, 13, 22) : null;
           const lim = g.world.half - 8, a = rand(6.283), d = rand(13, 22);
-          const x = Math.max(-lim, Math.min(lim, pl.x + Math.cos(a) * d)), z = Math.max(-lim, Math.min(lim, pl.z + Math.sin(a) * d));
-          this.hot = { x, z, r: 3.4, p: 0, t: 26, pulse: 0, ring: fx.ring(x, z, 3.4, 3.4, 26, c, 1.8, 0.09, false) };
-          fx.beam(x, 0, z, x, 26, z, c, 0.5, 1.2, 2);
-          g.banner(['A hot table just opened!', 'UPLINK AVAILABLE'], 'good', 1.4, 'fluff'); g.audio.play('chime');
+          const x = fp ? fp.x : Math.max(-lim, Math.min(lim, pl.x + Math.cos(a) * d));
+          const z = fp ? fp.z : Math.max(-lim, Math.min(lim, pl.z + Math.sin(a) * d));
+          const gy = g.levelAt ? g.levelAt(x, z) : 0;
+          const L = g.markLabels || (g.markLabels = []);
+          const tag = { x, z, r: 3.4, y: hz ? 2.7 : 3.2, label: ['Hot table · stand here for treats', 'SUPPLY UPLINK · HOLD FOR DROP'], css: '#' + c.toString(16).padStart(6, '0'), live: true };
+          L.push(tag);
+          HP.grp.position.set(x, gy, z); HP.grp.scale.setScalar(0.2); HP.grp.visible = true;
+          HP.fill.scale.setScalar(0.02); HP.top.position.y = HP.baseY;
+          this.hot = { x, z, gy, r: 3.4, p: 0, t: 26, age: 0, pulse: 0, tag, ring: fx.ring(x, z, 3.4, 3.4, 26, c, 1.8, gy + 0.09, false) };
+          fx.beam(x, gy, z, x, gy + 22, z, c, 0.45, 1.1, 2);
+          g.banner(['A hot table is open! Stand by it for treats', 'SUPPLY UPLINK OPEN // HOLD THE RING'], 'good', 1.8, 'fluff'); g.audio.play('chime');
         }
       } else {
-        const h = this.hot; h.t -= dt; h.pulse -= dt;
+        const h = this.hot; h.t -= dt; h.age += dt; h.pulse -= dt;
+        const pop = h.age < 0.35 ? 0.2 + 0.8 * (h.age / 0.35) : h.t < 0.4 ? Math.max(0.02, h.t / 0.4) : 1;
+        HP.grp.scale.setScalar(pop);
         const inside = Math.hypot(pl.x - h.x, pl.z - h.z) < h.r;
         if (inside) h.p += dt; else h.p = Math.max(0, h.p - dt * 0.5);
-        if (h.pulse <= 0) { h.pulse = inside ? 0.3 : 0.9; fx.ring(h.x, h.z, inside ? h.r * (1 - h.p / 3.5) + 0.3 : 0.4, inside ? 0.3 : h.r, 0.45, c, 2, 0.12); if (!inside) fx.beam(h.x, 0, h.z, h.x, 14, h.z, c, 0.2, 0.5, 1.4); }
+        const prog = Math.min(1, h.p / 3.5), pct = Math.round(prog * 100);
+        HP.fill.scale.setScalar(Math.max(0.02, prog));
+        HP.top.rotation.y += dt * (1.4 + prog * 7.5);
+        HP.top.position.y = HP.baseY + prog * 0.38 + Math.sin(h.age * 4) * 0.04;
+        if (h.tag) {
+          h.tag.label[0] = prog > 0.02 ? `Hot table · ${pct}%` : 'Hot table · stand here for treats';
+          h.tag.label[1] = prog > 0.02 ? `SYNCING UPLINK · ${pct}%` : 'SUPPLY UPLINK · HOLD FOR DROP';
+        }
+        if (h.pulse <= 0) { h.pulse = inside ? 0.3 : 0.9; fx.ring(h.x, h.z, inside ? h.r * (1 - prog) + 0.3 : 0.4, inside ? 0.3 : h.r, 0.45, c, 2, h.gy + 0.12); if (!inside) fx.beam(h.x, h.gy, h.z, h.x, h.gy + 12, h.z, c, 0.18, 0.45, 1.4); }
         if (h.p >= 3.5 || h.t <= 0) {
           if (h.ring) { h.ring.live = false; if (h.ring.mesh) h.ring.mesh.visible = false; }
-          if (h.p >= 3.5) { g.pickups.drop(h.x, h.z, 45 + g.tier * 6); this._take({ type: ['rapid', 'cool', 'mend'][(Math.random() * 3) | 0] }); fx.ring(h.x, h.z, 0.5, 7, 0.5, c, 2.4, 0.5); }
+          if (h.tag) this._untag(h.tag);
+          HP.grp.visible = false;
+          if (h.p >= 3.5) { g.pickups.drop(h.x, h.z, 45 + g.tier * 6); this._take({ type: ['rapid', 'cool', 'mend'][(Math.random() * 3) | 0] }); fx.ring(h.x, h.z, 0.5, 7, 0.5, c, 2.4, h.gy + 0.5); }
           this.hot = null; this.hotT = h.p >= 3.5 ? 22 : 14;
         }
       }
@@ -337,14 +421,38 @@ export class Zones {
       const z = this.list[i];
       z.t -= dt; z.tick -= dt;
       if (z.t <= 0) { this._end(z); this.list.splice(i, 1); continue; }
-      const n = dt * z.r * 5;
+      const n = dt * z.r * 7.2;
       if (z.type === 'pull' && z.team !== 1 && (z.pulseT = (z.pulseT || 0) - dt) <= 0) { z.pulseT = 0.55; this.game.fx.ring(z.x, z.z, z.r, 0.4, 0.55, OWN_RING, 1.4, 0.08, false); } // a well: rings keep closing in for as long as it lasts
       if (Math.random() < n) {
-        const a = rand(6.283), d = Math.sqrt(Math.random()) * z.r, x = z.x + Math.cos(a) * d, zz = z.z + Math.sin(a) * d;
-        if (z.type === 'burn') { if (hz) { fx.fire(x, 0.2, zz, 1, 0.5); if (z.S && Math.random() < 0.4) fx.glow.spawn(x, 0.3, zz, 0, rand(1, 2), 0, 0.4, 0.1, 0.02, 0xffffff, z.S.bit[1], 0, 0, 0, 2); } else { fx.lit.spawn(x, 0.2, zz, 0, rand(0.6, 1.4), 0, rand(0.5, 0.9), 0.2, 0.05, z.S ? z.S.bit[0] : 0xffd84a, z.S ? z.S.c[0] : 0xffb41e, -0.2, 0.5, 1); if (Math.random() < 0.3) fx.glow.spawn(x, 0.3, zz, 0, rand(1, 2), 0, 0.4, 0.1, 0.02, 0xffffff, 0xffe08a, 0, 0, 0, 1.6); } }
-        else if (z.type === 'slow') { if (hz) fx.glow.spawn(x, 0.2, zz, rand(-0.3, 0.3), rand(0.4, 1.2), rand(-0.3, 0.3), rand(0.5, 1), 0.12, 0.02, 0xffffff, z.S ? z.S.bit[1] : 0x7ae8ff, 0, 0, 0, 1.6); else fx.lit.spawn(x, 0.1, zz, 0, rand(0.5, 1.1), 0, rand(0.4, 0.8), 0.16, 0.1, z.S ? z.S.bit[0] : 0xb07a3a, z.S ? z.S.c[0] : 0x7a4c22, 4, 0.2, 1); }
-        else if (z.type === 'pull') { const px = z.x + Math.cos(a) * z.r, pz = z.z + Math.sin(a) * z.r; fx.glow.spawn(px, rand(0.3, 1.6), pz, (z.x - px) * 2.2 - Math.sin(a) * 4, 0, (z.z - pz) * 2.2 + Math.cos(a) * 4, 0.42, 0.16, 0.03, 0xffffff, z.color, 0, 0, 0, 2.2); }
-        else fx.glow.spawn(x, 0.2, zz, 0, rand(1, 2.4), 0, rand(0.4, 0.8), 0.12, 0.02, 0xffffff, z.color, 0, 0, 0, 2);
+        const a = rand(6.283), d = Math.sqrt(Math.random()) * z.r, x = z.x + Math.cos(a) * d, zz = z.z + Math.sin(a) * d, gy = z.gy || 0;
+        const zk = z.S && z.S.kind, hasSpr = !!(fx.sp && fx.sp.ok);
+        if (hasSpr && zk === 'honey') {
+          const bc = z.S.bit[this.ti], cc = z.S.c[this.ti];
+          if (hz && z.style === 'w_plasma') fx.spr('zap', x, gy + 0.25, zz, rand(-0.6, 0.6), rand(0.8, 2), rand(-0.6, 0.6), 0.35, 0.18, 0.05, 0xffffff, bc, 0, 1, { keep: 1, k: 2.2 });
+          else {
+            fx.spr(Math.random() < 0.4 ? 'bubble' : 'honey_drip', x, gy + 0.16, zz, 0, rand(0.5, 1.4), 0, 0.68, 0.15, 0.24, bc, cc, -0.3, 1.2, { spin: 0, keep: 1, k: hz ? 2 : 1.4 });
+            if (!hz && Math.random() < 0.32) fx.spr('hex', x, gy + 0.24, zz, 0, rand(0.4, 1.1), 0, 0.55, 0.17, 0.06, 0xfff6be, cc, -0.2, 1, { keep: 1, k: 1.5 });
+            if (Math.random() < 0.08 && fx.crown) fx.crown(x, gy + 0.05, zz, 0.38, 0.32, 0.22, bc, cc, hz ? 1.9 : 1.35);
+          }
+        } else if (hasSpr && (zk === 'cryo' || (zk === 'cryo_war' && hz))) {
+          fx.spr(Math.random() < 0.5 ? 'flake' : Math.random() < 0.5 ? 'diamond' : 'puff', x, gy + 0.22, zz, rand(-0.4, 0.4), rand(0.3, 1.2), rand(-0.4, 0.4), 0.72, 0.18, 0.08, 0xffffff, z.S ? z.S.bit[this.ti] : 0x9ae8ff, -0.2, 1.4, { keep: 1, k: hz ? 2.1 : 1.5 });
+        } else if (hasSpr && zk === 'acid') {
+          fx.spr(Math.random() < 0.32 ? 'plus' : Math.random() < 0.2 ? 'crown' : 'bubble', x, gy + 0.18, zz, rand(-0.3, 0.3), rand(0.8, 2.0), rand(-0.3, 0.3), 0.58, 0.16, 0.24, 0xffffff, z.S.bit[this.ti], -0.5, 1.2, { spin: 0, keep: 1, k: hz ? 2.2 : 1.5 });
+        } else if (z.type === 'burn') {
+          if (hz) { fx.fire(x, gy + 0.2, zz, 1, 0.52); if (z.S && Math.random() < 0.45) fx.glow.spawn(x, gy + 0.3, zz, 0, rand(1, 2.2), 0, 0.42, 0.12, 0.02, 0xffffff, z.S.bit[1], 0, 0, 0, 2.1); }
+          else if (hasSpr) fx.spr(Math.random() < 0.55 ? 'flame_lick' : 'bubble', x, gy + 0.2, zz, rand(-0.2, 0.2), rand(0.8, 1.9), rand(-0.2, 0.2), 0.62, 0.18, 0.08, z.S ? z.S.bit[0] : 0xffef9e, z.S ? z.S.c[0] : 0xffb41e, -0.3, 1, { spin: 0, k: 1.4 });
+          else fx.lit.spawn(x, gy + 0.2, zz, 0, rand(0.6, 1.4), 0, rand(0.5, 0.9), 0.2, 0.05, z.S ? z.S.bit[0] : 0xffd84a, z.S ? z.S.c[0] : 0xffb41e, -0.2, 0.5, 1);
+        } else if (z.type === 'slow' || z.type === 'snare') {
+          if (hz) fx.glow.spawn(x, gy + 0.2, zz, rand(-0.3, 0.3), rand(0.4, 1.2), rand(-0.3, 0.3), rand(0.5, 1), 0.13, 0.02, 0xffffff, z.type === 'snare' ? 0xe050ff : z.S ? z.S.bit[1] : 0x7ae8ff, 0, 0, 0, 1.7);
+          else if (hasSpr) fx.spr('honey_drip', x, gy + 0.14, zz, 0, rand(0.5, 1.2), 0, 0.58, 0.16, 0.07, z.type === 'snare' ? 0xffb84a : z.S ? z.S.bit[0] : 0xb07a3a, z.type === 'snare' ? 0xb86818 : z.S ? z.S.c[0] : 0x7a4c22, 5, 0.4, { bounce: 1, k: 1.3 });
+          else fx.lit.spawn(x, gy + 0.1, zz, 0, rand(0.5, 1.1), 0, rand(0.4, 0.8), 0.16, 0.1, z.type === 'snare' ? 0xffb84a : z.S ? z.S.bit[0] : 0xb07a3a, z.type === 'snare' ? 0xb86818 : z.S ? z.S.c[0] : 0x7a4c22, 4, 0.2, 1);
+        } else if (z.type === 'pull') {
+          const px = z.x + Math.cos(a) * z.r, pz = z.z + Math.sin(a) * z.r;
+          if (hasSpr) fx.spr(Math.random() < 0.5 ? 'spiral' : 'swirl', px, gy + rand(0.3, 1.5), pz, (z.x - px) * 2.3 - Math.sin(a) * 4.2, 0, (z.z - pz) * 2.3 + Math.cos(a) * 4.2, 0.46, 0.22, 0.06, 0xffffff, z.color, 0, 0.5, { spin: 9, keep: 1, k: hz ? 2.4 : 1.6 });
+          else fx.glow.spawn(px, gy + rand(0.3, 1.6), pz, (z.x - px) * 2.2 - Math.sin(a) * 4, 0, (z.z - pz) * 2.2 + Math.cos(a) * 4, 0.42, 0.16, 0.03, 0xffffff, z.color, 0, 0, 0, 2.2);
+        } else if (hasSpr && z.type === 'heal') {
+          fx.spr(hz ? 'plus' : (Math.random() < 0.45 ? 'heart' : 'plus'), x, gy + 0.24, zz, 0, rand(1, 2.3), 0, 0.68, 0.19, 0.06, 0xffffff, z.color, -0.2, 0.8, { spin: 0, keep: 1, k: hz ? 2.2 : 1.55 });
+        } else fx.glow.spawn(x, gy + 0.2, zz, 0, rand(1, 2.4), 0, rand(0.4, 0.8), 0.13, 0.02, 0xffffff, z.color, 0, 0, 0, 2);
       }
       if (z.tick > 0) continue;
       z.tick = 0.25;
@@ -359,10 +467,11 @@ export class Zones {
       if (pl.alive && pl.y < 0.5 && Math.abs((pl.gy || 0) - z.gy) <= 2.2 && Math.hypot(pl.x - z.x, pl.z - z.z) < z.r) {
         if (z.type === 'cool') pl.heat = Math.max(0, pl.heat - (z.dmg || 14) * 0.25);
         if (z.type === 'heal') pl.hp = Math.min(pl.maxHp, pl.hp + (z.dmg || 12) * 0.25);
-        else if (pl.flying && (z.type === 'burn' || z.type === 'slow' || z.type === 'pull')) { /* a flying frame is above anything lying on the floor */ }
+        else if (pl.flying && (z.type === 'burn' || z.type === 'slow' || z.type === 'snare' || z.type === 'pull')) { /* a flying frame is above anything lying on the floor */ }
         else if (z.type === 'burn' && z.team === 2) pl.takeDamage(z.dmg * 0.08, { from: 'burn' });
         else if (z.team === 1 && pl.immuneT > 0) { /* cleansed: hazards do nothing */ }
         else if (z.team === 1 && z.type === 'burn') pl.takeDamage(z.dmg * 0.25, { from: 'burn' });
+        else if ((z.team === 1 || z.both) && z.type === 'snare') { pl.snareT = Math.max(pl.snareT || 0, 0.45); pl.slowT = Math.max(pl.slowT || 0, 0.5); }
         else if ((z.team === 1 || z.both) && z.type === 'slow') pl.slowT = 0.5;
         else if (z.both && z.type === 'pull') { const dx = z.x - pl.x, dz = z.z - pl.z, d = Math.hypot(dx, dz) || 1; if (d > 0.8 && !(pl.dashT > 0)) { pl.x += (dx / d) * 1.1; pl.z += (dz / d) * 1.1; } pl.slowT = Math.max(pl.slowT || 0, 0.3); }
       }
@@ -428,7 +537,11 @@ export class Zones {
     if (this.tramSvc) { this.tramSvc.dispose(); this.tramSvc = null; } this.tram = null;
     for (const d of this.dishes) this._dropDish(d);
     if (this.dishStore) { g.scene.remove(this.dishStore); this.dishStore = null; } dishClear();
-    if (this.hot && this.hot.ring) { this.hot.ring.live = false; if (this.hot.ring.mesh) this.hot.ring.mesh.visible = false; }
+    if (this.hot) {
+      if (this.hot.ring) { this.hot.ring.live = false; if (this.hot.ring.mesh) this.hot.ring.mesh.visible = false; }
+      if (this.hot.tag) this._untag(this.hot.tag);
+    }
+    if (this.hotProp) { g.scene.remove(this.hotProp.grp); this.hotProp.fillGeo.dispose(); this.hotProp.fillMat.dispose(); this.hotProp = null; }
     this.dishes.length = 0; this.pending.length = 0; this.hot = null;
     this.list.length = 0; this.sentries.length = 0; this.orbs.length = 0;
   }

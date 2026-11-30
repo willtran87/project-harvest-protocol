@@ -59,8 +59,15 @@ export const MACHINES = {
     const lb = new Builder(C.P); if (C.war) { lb.cbox(C.P.metalD, 2.6, 1.6, 2.6, 0, 0, 0, 0.1); lb.gbox(C.P.glow2, 2, 2.0, 0.2, 0.06, 0, 0, 1.32); } else { lb.cbox(C.P.wood, 2.6, 1.6, 2.6, 0, 0, 0, 0.1); for (let i = 0; i < 6; i++) lb.ball([C.P.food1, C.P.food2, C.P.food3][i % 3], 0.5, 0, -0.8 + (i % 3) * 0.8, 1.0, -0.4 + ((i / 3) | 0) * 0.8); }
     lb.cyl(0x2a2a2e, 0.04, 0.04, 2, 4, 0, 1.8, 0);
     const load = shadow(lb.build()); load.position.set(tx, 6.4, tz); g.scene.add(load);
-    const mark = C.marker(tx, tz, 4.2, C.war ? 0xffb040 : 0xffd84a, 0.5);
-    let cd = 0, fall = -1, o = null;
+    const col = C.war ? 0xff7a2a : 0xff9a4a;
+    const mark = C.marker(tx, tz, 4.2, col, 0.5);
+    const pb = new Builder(C.P);
+    pb.cyl(C.war ? 0x262a32 : C.P.woodD, 1.45, 1.55, 0.08, 10, 0, 0.04, 0);
+    for (const s of [-1, 1]) pb.box(C.war ? 0xffd020 : 0xe85a4a, 2.1, 0.05, 0.28, 0, 0.08, 0, 0, s * 0.785, 0);
+    for (let k = 0; k < 4; k++) { const aa = k * H + 0.785; pb.cyl(col, 0.1, 0.12, 0.28, 6, Math.cos(aa) * 1.55, 0.14, Math.sin(aa) * 1.55); }
+    const pad = pb.build(undefined, { shadow: false }); pad.position.set(tx, g.levelAt ? g.levelAt(tx, tz) : 0, tz); g.scene.add(pad);
+    if (C.addLabel) C.addLabel(tx, tz, 4.2, 1.8, ['Crane drop spot · lure them under', 'CRANE DROP ZONE · LURE UNDER'], col);
+    let cd = 0, fall = -1;
     return { x: p.x, z: p.z, mesh: m, label: ['Drop the crane load', 'RELEASE CRANE LOAD'], ready: () => cd <= 0 && fall < 0,
       use() { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('warn1', { vol: 0.6 }); },
       update(dt) {
@@ -71,7 +78,7 @@ export const MACHINES = {
         else load.position.y = 6.4 + Math.sin(g.time * 1.3) * 0.12;
         mark.material.opacity = cd <= 0 ? 0.5 : 0.15;
       },
-      extra: [load, mark], state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
+      extra: [load, mark, pad], state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
   },
   // A drink for the road: costs a few coins, mends a little and speeds your fire.
   vending(C, p) {

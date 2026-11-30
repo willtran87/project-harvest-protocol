@@ -455,33 +455,77 @@ export function buildVehicle(spec, P, war) {
   };
 
   // --- primary form: one or two large volumes with clean panel breaks
+  const trike = S.wheels === 3;
   if (hull) {
-    b.cbox(cBody, W * 0.96, Hh * 0.52, L * 0.74, 0, Hh * 0.22, -L * 0.09, bev);
-    b.tbox(cBody, W * 0.96, L * 0.28, Hh * 0.52, 0.18, 0.68, 0, Hh * 0.22, L * 0.41, H, 0, 0, 0, -Hh * 0.1);
-    b.cbox(cTrim, W * 1.04, 0.1, L * 0.78, 0, Hh * 0.49, -L * 0.08, 0.03);
-    b.box(dark, W * 0.84, 0.12, L * 0.72, 0, -0.03, -L * 0.09);
-    for (const s of [-1, 1]) for (const z of [-L * 0.26, 0.05, L * 0.28]) b.torus(war ? dark : 0xd8442f, 0.16, 0.045, s * (W * 0.53), Hh * 0.34, z, 0, H, 0, 8);
+    const deckC = war ? 0x22262e : 0xe4be8a;
+    b.box(dark, W * 0.84, 0.14, L * 0.74, 0, -0.03, -L * 0.09);
+    b.cbox(cBody, W * 0.96, Hh * 0.52, L * 0.74, 0, Hh * 0.23, -L * 0.09, bev);
+    b.tbox(cBody, W * 0.96, L * 0.3, Hh * 0.54, 0.16, 0.68, 0, Hh * 0.24, L * 0.41, H, 0, 0, 0, -Hh * 0.11);
+    b.tbox(cTrim, W * 0.98, L * 0.28, 0.1, 0.18, 0.86, 0, Hh * 0.52, L * 0.4, H, 0, 0, 0, -0.05);
+    b.cbox(cTrim, W * 1.05, 0.1, L * 0.76, 0, Hh * 0.5, -L * 0.09, 0.03);
+    b.box(deckC, W * 0.86, 0.06, L * 0.7, 0, Hh * 0.47, -L * 0.09);
+    b.cyl(chrome, 0.09, 0.11, 0.16, 8, 0, Hh * 0.6, L * 0.38);
+    b.torus(war ? dark : 0xc89a62, 0.14, 0.035, 0, Hh * 0.55, L * 0.26, H, 0, 0, 10);
+    for (const s of [-1, 1]) {
+      b.box(cTrim, 0.08, 0.14, L * 0.72, s * (W * 0.47), Hh * 0.57, -L * 0.09);
+      for (const z of [-L * 0.4, L * 0.28]) b.cyl(chrome, 0.045, 0.055, 0.14, 6, s * (W * 0.41), Hh * 0.64, z);
+      for (const z of [-L * 0.28, 0.02, L * 0.26]) b.torus(war ? dark : 0xd8442f, 0.16, 0.045, s * (W * 0.53), Hh * 0.35, z, 0, H, 0, 8);
+      b.cbox(war ? P.metal : chrome, 0.28, 0.42, 0.34, s * (W * 0.24), Hh * 0.28, -L * 0.49, 0.04);
+      b.cyl(dark, 0.1, 0.13, 0.22, 8, s * (W * 0.24), Hh * 0.06, -L * 0.56, H);
+    }
     if (S.cab) {
-      b.cbox(cTrim, W * 0.62, Hh * 0.58, cabL, 0, Hh * 0.78, -L * 0.2, bev);
-      b.box(glass, W * 0.64, Hh * 0.24, cabL * 0.72, 0, Hh * 0.88, -L * 0.18);
-      b.cbox(cA, W * 0.72, 0.1, cabL * 1.12, 0, Hh * 1.1, -L * 0.2, 0.03);
-      b.cyl(chrome, 0.03, 0.04, 0.45, 5, 0, Hh * 1.34, -L * 0.25);
+      const chZ = -L * 0.18;
+      b.cbox(cTrim, W * 0.68, Hh * 0.34, cabL * 1.04, 0, Hh * 0.64, chZ, bev * 0.6);
+      b.tbox(cTrim, W * 0.66, Hh * 0.46, cabL * 0.96, 0.88, 0.82, 0, Hh * 0.98, chZ - 0.02, 0, 0, 0, 0, -0.05);
+      b.box(dark, W * 0.56, Hh * 0.28, 0.05, 0, Hh * 0.98, chZ + cabL * 0.45, -0.14);
+      b.box(glass, W * 0.5, Hh * 0.22, 0.06, 0, Hh * 0.98, chZ + cabL * 0.46, -0.14);
+      b.box(dark, 0.035, Hh * 0.24, 0.07, 0, Hh * 0.98, chZ + cabL * 0.465, -0.14);
+      for (const s of [-1, 1]) {
+        b.box(glass, 0.05, Hh * 0.22, cabL * 0.58, s * (W * 0.31), Hh * 0.98, chZ - 0.02);
+        b.gball(s < 0 ? 0xff4a3a : 0x4ae88a, 2.0, 0.065, 0, s * (W * 0.37), Hh * 1.24, chZ + cabL * 0.2);
+      }
+      b.cbox(cA, W * 0.74, 0.1, cabL * 1.14, 0, Hh * 1.24, chZ, 0.03);
+      b.cyl(chrome, 0.03, 0.04, 0.52, 5, 0, Hh * 1.52, chZ - cabL * 0.18);
+      b.box(chrome, 0.48, 0.04, 0.04, 0, Hh * 1.68, chZ - cabL * 0.18);
+      b.cyl(dark, 0.075, 0.095, 0.48, 7, -W * 0.24, Hh * 1.42, chZ - cabL * 0.38);
     }
   } else if (S.style === 'flat') {
-    b.cbox(cBody, W, Hh * 0.28, L, 0, floor + Hh * 0.14, 0, bev * 0.7);
-    b.box(cTrim, W * 1.03, 0.09, L * 1.01, 0, floor + Hh * 0.29, 0);
-    // plank seams and low stake-side rails around the flatbed
-    const bedZ0 = -L / 2 + 0.1, bedZ1 = S.cab ? cz - cabL * 0.52 : L / 2 - 0.1, bedLen = Math.max(0.6, bedZ1 - bedZ0), bedMid = (bedZ0 + bedZ1) / 2;
-    for (const s of [-1, 1]) {
-      b.box(cTrim, 0.06, 0.18, bedLen, s * (W * 0.48), floor + Hh * 0.39, bedMid);
-      for (let k = 0; k < 3; k++) b.box(dark, 0.08, 0.24, 0.08, s * (W * 0.48), floor + Hh * 0.38, bedZ0 + (bedLen * k) / 2);
+    const bedZ0 = -L / 2 + 0.08, bedZ1 = S.cab ? cz - cabL * (trike ? 0.42 : 0.52) : L / 2 - 0.08;
+    const bedLen = Math.max(0.6, bedZ1 - bedZ0), bedMid = (bedZ0 + bedZ1) / 2;
+    if (trike) {
+      b.cbox(cBody, W, Hh * 0.28, bedLen + 0.16, 0, floor + Hh * 0.14, bedMid, bev * 0.7);
+      b.box(cTrim, W * 1.03, 0.09, bedLen + 0.18, 0, floor + Hh * 0.29, bedMid);
+      // Narrow tuk-tuk / courier trike nose, front fender, forks, canopy, windscreen and central headlamp
+      const fWz = L * 0.36;
+      b.tbox(cBody, W * 0.72, Hh * 0.52, cabL * 0.96, 0.62, 0.82, 0, floor + Hh * 0.34, cz, 0, 0, 0, 0, cabL * 0.08);
+      b.tbox(cTrim, W * 0.68, Hh * 0.44, cabL * 0.74, 0.82, 0.72, 0, floor + Hh * 0.76, cz - cabL * 0.08, 0, 0, 0, 0, -cabL * 0.1);
+      b.box(dark, W * 0.54, Hh * 0.34, 0.05, 0, floor + Hh * 0.78, cz + cabL * 0.24, -0.28);
+      b.box(glass, W * 0.48, Hh * 0.28, 0.06, 0, floor + Hh * 0.78, cz + cabL * 0.25, -0.28);
+      b.cbox(cA, W * 0.74, 0.09, cabL * 0.92, 0, floor + Hh * 1.0, cz - cabL * 0.1, 0.03);
+      b.cbox(cBody, W * 0.3, wr * 0.46, wr * 1.55, 0, wr * 1.12, fWz + 0.04, 0.06);
+      b.cyl(chrome, 0.13, 0.15, 0.11, 8, 0, floor + Hh * 0.44, L / 2 - 0.04, H);
+      b.gball(war ? cB : 0xffe9a8, 2.0, 0.11, 0, 0, floor + Hh * 0.44, L / 2 + 0.02);
+      heads.push({ x: 0, y: floor + Hh * 0.44, z: L / 2 + 0.02 });
+      for (const s of [-1, 1]) {
+        b.cyl(chrome, 0.028, 0.032, wr * 1.5, 5, s * 0.13, wr * 1.1, fWz - 0.02, -0.24);
+        b.cyl(dark, 0.03, 0.03, Hh * 0.56, 5, s * (W * 0.32), floor + Hh * 0.72, cz - cabL * 0.42);
+        b.gball(0xffa030, 1.6, 0.048, 0, s * (W * 0.34), floor + Hh * 0.42, cz + cabL * 0.3);
+      }
+    } else {
+      b.cbox(cBody, W, Hh * 0.28, L, 0, floor + Hh * 0.14, 0, bev * 0.7);
+      b.box(cTrim, W * 1.03, 0.09, L * 1.01, 0, floor + Hh * 0.29, 0);
     }
-    b.box(cTrim, W * 0.96, 0.18, 0.06, 0, floor + Hh * 0.39, bedZ0);
+    // plank seams and low stake-side rails around the flatbed
+    for (const s of [-1, 1]) {
+      b.box(cTrim, 0.06, 0.2, bedLen, s * (W * 0.48), floor + Hh * 0.4, bedMid);
+      for (let k = 0; k < 3; k++) b.box(dark, 0.08, 0.26, 0.08, s * (W * 0.48), floor + Hh * 0.39, bedZ0 + (bedLen * k) / 2);
+    }
+    b.box(cTrim, W * 0.96, 0.2, 0.06, 0, floor + Hh * 0.4, bedZ0);
     if (!S.cab && !isHostile) {
       for (const s of [-1, 1]) b.cyl(chrome, 0.035, 0.035, 0.52, 5, s * W * 0.36, floor + Hh * 0.52, -L / 2 - 0.06, -0.22);
       b.cyl(chrome, 0.04, 0.04, W * 0.76, 6, 0, floor + Hh * 0.75, -L / 2 - 0.12, 0, 0, H);
     }
-    if (S.cab) addCab(0.95, cBody);
+    if (S.cab && !trike) addCab(0.95, cBody);
   } else if (S.style === 'round') {
     // Sculpted scooter: low floorboard, curved leg-shield apron, rear engine cowls, dual saddle and front fender
     b.cbox(cBody, W * 0.76, Hh * 0.18, L * 0.62, 0, floor + Hh * 0.1, 0.04, 0.05);
@@ -493,21 +537,31 @@ export function buildVehicle(spec, P, war) {
     b.cbox(cBody, W * 0.58, wr * 0.45, wr * 1.45, 0, wr * 1.08, L * 0.36, 0.06);
     b.cyl(chrome, 0.13, 0.15, 0.12, 8, 0, floor + Hh * 0.78, L * 0.35, H);
     b.gball(war ? cB : 0xffe9a8, 1.9, 0.11, 0, 0, floor + Hh * 0.78, L * 0.41);
-    if (!S.dress) {
+    if (!S.noBars) {
       b.cyl(chrome, 0.035, 0.04, Hh * 0.34, 5, 0, floor + Hh * 0.76, L * 0.28, -0.15);
       b.cyl(chrome, 0.03, 0.03, W * 1.08, 6, 0, floor + Hh * 0.92, L * 0.26, 0, 0, H);
-      for (const s of [-1, 1]) b.cyl(dark, 0.045, 0.045, 0.18, 6, s * W * 0.52, floor + Hh * 0.92, L * 0.26, 0, 0, H);
+      for (const s of [-1, 1]) {
+        b.cyl(dark, 0.045, 0.045, 0.18, 6, s * W * 0.52, floor + Hh * 0.92, L * 0.26, 0, 0, H);
+        b.cyl(chrome, 0.016, 0.016, 0.18, 4, s * W * 0.44, floor + Hh * 1.02, L * 0.27, 0, 0, s * -0.25);
+        b.ball(war ? dark : chrome, 0.048, 0, s * W * 0.49, floor + Hh * 1.11, L * 0.27, 1.1, 0.85, 0.45);
+      }
     }
   } else if (S.style === 'pod') {
-    b.ball(cBody, 0.5, 1, 0, floor + Hh * 0.44, -L * 0.04, W, Hh * 0.88, L * 0.96);
-    b.tbox(cTrim, W * 0.74, Hh * 0.26, L * 0.42, 0.55, 0.65, 0, floor + Hh * 0.34, L * 0.32);
-    b.ball(glass, 0.34, 1, 0, floor + Hh * 0.64, L * 0.08, W * 0.85, Hh * 0.55, L * 0.72);
-    b.box(cA, W * 1.04, 0.1, L * 0.62, 0, floor + Hh * 0.34, -L * 0.04);
+    b.ball(cBody, 0.5, 2, 0, floor + Hh * 0.44, -L * 0.03, W, Hh * 0.86, L * 0.96);
+    b.tbox(cTrim, W * 0.78, L * 0.36, Hh * 0.28, 0.45, 0.72, 0, floor + Hh * 0.32, L * 0.34, H, 0, 0, 0, -0.05);
+    b.cbox(dark, W * 0.46, Hh * 0.14, 0.08, 0, floor + Hh * 0.26, L * 0.49, 0.02);
+    for (let k = -1; k <= 1; k++) b.box(chrome, W * 0.38, 0.022, 0.09, 0, floor + Hh * 0.26 + k * 0.038, L * 0.495);
+    b.ball(glass, 0.35, 2, 0, floor + Hh * 0.66, L * 0.08, W * 0.82, Hh * 0.56, L * 0.7);
+    b.torus(cTrim, W * 0.29, 0.032, 0, floor + Hh * 0.62, L * 0.08, 0, 0, 0, 12);
+    b.box(cA, W * 1.06, 0.09, L * 0.68, 0, floor + Hh * 0.34, -L * 0.04);
+    b.cbox(dark, W * 0.92, 0.1, L * 0.82, 0, floor + 0.04, -L * 0.02, 0.04);
     for (const s of [-1, 1]) {
-      b.cbox(cTrim, 0.18, Hh * 0.24, L * 0.48, s * (W * 0.5), floor + Hh * 0.34, -L * 0.12, 0.04);
-      b.tbox(cA, 0.08, Hh * 0.38, L * 0.28, 0.5, 0.6, s * (W * 0.42), floor + Hh * 0.68, -L * 0.34);
-      b.cyl(dark, 0.14, 0.18, 0.24, 8, s * W * 0.24, floor + Hh * 0.34, -L * 0.48, H);
-      b.gcyl(war ? cB : 0x9ae8ff, 2.0, 0.11, 0.11, 0.06, 8, s * W * 0.24, floor + Hh * 0.34, -L * 0.6, H);
+      b.cbox(cTrim, 0.22, Hh * 0.28, L * 0.54, s * (W * 0.5), floor + Hh * 0.36, -L * 0.1, 0.05);
+      b.box(dark, 0.14, Hh * 0.16, 0.06, s * (W * 0.5), floor + Hh * 0.36, L * 0.18);
+      b.tbox(cA, 0.08, Hh * 0.42, L * 0.32, 0.45, 0.55, s * (W * 0.42), floor + Hh * 0.72, -L * 0.34, 0, 0, s * -0.14, 0, -0.06);
+      b.cyl(dark, 0.15, 0.19, 0.28, 8, s * W * 0.25, floor + Hh * 0.36, -L * 0.47, H);
+      b.torus(chrome, 0.15, 0.025, s * W * 0.25, floor + Hh * 0.36, -L * 0.6, 0, 0, 0, 8);
+      b.gcyl(war ? cB : 0x9ae8ff, 2.0, 0.11, 0.11, 0.06, 8, s * W * 0.25, floor + Hh * 0.36, -L * 0.61, H);
     }
   } else if (inline) {
     // Narrow motorbike / outrider spine, engine block with cooling fins, raked front forks and swingarm
@@ -544,9 +598,9 @@ export function buildVehicle(spec, P, war) {
   }
   // --- chassis, undercarriage, wheel arches, mudflaps, exhaust and bumpers
   if (!hull) {
-    b.box(dark, W * 0.84, 0.16, L * 0.92, 0, floor - 0.06, 0);
+    b.box(dark, W * (trike ? 0.62 : 0.84), 0.16, L * (trike ? 0.76 : 0.92), 0, floor - 0.06, trike ? -L * 0.08 : 0);
     if (!inline && !hover) {
-      b.cbox(war ? cB : cTrim, W * 1.02, 0.18, 0.16, 0, floor + 0.07, L / 2 + 0.05, 0.03);
+      if (!trike) b.cbox(war ? cB : cTrim, W * 1.02, 0.18, 0.16, 0, floor + 0.07, L / 2 + 0.05, 0.03);
       b.cbox(dark, W * 1.02, 0.18, 0.16, 0, floor + 0.07, -L / 2 - 0.05, 0.03);
       b.box(war ? 0xe9b22a : 0xfff6dc, W * 0.24, 0.1, 0.03, 0, floor + 0.08, -L / 2 - 0.135);
       if (!isTram && !tracks) {
@@ -556,34 +610,41 @@ export function buildVehicle(spec, P, war) {
     }
   }
   // --- headlights with dark bezels and amber corner indicators, plus roof lamp / rack
-  if ((!hull || S.cab) && S.style !== 'round') {
+  if ((!hull || S.cab) && S.style !== 'round' && !trike) {
     for (const s of [-1, 1]) {
-      const hx = s * W * 0.32, hy = hull ? Hh * 0.6 : floor + Hh * (S.style === 'flat' ? 0.44 : 0.24), hz = hull ? L * 0.34 : L / 2 + 0.03;
-      if (!inline) b.cbox(dark, W * 0.2, 0.18, 0.05, hx, hy, hz - 0.01, 0.02);
-      b.gbox(war ? cB : 0xffe9a8, war ? 2.2 : 1.7, W * 0.15, 0.13, 0.06, hx, hy, hz);
-      if (!inline && !isTram) b.gbox(0xffa030, 1.5, 0.06, 0.11, 0.06, s * (W * 0.44), hy, hz - 0.005);
+      const hx = s * W * (hull ? 0.22 : 0.32), hy = hull ? Hh * 0.66 : floor + Hh * (S.style === 'flat' ? 0.44 : 0.24), hz = hull ? -L * 0.18 + cabL * 0.52 : L / 2 + 0.03;
+      if (!inline) b.cbox(dark, W * (hull ? 0.14 : 0.2), 0.16, 0.05, hx, hy, hz - 0.01, 0.02);
+      b.gbox(war ? cB : 0xffe9a8, war ? 2.2 : 1.7, W * (hull ? 0.11 : 0.15), 0.12, 0.06, hx, hy, hz);
+      if (!inline && !isTram && !hull) b.gbox(0xffa030, 1.5, 0.06, 0.11, 0.06, s * (W * 0.44), hy, hz - 0.005);
       heads.push({ x: hx, y: hy, z: hz });
     }
   } else if (S.style === 'round') {
     heads.push({ x: 0, y: floor + Hh * 0.78, z: L * 0.41 });
   }
-  if (S.lamp) { b.cyl(dark, 0.16, 0.18, 0.06, 8, 0, floor + Hh + 0.03, cz || 0); b.gball(war ? 0xff5a2a : 0xffd84a, 2.2, 0.14, 0, 0, floor + Hh + 0.17, cz || 0); }
+  if (S.lamp) {
+    const ly = hull ? Hh * 1.29 : floor + Hh, lz = hull ? -L * 0.18 : (cz || 0);
+    b.cyl(dark, 0.15, 0.17, 0.06, 8, 0, ly + 0.03, lz);
+    b.gball(war ? 0xff5a2a : 0xffd84a, 2.2, 0.13, 0, 0, ly + 0.16, lz);
+  }
   if (S.roofRack) {
-    b.box(dark, W * 0.82, 0.05, boxL * 0.72, 0, floor + Hh + 0.1, bz);
+    for (let k = -2; k <= 2; k++) b.box(war ? dark : cTrim, W * 0.78, 0.035, 0.06, 0, floor + Hh + 0.09, bz + k * boxL * 0.16);
     for (const s of [-1, 1]) {
-      b.box(chrome, 0.05, 0.13, boxL * 0.74, s * W * 0.39, floor + Hh + 0.07, bz);
-      for (let k = -1; k <= 1; k++) b.box(dark, 0.05, 0.1, 0.05, s * W * 0.39, floor + Hh + 0.04, bz + k * boxL * 0.28);
+      b.box(chrome, 0.05, 0.12, boxL * 0.74, s * W * 0.39, floor + Hh + 0.08, bz);
+      for (let k = -1; k <= 1; k++) b.box(dark, 0.05, 0.09, 0.05, s * W * 0.39, floor + Hh + 0.04, bz + k * boxL * 0.28);
     }
+    b.box(chrome, W * 0.78, 0.05, 0.05, 0, floor + Hh + 0.11, bz + boxL * 0.36);
+    b.box(chrome, W * 0.78, 0.05, 0.05, 0, floor + Hh + 0.11, bz - boxL * 0.36);
   }
   // --- driver: head, shoulders, visor/hat and steering wheel in the cab
   let driver = null;
-  if (S.driver && S.cab && !hull) {
-    driver = { x: -W * 0.2, y: floor + Hh * 0.5, z: cz - 0.08 };
-    b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.19, 1, driver.x, driver.y, driver.z);
-    b.cbox(war ? P.metal : cA, 0.36, 0.26, 0.24, driver.x, driver.y - 0.25, driver.z, 0.05);
-    if (!war) b.cyl(cB, 0.21, 0.23, 0.07, 8, driver.x, driver.y + 0.18, driver.z);
-    else b.gbox(cB, 1.8, 0.22, 0.06, 0.05, driver.x, driver.y + 0.02, driver.z + 0.17);
-    b.torus(dark, 0.13, 0.025, driver.x, driver.y - 0.12, driver.z + 0.24, 0.55, 0, 0, 8);
+  if (S.driver && S.cab) {
+    driver = hull ? { x: 0, y: Hh * 0.96, z: -L * 0.18 } : { x: trike ? 0 : -W * 0.2, y: floor + Hh * 0.52, z: cz - 0.08 };
+    b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.18, 1, driver.x, driver.y, driver.z);
+    b.cbox(war ? P.metal : cA, 0.34, 0.25, 0.22, driver.x, driver.y - 0.24, driver.z, 0.05);
+    if (!war) b.cyl(cB, 0.2, 0.22, 0.07, 8, driver.x, driver.y + 0.17, driver.z);
+    else b.gbox(cB, 1.8, 0.21, 0.06, 0.05, driver.x, driver.y + 0.02, driver.z + 0.16);
+    if (trike) b.cyl(dark, 0.025, 0.025, W * 0.44, 5, 0, driver.y - 0.08, driver.z + 0.24, 0, 0, H);
+    else b.torus(dark, 0.13, 0.025, driver.x, driver.y - 0.11, driver.z + 0.22, 0.55, 0, 0, 8);
   }
   // --- wheel-arch flares, track bogies/sprockets/cleats, and hover fans
   if (typeof S.wheels === 'number' && !tracks && !inline && !isTram) {
@@ -665,7 +726,7 @@ export function buildVehicle(spec, P, war) {
   }
   // --- cargo: its own node, so it can rock, spill or be taken
   let cargo = null;
-  if (S.cargo) { cargo = buildCargo(S.cargo, P, war, { W, L: S.style === 'flat' ? L - cabL : boxL * 0.8, H: Hh }, S.mat); cargo.position.set(0, S.style === 'flat' ? floor + Hh * 0.32 : floor + Hh + 0.02, S.style === 'flat' ? -cabL / 2 : bz); body.add(cargo); }
+  if (S.cargo) { cargo = buildCargo(S.cargo, P, war, { W, L: S.style === 'flat' ? L - cabL : S.style === 'round' ? L * 0.36 : boxL * 0.8, H: Hh }, S.mat); cargo.position.set(0, S.style === 'flat' ? floor + Hh * 0.32 : S.style === 'round' ? floor + Hh * 0.56 : floor + Hh + 0.02, S.style === 'flat' ? -cabL / 2 : S.style === 'round' ? -L * 0.34 : bz); body.add(cargo); }
 
   return { group, body, wheels, lights: { head: heads, tail: [tail] }, driver, cargo, parts, spec: S, dims, footprint: { hx: W / 2, hz: L / 2, h: floor + Hh } };
 }
@@ -746,9 +807,42 @@ export function buildCourier(P, war, idx, mat) {
   const k = idx % 3, spec = k === 0 ? SPECS.scooter(war) : k === 1 ? SPECS.trike(war) : SPECS.hoverPod(war);
   const B = buildVehicle({ ...spec, mat, palette: war ? [P.metalD, P.metal] : [[0xff8ab0, 0x9ad8ff, 0xfff2d8][k], 0xfffbe8], accents: war ? [P.accent, P.glow] : [[0xd8442f, 0xffd84a, 0xff8ab0][k], 0xffd84a],
     dress: (b, S, w, d) => {
-      if (k === 0) { b.cyl(war ? P.metalD : 0x2a2622, 0.04, 0.04, 0.8, 5, 0, d.floor + d.H + 0.2, d.L * 0.3); b.box(war ? P.metal : 0x2a2622, 0.7, 0.05, 0.05, 0, d.floor + d.H + 0.6, d.L * 0.3); b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.2, 1, 0, d.floor + d.H + 0.5, -0.05); b.cbox(war ? P.metal : 0xd8442f, 0.4, 0.5, 0.3, 0, d.floor + d.H + 0.1, -0.05, 0.06); b.cbox(0xc8a070, 0.5, 0.4, 0.4, 0, d.floor + d.H + 0.1, -d.L * 0.36, 0.03); if (war) b.gball(P.glow2, 2.4, 0.1, 0, 0, d.floor + d.H + 0.5, -d.L * 0.36); }
-      else if (k === 2) { b.gbox(war ? P.glow2 : 0x9ae8ff, 1.8, d.W * 0.5, 0.06, d.L * 0.4, 0, d.floor + d.H * 0.92, 0); b.cbox(0xc8a070, 0.5, 0.36, 0.5, 0, d.floor + d.H * 0.98, -d.L * 0.1, 0.03); b.cyl(war ? P.metalD : 0xfffbe8, 0.04, 0.04, 0.9, 4, 0.3, d.floor + d.H + 0.3, -d.L * 0.3); b.gball(war ? P.glow : 0xffd84a, 2.2, 0.1, 0, 0.3, d.floor + d.H + 0.8, -d.L * 0.3); }
-      else { b.cyl(war ? P.metalD : 0x8a8a92, 0.07, 0.09, 0.5, 6, d.W * 0.4, d.floor + 0.2, -d.L / 2 - 0.1, H); }
+      const dark = war ? 0x16181c : 0x2a2622, chr = war ? 0x7a828e : 0xdadce2, top = d.floor + d.H;
+      if (k === 0) {
+        // Weave scooter courier: leaning rider in helmet/cap, insulated dispatch pack, and strapped rear parcel stack
+        b.cbox(war ? P.metal : 0xd8442f, 0.36, 0.44, 0.28, 0, top - 0.04, -0.06, 0.06, 0.16);
+        b.ball(war ? 0x3c4148 : 0xf2c9a0, 0.18, 1, 0, top + 0.32, -0.02);
+        b.ball(war ? P.accent : 0xfffbe8, 0.2, 1, 0, top + 0.36, -0.04, 1, 0.78, 1.05);
+        if (war) b.gbox(P.glow2, 2.0, 0.22, 0.06, 0.05, 0, top + 0.33, 0.15);
+        for (const s of [-1, 1]) b.cyl(war ? P.metalD : 0xd8442f, 0.045, 0.05, 0.34, 5, s * 0.2, top + 0.04, 0.12, 0.85, 0, s * -0.18);
+        b.cbox(war ? 0x4a5638 : 0xffd84a, 0.34, 0.36, 0.2, 0, top + 0.04, -0.24, 0.04);
+        b.cbox(war ? P.metalD : 0xc89a62, 0.48, 0.36, 0.42, 0, top - 0.12, -d.L * 0.36, 0.04);
+        b.box(war ? P.accent : 0xd8442f, 0.5, 0.06, 0.44, 0, top - 0.1, -d.L * 0.36);
+        b.cyl(chr, 0.02, 0.02, 0.52, 4, 0.18, top + 0.28, -d.L * 0.44);
+        b.gball(war ? P.glow2 : 0xffd84a, 2.3, 0.08, 0, 0.18, top + 0.56, -d.L * 0.44);
+      } else if (k === 2) {
+        // Hop hover-pod courier: astromech/guidance dome, dorsal booster pods, and clamped dispatch crate
+        b.cyl(war ? P.metal : 0xfffbe8, 0.28, 0.32, 0.14, 10, 0, top - 0.06, 0.12);
+        b.ball(war ? P.metalD : 0x9ad8ff, 0.24, 1, 0, top + 0.06, 0.12, 1, 0.8, 1);
+        b.gbox(war ? P.glow2 : 0xffe9a8, 2.1, 0.18, 0.06, 0.06, 0, top + 0.1, 0.34);
+        b.cbox(war ? P.metalD : 0xc89a62, 0.52, 0.34, 0.48, 0, top - 0.02, -d.L * 0.18, 0.04);
+        b.box(war ? P.accent : 0xff8ab0, 0.54, 0.06, 0.5, 0, top, -d.L * 0.18);
+        for (const s of [-1, 1]) {
+          b.cyl(dark, 0.09, 0.11, 0.42, 7, s * d.W * 0.34, d.floor + d.H * 0.62, -d.L * 0.28, H);
+          b.gcyl(war ? P.glow2 : 0x9ae8ff, 2.0, 0.07, 0.07, 0.05, 7, s * d.W * 0.34, d.floor + d.H * 0.62, -d.L * 0.5, H);
+        }
+        b.cyl(chr, 0.025, 0.03, 0.72, 4, 0.28, top + 0.28, -d.L * 0.34);
+        b.gball(war ? P.glow : 0xffd84a, 2.2, 0.085, 0, 0.28, top + 0.66, -d.L * 0.34);
+      } else {
+        // Shedding three-wheeler courier: twin exhaust pipes, overhead cargo hoop, and brass horn / strobe
+        for (const s of [-1, 1]) {
+          b.cyl(chr, 0.055, 0.07, 0.48, 6, s * d.W * 0.34, d.floor + 0.14, -d.L / 2 - 0.08, H);
+          b.cyl(dark, 0.03, 0.03, 0.54, 5, s * d.W * 0.46, d.floor + d.H * 0.66, -d.L * 0.38);
+        }
+        b.box(war ? P.accent : 0xffd84a, d.W * 0.94, 0.08, 0.05, 0, d.floor + d.H * 0.9, -d.L * 0.38);
+        if (war) b.gball(P.glow, 2.2, 0.09, 0, 0, top + 0.14, d.L * 0.12);
+        else b.cone(0xffd84a, 0.14, 0.34, 8, d.W * 0.32, top + 0.08, d.L * 0.18, -H);
+      }
     } }, P, war);
   B.kindIdx = k; return B;
 }
@@ -899,7 +993,7 @@ export class Vehicle {
   _payoff() {
     const g = this.game, B = this.built, W = g.world, k = String(this.kind || '').toLowerCase();
     if (this.opts.noPayoff || this.team === 0) return;
-    const cg = this.opts.payoff || B.spec.cargo || (/foodtruck|icevan/.test(k) ? 'catering' : /milkfloat/.test(k) ? 'urn' : /trike|van/.test(k) ? 'parcels' : '');
+    const cg = this.opts.payoff || B.spec.cargo || (/foodtruck|icevan/.test(k) ? 'catering' : /milkfloat/.test(k) ? 'urn' : /trike|van|scooter|courier/.test(k) ? 'parcels' : '');
     if (!cg) return;
     if (cg === 'barrels' || cg === 'ammo' || cg === 'spice') {
       const F = initVehicleField(g);

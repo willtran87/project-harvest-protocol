@@ -15,7 +15,7 @@ export const FX = {
   weak: { every: 5, dur: 3, near: 4.5 },               // every `every` s the hostile nearest the cursor shows a weak point for `dur` s (+30% taken)
   threat: { r: 14, soft: 0.4, cd: 4 },                 // hostiles behind you are pinged; one hit from behind every `cd` s is cut by `soft`
   squad: { r: 34 },                                    // the hostile to deal with first is marked (+30% taken) while within r
-  ping: { every: 7, dur: 4, max: 46 },                 // a ring sweeps out to table-map range and shows every hostile, which way it faces, and anything hidden
+  ping: { every: 7, dur: 4, max: 84 },                 // a ring sweeps out to table-map range and shows every hostile, which way it faces, and anything hidden
   focus: { t: 1.2, near: 2.6, crit: 0.25, spread: 0.5 }, // cursor held on one hostile for t s: +crit and tighter spread until you look away
   tag: { dur: 4, cd: 8 },                              // a critical hit tags the hostile (+30% taken from everything) for dur s; cd per hostile
   // core reactors
@@ -57,14 +57,14 @@ export const OPTIC = {
   tag: { n: ['Sticker', 'Tagger'], d: ['A sharp hit puts a sticker on the guest: for four seconds everyone, friends included, lands 30% harder on them.', 'A critical hit tags the hostile for 4 s: +30% taken from all sources, the wingmate included (8 s before it can be tagged again).'] },
 };
 export const HEAD_OPTIC = {
-  lead: ['head_salamander', 'head_goose', 'head_giraffe', 'head_hare', 'head_dodo', 'head_chameleon'],
-  multi: ['head_radar', 'head_axolotl', 'head_basilisk', 'head_cobra', 'head_mantis', 'head_porcupine'],
-  weak: ['head_lobster', 'head_caterpillar', 'head_shark', 'head_viper', 'head_python', 'head_sheep'],
-  threat: ['head_std', 'head_heavy', 'head_ram', 'head_rhino', 'head_walrus', 'head_golem', 'head_crab'],
-  squad: ['head_capybara', 'head_beaver', 'head_penguin', 'head_armadillo', 'head_mammoth', 'head_koala'],
-  ping: ['head_owl', 'head_frog', 'head_newt', 'head_kraken', 'head_oyster', 'head_goat', 'head_otter'],
-  focus: ['head_sniper', 'head_cheetah', 'head_lynx', 'head_fox', 'head_gecko', 'head_hamster'],
-  tag: ['head_boar', 'head_rooster', 'head_prawn', 'head_yeti', 'head_badger'],
+  lead: ['head_salamander', 'head_goose', 'head_giraffe', 'head_hare', 'head_dodo', 'head_chameleon', 'head_hammer'],
+  multi: ['head_radar', 'head_axolotl', 'head_basilisk', 'head_cobra', 'head_mantis', 'head_porcupine', 'head_cruet'],
+  weak: ['head_lobster', 'head_caterpillar', 'head_shark', 'head_viper', 'head_python', 'head_sheep', 'head_espresso', 'head_angler'],
+  threat: ['head_std', 'head_heavy', 'head_ram', 'head_rhino', 'head_walrus', 'head_golem', 'head_crab', 'head_cloche', 'head_triceratops'],
+  squad: ['head_capybara', 'head_beaver', 'head_penguin', 'head_armadillo', 'head_mammoth', 'head_koala', 'head_toque'],
+  ping: ['head_owl', 'head_frog', 'head_newt', 'head_kraken', 'head_oyster', 'head_goat', 'head_otter', 'head_colander'],
+  focus: ['head_sniper', 'head_cheetah', 'head_lynx', 'head_fox', 'head_gecko', 'head_hamster', 'head_brulee', 'head_toucan'],
+  tag: ['head_boar', 'head_rooster', 'head_prawn', 'head_yeti', 'head_badger', 'head_kettle', 'head_sorbet'],
 };
 
 // ---- cores: how you spend ----  `st` = what it changes on the sheet (x multiplies)
@@ -119,6 +119,10 @@ export const LEG_DASH = {
   legs_hover: D('strafe', 27, 0.26, 20, 0.6), legs_crab: D('strafe', 26, 0.24, 22, 0.7), legs_viper: D('strafe', 30, 0.22, 22, 0.7), legs_lockdrone: D('strafe', 26, 0.26, 22, 0.7),
   legs_tentacle: D('anchor', 0, 0.35, 0, 0.6), legs_python: D('anchor', 0, 0.35, 0, 0.6), legs_slab: D('anchor', 0, 0.35, 0, 0.6), legs_chameleon: D('anchor', 0, 0.35, 0, 0.6),
   legs_porcupine: D('roll', 24, 0.42, 26, 1.0), legs_sheep: D('ram', 22, 0.4, 30, 1.3), legs_lancedrone: D('ram', 26, 0.36, 28, 1.1), legs_steamcart: D('boost', 26, 0.24, 26, 0.9),
+  legs_screw: D('burrow', 21, 0.58, 28, 1.35), legs_lazysusan: D('kick', 30, 0.26, 22, 0.75),
+  legs_skillet: D('skate', 24, 0.55, 24, 0.9), legs_hotpot: D('strafe', 28, 0.26, 22, 0.7), legs_waffle: D('boost', 28, 0.28, 26, 0.95),
+  legs_zamboni: D('skate', 24, 0.56, 24, 0.95), legs_tesla: D('strafe', 29, 0.25, 22, 0.68), legs_mortar: D('hop', 29, 0.18, 18, 0.38),
+  legs_paddleboat: D('boost', 27, 0.28, 24, 0.88), legs_clockwork: D('hop', 29, 0.17, 18, 0.42), legs_trolley: D('skate', 24, 0.54, 24, 0.9),
 };
 
 // ---- weight: what a light frame gets that a heavy one cannot, and the other way round ----

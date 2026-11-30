@@ -9,6 +9,7 @@
 // Each builder returns what Mech expects of a legs build: { group, hipY, kind, body, ...rig data }.
 import * as THREE from 'three';
 import { nb, hz, put, pr, bolts } from './animal.js';
+import { EXOTIC_LEGS } from './legs-exotic.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const node = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o); return o; };
@@ -557,4 +558,4 @@ function cartLegs(l, pal, mat) {
 }
 
 // keyed by the `k` of a species-data LEGS entry
-export const NEW_LEGS = { ring: ringLegs, flyer: flyerLegs, hull: hullLegs, serpent: serpentLegs, roll: rollLegs, cart: cartLegs };
+export const NEW_LEGS = { ring: ringLegs, flyer: flyerLegs, hull: hullLegs, serpent: serpentLegs, roll: rollLegs, cart: cartLegs, ...EXOTIC_LEGS };

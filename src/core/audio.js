@@ -2,50 +2,12 @@
 // Fully synthesised audio: SFX and generative music. No asset files.
 import { Theme } from './theme.js';
 import { DEBUG, report } from './report.js';
+import { COZY_FIRE, buildLoop, playExtraVoice } from './audio-voices.js';
+import { createMusicDelay, updateBed, scheduleMusic } from './audio-score.js';
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
-// Market voices of the beams and flames (prt-weapons): the loop name is 'laserL:<weapon id>' / 'flameR:<weapon id>'.
-// Beams: f, f2 = the two notes, w = the main wave, wob = a wobble in Hz. Flames: f = the hiss's centre, hp = a high hiss, q.
-const COZY_LOOP = {
-  w_laser: { f: 520, f2: 782, wob: 7 },                     // soda jet: a bright fizzy hum that wobbles
-  w_honey: { f: 262, f2: 330, w: 'triangle', peak: 0.07 },  // honey dipper: a low, slow, sweet hum
-  w_snow: { f: 1046, f2: 1568, peak: 0.04 },                // snow cone: a thin, high, cold whistle
-  w_tesla: { f: 196, f2: 294, w: 'square', wob: 13, peak: 0.035 }, // wasabi arc: a buzzy, sneezy rasp
-  w_straw: { f: 330, f2: 247, wob: 3, peak: 0.06 },         // bendy straw: a slurp that rises and falls
-  w_prism: { f: 659, f2: 988, wob: 5, peak: 0.05 },         // rock candy: shimmering crystal chord
-  w_brule: { f: 392, f2: 587, w: 'sawtooth', wob: 9, peak: 0.045 }, // glaze torch: crackling sugar sear
-  w_flame: { f: 2200, q: 1.2 },                             // hot sauce: a pan's sizzle
-  w_chili: { f: 1500, q: 0.8, peak: 0.12 },                 // chili breath: a deeper, rougher hiss
-  w_wok: { f: 4200, hp: true, peak: 0.08 },                 // wok burner: a high, crackling sear
-  w_curry: { f: 1100, q: 1.6, peak: 0.09 },                 // curry ladle: a bubbling simmer
-  w_gelato: { f: 3400, hp: true, peak: 0.06 },              // frosting bag: frosty airy whip
-  w_torch: { f: 2800, q: 2.0, peak: 0.09 },                 // caramel torch: focused blowtorch hiss
-};
-// Market fire sounds of single weapons that would otherwise share their kind's voice (prt-weapons). (a = this, p pitch, v volume)
-const COZY_FIRE = {
-  w_burst: (a, p, v) => { for (let i = 0; i < 2; i++) a.noise(0.035, 0.12 * v, { t: i * 0.07, type: 'bandpass', f0: 6500, q: 2.2 }); },      // shk-shk
-  w_gumball: (a, p, v) => { a.noise(0.06, 0.16 * v, { type: 'lowpass', f0: 2600, f1: 700 }); a.tone('triangle', 340 * p, 160 * p, 0.06, 0.1 * v); }, // crunch
-  w_fortune: (a, p, v) => { a.noise(0.05, 0.12 * v, { type: 'lowpass', f0: 3200, f1: 900 }); a.tone('triangle', 520 * p, 260 * p, 0.04, 0.06 * v); }, // a cookie snaps
-  w_pop: (a, p, v) => { a.tone('square', 1900 * p, 1400 * p, 0.015, 0.06 * v); a.noise(0.2, 0.14 * v, { t: 0.01, type: 'highpass', f0: 4200, f1: 2200, attack: 0.005 }); }, // a can cracks: pssht
-  w_skewer: (a, p, v) => { a.tone('sine', 170 * p, 60 * p, 0.1, 0.3 * v); a.noise(0.04, 0.1 * v, { type: 'lowpass', f0: 900 }); }, // thunk
-  w_fizz: (a, p, v) => { a.noise(0.06, 0.05 * v, { type: 'highpass', f0: 6000 }); a.tone('sine', 1400 * p, 2300 * p, 0.03, 0.03 * v); }, // a hiss and a bubble
-  w_chili: (a, p, v) => { a.noise(0.3, 0.3 * v, { type: 'lowpass', f0: 400, f1: 1800, attack: 0.04 }); a.tone('sine', 90, 160, 0.25, 0.3 * v); }, // the vent: whoomph (a flame's only single sound)
-  w_rail: (a, p, v) => { a.noise(0.16, 0.12 * v, { type: 'bandpass', f0: 900, f1: 2600, q: 1.4 }); a.tone('sine', 220 * p, 520 * p, 0.12, 0.12 * v); }, // an espresso machine's gasp
-  w_whisk: (a, p, v) => { a.noise(0.1, 0.16 * v, { type: 'bandpass', f0: 3200, f1: 5800, q: 1.8, attack: 0.01 }); a.tone('triangle', 1200 * p, 1750 * p, 0.06, 0.045 * v); },
-  w_lance: (a, p, v) => { a.tone('sine', 190 * p, 480 * p, 0.11, 0.22 * v); a.noise(0.11, 0.16 * v, { type: 'bandpass', f0: 1400, f1: 3800, q: 1.4 }); },
-  w_poke: (a, p, v) => { a.tone('triangle', 1350 * p, 680 * p, 0.045, 0.1 * v); a.noise(0.07, 0.14 * v, { type: 'highpass', f0: 3600 }); },
-  w_cleaver: (a, p, v) => { a.tone('triangle', 320 * p, 120 * p, 0.09, 0.22 * v); a.noise(0.08, 0.18 * v, { type: 'bandpass', f0: 1900, f1: 800, q: 1.3 }); },
-  w_tender: (a, p, v) => { a.tone('sine', 180 * p, 72 * p, 0.16, 0.32 * v); a.noise(0.09, 0.2 * v, { type: 'lowpass', f0: 1600, f1: 360 }); },
-  w_lash: (a, p, v) => { a.noise(0.11, 0.22 * v, { type: 'bandpass', f0: 900, f1: 5200, q: 2.2, attack: 0.015 }); a.tone('triangle', 980 * p, 2200 * p, 0.04, 0.09 * v, { t: 0.05 }); },
-  w_slicer: (a, p, v) => { a.noise(0.075, 0.16 * v, { type: 'highpass', f0: 4600, f1: 2400 }); a.tone('sine', 1650 * p, 1150 * p, 0.05, 0.06 * v); },
-  w_siegegun: (a, p, v) => { a.tone('sine', 310 * p, 78 * p, 0.14, 0.34 * v); a.noise(0.08, 0.2 * v, { type: 'bandpass', f0: 1400, f1: 420, q: 1.6 }); }, // cork pop!
-  w_pocky: (a, p, v) => { a.tone('triangle', 920 * p, 540 * p, 0.04, 0.09 * v); a.noise(0.04, 0.08 * v, { type: 'highpass', f0: 3800 }); }, // crisp snap
-  w_pinball: (a, p, v) => { a.tone('sine', 880 * p, 1760 * p, 0.09, 0.16 * v); a.tone('triangle', 440 * p, 220 * p, 0.06, 0.1 * v); }, // plunger ding!
-  w_magnum: (a, p, v) => { a.tone('sine', 210 * p, 85 * p, 0.09, 0.26 * v); a.noise(0.05, 0.16 * v, { type: 'lowpass', f0: 2200, f1: 600 }); }, // heavy tamp
-  w_cutter: (a, p, v) => { a.noise(0.07, 0.14 * v, { type: 'highpass', f0: 5200, f1: 2600 }); a.tone('sawtooth', 780 * p, 1280 * p, 0.05, 0.07 * v); }, // spinning wheel zip
-};
 
 // Every cue the game may play: [category, priority, minimum gap in ms].
 // Priority decides who keeps a voice when the mix is full: 3 = never dropped (what the player must hear: their own state,
@@ -54,21 +16,25 @@ const COZY_FIRE = {
 export const CUES = {
   // the player's guns (one voice per weapon id)
   auto: ['pfire', 2, 40], chain: ['pfire', 2, 35], flak: ['pfire', 2, 60], cannon: ['pfire', 2, 60], plasma: ['pfire', 2, 60], rail: ['pfire', 2, 60],
-  missile: ['pfire', 2, 60], mortar: ['pfire', 2, 60], blade: ['pfire', 2, 60], flame: ['pfire', 2, 60], laser: ['pfire', 2, 60],
-  // the player's own state
+  missile: ['pfire', 2, 60], mortar: ['pfire', 2, 60], blade: ['pfire', 2, 60], flame: ['pfire', 2, 60], laser: ['pfire', 2, 60], tether: ['pfire', 2, 65],
+  // the player's own state and weapon/slot mechanics
   hurt: ['feed', 3, 230], lowhp: ['feed', 3, 400], overheat: ['feed', 3, 300], shield: ['feed', 3, 90], dash: ['feed', 3, 90], jump: ['feed', 3, 90],
-  vent: ['feed', 3, 200], step: ['feed', 0, 60], repair: ['feed', 3, 150],
+  skate: ['feed', 3, 80], hop: ['feed', 3, 80], vent: ['feed', 3, 200], step: ['feed', 0, 60], repair: ['feed', 3, 150],
+  reloadWin: ['feed', 3, 60], reloadOk: ['feed', 3, 60], fumble: ['feed', 3, 80], optic: ['feed', 2, 90], sig: ['feed', 2, 70],
   // hits
-  hit: ['hit', 1, 45], ehit: ['hit', 1, 60], crit: ['hit', 2, 70], death: ['hit', 1, 70], break: ['hit', 1, 70], casing: ['hit', 0, 80],
+  hit: ['hit', 1, 45], ehit: ['hit', 1, 60], crit: ['hit', 2, 70], ricochet: ['hit', 2, 35], sizzle: ['hit', 1, 70],
+  death: ['hit', 1, 70], break: ['hit', 1, 70], casing: ['hit', 0, 80],
   // hostile fire
   eshot: ['efire', 1, 50], shot: ['efire', 1, 60],
   // blasts and weight
-  explode: ['blast', 2, 60], rumble: ['blast', 2, 250], land: ['blast', 2, 80], thump: ['blast', 2, 80], clank: ['blast', 2, 90], setpiece: ['set', 3, 600],
+  explode: ['blast', 2, 60], rumble: ['blast', 2, 250], land: ['blast', 2, 80], thump: ['blast', 2, 80], clank: ['blast', 2, 90],
+  auger: ['blast', 2, 90], whirl: ['blast', 2, 90], splash: ['set', 1, 90], setpiece: ['set', 3, 600],
   // warnings and wind-ups
-  alarm: ['warn', 3, 500], warn1: ['warn', 3, 350], warn2: ['warn', 3, 450], warn3: ['warn', 3, 700], charge: ['warn', 3, 80], beep: ['warn', 2, 130], spawn: ['warn', 2, 150],
+  alarm: ['warn', 3, 500], warn1: ['warn', 3, 350], warn2: ['warn', 3, 450], warn3: ['warn', 3, 700], charge: ['warn', 3, 80],
+  lock: ['warn', 2, 22], beep: ['warn', 2, 130], spawn: ['warn', 2, 150],
   // interface
   click: ['ui', 3, 20], hover: ['ui', 3, 20], equip: ['ui', 3, 60], buy: ['ui', 3, 60], error: ['ui', 3, 120], coin: ['ui', 2, 30],
-  doorIn: ['ui', 3, 150], doorOut: ['ui', 3, 150],
+  doorIn: ['ui', 3, 150], doorOut: ['ui', 3, 150], tabsAck: ['ui', 3, 120], teletick: ['ui', 2, 45],
   // voices and colour
   talk: ['voice', 3, 28], tabs: ['voice', 3, 0], purr: ['voice', 2, 400], chime: ['voice', 1, 200], glitch: ['voice', 2, 900], drop: ['set', 2, 200],
   win: ['set', 3, 800], lose: ['set', 3, 800],
@@ -78,13 +44,16 @@ export const CUES = {
   vehHorn: ['warn', 3, 500], vehBrake: ['set', 1, 250], vehDoor: ['set', 1, 150], tramBell: ['warn', 3, 300],
 };
 // At most this many cues of one category in any second (priority 3 cues are exempt from the overall ceiling, not from their own).
-const CAT_CAP = { pfire: 14, feed: 10, hit: 9, efire: 7, blast: 6, warn: 8, ui: 24, voice: 36, set: 8 };
-const ALL_CAP = 34;
-// Cues that carry information a player who cannot hear them needs: [market caption, war caption].
-const CAPTION = {
-  alarm: ['Bell rings', 'Alarm'], warn1: ['Bell rings', 'Alert tone'], warn2: ['Bell rings twice', 'Warning tone'], warn3: ['Urgent bell', 'Critical alarm'],
+const CAT_CAP = { pfire: 14, feed: 12, hit: 11, efire: 7, blast: 7, warn: 12, ui: 24, voice: 36, set: 8 };
+const ALL_CAP = 38;
+// Single source of truth for sound captions ([market caption, war caption]).
+export const CAPTION = {
+  alarm: ['A bell rings', 'Alarm'], warn1: ['Bell rings', 'Alert tone'], warn2: ['Bell rings twice', 'Warning tone'], warn3: ['Urgent bell', 'Critical alarm'],
   lowhp: ['Tummy rumbles', 'Hull alarm'], overheat: ['Oven timer', 'Overheat alarm'], vehHorn: ['Horn', 'Horn'], tramBell: ['Tram bell', 'Transit bell'],
-  podFall: ['Something whistles down', 'Incoming drop'], spawn: ['Someone arrives', 'Contact arrives'], setpiece: ['A great rumble', 'Heavy rumble'],
+  podFall: ['Something whistles down', 'Incoming drop'], drop: ['Something whistles down', 'Incoming drop'], spawn: ['Someone arrives', 'Contact arrives'],
+  setpiece: ['A great rumble', 'Heavy rumble'], rumble: ['A deep rumble', 'Rumble'], explode: ['A loud pop', 'Blast'], land: ['A heavy thump', 'Impact'],
+  chime: ['A chime', 'Chime'], glitch: ['The picture crackles', 'Signal glitch'], hurt: ['Ouch', 'Hull hit'], vent: ['A long hiss', 'Venting'],
+  coin: ['Coins clink', 'Salvage'], tabs: ['Tabs speaks', 'T.A.B.S.'], reloadOk: ['Topped up!', 'Perfect reload'], fumble: ['Slipped!', 'Reload fumbled'],
 };
 
 export class AudioSys {
@@ -104,8 +73,10 @@ export class AudioSys {
     /** @type {StereoPannerNode[] | null} */ this.pans = /** @type {any} */ (undefined);
     /** @type {any[] | null} */ this.bedNodes = /** @type {any} */ (undefined);
     /** @type {GainNode | null} */ this.murG = /** @type {any} */ (undefined);
+    /** @type {GainNode | null} */ this.ambG = /** @type {any} */ (undefined);
     this.vol = 0.7; this.musicVol = 0.6; this.fxVol = 0.7;
-    this._pri = 1; this._out = null; this._warned = {}; this._win = {}; this._all = []; this._streak = { id: '', n: 0, t: 0 }; this._deepT = 0;
+    this._pri = 1; this._out = null; this._pan = /** @type {number | null} */ (null); this._distLp = 0;
+    this._warned = {}; this._win = {}; this._all = []; this._streak = { id: '', n: 0, t: 0 }; this._deepT = 0;
     this.stats = { cues: 0, gated: 0, dropped: [0, 0, 0, 0] }; // for the measuring harness
     this.lx = 0; this.lz = 0; this.lrx = 1; this.lrz = 0; this.hasL = false; // the listener: the player, and which way is screen-right
     this.inten = 'skirmish'; this.danger = 0; this.bossOn = false; this.motif = 0; this.mood = 1; this.chorusT = 0; this.murmur = 0; this.caption = null;
@@ -139,32 +110,33 @@ export class AudioSys {
   }
   // Where the listener is (the player) and which way is screen-right, for playAt().
   listen(x, z, rx, rz) { this.lx = x; this.lz = z; const l = Math.hypot(rx, rz) || 1; this.lrx = rx / l; this.lrz = rz / l; this.hasL = true; }
-  // A world sound: panned by where it is on screen and quieter with distance. Interface and speech cues stay on play().
+  // A world sound: panned per-voice by where it is on screen, quieter and air-damped with distance.
   playAt(name, x, z, o = {}) {
-    if (!this.ctx || !this.hasL || !this.pans) return this.play(name, o);
+    if (!this.ctx || this.vol <= 0 || this.fxVol <= 0) return;
+    if (!this.hasL || !this.pans) return this.play(name, o);
     const dx = x - this.lx, dz = z - this.lz, d = Math.hypot(dx, dz), att = Math.max(0.1, 1 / (1 + (d / 26) * (d / 26)));
-    const M = CUES[name]; if (att < 0.16 && M && M[1] <= 1) return; // far and unimportant: not worth a voice
+    const M = CUES[name]; if (att < 0.16 && M && M[1] <= 1) return;
     if (!this._gate(name, o)) return;
     if (this._bumpT) this._unbump(true);
     this._emitAt(dx, dz, att, () => this._emit(name, { ...o, vol: (o.vol ?? 1) * att }, M ? M[1] : 1));
   }
   // Run fn with every tone()/noise() it makes placed in the world (for systems that build their own sounds).
   at(x, z, fn, pri = 1) {
-    if (!this.ctx) return; if (!this.hasL || !this.pans) { fn(1); return; }
+    if (!this.ctx || this.vol <= 0 || this.fxVol <= 0) return;
+    if (!this.hasL || !this.pans) { fn(1); return; }
     const dx = x - this.lx, dz = z - this.lz, d = Math.hypot(dx, dz), att = Math.max(0.1, 1 / (1 + (d / 26) * (d / 26)));
     if (att < 0.16 && pri <= 1) return;
     const was = this._pri; this._pri = pri; this._emitAt(dx, dz, att, () => fn(att)); this._pri = was;
   }
   // For systems that build their own sounds from tone()/noise(): set the priority (and optionally the bus, e.g. this.amb)
   // for everything made in the rest of this call stack. It resets by itself.
-  // The setting lapses half a millisecond later (a sound is built in far less), and play()/playAt() never inherit it.
   bump(pri, out) { if (this._bumpT) this._unbump(true); this._b = [this._pri, this._out]; this._pri = pri; if (out) this._out = out; this._bumpT = performance.now(); }
   _unbump(force) { if (this._bumpT && (force || performance.now() - this._bumpT > 0.5)) { this._bumpT = 0; this._pri = this._b[0]; this._out = this._b[1]; } }
-  _emitAt(dx, dz, att, fn) { // both callers have tested this.ctx and this.pans
-    const pans = /** @type {StereoPannerNode[]} */ (this.pans), ctx = /** @type {AudioContext} */ (this.ctx);
-    const ch = pans[(this._pi = ((this._pi || 0) + 1) % pans.length)];
-    ch.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * this.lrx + dz * this.lrz) / 20)), ctx.currentTime, 0.005);
-    const was = this._out; this._out = ch; try { fn(); } finally { this._out = was; }
+  _emitAt(dx, dz, att, fn) {
+    const wasPan = this._pan, wasLp = this._distLp;
+    this._pan = Math.max(-0.85, Math.min(0.85, (dx * this.lrx + dz * this.lrz) / 20));
+    this._distLp = att < 0.88 ? Math.round(2200 + 16000 * Math.sqrt(att)) : 0;
+    try { fn(); } finally { this._pan = wasPan; this._distLp = wasLp; }
   }
   // Rate limits, same-frame merging and the unknown-name check. True when the cue may sound.
   _gate(name, o) {
@@ -207,16 +179,9 @@ export class AudioSys {
     this.bedG = ctx.createGain(); this.bedG.gain.value = 0; this.bedG.connect(this.mus); this.bedNodes = null; this.bedMode = '';
     // ambience bus: the room, the street beyond the edge, far-off fighting. It hushes when a fight is close. this.amb is what callers connect to.
     this.amb = ctx.createGain(); this.amb.gain.value = 1; this.amb.connect(this.master);
-    // a dozen panned channels for world sounds (playAt): pan -> sfx
-    this.pans = [];
-    if (ctx.createStereoPanner) for (let i = 0; i < 12; i++) { const pn = ctx.createStereoPanner(); pn.connect(this.sfx); this.pans.push(pn); }
-    else this.pans = null;
-    // feedback delay for music
-    const dl = ctx.createDelay(1); dl.delayTime.value = 0.33;
-    const fb = ctx.createGain(); fb.gain.value = 0.32;
-    const dg = ctx.createGain(); dg.gain.value = 0.3;
-    dl.connect(fb); fb.connect(dl); dl.connect(dg); dg.connect(this.mus);
-    this.delay = dl;
+    // per-voice stereo panning capability flag + warm damped stereo delay for music
+    this.pans = typeof ctx.createStereoPanner === 'function' ? [] : null;
+    this.delay = createMusicDelay(ctx, this.mus);
     const len = ctx.sampleRate * 2;
     const buf = (this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate));
     const d = buf.getChannelData(0);
@@ -277,37 +242,67 @@ export class AudioSys {
    *  @param {{ t?: number, dest?: AudioNode | null, attack?: number, lp?: number }} [opts] */
   tone(type, f0, f1, dur, gain, { t = 0, dest, attack = 0.004, lp } = {}) {
     const ctx = this.ctx; if (!ctx) return;
-    if (!dest) { if (this._full(gain)) return; dest = this._out; }
+    const isSfx = !dest;
+    if (isSfx) {
+      if (this.fxVol <= 0 || this._full(gain)) return;
+      dest = this._out;
+    }
     const at = ctx.currentTime + t;
-    const o = ctx.createOscillator(); o.type = type; this.live++; o.onended = () => { this.live--; };
+    const o = ctx.createOscillator(); o.type = type;
+    if (isSfx) { this.live++; o.onended = () => { this.live--; }; }
     o.frequency.setValueAtTime(Math.max(20, f0), at);
     if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
     const g = ctx.createGain();
     this._env(g, at, attack, dur, gain);
     /** @type {AudioNode} */ let node = o;
-    if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); node = f; }
-    node.connect(g); g.connect(dest || this.sfx);
+    const effLp = isSfx && this._distLp > 0 ? (lp ? Math.min(lp, this._distLp) : this._distLp) : lp;
+    if (effLp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = effLp; o.connect(f); node = f; }
+    node.connect(g);
+    if (isSfx && this._pan !== null && ctx.createStereoPanner) {
+      const pn = ctx.createStereoPanner(); pn.pan.value = this._pan;
+      g.connect(pn); pn.connect(dest || this.sfx);
+    } else {
+      g.connect(dest || this.sfx);
+    }
     o.start(at); o.stop(at + dur + attack + 0.05);
   }
   /** @param {number} dur @param {number} gain
    *  @param {{ t?: number, type?: BiquadFilterType, f0?: number, f1?: number, q?: number, dest?: AudioNode | null, attack?: number }} [opts] */
   noise(dur, gain, { t = 0, type = 'lowpass', f0 = 2000, f1, q = 0.8, dest, attack = 0.002 } = {}) {
     const ctx = this.ctx; if (!ctx) return;
-    if (!dest) { if (this._full(gain)) return; dest = this._out; }
+    const isSfx = !dest;
+    if (isSfx) {
+      if (this.fxVol <= 0 || this._full(gain)) return;
+      dest = this._out;
+    }
     const at = ctx.currentTime + t;
-    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; this.live++; s.onended = () => { this.live--; };
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    if (isSfx) { this.live++; s.onended = () => { this.live--; }; }
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
-    f.frequency.setValueAtTime(f0, at);
-    if (f1) f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), at + dur);
+    const c0 = isSfx && this._distLp > 0 && type === 'lowpass' ? Math.min(f0, this._distLp) : f0;
+    f.frequency.setValueAtTime(c0, at);
+    if (f1) f.frequency.exponentialRampToValueAtTime(Math.max(30, isSfx && this._distLp > 0 && type === 'lowpass' ? Math.min(f1, this._distLp) : f1), at + dur);
     const g = ctx.createGain();
     this._env(g, at, attack, dur, gain);
-    s.connect(f); f.connect(g); g.connect(dest || this.sfx);
+    /** @type {AudioNode} */ let tail = f;
+    if (isSfx && this._distLp > 0 && type !== 'lowpass') {
+      const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = this._distLp;
+      f.connect(air); tail = air;
+    }
+    s.connect(f); tail.connect(g);
+    if (isSfx && this._pan !== null && ctx.createStereoPanner) {
+      const pn = ctx.createStereoPanner(); pn.pan.value = this._pan;
+      g.connect(pn); pn.connect(dest || this.sfx);
+    } else {
+      g.connect(dest || this.sfx);
+    }
     s.start(at, Math.random() * 1.5); s.stop(at + dur + 0.08);
   }
 
   // ------------- SFX -------------
   play(name, o = {}) {
     if (!this.ctx || this.vol <= 0 || this.fxVol <= 0) return;
+    if (o && o.x !== undefined && o.z !== undefined && this.hasL && this.pans) return this.playAt(name, o.x, o.z, o);
     if (!this._gate(name, o)) return;
     if (this._bumpT) this._unbump(true);
     this._emit(name, o, CUES[name][1]);
@@ -375,6 +370,7 @@ export class AudioSys {
     const r = () => 0.94 + Math.random() * 0.12;
     const cozy = Theme.idx === 0;
     if (o.wid && this._streak.id === o.wid && this._streak.n > 6) p *= 0.97 + hash(this._streak.n * 3.7) * 0.07; // a long burst wanders in pitch instead of drilling one note
+    if (playExtraVoice(this, name, o, v, p, cozy)) return;
     if (this._extra(name, o, v, p, cozy)) return;
     if (name === 'talk' && o.who && /chorus/i.test(o.who)) { // the Chorus: several soft voices, slightly out of step
       this.chorusT = now + 5000;
@@ -552,37 +548,39 @@ export class AudioSys {
     }
   }
 
-  // Continuous sounds (laser hum, flame roar, shield).
+  // Continuous sounds (laser hum, flame roar, rotary spin, chassis drive, rain).
   loop(name, on) {
     const ctx = this.ctx; if (!ctx) return;
     let L = this.loops[name];
     if (on && !L) {
-      const g = ctx.createGain(); g.gain.value = 0; g.connect(this.sfx);
-      const nodes = [];
-      if (Theme.idx === 0) { // market: a hum for beams, a simmer for sprays, never a roar
-        const T = COZY_LOOP[name.split(':')[1]] || null; // each beam hums and each flame hisses in its own voice (the weapon id rides on the loop's name)
-        if (name.startsWith('laser')) { const o = ctx.createOscillator(); o.type = (T && T.w) || 'sine'; o.frequency.value = T ? T.f : 520; const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = T ? T.f2 : 782; const g2 = ctx.createGain(); g2.gain.value = 0.3; o.connect(g); o2.connect(g2); g2.connect(g); o.start(); o2.start(); nodes.push(o, o2);
-          if (T && T.wob) { const lf = ctx.createOscillator(), lg = ctx.createGain(); lf.frequency.value = T.wob; lg.gain.value = T.f * 0.04; lf.connect(lg); lg.connect(o.frequency); lf.start(); nodes.push(lf); } L = { g, nodes, peak: T && T.peak ? T.peak : 0.06 }; }
-        else { const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = T && T.hp ? 'highpass' : 'bandpass'; f.frequency.value = T ? T.f : name.startsWith('flame') ? 2200 : 3000; f.Q.value = T && T.q ? T.q : 1.2; s.connect(f); f.connect(g); s.start(); nodes.push(s); L = { g, nodes, peak: T && T.peak ? T.peak : name.startsWith('flame') ? 0.1 : 0.05 }; }
-      } else if (name.startsWith('laser')) {
-        const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440;
-        const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = 663;
-        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 2;
-        o.connect(f); o2.connect(f); f.connect(g); o.start(); o2.start(); nodes.push(o, o2);
-        L = { g, nodes, peak: 0.1 };
-      } else {
-        const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
-        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = name.startsWith('flame') ? 700 : 2200; f.Q.value = 0.7;
-        s.connect(f); f.connect(g); s.start(); nodes.push(s);
-        L = { g, nodes, peak: name.startsWith('flame') ? 0.3 : 0.08 };
-      }
+      L = buildLoop(this, name);
       this.loops[name] = L;
     }
     if (!L) return;
-    L.g.gain.setTargetAtTime(on ? L.peak : 0, ctx.currentTime, 0.04);
+    L.g.gain.setTargetAtTime(on ? L.peak * (L._gm ?? 1) : 0, ctx.currentTime, 0.04);
     if (!on) {
       const l = L; delete this.loops[name];
       setTimeout(() => { for (const n of l.nodes) { try { n.stop(); } catch { /* already stopped */ } } l.g.disconnect(); }, 300);
+    }
+  }
+  /** Modulate an active continuous loop smoothly without allocating nodes.
+   * @param {string} name @param {{ pitch?: number, filter?: number, gain?: number, pan?: number }} [mod] */
+  loopMod(name, mod = {}) {
+    const ctx = this.ctx, L = this.loops[name];
+    if (!ctx || !L) return;
+    const t = ctx.currentTime;
+    if (mod.pitch !== undefined && L.mainOsc && L.baseF && Math.abs((L._pm ?? 1) - mod.pitch) > 0.01) {
+      L._pm = mod.pitch;
+      L.mainOsc.frequency.setTargetAtTime(L.baseF * mod.pitch, t, 0.055);
+      if (L.subOsc && L.subRatio) L.subOsc.frequency.setTargetAtTime(L.baseF * L.subRatio * mod.pitch, t, 0.055);
+    }
+    if (mod.filter !== undefined && L.filt && L.baseCut && Math.abs((L._fm ?? 1) - mod.filter) > 0.015) {
+      L._fm = mod.filter;
+      L.filt.frequency.setTargetAtTime(Math.max(60, Math.min(14000, L.baseCut * mod.filter)), t, 0.06);
+    }
+    if (mod.gain !== undefined && Math.abs((L._gm ?? 1) - mod.gain) > 0.015) {
+      L._gm = mod.gain;
+      L.g.gain.setTargetAtTime(L.peak * mod.gain, t, 0.055);
     }
   }
   stopLoops() { for (const k of Object.keys(this.loops)) this.loop(k, false); }
@@ -590,7 +588,7 @@ export class AudioSys {
   // ------------- music -------------
   /** @param {string} mode @param {{ fadeIn?: number, delay?: number }} [opts] */
   setMusic(mode, opts) {
-    if (this.held && typeof document !== 'undefined' && !document.hidden) this.suspend(false); // leaving a paused battle by any road starts the sound again
+    if (this.held && typeof document !== 'undefined' && !document.hidden) this.suspend(false);
     const fi = opts && opts.fadeIn ? opts.fadeIn : 0;
     const dl = opts && opts.delay !== undefined ? opts.delay : 1.25;
     if (mode === this.mode && !fi) return;
@@ -616,69 +614,19 @@ export class AudioSys {
     }
   }
   // ---- what the fight is doing, set once a frame by followBattle() in music.js ----
-  // intensity follows the director: 'quiet' (travel), 'skirmish', 'peak', 'surge' (a horde); the music thins or thickens to match.
   setIntensity(k) { if (k === this.inten) return; this.inten = k; this._musGain(1.2); }
-  setDanger(on) { this.danger = on ? 1 : 0; }            // low health: a heartbeat under everything
-  setBoss(on) { this.bossOn = !!on; }                    // any boss or woken mini-boss gets the boss arrangement
-  setMotif(n) { this.motif = n | 0; }                    // each mission has its own turn of the tune and its own key
-  setMurmur(k) { this.murmur = clamp01(k); if (this.ctx && this.murG) this.murG.gain.setTargetAtTime(this.murmur * 0.5, this.ctx.currentTime, 0.8); } // the Chorus, louder near its taps and nodes
-  // A continuous bed under the notes: a warm room hum in the market, wind and a low drone in the war layer.
-  _bed(tau = 0.8) {
-    const ctx = this.ctx; if (!ctx) return;
-    const layer = this.mode === 'none' ? '' : this.mode.startsWith('cozy') ? 'cozy' : 'horror';
-    const battle = this.mode.endsWith('battle') || this.mode.endsWith('boss');
-    if (layer !== this.bedMode) {
-      const old = this.bedNodes; this.bedNodes = null; this.bedMode = layer;
-      this.bedG.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
-      if (old) setTimeout(() => { for (const n of old) { try { n.stop(); } catch { /* not a source */ } try { n.disconnect(); } catch { /* gone */ } } }, 900);
-      if (layer) {
-        const nodes = [], out = ctx.createGain(); out.gain.value = 1; out.connect(this.bedG); nodes.push(out);
-        const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
-        const f = ctx.createBiquadFilter(); f.type = layer === 'cozy' ? 'bandpass' : 'lowpass'; f.frequency.value = layer === 'cozy' ? 700 : 240; f.Q.value = layer === 'cozy' ? 0.4 : 0.7;
-        const ng = ctx.createGain(); ng.gain.value = layer === 'cozy' ? 0.05 : 0.22;
-        s.connect(f); f.connect(ng); ng.connect(out); s.start(); nodes.push(s);
-        const lfo = ctx.createOscillator(); lfo.frequency.value = layer === 'cozy' ? 0.11 : 0.07; const lg = ctx.createGain(); lg.gain.value = layer === 'cozy' ? 0.02 : 0.1; lfo.connect(lg); lg.connect(ng.gain); lfo.start(); nodes.push(lfo); // slow swell
-        /** @type {Array<[number, OscillatorType, number]>} */
-        const tones = layer === 'cozy' ? [[mtof(48), 'sine', 0.05], [mtof(55), 'sine', 0.035], [mtof(64), 'triangle', 0.018]] : [[mtof(26), 'sawtooth', 0.07], [mtof(26.12), 'sawtooth', 0.07], [mtof(33), 'sine', 0.05]];
-        for (const [fr, type, g] of tones) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = fr; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = layer === 'cozy' ? 900 : 180; const og = ctx.createGain(); og.gain.value = g; o.connect(lp); lp.connect(og); og.connect(out); o.start(); nodes.push(o); }
-        if (layer === 'cozy') { // people talking, something frying: two more quiet layers that the fight hushes
-          const amb = (this.ambG = ctx.createGain()); amb.gain.value = 1; amb.connect(out); nodes.push(amb);
-          // chatter: three bands of noise, each swelling at its own speaking pace
-          for (const [fq, rate, lvl] of [[420, 2.3, 0.05], [760, 3.1, 0.04], [1250, 4.3, 0.022]]) {
-            const s2 = ctx.createBufferSource(); s2.buffer = this.noiseBuf; s2.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq; bp.Q.value = 2.2;
-            const vg = ctx.createGain(); vg.gain.value = lvl * 0.5; const l2 = ctx.createOscillator(); l2.frequency.value = rate; const l2g = ctx.createGain(); l2g.gain.value = lvl * 0.5; l2.connect(l2g); l2g.connect(vg.gain);
-            const l3 = ctx.createOscillator(); l3.frequency.value = rate * 0.137; const l3g = ctx.createGain(); l3g.gain.value = 90; l3.connect(l3g); l3g.connect(bp.frequency);
-            s2.connect(bp); bp.connect(vg); vg.connect(amb); s2.start(0, Math.random()); l2.start(); l3.start(); nodes.push(s2, l2, l3);
-          }
-          // sizzle: a thin band of hiss that comes and goes
-          const sz = ctx.createBufferSource(); sz.buffer = this.noiseBuf; sz.loop = true; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5200;
-          const sg = ctx.createGain(); sg.gain.value = 0.012; const sl = ctx.createOscillator(); sl.frequency.value = 0.19; const slg = ctx.createGain(); slg.gain.value = 0.009; sl.connect(slg); slg.connect(sg.gain);
-          sz.connect(hp); hp.connect(sg); sg.connect(amb); sz.start(0, Math.random()); sl.start(); nodes.push(sz, sl);
-        } else {
-          // war layer: the Chorus murmuring (many held voices drifting against each other), silent until a tap or node is near.
-          this.ambG = null;
-          const mur = (this.murG = ctx.createGain()); mur.gain.value = this.murmur * 0.5; mur.connect(this.amb); nodes.push(mur);
-          const mf = ctx.createBiquadFilter(); mf.type = 'bandpass'; mf.frequency.value = 520; mf.Q.value = 0.9; mf.connect(mur); nodes.push(mf);
-          for (const [m, det, rate] of [[57, -9, 0.13], [60, 7, 0.17], [64, -4, 0.11], [67, 11, 0.19], [72, -13, 0.07]]) {
-            const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = mtof(m); o.detune.value = det;
-            const vg = ctx.createGain(); vg.gain.value = 0.03; const l = ctx.createOscillator(); l.frequency.value = rate; const lg = ctx.createGain(); lg.gain.value = 0.028; l.connect(lg); lg.connect(vg.gain);
-            const l2 = ctx.createOscillator(); l2.frequency.value = rate * 2.7; const l2g = ctx.createGain(); l2g.gain.value = 9; l2.connect(l2g); l2g.connect(o.detune);
-            o.connect(vg); vg.connect(mf); o.start(); l.start(); l2.start(); nodes.push(o, l, l2);
-          }
-        }
-        if (layer === 'cozy') this.murG = null;
-        this.bedNodes = nodes;
-      }
-    }
-    if (layer) this.bedG.gain.setTargetAtTime(battle ? (layer === 'cozy' ? 0.7 : 0.45) : 1, ctx.currentTime + 0.25, tau);
-  }
+  setDanger(on) { this.danger = on ? 1 : 0; }
+  setBoss(on) { this.bossOn = !!on; }
+  setMotif(n) { this.motif = n | 0; }
+  setMurmur(k) { this.murmur = clamp01(k); if (this.ctx && this.murG) this.murG.gain.setTargetAtTime(this.murmur * 0.5, this.ctx.currentTime, 0.8); }
+  _bed(tau = 0.8) { updateBed(this, tau); }
   // 0 = the market carries on, 1 = a fight is right here and everyone has gone quiet.
   setHush(k) {
     this.hush = Math.max(0, Math.min(1, k));
     if (this.ctx && this.ambG) this.ambG.gain.setTargetAtTime(1 - this.hush * 0.85, this.ctx.currentTime, 0.6);
     if (this.ctx && this.amb) this.amb.gain.setTargetAtTime(this.fxVol / 0.7 * (1 - this.hush * 0.6), this.ctx.currentTime, 0.6);
   }
-  // War layer, when nobody is fighting right here: fighting somewhere else. Far thumps, a rattle of fire, a long groan of metal.
+  // War layer, when nobody is fighting right here: fighting somewhere else.
   _farWar(dt) {
     if (this.hush >= 0.6) return;
     this.ambT -= dt; if (this.ambT > 0) return; this.ambT = 3 + Math.random() * 7;
@@ -689,33 +637,28 @@ export class AudioSys {
   }
   // Tabs speaks with a little three-note motif; which one depends on its mood.
   _tabs(mood, v = 1) {
-    const M = { bright: [0, 4, 7], overconfident: [0, 7, 12], dismissive: [7, 4, 0], concerned: [0, 3, 2], skeptical: [0, 2, 0], shock: [0, 6, 12], resolved: [0, 5, 7], warm: [0, 4, 9], sleepy: [4, 2, 0] };
+    const M = { bright: [0, 4, 7], overconfident: [0, 7, 12], dismissive: [7, 4, 0], concerned: [0, 3, 2], skeptical: [0, 2, 0], shock: [0, 6, 12], resolved: [0, 5, 7], warm: [0, 4, 9], sleepy: [4, 2, 0], angry: [0, 1, 6] };
     const now = performance.now(); if (now - (this.last.tabsJ || 0) < 700) return; this.last.tabsJ = now;
     (M[mood] || M.bright).forEach((n, i) => { this.tone('sine', mtof(81 + n), 0, 0.26, 0.07 * v, { t: i * 0.085, attack: 0.003 }); this.tone('triangle', mtof(69 + n), 0, 0.12, 0.03 * v, { t: i * 0.085 }); });
   }
-  // plucked string: a bright start that dies quickly over a rounder body (ukulele, near enough)
   _pluck(midi, t, gain, dur = 0.5) {
     this._mnote('triangle', midi, t, dur, gain, { lp: 2600, attack: 0.003 });
     this._mnote('sine', midi + 12, t, dur * 0.3, gain * 0.35, { attack: 0.002 });
   }
-  // bell bar: pure tone with a quiet high partial, long ring, into the echo
   _bell(midi, t, gain) {
     this._mnote('sine', midi, t, 0.9, gain, { wet: true, attack: 0.002 });
     this._mnote('sine', midi + 19, t, 0.25, gain * 0.2, { attack: 0.002 });
   }
-  // reeds: two slightly spread squares behind a low filter, slow to speak (accordion)
   _reed(midi, t, dur, gain) {
-    const ctx = /** @type {AudioContext} */ (this.ctx); // music clock only (see _mnote)
+    const ctx = /** @type {AudioContext} */ (this.ctx);
     for (const det of [-5, 6]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(f); f.connect(g); g.connect(this.mus); o.start(t); o.stop(t + dur + 0.05); }
   }
-  // soft brass: a saw that opens as it swells
   _horn(midi, t, dur, gain) {
     const ctx = /** @type {AudioContext} */ (this.ctx), o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(midi);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1300, t + dur * 0.4); f.frequency.linearRampToValueAtTime(500, t + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.12, dur * 0.3)); g.gain.linearRampToValueAtTime(0.0001, t + dur);
     o.connect(f); f.connect(g); g.connect(this.mus); g.connect(this.delay); o.start(t); o.stop(t + dur + 0.05);
   }
-  // the odd bird and a far-off bell, when nobody is fighting
   _ambience(dt) {
     if (this.hush >= 0.5 && !this.mode.endsWith('hub')) return;
     this.ambT -= dt; if (this.ambT > 0) return; this.ambT = 2.5 + Math.random() * 6;
@@ -723,8 +666,7 @@ export class AudioSys {
     if (Math.random() < 0.7) { const f = 2600 + Math.random() * 1400, n = 2 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) this.tone('sine', f * (1 + (i % 2) * 0.12), f * 1.25, 0.07, 0.035 * q, { t: i * 0.11, dest: d, attack: 0.01 }); }
     else { const m = mtof(64 + [0, 5, 7][(Math.random() * 3) | 0]); this.tone('sine', m, m, 1.6, 0.03 * q, { dest: d, attack: 0.004 }); this.tone('sine', m * 2.76, m * 2.76, 0.7, 0.008 * q, { dest: d, attack: 0.004 }); }
   }
-  /** Called only by the music clock, which init() starts once the context exists.
-   *  @param {OscillatorType} type @param {number} midi @param {number} t @param {number} dur @param {number} gain
+  /** @param {OscillatorType} type @param {number} midi @param {number} t @param {number} dur @param {number} gain
    *  @param {{ lp?: number, wet?: boolean, attack?: number }} [opts] */
   _mnote(type, midi, t, dur, gain, { lp, wet, attack = 0.008 } = {}) {
     const ctx = /** @type {AudioContext} */ (this.ctx);
@@ -737,7 +679,7 @@ export class AudioSys {
     if (wet) g.connect(this.delay);
     o.start(t); o.stop(t + dur + attack + 0.1);
   }
-  /** music clock only (see _mnote) @param {number} t @param {number} dur @param {number} gain @param {number} f0 @param {BiquadFilterType} [type] */
+  /** @param {number} t @param {number} dur @param {number} gain @param {number} f0 @param {BiquadFilterType} [type] */
   _mnoise(t, dur, gain, f0, type = 'highpass') {
     const ctx = /** @type {AudioContext} */ (this.ctx);
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
@@ -746,84 +688,5 @@ export class AudioSys {
     s.connect(f); f.connect(g); g.connect(this.mus);
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
-  _schedule() {
-    const ctx = this.ctx;
-    if (!ctx || this.mode === 'none' || this.musicVol <= 0 || ctx.state !== 'running') return;
-    if (this.nextT < ctx.currentTime) this.nextT = ctx.currentTime + 0.05;
-    const cozy = this.mode.startsWith('cozy'), fight = this.mode.endsWith('battle') || this.mode.endsWith('boss'), boss = fight && (this.mode.endsWith('boss') || this.bossOn);
-    const epi = this.mode.endsWith('epilogue'), rest = epi || this.mode.endsWith('debrief'), sad = rest && !epi && this.mood < 0;
-    // I: 0 = travel between fights, 1 = a fight, 2 = a peak, a surge or a boss. "battle" below means the busy arrangement.
-    const I = !fight ? 1 : boss ? 2 : this.inten === 'quiet' ? 0 : this.inten === 'skirmish' ? 1 : 2, battle = fight && I >= 1, peak = fight && I === 2;
-    // each mission plays in its own key with its own turn of the tune
-    const key = fight || rest ? [0, 2, -3, 5, -2, 3, -5, 7, -4, 1][this.motif % 10] : 0, ms = (fight || rest ? this.motif : 0) * 17.13;
-    const bpm = cozy ? (fight ? (boss ? 122 : I === 2 ? 120 : I === 0 ? 106 : 116) : rest ? 84 : 100) : (fight ? (boss ? 150 : I === 2 ? 146 : I === 0 ? 120 : 142) : rest ? 60 : 72);
-    if (cozy) this._ambience(0.06); else this._farWar(0.06);
-    const sp = 60 / bpm / 4, chorus = this.chorusT > performance.now();
-    while (this.nextT < ctx.currentTime + 0.25) {
-      const t = this.nextT, s = this.step % 16, bar = Math.floor(this.step / 16);
-      // low health: a heartbeat under everything, in both layers
-      if (this.danger && fight && (s === 0 || s === 3 || s === 8 || s === 11)) this.tone('sine', 58, 34, 0.17, s % 8 === 0 ? 0.5 : 0.32, { t: t - ctx.currentTime, dest: this.mus });
-      // the Chorus's theme while it is speaking: four soft voices entering one after another on a falling line
-      if (chorus && s % 8 === 0) { const cr = (cozy ? 60 : 50) + key + [0, -2, -4, -5][bar % 4]; [12, 15, 19, 22].forEach((n, i) => this._mnote('sine', cr + n, t + i * 0.045, sp * 7, 0.032, { wet: true, attack: 0.22 })); }
-      if (cozy) {
-        // I vi IV V in C, a bar each; the fight adds a shaker, a walking bass and a busier tune, never an edge
-        const roots = (sad ? [57, 53, 50, 52] : [60, 57, 53, 55]).map((n) => n + key), minor = sad ? [1, 0, 1, 1] : [0, 1, 0, 0];
-        const ci = bar % 4, root = roots[ci], third = minor[ci] ? 3 : 4;
-        const chord = [root, root + third, root + 7, root + 12];
-        const pent = [0, 2, 4, 7, 9, 12, 14, 16];
-        const sw = s % 2 === 1 ? sp * 0.28 : 0; // swung off-beats
-        const tt = t + sw;
-        // accordion holds the chord
-        if (s === 0) for (const n of [root - 12, root + third - 12, root + 7 - 12]) this._reed(n, t, sp * 15.5, 0.016);
-        // bass: plucked, root then fifth (walks in a fight)
-        if (s % 8 === 0) this._mnote('triangle', root - 24, t, sp * 3.4, 0.34, { lp: 520, attack: 0.004 });
-        if (s % 8 === 4) this._mnote('triangle', root - 17, t, sp * 2.6, 0.28, { lp: 600, attack: 0.004 });
-        if (battle && s % 8 === 6) this._mnote('triangle', root - 19, t, sp * 1.6, 0.2, { lp: 600, attack: 0.004 });
-        // ukulele: down on the beat, up on the swung off-beat
-        if (s % 4 === 0) chord.slice(0, 3).forEach((n, i) => this._pluck(n, t + i * 0.012, 0.075, 0.5));
-        else if (!rest && (s % 4 === 2 || (battle && s % 4 === 3))) chord.slice(1).forEach((n, i) => this._pluck(n, tt + (2 - i) * 0.01, 0.05, 0.3));
-        // glockenspiel carries the tune (busier at a peak, sparse after the mission)
-        const h = hash(bar * 16 + s + (battle ? 400 : 0) + ms);
-        if ((s % 4 === 0 && h > (rest ? 0.55 : 0.35)) || (!rest && s % 4 === 2 && h > 0.6) || (battle && s % 2 === 1 && h > (peak ? 0.62 : 0.8))) {
-          const idx = Math.floor(hash(bar * 7.3 + s * 1.7 + ms) * pent.length);
-          this._bell(84 + key + (pent[idx] + (ci === 1 ? 9 : ci === 2 ? 5 : ci === 3 ? 7 : 0)) % 12 + (pent[idx] >= 12 ? 12 : 0), tt, 0.085);
-        }
-        // travel between fights: one soft pulse a bar keeps the mission moving without the fight's rhythm
-        if (fight && !battle && s === 0) this.tone('sine', 130, 70, 0.1, 0.1, { t: t - ctx.currentTime, dest: this.mus });
-        // a horn answers every fourth bar (every other bar in a fight, every bar at a peak)
-        if (s === 8 && (bar % 4 === 3 || (battle && bar % 2 === 1) || peak)) { this._horn(root + 7 - 12, t, sp * 3.5, 0.06); this._horn(root + (ci === 3 ? 11 : 12) - 12, t + sp * 4, sp * 4, 0.07); }
-        // rhythm: brushes and a shaker; a soft thump when it is busy, deeper for the big one
-        if (s % 4 === 2) this._mnoise(t, 0.05, 0.035, 5200);
-        if (battle) {
-          this._mnoise(tt, 0.025, s % 2 ? 0.03 : 0.05, 7500);
-          if (s % 8 === 0) this.tone('sine', 150, 70, 0.1, boss ? 0.24 : 0.17, { t: t - ctx.currentTime, dest: this.mus });
-          if (s % 8 === 4) this._mnoise(t, 0.08, 0.1, 2200, 'bandpass');
-          if (peak && s % 8 === 2) this.tone('sine', 190, 90, 0.07, 0.12, { t: t - ctx.currentTime, dest: this.mus }); // a skip in the step
-        }
-      } else {
-        const roots = [38, 34, 31, 33].map((n) => n + key + (epi ? 2 : 0));
-        const ci = Math.floor(bar / 2) % 4, root = roots[ci];
-        const min = epi ? [0, 4, 7, 11, 12, 16] : [0, 3, 7, 10, 12, 15]; // the epilogue is the one place the war layer is allowed a major chord
-        if (battle) {
-          const acc = s % 4 === 0 ? 0.26 : 0.15;
-          if (s % 2 === 0 || hash(bar + s * 3.1 + ms) > 0.5) this._mnote('sawtooth', root + (s % 8 === 6 ? 12 : 0), t, sp * 0.9, acc, { lp: s % 4 === 0 ? 900 : 520 });
-          if (s % 4 === 0) this.tone('sine', 140, 36, 0.14, 0.5, { t: t - ctx.currentTime, dest: this.mus });
-          if (s % 8 === 4) this._mnoise(t, 0.12, 0.3, 1500, 'bandpass');
-          if (s % 2 === 1 || peak) this._mnoise(t, 0.025, boss ? 0.12 : peak ? 0.09 : 0.07, 8000);
-          if (peak && s % 4 === 2) this._mnote('sawtooth', root + 12, t, sp * 0.8, 0.12, { lp: 700 }); // the bass doubles up
-          const h = hash(bar * 3.3 + s * 9.1 + ms);
-          if (h > (boss ? 0.55 : peak ? 0.6 : 0.7)) this._mnote('square', root + 24 + min[Math.floor(hash(bar * 5 + s + ms) * min.length)], t, sp * 1.5, 0.06, { wet: true, lp: 2400 });
-          if (s === 0 && bar % 2 === 0) { this._mnote('sawtooth', root + 12, t, sp * 30, 0.05, { lp: 700 }); this._mnote('sawtooth', root + 19, t, sp * 30, 0.04, { lp: 700 }); }
-        } else {
-          if (s === 0) { this._mnote('sawtooth', root, t, sp * 15, 0.14, { lp: 260 }); this._mnote('sine', root + 7, t, sp * 15, 0.1); }
-          const h = hash(bar * 2.7 + s * 5.9 + ms);
-          if (s % 4 === 0 && h > 0.45) this._mnote('triangle', root + 36 + min[Math.floor(h * 60) % min.length], t, sp * 6, 0.07, { wet: true });
-          if (fight && s % 8 === 0) this.tone('sine', 110, 40, 0.3, 0.2, { t: t - ctx.currentTime, dest: this.mus }); // travel: a slow pulse, no drums
-          if (s === 8 && bar % 2 === 1) this._mnoise(t, 0.6, 0.03, 300, 'lowpass');
-        }
-      }
-      this.nextT += sp;
-      this.step++;
-    }
-  }
+  _schedule() { scheduleMusic(this); }
 }

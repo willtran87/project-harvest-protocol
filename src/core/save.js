@@ -33,7 +33,7 @@ export const DIFFICULTY = [
 // Actions the player can rebind. Each maps to the key code the game logic reads.
 export const BIND_ACTIONS = [
   ['up', 'KeyW', ['Move up', 'Move up']], ['down', 'KeyS', ['Move down', 'Move down']], ['left', 'KeyA', ['Move left', 'Move left']], ['right', 'KeyD', ['Move right', 'Move right']],
-  ['dash', 'Space', ['Dash', 'Dash']], ['special', 'KeyF', ['Driver special', 'Pilot special']], ['packL', 'KeyQ', ['Left pack', 'L back unit']], ['packR', 'KeyE', ['Right pack', 'R back unit']], ['vent', 'KeyR', ['Cool off', 'Vent heat']],
+  ['sprint', 'ShiftLeft', ['Hustle', 'Sprint']], ['dash', 'Space', ['Dash', 'Dash']], ['special', 'KeyF', ['Driver special', 'Pilot special']], ['packL', 'KeyQ', ['Left pack', 'L back unit']], ['packR', 'KeyE', ['Right pack', 'R back unit']], ['vent', 'KeyR', ['Cool off', 'Vent heat']],
   ['interact', 'KeyG', ['Use / call', 'Interact / call']], ['fireL', 'Mouse0', ['Left utensil', 'Left weapon']], ['fireR', 'Mouse2', ['Right utensil', 'Right weapon']], ['pause', 'Escape', ['Pause', 'Pause']],
 ];
 export const DEFAULT_BINDS = Object.fromEntries(BIND_ACTIONS.map(([a, c]) => [a, c]));

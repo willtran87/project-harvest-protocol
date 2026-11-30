@@ -22,6 +22,10 @@ import {
 } from './still-life-sculpt.js';
 import { buildRealisticNewtPiece } from './still-life-newt.js';
 import { studioMat, buildNoodleNewtEmergingPiece } from './still-life-acts.js';
+import { buildParfaitReversePiece, buildSugarGiraffePiece, buildFrostedClochePiece } from './still-life-break.js';
+import { buildCandleCakePiece, buildPaperLanternsPiece, buildHatchlingCradlePiece } from './still-life-nursery.js';
+import { buildSimmeringDutchOvenPiece, buildSteadfastTortoisePiece, buildDutchOvenTortoiseRestPiece } from './still-life-guardian.js';
+import { buildUnhookingSilkPiece, buildMorningToastPiece, buildSleepingNewtCupPiece } from './still-life-epilogue.js';
 
 const TAU = Math.PI * 2;
 
@@ -310,4 +314,16 @@ export const STILL_LIFE = {
   ramen_bowl: buildRamenBowlPiece,
   realistic_newt: buildRealisticNewtPiece,
   noodle_newt_emerging: buildNoodleNewtEmergingPiece,
+  parfait_reverse: buildParfaitReversePiece,
+  sugar_giraffe: buildSugarGiraffePiece,
+  frosted_cloche: buildFrostedClochePiece,
+  candle_cake: buildCandleCakePiece,
+  paper_lanterns: buildPaperLanternsPiece,
+  hatchling_cradle: buildHatchlingCradlePiece,
+  simmering_dutch_oven: buildSimmeringDutchOvenPiece,
+  steadfast_tortoise: buildSteadfastTortoisePiece,
+  dutch_oven_tortoise_rest: buildDutchOvenTortoiseRestPiece,
+  unhooking_silk: buildUnhookingSilkPiece,
+  morning_toast: buildMorningToastPiece,
+  sleeping_newt_cup: buildSleepingNewtCupPiece,
 };

@@ -3,7 +3,36 @@
 body.talking #hub { opacity: 0.12; filter: saturate(0.4); pointer-events: none; transition: opacity 0.25s; }
 body.talking #dialog { background: linear-gradient(0deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0.45)); }
 .overlay.epi { background: rgba(0, 0, 0, 0.82); }
-.overlay.epi .card { max-width: 640px; max-height: 92vh; overflow: auto; }
+.overlay.epi .card {
+  max-width: min(640px, calc(92vw / var(--ts, 1)));
+  max-height: calc(92vh / var(--ts, 1));
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  box-sizing: border-box;
+}
+body[data-theme='horror'] .overlay.epi .card {
+  background-color: rgba(7, 13, 11, 0.96);
+  border: 1px solid #3ddc84;
+  box-shadow: 0 0 0 1px rgba(61, 220, 132, 0.16), 0 22px 54px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(61, 220, 132, 0.05);
+}
+body[data-theme='horror'] .overlay.epi .epitxt {
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.52;
+}
+body[data-theme='horror'] .overlay.epi .epitxt:last-of-type {
+  text-align: center;
+  color: #7ef0be;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+body[data-theme='horror'] .overlay.epi .lines {
+  padding: 8px 12px;
+  background: rgba(14, 24, 20, 0.78);
+  border: 1px solid rgba(61, 220, 132, 0.22);
+}
 @media (max-height: 680px) { /* a 640-high window: the whole card and its button, without scrolling */
   .overlay.epi .card { padding: 12px 24px; } .overlay.epi .card h1 { font-size: 30px; margin: 0; } body[data-theme='horror'] .overlay.epi .card h1 { font-size: 20px; }
   .overlay.epi .card .subt { margin-bottom: 6px; } .overlay.epi .card p { margin: 5px 0; } .overlay.epi .lines { margin: 6px 0 8px; gap: 3px 26px; font-size: 16px; } .overlay.epi .card .btns { margin-top: 4px; }
@@ -68,7 +97,7 @@ body[data-theme='horror'] .savebox .btn { font-size: 13px; }
 body[data-theme='horror'] .savebox .saveacts { grid-template-columns: 1fr; } /* the war lettering is wide: one to a row */
 /* a question asked in the game's own panel (ui/orders.js ask): reset a slot, bring a saved game back, start fresh */
 .overlay.ask { z-index: 50; background: rgba(0, 0, 0, 0.62); }
-.overlay.ask .card { width: min(520px, 92vw); min-width: 0; box-sizing: border-box; }
+.overlay.ask .card { width: min(520px, calc(92vw / var(--ts, 1))); min-width: 0; max-height: calc(90vh / var(--ts, 1)); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
 .overlay.ask .card h1 { font-size: 28px; }
 body[data-theme='horror'] .overlay.ask .card h1 { font-size: 18px; }
 .askb { margin: 8px 0 12px; font-size: 16px; line-height: 1.4; text-align: center; }
@@ -77,13 +106,45 @@ body[data-theme='horror'] .askb { font-size: 14px; }
 .askin:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .askerr { min-height: 20px; margin: 6px 0 2px; font-size: 14px; color: var(--bad); text-align: center; }
 /* the result card: what the run opened up, straight under the title (ui.showResult) */
-.rgot { display: flex; flex-wrap: wrap; gap: 6px 8px; justify-content: center; margin: 0 0 10px; }
-.rgot .rg { display: inline-flex; gap: 7px; align-items: baseline; padding: 3px 12px; border: 2px solid var(--line); border-radius: 999px; background: var(--bg2); font-size: 14px; line-height: 1.3; }
-.rgot .rg b { font-family: var(--font-head); font-size: 13px; color: var(--accent); text-transform: var(--caps); letter-spacing: var(--ls); white-space: nowrap; }
-.rgot .rg i { font-style: normal; color: var(--ink2); font-size: 13px; white-space: nowrap; }
-.rgot .rg.new { border-color: var(--good); } .rgot .rg.new b { color: var(--good); }
-.rgot .rg.gift, .rgot .rg.card { border-color: var(--gold); } .rgot .rg.gift b, .rgot .rg.card b { color: var(--gold); }
-body[data-theme='horror'] .rgot .rg { border-radius: 2px; border-width: 1px; font-size: 13px; }
+.rgot { display: flex; flex-wrap: wrap; gap: 6px 8px; justify-content: center; margin: 0 0 10px; max-width: 100%; }
+#ui .rgot .rg,
+#ui .rgot .rg.new,
+#ui .rgot .rg.card {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg2);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0;
+  box-sizing: border-box;
+}
+#ui .rgot .rg b { font-family: var(--font-head); font-size: 12.5px; color: var(--accent); text-transform: var(--caps); letter-spacing: var(--ls); white-space: nowrap; }
+#ui .rgot .rg i { font-style: normal; color: var(--ink2); font-size: 13px; white-space: nowrap; }
+#ui .rgot .rg.new { border-color: var(--good); }
+#ui .rgot .rg.new b { color: var(--good); }
+#ui .rgot .rg.gift, #ui .rgot .rg.card { border-color: var(--gold); }
+#ui .rgot .rg.gift b, #ui .rgot .rg.card b { color: var(--gold); }
+body[data-theme='horror'] #ui .rgot .rg,
+body[data-theme='horror'] #ui .rgot .rg.new {
+  border-radius: 2px;
+  border-width: 1px;
+  border-left-width: 3px;
+  background: rgba(14, 24, 20, 0.92);
+  color: var(--ink);
+  font-size: 13.5px;
+  padding: 4px 10px;
+}
+body[data-theme='horror'] #ui .rgot .rg b { font-size: 11px; }
 /* Line 22 on your wing: a name card with its face when it joins, and the same card for each thing it says (ui.wingCard) */
 #wingcard { position: absolute; left: 14px; top: 40vh; display: grid; grid-template-columns: 60px auto; gap: 10px; align-items: center; padding: 6px 14px 6px 6px; max-width: min(380px, 36vw); pointer-events: none; animation: wingin 0.32s cubic-bezier(0.2, 1.4, 0.4, 1); transition: opacity 0.3s, transform 0.3s; }
 #wingcard.out { opacity: 0; transform: translateX(-14px); }

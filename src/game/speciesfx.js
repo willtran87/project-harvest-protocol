@@ -39,9 +39,24 @@ export function speciesKind(species) { return look(species).kind; }
 export function speciesFx(fx, species, x, y, z, dx = 0, dz = 0, n = 2, impact = false) {
   if (!species) return;
   const L = look(species), war = fx.horror, cols = war ? L.war : L.cozy, sp = impact ? 4.5 : 3;
+  const hasSpr = !!(fx.sp && fx.sp.ok);
   for (let i = 0; i < n; i++) {
     const c = cols[(Math.random() * cols.length) | 0];
     const vx = dx * sp * (impact ? -0.4 : 1) + rand(-1, 1) * (impact ? 3 : 1.4), vz = dz * sp * (impact ? -0.4 : 1) + rand(-1, 1) * (impact ? 3 : 1.4), vy = rand(1.5, impact ? 5 : 3.5);
+    if (hasSpr) {
+      switch (L.kind) {
+        case 'grain': fx.spr(war ? 'sliver' : 'seed', x, y, z, vx, vy, vz, rand(0.55, 1.0), 0.13, 0.07, c, c, 16, 0.4, { bounce: 1, along: war ? 1 : 0 }); break;
+        case 'strand': fx.spr(war ? 'sliver' : 'noodle', x, y, z, vx * 0.75, vy * 0.85, vz * 0.75, rand(0.5, 0.9), 0.18, 0.08, c, c, 9, 0.8, { bounce: 1, spin: rand(-5, 5) }); break;
+        case 'drip': fx.spr('honey_drip', x, y, z, vx * 0.55, vy * 0.6, vz * 0.55, rand(0.5, 0.9), 0.18, 0.07, 0xffffff, c, 19, 0.25, { bounce: 1, along: 1, k: war ? 2.1 : 1.3 }); if (impact && i === 0) fx.mark(x, z, 0.24, 0.32, rand(6.28), c, 5); break;
+        case 'seed': fx.spr(war ? 'shard' : 'seed', x, y, z, vx * 1.25, vy, vz * 1.25, rand(0.5, 0.9), 0.12, 0.06, c, c, 18, 0.25, { bounce: 1 }); break;
+        case 'sprinkle': fx.spr(war ? 'sliver' : i % 2 ? 'star' : 'sliver', x, y, z, vx * (war ? 1.5 : 1.05), vy * 1.1, vz * (war ? 1.5 : 1.05), rand(war ? 0.22 : 0.75, war ? 0.45 : 1.35), 0.14, 0.05, war ? 0xffffff : c, c, 12, 1, { bounce: 1, keep: 1, along: war ? 1 : 0, k: war ? 2.3 : 1.35 }); break;
+        case 'bubble': fx.spr('bubble', x, y, z, vx * 0.4, rand(0.7, 1.7), vz * 0.4, rand(0.45, 0.85), 0.13, 0.22, 0xffffff, c, -0.6, 1.2, { spin: 0, k: war ? 2.1 : 1.45 }); break;
+        case 'leaf': fx.spr(war ? 'shard' : 'leaf', x, y, z, vx, vy * 0.7, vz, rand(0.8, 1.4), 0.17, 0.09, c, c, 5, 1.6, { bounce: 1, spin: rand(-4, 4) }); break;
+        case 'fleck': fx.spr('flame_lick', x, y, z, vx, vy, vz, rand(0.45, 0.9), 0.15, 0.05, war ? 0xffe0a0 : 0xffffff, c, 9, 0.6, { bounce: 1, k: war ? 2.2 : 1.4 }); break;
+        default: fx.spr(war ? 'shard' : 'crumb', x, y, z, vx, vy, vz, rand(0.6, 1.15), 0.15, 0.08, c, c, 17, 0.3, { bounce: 1 });
+      }
+      continue;
+    }
     switch (L.kind) {
       case 'grain': fx.lit.spawn(x, y, z, vx, vy, vz, rand(0.6, 1.1), 0.07, 0.06, c, c, 16, 0.3, 1); break;
       case 'strand': fx.lit.spawn(x, y, z, vx * 0.7, vy * 0.8, vz * 0.7, rand(0.5, 0.9), 0.05, 0.16, c, c, 9, 0.8, 1); break;

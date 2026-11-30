@@ -37,8 +37,25 @@ const SHAPES = {
   drop: () => poly(radial(10, () => 1)), // a plain round dot (seeds, pips, peppercorns)
   chevron: () => poly([[-1, -0.5], [0, 0.4], [1, -0.5], [1, 0], [0, 0.9], [-1, 0]]),
   bone: () => poly([[-1, 0.3], [-0.7, 0.5], [-0.5, 0.2], [0.5, 0.2], [0.7, 0.5], [1, 0.3], [0.86, 0], [1, -0.3], [0.7, -0.5], [0.5, -0.2], [-0.5, -0.2], [-0.7, -0.5], [-1, -0.3], [-0.86, 0]]),
+  honey_drip: () => poly([[0, 1], [0.16, 0.42], [0.48, -0.15], [0.58, -0.52], [0.34, -0.88], [0, -1], [-0.34, -0.88], [-0.58, -0.52], [-0.48, -0.15], [-0.16, 0.42]]),
+  hex: () => poly(radial(6, () => 0.96, Math.PI / 6), radial(6, () => 0.46, Math.PI / 6).reverse()),
+  crescent: () => {
+    const a = [];
+    for (let i = 0; i <= 10; i++) { const t = -1.25 + (i / 10) * 2.5; a.push([Math.cos(t) * 0.98, Math.sin(t) * 0.98]); }
+    for (let i = 10; i >= 0; i--) { const t = -1.1 + (i / 10) * 2.2; a.push([Math.cos(t) * 0.56 + 0.24, Math.sin(t) * 0.52]); }
+    return poly(a);
+  },
+  seed: () => poly([[0, 0.95], [0.36, 0.15], [0.42, -0.45], [0, -0.88], [-0.42, -0.45], [-0.36, 0.15]]),
+  noodle: () => poly([[-0.95, 0.24], [-0.35, 0.54], [0.35, -0.06], [0.95, 0.26], [0.95, -0.24], [0.35, -0.54], [-0.35, 0.06], [-0.95, -0.26]]),
+  pin: () => poly([[-0.98, 0], [-0.55, 0.22], [0.45, 0.2], [0.98, 0], [0.45, -0.2], [-0.55, -0.22]]),
+  swirl: () => poly([[-0.2, 0.94], [0.56, 0.78], [0.94, 0.15], [0.68, -0.58], [-0.05, -0.9], [-0.74, -0.52], [-0.86, 0.18], [-0.38, 0.46], [-0.3, 0.04], [-0.02, -0.34], [0.36, -0.15], [0.32, 0.28], [-0.15, 0.42]]),
+  flame_lick: () => poly([[0, 0.98], [0.32, 0.45], [0.58, -0.05], [0.42, -0.68], [0, -0.92], [-0.46, -0.62], [-0.54, -0.05], [-0.18, 0.35], [-0.28, 0.72]]),
+  crown: () => poly([[-0.82, -0.85], [-0.96, 0.28], [-0.56, -0.18], [-0.46, 0.78], [-0.16, -0.08], [0, 0.98], [0.16, -0.08], [0.46, 0.78], [0.56, -0.18], [0.96, 0.28], [0.82, -0.85], [0, -0.62]]),
+  petal: () => poly([[0, 0.98], [0.44, 0.46], [0.52, -0.18], [0, -0.95], [-0.52, -0.18], [-0.44, 0.46]]),
+  diamond: () => poly([[0, 1], [0.62, 0], [0, -1], [-0.62, 0]], [[0, 0.42], [0.24, 0], [0, -0.42], [-0.24, 0]].reverse()),
+  spiral: () => poly([[0, 0.96], [0.68, 0.72], [0.96, 0], [0.58, -0.74], [-0.18, -0.92], [-0.82, -0.46], [-0.78, 0.32], [-0.24, 0.56], [-0.36, 0.08], [-0.06, -0.42], [0.42, -0.22], [0.44, 0.34], [-0.04, 0.52]]),
 };
-const CAP = { puff: 260, spark: 160, sliver: 160, drop: 140, crumb: 140, star: 120, shard: 110 };
+const CAP = { puff: 280, spark: 180, sliver: 180, drop: 140, crumb: 150, star: 140, shard: 120, honey_drip: 160, crescent: 120, seed: 110, pin: 140, swirl: 120, flame_lick: 140, crown: 110, petal: 120, diamond: 120, spiral: 110 };
 
 // Hand-drawn sprites that exist only on the pixel sheet. '#' body, '+' shade, 'o' highlight; the outline is added.
 const BITMAPS = {
@@ -47,28 +64,61 @@ const BITMAPS = {
   crack: ['............', '.....#......', '....#.......', '....##......', '.....#..#...', '..#..##.#...', '...#..##....', '....###.....', '.....#.#....', '....#...#...', '...#........', '............'],
   plaster: ['............', '..#......#..', '.###....###.', '..###..###..', '...######...', '....#oo#....', '....#oo#....', '...######...', '..###..###..', '.###....###.', '..#......#..', '............'],
 };
-const PX = 12, FR = 4;
+const PX = 16, FR = 4;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const KINDS = [...Object.keys(SHAPES), ...Object.keys(BITMAPS), 'halo'];
 const ROW = {}; KINDS.forEach((k, i) => (ROW[k] = i));
 const NO_OUTLINE = { halo: 1, zzz: 0, crack: 1 };
+const GLOSSY = new Set(['honey_drip', 'drip', 'bubble', 'drop', 'heart', 'star', 'spark', 'diamond', 'crown', 'hex', 'flame_lick', 'zap', 'petal']);
+const FLICKER = new Set(['spark', 'star', 'zap', 'flame_lick', 'diamond', 'sliver']);
+const EXPAND = new Set(['ring', 'bubble', 'hex', 'puff', 'crown']);
 
 const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 
-// One cell: returns a PX*PX array of 0 empty, 1 body, 2 shade, 3 highlight (row 0 = bottom).
+// One cell: returns a PX*PX array of 0 empty, 1 mid body, 2 deep shade, 3 bevel highlight, 4 hot specular glint, 5 inner light (row 0 = bottom).
 function cell(kind, geos, frame) {
-  const g = new Uint8Array(PX * PX), sc = frame === 0 ? 0.62 : 1;
-  if (kind === 'halo') { // a glow in steps: solid core, then two dithered bands
-    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) { const d = Math.hypot(x + 0.5 - PX / 2, y + 0.5 - PX / 2) / (PX / 2) / sc, b = BAYER[(x & 3) + (y & 3) * 4]; g[x + y * PX] = d < 0.36 ? 3 : d < 0.68 ? (b < 9 ? 1 : 0) : d < 1 ? (b < 4 ? 2 : 0) : 0; }
+  const g = new Uint8Array(PX * PX);
+  const sc = frame === 0 ? 0.72 : frame === 2 ? (EXPAND.has(kind) ? 1.07 : FLICKER.has(kind) ? 0.92 : 1.0) : frame === 3 ? 0.92 : 1;
+  if (kind === 'halo') { // layered radial glow: hot white core, inner cushion, two dithered corona bands
+    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+      const d = Math.hypot(x + 0.5 - PX / 2, y + 0.5 - PX / 2) / (PX / 2) / sc, b = BAYER[(x & 3) + (y & 3) * 4];
+      g[x + y * PX] = d < 0.24 ? 4 : d < 0.44 ? 3 : d < 0.72 ? (b < 11 ? 1 : 0) : d < 1 ? (b < 5 ? 2 : 0) : 0;
+    }
   } else if (BITMAPS[kind]) {
-    const B = BITMAPS[kind];
-    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) { const sx = Math.round((x - 5.5) / sc + 5.5), sy = Math.round((y - 5.5) / sc + 5.5); if (sx < 0 || sy < 0 || sx >= PX || sy >= PX) continue; const ch = B[PX - 1 - sy][sx]; g[x + y * PX] = ch === '#' ? 1 : ch === '+' ? 2 : ch === 'o' ? 3 : 0; }
+    const B = BITMAPS[kind], N = B.length, half = (N - 1) * 0.5;
+    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+      const sx = Math.round((((x + 0.5) / PX - 0.5) / sc) * N + half), sy = Math.round((((y + 0.5) / PX - 0.5) / sc) * N + half);
+      if (sx < 0 || sy < 0 || sx >= N || sy >= N) continue;
+      const ch = B[N - 1 - sy][sx]; g[x + y * PX] = ch === '#' ? 1 : ch === '+' ? 2 : ch === 'o' ? 4 : 0;
+    }
   } else {
     const ud = geos[kind].userData;
-    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) { const px = (((x + 0.5) / PX) * 2 - 1) * 1.2 / sc, py = (((y + 0.5) / PX) * 2 - 1) * 1.2 / sc; if (inPoly(ud.pts, px, py) && !(ud.hole && inPoly(ud.hole, px, py))) g[x + y * PX] = 1; }
+    const sx = frame === 2 && !EXPAND.has(kind) && !FLICKER.has(kind) ? 1.07 : 1;
+    const sy = frame === 2 && !EXPAND.has(kind) && !FLICKER.has(kind) ? 0.93 : 1;
+    const rot = frame === 2 && FLICKER.has(kind) ? 0.22 : 0, cs = Math.cos(rot), sn = Math.sin(rot);
+    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+      const ux = ((((x + 0.5) / PX) * 2 - 1) * 1.18) / (sc * sx), uy = ((((y + 0.5) / PX) * 2 - 1) * 1.18) / (sc * sy);
+      const px = ux * cs - uy * sn, py = ux * sn + uy * cs;
+      const holeSc = frame === 2 && EXPAND.has(kind) ? 0.88 : 1;
+      if (inPoly(ud.pts, px, py) && !(ud.hole && inPoly(ud.hole, px * holeSc, py * holeSc))) g[x + y * PX] = 1;
+    }
     const at = (x, y) => (x < 0 || y < 0 || x >= PX || y >= PX ? 0 : g[x + y * PX]);
-    const o = g.slice(); // light from the upper left: shade the lower-right rim, lift the upper-left one
-    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) { if (!g[x + y * PX]) continue; if (!at(x + 1, y) || !at(x, y - 1)) o[x + y * PX] = 2; else if (!at(x - 1, y) && !at(x, y + 1)) o[x + y * PX] = 3; }
+    const o = g.slice(); // 2-step pixel bevel: upper-left light source, inner cushion, deep lower-right rim, plus glossy specular glint
+    for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+      if (!g[x + y * PX]) continue;
+      if (!at(x + 1, y) || !at(x, y - 1)) o[x + y * PX] = 2;
+      else if (!at(x - 1, y) || !at(x, y + 1)) o[x + y * PX] = !at(x - 1, y) && !at(x, y + 1) ? 4 : 3;
+      else if (!at(x - 2, y) && !at(x, y + 2)) o[x + y * PX] = 5;
+    }
+    if (frame === 0) {
+      for (let y = 6; y <= 9; y++) for (let x = 6; x <= 9; x++) if (o[x + y * PX] && Math.hypot(x - 7.3, y - 8.2) < 2.1) o[x + y * PX] = 4;
+    } else if (GLOSSY.has(kind) && frame < 3) {
+      const gx = frame === 2 ? 6 : 5, gy = frame === 2 ? 10 : 9;
+      for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+        const xx = gx + dx, yy = gy + dy;
+        if (at(xx, yy) && at(xx + 1, yy) && at(xx, yy - 1)) o[xx + yy * PX] = dx === 0 && dy === 1 ? 4 : 3;
+      }
+    }
     g.set(o);
   }
   if (frame === 3) for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) if (BAYER[(x & 3) + (y & 3) * 4] < 7) g[x + y * PX] = 0; // dither out
@@ -82,8 +132,11 @@ function buildAtlas(geos) {
       const g = cell(kind, geos, f), outline = !NO_OUTLINE[kind];
       for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
         const v = g[x + y * PX], o = ((row * PX + y) * W + f * PX + x) * 4;
-        if (v) { data[o] = v === 2 ? 168 : 255; data[o + 1] = v === 3 ? 120 : 0; data[o + 2] = 0; data[o + 3] = 255; }
-        else if (outline) { const n = (xx, yy) => xx >= 0 && yy >= 0 && xx < PX && yy < PX && g[xx + yy * PX]; if (n(x + 1, y) || n(x - 1, y) || n(x, y + 1) || n(x, y - 1)) { data[o] = 70; data[o + 2] = 255; data[o + 3] = 255; } }
+        if (v) {
+          data[o] = v === 2 ? 148 : v === 1 ? 242 : 255;
+          data[o + 1] = v === 4 ? 225 : v === 3 ? 118 : v === 5 ? 54 : 0;
+          data[o + 2] = 0; data[o + 3] = 255;
+        } else if (outline) { const n = (xx, yy) => xx >= 0 && yy >= 0 && xx < PX && yy < PX && g[xx + yy * PX]; if (n(x + 1, y) || n(x - 1, y) || n(x, y + 1) || n(x, y - 1)) { data[o] = 70; data[o + 2] = 255; data[o + 3] = 255; } }
       }
     }
   });
@@ -117,8 +170,8 @@ varying vec3 vCol;
 void main() {
   vec4 t = texture2D(map, vUv);
   if (t.a < 0.5) discard;
-  vec3 c = vCol * t.r + vec3(t.g) * 0.55;
-  if (t.b > 0.5) c = mix(vCol * 0.3, uOutline, 0.55);
+  vec3 c = vCol * t.r + vec3(t.g) * 0.72;
+  if (t.b > 0.5) c = mix(vCol * 0.32, uOutline, 0.58);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -132,7 +185,7 @@ export function cozyCol(c) {
   if (b > r + 10 && mx - mn < 60 && mx < 180) return (b << 16) | (g << 8) | r;
   return c;
 }
-const COZY_KIND = { sliver: 'star', ember: 'bubble', shard: 'crumb' };
+const COZY_KIND = { shard: 'crumb', ember: 'flame_lick' };
 
 class Layer {
   constructor(scene, geo, max, mat) {
@@ -161,7 +214,7 @@ export class Sprites {
     try { for (const k in SHAPES) { geos[k] = SHAPES[k](); this.L[k] = new Layer(scene, geos[k], CAP[k] || 80); } } catch (e) { this.ok = false; this.L = {}; }
     try { // the pixel sheet: one atlas, one draw call
       if (!this.ok) throw 0;
-      const MAXP = 2600, geo = new THREE.PlaneGeometry(2, 2);
+      const MAXP = 3800, geo = new THREE.PlaneGeometry(2, 2);
       this.cellAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 2), 2); this.cellAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', this.cellAttr);
       this.atlas = buildAtlas(geos);
       const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
@@ -174,7 +227,7 @@ export class Sprites {
     if (!this.horror && !(o && o.keep)) { kind = COZY_KIND[kind] || kind; c0 = cozyCol(c0); if (c1 !== undefined && c1 !== null) c1 = cozyCol(c1); }
     const pix = this.pix && this.usePix && ROW[kind] !== undefined;
     const L = pix ? this.P : this.L[kind]; if (!L || L.n >= L.max) return false;
-    const i = L.n++, i3 = i * 3, k = (o && o.k) || (this.horror ? 1.9 : 1.15);
+    const i = L.n++, i3 = i * 3, k = (o && o.k) || (this.horror ? 1.9 : 1.18);
     L.p[i3] = x; L.p[i3 + 1] = y; L.p[i3 + 2] = z; L.v[i3] = vx; L.v[i3 + 1] = vy; L.v[i3 + 2] = vz;
     L.life[i] = life; L.maxLife[i] = life; L.s0[i] = s0; L.s1[i] = s1;
     _c.set(c0); L.c0[i3] = _c.r * k; L.c0[i3 + 1] = _c.g * k; L.c0[i3 + 2] = _c.b * k;
@@ -187,8 +240,8 @@ export class Sprites {
   }
   // A sprite drawn for this frame only, at a fixed frame of its sheet: marks that ride on a moving thing.
   // `lift` moves it toward the camera so it sits on the surface instead of inside the body.
-  still(kind, x, y, z, s, color, frame = 1, lift = 0) { if (this.pix && this.usePix && ROW[kind] !== undefined && this.stills.length < 80) this.stills.push(ROW[kind], x, y, z, s, color, frame, lift); }
-  _snap(s) { const q = this.texel * PX * 0.5; return q > 0 ? Math.max(1, Math.round(s / q)) * q : s; } // whole art pixels per sprite pixel
+  still(kind, x, y, z, s, color, frame = 1, lift = 0) { if (this.pix && this.usePix && ROW[kind] !== undefined && this.stills.length < 1600) this.stills.push(ROW[kind], x, y, z, s, color, frame, lift); }
+  _snap(s) { const q = this.texel * 6; return q > 0 ? Math.max(1, Math.round(s / q)) * q : s; } // whole art pixels per sprite pixel
   _step(L, dt, pix) {
     const { p, v, life, maxLife, s0, s1, c0, c1, grav, drag, rot, rotV, flag } = L, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, row = L.row, cell = /** @type {Float32Array} */ (pix ? this.cellAttr.array : null);
     let i = 0;
@@ -212,7 +265,7 @@ export class Sprites {
       } else { rot[i] += rotV[i] * dt; a = pix ? Math.round(rot[i] / (Math.PI / 2)) * (Math.PI / 2) : rot[i]; } // pixel sprites turn in quarter steps
       const t = 1 - life[i] / maxLife[i];
       let s;
-      if (pix) { s = this._snap(s0[i] + (s1[i] - s0[i]) * (t < 0.5 ? 0 : t < 0.8 ? 0.5 : 1)); cell[i * 2] = t < 0.1 ? 0 : t < 0.55 ? 1 : t < 0.82 ? 2 : 3; cell[i * 2 + 1] = row[i]; } // size and frame move in steps
+      if (pix) { s = this._snap(s0[i] + (s1[i] - s0[i]) * (t < 0.45 ? 0 : t < 0.78 ? 0.5 : 1)); cell[i * 2] = t < 0.12 ? 0 : t < 0.48 ? 1 : t < 0.8 ? 2 : 3; cell[i * 2 + 1] = row[i]; } // size and frame move in steps
       else s = (s0[i] + (s1[i] - s0[i]) * t) * Math.min(1, (1 - t) * 4) * Math.min(1, 0.4 + t * 9);
       const cs = Math.cos(a) * s, sn = Math.sin(a) * s, o = i * 16;
       m[o] = _r.x * cs + _u.x * sn; m[o + 1] = _r.y * cs + _u.y * sn; m[o + 2] = _r.z * cs + _u.z * sn; m[o + 3] = 0;

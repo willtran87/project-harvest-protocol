@@ -67,14 +67,22 @@ level setup still running during the opening fly-over. Each rule below is enforc
   runs, or nothing would be drawn.
 - **Slices** (`src/core/slices.js`): `slices.add(fn | generator, { priority, label, owner, ms })`; the main loop gives the
   queue about 3 ms a frame; `slices.flush()` behind a loading screen; `slices.clear(owner)` when the owner goes.
+- **Hub & Kitchen** (`src/game/hangar.js`, `src/ui/thumbs.js`, `src/ui/hangar-ui.js`, `src/mech/quick-swap.js`): the Hangar
+  must keep exact scene-owned `PointLight` parity (`2`) with `src/game/title-diorama.js` and route accent lights through
+  `px.lights` (`LightRig`) so entering the Hub never triggers a multi-second D3D11 `NUM_POINT_LIGHTS` shader recompile;
+  `thumbs.js` shares one pre-warmed `WebGLRenderer` (enforced by `tests/lint.mjs`); `_pumpThumbs` renders only viewport-visible
+  rows while the pointer is active (deferring offscreen rows until `>= 650 ms` idle) and never mutates DOM while a button press
+  is held (`_pressing`); and non-visual / handheld weapon previews use `applyLoadoutFast`. Enforced by
+  `tests/perf/hub-budget.browser.mjs` and `tests/ui/hangar-clicks.browser.mjs`.
 - **Tests** (`npm run test:perf`, `tests/perf/`): `no-late-compile.browser.mjs` plays a scripted mission in both layers and
   fails on any program made, any material `needsUpdate` from game code, or any change to the set of lights after loading
   closes, naming the material, the object and the parameter that was new. `freeze-budget.browser.mjs` plays the same script
   and reports, per phase, the median, 95th, 99th and worst frame and the frames over 34, 50 and 100 ms, with load and
-  fly-over times; it fails on the budget above. `HP_PERF_FRAME_MS`, `HP_PERF_MEDIAN_MS` and `HP_PERF_ALLOW` loosen it for a
-  busy machine (the report then says the documented budget was not the one applied). `HP_DIST=<folder>` tests a build made
-  outside `./dist`. The script itself is `tests/perf/lib/scenario.mjs`: a new kind of thing that can appear in a mission
-  should be made to appear there.
+  fly-over times; it fails on the budget above. `hub-budget.browser.mjs` checks Hub shader parity, fast-path weapon/mod swap
+  latency, offscreen thumbnail deferral, and Kitchen steady frame times in both layers. `HP_PERF_FRAME_MS`, `HP_PERF_MEDIAN_MS`
+  and `HP_PERF_ALLOW` loosen it for a busy machine (the report then says the documented budget was not the one applied).
+  `HP_DIST=<folder>` tests a build made outside `./dist`. The script itself is `tests/perf/lib/scenario.mjs`: a new kind of
+  thing that can appear in a mission should be made to appear there.
 
 ## When adding a feature
 

@@ -8,6 +8,9 @@ import { control, shoveK } from './control.js';
 import { inflict } from './status.js';
 import { fcue } from './framefx.js';
 import { buildTail } from '../mech/tails.js';
+import { tmExoticInit, tmExoticUpdate, tmShot, tmHit, tmSoften, tmProp, tmSpawnProvision } from './tailfx-exotic.js';
+
+export { tmShot, tmHit, tmSoften, tmProp };
 
 const behind = (p, e) => {
   const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1;
@@ -44,6 +47,7 @@ export function tmInit(p) {
       }
     } catch (e) { report('tailfx:lure', e); }
   }
+  if (p.tm.t) tmExoticInit(p, T);
   if (p.tm.m && M.mt === 'glide') S.dash.speed *= M.mv.dash;
   if (p.tm.m && M.mt === 'screen') { p.barrier = Math.max(p.barrier || 0, 0) + M.mv.amt; p.tm.scr = true; }
 }
@@ -322,7 +326,7 @@ export function tmUpdate(p, dt, g, ctl) {
         fcue(p, 'caltrop', sx, sz);
         g.audio.play('equip', { vol: 0.4, pitch: 1.3 });
       }
-    }
+    } else tmExoticUpdate(p, dt, g, ctl, T, mt);
   }
 
   /* tick active caltrop/frosting snares */
@@ -417,17 +421,27 @@ export function tmHurt(p, d, info) {
     fcue(p, 'autotomy', gx, gz);
     g.fx.ring(gx, gz, 0.3, 2.2, 0.25, col(), 2);
     g.audio.play('dash', { vol: 0.45, pitch: 1.4 });
+  } else if (T.tl === 'doublehop') {
+    tm.hopWinT = v.win;
   }
 }
 
-// a hostile went down: a tow hook pulls a little more out of anything that falls close by
+// a hostile went down: a tow hook pulls a little more out of anything that falls close by; seal provisions drop treats
 export function tmKill(p, e) {
-  const T = p.tm && p.tm.t; if (!T || T.tl !== 'salvage' || !e || !p.alive) return;
-  const g = p.game, v = T.tv;
-  if (Math.hypot(e.x - p.x, e.z - p.z) > v.r) return;
-  if (g.dropScrap) g.dropScrap(e.x, e.z, v.scrap);
-  p.energy = Math.min(p.maxEnergy, p.energy + v.energy);
-  fcue(p, 'salvage', e.x, e.z);
-  g.fx.beam(p.x, 1.2, p.z, e.x, 1, e.z, col(), 0.1, 0.25, 1.6);
-  if (p.mech.tail) { p.mech.tail.sweepT = 0.8; p.mech.tail.actT = 1; }
+  const tm = p.tm, T = tm && tm.t; if (!T || !e || !p.alive) return;
+  const g = p.game, v = T.tv || {};
+  if (T.tl === 'salvage') {
+    if (Math.hypot(e.x - p.x, e.z - p.z) > v.r) return;
+    if (g.dropScrap) g.dropScrap(e.x, e.z, v.scrap);
+    p.energy = Math.min(p.maxEnergy, p.energy + v.energy);
+    fcue(p, 'salvage', e.x, e.z);
+    g.fx.beam(p.x, 1.2, p.z, e.x, 1, e.z, col(), 0.1, 0.25, 1.6);
+    if (p.mech.tail) { p.mech.tail.sweepT = 0.8; p.mech.tail.actT = 1; }
+  } else if (T.tl === 'provision' && tm.cd <= 0) {
+    tm.killAcc = (tm.killAcc || 0) + 1;
+    if (tm.killAcc >= v.kills) {
+      tm.killAcc = 0;
+      tmSpawnProvision(p, v, p.mech && p.mech.tail, g);
+    }
+  }
 }

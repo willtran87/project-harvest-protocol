@@ -27,7 +27,11 @@ const FLOORS = {
 const LEGFAM = { legs_biped: 'foot', legs_rj: 'foot', legs_trot: 'foot', legs_tripod: 'pad', legs_ostrich: 'claw', legs_hopper: 'claw', legs_waddle: 'flip', legs_flipper: 'flip', legs_paddle: 'flip',
   legs_quad: 'pad', legs_hex: 'pad', legs_crab: 'pad', legs_pillar: 'slab', legs_slab: 'slab', legs_tentacle: 'tent', legs_tread: 'track', legs_wheel: 'wheel', legs_ball: 'ball', legs_slither: 'tail', legs_hover: 'hover',
   legs_hotwheel: 'wheel', legs_armadillo: 'ball', legs_rotor: 'hover', legs_batwing: 'hover', legs_goosewing: 'hover', legs_dodojet: 'hover', legs_subhull: 'hover',
-  legs_python: 'tail', legs_cobra: 'tail', legs_viper: 'tail', legs_cater: 'tail', legs_lynx: 'claw', legs_cheetah: 'claw' };
+  legs_python: 'tail', legs_cobra: 'tail', legs_viper: 'tail', legs_cater: 'tail', legs_lynx: 'claw', legs_cheetah: 'claw',
+  legs_screw: 'track', legs_lazysusan: 'hover', legs_roller: 'wheel',
+  legs_skillet: 'hover', legs_hotpot: 'hover', legs_waffle: 'pad',
+  legs_zamboni: 'wheel', legs_tesla: 'wheel', legs_mortar: 'slab',
+  legs_paddleboat: 'wheel', legs_clockwork: 'slab', legs_trolley: 'wheel' };
 export const legFamily = (id) => LEGFAM[id] || 'foot';
 
 class PSys {
@@ -126,30 +130,103 @@ export class Fx {
     this._flickT = 0; this._fx = 0; this._fz = 0; this._hz0 = false; // flicker() state
     this.px = opts.px || null; // the pixel renderer, for screen-space lights, shockwaves and haze (optional)
     this.sched = [];
-    { // ribbons behind fast shots: one tapered triangle per shot per frame
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 0, -1], 3)); g.setIndex([0, 1, 2]);
-      const mat = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.9 : 0.7 });
-      const m = new THREE.InstancedMesh(g, mat, 320); m.layers.set(1); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
-      scene.add(m); this.st = { m, n: 0, max: 320 };
+    { // volumetric 3D crossed-fin ribbons behind fast shots: bright hot spine + tinted outer wings
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([
+        0, 0, 0.14,  -0.5, 0, -0.16,  0.5, 0, -0.16,  0, 0, -1,
+        0, 0.42, -0.16,  0, -0.42, -0.16,
+      ], 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute([
+        1.45, 1.45, 1.45,  0.76, 0.76, 0.76,  0.76, 0.76, 0.76,  0.28, 0.28, 0.28,
+        0.78, 0.78, 0.78,  0.78, 0.78, 0.78,
+      ], 3));
+      g.setIndex([0, 1, 2,  1, 3, 2,  0, 4, 5,  4, 3, 5]);
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.92 : 0.8 });
+      const max = 520, m = new THREE.InstancedMesh(g, mat, max); m.layers.set(1); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      scene.add(m); this.st = { m, n: 0, max, u: new THREE.Vector3(), r: new THREE.Vector3(), f: new THREE.Vector3() };
+    }
+    { // curved blade smears: tapered crescent ribbon in XZ facing +Z, whipped & tilted per swing
+      const segs = 16, pos = [], col = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = (i / segs) * 2 - 1, th = u * 1.12, sn = Math.sin(th), cs = Math.cos(th), w = Math.max(0.015, (1 - u * u) * 0.36);
+        const rOut = 1 + w * 0.34, rIn = Math.max(0.16, 1 - w * 0.82);
+        pos.push(sn * rOut, 0, cs * rOut, sn * rIn, 0, cs * rIn);
+        const edge = 0.82 + 0.38 * (1 - Math.abs(u));
+        col.push(edge, edge, edge, edge * 0.36, edge * 0.36, edge * 0.36);
+        if (i < segs) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+      }
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      sg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      sg.setIndex(idx);
+      const smat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.94 : 0.88 });
+      const smax = 40, sm = new THREE.InstancedMesh(sg, smat, smax);
+      sm.layers.set(1); sm.frustumCulled = false; sm.count = smax; sm.renderOrder = 6; sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (sm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const sit = []; for (let i = 0; i < smax; i++) { sit.push({ x: 0, y: 0, z: 0, rx: 1, rz: 1, ang: 0, spin: 0, tilt: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); sm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      scene.add(sm); this.sl = { m: sm, it: sit, i: 0, max: smax, live: false, e: new THREE.Euler(0, 0, 0, 'YXZ'), q: new THREE.Quaternion(), s: new THREE.Vector3(), mat: new THREE.Matrix4() };
+    }
+    { // 3D scalloped splash coronets (liquid/honey/sauce/acid eruptions) & 3D shockwave shells (blast domes & void implosions)
+      const cSeg = 24, cPos = [], cCol = [], cIdx = [];
+      for (let i = 0; i <= cSeg; i++) {
+        const th = (i / cSeg) * Math.PI * 2, sn = Math.sin(th), cs = Math.cos(th);
+        const spire = Math.pow(0.5 + 0.5 * Math.cos(th * 7), 1.5);
+        const r0 = 0.42, r1 = 0.96 + spire * 0.24, h1 = 0.56 + spire * 0.44;
+        cPos.push(sn * r0, 0, cs * r0, sn * r1, h1, cs * r1);
+        const top = 0.85 + spire * 0.55;
+        cCol.push(0.45, 0.45, 0.45, top, top, top);
+        if (i < cSeg) { const b = i * 2; cIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+      }
+      const cg = new THREE.BufferGeometry();
+      cg.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+      cg.setAttribute('color', new THREE.Float32BufferAttribute(cCol, 3));
+      cg.setIndex(cIdx);
+      const cmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.9 : 0.84 });
+      const cmax = 22, cm = new THREE.InstancedMesh(cg, cmat, cmax);
+      cm.layers.set(1); cm.frustumCulled = false; cm.count = cmax; cm.renderOrder = 5; cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); cm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (cm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const cit = []; for (let i = 0; i < cmax; i++) { cit.push({ x: 0, y: 0, z: 0, r: 1, h: 1, ang: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); cm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      scene.add(cm); this.crowns = { m: cm, it: cit, i: 0, max: cmax, live: false, q: new THREE.Quaternion(), s: new THREE.Vector3(), mat: new THREE.Matrix4(), yAxis: new THREE.Vector3(0, 1, 0) };
+
+      const dRing = 5, dSeg = 20, dPos = [], dCol = [], dIdx = [];
+      for (let r = 0; r <= dRing; r++) {
+        const v = r / dRing, ph = v * Math.PI * 0.48, y = Math.sin(ph) * 0.78, rad = Math.cos(ph);
+        const rim = Math.pow(1 - v, 1.35) * 1.15 + 0.12;
+        for (let s = 0; s <= dSeg; s++) {
+          const th = (s / dSeg) * Math.PI * 2;
+          dPos.push(Math.sin(th) * rad, y, Math.cos(th) * rad);
+          dCol.push(rim, rim, rim);
+          if (r < dRing && s < dSeg) { const a = r * (dSeg + 1) + s, b = a + dSeg + 1; dIdx.push(a, b, a + 1, b, b + 1, a + 1); }
+        }
+      }
+      const dg = new THREE.BufferGeometry();
+      dg.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+      dg.setAttribute('color', new THREE.Float32BufferAttribute(dCol, 3));
+      dg.setIndex(dIdx);
+      const dmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.62 : 0.5 });
+      const dmax = 20, dm = new THREE.InstancedMesh(dg, dmat, dmax);
+      dm.layers.set(1); dm.frustumCulled = false; dm.count = dmax; dm.renderOrder = 5; dm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); dm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (dm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const dit = []; for (let i = 0; i < dmax; i++) { dit.push({ x: 0, y: 0, z: 0, r: 1, t: 1, T: 0, col: new THREE.Color(1, 1, 1), k: 1, imp: false }); dm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      scene.add(dm); this.domes = { m: dm, it: dit, i: 0, max: dmax, live: false, mat: new THREE.Matrix4() };
     }
     { // impact frames: flat shapes that face the camera for a few frames
       const shape = (pts) => { const sh = new THREE.Shape(); pts.forEach((p, i) => (i ? sh.lineTo(p[0], p[1]) : sh.moveTo(p[0], p[1]))); sh.closePath(); return new THREE.ShapeGeometry(sh); };
-      const star = []; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 0.36 : i % 4 ? 0.78 : 1; star.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      const star = []; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 0.34 : i % 4 ? 0.78 : 1; star.push([Math.cos(a) * r, Math.sin(a) * r]); }
       const blob = []; for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2, r = 0.72 + 0.28 * Math.cos(a * 6); blob.push([Math.cos(a) * r, Math.sin(a) * r]); }
-      const G = { burst: shape(star), splat: shape(blob), slash: shape([[-1, 0], [0, 0.16], [1, 0], [0, -0.16]]) };
+      const sburst = []; for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2, r = i % 2 ? 0.22 : i % 5 === 0 ? 1.18 : 0.74; sburst.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      const nova = []; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, r = i % 2 ? 0.14 : 1.15; nova.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      const G = { burst: shape(star), splat: shape(blob), slash: shape([[-1.1, 0], [0, 0.16], [1.1, 0], [0, -0.16]]), starburst: shape(sburst), nova: shape(nova) };
       this.hf = {};
-      for (const k in G) { const max = 14, m = new THREE.InstancedMesh(G[k], new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }), max);
+      for (const k in G) { const max = 16, m = new THREE.InstancedMesh(G[k], new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }), max);
         m.layers.set(1); m.frustumCulled = false; m.count = max; m.renderOrder = 9; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1));
         const it = []; for (let i = 0; i < max; i++) { it.push({ x: 0, y: 0, z: 0, s: 0, t: 1, T: 0, rot: 0 }); m.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
         scene.add(m); this.hf[k] = { m, it, i: 0, max, live: false }; }
       this._hq = new THREE.Quaternion(); this._hq2 = new THREE.Quaternion(); this._hs = new THREE.Vector3(); this._hm = new THREE.Matrix4(); this._zAxis = new THREE.Vector3(0, 0, 1);
     }
     this.fires = [];
-    this.lit = new PSys(scene, opts.maxLit || 1900, false, !this.horror);
-    this.glow = new PSys(scene, opts.maxGlow || 1500, true, !this.horror);
+    this.lit = new PSys(scene, opts.maxLit || 2200, false, !this.horror);
+    this.glow = new PSys(scene, opts.maxGlow || 1800, true, !this.horror);
     // shaped particles (puffs, sparks, shards, drips...) and the budget every cosmetic particle draws from
     this.sp = new Sprites(scene, this.horror);
-    this.bud = { cap: 760, pri: 0, thinned: 0, peak: 0 };
+    this.bud = { cap: 1450, pri: 0, thinned: 0, peak: 0 };
     { const gate = () => this._thin(); this.lit.gate = gate; this.glow.gate = gate; }
     // Every older effect that asks the two pools for a cube or a blob gets a sprite from the pixel sheet instead, so all
     // particles sit on the same art-pixel grid. Solid bits become shards (crumbs in the market), growing ones puffs,
@@ -158,9 +235,9 @@ export class Fx {
     { const toPix = (glow) => (x, y, z, vx, vy, vz, life, s0, s1, c0, c1, grav, drag, bounce, k) => {
         const sp = this.sp; if (!sp || !sp.ok || !sp.pix || !sp.usePix) return false;
         const hz = this.horror, big = Math.max(s0, s1); let kind, /** @type {any} */ o;
-        if (glow) { const fast = vx * vx + vy * vy + vz * vz > 30; kind = big > 0.62 ? 'halo' : fast ? 'sliver' : 'ember'; o = { k: Math.max(k * (hz ? 1.25 : 1), hz ? 1.6 : 1.1), bounce, along: fast && hz && big <= 0.62 ? 1 : 0 }; if (kind === 'halo') { o.spin = 0; o.rot = 0; } }
+        if (glow) { const fast = vx * vx + vy * vy + vz * vz > 30; kind = big > 0.62 ? 'halo' : fast ? (hz ? 'sliver' : 'spark') : 'ember'; o = { k: Math.max(k * (hz ? 1.28 : 1.06), hz ? 1.65 : 1.18), bounce, along: fast && hz && big <= 0.62 ? 1 : 0 }; if (kind === 'halo') { o.spin = 0; o.rot = 0; } }
         else { kind = s1 > s0 * 1.25 && grav <= 2 ? 'puff' : 'shard'; o = { bounce }; }
-        return sp.spawn(kind, x, y, z, vx, vy, vz, life, Math.max(0.05, s0 * 0.7), s1 * 0.7, c0, c1, grav, drag, o);
+        return sp.spawn(kind, x, y, z, vx, vy, vz, life, Math.max(0.055, s0 * 0.82), s1 * 0.82, c0, c1, grav, drag, o);
       }; this.lit.pixTo = toPix(false); this.glow.pixTo = toPix(true); }
     this.trauma = 0;
     this.shakeX = 0; this.shakeY = 0;
@@ -200,15 +277,18 @@ export class Fx {
       const halo = new THREE.Mesh(beamGeo, glowMat(0xffffff)); halo.material.opacity = 0.2; halo.scale.set(2.8, 2.8, 1); halo.layers.set(1); halo.frustumCulled = false; mesh.add(halo);
       this.beams.push({ mesh, halo, t: 0, T: 0, w: 0.1, held: false, live: false });
     }
-    // lights
+    // lights (disabled in the Hangar via opts.lights=false so NUM_POINT_LIGHTS matches title-diorama; flashes still use _L)
     this.lights = [];
-    for (let i = 0; i < 5; i++) {
-      const l = new THREE.PointLight(0xffffff, 0, 20, 1.6);
-      scene.add(l);
-      this.lights.push({ l, t: 0, T: 0, i0: 0 });
+    this.fireLights = [];
+    if (opts.lights !== false) {
+      for (let i = 0; i < 5; i++) {
+        const l = new THREE.PointLight(0xffffff, 0, 20, 1.6);
+        scene.add(l);
+        this.lights.push({ l, t: 0, T: 0, i0: 0 });
+      }
+      // two lights that sit on whatever is burning and flicker
+      this.fireLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff7a2a, 0, 16, 1.6); scene.add(l); return l; });
     }
-    // two lights that sit on whatever is burning and flicker
-    this.fireLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff7a2a, 0, 16, 1.6); scene.add(l); return l; });
     // scorch decals
     const dgeo = new THREE.CircleGeometry(1, 10);
     dgeo.rotateX(-Math.PI / 2);
@@ -365,9 +445,11 @@ export class Fx {
   }
   light(x, y, z, color, intensity = 30, T = 0.12) {
     if (intensity >= 6 && this.sp.pix) this.halo(x, y, z, Math.min(1.5, 0.3 + intensity * 0.03), color, Math.max(0.1, Math.min(0.3, T)));
-    let s = this.lights[0];
-    for (const q of this.lights) { if (q.t >= q.T) { s = q; break; } if (q.T - q.t < s.T - s.t) s = q; }
-    s.l.position.set(x, y, z); s.l.color.set(color); s.l.intensity = intensity; s.i0 = intensity; s.t = 0; s.T = T;
+    if (this.lights.length) {
+      let s = this.lights[0];
+      for (const q of this.lights) { if (q.t >= q.T) { s = q; break; } if (q.T - q.t < s.T - s.t) s = q; }
+      s.l.position.set(x, y, z); s.l.color.set(color); s.l.intensity = intensity; s.i0 = intensity; s.t = 0; s.T = T;
+    }
     this._L(x, y, z, color, clamp(intensity / 26, 0.25, 2), 3 + Math.sqrt(intensity) * 1.1, T + 0.04);
   }
   decal(x, z, r, color) {
@@ -383,26 +465,30 @@ export class Fx {
 
   // ---------- composite effects (two vocabularies: cozy / horror) ----------
   muzzle(x, y, z, ang, color, size = 1) {
-    const dx = Math.sin(ang), dz = Math.cos(ang);
-    if (this.horror) { for (let i = 0; i < 3; i++) { const sp = rand(9, 20) * size; this.spr('sliver', x + dx * 0.2, y, z + dz * 0.2, dx * sp + rand(-3, 3), rand(-1, 2), dz * sp + rand(-3, 3), rand(0.05, 0.11), 0.7 * size, 0.2, 0xffffff, color ?? 0xff7a1a, 0, 0, { along: 1, k: 2.8 }); } }
-    else { this.spr('puff', x + dx * 0.3, y, z + dz * 0.3, dx * 2.2, rand(0.4, 1), dz * 2.2, rand(0.22, 0.36), 0.2 * size, 0.46 * size, 0xffffff, 0xfff2e2, -0.3, 2.4, { k: 1.1 }); this.spr('spark', x + dx * 0.45, y, z + dz * 0.45, dx * 3, rand(0.4, 1.2), dz * 3, 0.22, 0.26 * size, 0.04, 0xffffff, color ?? 0xffe08a, 0, 1, { k: 1.7 }); }
+    const dx = Math.sin(ang), dz = Math.cos(ang), mc = color ?? (this.horror ? 0xff7a1a : 0xffe08a);
+    this.streak(x + dx * (0.28 + size * 0.18), y, z + dz * (0.28 + size * 0.18), ang, 0.55 * size, 0.22 * size, this.horror ? mc : cozyCol(mc), this.horror ? 2.6 : 1.55);
     if (this.horror) {
+      for (let i = 0; i < 4; i++) { const sp = rand(10, 22) * size; this.spr('sliver', x + dx * 0.2, y, z + dz * 0.2, dx * sp + rand(-3, 3), rand(-1, 2), dz * sp + rand(-3, 3), rand(0.05, 0.11), 0.72 * size, 0.2, 0xffffff, mc, 0, 0, { along: 1, k: 2.9 }); }
+      this.spr('diamond', x + dx * 0.36, y, z + dz * 0.36, dx * 4 * size, 0, dz * 4 * size, 0.08, 0.28 * size, 0.06, 0xffffff, mc, 0, 1.5, { k: 3 });
       for (let i = 0; i < 6; i++) {
         const sp = rand(6, 18) * size;
-        this.glow.spawn(x + dx * 0.15, y, z + dz * 0.15, dx * sp + rand(-2.5, 2.5), rand(-1, 2), dz * sp + rand(-2.5, 2.5), rand(0.03, 0.08), 0.4 * size, 0.06, 0xffffff, color ?? 0xff7a1a, 0, 0, 0, 2.8); // the weapon's own colour (a soda carbine flashes blue, cryo icy, plasma green)
+        this.glow.spawn(x + dx * 0.15, y, z + dz * 0.15, dx * sp + rand(-2.5, 2.5), rand(-1, 2), dz * sp + rand(-2.5, 2.5), rand(0.03, 0.08), 0.4 * size, 0.06, 0xffffff, mc, 0, 0, 0, 2.8);
       }
-      this.lit.spawn(x + dx * 0.4, y, z + dz * 0.4, dx * 2 + rand(-0.5, 0.5), rand(0.6, 1.4), dz * 2 + rand(-0.5, 0.5), rand(0.3, 0.5), 0.14 * size, 0.4 * size, 0x2a282e, 0x18161a, -0.3, 1.5);
-      this.light(x + dx * 0.5, y + 0.3, z + dz * 0.5, color ?? 0xffb060, 7 * size, 0.06);
-      if (size >= 1.3) { this.hitFrame(x + dx * 0.35, y, z + dz * 0.35, 0.34 * size, 0xfff0c0, 'burst', 0.05); this._haze(x + dx * 0.6, y, z + dz * 0.6, 0.15, 1 * size, 0.2); }
+      this.lit.spawn(x + dx * 0.4, y, z + dz * 0.4, dx * 2 + rand(-0.5, 0.5), rand(0.6, 1.4), dz * 2 + rand(-0.5, 0.5), rand(0.3, 0.5), 0.14 * size, 0.42 * size, 0x2a282e, 0x18161a, -0.3, 1.5);
+      this.light(x + dx * 0.5, y + 0.3, z + dz * 0.5, color ?? 0xffb060, 7.5 * size, 0.06);
+      if (size >= 1.2) { this.hitFrame(x + dx * 0.35, y, z + dz * 0.35, 0.38 * size, 0xfff0c0, size >= 1.6 ? 'starburst' : 'burst', 0.05); this._haze(x + dx * 0.6, y, z + dz * 0.6, 0.16, 1 * size, 0.2); }
     } else {
+      this.spr('puff', x + dx * 0.3, y, z + dz * 0.3, dx * 2.2, rand(0.4, 1), dz * 2.2, rand(0.22, 0.36), 0.22 * size, 0.48 * size, 0xffffff, 0xfff2e2, -0.3, 2.4, { k: 1.15 });
+      this.spr('star', x + dx * 0.46, y, z + dz * 0.46, dx * 3.2, rand(0.4, 1.2), dz * 3.2, 0.22, 0.28 * size, 0.05, 0xffffff, mc, 0, 1, { k: 1.85 });
       for (let i = 0; i < 3; i++) {
         const sp = rand(3, 8) * size;
-        this.lit.spawn(x + dx * 0.2, y, z + dz * 0.2, dx * sp * 0.4 + rand(-0.8, 0.8), rand(0.3, 1.2), dz * sp * 0.4 + rand(-0.8, 0.8), rand(0.25, 0.45), 0.14 * size, 0.36 * size, 0xffffff, 0xfff2e2, -0.3, 2.4); // a puff of flour
+        this.lit.spawn(x + dx * 0.2, y, z + dz * 0.2, dx * sp * 0.4 + rand(-0.8, 0.8), rand(0.3, 1.2), dz * sp * 0.4 + rand(-0.8, 0.8), rand(0.25, 0.45), 0.14 * size, 0.36 * size, 0xffffff, 0xfff2e2, -0.3, 2.4);
         if (i === 0) this.glow.spawn(x + dx * 0.3, y, z + dz * 0.3, dx * 2, rand(0.5, 1.5), dz * 2, 0.3, 0.16 * size, 0.02, 0xffffff, color, -0.3, 1, 0, 1.6);
       }
       this.lit.spawn(x + dx * 0.3, y, z + dz * 0.3, dx * 1.5, rand(0.4, 1), dz * 1.5, rand(0.2, 0.35), 0.16 * size, 0.34 * size, 0xfffaf0, 0xfff0dc, -0.2, 2);
-      if (Math.random() < 0.6) this._confetti(x + dx * 0.3, y, z + dz * 0.3, 1, 3, dx * 3, dz * 3);
-      this.light(x + dx * 0.5, y + 0.3, z + dz * 0.5, color, 2 * size, 0.08);
+      if (Math.random() < 0.7) this.spr('crumb', x + dx * 0.3, y, z + dz * 0.3, dx * 3 + rand(-1.5, 1.5), rand(2, 5), dz * 3 + rand(-1.5, 1.5), rand(0.55, 1.0), 0.12 * size, 0.06, mc, mc, 12, 1.2, { bounce: 1 });
+      if (size >= 1.25) this.hitFrame(x + dx * 0.34, y, z + dz * 0.34, 0.32 * size, 0xffffff, 'splat', 0.05);
+      this.light(x + dx * 0.5, y + 0.3, z + dz * 0.5, color, 2.4 * size, 0.08);
     }
   }
   casing(x, y, z, ang) {
@@ -439,9 +525,8 @@ export class Fx {
     } else {
       for (let i = 0; i < n; i++) {
         this.glow.spawn(x, y, z, dirx * speed * 0.3 + rand(-1, 1) * speed * 0.5, rand(0.3, 1) * speed * 0.5, dirz * speed * 0.3 + rand(-1, 1) * speed * 0.5,
-          rand(0.25, 0.55), rand(0.08, 0.14), 0.03, 0xffffff, i % 2 ? color : 0xffc0e0, 4, 2.5, 0, 1.8);
+          rand(0.25, 0.55), rand(0.08, 0.14), 0.03, 0xffffff, i % 2 ? color : 0xffe8b0, 4, 2.5, 0, 1.8);
       }
-      if (Math.random() < 0.35) this._confetti(x, y, z, 1, 4);
     }
   }
   smoke(x, y, z, n = 4, size = 0.6, color) {
@@ -495,68 +580,150 @@ export class Fx {
     if (this.horror && Math.random() < 0.3) this.spr('ember', x, y + 0.3, z, rand(-1.5, 1.5), rand(2, 5), rand(-1.5, 1.5), rand(0.8, 1.6), 0.13, 0.03, c0, c2, -0.5, 0.4, { k: 2.4 });
   }
   // A blast in stages: flash, core, shockwave and debris, smoke, then the mark it leaves. Sized by radius.
-  // Market blasts never burn: a burst of cream, a splat, sprinkles and steam.
+  // Supports material profiles: 'honey', 'cryo', 'void', 'sauce', 'flour', 'acid', 'festive' (or standard).
   explosion(x, y, z, r = 2, opts = {}) {
-    const [c0, c1, c2] = opts.colors || this.fireColors, hz = this.horror, q = this.q(), sq = Math.sqrt(r);
-    // 0: the flash
-    this.hitFrame(x, y + 0.2, z, 0.7 + r * 0.8, 0xffffff, hz ? 'burst' : 'splat', 0.08);
-    this.ball(x, y, z, r * 0.45, 0.1, hz ? 0xffffff : 0xfffafc, hz ? c0 : 0xfdeef4, hz ? 3.2 : 1.05); // market: a puff of flour and cream, never a hot core
-    this.light(x, y + 1.2, z, hz ? c1 : 0xffeaf4, (hz ? 26 : 6) + r * (hz ? 15 : 3.5), 0.4);
-    this._L(x, y + 0.6, z, hz ? c1 : 0xfff0f6, clamp(0.5 + r * 0.3, 0.6, 2.2) * (hz ? 1 : 0.5), 4 + r * 3.2, 0.34 + r * 0.05);
-    if (r >= 1.5) this._shock(x, y, z, clamp(r * 0.2, 0.2, 1) * (hz ? 1 : 0.6), 2 + r * 2.6);
-    if (r >= 2.6) this.whiteFlash(clamp((r - 2) * 0.06, 0.04, 0.18) * (hz ? 1 : 0.55));
+    const hz = this.horror, q = this.q(), sq = Math.sqrt(r), prof = opts.profile || '';
+    const PROF = {
+      honey: hz ? [0xd8fff0, 0x3ef2b0, 0x0e8a5c] : [0xfff4a8, 0xf2a007, 0xb85e00],
+      cryo: hz ? [0xffffff, 0x6fe8ff, 0x1a9ad8] : [0xffffff, 0xa8ecff, 0x4cc4f0],
+      void: hz ? [0xf0d8ff, 0x9a4ef2, 0x2c0a52] : [0xf8e2ff, 0xa64ca6, 0x52186a],
+      sauce: hz ? [0xfff0b0, 0xff6a1a, 0xa81c08] : [0xfff2c8, 0xe04828, 0x9e2414],
+      flour: hz ? [0xfff6d8, 0xd8a868, 0x5a4838] : [0xffffff, 0xf6ead6, 0xd8b480],
+      acid: hz ? [0xe8ff9a, 0x8ef22e, 0x2a7a14] : [0xfff4a8, 0xb4e034, 0x6ea820],
+      festive: hz ? [0xffffff, 0xff8a3a, 0xff2a6a] : [0xffffff, 0xff8ab8, 0xffd24a],
+    };
+    const [c0, c1, c2] = opts.colors || PROF[prof] || this.fireColors;
+    const gy = this.groundY ? this.groundY(x, z) : 0, baseY = Math.max(gy + 0.06, y - 0.12);
+    // 0: ignition flash + 3D signature geometry
+    this.hitFrame(x, y + 0.2, z, 0.8 + r * 0.88, prof === 'void' ? c1 : 0xffffff, prof === 'cryo' ? 'nova' : prof === 'void' || r >= 2.3 ? 'starburst' : hz ? 'burst' : 'splat', 0.09);
+    this.ball(x, y, z, r * 0.5, 0.12, c0, c1, hz ? 3.2 : 1.45);
+    this.light(x, y + 1.2, z, c1, (hz ? 28 : 10) + r * (hz ? 16 : 4.5), 0.42);
+    this._L(x, y + 0.6, z, c1, clamp(0.55 + r * 0.34, 0.65, 2.3) * (hz ? 1 : 0.65), 4.5 + r * 3.4, 0.36 + r * 0.05);
+    if (r >= 1.35) this._shock(x, y, z, clamp(r * 0.22, 0.22, 1) * (hz ? 1 : 0.62), 2.2 + r * 2.7);
+    if (r >= 2.5) this.whiteFlash(clamp((r - 2) * 0.065, 0.04, 0.18) * (hz ? 1 : 0.55));
     this.shake(clamp(r * (hz ? 0.13 : 0.08), hz ? 0.06 : 0.04, hz ? 0.7 : 0.45) * (opts.shake ?? 1));
-    // 1: the core
+    if (prof === 'void') {
+      this.ring(x, z, r * 1.55, r * 0.12, 0.24, c1, hz ? 2.5 : 1.9, 0.12);
+      this.shockDome(x, baseY, z, r * 1.25, 0.22, c1, hz ? 2.2 : 1.65, true);
+    } else if (prof === 'honey' || prof === 'sauce' || prof === 'acid') {
+      this.crown(x, baseY, z, r * 0.95, 0.55 + r * 0.42, 0.34, c0, c1, hz ? 2.4 : 1.55);
+      if (r >= 1.8) this.crown(x, baseY + 0.04, z, r * 0.56, 0.78 + r * 0.48, 0.26, 0xffffff, c0, hz ? 2.6 : 1.65);
+    } else if (r >= 1.3) {
+      this.shockDome(x, baseY, z, r * (prof === 'cryo' ? 1.15 : 1.05), 0.28, prof === 'festive' ? c1 : c0, hz ? 2.1 : 1.45, false);
+    }
+    if (prof === 'flour' || (!prof && r >= 2.4)) {
+      this.beam(x, baseY, z, x, baseY + 1.4 + r * 1.15, z, c0, 0.16 + r * 0.08, 0.18, hz ? 2.6 : 1.65);
+    }
+    // 1: secondary core & 3D spire/supernova choreography
     this.later(0.045, () => {
+      if (prof === 'cryo') {
+        const spN = Math.min(7, 4 + Math.round(r));
+        for (let i = 0; i < spN; i++) {
+          const a = (i / spN) * 6.283 + rand(-0.2, 0.2), reach = r * rand(0.65, 1.05), top = y + rand(0.7, 1.45) * sq;
+          this.beam(x, y + 0.1, z, x + Math.cos(a) * reach, top, z + Math.sin(a) * reach, i % 2 ? c0 : c1, 0.09 + r * 0.025, 0.2, hz ? 2.9 : 1.85);
+        }
+      }
       if (hz) {
-        this.ball(x, y, z, r * 0.66, 0.2, 0xffffff, c1, 2.8);
-        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.46, 0.34, c0, c2, 2.4);
-        this.ball(x + rand(-0.4, 0.4) * r, y + rand(0.5, 0.9) * r, z + rand(-0.4, 0.4) * r, r * 0.34, 0.5, c1, 0x3a0a04, 1.8);
+        this.ball(x, y, z, r * 0.68, 0.22, 0xffffff, c1, 2.85);
+        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.48, 0.34, c0, c2, 2.4);
+        if (prof !== 'cryo') this.ball(x + rand(-0.4, 0.4) * r, y + rand(0.5, 0.9) * r, z + rand(-0.4, 0.4) * r, r * 0.36, 0.5, c1, c2, 1.85);
       } else {
-        this.ball(x, y, z, r * 0.6, 0.24, 0xfffafc, 0xffd8e8, 1.0);
-        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.38, 0.32, 0xfff6ec, c1, 1.0);
-        for (let i = 0; i < (4 + r * 2) * q; i++) { const a = rand(6.28), d = rand(0.2, 0.8) * r; this.lit.spawn(x + Math.cos(a) * d, y + rand(0, 0.6), z + Math.sin(a) * d, Math.cos(a) * rand(1, 3), rand(0.8, 2.2), Math.sin(a) * rand(1, 3), rand(0.45, 0.9), 0.3 + r * 0.12, 0.6 + r * 0.22, 0xffffff, 0xffe6f0, -0.4, 2.4); }
+        this.ball(x, y, z, r * 0.62, 0.24, c0, c1, 1.3);
+        this.ball(x + rand(-0.3, 0.3) * r, y + rand(0.2, 0.5) * r, z + rand(-0.3, 0.3) * r, r * 0.4, 0.32, c1, c2, 1.18);
+        const puffCol = prof === 'honey' ? 0xffe498 : prof === 'cryo' ? 0xdff8ff : prof === 'void' ? 0xe8c8ff : prof === 'acid' ? 0xe8ffa8 : prof === 'sauce' ? 0xffdcc0 : 0xfff8ee;
+        for (let i = 0; i < (4 + r * 2.2) * q; i++) { const a = rand(6.28), d = rand(0.2, 0.8) * r; this.spr('puff', x + Math.cos(a) * d, y + rand(0, 0.6), z + Math.sin(a) * d, Math.cos(a) * rand(1, 3), rand(0.8, 2.4), Math.sin(a) * rand(1, 3), rand(0.45, 0.9), 0.28 + r * 0.1, 0.56 + r * 0.18, 0xffffff, puffCol, -0.4, 2.4, { k: 1.18 }); }
       }
     });
-    // 2: the shockwave, and everything it throws
+    // 2: shockwaves, horizon arcs, and material-specific ejecta
     this.later(0.085, () => {
-      if (hz) {
-        this.ring(x, z, r * 0.3, r * 1.5, 0.28, c0, 2.2);
-        this.ring(x, z, r * 0.2, r * 1.0, 0.45, 0x2a1a14, 1.0, 0.05);
-        if (r >= 2.2) this.ring(x, z, r * 0.5, r * 2.1, 0.4, 0xffffff, 0.9, 0.11);
-        const n = Math.min(34, Math.round((10 + r * 7) * q));
-        for (let i = 0; i < n; i++) { const a = rand(6.28), sp = rand(2, 8) * r; this.glow.spawn(x, y + 0.2, z, Math.cos(a) * sp, rand(1, 7) * sq, Math.sin(a) * sp, rand(0.25, 0.7), rand(0.14, 0.3) * sq, 0.03, c0, c2, 12, 2.2, 1, 2.4); }
-        if (!opts.noDebris) this.debris(x, y + 0.3, z, Math.round((3 + r * 3) * q), opts.debris, 5 + r * 2.5);
-        // a low skirt of dust racing out along the ground
+      this.ring(x, z, r * 0.26, r * (hz ? 1.56 : 1.38), 0.32, c0, hz ? 2.3 : 1.85);
+      this.ring(x, z, r * 0.16, r * 1.02, 0.46, c1, hz ? 1.6 : 1.5, 0.09);
+      if (r >= 1.8 || prof === 'void' || prof === 'festive') {
+        for (let s = 0; s < 2; s++) this.slashArc(x, y + 0.22 + s * 0.12, z, s * 3.14 + rand(-0.4, 0.4), r * 0.92, { spin: (s ? -1 : 1) * 1.7, tilt: (s ? 0.28 : -0.28), c0: 0xffffff, color: c1, T: 0.2, k: hz ? 2.6 : 1.65 });
+      }
+      const n = Math.min(34, Math.round((8 + r * 5.2) * q));
+      if (prof === 'honey') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), sp = rand(2.2, 7) * sq;
+          const kind = hz ? (i % 4 === 0 ? 'crown' : i % 3 === 0 ? 'zap' : 'sliver') : (i % 5 === 0 ? 'crown' : i % 3 === 0 ? 'hex' : 'honey_drip');
+          this.spr(kind, x, y + 0.25, z, Math.cos(a) * sp, rand(2.4, 7), Math.sin(a) * sp, rand(0.48, 1.0), rand(0.2, 0.34), 0.09, c0, i % 2 ? c1 : c2, hz ? 12 : 15, 1.05, { bounce: 1, along: kind === 'honey_drip' || kind === 'sliver' ? 1 : 0, keep: 1, k: hz ? 2.4 : 1.55 });
+        }
+      } else if (prof === 'cryo') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), sp = rand(2.6, 7.6) * sq, kind = i % 3 === 0 ? 'diamond' : i % 2 ? 'flake' : 'shard';
+          this.spr(kind, x, y + 0.25, z, Math.cos(a) * sp, rand(2.2, 6.8), Math.sin(a) * sp, rand(0.48, 1.0), rand(0.18, 0.32), 0.07, 0xffffff, i % 2 ? c1 : c2, 13, 1.15, { bounce: 1, keep: 1, k: hz ? 2.35 : 1.6 });
+        }
+      } else if (prof === 'void') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), d = r * rand(0.85, 1.6), vx = -Math.cos(a) * d * 2.8, vz = -Math.sin(a) * d * 2.8;
+          this.spr(i % 3 === 0 ? 'diamond' : i % 2 ? 'spiral' : 'swirl', x + Math.cos(a) * d, y + rand(0.1, 1.0), z + Math.sin(a) * d, vx, rand(-0.4, 1.5), vz, rand(0.4, 0.72), rand(0.2, 0.34), 0.05, c0, c1, 0, 1.4, { spin: (i % 2 ? 1 : -1) * 8, keep: 1, k: hz ? 2.5 : 1.6 });
+        }
+        this.later(0.12, () => {
+          this.shockDome(x, baseY, z, r * 1.18, 0.24, c0, hz ? 2.5 : 1.75, false);
+          this.hitFrame(x, y + 0.25, z, 0.65 + r * 0.65, 0xffffff, 'nova', 0.07);
+        });
+      } else if (prof === 'sauce') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), sp = rand(2.4, 7.2) * sq, kind = hz ? (i % 3 === 0 ? 'crown' : i % 2 ? 'flame_lick' : 'shard') : (i % 5 === 0 ? 'crown' : i % 4 === 0 ? 'leaf' : i % 3 === 0 ? 'seed' : 'honey_drip');
+          this.spr(kind, x, y + 0.25, z, Math.cos(a) * sp, rand(2.6, 7.4), Math.sin(a) * sp, rand(0.48, 1.0), rand(0.18, 0.32), 0.08, !hz && i % 4 === 0 ? 0x6bbf44 : c1, c2, 16, 0.9, { bounce: 1, along: kind === 'honey_drip' ? 1 : 0, keep: kind === 'crown' ? 1 : 0, k: hz ? 2.3 : 1.45 });
+        }
+      } else if (prof === 'flour') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), sp = rand(2.6, 7.6) * sq;
+          this.spr(i % 2 ? 'puff' : (hz ? 'shard' : 'crumb'), x, y + 0.22, z, Math.cos(a) * sp, rand(1.6, 6), Math.sin(a) * sp, rand(0.52, 1.1), i % 2 ? 0.3 : 0.2, i % 2 ? 0.68 : 0.09, c0, i % 2 ? c1 : c2, i % 2 ? -0.25 : 17, i % 2 ? 2.6 : 0.6, { bounce: i % 2 ? 0 : 1, k: hz ? 1.85 : 1.25 });
+        }
+      } else if (prof === 'acid') {
+        for (let i = 0; i < n; i++) {
+          const a = rand(6.28), sp = rand(2, 6) * sq, kind = i % 4 === 0 ? 'crown' : i % 3 === 0 ? 'plus' : i % 2 ? 'bubble' : 'honey_drip';
+          this.spr(kind, x, y + 0.22, z, Math.cos(a) * sp, rand(2, 5.8), Math.sin(a) * sp, rand(0.48, 1.0), rand(0.18, 0.3), kind === 'bubble' ? 0.32 : 0.08, c0, i % 2 ? c1 : c2, kind === 'bubble' ? -1.3 : 14, 1.2, { bounce: kind !== 'bubble' ? 1 : 0, spin: 0, keep: 1, k: hz ? 2.3 : 1.55 });
+        }
+      } else if (prof === 'festive') {
+        this._confetti(x, y + 0.3, z, Math.round((10 + r * 7) * q), 4.5 + r * 2.2);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * 6.283 + rand(-0.12, 0.12), sp = rand(3.2, 8.2) * sq, fc = CONFETTI[i % CONFETTI.length];
+          this.spr(i % 3 === 0 ? 'star' : i % 2 ? 'petal' : 'diamond', x, y + 0.3, z, Math.cos(a) * sp, rand(2.5, 7.5), Math.sin(a) * sp, rand(0.45, 0.95), rand(0.2, 0.34), 0.06, 0xffffff, fc, 9, 1.4, { bounce: 1, keep: 1, k: hz ? 2.5 : 1.75 });
+        }
+      } else if (hz) {
+        if (r >= 2.0) this.ring(x, z, r * 0.45, r * 2.15, 0.42, 0xffffff, 1.05, 0.11);
+        for (let i = 0; i < n; i++) { const a = rand(6.28), sp = rand(2.2, 8.4) * r; this.glow.spawn(x, y + 0.2, z, Math.cos(a) * sp, rand(1.2, 7.4) * sq, Math.sin(a) * sp, rand(0.28, 0.74), rand(0.16, 0.32) * sq, 0.03, c0, c2, 12, 2.2, 1, 2.5); }
+        if (!opts.noDebris) this.debris(x, y + 0.3, z, Math.round((4 + r * 3.2) * q), opts.debris, 5.5 + r * 2.5);
         for (let i = 0; i < (5 + r * 3) * q; i++) { const a = rand(6.28), sp = rand(3, 6) * sq; this.lit.spawn(x + Math.cos(a) * r * 0.4, 0.2, z + Math.sin(a) * r * 0.4, Math.cos(a) * sp, rand(0.2, 0.9), Math.sin(a) * sp, rand(0.5, 0.9), 0.3, 0.7 + r * 0.15, this.dustColor, this.dustColor, -0.1, 3.2); }
       } else {
-        this.ring(x, z, r * 0.3, r * 1.3, 0.34, 0xffc0dc, 1.7);
-        this.ring(x, z, r * 0.2, r * 0.9, 0.44, 0xfff0a0, 1.5, 0.09);
-        this._confetti(x, y + 0.3, z, Math.round((8 + r * 6) * q), 4 + r * 2);
-        const n = Math.round((4 + r * 3) * q);
-        for (let i = 0; i < n; i++) { const a = rand(6.28), sp = rand(2, 6) * r; this.glow.spawn(x, y + 0.2, z, Math.cos(a) * sp, rand(2, 6), Math.sin(a) * sp, rand(0.25, 0.5), 0.14, 0.03, 0xffffff, [0xff9ad0, 0xffe37a, 0x9ae8ff][i % 3], 8, 2.5, 0, 1.8); }
+        if (opts.confetti) this._confetti(x, y + 0.3, z, Math.round((8 + r * 6) * q), 4 + r * 2);
+        for (let i = 0; i < n; i++) { const a = rand(6.28), sp = rand(2.2, 6.5) * sq; this.spr(i % 3 === 0 ? 'petal' : i % 2 ? 'star' : 'crumb', x, y + 0.2, z, Math.cos(a) * sp, rand(2.2, 6.4), Math.sin(a) * sp, rand(0.34, 0.7), 0.19, 0.06, c0, i % 2 ? c1 : c2, 12, 1.8, { bounce: 1, k: 1.6 }); }
         if (!opts.noDebris && opts.debris) for (let i = 0; i < 2 + r * 2; i++) { const a = rand(6.28), sp = rand(2, 7); const c = opts.debris[(Math.random() * opts.debris.length) | 0]; this.lit.spawn(x, y + 0.3, z, Math.cos(a) * sp, rand(4, 9), Math.sin(a) * sp, rand(0.9, 1.5), rand(0.14, 0.28), 0.12, c, c, 20, 0.3, 1); }
       }
     });
-    // 3: smoke (war) or steam and stars (market)
+    // 3: smoke (war) or steam and glints (market)
     this.later(0.2, () => {
-      if (hz) {
-        for (let i = 0; i < r * 3 * q; i++) this.glow.spawn(x + rand(-r, r) * 0.6, y + rand(1, 2.5), z + rand(-r, r) * 0.6, rand(-1, 1), rand(0.5, 2), rand(-1, 1), rand(1.2, 2.6), 0.08, 0.02, 0xffb040, 0xff2a08, 1.2, 0.3, 0, 2);
-        if (!opts.noSmoke) this.smoke(x, y + 0.3, z, Math.round((4 + r * 2.5) * q), 0.55 + r * 0.26);
+      if (prof === 'cryo') {
+        this.burst('diamond', x, y + 0.4, z, Math.max(3, Math.round(r * 2)), [0xffffff, c1], { speed: 2.2, up: 2.4, life: 0.5, size: 0.2, grav: 2, keep: 1, k: hz ? 2.2 : 1.65 });
+        if (!opts.noSmoke) this.smoke(x, y + 0.25, z, Math.round((2 + r * 1.5) * q), 0.48 + r * 0.2, hz ? 0x8fd8f0 : 0xe8faff);
+      } else if (prof === 'festive') {
+        this._stars(x, y + 0.5, z, Math.round(6 + r * 3), r * 0.95);
+        if (!opts.noSmoke) this.smoke(x, y + 0.4, z, Math.round((2 + r * 1.2) * q), 0.46 + r * 0.18, 0xfff6fa);
+      } else if (hz) {
+        for (let i = 0; i < r * 2.5 * q; i++) this.glow.spawn(x + rand(-r, r) * 0.6, y + rand(1, 2.5), z + rand(-r, r) * 0.6, rand(-1, 1), rand(0.5, 2), rand(-1, 1), rand(1.0, 2.2), 0.08, 0.02, c0, c2, 1.2, 0.3, 0, 2);
+        if (!opts.noSmoke) this.smoke(x, y + 0.3, z, Math.round((3 + r * 2) * q), 0.55 + r * 0.24);
       } else {
-        this._stars(x, y + 0.4, z, Math.round(4 + r * 2), r * 0.8);
-        if (!opts.noSmoke) this.smoke(x, y + 0.4, z, Math.round((2 + r * 1.5) * q), 0.5 + r * 0.2);
+        if (prof === 'honey') this.burst('hex', x, y + 0.5, z, Math.max(3, Math.round(r * 2)), [0xfff0a0, 0xf2a922], { speed: 1.8, up: 2, life: 0.6, size: 0.2, grav: -0.3, keep: 1, k: 1.6 });
+        if (!opts.noSmoke) this.smoke(x, y + 0.4, z, Math.round((2 + r * 1.4) * q), 0.48 + r * 0.18, prof === 'honey' ? 0xfff0c8 : prof === 'void' ? 0xf2dcff : undefined);
       }
     });
     // 4: what it leaves behind
     this.later(0.3, () => {
+      const decCol = hz
+        ? (prof === 'cryo' ? 0x163244 : prof === 'void' ? 0x180828 : prof === 'acid' ? 0x182a10 : prof === 'honey' ? 0x0e241c : undefined)
+        : (prof === 'honey' ? 0xd9860b : prof === 'cryo' ? 0xcff2ff : prof === 'void' ? 0x7a3490 : prof === 'sauce' ? c1 : prof === 'flour' ? 0xf6ecdc : prof === 'acid' ? 0xa6d830 : opts.colors ? c1 : undefined);
       if (hz) {
-        if (!opts.noDecal) { this.decal(x, z, r * rand(0.6, 0.9)); if (r > 1.6) this.decal(x + rand(-r, r) * 0.5, z + rand(-r, r) * 0.5, r * rand(0.25, 0.45), 0x1a0808); }
-        if (r >= 1.7 && !opts.noSmoke) this.burn(x, y - 0.3, z, r * 0.4, rand(1.5, 3));
-      } else if (!opts.noDecal) { this.decal(x, z, r * rand(0.4, 0.62)); for (let i = 0; i < 3; i++) { const a = rand(6.28), d = r * rand(0.7, 1.3); this.decal(x + Math.cos(a) * d, z + Math.sin(a) * d, r * rand(0.1, 0.22)); } }
+        if (!opts.noDecal) { this.decal(x, z, r * rand(0.6, 0.9), decCol); if (r > 1.6) this.decal(x + rand(-r, r) * 0.5, z + rand(-r, r) * 0.5, r * rand(0.25, 0.45), decCol ?? 0x1a0808); }
+        if (r >= 1.7 && !opts.noSmoke && prof !== 'cryo' && prof !== 'void') this.burn(x, y - 0.3, z, r * 0.4, rand(1.5, 3));
+      } else if (!opts.noDecal) {
+        this.decal(x, z, r * rand(0.45, 0.68), decCol);
+        for (let i = 0; i < 3; i++) { const a = rand(6.28), d = r * rand(0.7, 1.3); this.decal(x + Math.cos(a) * d, z + Math.sin(a) * d, r * rand(0.12, 0.24), decCol); }
+      }
     });
-    // big blasts keep a column standing for a while
-    if (r >= 2.4 && !opts.noSmoke && q > 0.5) for (let i = 1; i <= 3; i++) this.later(0.3 + i * 0.28, () => this.smoke(x + rand(-0.4, 0.4) * r, y + 0.6 + i * 0.5, z + rand(-0.4, 0.4) * r, 2, 0.6 + r * 0.22));
+    if (r >= 2.4 && !opts.noSmoke && prof !== 'cryo' && q > 0.5) for (let i = 1; i <= 3; i++) this.later(0.3 + i * 0.28, () => this.smoke(x + rand(-0.4, 0.4) * r, y + 0.6 + i * 0.5, z + rand(-0.4, 0.4) * r, 2, 0.6 + r * 0.22));
   }
 
   // ---------- staging, lights and distortion ----------
@@ -572,7 +739,7 @@ export class Fx {
   whiteFlash(a) { const p = this.px; if (!p || !p.fx) return; const t = this.time; if (t - (this._wfT ?? -9) < 0.25) return; this._wfT = t; if (!this.horror) a = Math.min(a, 0.2); p.fx.flash = Math.max(p.fx.flash || 0, a * this._keep('flash')); } // the market never whites out
 
   // ---------- hit confirmation art ----------
-  // A shaped flash that faces the camera for a few frames: 'burst' (star), 'splat' (blob), 'slash' (sliver).
+  // A shaped flash that faces the camera for a few frames: 'burst', 'splat', 'slash', 'starburst', 'nova'.
   hitFrame(x, y, z, size = 1, color = 0xffffff, kind, T = 0.09) {
     const H = this.hf[kind || (this.horror ? 'burst' : 'splat')]; if (!H) return;
     const i = H.i++ % H.max, o = H.it[i];
@@ -580,14 +747,57 @@ export class Fx {
     H.m.setColorAt(i, _c.set(color).multiplyScalar(this.horror ? 2.2 : 1.5)); H.m.instanceColor.needsUpdate = true; H.live = true;
   }
 
-  // ---------- ribbons ----------
-  // A tapered streak behind a fast shot: call once per frame per shot. Wide at the head, a point at the tail.
+  // ---------- ribbons, crowns & shock domes ----------
+  // A volumetric crossed-fin streak behind a fast shot: call once per frame per shot.
   streak(x, y, z, ang, len, wid, color, k = 1.6) {
     const S = this.st; if (S.n >= S.max) return;
-    const o = S.n++ * 16, m = S.m.instanceMatrix.array, s = Math.sin(ang), c = Math.cos(ang);
-    m[o] = c * wid; m[o + 1] = 0; m[o + 2] = -s * wid; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = 1; m[o + 6] = 0; m[o + 7] = 0;
+    const o = S.n++ * 16, m = S.m.instanceMatrix.array, s = Math.sin(ang), c = Math.cos(ang), wy = wid * 0.76;
+    m[o] = c * wid; m[o + 1] = 0; m[o + 2] = -s * wid; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = wy; m[o + 6] = 0; m[o + 7] = 0;
     m[o + 8] = s * len; m[o + 9] = 0; m[o + 10] = c * len; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
     _c.set(color); const cl = /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).array, j = (o / 16) * 3; cl[j] = _c.r * k; cl[j + 1] = _c.g * k; cl[j + 2] = _c.b * k;
+  }
+  // 3D directional ribbon oriented along an arbitrary (dx, dy, dz) velocity vector (lobbed arcs, falling meteors, angled beams).
+  streak3D(x, y, z, dx, dy, dz, len, wid, color, k = 1.6) {
+    const S = this.st; if (S.n >= S.max) return;
+    const l = Math.hypot(dx, dy, dz) || 1, fx = dx / l, fy = dy / l, fz = dz / l;
+    S.f.set(fx, fy, fz);
+    if (Math.abs(fy) > 0.94) S.r.set(1, 0, 0); else S.r.set(fz, 0, -fx).normalize();
+    S.u.crossVectors(S.f, S.r).normalize();
+    const o = S.n++ * 16, m = S.m.instanceMatrix.array, wy = wid * 0.78;
+    m[o] = S.r.x * wid; m[o + 1] = S.r.y * wid; m[o + 2] = S.r.z * wid; m[o + 3] = 0;
+    m[o + 4] = S.u.x * wy; m[o + 5] = S.u.y * wy; m[o + 6] = S.u.z * wy; m[o + 7] = 0;
+    m[o + 8] = fx * len; m[o + 9] = fy * len; m[o + 10] = fz * len; m[o + 11] = 0;
+    m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+    _c.set(color); const cl = /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).array, j = (o / 16) * 3; cl[j] = _c.r * k; cl[j + 1] = _c.g * k; cl[j + 2] = _c.b * k;
+  }
+  // 3D scalloped liquid/energy splash coronet erupting upward and outward.
+  crown(x, y, z, r = 1.2, h = 0.9, T = 0.3, c0 = 0xffffff, c1 = 0xffb040, k) {
+    const C = this.crowns; if (!C) return;
+    if (!this.horror) { c0 = cozyCol(c0); c1 = cozyCol(c1); }
+    const i = C.i++ % C.max, o = C.it[i];
+    o.x = x; o.y = y; o.z = z; o.r = r; o.h = h; o.ang = rand(6.28); o.t = 0; o.T = T;
+    o.c0.set(c0); o.c1.set(c1); o.k = k ?? (this.horror ? 2.4 : 1.55); C.live = true;
+  }
+  // 3D hemisphere shockwave shell (expanding blast dome, or imploding gravity lens when implode=true).
+  shockDome(x, y, z, r = 1.8, T = 0.26, color = 0xffffff, k, implode = false) {
+    const D = this.domes; if (!D) return;
+    if (!this.horror) color = cozyCol(color);
+    const i = D.i++ % D.max, o = D.it[i];
+    o.x = x; o.y = y; o.z = z; o.r = r; o.t = 0; o.T = T; o.imp = implode;
+    o.col.set(color); o.k = k ?? (this.horror ? 2.1 : 1.45); D.live = true;
+  }
+
+  // Curved crescent blade smear: whips across `spin` radians and tilts by `tilt` radians over `T` seconds.
+  slashArc(x, y, z, ang, r, opts = {}) {
+    const S = this.sl; if (!S) return;
+    const i = S.i++ % S.max, o = S.it[i];
+    o.x = x; o.y = y; o.z = z;
+    o.rx = r * (opts.wide ?? 1); o.rz = r * (opts.reach ?? 1);
+    o.ang = ang; o.spin = opts.spin ?? 0.9; o.tilt = opts.tilt ?? 0;
+    o.t = 0; o.T = opts.T ?? 0.14;
+    o.c0.set(opts.c0 ?? 0xffffff); o.c1.set(opts.color ?? 0xffe08a);
+    o.k = opts.k ?? (this.horror ? 2.5 : 1.55);
+    S.live = true;
   }
 
   // ---------- destruction spectacle ----------
@@ -650,7 +860,9 @@ export class Fx {
   }
   // Something heavy arriving.
   land(x, z, r = 1) {
+    const gy = this.groundY ? this.groundY(x, z) : 0;
     this._shock(x, 0.3, z, clamp(0.25 + r * 0.2, 0.2, 0.9) * (this.horror ? 1 : 0.6), 3 + r * 2.5); this._L(x, 0.8, z, this.horror ? 0xff7a2a : 0xffe0c8, 0.8 + r * 0.3, 5 + r * 2, 0.25);
+    this.shockDome(x, gy + 0.04, z, 1.3 + r * 0.85, 0.26, this.horror ? 0xff7a2a : 0xffc0dc, this.horror ? 1.9 : 1.35, false);
     if (this.horror) {
       this.ring(x, z, 0.4, 2.4 + r * 1.4, 0.26, 0xff7a2a, 2);
       this.ring(x, z, 0.3, 1.6 + r, 0.4, 0x2a1a14, 1, 0.05);
@@ -730,6 +942,37 @@ export class Fx {
     this.sp.update(dt, this.px && this.px.camera);
     { const l = this._load(); if (l > this.bud.peak) this.bud.peak = l; }
     { const S = this.st; S.m.count = S.n; if (S.n) { S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; } S.n = 0; }
+    { const S = this.sl; if (S && S.live) { let any = false;
+      for (let i = 0; i < S.max; i++) { const o = S.it[i];
+        if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
+          if (u < 1) { any = true; const sc = u < 0.25 ? 0.65 + u * 1.4 : Math.max(0.01, 1 - (u - 0.25) * 0.58);
+            S.e.set(0, o.ang + o.spin * (u - 0.4), o.tilt); S.q.setFromEuler(S.e);
+            S.mat.compose(_v.set(o.x, o.y, o.z), S.q, S.s.set(o.rx * sc, 1, o.rz * sc)); S.m.setMatrixAt(i, S.mat);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.4)).multiplyScalar(o.k * (1 - u * 0.72)); S.m.setColorAt(i, _c);
+            continue; } }
+        S.mat.makeScale(0, 0, 0); S.m.setMatrixAt(i, S.mat); }
+      S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; S.live = any; } }
+    { const C = this.crowns; if (C && C.live) { let any = false;
+      for (let i = 0; i < C.max; i++) { const o = C.it[i];
+        if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
+          if (u < 1) { any = true;
+            const sr = o.r * (0.36 + u * 0.88), sh = o.h * (u < 0.34 ? 0.32 + u * 2.0 : Math.max(0.02, 1 - (u - 0.34) * 0.72));
+            C.q.setFromAxisAngle(C.yAxis, o.ang + u * 0.45);
+            C.mat.compose(_v.set(o.x, o.y, o.z), C.q, C.s.set(sr, sh, sr)); C.m.setMatrixAt(i, C.mat);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u * 0.78)); C.m.setColorAt(i, _c);
+            continue; } }
+        C.mat.makeScale(0, 0, 0); C.m.setMatrixAt(i, C.mat); }
+      C.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (C.m.instanceColor).needsUpdate = true; C.live = any; } }
+    { const D = this.domes; if (D && D.live) { let any = false;
+      for (let i = 0; i < D.max; i++) { const o = D.it[i];
+        if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
+          if (u < 1) { any = true;
+            const e = 1 - (1 - u) * (1 - u), sc = o.r * (o.imp ? 1.28 - e * 1.18 : 0.22 + e * 0.96);
+            D.mat.makeScale(sc, sc * (o.imp ? 0.92 : 0.72 + u * 0.28), sc).setPosition(o.x, o.y, o.z); D.m.setMatrixAt(i, D.mat);
+            _c.copy(o.col).multiplyScalar(o.k * (o.imp ? 0.4 + u * 1.1 : 1 - u * 0.82)); D.m.setColorAt(i, _c);
+            continue; } }
+        D.mat.makeScale(0, 0, 0); D.m.setMatrixAt(i, D.mat); }
+      D.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (D.m.instanceColor).needsUpdate = true; D.live = any; } }
     { const cam = this.px && this.px.camera;
       for (const k in this.hf) { const H = this.hf[k]; if (!H.live) continue; let any = false;
         for (let i = 0; i < H.max; i++) { const o = H.it[i]; let s = 0;
@@ -804,7 +1047,11 @@ export class Fx {
   }
 
   clear() {
-    this.lit.clear(); this.glow.clear(); this.sp.clear(); this.sched.length = 0; this.st.n = 0; this.st.m.count = 0; for (const k in this.hf) { for (const o of this.hf[k].it) o.t = o.T = 0; this.hf[k].live = true; }
+    this.lit.clear(); this.glow.clear(); this.sp.clear(); this.sched.length = 0; this.st.n = 0; this.st.m.count = 0;
+    if (this.sl) { for (const o of this.sl.it) o.t = o.T = 0; this.sl.live = true; }
+    if (this.crowns) { for (const o of this.crowns.it) o.t = o.T = 0; this.crowns.live = true; }
+    if (this.domes) { for (const o of this.domes.it) o.t = o.T = 0; this.domes.live = true; }
+    for (const k in this.hf) { for (const o of this.hf[k].it) o.t = o.T = 0; this.hf[k].live = true; }
     for (const b of this.balls) b.mesh.visible = false;
     for (const g of this.rings) { g.live = false; g.mesh.visible = false; }
     for (const b of this.beams) { b.live = false; b.held = false; b.mesh.visible = false; }

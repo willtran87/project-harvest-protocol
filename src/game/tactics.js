@@ -53,7 +53,7 @@ export const TACTICS = {
 const ROLE = { grunt: 'front', flak: 'front', heavy: 'front', shield: 'front', flamer: 'front', charger: 'front', sniper: 'ranged', artillery: 'ranged', bomber: 'ranged', blinker: 'ranged', carrier: 'ranged', medic: 'support',
   // the archetypes: who stands in a line with the others. Left out on purpose (they work alone or have their own movement):
   // a_burrow (under the ground), a_stalk (unseen), a_lull (an emplacement), a_mine, and every swarm kind (ai 'swarm': it flocks).
-  a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_tether: 'ranged', a_spot: 'ranged', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support', a_jam: 'support', a_decoy: 'support' }; // (a_jam / a_decoy: a back-row slot in nest / battery, data/squads.js; their trick is roles.js's)
+  a_brawl: 'front', a_split: 'front', a_hook: 'front', a_wall: 'front', a_jump: 'front', a_tether: 'ranged', a_spot: 'ranged', a_trapper: 'support', a_miner: 'support', a_hazard: 'support', a_conduct: 'support', a_relink: 'support', a_jam: 'support', a_decoy: 'support' }; // (a_jam / a_decoy: a back-row slot in nest / battery, data/squads.js; their trick is roles.js's)
 const SCATTER = { swarm: 1, rusher: 1 };
 const P = (pair) => pair[Theme.idx ? 1 : 0];
 const hyp = Math.hypot;
@@ -485,6 +485,8 @@ export class Tactics {
     if (this._skip) { this._skip = false; return; } // the one frame that built the mini-boss is reported apart (perf.build)
     const p = this.perf; p.ms += ms; p.frames++; if (ms > p.max) p.max = ms; p.avg = p.ms / p.frames;
   }
+
+  lateDraw() { if (this.on && this.forms) { try { this.forms._draw(); } catch (err) { report('tactics:lateDraw', err); } } }
 
   dispose() {
     for (const e of this.minis) { if (e.alive && e.mini.state !== 'fight') { e.alive = false; try { e.dispose(); } catch (err) { report('tactics:miniDispose', err); /* already gone */ } } }

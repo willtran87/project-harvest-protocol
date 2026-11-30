@@ -19,6 +19,7 @@ import { followBattle } from './core/music.js';
 import { buildHangar, buildDiorama } from './game/hangar.js';
 import { Battle } from './game/battle.js';
 import { Mech } from './mech/mech.js';
+import { applyLoadoutFast } from './mech/quick-swap.js';
 import { Unfold, stowClear, boltOn } from './mech/stow.js';
 import { PARTS, PART_LIST, computeStats } from './mech/parts.js';
 import { MODS, PILOT_LIST, EXT_LIST, EXT_SLOTS, PILOTS, EXTS } from './mech/mods.js';
@@ -124,6 +125,7 @@ class App {
   /** @type {number} */ glitchHold = 0;
   /** @type {number} */ _faultRun = 0;
   /** @type {number} */ _hushT = 0;
+  /** @type {number} */ _vitalsT = 3.5;
   /** @type {any} */ viewTarget = null;
   /** @type {any} */ hFit = null;
   /** @type {any} */ _eqA = null;
@@ -163,7 +165,7 @@ class App {
       if (this.ui.rebind) return; // the settings panel is waiting for a key
       if (this.input.logical(e.code) === 'Escape' && this.state === 'battle' && this.battle && this.battle.state === 'play') this.togglePause(); // pause is an action like any other: whichever key it is bound to
       if (e.code === 'Escape' && this.photo) this.photoMode(false);
-      if (e.code === 'F9') { e.preventDefault(); this.toggleLayer(); }
+      if (e.code === 'F9') { e.preventDefault(); if (this.state !== 'title') this.toggleLayer(); }
       if (e.code === 'F8') { e.preventDefault(); toggleOverlay(this); } // the level plan: routes, reserved ground, faults
       if (e.code === 'Tab') e.preventDefault();
     });
@@ -175,8 +177,8 @@ class App {
       else if (b === 'a') { const f = document.activeElement; if (performance.now() - (this.ui._padAt || 0) < 200) return; /* the menu navigation just pressed a focused button with this same A (ui/orders.js) */ if (this.state === 'title' && f && f.tagName === 'BUTTON' && this.ui.root.contains(f)) return; /* it presses that button, not "start" */ if (this.ui.dlg) this.ui._advance(); else if (this.paused) this.togglePause(false); else if (this.state === 'result' || this.state === 'epilogue') this.ui.padConfirm(); else if (this.state === 'title') this.startGame(); }
       else if (b === 'b' && this.paused) this.togglePause(false);
     };
-    // sound cues that carry information also go to the optional caption strip (ui/hudx.js); its own wording wins where it has one
-    import('./ui/hudx.js').then(async (H) => { const G = /** @type {any} */ (await import('./ui/guide-data.js').catch(() => ({}))); if (H.captions) this.audio.caption = (text, name) => H.captions.show(name, G.CAPTIONS && G.CAPTIONS[name] ? undefined : text || undefined); }).catch(() => {});
+    // sound cues that carry information go to the optional caption strip (ui/hudx.js) only after passing audio gating
+    import('./ui/hudx.js').then((H) => { if (H.captions) this.audio.caption = (text, name) => H.captions.show(name, text || undefined); }).catch(() => {});
     const wake = () => this.audio.init();
     window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'battle' && !this.paused && this.battle && this.battle.state === 'play') this.togglePause(true); });
@@ -240,7 +242,7 @@ class App {
       this.px.worldToScreen(tv.set(dio.tabsPos[0], dio.tabsPos[1], dio.tabsPos[2]), sc);
       if (Math.hypot(e.clientX - sc.x, e.clientY - sc.y) < 52) {
         dio.stir();
-        this.audio.play(Theme.idx ? 'beep' : 'tabs', Theme.idx ? { pitch: 1.5, vol: 0.55 } : { mood: 'bright', vol: 0.85 });
+        this.audio.play(Theme.idx ? 'tabsAck' : 'tabs', Theme.idx ? { vol: 0.7 } : { mood: 'bright', vol: 0.85 });
         return;
       }
     }
@@ -281,29 +283,49 @@ class App {
     this.showMech.place(0, 0, 0);
     setTiers(this.save.tiers);
     this.hangarTheme = Theme.name;
-    this.hangarFx = new Fx(this.hangar.scene, { horror: Theme.idx === 1, maxLit: 300, maxGlow: 400 });
+    this.hangarFx = new Fx(this.hangar.scene, { horror: Theme.idx === 1, maxLit: 300, maxGlow: 400, lights: false, px: this.px });
   }
   _hangarView() {
-    if (this.hangarTheme !== Theme.name || this.hangarRec !== (this.save.recovered || 0) || this.hangarProg !== MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length) this._buildHangar(); // the wall gains a ticket per order served
+    const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
+    const rec = this.save.recovered || 0;
+    if (!this.hangar || this.hangarTheme !== Theme.name) {
+      this._buildHangar();
+    } else if (this.hangarProg !== prog || this.hangarRec !== rec) {
+      this.hangarProg = prog;
+      this.hangarRec = rec;
+      if (this.hangar.setProgress) this.hangar.setProgress(prog, rec);
+      this.px._shScene = null;
+      this.px.renderer.shadowMap.needsUpdate = true;
+    }
     if (this.showMech.root.parent !== this.hangar.anchor) { this.hangar.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0); }
     this._photoReturn = null;
     if (this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; }
     else this.px.setAngles(Math.PI / 4, (30 * Math.PI) / 180);
     this.px.setGrade(null);
     this.px._todFresh = 0;
-    if (this.px.lights) this.px.lights.clear();
+    if (this.px.lights) {
+      this.px.lights.clear();
+      this.px.lights.bind(this.hangar.scene);
+      if (this.hangar && this.hangar.bindLights) this.hangar.bindLights(this.px.lights);
+    }
     this.px.applyLook(this.hangar.look ? { ...LOOKS[Theme.name], ...this.hangar.look } : LOOKS[Theme.name]);
     this.px.fx.hurt = 0;
+    if (this.px.renderer) warm.pin(this.px.renderer);
+    if (this.hangar && !this.hangar._compiled && this.px.renderer && this.px.renderer.compileAsync) {
+      this.hangar._compiled = true;
+      this.hangar.scene.updateMatrixWorld(true);
+      this.px.renderer.compileAsync(this.hangar.scene, this.px.camera).catch(() => {});
+    }
   }
 
   // ---------------- flow ----------------
-  playVignette(id = 'intro', onDone = () => this.gotoTitle({ fromIntro: true })) {
+  playVignette(id = 'intro', onDone = () => this.gotoTitle({ fromIntro: true }), opts = {}) {
     this._endBattle();
     if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
     this.titleFade = 1;
     this.state = 'vignette';
     this.ui.hideHud();
-    this.vignette = new VignetteStage(this, id, () => { this.vignette = null; if (onDone) onDone(); });
+    this.vignette = new VignetteStage(this, id, () => { this.vignette = null; if (onDone) onDone(); }, opts);
   }
   gotoTitle(opts) {
     const fromIntro = !!(opts && opts.fromIntro), returning = !fromIntro && !!(opts && opts.returning);
@@ -358,7 +380,15 @@ class App {
     this.state = 'hub';
     this._snapHubCam = true;
     this._hangarView();
-    this.showMech.setLoadout(this.save.loadout); this.previewKey = ''; this._mechTheme = Theme.name;
+    if (this._mechTheme !== Theme.name) {
+      this._mechTheme = Theme.name;
+      this.showMech.setLoadout(this.save.loadout);
+    } else {
+      applyLoadoutFast(this.showMech, this.save.loadout);
+    }
+    this.showMech.hurt = 0;
+    this.showMech.flash = 0;
+    this.previewKey = '';
     this.ui.hideHud();
     this.ui.showHub(tab);
     this.audio.setMusic(Theme.name + '-hub');
@@ -386,6 +416,7 @@ class App {
       } catch (e) { report('title:altMech', e); this.altMech = null; }
       finally { Theme.name = kn; Theme.idx = ki; setTiers(this.save.tiers); }
     }
+    if (this.px.lights) this.px.lights.clear();
     this.px.applyLook(this.diorama.look ? { ...LOOKS[Theme.name], ...this.diorama.look } : LOOKS[Theme.name]);
     this.diorama.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0);
     this.px._shScene = null;
@@ -491,13 +522,14 @@ class App {
     if (!p) return;
     const pf = /** @type {any} */ (p);
     s.tiers = s.tiers || {}; setTiers(s.tiers);
+    let grew = false;
     // clicking the part you are already wearing grows it into its next form
     if (pf.forms && s.owned.includes(id) && s.loadout[slot] === id) {
       const t = tierOf(id);
       if (t >= 3) { this.ui.toast(tx(['Fully grown!', 'MAX TIER'])); return; }
       const cost = tierCost(p, t);
       if (s.scrap < cost) { this.audio.play('error'); this.ui.toast(tx(['Growing costs ' + cost + ' coins.', 'UPGRADE COST ' + cost])); return; }
-      s.scrap -= cost; s.tiers[id] = t + 1; setTiers(s.tiers);
+      s.scrap -= cost; s.tiers[id] = t + 1; setTiers(s.tiers); grew = true;
       this.audio.play('buy'); this.ui.toast(tx([pf.forms[t + 1] + '!', 'TIER ' + (t + 1) + ' // ' + pf.forms[t + 1]]));
     }
     if (!s.owned.includes(id)) {
@@ -510,9 +542,10 @@ class App {
     this.audio.play('equip');
     this.saveNow();
     this.previewKey = '';
-    this.showMech.setLoadout(s.loadout);
+    if (grew) this.showMech.setLoadout(s.loadout);
+    else applyLoadoutFast(this.showMech, s.loadout);
     this.showMech.flash = 0.4;
-    this.hangar.flourish(1); this.audio.play(Theme.idx ? 'beep' : 'chime', { vol: 0.3 }); if (!Theme.idx) this.audio.play('purr', { vol: 0.5 });
+    this.hangar.flourish(1); this.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: Theme.idx ? 0.55 : 0.3 }); if (!Theme.idx) this.audio.play('purr', { vol: 0.5 });
     // fit check: the frame tries out whatever was just bolted on
     this.fitT = 1.0; this.fitSlot = slot;
     // the equip moment (step, below): the new part starts drawn back on its mount and is held there while the frame turns it to
@@ -558,7 +591,7 @@ class App {
     const key = JSON.stringify(lo);
     if (key === this.previewKey) return;
     this.previewKey = key;
-    this.showMech.setLoadout(lo);
+    applyLoadoutFast(this.showMech, lo);
   }
   setPaint(k, c) {
     this.save.paint[k] = c;
@@ -800,8 +833,11 @@ class App {
     const why = (() => { try { const B = this.battle, P = B && B.player; if (r.win || !B || !P) return {}; let near = null, nd = 1e9; for (const e of B.enemies) { if (!e.alive || !e.def || !e.def.name) continue; const d = Math.abs(e.x - P.x) + Math.abs(e.z - P.z); if (d < nd) { nd = d; near = e; } } return { cause: near && nd < 40 ? tx(['Closest at the end: ', 'Closest hostile at the end: ']) + tx(near.def.name) : '', progress: B.obj && B.obj.text ? B.obj.text + (B.obj.progress != null ? ' (' + Math.round(B.obj.progress * 100) + '%)' : '') : '' }; } catch (e) { return {}; } })();
     this.ui.showResult({ id: m.id, first: !!(r.win && r.first), rewards: r.rewards || [], cards: r.cards || [], ...why, win: r.win, lines, total, sub, stats: r.stats, bossTip: r.bossTip || null, postcard: r.win && cn ? cn.postcard : null, cap: cn ? cn.cap : null }, () => this._afterResult(m, r));
   }
+  _canAutoVignette() {
+    return !this.skipCine && !this.hold && !(typeof navigator !== 'undefined' && navigator.webdriver);
+  }
   _afterResult(m, r) {
-    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) { this.ui.clearScreen(); return this._realityBreak(); } // once: afterwards the market is the dream kept on purpose, and it does not break again
+    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) { this.ui.clearScreen(); return this._realityBreak(); }
     const post = m.id + '_post';
     if (r.win && !m.final && !m.breaksReality && STORY[post] && !this.save.seen[post]) {
       this.audio.play('doorIn');
@@ -809,7 +845,20 @@ class App {
         this.ui.clearScreen();
         this._endBattle(); this.state = 'hub'; this._snapHubCam = true; this._hangarView(); this.audio.setMusic(Theme.name + '-hub');
         if (!Theme.idx) { this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.35); this.audio.play('glitch', { vol: 0.25 }); }
-        this.ui.dialogue(post, () => { this.save.seen[post] = true; this.saveNow(); this.gotoHub('hangar'); });
+        this.ui.dialogue(post, () => {
+          this.save.seen[post] = true; this.saveNow();
+          if (m.id === 'm7' && !this.save.seen.vig_nursery && this._canAutoVignette()) {
+            this.save.seen.vig_nursery = true; this.saveNow();
+            this.playVignette('nursery', () => this.gotoHub('hangar'));
+            return;
+          }
+          if (m.id === 'm8' && !this.save.seen.vig_guardian && this._canAutoVignette()) {
+            this.save.seen.vig_guardian = true; this.saveNow();
+            this.playVignette('guardian', () => this.gotoHub('hangar'));
+            return;
+          }
+          this.gotoHub('hangar');
+        });
       });
       return;
     }
@@ -821,13 +870,26 @@ class App {
       // the lattice lets go: the war layer stutters, falls silent, and the kitchen lights come back on
       this.px.fx.glitch = 1; this.px.fx.flash = 1; this.audio.play('glitch'); this.audio.play('rumble');
       setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 500); setTimeout(() => { this.audio.play('win'); this.audio.play('chime'); }, 1300);
-      this.ui.dialogue('m10_post', () => {
+      const openEpilogueCard = () => {
         this.state = 'epilogue'; this.audio.setMusic(Theme.name + '-epilogue');
         this.ui.showEpilogue(this.save, () => {
           this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU']));
           this.audio.play('doorIn');
           this.ui.doorTransition('return-kitchen', () => { this.gotoHub('hangar'); });
         });
+      };
+      this.ui.dialogue('m10_post', () => {
+        this.save.seen.m10_post = true;
+        if (!this.save.seen.vig_epilogue && this._canAutoVignette()) {
+          this.save.seen.vig_epilogue = true; this.saveNow();
+          this.playVignette('epilogue', () => {
+            this._hangarView();
+            openEpilogueCard();
+          });
+          return;
+        }
+        this.saveNow();
+        openEpilogueCard();
       });
       return;
     }
@@ -840,8 +902,8 @@ class App {
   _realityBreak() {
     this.state = 'reveal';
     this.px.fx.glitch = 1; this.glitchHold = 5.0;
-    this.audio.play('glitch'); setTimeout(() => this.audio.play('glitch'), 700); setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 3400); // the staging and the cut to silence are in ui.reveal()
-    this.ui.reveal(() => {
+    this.audio.play('glitch'); setTimeout(() => this.audio.play('glitch'), 700); setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 3400);
+    const enterBrokenHub = () => {
       this.save.theme = 'horror'; this.save.broke = true; setTheme('horror'); this.saveNow();
       this._endBattle();
       this.state = 'hub';
@@ -849,6 +911,15 @@ class App {
       this.px.fx.glitch = 0.9; this.px.fx.flash = 0.8;
       this.audio.setMusic('horror-hub');
       this.ui.dialogue('m5_post', () => { this.save.seen.m5_post = true; this.saveNow(); this.gotoHub('hangar'); });
+    };
+    this.ui.reveal(() => {
+      if (!this.save.seen.vig_break && this._canAutoVignette()) {
+        this.save.seen.vig_break = true;
+        this.save.theme = 'horror'; this.save.broke = true; setTheme('horror'); this.saveNow();
+        this.playVignette('break', () => enterBrokenHub(), { layer: 0 });
+        return;
+      }
+      enterBrokenHub();
     });
   }
   resetSave() { wipeSave(); this.save = freshSave(); setTheme('cozy'); this.showMech.setLoadout(this.save.loadout); this.showMech.setPaint(this.save.paint); this.applySettings(true); this.gotoTitle(); }
@@ -927,7 +998,16 @@ class App {
       if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); } // the results postcard
     } else {
       const title = this.state === 'title', dio = title && this.diorama && this.showMech.root.parent === this.diorama.anchor ? this.diorama : null;
-      if (dio) dio.update(dt, { dragging: this.dragging, turn: this.turn, audio: this.audio }); else this.hangar.update(dt);
+      if (dio) dio.update(dt, { dragging: this.dragging, turn: this.turn, audio: this.audio });
+      else {
+        this.hangar.update(dt);
+        if (Theme.idx && (this.save.recovered || 0) > 0 && (this._vitalsT -= dt) <= 0) {
+          this._vitalsT = 4.6;
+          if (this.audio.ctx && this.audio.vol > 0 && this.audio.fxVol > 0) {
+            this.audio.tone('sine', 1046, 1040, 0.14, 0.022, { dest: this.audio.amb, attack: 0.015 });
+          }
+        }
+      }
       this.hangarFx.update(dt);
       const m = this.showMech;
       if (this.launchFold) this.launchFold.update(dt);
@@ -958,7 +1038,7 @@ class App {
       }
       // fit check and idle fidgets
       let ox = 0, vv = 0;
-      if (this.boltT > 0 && (this.boltT -= dt) <= 0) { this.audio.play('click', { vol: 0.8, pitch: 0.8 }); this.audio.play('beep', { vol: 0.35, pitch: 1.7 }); m.sq = Math.max(m.sq || 0, 0.08); m.flash = Math.max(m.flash || 0, 0.25); } // clamped: lamp to green
+      if (this.boltT > 0 && (this.boltT -= dt) <= 0) { this.audio.play('click', { vol: 0.8, pitch: 0.8 }); this.audio.play('lock', { vol: 0.35, pitch: 1.35 }); m.sq = Math.max(m.sq || 0, 0.08); m.flash = Math.max(m.flash || 0, 0.25); } // clamped: lamp to green
       let dashShow = false;
       if (this.fitT > 0) { this.fitT -= dt; if (this.fitSlot === 'legs') { ox = Math.sin(this.fitT * 9) * 0.45; vv = Math.cos(this.fitT * 9) * 0.45 * 9; dashShow = this.fitT > 0.26 && this.fitT < 0.62; if (dashShow) vv = 7; } } // a shuffle, then the dash pose held for a third of a second
       this.idleT -= dt;

@@ -18,7 +18,7 @@ const H = Math.PI / 2, TAU = Math.PI * 2;
 // the side objectives' own colour [market, war] (guide-fix): beacon, ring, ★ on the minimap (ui.js reads it); not the goal's gold, a hostile's red or a friend's cyan
 export const SIDE_INK = MARK_INK.side; // (marks.js: one meaning per colour)
 const sideLabel = (/** @type {any} */ s) => /** @type {[string, string]} */ ([MARK_LABEL.side[0] + ': ' + (s && s.name ? s.name[0] : ''), MARK_LABEL.side[1] + ': ' + String(s && s.name ? s.name[1] : '').toUpperCase()]);
-const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
+const UNLIT = (color, opacity = 1, add = false) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide, forceSinglePass: true });
 
 // What each mission can draw on. The first entry of each list is what a first play gets.
 export const PLAN = {
@@ -105,7 +105,7 @@ export const SIDE = {
     if (C.war) { b.cbox(C.P.metalD, 0.8, 1.0, 0.7, 0, 0.7, 0, 0.08); b.cbox(C.P.metal, 0.5, 0.4, 0.5, 0, 1.4, 0, 0.06); b.gbox(0x2ee6ff, 2.4, 0.3, 0.1, 0.05, 0, 1.44, 0.27); }
     else { b.ball(0xf2d6a0, 0.5, 1, 0, 0.56, 0, 1, 1.1, 0.9); b.ball(0xf2d6a0, 0.38, 1, 0, 1.24, 0.05); b.box(C.P.cloth1, 0.66, 0.4, 0.08, 0, 0.6, 0.42); b.cyl(0xfffbe8, 0.24, 0.28, 0.3, 8, 0, 1.72, 0); b.ball(0xfffbe8, 0.3, 0, 0, 1.9, 0, 1, 0.7, 1); for (const s of [1, -1]) b.box(0x2a2224, 0.06, 0.08, 0.04, s * 0.13, 1.28, 0.4); }
     const m = b.build(); m.position.set(p.x, 0, p.z); g.scene.add(m);
-    const mk = C.marker(p.x, p.z, 3, C.war ? 0x2ee6ff : 0xffd84a, 0.5);
+    const mk = C.marker(p.x, p.z, 3, ink('side'), 0.5);
     let hp = 100, started = false, sos = 0;
     return { reward: 100, name: ['Rescue the cornered vendor', 'EXTRACT THE STRANDED TECH'], pos: p,
       text: () => Math.round(hp) + '%',
@@ -128,7 +128,7 @@ export const SIDE = {
     else { b.cyl(0xfff2c8, 0.9, 1.1, 1.0, 12, 0, 1.0, 0); b.cyl(0xffffff, 0.7, 0.9, 0.9, 12, 0, 1.95, 0); b.cyl(0xfff2c8, 0.5, 0.7, 0.8, 12, 0, 2.8, 0); b.ball(C.P.food1, 0.4, 1, 0, 3.5, 0); for (let i = 0; i < 6; i++) b.ball(0xff8ab0, 0.14, 0, Math.cos(i * 1.05) * 0.96, 1.5, Math.sin(i * 1.05) * 0.96); }
     const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); m.position.set(p.x, 0, p.z); g.scene.add(m);
     const ob = C.W.addObstacle({ x: p.x, z: p.z, hx: 1.4, hz: 1.4, h: 3.4, alive: true, nobreak: true }); // (it falls when its own hull runs out, below: not to a stray shot at the scenery)
-    const mk = C.marker(p.x, p.z, 5.5, C.war ? 0x2ee6ff : 0xffd84a, 0.3);
+    const mk = C.marker(p.x, p.z, 5.5, ink('side'), 0.35);
     const A = { x: p.x, z: p.z, y: 0, radius: 1.7, team: 0, alive: true, static: true, maxHp: 700, hp: 700, isLandmark: true, knock() {}, takeDamage(d) { if (!this.alive) return 0; this.hp -= d; hitT = 0.2; if (this.hp <= 0) this.alive = false; return d; } };
     let hitT = 0, raid = 18, warnT = 0, pickT = 6, flowT = 0;
     // hostiles sent after it walk their own route to it and shoot it; the rest of the wave still wants the player
@@ -187,7 +187,12 @@ export class Content {
     this.plan = bare ? { side: [], events: [], machines: [], hazards: [], neutrals: [] } : PLAN[id] || PLAN.m1;
     this.side = null; this.sideState = null; this.event = null; this.eventAt = 0; this.eventDone = false;
     this.mech = null; this.hazards = []; this.machines = []; this.neutrals = []; this.bleeds = []; this.secret = null;
-    this.meshes = []; this.notes = {}; this.sideText = ''; this.promptText = ''; this.stage = 0; this.tipT = 3.5;
+    this.meshes = []; this.tags = []; this.notes = {}; this.sideText = ''; this.promptText = ''; this.stage = 0; this.tipT = 3.5;
+  }
+  addLabel(x, z, r, y, label, col) {
+    const L = this.g.markLabels || (this.g.markLabels = []);
+    const t = { x, z, r, y, label, css: '#' + col.toString(16).padStart(6, '0'), live: true };
+    L.push(t); this.tags.push(t); return t;
   }
   pick(list) { return !list || !list.length ? null : this.first ? list[0] : list[(this.rng() * list.length) | 0]; }
   tx(pair) { return tx(pair); }
@@ -350,20 +355,59 @@ export class Content {
   buildBleeds(n, at) {
     const g = this.g;
     for (let i = 0; i < n; i++) {
-      const p = at || this.spot(12, 34, g.player), col = this.war ? 0xffd84a : 0xff3a2a;
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 28).rotateX(-H), UNLIT(col, 0.1, true)); disc.position.set(p.x, 0.065, p.z); disc.layers.set(1); g.scene.add(disc);
-      const ring = this.marker(p.x, p.z, 4, col, 0.55);
-      this.bleeds.push({ x: p.x, z: p.z, disc, ring, in: false });
+      const p = at || this.spot(12, 34, g.player), col = this.war ? 0xffc870 : 0xe84a78;
+      const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 28).rotateX(-H), UNLIT(col, 0.12, true)); disc.position.set(p.x, gy + 0.065, p.z); disc.layers.set(1); g.scene.add(disc);
+      const ring = this.marker(p.x, p.z, 4, col, 0.55); ring.position.y = gy + 0.06;
+      const pb = new Builder(this.P);
+      if (this.war) {
+        for (let k = 0; k < 5; k++) { const a = k * 1.256 + 0.3, d = 0.55 + (k % 2) * 0.45; pb.cbox(k % 2 ? 0xfff2d8 : 0xe89a72, 0.85, 0.08, 0.85, Math.cos(a) * d, 0.04, Math.sin(a) * d, 0.02, 0, a * 0.5, 0); }
+        pb.cyl(0x7a5234, 0.08, 0.1, 0.68, 6, -0.45, 0.36, 0.15);
+        pb.cyl(0xfff6dc, 0.46, 0.42, 0.08, 12, -0.45, 0.72, 0.15);
+        pb.cyl(0xd8442f, 0.1, 0.08, 0.14, 8, -0.42, 0.82, 0.18);
+        pb.cbox(0x8a5a36, 0.44, 0.08, 0.44, 0.35, 0.44, 0.25, 0.02);
+        pb.cbox(0x8a5a36, 0.44, 0.48, 0.08, 0.35, 0.68, 0.45, 0.02);
+        for (const sx of [-0.18, 0.18]) for (const sz of [-0.18, 0.18]) pb.box(0x7a5234, 0.06, 0.42, 0.06, 0.35 + sx, 0.22, 0.25 + sz);
+        pb.cbox(0xb87a4b, 0.68, 0.32, 0.36, -0.1, 0.18, -0.68, 0.03);
+        for (let k = -1; k <= 1; k++) { pb.ball(0x6ab85a, 0.16, 0, -0.1 + k * 0.2, 0.4, -0.68); pb.ball([0xff8ab0, 0xffd84a, 0xfff6dc][k + 1], 0.1, 0, -0.1 + k * 0.2, 0.52, -0.68); }
+        pb.cyl(0x7a5234, 0.055, 0.075, 2.35, 6, 0.55, 1.18, -0.45);
+        pb.box(0x7a5234, 0.62, 0.06, 0.06, 0.28, 2.32, -0.45);
+        pb.gball(0xffe69a, 2.4, 0.24, 1, 0.02, 2.02, -0.45, 0.9, 1.18, 0.9);
+      } else {
+        for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.4; pb.tbox(0x262a32, 0.95, 0.14, 0.85, 0.7, 0.7, Math.cos(a) * 0.65, 0.07, Math.sin(a) * 0.65, 0.08, a, -0.06); }
+        pb.tbox(0x1c1e24, 0.62, 1.85, 0.56, 0.55, 0.6, -0.15, 0.92, -0.1, 0.14, 0.3, -0.18);
+        for (let k = 0; k < 4; k++) pb.box(k % 2 ? 0x16181c : 0xffd020, 0.16, 0.2, 0.6, -0.38 + k * 0.15, 0.32, -0.1, 0.14, 0.3, -0.18);
+        pb.gbox(0xff50a8, 2.2, 0.12, 1.45, 0.12, -0.02, 1.05, 0.18, 0.14, 0.3, -0.18);
+        pb.cyl(0x3a3f48, 0.09, 0.12, 1.35, 6, 0.52, 0.68, 0.35, -0.22, 0, 0.24);
+        pb.gball(0xff4068, 2.6, 0.2, 1, 0.36, 1.36, 0.2);
+      }
+      const prop = pb.build();
+      prop.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      prop.position.set(p.x, gy, p.z);
+      g.scene.add(prop); this.meshes.push(prop);
+      const lbl = this.war ? ['Market bleed · mends & cools', 'MARKET BLEED · REPAIRS & COOLS'] : ['Strange crack · quickens hands, builds spice', 'ARK BLEED · OVERCLOCKS, +HEAT'];
+      const tag = this.addLabel(p.x, p.z, 4, 2.75, lbl, col);
+      this.bleeds.push({ x: p.x, z: p.z, gy, disc, ring, prop, tag, col, in: false });
     }
   }
   updateBleeds(dt, rawDt) {
     const g = this.g, pl = g.player; let inside = null;
     for (const b of this.bleeds) {
-      b.ring.material.opacity = 0.3 + 0.3 * Math.abs(Math.sin(g.time * 3 + b.x)) * (Math.random() < 0.9 ? 1 : 0.2); b.disc.material.opacity = 0.07 + 0.06 * Math.random();
+      const jit = Math.random() < 0.92 ? 1 : 0.35;
+      b.ring.material.opacity = (0.3 + 0.3 * Math.abs(Math.sin(g.time * 3 + b.x))) * jit;
+      b.disc.material.opacity = 0.08 + 0.06 * Math.random();
+      if (b.prop) {
+        const gl = jit < 0.5 ? rand(-0.06, 0.06) : 0;
+        b.prop.position.x = b.x + gl;
+        b.prop.scale.y = 1 + Math.sin(g.time * 2.6 + b.z) * 0.02;
+      }
       const now = pl.alive && Math.hypot(pl.x - b.x, pl.z - b.z) < 4;
-      if (now && !b.in) { g.fx.flicker && g.fx.flicker(0.5, b.x, b.z); g.audio.play('glitch', { vol: 0.35 }); g.px.fx.glitch = Math.max(g.px.fx.glitch, 0.5);
-        if (!this.bleedSaid) { this.bleedSaid = true; g.banner(this.war ? ['The Chorus: There you are! Come and sit down. It is nice here.', 'SIGNAL BLEED // THE LONG TABLE PERSISTS HERE'] : ['Tabs: That patch is the real Ark showing through. Look if you like.', 'T.A.B.S. // WAR LAYER EXPOSED'], 'warn', 3); } }
-      b.in = now; if (now) inside = b;
+      if (now && !b.in) {
+        g.fx.flicker && g.fx.flicker(0.5, b.x, b.z); g.audio.play('glitch', { vol: 0.35 }); g.px.fx.glitch = Math.max(g.px.fx.glitch, 0.5);
+        g.floatText(pl.x, 3.8, pl.z, this.war ? '+ MENDING & COOLING' : 'Quick hands · spice rising!', this.war ? 'good' : 'warn');
+        if (!this.bleedSaid) { this.bleedSaid = true; g.banner(this.war ? ['The Chorus: There you are! Come and sit down. It is nice here.', 'SIGNAL BLEED // THE LONG TABLE PERSISTS HERE'] : ['Tabs: That patch is the real Ark showing through. Look if you like.', 'T.A.B.S. // WAR LAYER EXPOSED'], 'warn', 3); }
+      }
+      b.in = now; if (now) { inside = b; if (Math.random() < dt * 7) g.fx.sparks(pl.x + rand(-1.2, 1.2), (b.gy || 0) + 0.6, pl.z + rand(-1.2, 1.2), 1, b.col, 3); }
       // hostiles caught in one are shown for what the other layer says they are
       for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - b.x, e.z - b.z) < 4) { if (this.war) control(e, 'slow', 0.3); else e.markT = Math.max(e.markT || 0, 0.3); }
     }
@@ -479,6 +523,8 @@ export class Content {
     this._dropSideBeacon(); for (const h of this.hazards) if (h._mark) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { report('content:disposeBeacon', e); /* gone */ } }
     for (const m of this.machines) { if (m.mesh && m.mesh.parent) g.scene.remove(m.mesh); for (const x of m.extra || []) if (x.parent) g.scene.remove(x); }
     for (const b of this.bleeds) { g.scene.remove(b.disc); this.drop(b.disc); }
+    for (const t of this.tags) { t.live = false; const L = g.markLabels, idx = L ? L.indexOf(t) : -1; if (idx >= 0) L.splice(idx, 1); }
+    this.tags.length = 0;
     for (const m of this.meshes) { if (m.parent) g.scene.remove(m); this.drop(m); }
     if (this.secret) g.scene.remove(this.secret.grp);
     Object.assign(g.env, { speed: 1, grip: 1, dark: 1, sight: 0, fog: 0, tideGrip: 1, gripNow: 1 });

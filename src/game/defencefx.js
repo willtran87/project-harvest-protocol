@@ -12,7 +12,7 @@ const WARD = 0x7fe8ff, PLATE = 0xd8dce4;
 
 export function defInit(p) {
   const S = p.stats;
-  p.wardMax = S.ward || 0; p.ward = p.wardMax; p.slipT = 0; p.wardDown = false;
+  p.wardMax = (S.ward || 0) + (p.tmWardAdd || 0); p.ward = p.wardMax; p.slipT = 0; p.wardDown = false;
   p._dfx = { plate: -9, graze: -9, ward: -9, res: -9 };
   // a resistance to shoves is the same dial a heavy frame's weight perk turns (framefx.js fxPre): whichever is stronger
   const sh = S.def && S.def.res.shove; if (sh) p.shoveK = Math.min(p.shoveK ?? 1, 1 - sh);
@@ -49,7 +49,7 @@ export function defDash(p) { if (p.stats.slip) p.slipT = p.stats.slip; }
 export function defTick(p, dt) {
   if (p.slipT > 0) p.slipT -= dt;
   if (!p.wardMax || p.ward >= p.wardMax || !p.alive) return;
-  if (p.sinceHit < DEFENCE.shield.delay) return;
+  if (p.sinceHit < Math.max(0.8, DEFENCE.shield.delay - (p.wardDelayCut || 0))) return;
   p.ward = Math.min(p.wardMax, p.ward + p.wardMax * DEFENCE.shield.fill * dt);
   if (p.ward >= p.wardMax && p.wardDown) { p.wardDown = false; const g = p.game; g.fx.ring(p.x, p.z, 2.6, 1, 0.3, WARD, 1.8, 1.2); g.audio.play('shield', { vol: 0.4, pitch: 1.6 }); g.floatText(p.x, 3.9, p.z, L('Glaze set', 'SHIELD UP'), Theme.idx ? 'grim' : 'cozy'); }
 }

@@ -207,6 +207,88 @@ export function tmTick(mech, dt, s) {
           nd.scale.set(1 + sq, 1 + sq, 1 - sq * 0.7);
           break;
         }
+        case 'exhaustCap': {
+          const hk = clamp(heat * 0.85 + actSin * 0.65, 0, 1) * live;
+          nd.rotation.x = hk * 0.92 + (heat > 0.62 ? Math.sin(t * 36 + m.side) * 0.14 * live : 0);
+          break;
+        }
+        case 'davitSwing':
+          nd.rotation.z = clamp(T.yaw * 0.85 + Math.sin(t * 2.5) * (0.06 + sp * 0.12), -0.42, 0.42) * live;
+          nd.rotation.x = (-0.08 + Math.cos(t * 2.2) * 0.06 * sp - actSin * 0.32) * live;
+          nd.rotation.y = t * 0.8 * live;
+          break;
+        case 'hoodRib': {
+          const fl = clamp((T.near || 0) * 0.55 + actSin * 0.8 + sp * 0.15, 0, 1) * live;
+          nd.rotation.y = m.side * (0.16 + fl * 0.52);
+          break;
+        }
+        case 'catapult':
+          nd.rotation.x = (-0.12 + Math.sin(t * 2.1) * 0.05 + actSin * 0.78) * live;
+          break;
+        case 'piston':
+          nd.position.z = m.baseZ - actSin * 0.24 * live;
+          break;
+        case 'triClaw':
+          nd.rotation.x = (0.14 + Math.sin(t * 2.8 + m.phase) * 0.1 - actSin * 0.42) * live;
+          break;
+        case 'twinWhip':
+          nd.rotation.y = (-m.side * (0.24 - actSin * 0.52) + Math.sin(t * (3.6 + sp * 5) + m.side) * (0.12 + sp * 0.14)) * live;
+          nd.rotation.x = Math.cos(t * 3.1 + m.side) * 0.08 * sp * live;
+          break;
+        case 'skeg':
+          nd.rotation.x = (skate || act > 0 ? -0.16 : Math.sin(t * 3) * 0.03 * sp) * live;
+          nd.rotation.z = clamp(-turn * 0.22, -0.25, 0.25) * live;
+          break;
+        case 'wheelSpin':
+          m.ang = (m.ang || 0) - dt * (1.2 + sp * 18 + (skate ? 10 : 0) + actSin * 14) * live;
+          nd.rotation.x = m.ang;
+          break;
+        case 'spoolSpin':
+          m.ang = (m.ang || 0) - dt * (0.8 + sp * 6 + (skate ? 18 : 0) + actSin * 20) * live;
+          nd.rotation.x = m.ang;
+          break;
+        case 'puffPop': {
+          const cd = (T.cdK || 0) * live;
+          const pop = Math.max(actSin, Math.sin(ready * Math.PI)) * 0.26 * live;
+          nd.scale.set(1 + pop - cd * 0.1, 1 + pop - cd * 0.1, 1 - cd * 0.34 + pop * 0.8);
+          break;
+        }
+        case 'bivalve': {
+          const open = (T.wardUp === false ? 0.08 : 0.42) + actSin * 0.22;
+          nd.rotation.x = m.side * open * live + stow * m.side * 0.08;
+          break;
+        }
+        case 'outrigger': {
+          const pl = clamp(T.plantedK || 0, 0, 1) * live;
+          nd.rotation.x = (0.18 - pl * 0.48) * live;
+          nd.rotation.y = -m.side * (0.14 + pl * 0.28) * live;
+          break;
+        }
+        case 'clapper':
+          nd.rotation.y = clamp((T.aimYaw || 0) * 0.45, -0.45, 0.45) * live;
+          nd.rotation.x = (Math.sin(t * 2.2) * 0.04 * sp + actSin * 0.42) * live;
+          break;
+        case 'fleeceSwell': {
+          const swl = (0.88 + clamp(T.chargeK || 0, 0, 1) * 0.36 + actSin * 0.2) * (1 - stow * 0.3);
+          nd.scale.setScalar(swl);
+          break;
+        }
+        case 'clapFlipper':
+          nd.rotation.y = -m.side * (0.34 - actSin * 0.48 + Math.sin(t * (3 + sp * 4)) * 0.08) * live;
+          break;
+        case 'allyTrack': {
+          const ty = T.aimActive ? clamp(T.aimYaw || 0, -1.2, 1.2) : Math.sin(t * 1.4) * 0.35;
+          T._ayaw = damp(T._ayaw || 0, ty * live, 9, dt);
+          nd.rotation.y = T._ayaw;
+          break;
+        }
+        case 'metronome': {
+          const ph = ((T.beatT !== undefined ? T.beatT : t) / 1.2) * Math.PI;
+          nd.rotation.z = Math.sin(ph) * 0.56 * live;
+          const apex = Math.pow(Math.abs(Math.sin(ph)), 8);
+          nd.scale.setScalar(1 + (apex * 0.1 + actSin * 0.2) * live);
+          break;
+        }
       }
     }
     }

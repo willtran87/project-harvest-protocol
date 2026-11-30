@@ -29,40 +29,45 @@ export const MISSIONS = [
     name: ['Course 1 // Breakfast Rush', 'Wave 1 // Ration Patio Sweep'],
     brief: ['Sleepers in frames are minding the breakfast patio for the Long Table. Send each one home: break the frame and, by every feed I have, the sleeper wakes.', 'Chorus-held frames hold the ration courtyard. Disable every frame, and walk to any pilot left lying out beside one.'],
     goal: ['Send every sleeper home', 'Disable all held frames'],
-    threats: ['drone', 'swarm', 'grunt', 'roller'],
-    roster: { lean: ['swarm', 'drone', 'grunt', 'roller'], slots: [] },
+    threats: ['drone', 'swarm', 'grunt', 'roller', 'a_brawl'],
+    newcomers: [
+      { type: 'a_brawl', wait: 24, say: ['Tabs: "A Meat Mallet. It sprints right up and swings twice. Step round the big chop."', 'T.A.B.S.: NEW CONTACT // BERSERKER FRAME. FAST GAP-CLOSER, TWO-STAGE CLEAVE. SIDESTEP THE OVERHEAD SLAM.'] },
+    ],
+    roster: { lean: ['swarm', 'drone', 'grunt', 'roller', 'a_brawl'], slots: [] },
     garrison: [[['grunt', 1], ['drone', 2]], [['swarm', 5], ['grunt', 1]]],
     intro: { type: 'roller', say: ['Tabs: "That round one is a Meatball. It rolls straight at you, so step aside."', 'T.A.B.S.: NEW CONTACT // BREACHER MINE. IT ROLLS IN A STRAIGHT LINE. SIDESTEP.'] },
-    obj: { type: 'exterminate', waves: [[['drone', 3], ['swarm', 6], ['grunt', 1]], [['grunt', 3], ['drone', 3], ['swarm', 4], ['flak', 1]], [['grunt', 4], ['roller', 3], ['flak', 1]]] },
+    obj: { type: 'exterminate', waves: [[['drone', 3], ['swarm', 6], ['grunt', 1]], [['grunt', 3], ['drone', 3], ['swarm', 4], ['flak', 1]], [['grunt', 3], ['roller', 3], ['flak', 1], ['a_brawl', 1]]] },
   },
   {
     id: 'm2', arena: 'docks', tod0: 0.1, tod1: 0.4, seed: 23, reward: 650, par: 300, layout: 'piers', shape: 'islands', sets: ['truck', 'tower'],
     name: ['Course 2 // Catch of the Day', 'Wave 2 // Protein Dock Uplink'],
     brief: ['Four crates of the morning catch are still out on the piers. Fetch each one and carry it to the big pot. The market will object.', 'Four signal boosters are stranded on the piers. Haul each one to the uplink so Tabs can reach the sleepers in the sealed sectors.'],
     goal: ['Fetch the morning catch', 'Recover the signal boosters'],
-    threats: ['turret', 'grunt', 'drone', 'flak'],
+    threats: ['turret', 'grunt', 'drone', 'flak', 'a_trapper', 'a_brawl'],
     newcomers: [
+      { type: 'a_trapper', wait: 24, say: ['Tabs: "A Syrup Slinger. It tosses sticky tarts ahead of your feet. Step in one and you are stuck fast, so pop them early."', 'T.A.B.S.: NEW CONTACT // SNARE FRAME. LAYS JAW SNARES IN YOUR PATH. TRIGGERS PIN AND JAM THRUSTERS. CLEAR THEM FROM RANGE.'] },
       { type: 'a_split', wait: 30, say: ['Tabs: "A Big Dumpling. Send it home and two little ones hop out, so leave room."', 'T.A.B.S.: NEW CONTACT // FISSION FRAME. IT DIVIDES WHEN IT GOES DOWN. EXPECT TWO MORE.'] },
       { type: 'a_jump', wait: 34, say: ['Tabs: "A Popcorn Hopper. It leaps to the ring on the floor. Step out of the ring."', 'T.A.B.S.: NEW CONTACT // VAULT FRAME. IT LANDS ON THE MARKED CIRCLE. BE OUTSIDE IT.'] },
     ],
-    roster: { lean: ['turret', 'flak', 'drone'], slots: [['a_split', 1, 0.35], ['a_jump', 1, 0.45]] }, // dug-in defenders on the piers, with flyers over the water
-    garrison: [[['turret', 1], ['grunt', 2]], [['flak', 1], ['drone', 2], ['grunt', 1]], [['turret', 1], ['drone', 2]], [['grunt', 2], ['flak', 1]]],
-    patrol: [[['drone', 3]], [['grunt', 2]]],
+    roster: { lean: ['turret', 'flak', 'drone', 'a_brawl'], slots: [['a_trapper', 2, 0.25], ['a_brawl', 2, 0.15], ['a_split', 1.2, 0.35], ['a_jump', 1.5, 0.4]] }, // dug-in defenders on the piers, trappers and brawlers pressing the lanes
+    garrison: [[['turret', 1], ['grunt', 2]], [['flak', 1], ['a_trapper', 1], ['grunt', 1]], [['turret', 1], ['drone', 2]], [['grunt', 2], ['a_brawl', 1]]],
+    patrol: [[['drone', 3]], [['grunt', 1], ['a_brawl', 1]]],
     intro: { type: 'flak', say: ['Tabs: "A Popper. Lovely up close, so do keep your distance."', 'T.A.B.S.: NEW CONTACT // BREACH FRAME. SHORT REACH, WIDE SPREAD. KEEP YOUR RANGE.'] },
-    obj: { type: 'deliver', count: 4, ambush: [['grunt', 2], ['flak', 1], ['drone', 2]], director: { pool: [['drone', 4], ['grunt', 5], ['flak', 4], ['swarm', 2], ['turret', 1, 0.25], ['bomber', 1, 0.5]], every: [9.5, 6.5], size: [3, 4], cap: 13, swarmCap: 8, pace: { quiet: [16, 11], skirmish: [24, 30] } } },
+    obj: { type: 'deliver', count: 4, ambush: [['grunt', 1], ['a_brawl', 1], ['a_trapper', 1], ['drone', 2]], director: { pool: [['drone', 3], ['grunt', 4], ['flak', 4], ['swarm', 2], ['turret', 1, 0.25], ['bomber', 1, 0.5]], every: [9.5, 6.5], size: [3, 4], cap: 13, swarmCap: 8, pace: { quiet: [16, 11], skirmish: [24, 30] } } },
   },
   {
     id: 'm3', arena: 'festival', tod0: 0.3, tod1: 0.6, seed: 37, reward: 800, par: 220, layout: 'ring', shape: 'lake', sets: ['gazebo', 'statue'],
     name: ['Course 3 // Street Festival', 'Wave 3 // Carnival Lockdown'],
     brief: ['The festival is the nicest part of the dream. Three stalls need minding: stand by each one until it has sold out, and do not sit down.', 'Hold three checkpoints, one after another, to lock the Chorus out of the carnival district. Every held frame nearby will come for you.'],
     goal: ['Mind the stalls', 'Capture the checkpoints'],
-    threats: ['drone', 'grunt', 'roller', 'flak'],
+    threats: ['drone', 'grunt', 'roller', 'flak', 'a_trapper', 'a_tether'],
     newcomers: [
+      { type: 'a_tether', wait: 26, say: ['Tabs: "A Taffy Puller. It holds you on a string. Hop twice, or duck behind something."', 'T.A.B.S.: NEW CONTACT // LEASH FRAME. HOLDS YOU IN RANGE. STRAIN TWICE WITH DASH OR BREAK LINE OF SIGHT.'] },
       { type: 'a_miner', wait: 30, say: ['Tabs: "A Crumb Dropper. It leaves hot crumbs about. Pop one early or walk away from it."', 'T.A.B.S.: NEW CONTACT // SAPPER FRAME. TIMED CHARGES. SHOOT ONE TO DEFUSE IT OR LEAVE THE RING.'] },
       { type: 'a_burrow', wait: 34, say: ['Tabs: "A Truffle Pig. Watch the crack in the floor. When it stops, move."', 'T.A.B.S.: NEW CONTACT // BORER FRAME. FOLLOW THE GROUND CRACK. WHEN IT STOPS, MOVE.'] },
       { type: 'v_bike', wait: 40, say: ['Tabs: "A Delivery Scooter. It rides rings round you and drops hot crumbs. Pop the crumbs, sidestep its line."', 'T.A.B.S.: NEW CONTACT // OUTRIDER. IT CIRCLES AND DROPS TIMED CHARGES. SIDESTEP ITS LINE.'] },
     ],
-    roster: { lean: ['charger', 'roller', 'swarm'], slots: [['a_miner', 1, 0.4], ['a_burrow', 1, 0.5], ['a_jump', 1, 0.2], ['scuttler', 2, 0.2], ['v_bike', 1, 0.55]] }, // rushers who want onto the stall
+    roster: { lean: ['charger', 'roller', 'a_brawl', 'swarm'], slots: [['a_trapper', 1.8, 0.15], ['a_tether', 1.4, 0.3], ['a_miner', 1.5, 0.35], ['a_burrow', 1.4, 0.45], ['a_jump', 1.5, 0.15], ['a_brawl', 2, 0.1], ['scuttler', 2, 0.2], ['v_bike', 1, 0.55]] }, // rushers and trappers who want onto the stall
     garrison: [[['roller', 2], ['grunt', 1]], [['charger', 1], ['swarm', 4]], [['grunt', 1], ['roller', 2]]],
     patrol: [[['charger', 1], ['grunt', 1]]],
     intro: { type: 'charger', say: ['Tabs: "Stampede. It lowers its head before it runs. Be elsewhere when it arrives."', 'T.A.B.S.: NEW CONTACT // RAM FRAME. IT MARKS A LANE, THEN RUNS IT. LEAVE THE LANE.'] },
@@ -79,7 +84,7 @@ export const MISSIONS = [
       { type: 'a_wall', wait: 36, say: ['Tabs: "Tray Twins. All tray from the front. Go round, or send one home and the other wobbles."', 'T.A.B.S.: NEW CONTACT // PHALANX PAIR. FRONT IS PLATE. FLANK, OR DROP ONE TO STAGGER THE OTHER.'] },
       { type: 'v_ram', wait: 40, say: ['Tabs: "A Hurry Truck. It runs straight down the stripe on the floor. Let it meet a wall and it sits down dizzy."', 'T.A.B.S.: NEW CONTACT // RAM TRUCK. IT RUNS THE MARKED LANE. BAIT IT INTO A WALL TO STUN IT.'] },
     ],
-    roster: { lean: ['shield', 'sniper', 'medic'], slots: [['a_hook', 1, 0.3], ['a_split', 1, 0.2], ['v_ram', 0.6, 0.5], ['v_bike', 0.6, 0.4]] }, // a formation: a wall, a long gun behind it, and someone mending both
+    roster: { lean: ['shield', 'sniper', 'medic', 'a_brawl'], slots: [['a_hook', 1.5, 0.25], ['a_trapper', 1.5, 0.2], ['a_tether', 1, 0.2], ['a_brawl', 1.5, 0.15], ['a_split', 1, 0.2], ['v_ram', 0.6, 0.5], ['v_bike', 0.6, 0.4]] }, // a formation: a wall, a long gun behind it, and trappers/hooks holding you for the front line
     garrison: [[['shield', 2], ['sniper', 1]], [['medic', 1], ['grunt', 1]], [['sniper', 1]]], // the first post is a shield wall with a long gun behind it (cmb-squads: the wall mission's posts read as walls; was grunt + sniper). Otherwise plated fronts kept to the waves: with sturdier frames (data/tough.js) four of them made this the longest mission
     patrol: [[['grunt', 2]]],
     intro: { type: 'shield', say: ['Tabs: "A Pie Guard. The front of it is all crust. Do go round."', 'T.A.B.S.: NEW CONTACT // BULWARK FRAME. FRONT PLATE STOPS EVERYTHING. FLANK IT.'] },
@@ -91,7 +96,7 @@ export const MISSIONS = [
     // rounds' kills and the posts near the landing ground drop no repair orb, and from the last round on nothing does, until the
     // ace has landed (battle.js leanMend; earlier quiet moments keep theirs). (A fourth round, a hunter pair, was tried: one reading-player run in three then reached
     // the ace at 41% and lost.)
-    obj: { type: 'hunt', waves: [[['shield', 2], ['bomber', 1]], [['grunt', 2], ['flak', 1], ['sniper', 1]], [['shield', 2], ['bomber', 1], ['sniper', 1]]], gaps: [8, 2], carry: [0, 1], leanMend: true, boss: 'elite', bossOpts: { dmgMul: 0.6, hpMul: 0.8 }, escorts: [['grunt', 1]] }, // bossOpts: bot lost 131-159% of hull here (one loss in three) before the trim
+    obj: { type: 'hunt', waves: [[['shield', 2], ['bomber', 1]], [['grunt', 1], ['a_brawl', 1], ['flak', 1], ['a_trapper', 1]], [['shield', 2], ['bomber', 1], ['sniper', 1]]], gaps: [8, 2], carry: [0, 1], leanMend: true, boss: 'elite', bossOpts: { dmgMul: 0.6, hpMul: 0.8 }, escorts: [['grunt', 1]] }, // bossOpts: bot lost 131-159% of hull here (one loss in three) before the trim
   },
   {
     id: 'm5', arena: 'peak', tod0: 0.45, tod1: 0.75, seed: 53, reward: 1600, par: 210, breaksReality: true, layout: 'open', shape: 'arena',
@@ -109,13 +114,12 @@ export const MISSIONS = [
     threats: ['flak', 'sniper', 'mortar', 'heavy', 'drone'],
     newcomers: [
       { type: 'a_spot', wait: 26, say: ['Tabs: "A Bell Ringer. When it rings, something drops on the ring. Shoo it off and nothing drops."', 'T.A.B.S.: NEW CONTACT // SPOTTER DRONE. IT MARKS YOU FOR A STRIKE. DOWN IT AND THE STRIKE IS OFF.'] },
-      { type: 'a_tether', wait: 32, say: ['Tabs: "A Taffy Puller. It holds you on a string. Dash, or duck behind something."', 'T.A.B.S.: NEW CONTACT // LEASH FRAME. IT HOLDS YOU IN PLACE. DASH OR BREAK LINE OF SIGHT.'] },
       { type: 'a_hazard', wait: 32, say: ['Tabs: "A Spill Sprite. It knocks things over near you and leaves a mess. Mind the puddle."', 'T.A.B.S.: NEW CONTACT // SABOTEUR FRAME. IT RIGS COVER AND DENIES GROUND. LEAVE THE PATCH.'] },
       { type: 'v_gunship', wait: 38, say: ['Tabs: "A Kite Blimp. It floats over along the stripe and sprinkles as it goes. Step off the stripe."', 'T.A.B.S.: NEW CONTACT // GUNSHIP. IT STRAFES THE MARKED LANE. LEAVE THE LANE. ITS ENGINES CAN BE SHOT OUT.'] },
       { type: 'v_van', wait: 38, say: ['Tabs: "A Sweet Van. When its ring closes, little ones hop out. Give it a tap while it is winding up."', 'T.A.B.S.: NEW CONTACT // DISPENSER VAN. IT RELEASES SWARM UNITS. HIT IT DURING THE CHARGE TO JAM IT.'] },
       { type: 'a_decoy', wait: 40, say: ['Tabs: "A Trickster. It draws pretend circles near you. The faint, flickering ones are only for show. Shoo it off and they go."', 'T.A.B.S.: NEW CONTACT // SPOOF DRONE. HOLLOW, FLICKERING MARKS ARE FALSE. NOTHING LANDS. DOWN THE DRONE AND THEY CLEAR.'] },
     ],
-    roster: { lean: ['mortar', 'sniper', 'flak'], slots: [['a_spot', 2, 0.2], ['a_tether', 1, 0.4], ['a_hazard', 1, 0.5], ['a_hook', 1, 0.3], ['v_gunship', 0.5, 0.55], ['v_van', 0.5, 0.6]] }, // long guns across the ring road: the danger is where you are going, not where you are
+    roster: { lean: ['mortar', 'sniper', 'flak', 'a_trapper'], slots: [['a_spot', 2, 0.2], ['a_trapper', 1.8, 0.15], ['a_tether', 1.5, 0.25], ['a_brawl', 1.8, 0.2], ['a_hazard', 1.4, 0.45], ['a_hook', 1.4, 0.25], ['v_gunship', 0.5, 0.55], ['v_van', 0.5, 0.6]] }, // long guns and snares across the ring road: the danger is where you are going, not where you are
     garrison: [[['mortar', 1], ['flak', 1]], [['shield', 2], ['sniper', 1], ['grunt', 1]], [['turret', 2]]], // (the first post is replaced by the taught lancer nest) the second is a shield wall with a long gun behind it (cmb-squads; was sniper + 2 grunts)
     patrol: [[['flak', 2]], [['drone', 3]]],
     intro: { type: 'mortar', say: ['Tabs: "A Ladle. It serves from a long way off. Mind the circles on the floor."', 'T.A.B.S.: NEW CONTACT // MORTAR FRAME. INDIRECT. THE CIRCLE ON THE GROUND IS WHERE IT LANDS.'] },
@@ -135,7 +139,7 @@ export const MISSIONS = [
       { type: 'v_harvest', wait: 44, say: ['Tabs: "A Tidy Cart. It is clearing the tables early. Stop it before it leaves and it pays up."', 'T.A.B.S.: NEW CONTACT // HARVESTER. IT COLLECTS WHOEVER IS LYING OUT. STOP IT AND THEY COME BACK.'] },
       { type: 'a_jam', wait: 44, say: ['Tabs: "A Steam Kettle. It fogs up a patch of the little map. The kettle is somewhere in the steam. Find it and give it a tap."', 'T.A.B.S.: NEW CONTACT // JAMMER DRONE. IT BLANKS A PATCH OF THE MINIMAP. THE EMITTER IS INSIDE THE PATCH. FIND IT. STOP IT.'] },
     ],
-    roster: { lean: ['heavy', 'charger', 'roller', 'flamer'], slots: [['a_stalk', 1, 0.35], ['a_lull', 1, 0.45], ['a_burrow', 1, 0.2], ['v_relay', 0.5, 0.55]] }, // things that walk at the float and have to be stopped short of it
+    roster: { lean: ['heavy', 'charger', 'a_brawl', 'roller', 'flamer'], slots: [['a_brawl', 2, 0.1], ['a_trapper', 1.6, 0.2], ['a_tether', 1.2, 0.25], ['a_stalk', 1.2, 0.35], ['a_lull', 1.2, 0.45], ['a_burrow', 1.2, 0.2], ['v_relay', 0.5, 0.55]] }, // things that walk at the float and have to be stopped short of it
     garrison: [[['heavy', 1], ['grunt', 1]], [['charger', 1], ['roller', 2]], [['flamer', 1], ['grunt', 1]]],
     patrol: [[['roller', 3]]],
     intro: { type: 'heavy', say: ['Tabs: "A Casserole. Slow, and it takes a great deal of finishing."', 'T.A.B.S.: NEW CONTACT // SIEGE FRAME. SLOW, THICK PLATE, LONG BURSTS. DO NOT TRADE WITH IT.'] },
@@ -151,7 +155,7 @@ export const MISSIONS = [
     newcomers: [
       { type: 'a_conduct', wait: 30, say: ['Tabs: "The Bandleader. Everyone near it keeps its beat. Send it home first and they all trip."', 'T.A.B.S.: NEW CONTACT // CONDUCTOR FRAME. NEARBY FRAMES ACT ON ITS BEAT. DOWN IT AND THEY STAGGER.'] },
     ],
-    roster: { lean: ['carrier', 'flamer', 'shield', 'turret'], slots: [['a_conduct', 1, 0.4], ['a_lull', 1, 0.3], ['v_ram', 0.35, 0.4], ['v_van', 0.35, 0.5]] }, // a held door: nests, heat and plate, and things that make more things
+    roster: { lean: ['carrier', 'flamer', 'shield', 'a_brawl', 'turret'], slots: [['a_conduct', 1.2, 0.4], ['a_trapper', 1.4, 0.2], ['a_brawl', 1.5, 0.15], ['a_lull', 1, 0.3], ['v_ram', 0.35, 0.4], ['v_van', 0.35, 0.5]] }, // a held door: nests, heat and plate, and things that make more things
     garrison: [[['shield', 2], ['sniper', 1], ['grunt', 1]], [['flamer', 1], ['a_lull', 1]], [['turret', 2]]], // a shield wall with a long gun behind (cmb-squads; was carrier + shield: the carrier is still met as the newcomer)
     patrol: [[['flamer', 1], ['grunt', 1]]],
     intro: { type: 'carrier', say: ['Tabs: "Mother Hen. She keeps sending the little ones out. See to her first."', 'T.A.B.S.: NEW CONTACT // CARRIER FRAME. IT LAUNCHES DRONES UNTIL IT IS DOWN. PRIORITY.'] },
@@ -170,7 +174,7 @@ export const MISSIONS = [
     newcomers: [
       { type: 'a_relink', wait: 30, say: ['Tabs: "A Table Setter. It tidies up after you and sets the little ones back out. Interrupt it."', 'T.A.B.S.: NEW CONTACT // RELINK FRAME. IT RESTORES DOWNED UNITS. A SOLID HIT BREAKS THE CHANNEL.'] },
     ],
-    roster: { lean: ['blinker', 'charger', 'swarm'], slots: [['a_relink', 1, 0.3], ['a_conduct', 1, 0.45], ['a_split', 2, 0.1], ['a_jump', 2, 0], ['a_miner', 1, 0.2], ['a_spot', 1, 0.3], ['hopper', 2, 0], ['scuttler', 2, 0], ['v_bike', 0.6, 0.2], ['v_relay', 0.4, 0.4], ['v_gunship', 0.4, 0.5]] }, // everything at once, and some of it will not stay where you saw it
+    roster: { lean: ['blinker', 'charger', 'a_brawl', 'swarm'], slots: [['a_brawl', 2, 0], ['a_trapper', 1.6, 0.1], ['a_tether', 1.2, 0.15], ['a_relink', 1, 0.3], ['a_conduct', 1, 0.45], ['a_split', 2, 0.1], ['a_jump', 2, 0], ['a_miner', 1.2, 0.2], ['a_spot', 1, 0.3], ['hopper', 2, 0], ['scuttler', 2, 0], ['v_bike', 0.6, 0.2], ['v_relay', 0.4, 0.4], ['v_gunship', 0.4, 0.5]] }, // everything at once, and some of it will not stay where you saw it
     intro: { type: 'blinker', say: ['Tabs: "Sugar Rush. It is never where you last saw it. Watch for where it lands."', 'T.A.B.S.: NEW CONTACT // PHASE FRAME. IT RELOCATES. THE MARK ON THE GROUND IS THE EXIT POINT.'] },
     // (cmb-squads) timed so the last rush is over (2.5 + 28 + 12 + 28 + 12 + 14 = 96.5 s) before the crawler arrives at 105 s
     // (vehmissions.js VEHM.crawler.at); whatever of it is still up then falls back to the crawler's flanks and fires only marked shots (bosscover.js)

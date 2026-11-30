@@ -28,23 +28,99 @@ const frontFirst = (units) => units.slice().sort((a, b) => (ORDER[a.role] ?? 1) 
 // ---------------------------------------------------------------------------------------------------- props, made at set-up
 function shipModel(war) {
   const b = new Builder();
-  if (war) { // a slab-sided dropship: raked nose, twin engines on stub wings, a lit bay underneath
-    b.cbox(0x5a606c, 2.6, 1.1, 5.2, 0, 0, 0, 0.14); b.cbox(0x3a3e46, 1.9, 0.6, 2.0, 0, 0.75, 1.1, 0.1); b.box(0x2c3036, 1.7, 0.3, 0.9, 0, 0.6, 2.3);
-    for (const s of [-1, 1]) { b.box(0x5a606c, 1.5, 0.18, 1.5, s * 1.9, 0.15, -0.5); b.cyl(0x474c56, 0.6, 0.6, 2.2, 8, s * 2.6, 0.15, -0.5, H2); b.gcyl(0xff78dc, 1.8, 0.42, 0.42, 0.12, 8, s * 2.6, 0.15, -1.66, H2); b.gbox(0xffd020, 1.4, 0.1, 0.1, 1.2, s * 1.32, 0.3, 1.2); }
-    b.gbox(0xff4030, 1.7, 1.5, 0.06, 3.0, 0, -0.58, -0.2); b.box(0x2c3036, 0.2, 0.9, 1.2, 0, 0.9, -2.2);
-  } else { // a delivery blimp: a fat two-tone balloon over a wicker basket, with a ribboned tail
-    b.ball(0xff8ab0, 1.7, 2, 0, 1.9, 0, 1, 0.82, 1.75); b.ball(0xfff2d8, 1.72, 2, 0, 1.9, 0, 0.42, 0.83, 1.77); b.ball(0xffd84a, 0.5, 1, 0, 1.9, 2.95);
-    b.cbox(0xc48a52, 1.7, 0.85, 2.6, 0, -0.35, 0, 0.12); b.box(0xfff2d8, 1.8, 0.14, 2.7, 0, 0.1, 0);
-    for (const s of [-1, 1]) for (const q of [-1, 1]) b.cyl(0xfff6dc, 0.04, 0.04, 1.3, 5, s * 0.7, 0.7, q * 1.05);
-    b.cone(0xff6f91, 0.7, 1.2, 4, 0, 1.9, -3.3, -H2); b.gbox(0xffe9a0, 1.3, 1.3, 0.06, 2.0, 0, -0.8, 0);
+  if (war) {
+    // VTOL assault dropship: chined armoured hull, stepped flight deck, gull-wing tilt-nacelles, V-tail, chin FLIR & belly bay
+    const hull = 0x565d6a, mid = 0x3d424c, dark = 0x1b1e24, chr = 0x8a92a0, pink = 0xff78dc, haz = 0xffd020;
+    b.cbox(hull, 2.56, 1.08, 4.9, 0, 0, -0.1, 0.14);
+    b.tbox(hull, 2.42, 1.45, 0.96, 0.48, 0.72, 0, -0.04, 3.0, H2, 0, 0, 0, -0.16);
+    b.tbox(mid, 1.92, 0.58, 2.15, 0.76, 0.78, 0, 0.74, 0.95, 0, 0, 0, 0, -0.14);
+    b.gbox(0xff5a36, 2.1, 1.24, 0.18, 0.08, 0, 0.76, 1.98, -0.22);
+    b.box(dark, 0.08, 0.22, 0.1, 0, 0.76, 2.0, -0.22);
+    b.tbox(mid, 1.64, 1.25, 0.88, 0.62, 0.76, 0, 0.1, -3.05, -H2, 0, 0, 0, 0.14);
+    b.ball(dark, 0.28, 1, 0, -0.52, 2.85);
+    b.gball(0xff4030, 2.4, 0.11, 0, 0, -0.56, 3.08);
+    b.gbox(pink, 1.7, 0.14, 0.08, 3.4, 0, 0.58, -0.8);
+    b.cyl(chr, 0.035, 0.05, 1.15, 5, -0.55, 1.28, -0.35);
+    b.gball(pink, 2.4, 0.09, 0, -0.55, 1.88, -0.35);
+    for (const s of [-1, 1]) {
+      // Gull-wing stub + tilt turbofan nacelle + intake ring + afterburner
+      b.cbox(hull, 1.56, 0.2, 1.42, s * 1.88, 0.24, -0.38, 0.04, 0, 0, s * -0.08);
+      b.cbox(mid, 0.78, 0.74, 2.36, s * 2.68, 0.16, -0.42, 0.1);
+      b.cyl(dark, 0.52, 0.58, 2.44, 10, s * 2.68, 0.16, -0.42, H2);
+      b.torus(chr, 0.54, 0.045, s * 2.68, 0.16, 0.78, 0, 0, 0, 10);
+      b.cone(mid, 0.2, 0.34, 8, s * 2.68, 0.16, 0.92, H2);
+      b.gcyl(pink, 2.0, 0.42, 0.42, 0.12, 10, s * 2.68, 0.16, -1.68, H2);
+      b.gball(s < 0 ? 0xff4030 : 0x4ae88a, 2.2, 0.09, 0, s * 3.12, 0.22, -0.42);
+      // Canted V-tail stabilizer + side troop bay door & hazard stripe
+      b.tbox(mid, 0.14, 1.32, 1.18, 0.6, 0.58, s * 0.78, 0.86, -3.12, 0, 0, s * -0.34, 0, -0.2);
+      b.cbox(mid, 0.08, 0.68, 1.65, s * 1.3, -0.04, -0.25, 0.02);
+      b.gbox(haz, 1.5, 0.08, 0.1, 1.35, s * 1.32, 0.34, 1.15);
+      for (let k = 0; k < 4; k++) b.box(k % 2 ? dark : haz, 0.07, 0.14, 0.24, s * 1.31, -0.42, -0.8 + k * 0.36);
+    }
+    // Recessed glowing drop-bay & hydraulic clamps underneath
+    b.cbox(dark, 1.74, 0.16, 3.24, 0, -0.54, -0.2, 0.03);
+    b.gbox(0xff4030, 1.9, 1.44, 0.06, 2.88, 0, -0.61, -0.2);
+    for (const z of [-1.35, 0, 1.05]) b.box(mid, 1.68, 0.08, 0.12, 0, -0.62, z);
+  } else {
+    // Festive delivery dirigible: gored envelope, mooring cone, cruciform fins, twin outrigger props & mahogany gondola
+    const envA = 0xff8ab0, envB = 0xfff4e0, gold = 0xffd84a, wood = 0xb87c44, woodD = 0x7e4e28, red = 0xd8442f;
+    b.ball(envA, 1.72, 2, 0, 2.02, 0, 1.02, 0.84, 1.82);
+    for (let i = 0; i < 5; i++) b.torus(i % 2 ? envB : gold, 1.54 - Math.abs(i - 2) * 0.22, 0.065, 0, 2.02, -1.9 + i * 0.95, 0, 0, 0, 14);
+    b.cone(gold, 0.48, 0.72, 10, 0, 2.02, 3.28, H2);
+    b.cyl(woodD, 0.04, 0.05, 0.7, 6, 0, 2.02, 3.72, H2);
+    for (let i = 0; i < 4; i++) {
+      const a = i * H2 + 0.785;
+      b.tbox(i % 2 ? red : gold, 0.1, 1.18, 1.24, 1, 0.36, Math.cos(a) * 0.78, 2.02 + Math.sin(a) * 0.78, -2.85, 0, 0, a - H2, 0, -0.32);
+    }
+    // Boat-tailed gondola cabin, windows, awning, rigging cables & outrigger prop pods
+    b.cbox(wood, 1.64, 0.82, 2.64, 0, -0.34, 0, 0.12);
+    b.tbox(wood, 1.54, 0.66, 0.76, 0.42, 0.78, 0, -0.32, 1.62, H2, 0, 0, 0, -0.08);
+    b.cbox(envB, 1.78, 0.14, 2.78, 0, 0.1, 0, 0.04);
+    b.box(0x9ad8ff, 1.32, 0.32, 0.06, 0, -0.14, 1.82, -0.18);
+    for (const s of [-1, 1]) {
+      for (const z of [-0.75, 0, 0.75]) b.torus(gold, 0.16, 0.035, s * 0.83, -0.26, z, 0, H2, 0, 8);
+      for (const q of [-1.05, 0, 1.05]) b.cyl(woodD, 0.035, 0.035, 1.38, 5, s * 0.72, 0.76, q);
+      b.box(woodD, 0.72, 0.08, 0.12, s * 1.14, -0.18, -0.35);
+      b.cyl(envB, 0.24, 0.2, 0.74, 10, s * 1.52, -0.18, -0.35, H2);
+      b.cone(red, 0.14, 0.22, 8, s * 1.52, -0.18, 0.12, H2);
+      for (let rb = 0; rb < 3; rb++) b.box(woodD, 0.78, 0.04, 0.09, s * 1.52, -0.18, 0.16, 0, 0, rb * 1.05);
+      for (let k = 0; k < 5; k++) b.cone([envA, gold, 0x9ad8ff][k % 3], 0.14, 0.28, 4, s * 0.86, 0.02, -0.96 + k * 0.48, Math.PI);
+    }
+    b.gbox(0xffe9a0, 1.5, 1.24, 0.07, 1.96, 0, -0.78, 0);
   }
   const o = b.build(); o.traverse((/** @type {any} */ m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = false; m.frustumCulled = false; } });
   return o;
 }
 function canopyModel(war) {
   const b = new Builder();
-  if (war) { b.torus(0x474c56, 1.25, 0.11, 0, 1.6, 0); b.gcyl(0xff78dc, 1.5, 1.05, 1.05, 0.05, 12, 0, 1.6, 0); for (let i = 0; i < 3; i++) { const a = i * 2.094; b.cyl(0x9aa2b0, 0.03, 0.03, 1.9, 4, Math.cos(a) * 0.62, 0.8, Math.sin(a) * 0.62, 0, 0, 0); } b.gball(0xffd020, 1.6, 0.16, 1, 0, 1.75, 0); } // a grav-chute: a lit ring on three struts
-  else { b.ball(0xff8ab0, 1.15, 2, 0, 2.7, 0, 1, 1.12, 1); b.ball(0xfff2d8, 1.17, 2, 0, 2.7, 0, 0.36, 1.13, 1.02); b.cone(0xff6f91, 0.2, 0.3, 6, 0, 1.4, 0, Math.PI); for (let i = 0; i < 3; i++) { const a = i * 2.094; b.cyl(0xfff6dc, 0.025, 0.025, 1.5, 4, Math.cos(a) * 0.4, 0.7, Math.sin(a) * 0.4); } } // a party balloon on three strings
+  if (war) {
+    // Grav-chute rig: armored repulsor ring, 4 radial thruster nozzles, central telemetry core & 4 angled suspension struts
+    b.torus(0x474c56, 1.26, 0.11, 0, 1.62, 0, H2, 0, 0, 14);
+    b.torus(0x23262e, 0.72, 0.06, 0, 1.66, 0, H2, 0, 0, 10);
+    b.gcyl(0xff78dc, 1.7, 1.06, 1.06, 0.055, 12, 0, 1.6, 0);
+    b.cyl(0x3a3e46, 0.34, 0.4, 0.24, 8, 0, 1.74, 0);
+    b.gball(0xffd020, 2.0, 0.16, 1, 0, 1.94, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = i * H2 + 0.4, cx = Math.cos(a), cz = Math.sin(a);
+      b.cbox(0x3a3e46, 0.28, 0.24, 0.36, cx * 1.28, 1.64, cz * 1.28, 0.04, 0, -a, 0);
+      b.gcyl(0x4ad8ff, 2.0, 0.11, 0.11, 0.06, 8, cx * 1.28, 1.49, cz * 1.28);
+      b.box(0x8a92a0, 0.92, 0.05, 0.06, cx * 0.82, 1.65, cz * 0.82, 0, -a, 0);
+      b.cyl(0x9aa2b0, 0.028, 0.028, 1.75, 4, cx * 0.56, 0.82, cz * 0.56, cz * -0.18, 0, cx * 0.18);
+    }
+  } else {
+    // Festive balloon cluster: gored main balloon with equatorial band, 2 accent balloons, wicker collar & 4 cords
+    b.ball(0xff8ab0, 1.14, 2, 0, 2.74, 0, 1, 1.14, 1);
+    b.torus(0xffd84a, 1.12, 0.05, 0, 2.74, 0, H2, 0, 0, 14);
+    for (let i = 0; i < 3; i++) b.torus(0xfff4e0, 1.14, 0.032, 0, 2.74, 0, 0, (i / 3) * Math.PI, 0, 14);
+    b.cone(0xd8442f, 0.22, 0.28, 8, 0, 1.48, 0, Math.PI);
+    b.ball(0x9ad8ff, 0.46, 1, 0.92, 2.25, 0.32, 1, 1.15, 1);
+    b.ball(0xffd84a, 0.42, 1, -0.88, 2.32, -0.28, 1, 1.15, 1);
+    b.torus(0xc48a52, 0.42, 0.04, 0, 1.38, 0, H2, 0, 0, 10);
+    for (let i = 0; i < 4; i++) {
+      const a = i * H2 + 0.4;
+      b.cyl(0xfff6dc, 0.024, 0.024, 1.46, 4, Math.cos(a) * 0.4, 0.72, Math.sin(a) * 0.4);
+    }
+  }
   const o = b.build(); o.traverse((/** @type {any} */ m) => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; } });
   return o;
 }

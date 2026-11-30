@@ -43,7 +43,7 @@ declare namespace HP {
   interface HeadPart extends PartBase { kind: 'head'; armor: number; weight: number; power: number; radar: number; crit: number; spread: number; lock: number; forms?: string[]; sig?: string; sigKey?: string }
   interface CorePart extends PartBase { kind: 'core'; armor: number; weight: number; powerOut: number; energy: number; regen: number; cooling: number; heatCap: number; forms?: string[]; sig?: string; sigKey?: string }
   interface ArmsPart extends PartBase { kind: 'arms'; armor: number; weight: number; power: number; rof: number; spread: number; melee: number }
-  interface LegsPart extends PartBase { kind: 'legs'; armor: number; weight: number; power: number; load: number; speed: number; accel: number; turn: number; dash: Dash; fly?: number }
+  interface LegsPart extends PartBase { kind: 'legs'; armor: number; weight: number; power: number; load: number; speed: number; accel: number; turn: number; dash: Dash; fly?: number; amphib?: number }
   type WeaponKind = 'bullet' | 'flame' | 'shell' | 'blade' | 'laser' | 'missile' | 'plasma' | 'rail' | 'lob';
   interface WeaponPart extends PartBase {
     kind: 'weapon'; weight: number; power: number;
@@ -109,6 +109,7 @@ declare namespace HP {
     sigs: Record<string, number>;
     kit: string | null; optic: string | null; reactor: string | null;
     wperk: 'light' | 'heavy' | null;
+    headSig?: { id: string; k: string; v: number; n: [string, string]; d: [string, string] };
     limbs: Array<{ id: string; k: string; [more: string]: any }>;
     def: { pts: Record<DefType, number>; res: Record<string, number>; type: DefType | null };
     plate: number; ward: number; graze: number; slip: number; dashCut: number;

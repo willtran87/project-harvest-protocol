@@ -30,8 +30,8 @@ export function rankOf(e) {
   return null;
 }
 
-// mid-way through a marked move: a boss or a guard sees it through (its intended openings still work: kind 'open')
-const busy = (e) => !!(e.mv || e.M || (e._bm && e._bm.ch) || e.tellT > 0);
+// mid-way through a marked move: hostiles see committed telegraphs through unless guard-broken (kind 'open')
+const busy = (e) => !!(e.mv || e.M || (e._bm && e._bm.ch) || (rankOf(e) && e.tellT > 0));
 
 function resist(e) {
   const c = cc(e), t = now(e), g = e.game;
@@ -48,17 +48,18 @@ export function control(e, kind, sec) {
   if (kind !== 'hold' && e.unfoldMul > 0 && guarded(e)) return 0; // still arriving: nothing takes hold of it until it can act (arrival.js)
   const rank = CONTROL.off ? null : rankOf(e);
   if (kind === 'slow') { e.slowT = Math.max(e.slowT || 0, sec); return sec; }
-  if (!rank || kind === 'hold') { e.stunT = Math.max(e.stunT || 0, sec); return sec; }
-  const T = CONTROL.tier[rank], c = cc(e), t = now(e);
+  if (CONTROL.off || kind === 'hold') { e.stunT = Math.max(e.stunT || 0, sec); return sec; }
+  const T = CONTROL.tier[rank || 'ordinary'], c = cc(e), t = now(e);
   if (kind === 'open') { e.stunT = Math.max(e.stunT || 0, sec); c.imm = Math.max(c.imm, t + sec + T.immune); return sec; }
   if (kind === 'flinch' || kind === 'stagger') {
+    if (e.mv && !e._mvBreak) return 0; // committed wind-up poise: ordinary reels and flinches do not abort a marked move
     const d = Math.min(sec, T.flinch);
     if (kind === 'stagger' && t >= c.imm) { if (t - c.last > CONTROL.window) { c.n = 0; c.last = t; } c.n++; } // counts (it can open a window, not hold one open)
     e.stunT = Math.max(e.stunT || 0, d); return d;
   }
   if (!HARD[kind]) { e.stunT = Math.max(e.stunT || 0, sec); return sec; }
-  // a boss frame that does not stop for stuns at all (the Giraffe, the Chorus), or one seeing a marked move through
-  if (e.static || (rank === 'boss' && !e.def) || (rank !== 'elite' && busy(e)) || t < c.imm) { resist(e); return 0; }
+  // a boss frame that does not stop for stuns at all (the Giraffe, the Chorus), or any hostile seeing a marked move through
+  if (e.static || (rank === 'boss' && !e.def) || busy(e) || t < c.imm) { resist(e); return 0; }
   if (t - c.last > CONTROL.window) c.n = 0;
   const f = CONTROL.dr[Math.min(c.n, CONTROL.dr.length - 1)];
   if (!(f > 0)) { resist(e); return 0; }
@@ -68,14 +69,14 @@ export function control(e, kind, sec) {
   return d;
 }
 
-export function shoveK(e) { const r = !CONTROL.off && rankOf(e); return r ? CONTROL.tier[r].shove : 1; }
+export function shoveK(e) { if (CONTROL.off) return 1; const r = rankOf(e) || (e && e.mv ? 'elite' : 'ordinary'); return CONTROL.tier[r].shove; }
 
 export function slowMul(e, base) {
-  const c = e._cc, r = c && !CONTROL.off && rankOf(e);
+  const c = e._cc, r = c && !CONTROL.off ? (rankOf(e) || 'ordinary') : null;
   return r && now(e) < c.imm ? Math.max(base, 1 - CONTROL.tier[r].slowCap) : base;
 }
 
-export function ccImmune(e) { const c = e._cc; return !!c && !CONTROL.off && now(e) < c.imm && !(e.stunT > 0) && !!rankOf(e); }
+export function ccImmune(e) { const c = e._cc; return !!c && !CONTROL.off && now(e) < c.imm && !(e.stunT > 0); }
 
 // ?control=off runs without the rule (everything takes control at full value), for before-and-after measurement; on localhost
 // or with ?debug, tests reach the rule as window.__hpControl (tests/control-chain.browser.mjs)

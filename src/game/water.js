@@ -84,12 +84,35 @@ export function waterLife(scene, W, o) {
   let floats = null;
   if (nFloat) { floats = fb.build(undefined, { shadow: false }); floats.userData.keepOutside = true; floats.matrixAutoUpdate = true; scene.add(floats); }
 
-  // ---- stand-in boats on the lanes ----
-  const boats = [];
+  // ---- river & canal boats on the lanes ----
+  const boats = [], H2 = Math.PI / 2;
   for (let i = 0; i < lanes.length; i++) {
-    const L = lanes[i], b = new Builder(P), hull = horror ? 0x1c1e24 : [0xc8583a, 0x3aa0c0, 0xffd84a][i % 3];
-    b.box(hull, 1.5, 0.6, 3.8, 0, 0.16, 0); b.box(horror ? 0x2a2c32 : 0xfff4e4, 1.6, 0.12, 3.9, 0, 0.5, 0); b.box(hull, 1.0, 0.5, 0.8, 0, 0.2, 2.1); b.box(horror ? 0x14161c : 0xf0d8b8, 1.0, 0.7, 1.2, 0, 0.9, -0.8);
-    if (horror) b.gbox(P.glow, 2.2, 0.4, 0.16, 0.06, 0, 1.0, -0.18); else b.box(0x6fc0e0, 0.8, 0.3, 0.06, 0, 1.0, -0.18);
+    const L = lanes[i], b = new Builder(P), hull = horror ? 0x22262e : [0xc8583a, 0x3aa0c0, 0xffd84a][i % 3];
+    const trim = horror ? 0x3a404c : 0xfff4e4, deck = horror ? 0x181b22 : 0xe4be8a, dark = 0x12141a;
+    b.cbox(hull, 1.56, 0.56, 3.2, 0, 0.16, -0.32, 0.06);
+    b.tbox(hull, 1.54, 1.18, 0.56, 0.18, 0.66, 0, 0.17, 1.84, H2, 0, 0, 0, -0.11);
+    b.cbox(trim, 1.66, 0.1, 3.28, 0, 0.47, -0.3, 0.03);
+    b.tbox(trim, 1.6, 1.14, 0.09, 0.2, 0.88, 0, 0.49, 1.82, H2, 0, 0, 0, -0.07);
+    b.box(deck, 1.38, 0.05, 3.05, 0, 0.45, -0.28);
+    b.cyl(0xd8dce4, 0.07, 0.09, 0.18, 6, 0, 0.6, 1.92);
+    // Stepped wheelhouse, framed windows, funnel & navigation lights
+    b.tbox(horror ? 0x2c313c : 0xfaf0dc, 1.14, 0.78, 1.24, 0.88, 0.84, 0, 0.86, -0.68);
+    b.cbox(horror ? trim : hull, 1.26, 0.1, 1.38, 0, 1.28, -0.68, 0.03);
+    b.cyl(dark, 0.11, 0.14, 0.62, 8, 0, 1.56, -1.08);
+    b.cyl(horror ? P.accent : 0xd8442f, 0.125, 0.125, 0.12, 8, 0, 1.74, -1.08);
+    for (const s of [-1, 1]) {
+      b.torus(horror ? dark : 0xd8442f, 0.17, 0.042, s * 0.84, 0.36, 0.35, 0, H2, 0, 8);
+      b.box(horror ? dark : 0x9adcf0, 0.05, 0.28, 0.72, s * 0.54, 0.98, -0.68);
+      b.gball(s < 0 ? 0xff4a3a : 0x4ae88a, 2.0, 0.055, 0, s * 0.62, 1.33, -0.35);
+    }
+    if (horror) {
+      b.gbox(P.glow, 2.2, 0.86, 0.18, 0.06, 0, 0.98, -0.07);
+      b.cbox(0x3a4236, 0.78, 0.42, 0.68, 0, 0.68, 0.78, 0.04);
+    } else {
+      b.box(0x9adcf0, 0.92, 0.3, 0.06, 0, 0.98, -0.07);
+      b.cbox(0xc8824a, 0.74, 0.42, 0.64, -0.1, 0.68, 0.74, 0.04);
+      b.box(0x7a4e28, 0.78, 0.06, 0.68, -0.1, 0.86, 0.74);
+    }
     const m = b.build(undefined, { shadow: false }); m.userData.keepOutside = true; m.userData.placeholder = true; scene.add(m);
     let len = 0; const acc = [0]; for (let k = 0; k < L.pts.length; k++) { const a = L.pts[k], c = L.pts[(k + 1) % L.pts.length]; len += Math.hypot(c[0] - a[0], c[1] - a[1]); acc.push(len); }
     boats.push({ m, L, acc, len, u: (i * 0.37 + 0.1) * len, v: 2.4 + i * 0.5 });
@@ -110,9 +133,10 @@ export function waterLife(scene, W, o) {
     if (!b || b.down > 0 || d <= 0) return;
     b.hp = (b.hp ?? 180) - d;
     b.hitRoll = (b.hitRoll ? -Math.sign(b.hitRoll) : (Math.random() < 0.5 ? 1 : -1)) * Math.min(0.32, 0.14 + d * 0.0015);
-    splash(b.x, b.z, 0.9);
+    const doSplash = W.splash || splash;
+    doSplash(b.x, b.z, 0.9);
     if (fxRef && fxRef.sparks) fxRef.sparks(b.x, WL + 0.7, b.z, 4, 0xffd27a, 6);
-    if (b.hp <= 0) { b.down = 28; b.hitRoll = 0; if (b.ob) b.ob.alive = false; splash(b.x, b.z, 2.4); wreck(b.x, b.z, 5); }
+    if (b.hp <= 0) { b.down = 28; b.hitRoll = 0; if (b.ob) b.ob.alive = false; doSplash(b.x, b.z, 2.4); wreck(b.x, b.z, 5); }
   };
   const blast = (x, z, r, dmg) => {
     wreck(x, z, 2);

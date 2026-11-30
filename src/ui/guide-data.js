@@ -1,9 +1,10 @@
 // @ts-check
 // Field guide and newcomer tips: how to beat each thing you can meet, in the words of each layer ([market, war]).
 // Shown in the pause menu for everything already met, and as a one-line tip the first time a newcomer is introduced.
+import { CAPTION } from '../core/audio.js';
 export const GUIDE = {
   drone: ['Flits about and pecks. One good serving settles it.', 'Fast and fragile. Lead it; one burst drops it.'],
-  grunt: ['Lines up a marked lane, then lobs three. Step off the lane.', 'Marks a lane, then fires three heavy slugs down it. Sidestep the lane.'],
+  grunt: ['Crouches for a marked lunge, then swings wide up close. Step aside and pounce while it catches its breath.', 'Lunges down a marked lane into a heavy close cleave. Sidestep the lunge and punish the recovery.'],
   flak: ['Rushes close for a wide marked fan. Back off or go round.', 'Closes in and fires a marked cone. Stay outside its reach or flank.'],
   roller: ['Rolls straight at you down a marked lane. Step aside late.', 'Rolls down a marked lane and bursts. Sidestep at the last moment.'],
   sniper: ['A marked line that follows you and narrows. Step off it at the last moment, or put something solid in the way. Get close and it finds another seat.', 'Aim line that tracks you and tightens, then locks. Sidestep after the lock or break the line with cover. Close in and it relocates.'],
@@ -23,6 +24,8 @@ export const GUIDE = {
   scuttler: ['A little pack that lines up and scurries down a lane. Step off it.', 'Pack that lines up and surges down a marked lane. Sidestep; sweep them.'],
   hopper: ['Hops about, then several land on one marked spot. Do not be there.', 'Leapers that drop together on a marked circle. Move, then clear them.'],
   a_split: ['Slams a marked circle; splits into two little ones when sent home.', 'Slam circle; divides into two smaller frames when dropped. Save an area effect.'],
+  a_brawl: ['Rushes in and swings wide, then brings the mallet down on a marked circle. Step round the chop and pounce.', 'Sprints in for a wide cleave followed by an overhead slam. Sidestep the slam and punish the recovery.'],
+  a_trapper: ['Tosses sticky tarts ahead of where you walk. Step in one and you cannot hop for a moment; pop them early.', 'Throws jaw snares ahead of your path. Stepping on one pins you briefly and jams thrusters; clear them from range.'],
   a_jump: ['Leaps over cover onto a marked circle. It is dizzy after it lands.', 'Vaults cover onto a marked circle. Open for a moment after landing.'],
   a_miner: ['Lays three ticking crumbs. Pop one or walk out.', 'Lays three timed charges. Shoot a charge to defuse it, or leave.'],
   a_burrow: ['A crack runs along the ground to you. Move when it stops.', 'Burrows; a crack tracks you, stops, then erupts. Move when it stops.'],
@@ -110,12 +113,8 @@ export const MOMENTS = {
   ride: ['You are aboard. The same button lets you off.', 'MOUNTED. THE SAME BUTTON DISMOUNTS.'],
   map: ['The little map can grow.', 'THE MINIMAP CAN BE ENLARGED.'],
 };
-// Captions for sounds that carry information (shown when captions are on). Keyed by audio cue name.
-export const CAPTIONS = {
-  alarm: ['A bell rings', 'ALARM'], rumble: ['A deep rumble', 'RUMBLE'], explode: ['A loud pop', 'BLAST'], chime: ['A chime', 'CHIME'],
-  drop: ['Something whistles down', 'INCOMING DROP'], land: ['A heavy thump', 'IMPACT'], beep: ['A beep', 'BEEP'], glitch: ['The picture crackles', 'SIGNAL GLITCH'],
-  hurt: ['Ouch', 'HULL HIT'], vent: ['A long hiss', 'VENTING'], coin: ['Coins clink', 'SALVAGE'], tabs: ['Tabs speaks', 'T.A.B.S.'],
-};
+// Captions for sounds that carry information (shown when captions are on). Unified with audio.js CAPTION.
+export const CAPTIONS = CAPTION;
 // Short help shown on the defeat screen.
 export const TIPS = [
   ['Marked ground is the big trouble. Watching the floor helps more than anything.', 'MOST DAMAGE COMES FROM MARKED GROUND. WATCH THE FLOOR.'],

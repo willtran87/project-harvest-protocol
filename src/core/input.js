@@ -3,11 +3,11 @@
 // Game logic reads fixed codes (KeyW, Space, KeyF, KeyG ..., and the mouse buttons through `mb`). Rebinding and the gamepad are
 // both mapped onto those codes here, so nothing downstream needs to know which device or key was used.
 // The two weapons, the interact key and pause are actions like any other: 'Mouse0' / 'Mouse2' are the codes of the mouse buttons.
-const DEFAULTS = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', dash: 'Space', special: 'KeyF', packL: 'KeyQ', packR: 'KeyE', vent: 'KeyR', interact: 'KeyG', fireL: 'Mouse0', fireR: 'Mouse2', pause: 'Escape' };
-// Standard-mapping gamepad buttons -> the action they stand for. Triggers are the two weapons, X is interact.
-export const PAD_DEFAULTS = { dash: 0, vent: 1, interact: 2, special: 3, packL: 4, packR: 5, fireL: 6, fireR: 7, pause: 9 };
+const DEFAULTS = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', dash: 'Space', special: 'KeyF', packL: 'KeyQ', packR: 'KeyE', vent: 'KeyR', interact: 'KeyG', fireL: 'Mouse0', fireR: 'Mouse2', pause: 'Escape' };
+// Standard-mapping gamepad buttons -> the action they stand for. Triggers are the two weapons, X is interact, L3 sprints.
+export const PAD_DEFAULTS = { dash: 0, vent: 1, interact: 2, special: 3, packL: 4, packR: 5, fireL: 6, fireR: 7, pause: 9, sprint: 10 };
 export const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right'];
-const PAD_ALSO = { 10: 'dash' }; // clicking the left stick also dashes
+const PAD_ALSO = { 11: 'dash' }; // clicking the right stick also dashes
 
 export const BIND_DEFAULTS = DEFAULTS;
 // Keys the game keeps for itself: they cannot be given to an action.

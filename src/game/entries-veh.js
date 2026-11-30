@@ -33,57 +33,212 @@ export const LOOK_DEF = {
 export function buildLook(look, pal, P, war, mat) {
   if (!LOOK_DEF[look] || look === 'van') return null;
   const A = pal.A, B = pal.B, M = pal.M, D = war ? 0x3a3e46 : 0x6a5a55, G = war ? 0xff78dc : 0xffe9a0;
+  const dark = war ? 0x16181c : 0x2c2623, chrome = war ? 0x7c8490 : 0xdadce2, glass = war ? 0x2ee6ff : 0x9ad8ff;
   const part = (fn, x = 0, y = 0, z = 0) => { const b = new Builder(P); fn(b); const m = b.build(mat); m.position.set(x, y, z); return m; };
   const group = part(() => {}); group.rotation.order = 'YXZ'; const body = part((b) => {
     if (look === 'boat') {
-      b.cbox(war ? D : 0xfff2d8, 2.94, 0.9, 5.2, 0, 0.35, -0.35, 0.08);
-      b.cbox(war ? A : B, 3.14, 0.24, 5.4, 0, 0.86, -0.35, 0.04);
+      const hullC = war ? D : 0xfff2d8, trimC = war ? A : B, deckC = war ? 0x23262c : 0xe4be8a;
+      b.cbox(dark, 2.66, 0.24, 5.0, 0, 0.04, -0.36, 0.04);
+      b.cbox(hullC, 2.94, 0.86, 5.15, 0, 0.42, -0.35, 0.08);
+      b.cbox(trimC, 3.16, 0.2, 5.36, 0, 0.86, -0.34, 0.04);
+      b.box(deckC, 2.52, 0.08, 4.75, 0, 0.84, -0.3);
+      for (let k = -2; k <= 2; k++) b.box(dark, 2.38, 0.025, 0.06, 0, 0.89, -0.1 + k * 0.78);
       for (const s of [-1, 1]) {
-        b.cbox(war ? A : 0xfff2d8, 0.22, 0.82, 5.2, s * 1.45, 1.3, -0.35, 0.04);
-        b.tbox(war ? M : B, 0.52, 0.52, 1.24, 0.6, 0.8, s * 1.02, 0.22, 2.85, 0, s * 0.48, 0);
-        for (const z of [-1.8, 0.4]) b.torus(war ? 0x1a1c22 : 0xd8442f, 0.24, 0.06, s * 1.6, 0.96, z, 0, H, 0, 10);
+        b.cbox(war ? A : 0xfff2d8, 0.24, 0.82, 5.18, s * 1.44, 1.3, -0.35, 0.04);
+        b.box(trimC, 0.3, 0.1, 5.26, s * 1.45, 1.72, -0.35);
+        b.tbox(war ? M : B, 0.56, 1.28, 0.78, 0.42, 0.78, s * 1.18, 0.52, 2.72, H, s * 0.22, 0, 0, -0.14);
+        b.cbox(chrome, 0.18, 0.24, 0.26, s * 1.24, 1.84, 2.15, 0.03);
+        b.cyl(chrome, 0.07, 0.09, 0.2, 6, s * 1.38, 1.84, -2.65);
+        for (const z of [-1.9, -0.65, 0.6, 1.7]) {
+          b.box(war ? M : trimC, 0.08, 0.74, 0.12, s * 1.29, 1.24, z);
+          b.torus(war ? 0x1a1c22 : 0xd8442f, 0.23, 0.055, s * 1.6, 0.96, z, 0, H, 0, 10);
+        }
+        b.cbox(war ? M : chrome, 0.42, 0.62, 0.52, s * 0.76, 0.56, -3.12, 0.05);
+        b.cyl(dark, 0.16, 0.2, 0.28, 8, s * 0.76, 0.26, -3.38, H);
       }
-      b.tbox(war ? M : 0x9ad8ff, 2.24, 1.32, 1.36, 0.88, 0.85, 0, 1.6, -2.48);
-      b.cbox(war ? D : B, 2.54, 0.16, 1.64, 0, 2.32, -2.48, 0.04);
-      b.cyl(D, 0.04, 0.05, 0.95, 5, 0, 2.84, -2.6);
-      if (war) { b.gbox(G, 1.9, 1.64, 0.15, 0.1, 0, 1.72, -1.8); b.gball(G, 2.4, 0.1, 0, 0, 3.34, -2.6); }
-      else for (let i = 0; i < 5; i++) b.cone([0xff8ab0, 0xffd84a, 0x9ad8ff][i % 3], 0.18, 0.36, 3, -1.2 + i * 0.6, 2.2, -1.72, Math.PI);
-    } else if (look === 'float') {
-      b.cbox(war ? D : 0xfff2d8, 3.32, 0.9, 6.8, 0, 0.55, 0, 0.08);
-      b.cbox(war ? 0x16171a : B, 3.44, 0.48, 6.92, 0, 0.25, 0, 0.05);
-      for (const s of [-1, 1]) for (const z of [-2.2, 0, 2.2]) b.axle(0x1a1c22, 0.44, 0.28, 10, s * 1.62, 0.44, z);
-      b.cbox(war ? A : 0xff8ab0, 3.04, 1.5, 4.6, 0, 1.75, 0.6, 0.08);
+      b.tbox(war ? M : 0xfff8ec, 2.28, 1.32, 1.46, 0.88, 0.84, 0, 1.56, -2.42);
+      b.box(dark, 1.92, 0.42, 0.06, 0, 1.74, -1.71, -0.1);
+      b.box(glass, 1.8, 0.34, 0.07, 0, 1.74, -1.7, -0.1);
+      for (const s of [-1, 1]) {
+        b.box(glass, 0.06, 0.34, 0.86, s * 1.08, 1.74, -2.42);
+        b.gball(s < 0 ? 0xff4a3a : 0x4ae88a, 2.0, 0.08, 0, s * 1.24, 2.34, -2.1);
+      }
+      b.cbox(war ? D : B, 2.56, 0.16, 1.72, 0, 2.3, -2.42, 0.04);
+      b.cyl(D, 0.045, 0.06, 1.15, 6, 0, 2.92, -2.58);
+      b.box(chrome, 0.78, 0.05, 0.05, 0, 3.22, -2.58);
       if (war) {
-        b.cbox(M, 3.24, 0.22, 5.0, 0, 2.6, 0.6, 0.04);
-        for (const s of [-1, 1]) b.gbox(G, 1.6, 0.1, 0.3, 3.6, s * 1.54, 1.8, 0.6);
-        b.cyl(D, 0.1, 0.1, 2.6, 6, 0, 3.9, 2.4); b.box(0xd8a020, 0.06, 0.9, 1.3, 0, 4.6, 1.7);
+        b.gbox(G, 1.9, 1.64, 0.14, 0.1, 0, 1.74, -1.68);
+        b.gball(G, 2.4, 0.11, 0, 0, 3.54, -2.58);
+        for (const s of [-1, 1]) {
+          b.cbox(M, 0.26, 0.22, 0.3, s * 0.92, 2.46, -1.85, 0.03);
+          b.gbox(0xffe9a0, 2.1, 0.18, 0.14, 0.06, s * 0.92, 2.46, -1.69);
+        }
       } else {
-        b.cyl(0xfff2d8, 1.32, 1.52, 0.8, 14, 0, 2.9, 0.8); b.torus(0xff8ab0, 1.32, 0.06, 0, 3.3, 0.8, H, 0, 0, 14);
-        b.cyl(0xff8ab0, 0.92, 1.02, 0.6, 12, 0, 3.6, 0.8); b.ball(0xd8442f, 0.3, 1, 0, 4.12, 0.8);
-        for (let i = 0; i < 4; i++) { const a = i * H + 0.7; b.cyl(0x8a5a36, 0.03, 0.03, 1.6, 4, Math.cos(a) * 1.3, 3.3, 0.8 + Math.sin(a) * 2.0); b.ball([0xff8ab0, 0xffd84a, 0x9ad8ff, 0x8fc9a8][i], 0.36, 1, Math.cos(a) * 1.3, 4.3, 0.8 + Math.sin(a) * 2.0); }
+        for (let i = 0; i < 6; i++) b.cone([0xff8ab0, 0xffd84a, 0x9ad8ff][i % 3], 0.17, 0.34, 4, -1.25 + i * 0.5, 2.18, -1.66, Math.PI);
+        b.cbox(0xc8824a, 0.76, 0.42, 0.56, 0, 1.08, -0.5, 0.04);
+        b.box(0xfffbe8, 0.8, 0.07, 0.6, 0, 1.28, -0.5);
+      }
+    } else if (look === 'float') {
+      const baseC = war ? D : 0xfff2d8, skirtC = war ? 0x181a20 : B, superC = war ? A : 0xff8ab0;
+      b.cbox(baseC, 3.32, 0.82, 6.76, 0, 0.58, 0, 0.08);
+      b.cbox(skirtC, 3.46, 0.42, 6.9, 0, 0.26, 0, 0.05);
+      b.tbox(war ? M : B, 3.28, 1.15, 0.78, 0.68, 0.86, 0, 0.62, 3.55, H, 0, 0, 0, -0.14);
+      for (let k = 0; k < 6; k++) b.box(k % 2 ? dark : (war ? 0xffd020 : 0xfffbe8), 0.48, 0.18, 0.06, -1.2 + k * 0.48, 0.34, 4.08);
+      for (const s of [-1, 1]) {
+        for (const z of [-2.2, 0, 2.2]) {
+          b.cbox(war ? M : baseC, 0.14, 0.48, 1.04, s * 1.71, 0.54, z, 0.04);
+          b.axle(0x1a1c22, 0.44, 0.28, 12, s * 1.62, 0.44, z);
+          b.axle(war ? M : 0xfffbe8, 0.26, 0.31, 8, s * 1.62, 0.44, z);
+          b.axle(chrome, 0.12, 0.34, 6, s * 1.62, 0.44, z);
+        }
+        b.gbox(war ? 0xff5a2a : 0xffe9a8, 2.0, 0.32, 0.16, 0.08, s * 1.06, 0.78, 3.92);
+        b.box(war ? M : baseC, 0.18, 0.62, 1.52, s * 1.52, 1.28, -2.58);
+      }
+      b.cbox(superC, 3.04, 1.48, 4.2, 0, 1.74, 0.38, 0.08);
+      b.tbox(war ? M : 0xfffbe8, 2.88, 1.18, 1.12, 0.84, 0.78, 0, 1.6, 2.86, 0, 0, 0, 0, -0.12);
+      b.box(glass, 2.24, 0.42, 0.07, 0, 1.82, 3.38, -0.2);
+      if (war) {
+        b.cbox(M, 3.22, 0.22, 4.5, 0, 2.58, 0.42, 0.04);
+        for (const s of [-1, 1]) {
+          b.gbox(G, 1.6, 0.1, 0.18, 3.6, s * 1.54, 2.06, 0.38);
+          for (let i = 0; i < 3; i++) {
+            b.cbox(M, 0.12, 0.66, 1.12, s * 1.58, 1.5, -0.9 + i * 1.28, 0.03);
+            b.box(dark, 0.08, 0.16, 0.44, s * 1.56, 2.28, -0.9 + i * 1.28);
+          }
+          b.cyl(D, 0.12, 0.15, 1.35, 7, s * 1.28, 2.95, 2.15);
+          b.gcyl(0xff6a20, 1.8, 0.1, 0.1, 0.08, 7, s * 1.28, 3.66, 2.15);
+        }
+        b.cyl(M, 0.58, 0.66, 0.36, 10, 0, 2.86, 1.25);
+        b.cyl(D, 0.08, 0.1, 1.2, 6, 0, 2.94, 1.95, H);
+        b.cyl(D, 0.08, 0.1, 2.3, 6, -0.85, 3.8, -0.8);
+        b.box(0xd8a020, 0.06, 0.82, 1.24, -0.85, 4.46, -1.42);
+      } else {
+        b.cbox(0xfffbe8, 3.22, 0.16, 4.48, 0, 2.54, 0.42, 0.04);
+        for (const s of [-1, 1]) {
+          for (let i = 0; i < 6; i++) b.ball(i % 2 ? 0xfff2d8 : 0xffd84a, 0.24, 1, s * 1.56, 1.02, -1.35 + i * 0.72, 0.45, 0.85, 1.0);
+          b.box(0xffd84a, 0.08, 0.08, 4.1, s * 1.42, 2.92, 0.42);
+          for (let i = 0; i < 4; i++) b.cyl(0xffd84a, 0.035, 0.035, 0.34, 5, s * 1.42, 2.74, -1.1 + i * 1.02);
+        }
+        b.cyl(0xfff2d8, 1.28, 1.46, 0.74, 14, 0, 2.94, 0.45);
+        b.torus(0xff8ab0, 1.3, 0.065, 0, 3.3, 0.45, H, 0, 0, 14);
+        b.cyl(0xff8ab0, 0.88, 0.98, 0.58, 12, 0, 3.58, 0.45);
+        b.torus(0xfffbe8, 0.88, 0.05, 0, 3.86, 0.45, H, 0, 0, 12);
+        b.ball(0xd8442f, 0.28, 1, 0, 4.1, 0.45);
+        for (let i = 0; i < 4; i++) {
+          const a = i * H + 0.78, bx = Math.cos(a) * 1.24, bz = 0.45 + Math.sin(a) * 1.72;
+          b.cyl(0x8a5a36, 0.03, 0.03, 1.55, 5, bx, 3.34, bz);
+          b.ball([0xff8ab0, 0xffd84a, 0x9ad8ff, 0x8fc9a8][i], 0.34, 1, bx, 4.28, bz, 0.92, 1.14, 0.92);
+        }
       }
     } else if (look === 'gondola') {
-      b.cbox(war ? D : 0xfff2d8, 2.34, 0.22, 3.04, 0, 0.1, 0, 0.04);
-      b.cbox(war ? A : B, 2.32, 0.9, 3.02, 0, 0.65, 0, 0.06);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(war ? M : 0xfff2d8, 0.14, 1.12, 0.14, sx * 1.08, 1.6, sz * 1.42);
-      for (const s of [-1, 1]) b.box(war ? 0x16181c : 0x9ad8ff, 0.04, 0.56, 2.5, s * 1.14, 1.56, 0);
-      b.tbox(war ? M : 0xd8442f, 2.54, 0.26, 3.24, 0.86, 0.86, 0, 2.26, 0);
-      b.box(D, 0.16, 2.2, 0.16, 0, 3.4, 0); b.cyl(D, 0.36, 0.36, 0.22, 10, 0, 4.5, 0, 0, 0, H); b.box(0x1a1c22, 0.08, 0.08, 46, 0, 4.86, 0);
-      if (war) b.gbox(G, 2, 2.36, 0.12, 0.1, 0, 1.4, 1.52);
+      const cabC = war ? A : 0xd8442f, trimC = war ? M : 0xfff2d8;
+      b.cbox(dark, 2.42, 0.16, 3.12, 0, 0.08, 0, 0.04);
+      b.cbox(trimC, 2.36, 0.22, 3.06, 0, 0.22, 0, 0.04);
+      b.cbox(cabC, 2.32, 0.86, 3.0, 0, 0.72, 0, 0.06);
+      b.box(war ? 0xffd020 : 0xffd84a, 2.38, 0.12, 3.06, 0, 1.12, 0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        b.cbox(trimC, 0.16, 1.16, 0.16, sx * 1.08, 1.66, sz * 1.42, 0.02);
+        b.cbox(dark, 0.22, 0.26, 0.22, sx * 1.12, 0.18, sz * 1.46, 0.03);
+      }
+      for (const s of [-1, 1]) {
+        b.box(war ? 0x16181c : glass, 0.05, 0.62, 2.56, s * 1.13, 1.62, 0);
+        b.box(trimC, 0.08, 0.68, 0.09, s * 1.14, 1.62, 0);
+        b.box(trimC, 0.12, 0.1, 2.96, s * 1.1, 2.18, 0);
+      }
+      b.box(war ? 0x16181c : glass, 1.88, 0.62, 0.05, 0, 1.62, 1.46);
+      b.box(trimC, 0.09, 0.68, 0.08, 0, 1.62, 1.47);
+      b.tbox(war ? M : trimC, 2.58, 0.28, 3.28, 0.86, 0.86, 0, 2.32, 0);
+      b.cbox(cabC, 1.18, 0.2, 1.46, 0, 2.54, 0, 0.04);
+      b.box(D, 0.16, 1.86, 0.18, 0, 3.52, 0);
+      for (const sz of [-0.52, 0.52]) b.box(D, 0.1, 1.08, 0.1, 0, 2.98, sz * 0.62, sz * -0.46, 0, 0);
+      b.cbox(war ? M : D, 0.44, 0.28, 1.56, 0, 4.54, 0, 0.04);
+      for (const sz of [-0.48, 0.48]) {
+        b.cyl(chrome, 0.3, 0.3, 0.18, 10, 0, 4.74, sz, 0, 0, H);
+        b.cyl(dark, 0.12, 0.12, 0.22, 6, 0, 4.74, sz, 0, 0, H);
+      }
+      b.box(0x1a1c22, 0.08, 0.08, 46, 0, 4.98, 0);
+      if (war) {
+        b.gbox(G, 2.0, 2.36, 0.12, 0.1, 0, 1.24, 1.52);
+        b.gball(0xff4a3a, 2.4, 0.11, 0, 0, 2.72, 0.62);
+      } else {
+        b.gball(0xffe9a0, 2.1, 0.14, 0, 0, 2.06, 1.54);
+        for (let i = -1; i <= 1; i++) b.cone(i ? 0xffd84a : 0x9ad8ff, 0.14, 0.28, 4, i * 0.62, 1.98, 1.52, Math.PI);
+      }
     } else { // trolley
-      b.cbox(war ? D : 0xfff2d8, 1.34, 0.14, 2.04, 0, 0.66, 0, 0.03);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.cyl(war ? M : 0xb06a2a, 0.045, 0.045, 0.62, 5, sx * 0.58, 0.36, sz * 0.9); b.cyl(0x1a1c22, 0.17, 0.17, 0.11, 10, sx * 0.6, 0.17, sz * 0.9, 0, 0, H); }
-      b.cbox(war ? A : B, 1.36, 0.18, 2.06, 0, 0.3, 0, 0.03);
-      b.cyl(war ? M : 0xb06a2a, 0.04, 0.04, 1.2, 6, 0, 1.25, -1.05, 0, 0, H);
-      for (const s of [-1, 1]) b.cyl(war ? M : 0xb06a2a, 0.038, 0.038, 0.62, 5, s * 0.56, 0.98, -1.05);
+      const frameC = war ? M : 0xc88a3a, trayC = war ? D : 0xfff6e4, accC = war ? A : B;
+      b.cbox(accC, 1.36, 0.14, 2.06, 0, 0.28, 0, 0.03);
+      b.cbox(trayC, 1.38, 0.14, 2.08, 0, 0.68, 0, 0.03);
+      b.box(war ? 0xffd020 : frameC, 1.42, 0.06, 2.12, 0, 0.74, 0);
+      for (const sx of [-1, 1]) {
+        b.box(frameC, 0.05, 0.05, 1.96, sx * 0.63, 0.84, 0);
+        b.box(frameC, 0.05, 0.05, 1.96, sx * 0.63, 0.42, 0);
+        for (const sz of [-1, 1]) {
+          b.cyl(frameC, 0.045, 0.045, 0.68, 6, sx * 0.6, 0.48, sz * 0.92);
+          b.cbox(dark, 0.1, 0.14, 0.16, sx * 0.6, 0.22, sz * 0.9, 0.02);
+          b.cyl(0x1a1c22, 0.17, 0.17, 0.1, 10, sx * 0.6, 0.17, sz * 0.9, 0, 0, H);
+          b.cyl(chrome, 0.08, 0.08, 0.12, 6, sx * 0.6, 0.17, sz * 0.9, 0, 0, H);
+        }
+      }
+      b.box(frameC, 1.28, 0.05, 0.05, 0, 0.84, 0.98);
+      for (const s of [-1, 1]) b.cyl(frameC, 0.04, 0.04, 0.64, 6, s * 0.56, 1.0, -1.06, -0.14);
+      b.cyl(frameC, 0.042, 0.042, 1.24, 6, 0, 1.3, -1.14, 0, 0, H);
+      for (const s of [-1, 1]) b.cyl(dark, 0.055, 0.055, 0.28, 6, s * 0.38, 1.3, -1.14, 0, 0, H);
+      if (war) {
+        for (let k = 0; k < 4; k++) b.box(k % 2 ? dark : 0xffd020, 0.32, 0.1, 0.05, -0.48 + k * 0.32, 0.28, 1.04);
+        for (const s of [-1, 1]) b.cbox(0x5a6a3a, 0.18, 0.28, 0.46, s * 0.74, 0.56, -0.25, 0.03);
+        b.cyl(dark, 0.56, 0.6, 0.08, 12, 0, 0.78, 0.1);
+        b.gcyl(G, 1.8, 0.46, 0.46, 0.05, 10, 0, 0.81, 0.1);
+      } else {
+        b.box(0xfffbe8, 1.26, 0.18, 0.04, 0, 0.62, 1.05);
+        for (const z of [-0.45, 0.35]) {
+          b.cyl(0xfffbe8, 0.18, 0.14, 0.2, 8, -0.34, 0.45, z);
+          b.cyl(0xd8442f, 0.12, 0.12, 0.26, 8, 0.34, 0.48, z);
+        }
+        b.cyl(chrome, 0.6, 0.64, 0.06, 14, 0, 0.78, 0.1);
+      }
     }
   });
   group.add(body);
   const parts = {};
-  if (look === 'boat') parts.ramp = part((b) => { b.cbox(war ? D : B, 2.5, 1.5, 0.16, 0, 0.75, 0, 0.03); for (let k = 0; k < 4; k++) b.box(war ? 0xffd020 : 0xfff2d8, 2.2, 0.07, 0.19, 0, 0.3 + k * 0.34, 0); }, 0, 0.82, 2.45);
-  else if (look === 'float') parts.ramp = part((b) => { b.cbox(war ? D : 0xff8ab0, 2.9, 1.5, 0.14, 0, 0.75, 0, 0.03); for (let k = 0; k < 3; k++) b.box(war ? M : 0xfff2d8, 2.5, 0.06, 0.16, 0, 0.35 + k * 0.42, 0); }, 0, 1.0, -1.75);
-  else if (look === 'gondola') parts.ramp = part((b) => { b.cbox(war ? D : 0xd8442f, 2.1, 1.3, 0.1, 0, 0.65, 0, 0.02); b.box(war ? 0x2ee6ff : 0x9ad8ff, 1.5, 0.5, 0.12, 0, 0.9, 0); }, 0, 1.1, -1.5);
-  else parts.ramp = part((b) => { b.ball(war ? M : 0xd0d4dc, 0.92, 1, 0, 0, 0, 0.7, 0.75, 1.0); b.torus(war ? D : 0xb8bcc6, 0.64, 0.03, 0, -0.02, 0, H, 0, 0, 12); b.ball(war ? 0xffd020 : 0xffd84a, 0.12, 1, 0, 0.72, 0); }, 0, 0.75, 0.1);
+  if (look === 'boat') parts.ramp = part((b) => {
+    b.cbox(war ? D : B, 2.48, 1.54, 0.14, 0, 0.77, 0, 0.03);
+    for (const s of [-1, 1]) {
+      b.cbox(war ? M : 0xfff2d8, 0.16, 1.56, 0.22, s * 1.18, 0.78, -0.02, 0.02);
+      b.cyl(chrome, 0.06, 0.06, 0.28, 6, s * 0.96, 0.04, 0, 0, 0, H);
+    }
+    for (let k = 0; k < 5; k++) b.box(war ? (k % 2 ? dark : 0xffd020) : 0xfff2d8, 2.16, 0.065, 0.2, 0, 0.24 + k * 0.28, 0);
+  }, 0, 0.82, 2.45);
+  else if (look === 'float') parts.ramp = part((b) => {
+    b.cbox(war ? D : 0xff8ab0, 2.86, 1.54, 0.14, 0, 0.77, 0, 0.03);
+    for (const s of [-1, 1]) {
+      b.cbox(war ? M : 0xfffbe8, 0.16, 1.56, 0.2, s * 1.36, 0.78, 0, 0.02);
+      b.cyl(chrome, 0.06, 0.06, 0.3, 6, s * 1.05, 0.04, 0, 0, 0, H);
+    }
+    for (let k = 0; k < 4; k++) b.box(war ? (k % 2 ? 0xffd020 : dark) : 0xfff2d8, 2.48, 0.065, 0.18, 0, 0.28 + k * 0.34, 0);
+  }, 0, 1.0, -1.75);
+  else if (look === 'gondola') parts.ramp = part((b) => {
+    b.cbox(war ? D : 0xd8442f, 2.06, 1.32, 0.1, 0, 0.66, 0, 0.02);
+    b.cbox(war ? M : 0xfff2d8, 1.92, 1.18, 0.12, 0, 0.66, 0, 0.02);
+    b.box(glass, 1.46, 0.48, 0.14, 0, 0.9, 0);
+    for (let k = 0; k < 3; k++) b.box(war ? 0xffd020 : chrome, 1.68, 0.05, 0.14, 0, 0.18 + k * 0.18, 0);
+  }, 0, 1.1, -1.5);
+  else parts.ramp = part((b) => {
+    const cz = 0.66;
+    b.cyl(chrome, 0.045, 0.045, 0.44, 6, 0, 0.03, 0, 0, 0, H);
+    if (war) {
+      b.cbox(M, 1.18, 0.48, 1.44, 0, 0.25, cz, 0.07);
+      b.tbox(D, 1.08, 0.24, 1.3, 0.78, 0.82, 0, 0.56, cz);
+      for (const dz of [-0.42, 0, 0.42]) b.box(dark, 1.22, 0.5, 0.07, 0, 0.26, cz + dz);
+      b.gball(0xff4a3a, 2.4, 0.1, 0, 0, 0.74, cz);
+    } else {
+      b.cyl(0xfffbe8, 0.6, 0.63, 0.08, 14, 0, 0.05, cz);
+      b.cyl(0xd8dce4, 0.52, 0.6, 0.28, 14, 0, 0.22, cz);
+      b.cyl(0xe4e8f0, 0.34, 0.52, 0.22, 14, 0, 0.46, cz);
+      b.cyl(0xedf0f6, 0.14, 0.34, 0.14, 12, 0, 0.63, cz);
+      b.cyl(0xffd84a, 0.15, 0.18, 0.06, 10, 0, 0.72, cz);
+      b.torus(0xffd84a, 0.1, 0.028, 0, 0.82, cz, 0, 0, 0, 10);
+    }
+  }, 0, 0.76, -0.56);
   body.add(parts.ramp);
   group.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = look !== 'gondola'; });
   const fp = { boat: { hx: 1.5, hz: 3.0, h: 1.8 }, float: { hx: 1.7, hz: 3.45, h: 2.7 }, gondola: { hx: 1.2, hz: 1.6, h: 2.3 }, trolley: { hx: 0.7, hz: 1.05, h: 1.5 } }[look];

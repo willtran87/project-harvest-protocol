@@ -25,7 +25,6 @@ import { rmTick, rmReady } from './rangedmech.js';
 
 const war = () => Theme.idx === 1;
 const say = (g, P, cozy, horror, cls) => g.floatText(P.x, 3.8 + (P.gy || 0), P.z, Theme.idx ? horror : cozy, Theme.idx ? cls || 'grim' : 'cozy');
-const beep = (g, pitch, vol = 0.3) => g.audio.play('beep', { pitch, vol });
 
 // Every frame, before the trigger is read. True = the hand is busy (reloading): no shot this frame.
 export function wmTick(P, gun, dt, held, can) {
@@ -39,11 +38,11 @@ export function wmTick(P, gun, dt, held, can) {
   }
   if (d.vent) { // pressure: steady fire builds it; let go once it is up and a fireball goes to the cursor
     const V = d.vent;
-    if (held && can) { gun.press = (gun.press || 0) + dt; if (gun.press >= V.t && !gun.pressCue) { gun.pressCue = true; beep(g, 1.8, 0.25); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 1.4, 0.3, 0.2, d.color, 2, m.y); } }
+    if (held && can) { gun.press = (gun.press || 0) + dt; if (gun.press >= V.t && !gun.pressCue) { gun.pressCue = true; g.audio.play('lock', { pitch: 1.35, vol: 0.3 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 1.4, 0.3, 0.2, d.color, 2, m.y); } }
     else { if (gun.press >= V.t && can) vent(P, gun, d, V); gun.press = 0; gun.pressCue = false; }
   }
   if (fresh && d.lob && d.lob.detonate && g.proj && g.proj.detonateLob && g.proj.detonateLob(d.id)) {
-    beep(g, 2.5, 0.32);
+    g.audio.play('lock', { pitch: 1.5, vol: 0.36 });
     return true;
   }
   if (rmTick(P, gun, dt, held, can, fresh)) return true;
@@ -56,7 +55,7 @@ export function wmTick(P, gun, dt, held, can) {
       if (P.mech.cock) P.mech.cock(gun.side, 'slam', k * 0.72);
       if (Math.random() < dt * (28 + k * 48)) g.fx.glow.spawn(m.x + rand(-0.45, 0.45), m.y + rand(-0.45, 0.45), m.z + rand(-0.45, 0.45), 0, rand(0.2, 1), 0, 0.14, 0.12 + k * 0.08, 0.02, d.color, k > 0.5 ? 0xffffff : d.color, 0, 0, 0, 2);
       if (k >= 1) {
-        if (!gun._lcFull) { gun._lcFull = true; beep(g, 1.9, 0.3); g.fx.ring(m.x, m.z, 0.9, 0.3, 0.16, d.color, 1.9, m.y); }
+        if (!gun._lcFull) { gun._lcFull = true; g.audio.play('lock', { pitch: 1.3, vol: 0.32 }); g.fx.ring(m.x, m.z, 0.9, 0.3, 0.16, d.color, 1.9, m.y); }
         gun.lobHold = (gun.lobHold || 0) + dt;
         if (gun.lobHold >= 0.35 && gun.aimed()) releaseLob(P, gun, 1);
       }
@@ -74,13 +73,13 @@ export function wmTick(P, gun, dt, held, can) {
   if (gun.mag === undefined) gun.mag = M.n;
   if (gun.reloadT > 0) {
     const k = 1 - gun.reloadT / M.reload, inWin = k >= M.win[0] && k <= M.win[1];
-    if (inWin && !gun.winCue) { gun.winCue = true; beep(g, 2.2, 0.25); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 1.3, 0.3, M.reload * (M.win[1] - M.win[0]), war() ? d.color : 0xffffff, 2, m.y); }
+    if (inWin && !gun.winCue) { gun.winCue = true; g.audio.play('reloadWin', { vol: 0.38 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 1.3, 0.3, M.reload * (M.win[1] - M.win[0]), war() ? d.color : 0xffffff, 2, m.y); }
     if (fresh && !gun.tried) {
       gun.tried = true;
-      if (inWin) { gun.reloadT = 0; gun.magK = M.bonus; say(g, P, 'Topped up just right!', 'PERFECT RELOAD', 'crit'); beep(g, 3, 0.4); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 0.2, 2, 0.25, 0xffffff, 2.2, m.y); g.fx.sparks(m.x, m.y, m.z, 8, d.color, 8); }
-      else { gun.reloadT += M.fumble || 0.3; say(g, P, 'Fumbled it', 'FUMBLED'); beep(g, 0.6, 0.3); }
+      if (inWin) { gun.reloadT = 0; gun.magK = M.bonus; say(g, P, 'Topped up just right!', 'PERFECT RELOAD', 'crit'); g.audio.play('reloadOk', { vol: 0.5 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 0.2, 2, 0.25, 0xffffff, 2.2, m.y); g.fx.sparks(m.x, m.y, m.z, 8, d.color, 8); }
+      else { gun.reloadT += M.fumble || 0.3; say(g, P, 'Fumbled it', 'FUMBLED'); g.audio.play('fumble', { vol: 0.45 }); }
     }
-    if (gun.reloadT > 0) { gun.reloadT -= dt; if (gun.reloadT > 0) return true; }
+    if (gun.reloadT > 0) { gun.reloadT -= dt * (P.bk && P.bk.chronoT > 0 ? 1.4 : 1); if (gun.reloadT > 0) return true; }
     gun.mag = M.n; gun.reloadT = 0; gun.cd = Math.min(gun.cd, 0);
     g.audio.play('click', { vol: 0.4, pitch: 1.2 });
   }
@@ -101,6 +100,7 @@ function vent(P, gun, d, V) {
 
 // A shot has just left a magazine weapon.
 export function wmSpent(P, gun) {
+  if (P.bk && P.bk.autoloadT > 0) return; // Belted Overdrive (Sushi Conveyor): shots consume zero magazine ammo!
   const M = gun.def.mag; if (!M) return;
   if (gun.mag === undefined) gun.mag = M.n;
   if (--gun.mag <= 0) { gun.reloadT = M.reload; gun.tried = false; gun.winCue = false; gun.magK = 1; P.game.audio.play('click', { vol: 0.5, pitch: 0.7 }); }
@@ -131,7 +131,7 @@ export function wmCharge(P, gun, dt, held, can) {
       const dist = g.world.rayHit(m.x, m.z, Math.sin(ang), Math.cos(ang), len);
       g.fx.beam(m.x, 0.22 + (P.gy || 0), m.z, m.x + Math.sin(ang) * dist, 0.22 + (P.gy || 0), m.z + Math.cos(ang) * dist, war() ? d.color : 0xffffff, 0.03 + k * 0.045, 0.06, 1.3);
     }
-    if (gun.charge >= d.charge && !gun.rdy) { gun.rdy = true; beep(g, 1.6, 0.25); g.fx.ring(m.x, m.z, 0.9, 0.3, 0.15, d.color, 1.8, m.y); }
+    if (gun.charge >= d.charge && !gun.rdy) { gun.rdy = true; g.audio.play('lock', { pitch: 1.2, vol: 0.3 }); g.fx.ring(m.x, m.z, 0.9, 0.3, 0.15, d.color, 1.8, m.y); }
     if (gun.charge >= O.t && gun.aimed()) release(P, gun, 1);
   } else if (gun.charge >= d.charge && can && gun.cd <= 0) { if (gun.aimed()) release(P, gun, clamp((gun.charge - d.charge) / (O.t - d.charge), 0, 1)); } // (a let-go while the arms swing fires once they are round)
   else { gun.charge = 0; gun.rdy = false; }
@@ -156,8 +156,10 @@ export function wmBeam(P, gun, d, t, dealt, m, crit) {
   const g = P.game, fx = g.fx;
   if (d.ramp) {
     const R = d.ramp, was = gun.ramp || 0; gun.ramp = Math.min(R.max, was + R.per * 0.1);
-    if (gun.ramp >= R.max) { if (was < R.max) { fx.ring(t.x, t.z, 0.3, 1.8, 0.25, war() ? d.color : 0xffffff, 2.2, 1.6); beep(g, 2.4, 0.2); } if (R.burn) inflict(g, t, 'burn', R.burn); }
-    if (Math.random() < gun.ramp / R.max) fx.sparks(t.x, 1.6, t.z, 2, 0xffffff, 6 + gun.ramp * 8);
+    const rk = clamp(gun.ramp / R.max, 0, 1);
+    g.audio.loopMod('laser' + gun.name + ':' + d.id, { pitch: 1 + rk * 0.28, filter: 1 + rk * 0.45, gain: 1 + rk * 0.22 });
+    if (gun.ramp >= R.max) { if (was < R.max) { fx.ring(t.x, t.z, 0.3, 1.8, 0.25, war() ? d.color : 0xffffff, 2.2, 1.6); g.audio.playAt('sizzle', t.x, t.z, { pitch: 1.3, vol: 0.4 }); } if (R.burn) inflict(g, t, 'burn', R.burn); }
+    if (Math.random() < rk) fx.sparks(t.x, 1.6, t.z, 2, 0xffffff, 6 + gun.ramp * 8);
   }
   if (d.status) for (const k in d.status) inflict(g, t, k, d.status[k]);
   if (d.fork) { // the arc goes on to the nearest others
@@ -175,7 +177,12 @@ export function wmBeam(P, gun, d, t, dealt, m, crit) {
   }
 }
 // The beam is off its target (or off): a ramp drains quickly.
-export function wmBeamIdle(gun, dt) { if (gun.ramp > 0 && (gun.rampAt = (gun.rampAt || 0) + dt) > 0.3) { gun.ramp = 0; gun.rampE = null; } }
+export function wmBeamIdle(gun, dt) {
+  if (gun.ramp > 0 && (gun.rampAt = (gun.rampAt || 0) + dt) > 0.3) {
+    gun.ramp = 0; gun.rampE = null;
+    if (gun.p && gun.p.game && gun.def) gun.p.game.audio.loopMod('laser' + gun.name + ':' + gun.def.id, { pitch: 1, filter: 1, gain: 1 });
+  }
+}
 
 function releaseLob(P, gun, k) {
   const d = gun.def, LC = d.lobCharge, g = P.game;

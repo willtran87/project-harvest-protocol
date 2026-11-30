@@ -67,7 +67,7 @@ export function stowState(mech, k = 1) {
         const need = hw + aw + 0.08 - Math.abs(a.baseX);
         if (need > 0) sp = Math.max(sp, Math.atan2(need, len * 0.55) + 0.06);
       }
-      S.splay = clamp(sp, 0.16, 0.62);
+      S.splay = clamp(sp, 0.16, 0.78);
       S.drop = clamp((hb.max.y - hb.min.y) * 0.3, 0.06, STOW.head);
     } catch (e) { S.drop = 0.14; }
     if (MEASURED.size > 400) MEASURED.clear();
@@ -133,7 +133,7 @@ export function stowApply(mech) {
       if (!jointed) p.rotation.x += (STOW.armUp - p.rotation.x) * e;
       p.rotation.y += (a.side * (S.splay + (jointed ? 0.16 : 0)) - p.rotation.y) * e;
       p.rotation.z *= 1 - e;
-      p.position.x += a.side * (jointed ? 0.26 : 0.13) * Math.max(0, e); p.position.y += 0.05 * Math.max(0, e); // the shoulder slides out and up on its rail to clear the hull
+      p.position.x += a.side * ((jointed ? 0.26 : 0.13) + Math.max(0, S.splay - 0.5) * 0.45) * Math.max(0, e); p.position.y += 0.05 * Math.max(0, e); // the shoulder slides out and up on its rail to clear the hull
       a.hand.rotation.x = a.hand.rotation.x * (1 - e) + (jointed ? STOW.wrist * e : 0); a.hand.rotation.z *= 1 - e;
     }
     const w = S.weap[i], sl = w > 0 ? (S.slide || STOW.slide) * ease(Math.min(1, w)) : 0;
@@ -236,9 +236,8 @@ function kitBuild(mech, S) {
       K.arms.push({ a, i, collar, R, ram, bed, wx: (wb.max.x - wb.min.x) / 2 + 0.03, wy: wb.min.y, z0: wb.min.z, wl: Math.max(0.3, wb.max.z - wb.min.z), jointed: !!(a.limb && a.upper && a.elbow) });
     }
     { // shutters over the head: two plates hinged at its sides, meeting over the top
-      const hg = mech.head.group, hp = hg.parent, hb = boxIn(hg, hg), sx = hg.scale.x, sy = hg.scale.y, sz = hg.scale.z;
-      // (aerials and horns make a head's box far bigger than the head: the shutters are sized to a head, not to its whiskers)
-      const w = Math.min(0.46, Math.max(Math.abs(hb.min.x), Math.abs(hb.max.x)) * sx + 0.04), d = clamp((hb.max.z - hb.min.z) * sz * 0.9, 0.3, 0.8), y = hg.position.y + (S._hy || 0) + Math.min(0.62, hb.max.y * sy) - S.drop + 0.05, z = hg.position.z + clamp((hb.min.z + hb.max.z) * 0.5 * sz, -0.1, 0.2);
+      const hg = mech.head.group, hp = hg.parent, hb = boxIn(hg, hg), sb = mech.head.sbox || hb, sx = hg.scale.x, sy = hg.scale.y, sz = hg.scale.z;
+      const w = clamp(Math.max(Math.abs(sb.min.x), Math.abs(sb.max.x)) * sx + 0.06, 0.38, 0.78), d = clamp((sb.max.z - sb.min.z) * sz * 0.95, 0.34, 1.08), y = hg.position.y + (S._hy || 0) + clamp(sb.max.y * sy, 0.44, 1.02) - S.drop + 0.05, z = hg.position.z + clamp((sb.min.z + sb.max.z) * 0.5 * sz, -0.15, 0.36);
       if (hp) for (const s of [1, -1]) {
         const g = tag(new THREE.Group(), hp); g.position.set(hg.position.x + s * w, y, z);
         const p = put(G.plate, M.plate, g); p.scale.set(w, 0.05, d); p.position.x = -s * w / 2;

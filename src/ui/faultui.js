@@ -78,7 +78,7 @@ export function panel(title, body, actions = []) {
   wrap.setAttribute('role', 'alertdialog'); wrap.setAttribute('aria-modal', 'true');
   wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(12,10,9,.78)';
   const card = document.createElement('div');
-  card.style.cssText = `font:${FONT};color:#2a2018;background:#f6ecd6;border:3px solid #6b4a3a;border-radius:14px;padding:22px 26px;max-width:min(520px,86vw);box-shadow:0 12px 40px rgba(0,0,0,.5)`;
+  card.style.cssText = `font:${FONT};color:#2a2018;background:#f6ecd6;border:3px solid #6b4a3a;border-radius:14px;padding:22px 26px;max-width:min(520px,86vw);max-height:88vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;box-shadow:0 12px 40px rgba(0,0,0,.5)`;
   const h = document.createElement('div'); h.textContent = title; h.style.cssText = 'font-size:20px;font-weight:800;margin-bottom:8px';
   const p = document.createElement('div'); p.textContent = body; p.style.cssText = 'font-weight:500;white-space:pre-wrap';
   const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px;margin-top:16px;flex-wrap:wrap';

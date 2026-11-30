@@ -4,9 +4,7 @@
 import * as THREE from 'three';
 import { report } from '../core/report.js';
 import { Mech } from '../mech/mech.js';
-import { buildDrone } from '../mech/builders.js';
-import { toonMat } from '../gfx/build.js';
-import { clamp, lerp, angDiff, rand, damp } from '../core/util.js';
+import { clamp, lerp, angDiff, rand } from '../core/util.js';
 import { applyMods } from '../mech/mods.js';
 import { wfx } from './weaponfx.js';
 import { modWeapon } from '../mech/extras-data.js';
@@ -19,7 +17,7 @@ import { Allies } from './allies.js';
 import { TUNE } from '../core/tune.js';
 import { SIG_CUE, LIMB_CUE, playCue } from './cues.js';
 import { legFamily } from '../gfx/fx.js';
-import { tmInit, tmUpdate, tmKill, tmHurt } from './tailfx.js';
+import { tmInit, tmUpdate, tmKill, tmHurt, tmShot, tmHit, tmSoften } from './tailfx.js';
 import { shInit, shUpdate, shDamage, shVent, shKill } from './shoulderfx.js';
 import { munitionFor } from './munitions.js';
 import { applyToppings, topTick, cleanPick } from '../data/toppings.js';
@@ -28,7 +26,9 @@ import { wmTick, wmSpent, wmShot, wmCharge, wmReady } from './weaponmech.js';
 import { rmLaser, rmRail } from './rangedmech.js';
 import { meleePlayerTick, meleeRushStep, meleeTick, meleeReady, runMelee } from './melee.js';
 import { defInit, defSoften, defWard, defDash, defTick } from './defencefx.js';
-import { fxInit, fxPre, fxPost, fxUpdate, fxGun, fxDamage, fxHit, fxKill, fxAnchor, fxDashStart, fxKick, fxLock, fxOverheat, fxVent, fxBack, fxDispose } from './framefx.js';
+import { fxInit, fxPre, fxPost, fxUpdate, fxGun, fxDamage, fxHit, fxKill, fxAnchor, fxDashStart, fxKick, fxLock, fxOverheat, fxVent, fxCoverAmp, fxDispose } from './framefx.js';
+import { bkInit, bkDispose, bkUse, bkSalvoTick, bkUpdate, bkMoveStep, bkMinesTick, bkInRing, bkOnPicnic, bkOnHit, bkOnKill, bkDamage } from './backmech.js';
+import { exoInit, exoDispose, exoDashStart, exoDashStep, exoAfterWallKick, exoDashEnd, exoSpeedMul, exoTick, exoDamage } from './exoticlegs.js';
 
 const _v = new THREE.Vector3(), _m = new THREE.Vector3();
 
@@ -70,9 +70,10 @@ class Gun {
   aimed() {
     const P = this.p, d = this.def; if (d.wk === 'lob' || d.wk === 'blade') return true;
     const m = P.mech.muzzle(this.side, _m), A = P.fxAim || P.aimPoint, dx = A.x - m.x, dz = A.z - m.z;
-    return dx * dx + dz * dz < 20 || Math.abs(angDiff(P.aim, Math.atan2(dx, dz))) <= 0.28;
+    const tol = 0.28 * clamp(0.86 + (P.stats.lock || 1) * 0.14, 0.9, 1.24);
+    return dx * dx + dz * dz < 20 || Math.abs(angDiff(P.aim, Math.atan2(dx, dz))) <= tol;
   }
-  rate() { const d = this.def, S = this.p.stats; return Math.max(0.1, d.rate * (d.wk === 'blade' ? 1 : S.rof) * this.p.rateMul() * (this.fxR || 1)); } // fxR/fxD/fxH/fxS: this hand's rate, damage, heat and spread as the arm set handles it (framefx.js)
+  rate() { const d = this.def, S = this.p.stats, fan = d.fanDash && (this.p.fanDashT > 0 || this.p.afterDashT > 0 || this.p.dashT > 0) ? d.fanDash : 1; return Math.max(0.1, d.rate * (d.wk === 'blade' ? 1 : S.rof) * this.p.rateMul() * (this.fxR || 1) * fan); } // fxR/fxD/fxH/fxS: this hand's rate, damage, heat and spread as the arm set handles it (framefx.js)
 
   update(dt, held) {
     const P = this.p, d = this.def, g = P.game, fx = g.fx, audio = g.audio;
@@ -82,10 +83,20 @@ class Gun {
     if (meleeTick(P, this, dt, held, can)) return;
     if (wmTick(P, this, dt, held, can)) return; // weapon mechanics that own the hand: a reload, needles going off when the trigger is let go (weaponmech.js)
     if (d.wk === 'laser') { rmLaser(P, this, dt, held, can); return; }
-    if (d.wk === 'flame') audio.loop('flame' + this.name + ':' + d.id, held && can);
+    if (d.wk === 'flame') {
+      const flOn = held && can;
+      audio.loop('flame' + this.name + ':' + d.id, flOn);
+      if (flOn && (d.heatScale || d.redline)) {
+        const hk = clamp(P.heat / P.heatCap, 0, 1);
+        audio.loopMod('flame' + this.name + ':' + d.id, { pitch: 1 + hk * 0.25, filter: 1 + hk * 0.5, gain: 0.9 + hk * 0.25 });
+      }
+    }
     if (d.spin) {
       this.spinV = clamp(this.spinV + (held && can ? dt / d.spin : -dt * 1.4), 0, 1);
       P.mech.spin(this.side, this.spinV * 42);
+      const spOn = (held && can) || this.spinV > 0.04;
+      audio.loop('spin' + this.name, spOn);
+      if (spOn) audio.loopMod('spin' + this.name, { pitch: 0.65 + this.spinV * 1.15, filter: 0.65 + this.spinV * 1.35, gain: 0.25 + this.spinV * 0.75 });
     }
     if (this.burstLeft > 0) {
       this.burstT -= dt;
@@ -93,7 +104,7 @@ class Gun {
     }
     if (d.charge) {
       if (wmCharge(P, this, dt, held, can)) return; // a charge that may be held past full for a heavier shot (weapon data: over)
-      const chgMul = P.stats.chargeMul || 1;
+      const chgMul = (P.stats.chargeMul || 1) * (P.bk && P.bk.chronoT > 0 ? 1.4 : 1) * ((P._clockRushT || 0) > 0 ? 1.25 : 1);
       if (held && can && this.cd <= 0) {
         if (this.charge === 0) audio.play('charge', { dur: d.charge / chgMul });
         this.charge += dt * chgMul;
@@ -120,24 +131,30 @@ class Gun {
     const P = this.p, d = this.def, g = P.game, fx = g.fx, S = P.stats;
     const m = P.clearMuzzle(P.mech.muzzle(this.side, _m));
     const ang0 = P.fireAngle(m);
-    const still = !P.moving && P.dashT <= 0;
-    const spread = d.spread * S.spread * (this.fxS || 1) * (P.armK('movingaim') || (P.dashAim && P.dashT > 0) ? 1 : P.dashT > 0 ? 1.7 : P.moving ? 1.15 : 1) * (P.shSteady && (P.moving || P.dashT > 0) ? Math.pow(0.8, P.shSteady) : 1) * (still && P.armK('steady') ? 0.7 : 1) * (P.stillT > 1 && P.legK('deploy') ? 0.7 : 1);
+    const still = !P.moving && P.dashT <= 0, hsK = P.fx && P.fx.hs ? P.fx.hs.k : '';
+    const moveSpd = P.armK('movingaim') || hsK === 'periscope' || (P.dashAim && P.dashT > 0) ? 1 : P.dashT > 0 ? 1.7 : P.sprinting ? 1.38 : P.moving ? 1.15 : 1;
+    const spread = d.spread * S.spread * (this.fxS || 1) * (P.tmSpread || 1) * moveSpd * (P.shSteady && (P.moving || P.dashT > 0) ? Math.pow(0.8, P.shSteady) : 1) * (still && P.armK('steady') ? 0.7 : 1) * (P.stillT > 1 && P.legK('deploy') ? 0.7 : 1);
     const surge = P.afterDashT > 0 && P.dashT <= 0; if (surge) { P.afterDashT = 0; fx.ring(m.x, m.z, 0.2, 1.6, 0.2, 0xffffff, 2, m.y); }
+    const overCover = fxCoverAmp(P), belt = !!(P.bk && P.bk.autoloadT > 0);
+    if (hsK === 'periscope' && (P.moving || P.dashT > 0 || overCover)) P.fxCrit = (P.fxCrit || 0) + P.fx.hs.v;
     const crit = P.rollCrit();
-    let dmg = d.dmg * (crit ? S.critMul : 1) * P.dmgMul() * (this.fxD || 1) * (d.heatScale ? 1 + clamp(P.heat / P.heatCap, 0, 1) * d.heatScale : 1) * (surge ? 1.35 : 1);
+    let dmg = d.dmg * (crit ? S.critMul : 1) * P.dmgMul() * (this.fxD || 1) * (d.heatScale ? 1 + clamp(P.heat / P.heatCap, 0, 1) * d.heatScale : 1) * (surge ? 1.35 : 1) * (overCover ? 1.2 : 1);
     const X = S.x, R = S.rangeMul;
     this.shotN = (this.shotN || 0) + 1;
-    dmg *= wmShot(P, this, d, m, surge); // tracer rounds, a perfect reload's magazine, a running cut, an emplaced mortar (weaponmech.js)
+    dmg *= wmShot(P, this, d, m, surge);
+    if (P.tm) dmg *= tmShot(P, this);
     if (P.sg.kernel_combo && this.shotN % (7 - P.sg.kernel_combo) === 0) { dmg *= 1.8; P.sigFire('kernel_combo', m.x, m.z, 0xffe08a); fx.ring(m.x, m.z, 0.2, 1.4, 0.18, 0xffe08a, 2, m.y); }
-    const carry = P.sg.cleave && d.wk !== 'blade' && this.shotN % 5 === 0; if (carry) P.sigFire('cleave', m.x, m.z, d.color);                       // follow-through: every fifth shot goes on through what it hits
-    const punch = P.sg.shield_breaker && this.shotN % (5 - P.sg.shield_breaker) === 0; if (punch) P.sigFire('shield_breaker', m.x, m.z, 0xffd84a); // plate punch: every fourth shot ignores a front plate (the `ap` rider)
+    const carry = P.sg.cleave && d.wk !== 'blade' && this.shotN % 5 === 0; if (carry) P.sigFire('cleave', m.x, m.z, d.color);
+    const punch = P.sg.shield_breaker && this.shotN % (5 - P.sg.shield_breaker) === 0; if (punch) P.sigFire('shield_breaker', m.x, m.z, 0xffd84a);
     if (P.armK('quickdraw') && g.time - (P.lastShotT ?? -9) > 1.5) { dmg *= 1.4; P.cue('quickdraw', m.x, m.z); fx.ring(m.x, m.z, 0.2, 1.8, 0.2, 0xffffff, 2, m.y); }
-    P.lastShotT = g.time; P.afterShot = 0.35; // (afterShot: a weapon has just fired: the arms stay raised, the gyro mounts' cue reads it)
+    P.lastShotT = g.time; P.afterShot = 0.35;
     const twist = P.armK('twist') && this.shotN % 3 === 0; if (twist) P.cue('twist', m.x, m.z);
-    // extension riders for ballistic shots
-    const bo = { pierceLeft: (X.pierce ? 1 : 0) + (carry ? 1 : 0), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, ...(X.homing || twist ? { turn: 2.4, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 7) } : {}) };
+    const bo = { pierceLeft: (X.pierce ? 1 : 0) + (carry ? 1 : 0) + (belt ? 1 : 0), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, ...(X.homing || twist ? { turn: 2.4, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 7) } : {}) };
+    const farAim = hsK === 'farlead' && Math.hypot(P.aimPoint.x - m.x, P.aimPoint.z - m.z) > 16;
+    const spdK = (belt ? 1.2 : 1) * (overCover ? 1.25 : 1) * (farAim ? 1.2 : 1);
     let split = !!X.split;
     const spawn = (o) => {
+      if (spdK !== 1 && o.speed) { o.speed *= spdK; o.life /= spdK; }
       o.life *= R;
       g.proj.spawn(o);
       if (P.armK('doubletap') && Math.random() < 0.1 && (P.cue('doubletap', m.x, m.z), true)) g.proj.spawn({ ...o, ang: o.ang + rand(-0.05, 0.05), dmg: o.dmg * 0.6, speed: o.speed * 0.9 });
@@ -156,7 +173,7 @@ class Gun {
         for (let i = 0; i < n; i++) {
           spawn({ ...bo, ...base, pierceLeft: (base.pierceLeft || 0) + bo.pierceLeft, bounce: (base.bounce || 0) + bo.bounce, kind: 'bullet', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * rand(0.94, 1.06), life: (d.range / d.speed) * rand(0.9, 1.05), dmg, aoe: (d.aoe || 0) * aoeM, wid: base.wid || (n > 1 ? 0.12 : this.heavyShot ? 0.22 : 0.14), len: base.len || (n > 1 ? 0.6 : this.heavyShot ? 1.5 : 1.0) });
         }
-        if (!(d.rider && (d.rider.ret || d.rider.grind))) fx.casing(m.x - Math.sin(ang0) * 0.8, m.y, m.z - Math.cos(ang0) * 0.8, ang0 + this.side * 0.4); // (thrown blades and discs leave no brass)
+        if (!(d.rider && (d.rider.ret || d.rider.grind))) { fx.casing(m.x - Math.sin(ang0) * 0.8, m.y, m.z - Math.cos(ang0) * 0.8, ang0 + this.side * 0.4); if (Math.random() < 0.45) g.audio.play('casing', { vol: 0.35 }); } // (thrown blades and discs leave no brass)
         break;
       }
       case 'shell': {
@@ -179,7 +196,7 @@ class Gun {
           const pB = g.proj.spawn({ ...base, kind: 'plasma', ang: ang0 + 0.18, speed: d.speed, life: (d.range * R) / d.speed, dmg: dmg * 0.55, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: 1, tetherK: TP.dmgK, tetherMate: pA });
           if (pA && pB) pA.tetherMate = pB;
         } else {
-          spawn({ ...base, ...plHome, pierceLeft: (base.pierceLeft || 0) + (X.pierce ? 1 : 0) + (carry ? 1 : 0), ap: !!(base.ap || X.pierce), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, absorbR: sunK >= 0.5 ? 0.65 + sunK * 0.65 : 0, kind: 'plasma', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * (1 - 0.18 * sunK), life: d.range / (d.speed * (1 - 0.18 * sunK)), dmg: dmg * (plAoe ? splM : 1), aoe: plAoe, wid: 0.6 * sunS, len: 0.6 * sunS, r: 0.45 * sunS, k: 2.6 });
+          spawn({ ...base, ...plHome, sunK, pierceLeft: (base.pierceLeft || 0) + (X.pierce ? 1 : 0) + (carry ? 1 : 0), ap: !!(base.ap || X.pierce), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, absorbR: sunK >= 0.5 ? 0.65 + sunK * 0.65 : 0, kind: 'plasma', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * (1 - 0.18 * sunK), life: d.range / (d.speed * (1 - 0.18 * sunK)), dmg: dmg * (plAoe ? splM : 1), aoe: plAoe, wid: 0.6 * sunS, len: 0.6 * sunS, r: 0.45 * sunS, k: 2.6 });
         }
         break;
       }
@@ -234,16 +251,24 @@ class Gun {
     wmSpent(P, this); // a magazine counts down (weaponmech.js)
   }
 
-  stop() { if (this.beam) { this.beam.release(); this.beam = null; } const id = this.def && this.def.id; this.p.game.audio.loop('laser' + this.name + ':' + id, false); this.p.game.audio.loop('flame' + this.name + ':' + id, false); }
+  stop() { if (this.beam) { this.beam.release(); this.beam = null; } const id = this.def && this.def.id, a = this.p.game.audio; a.loop('laser' + this.name + ':' + id, false); a.loop('flame' + this.name + ':' + id, false); a.loop('spin' + this.name, false); }
 }
 
 export class Player {
   /** @type {any} */ fx;
+  /** @type {any} */ bk;
   /** @type {any} */ fxAim;
   /** @type {number | undefined} */ fxCrit;
   /** @type {number | undefined} */ fxDmgAll;
   /** @type {number | undefined} */ fxSpeed;
   /** @type {any} */ tm;
+  /** @type {number | undefined} */ tmWardAdd;
+  /** @type {number | undefined} */ wardDelayCut;
+  /** @type {number | undefined} */ tmSpeed;
+  /** @type {number | undefined} */ tmRof;
+  /** @type {number | undefined} */ tmDmg;
+  /** @type {number | undefined} */ tmSpread;
+  /** @type {number | undefined} */ tmHeat;
   /** @type {any} */ sh;
   /** @type {any} */ top;
   /** @type {string[] | null} */ _topIds = null;
@@ -273,7 +298,7 @@ export class Player {
   /** @type {boolean | undefined} */ dashAim;
   /** @type {number | undefined} */ shSteady;
   /** @type {number | undefined} */ lastShotT;
-  /** @type {number | undefined} */ growK;
+  /** @type {number} */ growK = 0;
   /** @type {number | undefined} */ sigDmg;
   /** @type {number | undefined} */ limbDmg;
   /** @type {any} */ _surf;
@@ -325,6 +350,43 @@ export class Player {
   /** @type {any} */ leap = null;
   /** @type {any[]} */ salvo = [];
   /** @type {any} */ mun = null;
+  /** @type {number | undefined} */ exoRamK;
+  /** @type {number | undefined} */ _exoRamExt;
+  /** @type {boolean | undefined} */ _exoWallPop;
+  /** @type {number | undefined} */ _rollHitT;
+  /** @type {Set<any> | undefined} */ _exoSnow;
+  /** @type {number[] | undefined} */ _podCd;
+  /** @type {number | undefined} */ _orbitYaw;
+  /** @type {number | undefined} */ _podMask;
+  /** @type {number | undefined} */ _orbitOut;
+  /** @type {number | undefined} */ _jawClampT;
+  /** @type {any} */ _jawTarget;
+  /** @type {number | undefined} */ _jawPinX;
+  /** @type {number | undefined} */ _jawPinZ;
+  /** @type {boolean | undefined} */ _jawUsed;
+  /** @type {number | undefined} */ _skilletWakeT;
+  /** @type {number | undefined} */ _skilletBoost;
+  /** @type {number | undefined} */ _exoPrevHd;
+  /** @type {number | undefined} */ _dynamo;
+  /** @type {number | undefined} */ _zamboniWakeT;
+  /** @type {number | undefined} */ _zamboniTick;
+  /** @type {boolean | undefined} */ _onCoolIce;
+  /** @type {number | undefined} */ _mortarLastAt;
+  /** @type {boolean} */ amphib = false;
+  /** @type {number | undefined} */ _paddleSplashT;
+  /** @type {number | undefined} */ _clockWind;
+  /** @type {number | undefined} */ _clockRushT;
+  /** @type {number[] | undefined} */ _trapCd;
+  /** @type {number | undefined} */ _trapMask;
+  /** @type {any[] | undefined} */ _traps;
+  /** @type {boolean} */ sprinting = false;
+  /** @type {number | undefined} */ _sprintFxT;
+  /** @type {number | undefined} */ _sprintSay;
+  /** @type {number | undefined} */ _sprintCueT;
+  /** @type {number} */ rootT = 0;
+  /** @type {number} */ snareT = 0;
+  /** @type {number | undefined} */ _jamSay;
+  /** @type {number | undefined} */ _punSay;
 
   constructor(game, save) {
     this.game = game;
@@ -342,7 +404,7 @@ export class Player {
     this.heat = 0; this.heatCap = S.heatCap; this.overheated = false; this.ventT = 0;
     this.x = 0; this.z = 0; this.y = 0; this.vx = 0; this.vz = 0;
     this.heading = Math.PI * 1.25; this.aim = this.heading;
-    this.radius = ['legs_tread', 'legs_quad', 'legs_hex', 'legs_wheel', 'legs_tripod', 'legs_trot', 'legs_hotwheel', 'legs_subhull', 'legs_python', 'legs_armadillo', 'legs_cater'].includes(S.parts.legs.id) ? 1.25 : 1.05;
+    this.radius = ['legs_tread', 'legs_quad', 'legs_hex', 'legs_wheel', 'legs_tripod', 'legs_trot', 'legs_hotwheel', 'legs_subhull', 'legs_python', 'legs_armadillo', 'legs_cater', 'legs_screw', 'legs_lazysusan', 'legs_roller', 'legs_skillet', 'legs_hotpot', 'legs_waffle', 'legs_zamboni', 'legs_tesla', 'legs_mortar', 'legs_paddleboat', 'legs_clockwork', 'legs_trolley'].includes(S.parts.legs.id) ? 1.25 : 1.05;
     this.alive = true; this.untargetable = false;
     this.dashT = 0; this.dashCd = 0; this.dashX = 0; this.dashZ = 0; this.regenDelay = 0;
     this.ramHit = new Set();
@@ -359,7 +421,7 @@ export class Player {
     this.la = limbSig(S.parts.arms.id) || {}; this.ll = limbSig(S.parts.legs.id) || {};
     // a leg signature may stand in for an older mechanic (`as`): it runs that code under its own name and shows its own cue
     this.armK = (k) => (this.la.k === k ? this.la.v : 0); this.legK = (k) => (this.ll.k === k || this.ll.as === k || (Array.isArray(this.ll.as) && this.ll.as.includes(k)) ? this.ll.v : 0); // `as` names an older mechanic (or several) this one also runs
-    this.flying = !!S.parts.legs.fly; this.spin = 0; this.wheelHit = new Map(); // flyers ride above the floor; `spin` is the chip wheel's built-up momentum (0..1)
+    this.flying = !!S.parts.legs.fly; this.amphib = !!S.parts.legs.amphib; this.spin = 0; this.wheelHit = new Map(); // flyers ride above the floor; `spin` is the chip wheel's built-up momentum (0..1)
     this.species = speciesOf(S.parts);
     this.stillT = 0; this.moveT = 0; this.afterShot = 0; this.stepN = 0; this.catchCd = 0; this.pinchCd = 0; this.pluckCd = 0; this.flourT = 0; this.clingT = 0; this.bounceCd = 0; this.crushT = 0;
     if (this.armK('reach')) S.pickup *= 1.5;
@@ -373,7 +435,7 @@ export class Player {
     this.healT = 0; this.shieldOn = false; this.shieldBreak = 0; this.salvo = []; this.moving = false;
     this.control = false; this.hurtFlash = 0; this.lowT = 0;
     const kind = S.parts.legs.id;
-    this.align = kind === 'legs_tread' ? 1 : kind === 'legs_hotwheel' ? 0.95 : kind === 'legs_subhull' || kind === 'legs_dodojet' ? 0.7 : kind === 'legs_wheel' ? 0.85 : kind === 'legs_biped' || kind === 'legs_rj' ? 0.35 : kind === 'legs_trot' ? 0.25 : 0;
+    this.align = kind === 'legs_tread' ? 1 : kind === 'legs_hotwheel' ? 0.95 : kind === 'legs_roller' || kind === 'legs_wheel' ? 0.85 : kind === 'legs_subhull' || kind === 'legs_dodojet' || kind === 'legs_zamboni' ? 0.7 : kind === 'legs_skillet' || kind === 'legs_paddleboat' || kind === 'legs_trolley' ? 0.45 : kind === 'legs_biped' || kind === 'legs_rj' ? 0.35 : kind === 'legs_trot' ? 0.25 : 0;
     this.aimRate = 14 - S.parts.arms.weight * 0.045;
     this.heavy = S.weight > 420;
     mech.onStep = (pos) => {
@@ -389,11 +451,8 @@ export class Player {
       game.scene.add(m);
       this.shieldMesh = m;
     }
-    if (this.hasBk('drone')) {
-      const d = buildDrone(mech.pal, toonMat());
-      game.scene.add(d.group);
-      this.drone = { ...d, x: 0, z: 0, y: 3, cd: 0, ang: 0, t: 0 };
-    }
+    try { bkInit(this); } catch (e) { report('player:backmech', e); }
+    try { exoInit(this); } catch (e) { report('player:exoticlegs', e); }
     if (this.pilot.id === 'p_tortoise') {
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(2.3, 1), new THREE.MeshBasicMaterial({ wireframe: true, toneMapped: false, transparent: true, depthWrite: false }));
       m.material.color.set(0xffd27a).multiplyScalar(1.8); m.layers.set(1); m.visible = false;
@@ -411,9 +470,9 @@ export class Player {
     mech.place(0, 0, this.heading); mech.boot();
   }
 
-  rollCrit() { return this.crackT > 0 || Math.random() < this.stats.crit + (this.fxCrit || 0); }
-  dmgMul() { return (this.topDmg || 1) * (this.ext.overdrive ? 1 + 0.4 * clamp(this.heat / this.heatCap, 0, 1) : 1) * (1 + (this.growK || 0)) * (this.sigDmg || 1) * (this.limbDmg || 1) * (this.fxDmgAll || 1); }
-  rateMul() { return (1 + this.combo * 0.06) * (this.coldT > 0 ? 1.25 : 1) * (this.overT > 0 ? 1.3 : 1) * (this.flourT > 0 ? 1.25 : 1); }
+  rollCrit() { return this.crackT > 0 || Math.random() < this.stats.crit + (this.fxCrit || 0) + (this.bk && this.bk.chronoT > 0 ? 0.25 : 0) + (this.bk && this.bk.copyCritT > 0 ? 0.2 : 0); }
+  dmgMul() { return (this.topDmg || 1) * (this.ext.overdrive ? 1 + 0.4 * clamp(this.heat / this.heatCap, 0, 1) : 1) * (1 + (this.growK || 0)) * (this.sigDmg || 1) * (this.limbDmg || 1) * (this.fxDmgAll || 1) * (this.tmDmg || 1) * (bkInRing(this) ? 1.15 : 1); }
+  rateMul() { return (1 + this.combo * 0.06) * (this.coldT > 0 ? 1.25 : 1) * (this.overT > 0 ? 1.35 : 1) * (this.flourT > 0 ? 1.25 : 1) * ((this._clockRushT || 0) > 0 ? 1.25 : 1) * (this.tmRof || 1) * (bkOnPicnic(this) ? 1.15 : 1); }
 
   // A species signature fired: count it (for tests) and give a small cue, at most a few times a second per signature.
   // ---- what the ground is like under a point, and what the legs do to it ----
@@ -424,15 +483,20 @@ export class Player {
     S.edge = w.shape && w.shape.edge === 'water' && w.sdf ? w.sdf(x, z) : 9;
     return S;
   }
-  _stepFx(x, z) { const g = this.game, S = this._surface(x, z); g.fx.step(x, z, this.heading, S); if (S.edge < 1.4 && (this.gy || 0) < 0.25 && g.world.splash) g.world.splash(x, z, 0.5); }
-  // tracks, wheels, balls, tails and hover skirts leave their own marks while moving
+  _stepFx(x, z) { const g = this.game, S = this._surface(x, z); g.fx.step(x, z, this.heading, S); if ((this.gy || 0) < 0.25) { if (S.edge < 1.4 && g.world.splash) g.world.splash(x, z, 0.55); else if (S.wet > 0.45) g.audio.play('splash', { vol: 0.22, pitch: 1.25 }); } }
+  // tracks, wheels, balls, tails and hover skirts leave their own marks and continuous drive hum while moving
   _moveFx(dt) {
     const fam = this._fam || (this._fam = legFamily(this.stats.parts.legs.id));
     if (fam !== 'track' && fam !== 'wheel' && fam !== 'ball' && fam !== 'tail' && fam !== 'hover') return;
-    const sp = Math.hypot(this.vx, this.vz); if (sp < 1.2 || this.y > 0.5) return;
+    const sp = Math.hypot(this.vx, this.vz), onGnd = this.alive && this.control && sp >= 1.2 && this.y <= 0.5;
+    const au = this.game.audio;
+    au.loop('drive:' + fam, onGnd);
+    if (!onGnd) return;
+    const sk = clamp(sp / Math.max(6, this.stats.speed || 10), 0, 1.4);
+    au.loopMod('drive:' + fam, { pitch: 0.8 + sk * 0.45, filter: 0.8 + sk * 0.5, gain: 0.45 + Math.min(0.65, sk * 0.55) });
     if ((this._rollT = (this._rollT || 0) - dt * Math.min(2, sp / 6)) > 0) return; this._rollT = 0.075;
     const S = this._surface(this.x, this.z); this.game.fx.roll(this.x, this.z, Math.atan2(this.vx, this.vz), S);
-    if (S.edge < 1.4 && (this.gy || 0) < 0.25 && this.game.world.splash && Math.random() < 0.3) this.game.world.splash(this.x, this.z, 0.5);
+    if (S.edge < 1.4 && (this.gy || 0) < 0.25 && this.game.world.splash && Math.random() < 0.3) this.game.world.splash(this.x, this.z, 0.55);
   }
   // ---- limb signature cues: each arm and leg mechanic shows its own shape when it does something ----
   cue(k, x = this.x, z = this.z) {
@@ -467,7 +531,7 @@ export class Player {
     if (!this.mech.flr && t - (this._flareT ?? -9) > 2.5) { this._flareT = t; abilityFlare(this.mech, key); } // the frame reconfigures for a moment: plates open, vents extend, back units flare (not on every tick of a passive)
     g.fx.ring(x, z, 0.3, 1.5, 0.2, color, 1.6, 1.4);
     playCue(g.fx, SIG_CUE[key], x, z, 1.6, this.sg[key] || 1); // each ability has its own shape and motion (see cues.js)
-    g.audio.play('beep', { pitch: 1.5 + (key.length % 5) * 0.2, vol: 0.22 });
+    g.audio.play('sig', { pitch: 0.95 + (key.length % 5) * 0.12, vol: 0.3 });
   }
   // The muzzle sits out past the hand; if a wall is between the frame and the muzzle, fire from the last clear point instead.
   clearMuzzle(m) {
@@ -488,6 +552,8 @@ export class Player {
   onHit(t, crit, melee) {
     const g = this.game, light = !t.isBoss && t.def && !t.static;
     if (this.fx) fxHit(this, t, crit, melee); // a tagging head, grapple arms, a combo's last swing
+    if (this.tm) tmHit(this, t, melee, false, 0);
+    bkOnHit(this, t); // coordinated Dim Sum / Funnel Pod cross-beams
     // pincers: nip the target's trigger hand, so it roots briefly and cannot fire for a while
     if (this.armK('pinch') && light && this.pinchCd <= 0 && Math.random() < this.armK('pinch')) { this.pinchCd = 3; this.cue('pinch', t.x, t.z); const held = control(t, 'stun', 0.6) > 0; if (held && t.cd !== undefined) t.cd = Math.max(t.cd || 0, 2.2); if (held && t.cd2 !== undefined) t.cd2 = Math.max(t.cd2 || 0, 2.2); if (held) t.burst = 0; g.fx.ring(t.x, t.z, 1.4, 0.3, 0.2, 0xffffff, 1.8, 1.2); }
     if (this.armK('pluck') && this.pluckCd <= 0 && t.def) { this.pluckCd = this.armK('pluck'); this.cue('pluck', t.x, t.z); g.dropScrap(t.x, t.z, 3); }
@@ -502,6 +568,7 @@ export class Player {
   }
   onKill(e) {
     if (this.armK('flourish')) this.cue('flourish'), this.flourT = 2; if (this.fx) fxKill(this, e); if (this.tm) tmKill(this, e); if (this.sh) shKill(this, e);
+    bkOnKill(this, e); // Matcha Whisk / Resonance Mast status contagion
     if (this.sg.survive_scale) { const cap = 5 * (4 + 2 * this.sg.survive_scale); this._ssN = (this._ssN || 0) + 1; if (this._ssN % 5 === 0 && this._ssN <= cap) { this.sigFire('survive_scale', this.x, this.z, 0xffc0dc); this.game.floatText(this.x, 3.8, this.z, '+' + Math.round((this._ssN / 5) * 3) + '%', Theme.idx ? 'grim' : 'cozy'); } }
   }
 
@@ -519,7 +586,7 @@ export class Player {
       case 'barrier:b': this.barrier = Math.max(this.barrier || 0, 0) + 150; this.jellyT = 8; this.cleanse(4); g.audio.play('shield'); return;
       case 'slow:b': g.zones.add({ x: ax, z: az, r: 6.5, t: 6, type: 'slow' }); fx.ring(ax, az, 0.5, 6.5, 0.35, col, 2); g.audio.play('shield'); return;
       case 'slow:c': g.zones.add({ x, z, r: 5, t: 5, type: 'slow' }); this.regrowT = Math.max(this.regrowT || 0, 3); g.audio.play('repair'); return;
-      case 'mark:b': near(10, (e) => { e.markT = 6; control(e, 'slow', 2.5); fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0x8dff6a, 2, 2.4); }); g.audio.play('beep', { pitch: 1.6 }); return;
+      case 'mark:b': near(10, (e) => { e.markT = 6; control(e, 'slow', 2.5); fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0x8dff6a, 2, 2.4); }); g.audio.play('optic', { pitch: 1.15 }); return;
       case 'stun:b': near(16, (e) => { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if ((dx * sa + dz * ca) / d < 0.86) return; if (!e.static) control(e, 'stun', 3); g.damage(e, 20, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' }); fx.ring(e.x, e.z, 0.3, 1.6, 0.25, 0xd8dce4, 1.8, 2); }); fx.beam(x, 2, z, x + sa * 16, 2, z + ca * 16, 0xd8dce4, 0.5, 0.3, 2); g.audio.play('explode', { size: 1, vol: 0.4 }); return;
       case 'sentry:b': for (const s of [-1, 1]) g.zones.sentry(x + ca * s * 2.6, z - sa * s * 2.6, 10, 7 * this.dmgMul(), 5, this.mech.pal); g.audio.play('equip'); return;
       case 'gold:b': this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08); this.energy = this.maxEnergy; this.dashCd = 0; fx.sparks(x, 2, z, 8, 0x8dff6a, 6); g.audio.play('repair'); return;
@@ -545,7 +612,7 @@ export class Player {
       case 'thorns': this.thornsT = 6; g.audio.play('shield'); break;
       case 'cleanse': this.cleanse(6); break;
       case 'gold': this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.14); this.energy = this.maxEnergy; fx.sparks(x, 2, z, 8, 0x8dff6a, 6); g.audio.play('repair'); break; // a packed lunch: was a shower of coins, which only bought grind
-      case 'mark': near(14, (e) => { e.markT = 6; fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0xffd84a, 2, 2.4); }); g.audio.play('beep', { pitch: 2 }); break;
+      case 'mark': near(14, (e) => { e.markT = 6; fx.ring(e.x, e.z, 1.6, 0.4, 0.3, 0xffd84a, 2, 2.4); }); g.audio.play('optic', { pitch: 1.3 }); break;
       case 'strike': this.callStrikes(5, 80, 3.2); break;
       case 'sentry': { const sa = Math.sin(this.aim), ca = Math.cos(this.aim); g.zones.sentry(x + sa * 2.4, z + ca * 2.4, 12, 12 * this.dmgMul(), 5, this.mech.pal); g.audio.play('equip'); break; }
       case 'decoy': g.spawnDecoy(x, z, this.heading, 6); g.audio.play('glitch', { vol: 0.4 }); break;
@@ -553,10 +620,10 @@ export class Player {
       case 'brake': g.slowT = Math.max(g.slowT || 0, 3); g.audio.play('charge', { dur: 0.4 }); break;
     }
   }
-  cleanse(T) {
+  cleanse(T, healFrac = 0.08) {
     const g = this.game, fx = g.fx;
-    this.slowT = 0; this.heat = 0; this.overheated = false; this.ventT = 0; this.immuneT = T;
-    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08);
+    this.slowT = 0; this.snareT = 0; this.rootT = 0; this.heat = 0; this.overheated = false; this.ventT = 0; this.immuneT = T;
+    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * healFrac);
     fx.ring(this.x, this.z, 0.4, 4, 0.4, 0xdff6ff, 2.2, 0.6);
     for (let i = 0; i < 14; i++) fx.lit.spawn(this.x + rand(-1, 1), rand(0.3, 1), this.z + rand(-1, 1), rand(-0.5, 0.5), rand(1.5, 4), rand(-0.5, 0.5), rand(0.5, 1), 0.2, 0.6, 0xffffff, 0xeaf6ff, -0.4, 1.5);
     g.audio.play('vent');
@@ -590,7 +657,7 @@ export class Player {
           if (!e.static) control(e, 'stun', 2.5); e.markT = 6;
           g.damage(e, 40, { x: e.x, z: e.z, y: 1.6, kind: 'sonar' });
         }
-        g.audio.play('beep', { pitch: 2.4 }); g.audio.play('beep', { pitch: 3.1, vol: 0.7 }); g.audio.play('dash', { vol: 0.6 }); fx.shake(0.2);
+        g.audio.play('optic', { pitch: 1.45, vol: 0.65 }); g.audio.play('dash', { vol: 0.6 }); fx.shake(0.2);
         break;
       }
       case 'p_tiger': {
@@ -612,6 +679,9 @@ export class Player {
 
   addHeat(h) {
     if (this.coldT > 0) return;
+    if (this.bk && this.bk.overCoolT > 0) h *= 0.5;
+    if (this.bk && this.bk.autoloadT > 0) h *= 0.5;
+    if (this.tmHeat) h *= this.tmHeat;
     this.heat += h;
     if (this.heat >= this.heatCap && !this.overheated) {
       if (this.sg.iceberg_lock && (this._iceAt === undefined || this.game.time - this._iceAt > 36 - 6 * this.sg.iceberg_lock)) { this._iceAt = this.game.time; this.heat = this.heatCap * 0.3; this.sigFire('iceberg_lock', this.x, this.z, 0xbfefff); this.game.audio.play('vent'); this.game.floatText(this.x, 3.6, this.z, Theme.idx ? 'HEAT DUMP' : 'Chilled!', Theme.idx ? 'grim' : 'cozy'); return; }
@@ -639,166 +709,17 @@ export class Player {
   useBack(pressed, held, i = 0) {
     this.backI = i; this.back = this.backs[i]; this.backCd = this.backCds[i]; this.charges = this.chargesArr[i];
     const cd0 = this.backCd;
-    this._useBack(pressed, held);
-    if (this.sg.copy_luck && cd0 <= 0 && this.backCd > 1 && (this._luckN = (this._luckN || 0) + 1) % (4 - Math.min(2, this.sg.copy_luck)) === 0) { this.backCd = 0.4; this.sigFire('copy_luck', this.x, this.z, 0xffe08a); this.game.floatText(this.x, 3.6, this.z, Theme.idx ? 'ECHO' : 'Lucky!', Theme.idx ? 'grim' : 'cozy'); }
-    this.backCds[i] = this.backCd; this.chargesArr[i] = this.charges;
-  }
-  _useBack(pressed, held) {
-    const g = this.game, b = this.back, fx = g.fx;
-    if (b.bk === 'shield') {
-      const want = held && this.shieldBreak <= 0 && this.energy > 4;
-      if (want && !this.shieldOn) g.audio.play('shield');
-      this.shieldOn = want;
-      return;
+    bkUse(this, pressed, held, i);
+    if (this.sg.copy_luck && cd0 <= 0 && this.backCds[i] > 1 && (this._luckN = (this._luckN || 0) + 1) % (4 - Math.min(2, this.sg.copy_luck)) === 0) {
+      this.backCds[i] = 0.4;
+      this.sigFire('copy_luck', this.x, this.z, 0xffe08a);
+      this.game.floatText(this.x, 3.6, this.z, Theme.idx ? 'ECHO' : 'Lucky!', Theme.idx ? 'grim' : 'cozy');
     }
-    if (!pressed || this.backCd > 0) return;
-    if (this.fx && fxBack(this, b)) return; // active-defence packs: a barricade, a mirror
-    if (b.bk === 'missile') {
-      const targets = g.enemiesNear(this.aimPoint.x, this.aimPoint.z, 18, b.count);
-      for (let i = 0; i < b.count; i++) this.salvo.push({ b, side: this.backI, t: i * 0.07, kind: 'missile', target: targets.length ? targets[i % targets.length] : null, i });
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-    } else if (b.bk === 'mortar') {
-      for (let i = 0; i < b.count; i++) this.salvo.push({ b, side: this.backI, t: i * 0.16, kind: 'mortar', i, ox: i ? rand(-2.6, 2.6) : 0, oz: i ? rand(-2.6, 2.6) : 0 });
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-    } else if (b.bk === 'ventburst') {
-      if (this.heat < 8) { g.audio.play('error'); return; }
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      const dmg = 60 + this.heat * 2.4;
-      g.explode(this.x, this.z, 7.5, dmg, 0, { big: true, color: 0xff9a3c });
-      fx.ring(this.x, this.z, 1, 8, 0.4, Theme.idx ? 0xff7a2a : 0xffffff, 2.2, 1.0);
-      for (let i = 0; i < 20; i++) { const a = rand(6.28); fx.lit.spawn(this.x + Math.cos(a), 1.2, this.z + Math.sin(a), Math.cos(a) * rand(4, 9), rand(1, 3), Math.sin(a) * rand(4, 9), rand(0.5, 1), 0.3, 0.8, 0xf4f4f4, 0xd0d0d4, -0.4, 2); }
-      this.heat = 0; this.overheated = false; g.audio.play('vent');
-    } else if (b.bk === 'over') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.overT = 5; this.energy = this.maxEnergy;
-      g.audio.play('charge', { dur: 0.3 }); g.audio.play('buy'); fx.ring(this.x, this.z, 0.5, 3.6, 0.3, this.mech.pal.G, 2.2);
-      g.banner(['Double helping!', 'OVERCHARGE'], 'good', 1.1);
-    } else if (b.bk === 'mines') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.mines = this.mines || [];
-      const sa = Math.sin(this.heading), ca = Math.cos(this.heading);
-      for (let i = 0; i < b.count; i++) {
-        const mx = this.x - sa * 1.6 + ca * (i - 1) * 2.2, mz = this.z - ca * 1.6 - sa * (i - 1) * 2.2;
-        const col = Theme.idx ? 0xff3b2a : 0xffc04a;
-        this.mines.push({ x: mx, z: mz, t: 25, prox: true, arm: 0.7, dmg: b.dmg, aoe: b.aoe, r1: fx.ring(mx, mz, 0.34, 0.34, 25, col, 2.2, 0.1, false), r2: fx.ring(mx, mz, 0.9, 0.9, 25, col, 1.2, 0.08, false) });
-        fx.dust(mx, mz, 3, 0.3, 1);
-      }
-      g.audio.play('equip');
-    } else if (b.bk === 'pulse') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.explode(this.x, this.z, b.aoe, b.dmg, 0, { noFx: true });
-      for (const p of g.proj.list) if (p.team === 1 && Math.hypot(p.x - this.x, p.z - this.z) < b.aoe) { p.dead = true; p.life = -1; fx.sparks(p.x, p.y, p.z, 2, p.color, 4); }
-      for (const e of g.enemyTargets) { const dx = e.x - this.x, dz = e.z - this.z, d = Math.hypot(dx, dz) || 1; if (d < b.aoe && e.knock) e.knock((dx / d) * 12, (dz / d) * 12); }
-      fx.ring(this.x, this.z, 1, b.aoe, 0.35, this.mech.pal.G, 2.4, 1.2); fx.ring(this.x, this.z, 0.5, b.aoe * 0.7, 0.45, 0xffffff, 1.8, 0.3);
-      fx.light(this.x, 2.5, this.z, this.mech.pal.G, 14, 0.3); fx.shake(0.35);
-      g.audio.play('glitch', { vol: 0.5 }); g.audio.play('explode', { size: 1.2, vol: 0.6 });
-    } else if (b.bk === 'wing') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      const n = (b.count || 1) + (this.sg.formation_captain ? 1 : 0);
-      g.allies.summon(b.dur, b.dmg * this.dmgMul() * (1 + 0.3 * (this.sg.formation_captain || 0)), n);
-      if (this.sg.formation_captain) this.sigFire('formation_captain', this.x, this.z, 0xffd84a);
-      g.audio.play('equip'); g.audio.play('spawn', { vol: 0.5 });
-      g.banner(['Extra hands!', 'WINGMATE INBOUND'], 'good', 1.0);
-    } else if (b.bk === 'thorns') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.thornsT = b.dur; g.audio.play('shield'); fx.ring(this.x, this.z, 0.5, 3, 0.3, 0x8fd05a, 2.2, 0.6);
-    } else if (b.bk === 'cleanse') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.cleanse(b.dur);
-    } else if (b.bk === 'copy') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      const cd = this.specCd; this.special(); this.specCd = cd;
-      fx.ring(this.x, this.z, 0.5, 4, 0.4, 0xffe08a, 2.2, 1.0);
-    } else if (b.bk === 'opening') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.barrier = Math.max(this.barrier || 0, 0) + b.amount; this.jellyT = Math.max(this.jellyT || 0, b.dur); g.audio.play('shield'); fx.ring(this.x, this.z, 0.4, 3, 0.3, 0xffd84a, 2.2, 0.6);
-    } else if (b.bk === 'taunt') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.tauntT = b.dur; g.audio.play('shield'); g.audio.play('land', { vol: 0.5 }); fx.ring(this.x, this.z, 0.5, 3.4, 0.3, 0xffd27a, 2.2, 0.6);
-    } else if (b.bk === 'decoy') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.spawnDecoy(this.x, this.z, this.heading, b.dur);
-      fx.ring(this.x, this.z, 0.4, 3, 0.3, this.mech.pal.G, 2.2, 0.6); g.audio.play('glitch', { vol: 0.4 });
-      g.banner(['Say cheese!', 'DECOY PROJECTED'], 'good', 1.0);
-    } else if (b.bk === 'jelly') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      this.barrier = Math.max(this.barrier || 0, 0) + b.amount; this.jellyT = b.dur;
-      const c = Theme.idx ? 0x4affc8 : 0xff8aa8;
-      fx.ring(this.x, this.z, 0.4, 3, 0.3, c, 2.4, 0.6); fx.ring(this.x, this.z, 0.4, 2.2, 0.5, 0xffffff, 1.6, 1.6); fx.light(this.x, 2, this.z, c, 14, 0.3);
-      g.audio.play('shield'); this.mech.sq = 0.16;
-    } else if (b.bk === 'chrono') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.slowT = Math.max(g.slowT || 0, b.dur);
-      fx.ring(this.x, this.z, 1, 16, 0.6, Theme.idx ? 0xb9a2ff : 0xffe6a0, 2.2, 0.6); fx.ring(this.x, this.z, 0.5, 9, 0.8, 0xffffff, 1.4, 1.4);
-      g.audio.play('charge', { dur: 0.4 }); g.audio.play('glitch', { vol: 0.4 });
-      g.banner(['Ding!', 'CHRONO BRAKE'], 'good', 1.0);
-    } else if (b.bk === 'blink') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      const col = Theme.idx ? 0xb9a2ff : 0xffe6a0;
-      let dx = this.aimPoint.x - this.x, dz = this.aimPoint.z - this.z; const d = Math.hypot(dx, dz) || 1, k = Math.min(1, b.range / d);
-      const ox = this.x, oz = this.z, lim = g.world.half - 2;
-      this.x = clamp(this.x + dx * k, -lim, lim); this.z = clamp(this.z + dz * k, -lim, lim);
-      g.world.collide(this);
-      if (g.structs) this.gy = g.structs.heightAt(this.x, this.z, this.gy || 0);
-      this.mech.place(this.x, this.z, this.heading, this.gy || 0); this.mech.emote('roar', 0.4); this.mech.sq = 0.2;
-      this.invulnT = Math.max(this.invulnT || 0, 0.35); this.vx = 0; this.vz = 0;
-      for (const [x, z] of [[ox, oz], [this.x, this.z]]) { g.explode(x, z, b.aoe, b.dmg, 0, { noFx: true }); fx.ring(x, z, 0.4, b.aoe, 0.3, col, 2.4, 0.6); fx.ring(x, z, b.aoe * 0.7, 0.3, 0.3, 0xffffff, 1.8, 1.4); fx.light(x, 2, z, col, 16, 0.3); for (let i = 0; i < 14; i++) fx.glow.spawn(x + rand(-1, 1), rand(0.3, 3), z + rand(-1, 1), 0, rand(3, 9), 0, rand(0.3, 0.6), 0.14, 0.03, 0xffffff, col, 0, 0, 0, 2.2); }
-      fx.beam(ox, 1.6, oz, this.x, 1.6, this.z, col, 0.5, 0.25, 2);
-      fx.shake(0.25); g.audio.play('glitch', { vol: 0.5 }); g.audio.play('dash');
-    } else if (b.bk === 'beacon') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.zones.add({ x: this.x, z: this.z, r: b.aoe, t: b.dur, type: 'heal', dmg: b.heal });
-      g.audio.play('repair'); g.banner(['Picnic time!', 'REPAIR BEACON'], 'good', 1.0);
-    } else if (b.bk === 'barrage') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI); this.mech.backFire(1.2, this.backI);
-      this.strikes = this.strikes || [];
-      for (let i = 0; i < b.count; i++) {
-        const a = rand(6.283), r = i ? Math.sqrt(Math.random()) * 5.5 : 0, x = this.aimPoint.x + Math.cos(a) * r, z = this.aimPoint.z + Math.sin(a) * r, t = 0.8 + i * 0.16;
-        this.strikes.push({ x, z, t, dmg: b.dmg, aoe: b.aoe });
-        fx.telegraph(x, z, b.aoe, t, Theme.idx ? 0xff7a2a : 0x6fd0ff);
-      }
-      const p = this.mech.backPort(0, _v); fx.beam(p.x, p.y, p.z, p.x, 30, p.z, Theme.idx ? 0xff5a1a : 0x6fd0ff, 0.2, 0.4, 2);
-      g.audio.play('warn1', { vol: 0.7 }); g.audio.play('charge', { dur: 0.6 });
-    } else if (b.bk === 'sentry') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      const sa = Math.sin(this.aim), ca = Math.cos(this.aim);
-      g.zones.sentry(this.x + sa * 2.4, this.z + ca * 2.4, b.dur, b.dmg * this.dmgMul() * (1 + 0.3 * (this.sg.formation_captain || 0)), b.rate, this.mech.pal);
-      if (this.sg.formation_captain) this.sigFire('formation_captain', this.x, this.z, 0xffd84a);
-      g.audio.play('equip');
-      g.banner(['Lunch is served!', 'SENTRY DEPLOYED'], 'good', 1.0);
-    } else if (b.bk === 'field') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.zones.add({ x: this.x, z: this.z, r: b.aoe, t: b.dur, type: 'slow' });
-      fx.ring(this.x, this.z, 1, b.aoe, 0.4, Theme.idx ? 0x7ae8ff : 0xffe6c0, 2.2, 0.6); fx.shake(0.15);
-      g.audio.play('shield');
-    } else if (b.bk === 'ring') {
-      this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      for (let i = 0; i < b.count; i++) { const a = (i / b.count) * 6.283; g.zones.add({ x: this.x + Math.cos(a) * 5, z: this.z + Math.sin(a) * 5, r: b.aoe, t: b.dur, type: 'burn', dmg: b.dmg }); }
-      fx.ring(this.x, this.z, 1, 7.5, 0.4, Theme.idx ? 0xff5a1a : 0xffd84a, 2.4, 0.6); fx.shake(0.25);
-      g.audio.play('vent'); g.audio.play('explode', { size: 0.8, vol: 0.5 });
-    } else if (b.bk === 'repair') {
-      if (this.charges <= 0 || this.hp >= this.maxHp) { g.audio.play('error'); return; }
-      this.charges--; this.healT = 4; this.healK = b.heal; this.backCd = b.cd * (this.stats.backCdMul || 1); this.mech.backAct(this.backI);
-      g.audio.play('repair');
-      g.banner(['Soup\'s on!', 'Nanites deployed'], 'good', 1.2);
-    }
+    this.backCd = this.backCds[i]; this.charges = this.chargesArr[i];
   }
 
   _salvo(dt) {
-    const g = this.game;
-    for (let i = this.salvo.length - 1; i >= 0; i--) {
-      const s = this.salvo[i], b = s.b || this.back;
-      s.t -= dt;
-      if (s.t > 0) continue;
-      this.salvo.splice(i, 1);
-      this.mech.backFire(s.kind === 'missile' ? 0.5 : 1, s.side);
-      const port = this.mech.backPort(s.i, _v, s.side);
-      if (s.kind === 'missile') {
-        const side = s.i % 2 ? 1 : -1;
-        g.proj.spawn({ team: 0, kind: 'missile', x: port.x, y: 2.2, z: port.z, ang: this.aim + side * rand(0.5, 1.3), speed: 9, accel: 46, maxSpeed: 34, life: 3, dmg: b.dmg, aoe: b.aoe, wid: 0.22, len: 0.7, r: 0.3, target: s.target, turn: 6 * this.stats.lock, color: 0xffffff, k: 1.4 });
-        g.fx.smoke(port.x, port.y, port.z, 2, 0.4);
-        g.audio.play('missile');
-      } else {
-        g.proj.lob({ team: 0, x0: port.x, y0: port.y, z0: port.z, x1: this.aimPoint.x + s.ox, z1: this.aimPoint.z + s.oz, T: 1.0, dmg: b.dmg, aoe: b.aoe, height: 7 });
-        g.fx.smoke(port.x, port.y, port.z, 3, 0.5);
-        g.fx.shake(0.1);
-        g.audio.play('mortar');
-      }
-    }
+    bkSalvoTick(this, dt);
   }
 
   takeDamage(d, info = {}) {
@@ -810,6 +731,7 @@ export class Player {
     if (this.top && this.top.brace < 1 && info.kind === 'ram') d *= this.top.brace; // Breadstick Guard: marked hits hurt a little less
     if (this.fx && !(this.shellT > 0 || this.invulnT > 0)) { d = fxDamage(this, d, info, front); if (d <= 0) return 0; } // parry, guard stance, planted stance, a warned hit from behind, energy screen, thermal plating (framefx.js)
     if (this.tm && d > 0) tmHurt(this, d, info); // a sensor tail marks whoever hit you
+    if (this.tm && d > 0 && !(this.shellT > 0 || this.invulnT > 0)) { d = tmSoften(this, d, info); if (d <= 0) return 0; }
     if (this.sh && d > 0 && !(this.shellT > 0 || this.invulnT > 0)) d = shDamage(this, d, info);
     if (this.sg.formation_captain && d > 0 && g.allies && g.allies.nearest && g.allies.nearest(this.x, this.z, 12)) { d *= 1 - 0.12 * this.sg.formation_captain; this.sigFire('formation_captain', this.x, this.z, 0xffd84a); } // a friend at your side takes some of the heat
     if (this.sg.taunt_guard && front) { d *= 1 - (this.stillT > 0.5 ? 0.2 : 0.1) * this.sg.taunt_guard; this.sigFire('taunt_guard', this.x + Math.sin(this.aim) * 1.4, this.z + Math.cos(this.aim) * 1.4, 0xffd27a); }
@@ -820,6 +742,7 @@ export class Player {
     if (this.legK('planted') && this.stillT > 0.3) d *= 1 - this.legK('planted');
     // the shark's bow wave and a cart's plough: on the move, what comes from in front lands softer
     if ((this.legK('breach') || this.legK('plough')) && front && this.moving) { const pk = this.legK('breach') || this.legK('plough'); this.cue(this.legK('breach') ? 'breach' : 'plough', this.x + Math.sin(this.aim) * 1.2, this.z + Math.cos(this.aim) * 1.2); d *= 1 - pk; }
+    d = exoDamage(this, d, info, front);
     // a sidewinder going sideways is hard to tag with a shot
     if (this.legK('sidewind') && info.kind !== 'blast' && this.moving && Math.abs(Math.sin(angDiff(this.heading, this.aim))) > 0.8) d *= 0.75;
     // quills: whoever is close when it is hurt gets prickled
@@ -829,8 +752,7 @@ export class Player {
     // Now any single hit above 6% of hull has the part above that line halved: big marked hits still hurt (about a fifth less), small fire is untouched.
     if (this.legK('anchor') && d > this.maxHp * 0.06) { this.cue('anchor'); d = this.maxHp * 0.06 + (d - this.maxHp * 0.06) * 0.5; }
     if (this.legK('toboggan') && d > 0) this.cue('toboggan'), this.freeDash = true;
-    if (this.tauntT > 0) d *= 0.5;
-    if (this.thornsT > 0 && d > 0) { const ne = g.nearestEnemy(this.x, this.z, 18); if (ne) { g.damage(ne, d * 0.6, { x: ne.x, z: ne.z, y: 1.5, kind: 'thorn' }); g.fx.beam(this.x, 1.8, this.z, ne.x, 1.5, ne.z, Theme.idx ? 0x8dff6a : 0x8fd05a, 0.1, 0.15, 2); } }
+    if (!(this.shellT > 0 || this.invulnT > 0)) { d = bkDamage(this, d, info); if (d <= 0) return 0; }
     if (this.ext.boba && !this._boba && d > 40) { this._boba = true; g.slowT = Math.max(g.slowT || 0, 3); g.banner(['Boba Night Tea!', 'REFLEX BUFFER'], 'good', 1); }
     if (!(this.shellT > 0 || this.invulnT > 0)) d = defSoften(this, d, info); // a resistance to what threw it, a graze just after a dash, plating off every hit; a boss attack keeps its floor (defencefx.js)
     if (this.shellT > 0 || this.invulnT > 0) { g.fx.sparks(info.x ?? this.x, 1.8, info.z ?? this.z, 3, 0xffd27a, 6); g.audio.play('shield', { vol: 0.5 }); if (this.invulnT > 0 && !(this.shellT > 0) && g.fx.feedback) g.fx.feedback('dodge', this, info, g); return 0; }
@@ -873,6 +795,7 @@ export class Player {
     const g = this.game;
     this.alive = false;
     for (const gun of this.guns) gun.stop();
+    if (this._fam) g.audio.loop('drive:' + this._fam, false);
     this.shieldOn = false;
     g.fx.explosion(this.x, 1.6, this.z, 4.5, { debris: [this.mech.pal.A, this.mech.pal.B, 0x4a5160] });
     g.fx.debris(this.x, 2, this.z, 26, [this.mech.pal.A, this.mech.pal.B, 0x4a5160], 13);
@@ -906,12 +829,16 @@ export class Player {
       if (l > 0) { ix /= l; iz /= l; }
     }
     if (this.planted) { ix = 0; iz = 0; } // anchored: the frame stays where it is planted
+    if (this.rootT > 0) { this.rootT -= dt; ix = 0; iz = 0; this.vx *= 0.72; this.vz *= 0.72; } // pinned briefly by a jaw snare
+    if (this.snareT > 0) { this.snareT -= dt; if (Math.random() < dt * 16) fx.glow.spawn(this.x + rand(-0.7, 0.7), rand(0.2, 0.9), this.z + rand(-0.7, 0.7), 0, 0.4, 0, 0.35, 0.14, 0.03, 0xffffff, Theme.idx ? 0xe050ff : 0xf09020, 0, 0, 0, 1.8); }
     this.moving = ix !== 0 || iz !== 0;
     const dash = S.dash;
     this.dashCd -= dt;
     if (ctl && input.hit('Space')) this.dashBuf = TUNE.dashBuffer ?? 0.14; else this.dashBuf = (this.dashBuf || 0) - dt; // a dash pressed a moment early still fires
-    if (dash.type === 'anchor' && this.fx) { fxAnchor(this, ctl && !this.leap && this.dashBuf > 0, dt); this.dashBuf = 0; } // the dash key plants the frame or lets it go
-    if (ctl && !this.leap && this.dashBuf > 0 && this.dashCd <= 0 && this.dashT <= 0 && this.energy >= dash.cost * 0.5) {
+    const jammed = this.rootT > 0 || this.snareT > 0;
+    if (jammed && ctl && this.dashBuf > 0) { this.dashBuf = 0; if ((g.time || 0) - (this._jamSay ?? -9) > 1.2) { this._jamSay = g.time || 0; g.audio.play('clank', { vol: 0.4, pitch: 1.6 }); g.floatText(this.x, 3.8, this.z, Theme.idx ? 'THRUSTERS JAMMED' : 'Too sticky to hop!', 'warn'); } }
+    if (dash.type === 'anchor' && this.fx) { fxAnchor(this, ctl && !jammed && !this.leap && this.dashBuf > 0, dt); this.dashBuf = 0; } // the dash key plants the frame or lets it go
+    if (ctl && !jammed && !this.leap && this.dashBuf > 0 && this.dashCd <= 0 && this.dashT <= 0 && this.energy >= dash.cost * 0.5) {
       if (this.ext.dashmine) { const mx = this.x, mz = this.z; g.fx.telegraph(mx, mz, 4.2, 0.35, 0x6ff2ff); this.mines = this.mines || []; this.mines.push({ x: mx, z: mz, t: 0.35 }); }
       this.energy -= this.freeDash ? 0 : dash.cost * 0.5; this.regenDelay = 0.5;
       if (this.freeDash) { this.freeDash = false; fx.ring(this.x, this.z, 0.3, 2, 0.2, 0x9ae8ff, 2, 0.8); }
@@ -924,14 +851,20 @@ export class Player {
       if (this.armK('gust')) { this.cue('gust'); for (const e of g.enemyTargets) { const qx = e.x - this.x, qz = e.z - this.z, q = Math.hypot(qx, qz) || 1; if (e.alive && e.knock && q < 5) e.knock((qx / q) * this.armK('gust') * 1.6, (qz / q) * this.armK('gust') * 1.6); } fx.ring(this.x, this.z, 0.6, 5, 0.3, 0xffffff, 1.8, 1.2); }
       if (this.moving) { this.dashX = ix; this.dashZ = iz; } else { this.dashX = Math.sin(this.aim); this.dashZ = Math.cos(this.aim); }
       if (this.fx) fxDashStart(this, ix, iz); // a strafe goes across the aim; a hop is briefly untouchable; a light frame may go twice; a kinetic core dumps heat
+      exoDashStart(this);
       this.ramHit.clear();
-      g.audio.play(dash.type === 'jump' ? 'jump' : 'dash');
+      if (dash.type === 'jump') g.audio.play('jump');
+      else if (dash.type === 'skate') g.audio.play('skate');
+      else if (dash.type === 'hop') g.audio.play('hop');
+      else g.audio.play('dash', dash.type === 'strafe' ? { pitch: 1.25 } : undefined);
       fx.ring(this.x, this.z, 0.5, 2.6, 0.25, 0xffffff, 1.4);
       fx.dust(this.x, this.z, 8, 0.5, 4);
       if (dash.type === 'ram') this.heading = Math.atan2(this.dashX, this.dashZ);
     }
     if (this.dashT > 0) {
+      this.sprinting = false;
       this.dashT -= dt; this.dashHold += dt;
+      exoDashStep(this, dt);
       if ((this.sg.sticky_lane || this.legK('wake')) && (this.stickyT = (this.stickyT || 0) - dt) <= 0) { this.stickyT = 0.25; if (this.legK('wake')) this.cue('wake'); g.zones.add({ x: this.x, z: this.z, r: 1.4 + 0.3 * (this.sg.sticky_lane || 1), t: 3, type: 'slow' }); if (this.sg.sticky_lane) this.sigFire('sticky_lane', this.x, this.z, 0xc8802a, true); }
       // skid marks behind a dashing frame
       if (dash.type !== 'jump' && dash.type !== 'glide' && dash.type !== 'burrow' && (this.skidT = (this.skidT || 0) - dt) <= 0) { this.skidT = 0.05; const a = Math.atan2(this.dashX, this.dashZ), ox = this.dashZ * 0.55, oz = -this.dashX * 0.55; fx.skid(this.x + ox, this.z + oz, a); fx.skid(this.x - ox, this.z - oz, a); }
@@ -950,7 +883,7 @@ export class Player {
       // a shot that only just misses a dashing frame gives a little pep back
       for (const p of g.proj.list) if (p.team === 1 && !p.grazed && !p.dead && Math.hypot(p.x - this.x, p.z - this.z) < 2.1) { p.grazed = true; this.energy = Math.min(this.maxEnergy, this.energy + (this.legK('slip') ? 14 : 7)); fx.glow.spawn(this.x, 2.6, this.z, 0, 3, 0, 0.3, 0.2, 0.03, 0xffffff, mech.pal.G, 0, 0, 0, 2.4); if (fx.feedback) fx.feedback('graze', this, {}, g); }
       // shoulder light hostiles aside
-      if (dash.type === 'boost' || dash.type === 'roll') for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e) || !e.knock) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) { this.ramHit.add(e); e.knock(this.dashX * 9, this.dashZ * 9); g.damage(e, 14 * (this.bodyK || 1), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); fx.shake(0.1); } }
+      if (dash.type === 'boost' || dash.type === 'roll') for (const e of g.enemyTargets) { if (!e.alive || this.ramHit.has(e) || !e.knock) continue; if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) { this.ramHit.add(e); e.knock(this.dashX * 9, this.dashZ * 9); g.damage(e, 14 * (this.bodyK || 1), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' }); if (this.tm) tmHit(this, e, false, true, 0); fx.shake(0.1); } }
       for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && !o.explosive && Math.abs(o.x - this.x) < o.hx + this.radius + 0.3 && Math.abs(o.z - this.z) < o.hz + this.radius + 0.3) g.damageObstacle(o, 999);
       const k = (dash.type === 'jump' || dash.type === 'glide' || dash.type === 'burrow' || dash.type === 'skate' || dash.type === 'hop' ? 1 : dash.type === 'ram' ? Math.min(1.3, 0.75 + this.dashHold * 0.22) : 0.62 + 0.38 * clamp(this.dashT / dash.time, 0, 1)) * (this.kickK || 1);
       this.vx = this.dashX * dash.speed * k; this.vz = this.dashZ * dash.speed * k;
@@ -981,8 +914,9 @@ export class Player {
           if (!e.alive || this.ramHit.has(e)) continue;
           if (Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.5) {
             this.ramHit.add(e);
-            g.damage(e, 90 * (this.bodyK || 1) * Math.min(2.2, 1 + this.dashHold * 0.45) * (this.pilot.id === 'p_tiger' ? 1.2 : 1), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' });
+            g.damage(e, 90 * (this.bodyK || 1) * (this.exoRamK || 1) * Math.min(2.2, 1 + this.dashHold * 0.45) * (this.pilot.id === 'p_tiger' ? 1.2 : 1), { x: e.x, z: e.z, y: 1.5, dx: this.dashX, dz: this.dashZ, kind: 'ram' });
             if (e.knock) e.knock(this.dashX * 14, this.dashZ * 14);
+            if (this.tm) tmHit(this, e, false, true, 0);
             fx.shake(0.3); g.hitstop(0.05);
           }
         }
@@ -990,6 +924,7 @@ export class Player {
       if (this.dashT <= 0) {
         if (dash.type !== 'skate') { this.vx *= 0.75; this.vz *= 0.75; } // a slide comes out at full speed
         this.afterDashT = 0.7; this.fanDashT = 1.4; this.ramHit.clear(); this.kickK = 1;
+        exoDashEnd(this);
         if (this.legK('springkick') || this.legK('pounce')) { // (a jump's landing counts: measured, these never fired on the three jumping legs that carry them)
           const pn = this.legK('pounce'), dm = pn || this.legK('springkick'), rr = pn ? 3 : 3.5; this.cue(pn ? 'pounce' : 'springkick');
           g.explode(this.x, this.z, rr, dm, 0, { noFx: true, silent: true });
@@ -1025,11 +960,40 @@ export class Player {
         }
       }
     } else {
-      const speed = S.speed * (this.fxSpeed || 1) * (this.draftT > 0 ? 1.25 : 1) * (this.game.env ? this.game.env.speed ?? 1 : 1) * (this.slowT > 0 ? 0.6 : 1) * (this.ventT > 0 ? 0.6 : 1) * (this.shieldOn ? 0.75 : 1) * (this.shellT > 0 ? 0.55 : 1)
+      const wantSprint = ctl && !jammed && !this.leap && !this.meleeRush && !this.shieldOn && this.ventT <= 0 && this.moving && input.down('ShiftLeft', 'ShiftRight');
+      const minEn = this.sprinting ? 0.5 : 8, wasSprint = this.sprinting;
+      this.sprinting = wantSprint && (this.overT > 0 || this.energy > minEn);
+      if (wantSprint && !this.sprinting && !wasSprint && (g.time || 0) - (this._sprintSay ?? -9) > 1.8) {
+        this._sprintSay = g.time || 0;
+        g.audio.play('clank', { vol: 0.3, pitch: 1.7 });
+        g.floatText(this.x, 3.8 + (this.gy || 0), this.z, Theme.idx ? 'LOW ENERGY' : 'Out of pep!', 'warn');
+      }
+      if (this.sprinting) {
+        if (!wasSprint) {
+          fx.dust(this.x, this.z, 4, 0.38, 2.4);
+          if ((g.time || 0) - (this._sprintCueT ?? -9) > 0.45) { this._sprintCueT = g.time || 0; g.audio.play('dash', { vol: 0.22, pitch: 1.48 }); }
+        }
+        if (!(this.overT > 0)) {
+          this.energy = Math.max(0, this.energy - 14 * dt);
+          this.regenDelay = Math.max(this.regenDelay, 0.35);
+        }
+        if ((this._sprintFxT = (this._sprintFxT || 0) - dt) <= 0) {
+          this._sprintFxT = 0.06;
+          const vlen = Math.hypot(this.vx, this.vz) || 1, bx = this.x - (this.vx / vlen) * 0.65, bz = this.z - (this.vz / vlen) * 0.65;
+          if (!Theme.idx) fx.lit.spawn(bx + rand(-0.35, 0.35), (this.gy || 0) + rand(0.15, 0.65), bz + rand(-0.35, 0.35), -this.vx * 0.16 + rand(-0.6, 0.6), rand(0.4, 1.4), -this.vz * 0.16 + rand(-0.6, 0.6), 0.38, 0.16, 0.38, 0xffffff, 0xfff0dc, -0.2, 1.2);
+          else fx.glow.spawn(bx + rand(-0.35, 0.35), (this.gy || 0) + rand(0.35, 1.2), bz + rand(-0.35, 0.35), -this.vx * 0.26 + rand(-0.8, 0.8), rand(0.1, 0.8), -this.vz * 0.26 + rand(-0.8, 0.8), 0.14, 0.22, 0.04, 0xffffff, mech.pal.G, 0, 0, 0, 1.9);
+        }
+      }
+      const firing = ctl && this.canFire && !!(input.mb[0] || input.mb[2]);
+      const fwdAim = firing && this.moving ? ix * Math.sin(this.aim) + iz * Math.cos(this.aim) : 0;
+      const backK = fwdAim < -0.25 ? 1 - 0.24 * Math.min(1, (-fwdAim - 0.25) / 0.65) : 1; // backpedaling while firing is slower; strafing and advancing stay at full speed
+      const snareK = this.snareT > 0 ? (this.legK('surefoot') || this.amphib ? 0.75 : 0.48) : this.slowT > 0 && !this.amphib ? 0.6 : 1;
+      const speed = S.speed * (this.sprinting ? 1.38 : 1) * (this.fxSpeed || 1) * (this.tmSpeed || 1) * (this.draftT > 0 ? 1.25 : 1) * (this.bk && this.bk.medicT > 0 ? 1.15 : 1) * (this.game.env ? this.game.env.speed ?? 1 : 1) * snareK * backK * (this.ventT > 0 ? 0.6 : 1) * (this.shieldOn ? 0.75 : 1) * (this.shellT > 0 ? 0.55 : 1)
         * (this.legK('flywheel') ? 1 + this.legK('flywheel') * this.spin : 1) * (this.legK('flit') && this.afterDashT > 0 ? 1 + this.legK('flit') : 1)
         * (this.legK('sprint') ? 1 + this.legK('sprint') * Math.min(1, this.moveT / 2) : 1) * (this.legK('scuttle') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('scuttle') : 1)
         * (this.legK('sidewind') && this.moving && Math.abs(ix * Math.sin(this.aim) + iz * Math.cos(this.aim)) < 0.5 ? 1 + this.legK('sidewind') : 1)
-        * (this.legK('fullstride') ? 1 + this.legK('fullstride') * Math.min(1, (this.strideT || 0) / 2.5) : 1);
+        * (this.legK('fullstride') ? 1 + this.legK('fullstride') * Math.min(1, (this.strideT || 0) / 2.5) : 1)
+        * exoSpeedMul(this, ix, iz);
       let f = 1;
       if (this.moving) {
         const want = Math.atan2(ix, iz);
@@ -1041,7 +1005,7 @@ export class Player {
         f = 1 - this.align * (1 - Math.max(0, Math.cos(diff)));
       }
       const tvx = ix * speed * f, tvz = iz * speed * f;
-      const dvx = tvx - this.vx, dvz = tvz - this.vz, dl = Math.hypot(dvx, dvz), md = S.accel * dt * (this.game.env ? this.game.env.gripNow ?? 1 : 1) * (this.moving ? (TUNE.moveSnap ?? 1.25) * (dvx * this.vx + dvz * this.vz < 0 ? TUNE.reverseGrip ?? 1.5 : 1) : TUNE.stopGrip ?? 1.7);
+      const dvx = tvx - this.vx, dvz = tvz - this.vz, dl = Math.hypot(dvx, dvz), md = S.accel * (this.sprinting ? 1.25 : 1) * dt * (this.game.env ? this.game.env.gripNow ?? 1 : 1) * (this.moving ? (TUNE.moveSnap ?? 1.25) * (dvx * this.vx + dvz * this.vz < 0 ? TUNE.reverseGrip ?? 1.5 : 1) : TUNE.stopGrip ?? 1.7);
       if (dl > md) { this.vx += (dvx / dl) * md; this.vz += (dvz / dl) * md; } else { this.vx = tvx; this.vz = tvz; }
     }
     if (this.leap) {
@@ -1059,7 +1023,7 @@ export class Player {
         g.world.collide(this);
         if (mech.walker) mech.walker.reset(mech.root);
       }
-    } else if (this.meleeRush) { meleeRushStep(this, dt); } else { this.x += this.vx * dt; this.z += this.vz * dt; }
+    } else if (bkMoveStep(this, dt)) { /* Slam Thrusters ballistic arc */ } else if (this.meleeRush) { meleeRushStep(this, dt); } else { this.x += this.vx * dt; this.z += this.vz * dt; }
     const bx0 = this.x, bz0 = this.z;
     if (this.y < 1.2) g.world.collide(this);
     // limb signatures that depend on how the frame is moving
@@ -1087,6 +1051,8 @@ export class Player {
     this.catchCd -= dt; this.pinchCd -= dt; this.pluckCd -= dt; this.flourT -= dt; this.bounceCd -= dt;
     if (this.legK('bounce') && this.dashT > 0 && this.bounceCd <= 0 && Math.hypot(this.x - bx0, this.z - bz0) > 0.12) { this.bounceCd = 0.6; this.cue('bounce'); g.explode(this.x, this.z, 3, this.legK('bounce'), 0, { noFx: true, silent: true }); fx.ring(this.x, this.z, 0.4, 3, 0.25, 0xffffff, 2); fx.shake(0.12); g.audio.play('land', { vol: 0.4, pitch: 1.5 }); this.dashX = -this.dashX; this.dashZ = -this.dashZ; }
     if (dash.type === 'kick' && this.dashT > 0 && !this._kicked && this.fx && Math.hypot(this.x - bx0, this.z - bz0) > 0.1) fxKick(this, bx0, bz0); // a wall-kick dash met a wall
+    exoAfterWallKick(this, bx0, bz0);
+    exoTick(this, dt);
     if (this.legK('crush') && (this.moving || this.dashT > 0)) {
       for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && !o.explosive && Math.abs(o.x - this.x) < o.hx + this.radius + 0.25 && Math.abs(o.z - this.z) < o.hz + this.radius + 0.25) g.damageObstacle(o, 999);
       if ((this.crushT -= dt) <= 0) { this.crushT = 0.4; for (const e of g.enemyTargets) if (e.alive && e.def && e.radius < 1 && !e.def.fly && Math.hypot(e.x - this.x, e.z - this.z) < this.radius + e.radius + 0.3) g.damage(e, 22, { x: e.x, z: e.z, y: 1, dx: Math.sin(this.heading), dz: Math.cos(this.heading), kind: 'ram' }); }
@@ -1133,8 +1099,6 @@ export class Player {
     // kit passives, drinks and timed states
     if (!this._kitInit) {
       this._kitInit = true;
-      if (this.hasBk('opening')) { this.barrier = Math.max(this.barrier || 0, 0) + 220; this.jellyT = 40; }
-      if (this.hasBk('income')) this.stats.scrapMul *= 1.3;
       if (this.ext.brew) { this.overT = Math.max(this.overT || 0, 20); g.banner(['Bean Brew!', 'STIM INJECTOR'], 'good', 1); }
     }
     if (this.tm) tmUpdate(this, dt, g, ctl);
@@ -1153,7 +1117,7 @@ export class Player {
     }
     this.thornsT = (this.thornsT || 0) - dt; this.tauntT = (this.tauntT || 0) - dt; this.immuneT = (this.immuneT || 0) - dt;
     if (this.tauntT > 0) this.slowT = 0;
-    this.growK = this.hasBk('scale') ? Math.min(0.5, this.sinceHit * 0.02) : 0;
+    bkUpdate(this, dt);
     if (this.growK > 0.1 && Math.random() < dt * 20 * this.growK) fx.glow.spawn(this.x + rand(-0.8, 0.8), rand(0.4, 2.8), this.z + rand(-0.8, 0.8), 0, rand(1, 2.5), 0, 0.4, 0.12, 0.02, 0xffffff, 0xffc0dc, 0, 0, 0, 2);
     if (this.thornsT > 0 && Math.random() < dt * 14) { const a = rand(6.283); fx.lit.spawn(this.x + Math.cos(a) * 1.5, rand(0.5, 2.6), this.z + Math.sin(a) * 1.5, Math.cos(a) * 2, 0.5, Math.sin(a) * 2, 0.4, 0.14, 0.04, 0x8fd05a, 0x4f9a3a, 2, 0.3, 1); }
     if (this.tauntT > 0 && Math.random() < dt * 10) fx.ring(this.x, this.z, 2.2, 2.4, 0.3, 0xffd27a, 1.2, 0.2);
@@ -1170,17 +1134,7 @@ export class Player {
     if (this.coldT > 0 && Math.random() < dt * 14) fx.glow.spawn(this.x + rand(-1, 1), rand(0.4, 2.8), this.z + rand(-1, 1), 0, rand(0.5, 1.5), 0, 0.5, 0.12, 0.02, 0xffffff, 0x9ae8ff, 0, 0, 0, 1.8);
     if (this.crackT > 0 && Math.random() < dt * 14) fx.glow.spawn(this.x + rand(-1, 1), rand(0.4, 2.8), this.z + rand(-1, 1), 0, rand(1, 2), 0, 0.4, 0.12, 0.02, 0xffffff, 0xffd84a, 0, 0, 0, 2);
     if (g.slowT > 0 && Math.random() < dt * 30) fx.glow.spawn(this.x + rand(-0.6, 0.6), rand(0.4, 2.8), this.z + rand(-0.6, 0.6), 0, 0, 0, 0.25, 0.3, 0.05, mech.pal.G, mech.pal.G, 0, 0, 0, 1.5);
-    if (this.mines) for (let i = this.mines.length - 1; i >= 0; i--) {
-      const m = this.mines[i];
-      m.t -= dt;
-      let go = m.t <= 0;
-      if (m.prox && !go) { m.arm -= dt; if (m.arm <= 0) for (const e of g.enemyTargets) if (e.alive && !e.untargetable && !e.def?.fly && Math.hypot(e.x - m.x, e.z - m.z) < e.radius + 2.2) { go = true; break; } }
-      if (go) {
-        this.mines.splice(i, 1);
-        for (const r of [m.r1, m.r2]) if (r) { r.live = false; r.mesh.visible = false; }
-        g.explode(m.x, m.z, m.aoe || 4.2, m.dmg || 80, 0, {});
-      }
-    }
+    bkMinesTick(this, dt);
     if (this.overT > 0) { this.overT -= dt; this.energy = this.maxEnergy; if (Math.random() < dt * 16) fx.glow.spawn(this.x + rand(-1, 1), rand(0.4, 2.8), this.z + rand(-1, 1), 0, rand(1, 2.5), 0, 0.4, 0.12, 0.02, 0xffffff, mech.pal.G, 0, 0, 0, 2); }
     if (this.shellMesh) { this.shellMesh.visible = this.shellT > 0; this.shellMesh.position.set(this.x, 1.6, this.z); this.shellMesh.rotation.y += dt * 2; }
     if (this.bits) {
@@ -1197,15 +1151,11 @@ export class Player {
     if (this.regenDelay <= 0 && !this.shieldOn) this.energy = Math.min(this.maxEnergy, this.energy + S.regen * dt);
     if (this.shieldOn) { this.energy -= 9 * dt; this.regenDelay = 0.4; if (this.energy <= 0) { this.energy = 0; this.shieldOn = false; this.shieldBreak = 2; } }
     this.shieldBreak -= dt;
-    if (ctl && input.hit('KeyR') && this.ventT <= 0 && this.heat > 5) { this.ventT = 1.5; g.audio.play('vent'); if (this.fx) fxVent(this); if (this.sh) shVent(this); if (this.sg.cleanse) { this.slowT = 0; this.ventT = 1.0; this.immuneT = Math.max(this.immuneT || 0, 3); this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.05 * this.sg.cleanse); this.sigFire('cleanse', this.x, this.z, 0xdff6ff); fx.ring(this.x, this.z, 0.4, 3.4, 0.35, 0xdff6ff, 2, 0.6); } }
+    if (ctl && input.hit('KeyR') && this.ventT <= 0 && this.heat > 5) { this.ventT = 1.5; g.audio.play('vent'); if (this.fx) fxVent(this); if (this.sh) shVent(this); if (this.sg.cleanse) { this.slowT = 0; this.snareT = 0; this.rootT = 0; this.ventT = 1.0; this.immuneT = Math.max(this.immuneT || 0, 3); this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.05 * this.sg.cleanse); this.sigFire('cleanse', this.x, this.z, 0xdff6ff); fx.ring(this.x, this.z, 0.4, 3.4, 0.35, 0xdff6ff, 2, 0.6); } }
     const venting = this.ventT > 0;
     if (venting) this.ventT -= dt;
-    this.heat = Math.max(0, this.heat - S.cooling * (venting ? 4.5 * S.ventMul : this.overheated ? 1.8 : 1) * dt);
+    this.heat = Math.max(0, this.heat - S.cooling * (venting ? 4.5 * S.ventMul : this.overheated ? 1.8 : this.sprinting ? 0.55 : 1) * dt);
     if (this.overheated && this.heat <= this.heatCap * 0.3) this.overheated = false;
-    // The passive back units each get a moment you can see, so fitting one is felt and not only read off the sheet:
-    //  ice bucket: once every 14 s, the first time heat passes 75% it dumps a quarter of the gauge in a frost burst that slows whoever is close;
-    //  espresso machine: a dash leaves a 1.2 s rush (+25% fire rate) and a ring behind you;
-    //  second helping: the first hit that would take you under 35% hull throws the slab off as a 200-point barrier, once a mission.
     this._bkT = Math.max(0, (this._bkT || 0) - dt);
     if (this.hasBk('cool') && this._bkT <= 0 && !this.overheated && this.heat > this.heatCap * 0.75) {
       this._bkT = 14; this.heat -= this.heatCap * 0.25; fx.ring(this.x, this.z, 0.6, 6, 0.4, 0x9fe8ff, 2.2, 0.6); fx.sparks(this.x, 2.4, this.z, 10, 0xbfefff, 7); g.audio.play('vent', { pitch: 1.5, vol: 0.6 });
@@ -1213,10 +1163,6 @@ export class Player {
       g.floatText(this.x, 4.4, this.z, Theme.idx ? 'CRYO DUMP' : 'Ice bucket!', Theme.idx ? 'grim' : 'cozy');
     }
     if (this.hasBk('boost')) { if (this.dashT > 0 && !this._bkDash) { this._bkDash = true; this.overT = Math.max(this.overT || 0, 1.2); fx.ring(this.x, this.z, 0.5, 3.4, 0.25, 0xffd27a, 2, 1.6); } else if (this.dashT <= 0) this._bkDash = false; }
-    if (this.hasBk('armor') && !this._bkSlab && this.hp > 0 && this.hp < this.maxHp * 0.35) {
-      this._bkSlab = true; this.barrier = Math.max(this.barrier || 0, 0) + 200; this.jellyT = Math.max(this.jellyT || 0, 8); fx.debris(this.x, 2, this.z, 10, [0xd8dce4, 0x8a8f98], 9); fx.ring(this.x, this.z, 0.6, 4, 0.3, 0xffffff, 2, 1.2); g.audio.play('break', { vol: 0.6 });
-      g.floatText(this.x, 4.4, this.z, Theme.idx ? 'APPLIQUE BLOWN // BARRIER 200' : 'Extra slices: gone, and worth it!', Theme.idx ? 'grim' : 'cozy');
-    }
     if (venting || this.overheated) {
       if (Math.random() < dt * 30) { const p = mech.backPort(0, _v); fx.lit.spawn(p.x + rand(-0.5, 0.5), p.y + 0.4, p.z + rand(-0.5, 0.5), rand(-1, 1), rand(2, 4), rand(-1, 1), rand(0.4, 0.8), 0.25, 0.7, 0xf2f2f2, 0xcfcfd4, -0.5, 1.2); }
     }
@@ -1240,9 +1186,9 @@ export class Player {
       weaponIdle(this.mech, dt, !!(input.mb[0] || input.mb[2]) || this.afterShot > 0, this._dashHold);
       this.guns[0].update(dt, input.mb[0]);
       this.guns[1].update(dt, input.mb[2]);
-      // Q (or Shift, or middle mouse) fires the left pack and E the right; with only one fitted, either key works
+      // Q (or middle mouse) fires the left pack and E the right; with only one fitted, either key works
       const one = this.backs[0].bk === 'none' ? 1 : this.backs[1].bk === 'none' ? 0 : -1;
-      const lp = input.hit('KeyQ', 'ShiftLeft') || input.mPressed[1], lh = input.down('KeyQ', 'ShiftLeft') || input.mb[1], rp = input.hit('KeyE'), rh = input.down('KeyE');
+      const lp = input.hit('KeyQ') || input.mPressed[1], lh = input.down('KeyQ') || input.mb[1], rp = input.hit('KeyE'), rh = input.down('KeyE');
       if (one >= 0) this.useBack(lp || rp, lh || rh, one);
       else { this.useBack(lp, lh, 0); this.useBack(rp, rh, 1); }
     } else { this.guns[0].update(dt, false); this.guns[1].update(dt, false); }
@@ -1250,10 +1196,12 @@ export class Player {
 
     mech.setDamage(this.hp / this.maxHp);
     const ne = this.alive ? g.nearestEnemy(this.x, this.z, 15) : null;
-    mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), gy: this.gy || 0, heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, skate: this.dashT > 0 || !!this.meleeRush,
+    mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), gy: this.gy || 0, heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, skate: this.dashT > 0 || !!this.meleeRush, sprint: this.sprinting,
       aimDist: this.aimPoint ? Math.hypot(this.aimPoint.x - this.x, this.aimPoint.z - this.z) : 0, alert: !!ne || (ctl && (input.mb[0] || input.mb[2])),
       look: ne ? Math.atan2(ne.x - this.x, ne.z - this.z) : undefined, heat: this.heat / this.heatCap, overheat: this.overheated, venting,
-      air: this.flying ? (this.stillT > 1.6 && this.game.world.inside && this.game.world.inside(this.x, this.z) ? 0 : 1) : undefined, spin: this.spin });
+      air: this.flying ? (this.stillT > 1.6 && this.game.world.inside && this.game.world.inside(this.x, this.z) ? 0 : 1) : undefined, spin: this.spin,
+      podMask: this._podMask, orbitYaw: this._orbitYaw, orbitOut: (this._orbitOut || 0) > 0, jawClamp: (this._jawClampT || 0) > 0, dynamo: this._dynamo,
+      clockWind: this._clockWind, clockRush: (this._clockRushT || 0) > 0, trapMask: this._trapMask });
     if (mech.anim && mech.anim.fume) mech.anim.fume(this.game.fx, dt); // hot barrels fume
 
     if (this.shieldMesh) {
@@ -1261,38 +1209,20 @@ export class Player {
       this.shieldMesh.position.set(this.x, 1.7 + (this.gy || 0), this.z);
       this.shieldMesh.rotation.y += dt * 0.8; this.shieldMesh.rotation.x += dt * 0.3;
     }
-    if (this.drone) this._drone(dt);
     if (this.fx) fxPost(this);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
   }
 
-  _drone(dt) {
-    const d = this.drone, g = this.game;
-    d.t += dt;
-    const tx = this.x + Math.sin(d.t * 0.9) * 2.6, tz = this.z + Math.cos(d.t * 0.9) * 2.6;
-    d.x = damp(d.x, tx, 5, dt); d.z = damp(d.z, tz, 5, dt);
-    d.y = 3.4 + Math.sin(d.t * 3) * 0.2;
-    const t = g.nearestEnemy(d.x, d.z, 18);
-    if (t) d.ang += clamp(angDiff(d.ang, Math.atan2(t.x - d.x, t.z - d.z)), -8 * dt, 8 * dt);
-    else d.ang += clamp(angDiff(d.ang, this.aim), -4 * dt, 4 * dt);
-    d.group.position.set(d.x, d.y, d.z); d.group.rotation.y = d.ang;
-    for (const r of d.rotors) r.rotation.y += dt * 40;
-    d.cd -= dt;
-    if (t && d.cd <= 0 && this.control && g.world.los(d.x, d.z, t.x, t.z)) {
-      d.cd = 1 / this.bkOf('drone').rate;
-      g.proj.spawn({ team: 0, kind: 'bullet', x: d.x + Math.sin(d.ang) * 0.5, y: 1.8, z: d.z + Math.cos(d.ang) * 0.5, ang: d.ang + rand(-0.04, 0.04), speed: 40, life: 0.6, dmg: this.bkOf('drone').dmg, color: this.mech.pal.G, wid: 0.1, len: 0.7 });
-      g.audio.play('chain', { vol: 0.4 });
-    }
-  }
-
   dispose() {
     for (const gun of this.guns) gun.stop();
+    if (this._fam) this.game.audio.loop('drive:' + this._fam, false);
     if (this.game.allies) this.game.allies.dispose();
     fxDispose(this);
+    bkDispose(this);
+    exoDispose(this);
     this.mech.dispose();
     if (this.shieldMesh) { this.shieldMesh.geometry.dispose(); this.game.scene.remove(this.shieldMesh); }
     if (this.shellMesh) { this.shellMesh.geometry.dispose(); this.game.scene.remove(this.shellMesh); }
     if (this.bits) for (const b of this.bits) { b.m.geometry.dispose(); this.game.scene.remove(b.m); }
-    if (this.drone) { this.drone.group.traverse((o) => o.geometry && o.geometry.dispose()); this.game.scene.remove(this.drone.group); }
   }
 }

@@ -74,8 +74,6 @@ export class HudX {
     this.statEl = /** @type {HTMLElement | null} */ (null); this.ventEl = /** @type {HTMLElement | null} */ (null); this.useEl = /** @type {HTMLElement | null} */ (null);
     this.wardEl = /** @type {HTMLElement | null} */ (null); this.tri = /** @type {Element | null} */ (null);
     this.app.input.onDevice = () => { this.devDirty = true; };
-    // sound cues that carry information also raise a caption (when captions are on); the audio module can call captions.show itself too
-    try { const au = this.app.audio; if (au && au.play && !au._capWrap) { const play = au.play.bind(au); au._capWrap = true; au.play = (k, o) => { if (captions.on && CAPTIONS[k]) captions.show(k); return play(k, o); }; } } catch (e) { report('hudx:captionWrap', e); /* no audio */ }
   }
   get st() { return this.app.save.settings; }
   pad() { return this.app.input.lastDev === 'pad'; }
@@ -226,7 +224,7 @@ export class HudX {
     for (let i = 0; i < 2; i++) set(`#h-back${i} .key span`, p.backs[1 - i].bk === 'none' ? K('packL') : i ? K('packR') : K('packL'));
     for (const n of hud.querySelectorAll('[data-act]')) n.textContent = K(n.dataset.act);
     const help = hud.querySelector('#h-help');
-    if (help) help.innerHTML = `<b>${esc(K('move'))}</b> move · <b>${esc(K('aim'))}</b> aim<br><b>${esc(K('fireL'))} / ${esc(K('fireR'))}</b> ${L('utensils', 'weapons')} · <b>${esc(K('dash'))}</b> dash<br><b>${esc(K('special'))}</b> ${L('driver', 'pilot')} special · <b>${esc(K('packL'))}</b> / <b>${esc(K('packR'))}</b> ${L('packs', 'back units')}<br><b>${esc(K('vent'))}</b> ${L('cool off', 'vent heat')} · <b>${esc(K('interact'))}</b> use · <b>${esc(K('pause'))}</b> pause`;
+    if (help) help.innerHTML = `<b>${esc(K('move'))}</b> move · <b>${esc(K('aim'))}</b> aim<br><b>${esc(K('fireL'))} / ${esc(K('fireR'))}</b> ${L('utensils', 'weapons')} · <b>${esc(K('sprint'))}</b> ${L('hustle', 'sprint')} · <b>${esc(K('dash'))}</b> dash<br><b>${esc(K('special'))}</b> ${L('driver', 'pilot')} special · <b>${esc(K('packL'))}</b> / <b>${esc(K('packR'))}</b> ${L('packs', 'back units')}<br><b>${esc(K('vent'))}</b> ${L('cool off', 'vent heat')} · <b>${esc(K('interact'))}</b> use · <b>${esc(K('pause'))}</b> pause`;
   }
 
   update(game, dt) {
@@ -242,7 +240,7 @@ export class HudX {
     // low health: a red edge that breathes, a pulsing bar and a slow repeating cue
     const f = p.hp / p.maxHp, low = p.alive && f < HUDX.lowHp && game.state === 'play';
     if (this.vig) { this.vig.classList.toggle('on', low); if (low) this.vig.style.setProperty('--k', String(1 - f / HUDX.lowHp)); }
-    if (low) { this.lowT -= dt; if (this.lowT <= 0) { this.lowT = 1.5; this.app.audio.play('beep', { pitch: 0.55, vol: 0.5 }); captions.show('low', tx(['Running on crumbs', 'HULL CRITICAL'])); } } else this.lowT = 0;
+    if (low) { this.lowT -= dt; if (this.lowT <= 0) { this.lowT = 1.5; this.app.audio.play('lowhp', { vol: 0.55 }); captions.show('low', tx(['Running on crumbs', 'HULL CRITICAL'])); } } else this.lowT = 0;
     if (p.hp < this.hpPrev - 1) inp.rumble(Math.min(1, (this.hpPrev - p.hp) / (p.maxHp * 0.12) + 0.2), 140);
     this.hpPrev = p.hp;
     if (this.wardEl) { const k = Math.round((100 * p.ward) / p.wardMax); if (k !== this.wardK) { this.wardK = k; const wi = /** @type {HTMLElement | null} */ (this.wardEl.firstChild); if (wi) wi.style.width = k + '%'; this.wardEl.classList.toggle('down', k <= 0); this.wardEl.classList.toggle('full', k >= 100); } }
@@ -374,7 +372,7 @@ export class HudX {
     const met = this.app.save.met || {}, ti = Theme.idx, K = (a) => this.key(a);
     const rows = Object.keys(GUIDE).filter((k) => met[k] && ENEMY_DEFS[k]).map((k) => `<div class="gr"><b>${esc(tx(ENEMY_DEFS[k].name))}</b><span>${esc(GUIDE[k][ti])}</span></div>`).join('');
     const mods = Object.keys(GUIDE_MODS).filter((k) => met['mod_' + k]).map((k) => `<div class="gr"><b>${esc(k[0].toUpperCase() + k.slice(1))}</b><span>${esc(GUIDE_MODS[k][ti])}</span></div>`).join('');
-    const ctl = [['move', 'Move'], ['aim', 'Aim'], ['fireL', L('Left utensil', 'Left weapon')], ['fireR', L('Right utensil', 'Right weapon')], ['dash', 'Dash: gets you off marked ground'], ['special', L('Driver special', 'Pilot special')], ['packL', L('Left pack', 'Left back unit')], ['packR', L('Right pack', 'Right back unit')], ['vent', L('Cool off', 'Vent heat')], ['interact', L('Use, ride, call a hamper', 'Interact, mount, call resupply')], ['pause', 'Pause']].map(([a, t]) => `<span class="kcap">${esc(K(a))}</span><span>${esc(t)}</span>`).join('');
+    const ctl = [['move', 'Move'], ['aim', 'Aim'], ['fireL', L('Left utensil', 'Left weapon')], ['fireR', L('Right utensil', 'Right weapon')], ['sprint', L('Hold to hustle: faster pace, spends pep and cools slower', 'Hold to sprint: +38% speed, drains energy and slows cooling')], ['dash', 'Dash: gets you off marked ground'], ['special', L('Driver special', 'Pilot special')], ['packL', L('Left pack', 'Left back unit')], ['packR', L('Right pack', 'Right back unit')], ['vent', L('Cool off', 'Vent heat')], ['interact', L('Use, ride, call a hamper', 'Interact, mount, call resupply')], ['pause', 'Pause']].map(([a, t]) => `<span class="kcap">${esc(K(a))}</span><span>${esc(t)}</span>`).join('');
     return `<div class="guide"><div class="gh">${L('How things work', 'Controls')}</div><div class="pausekeys">${ctl}<span class="kcap">M / Tab</span><span>${L('Bigger map', 'Larger minimap')}</span></div>
       <div class="gh">${L('Marked ground', 'Telegraphs')}</div><div class="gr"><span>${esc(tx(MOMENTS.tele))} ${esc(tx(['Lanes, circles and fans all mean the same thing.', 'LANES, CIRCLES AND CONES ALL WORK THE SAME WAY.']))}</span></div>
       <div class="gh">${L('Marks on the ground', 'Ground marks')}</div>${GUIDE_MARKS.map(([k, sh, t]) => `<div class="gr gmark"><i class="gmk ${sh}" style="color:${k === 'neutral' ? '#' + NEUTRAL_INK[ti ? 1 : 0].toString(16).padStart(6, '0') : inkCss(/** @type {any} */ (k))}">${sh === 'star' ? '★' : ''}</i><span>${esc(t[ti])}</span></div>`).join('')}

@@ -52,6 +52,8 @@ const MOD_ROWS = [
   ['pickup', ['Reach-in', 'Pickup'], false, 'mul'],
   ['dashCost', ['Dash pep', 'Dash cost'], true, 'mul'],
   ['backCdMul', ['Pack wait', 'Unit wait'], true, 'mul'],
+  ['backMul', ['Pack oomph', 'Unit output'], false, 'mul'],
+  ['backChargeAdd', ['Pack helpings', 'Pack charges'], false, 'add'],
   ['luck', ['Finds', 'Drops'], false, 'mulX'],
   ['aoeMul', ['Splash size', 'Blast area'], false, 'mul'],
   ['splashMul', ['Splash oomph', 'Splash dmg'], false, 'mul'],
@@ -105,7 +107,20 @@ export function partChips(p, slot, loadout, ti) {
   if (p.kind === 'head') { chip(w('radar'), p.radar, p.radar, Q.radar, false, 'main'); chip(L('Sharp', 'Crit'), Math.round(p.crit * 100) + '%', p.crit, Q.crit); if (p.spread !== 1 || (q && Q.spread !== 1)) chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); if (p.lock !== 1 || (q && Q.lock !== 1)) chip(L('Focus', 'Lock'), '×' + p.lock, p.lock, Q.lock); }
   if (p.kind === 'core') { chip(L('Refill', 'Regen'), p.regen, p.regen, Q.regen); chip(L('Cool-down', 'Cooling'), p.cooling, p.cooling, Q.cooling); chip(L('Spice cap', 'Heat cap'), p.heatCap, p.heatCap, Q.heatCap); }
   if (p.kind === 'arms') { chip(L('Serving speed', 'Rate'), '×' + p.rof, p.rof, Q.rof, false, 'main'); chip(L('Scatter', 'Spread'), '×' + p.spread, p.spread, Q.spread, true); chip(L('Close-up', 'Melee'), '×' + p.melee, p.melee, Q.melee); }
-  if (p.kind === 'back' && p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true, 'main');
+  if (p.kind === 'back' && p.bk !== 'none') {
+    const bkVal = (x) => (!x || !x.dmg ? 0 : x.bk === 'ion' ? x.dmg * (x.dur || 1) : x.rate ? x.dmg * x.rate * (x.dur || 6) : x.dmg * (x.count || 1));
+    if (p.dmg || Q.dmg) {
+      const lbl = p.dmg ? p.dmg + (p.count > 1 ? '×' + p.count : p.bk === 'ion' ? '/s' : p.rate ? '×' + p.rate + '/s' : '') : '0';
+      chip(L('Per hit', 'Dmg'), lbl, bkVal(p), q && Q.dmg ? bkVal(Q) : undefined, false, p.cd ? '' : 'main');
+    }
+    if (p.aoe || Q.aoe) chip(L('Splash size', 'Blast area'), (p.aoe || 0) + 'm', p.aoe || 0, q && Q.aoe ? Q.aoe : undefined);
+    if (p.range || Q.range) chip(L('Reach', 'Range'), (p.range || 0) + 'm', p.range || 0, q && Q.range ? Q.range : undefined);
+    if ((p.amount && p.amount >= 1) || (Q.amount && Q.amount >= 1)) chip(L('Glaze', 'Barrier'), p.amount >= 1 ? p.amount : 0, p.amount >= 1 ? p.amount : 0, q && Q.amount >= 1 ? Q.amount : undefined);
+    if (p.heal || Q.heal) chip(L('Mends', 'Repair'), p.heal && p.heal <= 1 ? Math.round(p.heal * 100) + '%' : p.heal ? p.heal + '/s' : '0', p.heal || 0, q && Q.heal ? Q.heal : undefined);
+    if (p.dur || Q.dur) chip(L('Lasts', 'Duration'), (p.dur || 0) + 's', p.dur || 0, q && Q.dur ? Q.dur : undefined);
+    if (p.charges || Q.charges) chip(L('Helpings', 'Charges'), '×' + (p.charges || 1), p.charges || 1, q && Q.charges ? Q.charges : undefined);
+    if (p.cd) chip(L('Ready every', 'Cooldown'), p.cd + 's', p.cd, Q.cd, true, 'main');
+  }
   if (p.kind === 'tail' && p.tv) { if (p.tv.dmg) chip(L('Per hit', 'Dmg'), p.tv.dmg, p.tv.dmg, Q.tv && Q.tv.dmg, false, 'main'); if (p.tv.cd) chip(L('Ready every', 'Cooldown'), p.tv.cd + 's', p.tv.cd, Q.tv && Q.tv.cd, true); }
   if (p.kind === 'mantle' && p.mv && p.mv.cd) chip(L('Ready every', 'Cooldown'), p.mv.cd + 's', p.mv.cd, Q.mv && Q.mv.cd, true, 'main');
   if ((p.kind === 'shoulder' || p.kind === 'tune' || p.kind === 'perk') && p.mod) {

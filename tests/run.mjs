@@ -15,7 +15,7 @@ const FAST = [
   ['typecheck.mjs'], // TypeScript's checker over the files that have opted in, and the data against the shared shapes (docs/TYPES.md; about ten seconds)
   ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
   ['balance-sim.mjs', '--check'], ['boss-data.test.mjs'], ['squads-data.test.mjs'],['fx-smoke.mjs'], ['gait-audit.mjs'], ['layout.test.mjs'], ['attachment-audit.mjs', '--only=cable,legarm', '--quick'],
-  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'],
+  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'], ['ui/hangar-clicks.browser.mjs'],
   ['ui/loading.browser.mjs'], // the mission loading screen: card, tip, no page error, clean hand-off into the fly-over, the deploy-key wait (both layers; under a minute on a GPU, about 80 s on software GL)
   ['supports.browser.mjs', '--missions=m4'],
   ['armour.browser.mjs'], // armour table floor, facing, guard meters, reward caps, the starter weapon's hit rate (both layers, about a minute)
@@ -37,7 +37,7 @@ const LONG = [
 ];
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and
 // its whole report is printed, pass or fail, because the numbers are the point.
-const PERF = [['perf/no-late-compile.browser.mjs'], ['perf/freeze-budget.browser.mjs']];
+const PERF = [['perf/no-late-compile.browser.mjs'], ['perf/freeze-budget.browser.mjs'], ['perf/hub-budget.browser.mjs']];
 const list = mode === 'perf' ? PERF : mode === 'long' ? LONG : mode === 'all' ? [...FAST, ...LONG] : FAST;
 let failed = 0; const t0 = Date.now(); const rows = [];
 for (const [file, ...args] of list) {

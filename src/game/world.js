@@ -1329,7 +1329,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (e.z > lim) e.z = lim; else if (e.z < -lim) e.z = -lim;
     let hit = false;
     // a flying frame may leave the land where there is water under it (never the dressed rim: it turns back 12 short of the edge)
-    const overWater = !!e.flying && SHP.edge === 'water' && sdL(e.x, e.z) < 0;
+    const overWater = !!(e.flying || e.amphib) && SHP.edge === 'water' && sdL(e.x, e.z) < 0;
     if (overWater) { const fl = half - 12; if (e.x > fl) e.x = fl; else if (e.x < -fl) e.x = -fl; if (e.z > fl) e.z = fl; else if (e.z < -fl) e.z = -fl; }
     if (!overWater) { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
       for (let it = 0; it < 3 && s < m; it++) { let gx = sdf(e.x + 0.4, e.z) - sdf(e.x - 0.4, e.z), gz = sdf(e.x, e.z + 0.4) - sdf(e.x, e.z - 0.4); const gl = Math.hypot(gx, gz) || 1, push = Math.min(m - s, 3) + 0.01; e.x += (gx / gl) * push; e.z += (gz / gl) * push; s = sdf(e.x, e.z); hit = true; } }

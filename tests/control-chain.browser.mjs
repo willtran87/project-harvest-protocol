@@ -96,8 +96,8 @@ try {
   for (const [type, cls] of TARGETS) {
     const a = res.off.out[type], b = res.on.out[type];
     if (!a || !b || a.err || b.err) { console.log(type.padEnd(12), 'skipped:', (a && a.err) || (b && b.err)); continue; }
-    const need = cls === 'elite' ? 0.7 : cls === 'ordinary' ? null : 0.85;
-    const ok = need === null ? Math.abs(a.act - b.act) < 0.02 : b.act >= need;
+    const need = cls === 'elite' ? 0.7 : cls === 'ordinary' ? 0.45 : 0.85;
+    const ok = b.act >= need;
     if (!ok) bad++;
     console.log(type.padEnd(12), cls.padEnd(9), ((a.act * 100).toFixed(0) + '%').padStart(5), '->', ((b.act * 100).toFixed(0) + '%').padStart(5), ` applied ${b.applied}, resisted ${b.resisted}`, ok ? '' : '  FAIL');
   }

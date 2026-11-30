@@ -20,7 +20,7 @@ const war = () => Theme.idx === 1;
 const hue = (cozy, horror) => (Theme.idx ? horror : cozy);
 const say = (g, p, cozy, horror) => g.floatText(p.x, 3.8, p.z, Theme.idx ? horror : cozy, Theme.idx ? 'grim' : 'cozy');
 // who to deal with first when the squad code has no opinion: menders and callers, then the back line, then the nearest
-const ORDER = { medic: 0, a_relink: 0, a_conduct: 0, a_spot: 0, carrier: 0, a_tether: 0, a_lull: 0, sniper: 1, mortar: 1, bomber: 1, a_hazard: 1, a_miner: 1, blinker: 1 };
+const ORDER = { medic: 0, a_relink: 0, a_conduct: 0, a_spot: 0, carrier: 0, a_tether: 0, a_trapper: 0, a_lull: 0, sniper: 1, mortar: 1, bomber: 1, a_hazard: 1, a_miner: 1, blinker: 1 };
 const RANGED = (d) => d && d.wk !== 'blade' && d.wk !== 'laser' && d.wk !== 'flame';
 const DISCRETE = (d) => d && d.wk !== 'laser' && d.wk !== 'flame';
 const PLAIN = (d) => RANGED(d) && !d.charge && !d.burst && !d.spin; // ranged weapons a burst arm set may re-time
@@ -38,19 +38,26 @@ const edge = (p, k, on) => { const E = p.fx.edges; if (on && !E[k]) fcue(p, k); 
 export function fxInit(p) {
   const S = p.stats, P = S.parts, g = p.game;
   /** @type {any} */
-  const A = (p.fx = { op: S.optic || null, rx: S.reactor || null, wp: S.wperk || null, arm: (p.la && p.la.k) || null, edges: {}, t: 0, tick: 0, locks: [], lockI: 0, ping: 0, pingT: 2, weakT: 2, weakE: null, weakLeft: 0, focE: null, focT: 0, prio: null,
+  const A = (p.fx = { op: S.optic || null, hs: S.headSig || null, rx: S.reactor || null, wp: S.wperk || null, arm: (p.la && p.la.k) || null, edges: {}, t: 0, tick: 0, locks: [], lockI: 0, ping: 0, pingT: 2, weakT: 2, weakE: null, weakLeft: 0, focE: null, focT: 0, prio: null,
     threatAt: -9, reserveAt: -30, sinceShot: 9, shotN: [0, 0], rest: [0, 0], hot: [0, 0], fired: [9, 9], wind: [0, 0], cond: [0, 0], condAt: -9, cross: [0, 0], aegisAt: -9, bioAt: -9, idle: 9, comboN: 0, comboAt: -9, yankAt: -9, parryT: 0, parryCd: 0, plantT: 0, rooted: false, fleetAt: -9, both: false,
-    cover: null, mirrorT: 0 });
+    coolSpreadT: 0, splitT: 0, lastHitE: null, lastHitAt: -9, paintE: null, paintT: 0, domeCd: 1.5, bashId: 0, nwOn: false, baseRadar: S.radar || 46,
+    cover: null, covers: [null, null], mirrorT: 0, mirHits: 0, mirDmg: 210 });
   p.fxFired = {}; p.fxSpeed = 1; p.fxCrit = 0; p.fxDmgAll = 1; p.planted = false; p.guardUp = false; p.bodyK = 1; p.dashTurnK = p.dashTurnK || 1;
   const type = S.dash && S.dash.type;
   p.dashAim = type === 'skate' || type === 'strafe';
   if (A.wp === 'heavy') { p.shoveK = Math.min(p.shoveK ?? 1, FX.jugger.shove); p.bodyK = FX.jugger.hit; }
-  // the barricade a cover pack puts down: built here, with the player, and only shown when it is deployed
-  if (p.hasBk && p.hasBk('cover') && g.scene) {
-    const mat = toonMat(), grp = buildBarricade(p.mech.pal, mat).group; // a lit prop like the sentry, in the frame's own colours
-    grp.traverse((/** @type {any} */ m) => { if (m.isMesh) m.castShadow = true; });
-    grp.visible = false; g.scene.add(grp);
-    A.cover = { grp, mat, hp: 0, t: 0, x: 0, z: 0, nx: 0, nz: 1, on: false };
+  // the barricades cover packs put down (one per equipped b_cover slot so dual b_cover places two independent walls!):
+  // built here with the player and only shown when deployed (zero late shader compiles).
+  if (g.scene) {
+    for (let s = 0; s < 2; s++) {
+      const bp = s === 0 ? P.bl : P.br;
+      if (!bp || bp.bk !== 'cover') continue;
+      const mat = toonMat(), grp = buildBarricade(p.mech.pal, mat).group;
+      grp.traverse((/** @type {any} */ m) => { if (m.isMesh) m.castShadow = true; });
+      grp.visible = false; g.scene.add(grp);
+      A.covers[s] = { grp, mat, hp: 0, t: 0, x: 0, z: 0, nx: 0, nz: 1, on: false };
+      if (!A.cover) A.cover = A.covers[s];
+    }
   }
 }
 
@@ -92,6 +99,7 @@ export function fxDashStart(p, ix, iz) {
   } else if (dash.type === 'hop') { p.invulnT = Math.max(p.invulnT || 0, FX.hop.safe); fcue(p, 'hop'); }
   else if (dash.type === 'skate') fcue(p, 'skate');
   if (A.rx === 'kinetic' && p.heat > 0) { const h0 = p.heat; p.heat = Math.max(0, p.heat - p.heatCap * FX.kinetic.dump); if (h0 > p.heatCap * 0.1) { fcue(p, 'kinetic'); g.fx.ring(p.x, p.z, 0.5, 2.6, 0.25, 0xffb060, 1.6, 1.2); } }
+  if (A.hs && A.hs.k === 'browbash') A.bashId = (A.bashId || 0) + 1;
   if (A.wp === 'light' && now - A.fleetAt > FX.fleet.again) { A.fleetAt = now; p.dashCd = Math.min(p.dashCd, dash.time + 0.04); A.fleetOpen = now + dash.time + 0.6; }
   else if (A.wp === 'light' && A.fleetOpen && now < A.fleetOpen) { A.fleetOpen = 0; fcue(p, 'fleet'); g.fx.ring(p.x, p.z, 0.4, 2.2, 0.2, 0xdff6ff, 1.8, 0.6); }
 }
@@ -116,6 +124,8 @@ function arms(p, dt, ctl, input) {
   A.sinceShot = shot ? 0 : A.sinceShot + dt;
   if (A.rooted) for (const q of G) { q.fxS *= FX.anchor.spread; q.fxD *= 1 + FX.anchor.dmg; }
   if (A.focOn) for (const q of G) q.fxS *= FX.focus.spread;
+  if (A.coolSpreadT > 0) { A.coolSpreadT -= dt; for (const q of G) q.fxS *= 0.5; }
+  if (A.splitT > 0) { A.splitT -= dt; const r = 1 + (A.hs ? A.hs.v : 0.16); for (const q of G) { q.fxR *= r; q.fxS *= 0.75; } }
   if (!k) return;
   const both = held[0] && held[1] && DISCRETE(G[0].def) && DISCRETE(G[1].def);
   switch (k) {
@@ -171,7 +181,7 @@ export function fxGun(p, gun, dt, held, can) {
       gun.chg = Math.min(cap, (gun.chg || 0) + dt);
       const m = p.mech.muzzle(gun.side, _m), full = gun.chg >= cap;
       if (Math.random() < dt * (full ? 60 : 30)) p.game.fx.glow.spawn(m.x + rand(-0.5, 0.5), m.y + rand(-0.5, 0.5), m.z + rand(-0.5, 0.5), 0, 0, 0, 0.12, full ? 0.2 : 0.12, 0.02, d.color, 0xffffff, 0, 0, 0, 2.2);
-      if (full && !gun.chgFull) { gun.chgFull = true; p.cue('charge', m.x, m.z); p.game.audio.play('beep', { pitch: 2, vol: 0.3 }); }
+      if (full && !gun.chgFull) { gun.chgFull = true; p.cue('charge', m.x, m.z); p.game.audio.play('lock', { pitch: 1.35, vol: 0.32 }); }
       return true;
     }
     if (gun.chg > 0) {
@@ -196,14 +206,63 @@ const _m = new THREE.Vector3();
 
 // ---------------------------------------------------------------- head optics
 function optics(p, dt, g, ctl) {
-  const A = p.fx, op = A.op, fx = g.fx, now = g.time || 0;
+  const A = p.fx, op = A.op, hs = A.hs, fx = g.fx, now = g.time || 0;
   A.lead = false; A.focOn = false; p.fxCrit = 0;
+  if (hs) {
+    const hf = clamp(p.heat / p.heatCap, 0, 1);
+    if (hs.k === 'coolhead' && hf < 0.5 && p.heat > 0) p.heat = Math.max(0, p.heat - p.stats.cooling * hs.v * dt);
+    if (hs.k === 'steamhowl' && hf > 0.5) p.fxCrit += hs.v * (hf - 0.5) * 2;
+    if (hs.k === 'nightwatch') {
+      const stillOn = (!p.moving || p.flying) && p.stillT > 0.5;
+      if (stillOn !== A.nwOn) { A.nwOn = stillOn; p.stats.radar = Math.round(A.baseRadar * (stillOn ? 1.25 : 1)); if (stillOn) fcue(p, 'nightwatch'); }
+    }
+    if (hs.k === 'browbash' && p.dashT > 0) {
+      for (const e of g.enemyTargets) {
+        if (!e.alive || e.untargetable || e._bashId === A.bashId) continue;
+        if (Math.hypot(e.x - p.x, e.z - p.z) <= 3.1 + (e.radius || 0.9)) {
+          e._bashId = A.bashId; e.markT = Math.max(e.markT || 0, 3.5);
+          const sa = Math.sin(p.aim), ca = Math.cos(p.aim);
+          g.explode(p.x + sa * 2.2, p.z + ca * 2.2, 2.8, hs.v, 0, { noFx: true });
+          fx.ring(p.x + sa * 1.8, p.z + ca * 1.8, 0.4, 2.8, 0.22, hue(0xffe08a, 0xff8a3a), 1.9, 1.3);
+          fcue(p, 'browbash', e.x, e.z);
+        }
+      }
+    }
+    if (hs.k === 'domeward') {
+      A.domeCd -= dt;
+      if (A.domeCd <= 0) {
+        for (const q of g.proj.list) {
+          if (q.team !== 1 || q.dead) continue;
+          const dx = q.x - p.x, dz = q.z - p.z;
+          if (dx * dx + dz * dz <= 17.64) {
+            q.dead = true; q.life = -1; A.domeCd = hs.v;
+            fx.beam(p.x, 2.1, p.z, q.x, q.y || 1.5, q.z, hue(0xfff0a0, 0x6ff2ff), 0.14, 0.2, 2);
+            fx.sparks(q.x, q.y || 1.5, q.z, 4, 0xffffff, 6);
+            fcue(p, 'domeward', q.x, q.z); g.audio.play('optic', { pitch: 1.55, vol: 0.32 });
+            break;
+          }
+        }
+      }
+    }
+  }
   if (!op || !ctl) { if (A.arm !== 'autotrack') p.fxAim = null; return; }
   const ax = p.aimPoint.x, az = p.aimPoint.z;
+  const radarK = clamp((p.stats.radar || 46) / 46, 0.72, 1.65), lockK = clamp(p.stats.lock || 1, 0.75, 2.4);
   const tick = (A.tick -= dt) <= 0; if (tick) A.tick = 0.12;
+  if (tick && hs && hs.k === 'paintbeam') {
+    const pe = nearCursor(g, ax, az, 4.2 * radarK);
+    if (pe && pe === A.paintE) {
+      A.paintT += 0.12 * lockK;
+      if (A.paintT >= 0.6) {
+        pe._paintT = now + 0.5;
+        fx.beam(p.x, 2.0, p.z, pe.x, 1.4, pe.z, hue(0xffb43a, 0xff4a5a), 0.08, 0.16, 1.8);
+        fcue(p, 'paintbeam', pe.x, pe.z);
+      }
+    } else { A.paintE = pe; A.paintT = 0; }
+  }
   if (op === 'lead') {
     if (tick) {
-      const e = nearCursor(g, ax, az, FX.lead.near); A.leadE = e;
+      const e = nearCursor(g, ax, az, FX.lead.near * radarK); A.leadE = e;
       if (e) { const vx = e._lx === undefined ? 0 : (e.x - e._lx) / Math.max(0.05, now - e._lt), vz = e._lx === undefined ? 0 : (e.z - e._lz) / Math.max(0.05, now - e._lt); e._lx = e.x; e._lz = e.z; e._lt = now;
         const w = RANGED(p.guns[0].def) ? p.guns[0].def : p.guns[1].def, sp = (w && w.speed) || 0, moving = vx * vx + vz * vz > 2.2;
         const dist = Math.hypot(e.x - p.x, e.z - p.z), lobT = w && w.wk === 'lob' ? (0.28 + Math.min(dist, w.range || 24) * 0.022) * ((w.lob && w.lob.tk) || 1) : 0;
@@ -212,45 +271,45 @@ function optics(p, dt, g, ctl) {
     }
     if (A.leadOn && A.leadE && A.leadE.alive) { A.lead = true; p.fxAim = A.aim; } else if (A.arm !== 'autotrack') p.fxAim = null;
   } else if (op === 'multi') {
-    if (tick && (A.multiT = (A.multiT || 0) - 0.12) <= 0) { A.multiT = 0.3; const L = A.locks; L.length = 0;
-      for (const e of g.enemyTargets) { if (!e.alive || e.untargetable) continue; const d = Math.hypot(e.x - ax, e.z - az); if (d > FX.multi.r) continue; e._md = d; let i = L.length; if (i < FX.multi.n) L.push(e); else if (d < L[i - 1]._md) L[i - 1] = e; else continue; for (i = L.length - 1; i > 0 && L[i]._md < L[i - 1]._md; i--) { const q = L[i]; L[i] = L[i - 1]; L[i - 1] = q; } }
+    if (tick && (A.multiT = (A.multiT || 0) - 0.12 * (0.7 + 0.3 * lockK)) <= 0) { A.multiT = 0.3; const L = A.locks, maxN = FX.multi.n + (lockK >= 1.55 ? 1 : 0), mr = FX.multi.r * radarK; L.length = 0;
+      for (const e of g.enemyTargets) { if (!e.alive || e.untargetable) continue; const d = Math.hypot(e.x - ax, e.z - az); if (d > mr) continue; e._md = d; let i = L.length; if (i < maxN) L.push(e); else if (d < L[i - 1]._md) L[i - 1] = e; else continue; for (i = L.length - 1; i > 0 && L[i]._md < L[i - 1]._md; i--) { const q = L[i]; L[i] = L[i - 1]; L[i - 1] = q; } }
       for (const e of L) fx.ring(e.x, e.z, (e.radius || 1) + 0.7, (e.radius || 1) + 0.45, 0.32, hue(0x1e8fd8, 0x6ff2ff), 1.6, 0.25);
       edge(p, 'multi', L.length > 1); }
   } else if (op === 'weak') {
-    A.weakT -= dt;
+    A.weakT -= dt * (0.65 + 0.35 * lockK);
     if (A.weakLeft > 0) { A.weakLeft -= dt; const e = A.weakE; if (!e || !e.alive) A.weakLeft = 0; else if (tick) { e.shredT = Math.max(e.shredT || 0, 0.3); if ((A.weakRing = (A.weakRing || 0) - 0.12) <= 0) { A.weakRing = 0.36; fx.ring(e.x, e.z, 1.5, 0.35, 0.34, 0xffd84a, 2.2, 1.7); } } }
-    else if (A.weakT <= 0 && tick) { const e = nearCursor(g, ax, az, FX.weak.near); if (e && e.def) { A.weakE = e; A.weakLeft = FX.weak.dur; A.weakT = FX.weak.every; fcue(p, 'weak', e.x, e.z); g.audio.play('beep', { pitch: 2.2, vol: 0.2 }); } }
+    else if (A.weakT <= 0 && tick) { const e = nearCursor(g, ax, az, FX.weak.near * radarK); if (e && e.def) { A.weakE = e; A.weakLeft = FX.weak.dur; A.weakT = FX.weak.every; fcue(p, 'weak', e.x, e.z); g.audio.play('optic', { pitch: 1.25, vol: 0.28 }); if (hs && hs.k === 'frostgaze' && now - (e._fgAt ?? -9) > 3) { e._fgAt = now; inflict(g, e, 'chill', hs.v); fcue(p, 'frostgaze', e.x, e.z); } } }
   } else if (op === 'threat') {
-    if ((A.thrT = (A.thrT || 0) - dt) <= 0) { A.thrT = 1.0; let any = false; const sa = Math.sin(p.aim), ca = Math.cos(p.aim);
-      for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !e.def) continue; const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1; if (d > FX.threat.r || (dx * sa + dz * ca) / d > -0.17) continue; any = true; fx.ring(e.x, e.z, (e.radius || 1) + 1.1, (e.radius || 1) + 0.3, 0.5, hue(0xff6a4a, 0xff3b2a), 1.8, 0.3); }
+    if ((A.thrT = (A.thrT || 0) - dt) <= 0) { A.thrT = 1.0; let any = false; const sa = Math.sin(p.aim), ca = Math.cos(p.aim), tr = FX.threat.r * radarK;
+      for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !e.def) continue; const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1; if (d > tr || (dx * sa + dz * ca) / d > -0.17) continue; any = true; fx.ring(e.x, e.z, (e.radius || 1) + 1.1, (e.radius || 1) + 0.3, 0.5, hue(0xff6a4a, 0xff3b2a), 1.8, 0.3); }
       if (any) { fcue(p, 'threat', p.x - sa * 1.4, p.z - ca * 1.4); } }
   } else if (op === 'squad') {
-    if ((A.sqT = (A.sqT || 0) - dt) <= 0) { A.sqT = 0.5; const e = priority(p, g);
-      if (e !== A.prio) { A.prio = e; if (e) { fcue(p, 'squad', e.x, e.z); g.audio.play('beep', { pitch: 1.8, vol: 0.18 }); } }
-      if (e) { e.markT = Math.max(e.markT || 0, 0.7); fx.ring(e.x, e.z, (e.radius || 1) + 0.9, (e.radius || 1) + 0.9, 0.5, 0xffd84a, 2, 0.2); fx.ring(e.x, e.z, (e.radius || 1) + 1.3, (e.radius || 1) + 0.5, 0.5, 0xffffff, 1.4, 0.2); } }
+    if ((A.sqT = (A.sqT || 0) - dt) <= 0) { A.sqT = 0.5; const e = priority(p, g, radarK);
+      if (e !== A.prio) { A.prio = e; if (e) { fcue(p, 'squad', e.x, e.z); g.audio.play('optic', { pitch: 1.05, vol: 0.26 }); } }
+      if (e) { e.markT = Math.max(e.markT || 0, 0.7); fx.ring(e.x, e.z, (e.radius || 1) + 0.9, (e.radius || 1) + 0.9, 0.5, 0xffd84a, 2, 0.2); fx.ring(e.x, e.z, (e.radius || 1) + 1.3, (e.radius || 1) + 0.5, 0.5, 0xffffff, 1.4, 0.2); if (hs && hs.k === 'frostgaze' && now - (e._fgAt ?? -9) > 3) { e._fgAt = now; inflict(g, e, 'chill', hs.v); fcue(p, 'frostgaze', e.x, e.z); } } }
   } else if (op === 'ping') {
     A.pingT -= dt;
-    if (A.pingT <= 0) { A.pingT = FX.ping.every; A.ping = FX.ping.dur; A.pingR = Math.min(FX.ping.max, p.stats.radar || 40); A.pingN = 0; fcue(p, 'ping'); fx.ring(p.x, p.z, 1, A.pingR, 0.7, hue(0x1e8fd8, 0x6ff2ff), 1.4, 0.3); g.audio.play('beep', { pitch: 2.6, vol: 0.2 }); }
+    if (A.pingT <= 0) { A.pingT = FX.ping.every; A.ping = FX.ping.dur; A.pingR = Math.min(FX.ping.max, p.stats.radar || 40); A.pingN = 0; fcue(p, 'ping'); fx.ring(p.x, p.z, 1, A.pingR, 0.7, hue(0x1e8fd8, 0x6ff2ff), 1.4, 0.3); g.audio.play('optic', { pitch: 1.4, vol: 0.3 }); }
     if (A.ping > 0) { A.ping -= dt; if ((A.pingN -= dt) <= 0) { A.pingN = 0.8;
       for (const e of g.enemies) { if (!e.alive) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > A.pingR) continue; const hid = e.cloaked || (e.post && e.post.asleep) || e.dormant, r = (e.radius || 1) + 0.5;
         fx.ring(e.x, e.z, r, r, 0.8, hid ? 0xffffff : hue(0x1e8fd8, 0x6ff2ff), hid ? 2.2 : 1.2, 0.25);
         if (e.aim !== undefined && e.def && !e.static) fx.beam(e.x, 0.4, e.z, e.x + Math.sin(e.aim) * (r + 1.2), 0.4, e.z + Math.cos(e.aim) * (r + 1.2), hue(0x1e8fd8, 0x6ff2ff), 0.14, 0.8, 1.4); } } }
   } else if (op === 'focus') {
-    if (tick) { const e = nearCursor(g, ax, az, FX.focus.near);
-      if (e && e === A.focE) { A.focT += 0.12; if (A.focT >= FX.focus.t) { if (!A.focHeld) { A.focHeld = true; fcue(p, 'focus', e.x, e.z); g.audio.play('beep', { pitch: 2.4, vol: 0.2 }); } if ((A.focRing = (A.focRing || 0) - 0.12) <= 0) { A.focRing = 0.36; fx.ring(e.x, e.z, (e.radius || 1) + 0.5, (e.radius || 1) + 0.4, 0.38, 0xffffff, 2, 1.6); } } else fx.ring(e.x, e.z, (e.radius || 1) + 2.2 * (1 - A.focT / FX.focus.t) + 0.5, (e.radius || 1) + 0.5, 0.14, 0xffffff, 1.2, 1.6); }
+    if (tick) { const e = nearCursor(g, ax, az, FX.focus.near * radarK);
+      if (e && e === A.focE) { A.focT += 0.12 * lockK; if (A.focT >= FX.focus.t) { if (!A.focHeld) { A.focHeld = true; fcue(p, 'focus', e.x, e.z); g.audio.play('optic', { pitch: 1.32, vol: 0.28 }); } if ((A.focRing = (A.focRing || 0) - 0.12) <= 0) { A.focRing = 0.36; fx.ring(e.x, e.z, (e.radius || 1) + 0.5, (e.radius || 1) + 0.4, 0.38, 0xffffff, 2, 1.6); } } else fx.ring(e.x, e.z, (e.radius || 1) + 2.2 * (1 - A.focT / FX.focus.t) + 0.5, (e.radius || 1) + 0.5, 0.14, 0xffffff, 1.2, 1.6); }
       else { A.focE = e; A.focT = 0; A.focHeld = false; } }
-    if (A.focHeld && A.focE && A.focE.alive) { A.focOn = true; p.fxCrit = FX.focus.crit; }
+    if (A.focHeld && A.focE && A.focE.alive) { A.focOn = true; p.fxCrit += FX.focus.crit; }
   }
 }
 // the hostile nearest a point (edge to point), within R
 function nearCursor(g, ax, az, R) { let best = null, bd = R; for (const e of g.enemyTargets) { if (!e.alive || e.untargetable) continue; const d = Math.hypot(e.x - ax, e.z - az) - (e.radius || 0.8); if (d < bd) { bd = d; best = e; } } return best; }
-function priority(p, g) {
-  const T = g.tactics; let t = null;
+function priority(p, g, radarK = 1) {
+  const T = g.tactics, sr = FX.squad.r * radarK; let t = null;
   try { t = T && typeof T.priority === 'function' ? T.priority(p) : null; } catch (e) { t = null; }
   if (Array.isArray(t)) t = t[0];
-  if (t && t.alive && !t.untargetable && Math.hypot(t.x - p.x, t.z - p.z) < FX.squad.r) return t;
+  if (t && t.alive && !t.untargetable && Math.hypot(t.x - p.x, t.z - p.z) < sr) return t;
   let best = null, bs = 1e9;
-  for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !e.def) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > FX.squad.r) continue; const s = (ORDER[e.type] ?? 2) * 100 + d; if (s < bs) { bs = s; best = e; } }
+  for (const e of g.enemyTargets) { if (!e.alive || e.untargetable || !e.def) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > sr) continue; const s = (ORDER[e.type] ?? 2) * 100 + d; if (s < bs) { bs = s; best = e; } }
   return best;
 }
 // multi-lock: the next hostile a homing shot should take (null = let the weapon choose)
@@ -284,6 +343,21 @@ export function fxOverheat(p) {
   g.fx.ring(p.x, p.z, 0.8, C.r, 0.35, 0xff9a3c, 2.4, 0.8); fcue(p, 'burst');
 }
 export function fxVent(p) {
+  const hs = p.fx && p.fx.hs;
+  if (hs && hs.k === 'coolhead') { p.fx.coolSpreadT = 3; fcue(p, 'coolhead'); }
+  if (hs && hs.k === 'steamhowl' && p.heat >= 10) {
+    const g = p.game, sa = Math.sin(p.aim), ca = Math.cos(p.aim);
+    for (const e of g.enemyTargets) {
+      if (!e.alive || e.untargetable) continue;
+      const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1;
+      if (d <= 6.2 && (dx * sa + dz * ca) / d > 0.35) {
+        g.damage(e, 55, { x: e.x, z: e.z, y: 1.5, kind: 'sonar' });
+        if (!e.static) control(e, 'stun', 0.8);
+      }
+    }
+    g.fx.ring(p.x + sa * 2.4, p.z + ca * 2.4, 0.5, 3.2, 0.28, hue(0xffe08a, 0xff6a3a), 2.1, 1.5);
+    fcue(p, 'steamhowl', p.x + sa * 2, p.z + ca * 2);
+  }
   if (p.fx.arm === 'biovent' && (p.game.time || 0) - p.fx.bioAt > FX.biovent.cd) {
     p.fx.bioAt = p.game.time || 0;
     if (p.wardMax > 0) p.ward = Math.min(p.wardMax, (p.ward || 0) + FX.biovent.ward);
@@ -311,7 +385,10 @@ export function fxDamage(p, d, info, front) {
     A.parryT = 0; A.parryCd = FX.parry.cd;
     const ang = Math.atan2(-info.dx, -info.dz);
     if (info.parry) { info.parried = true; info.reflect = Math.min(140, d * FX.parry.back) * p.dmgMul(); } // the kit staggers the boss and deals the return itself
-    else g.proj.spawn({ team: 0, kind: 'bullet', x: p.x + Math.sin(ang) * 1.4, y: 1.6, z: p.z + Math.cos(ang) * 1.4, ang, speed: 46, life: 0.9, dmg: Math.min(140, d * FX.parry.back) * p.dmgMul(), color: 0xffffff, wid: 0.22, len: 0.9, crit: true });
+    else {
+      if (info.from && info.from.team === 1 && !info.from.isBoss && info.from.alive) { info.from._mvBreak = true; control(info.from, 'open', 1.1); }
+      g.proj.spawn({ team: 0, kind: 'bullet', x: p.x + Math.sin(ang) * 1.4, y: 1.6, z: p.z + Math.cos(ang) * 1.4, ang, speed: 46, life: 0.9, dmg: Math.min(140, d * FX.parry.back) * p.dmgMul(), color: 0xffffff, wid: 0.22, len: 0.9, crit: true });
+    }
     p.cue('parry', p.x + Math.sin(p.aim) * 1.2, p.z + Math.cos(p.aim) * 1.2); g.fx.ring(p.x + Math.sin(p.aim) * 1.2, p.z + Math.cos(p.aim) * 1.2, 0.4, 2.2, 0.2, 0xffffff, 2.4, 1.5); g.fx.sparks(p.x + Math.sin(p.aim) * 1.2, 1.6, p.z + Math.cos(p.aim) * 1.2, 8, 0xffffff, 8);
     g.audio.play('shield', { vol: 0.6, pitch: 1.8 }); g.hitstop(0.04); say(g, p, 'Sent back!', 'PARRY');
     if (g.fx.feedback) g.fx.feedback('dodge', p, info, g);
@@ -320,6 +397,7 @@ export function fxDamage(p, d, info, front) {
   if (meleeParry(p, d, info, front)) return 0;
   if (p.guardUp && front) { d *= 1 - (p.armK('frontguard') || 0); p.cue('frontguard', p.x + Math.sin(p.aim) * 1.2, p.z + Math.cos(p.aim) * 1.2); g.fx.sparks(p.x + Math.sin(p.aim) * 1.2, 1.6, p.z + Math.cos(p.aim) * 1.2, 3, 0xffe08a, 6); }
   if (A.rooted && front) d *= 1 - FX.anchor.front;
+  if (A.hs && A.hs.k === 'glare' && front && info.dx !== undefined && info.kind !== 'melee') { d *= 1 - A.hs.v; fcue(p, 'glare', p.x + Math.sin(p.aim) * 1.1, p.z + Math.cos(p.aim) * 1.1); }
   if (A.op === 'threat' && info.dx !== undefined && !front && now - A.threatAt > FX.threat.cd && (info.dx * Math.sin(p.aim) + info.dz * Math.cos(p.aim)) > 0.3) { A.threatAt = now; d *= 1 - FX.threat.soft; fcue(p, 'threat', p.x - Math.sin(p.aim) * 1.3, p.z - Math.cos(p.aim) * 1.3); g.fx.ring(p.x - Math.sin(p.aim) * 1.3, p.z - Math.cos(p.aim) * 1.3, 1.6, 0.5, 0.25, hue(0xff6a4a, 0xff3b2a), 2, 1.5); }
   if (A.wp === 'heavy' && info.kind === 'blast') d *= FX.jugger.blast;
   if (A.rx === 'heatplate') { const hf = clamp(p.heat / p.heatCap, 0, 1); if (p.overheated) d *= FX.heatplate.over; else if (hf > 0.05) { d *= 1 - FX.heatplate.cut * hf; if (hf > 0.45) fcue(p, 'heatplate'); } }
@@ -332,8 +410,14 @@ export function fxDamage(p, d, info, front) {
 
 // ---------------------------------------------------------------- hits and kills
 export function fxHit(p, t, crit, melee) {
-  const A = p.fx, g = p.game, now = g.time || 0; if (!A) return;
+  const A = p.fx, hs = A && A.hs, g = p.game, now = g.time || 0; if (!A) return;
   if (A.op === 'tag' && crit && t.def && now - (t._tagAt ?? -99) > FX.tag.cd) { t._tagAt = now; t.markT = Math.max(t.markT || 0, FX.tag.dur); fcue(p, 'tag', t.x, t.z); g.fx.ring(t.x, t.z, 2, 0.5, 0.3, hue(0xff9ad0, 0xff5ad0), 2.2, 2.2); }
+  if (hs && hs.k === 'frostgaze' && crit && t.team === 1 && now - (t._fgAt ?? -9) > 3) { t._fgAt = now; inflict(g, t, 'chill', hs.v); fcue(p, 'frostgaze', t.x, t.z); }
+  if (hs && hs.k === 'splittrack' && t.team === 1) {
+    if (A.lastHitE && A.lastHitE !== t && now - A.lastHitAt <= 2.0) { A.splitT = 2.2; fcue(p, 'splittrack', t.x, t.z); }
+    A.lastHitE = t; A.lastHitAt = now;
+  }
+  if (hs && hs.k === 'statusfocus' && (t.burnT > 0 || t.slowT > 0 || t.markT > 0 || !!(t._st && (t._st.chillT > now || t._st.frozenT > now || t._st.shockT > now || t._st.stickyT > now)))) p.fxCrit = Math.max(p.fxCrit || 0, 0.08);
   if (A.arm === 'yank' && now - A.yankAt > FX.yank.cd && t.knock && t.def && !t.isBoss && !t.static) {
     const dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz) || 1;
     if (d > FX.yank.min) { A.yankAt = now; t.knock((dx / d) * FX.yank.pull, (dz / d) * FX.yank.pull); control(t, 'slow', FX.yank.slow); p.cue('yank', t.x, t.z); g.fx.beam(p.x, 1.6, p.z, t.x, 1.5, t.z, hue(0xff8ab0, 0xc8f08a), 0.16, 0.25, 2); g.audio.play('dash', { vol: 0.4, pitch: 0.7 }); }
@@ -364,29 +448,41 @@ export function fxKill(p, e) {
 export function fxBack(p, b) {
   const A = p.fx, g = p.game;
   if (b.bk === 'cover') {
-    const C = FX.cover, c = A.cover; if (!c) return true;
-    p.backCd = b.cd * (p.stats.backCdMul || 1); p.mech.backAct(p.backI);
-    c.nx = Math.sin(p.aim); c.nz = Math.cos(p.aim); c.x = p.x + c.nx * C.ahead; c.z = p.z + c.nz * C.ahead; c.hp = b.amount || C.hp; c.t = b.dur || C.dur; c.on = true;
+    const C = FX.cover, slot = p.backI || 0, c = (A.covers && A.covers[slot]) || A.cover; if (!c) return true;
+    p.backCd = b.cd * (p.stats.backCdMul || 1); p.mech.backAct(slot);
+    c.nx = Math.sin(p.aim); c.nz = Math.cos(p.aim); c.x = p.x + c.nx * C.ahead; c.z = p.z + c.nz * C.ahead;
+    c.hp = Math.round((b.amount || C.hp) * (p.stats.backMul || 1)); c.t = b.dur || C.dur; c.on = true;
     c.grp.position.set(c.x, p.gy || 0, c.z); c.grp.rotation.y = p.aim; c.grp.visible = true; c.grp.scale.set(1, 0.05, 1);
     fcue(p, 'cover', c.x, c.z); g.fx.dust(c.x, c.z, 10, 0.6, 3); g.audio.play('land', { vol: 0.6, pitch: 0.9 }); g.banner(['Counter up!', 'BARRICADE DOWN'], 'good', 1);
     return true;
   }
   if (b.bk === 'mirror') {
     p.backCd = b.cd * (p.stats.backCdMul || 1); p.mech.backAct(p.backI);
-    A.mirrorT = b.dur || FX.mirror.dur; fcue(p, 'mirror'); g.audio.play('shield', { pitch: 1.5 });
+    A.mirrorT = b.dur || 2.0; A.mirHits = 0; A.mirDmg = b.dmg || 210; fcue(p, 'mirror'); g.audio.play('shield', { pitch: 1.5 });
     return true;
   }
   return false;
 }
+/** True when player fires forward across one of their deployed Gingerbread Counters (+20% shot dmg & +25% speed). */
+export function fxCoverAmp(p) {
+  const A = p.fx; if (!A || !A.covers) return false;
+  const hw = FX.cover.w * 0.5 + 0.6, sa = Math.sin(p.aim), ca = Math.cos(p.aim);
+  for (const c of A.covers) {
+    if (!c || !c.on) continue;
+    const dx = p.x - c.x, dz = p.z - c.z, along = dx * c.nx + dz * c.nz, side = dx * c.nz - dz * c.nx;
+    if (along <= 0.8 && along >= -4.8 && Math.abs(side) <= hw && (sa * c.nx + ca * c.nz) > 0.35) return true;
+  }
+  return false;
+}
 function packs(p, dt, g) {
-  const A = p.fx, c = A.cover, fx = g.fx;
-  if (c && c.on) {
+  const A = p.fx, fx = g.fx, hw = FX.cover.w / 2;
+  for (const c of A.covers || []) {
+    if (!c || !c.on) continue;
     c.t -= dt; const s = c.grp.scale; if (s.y < 1) s.y = Math.min(1, s.y + dt * 6);
-    const hw = FX.cover.w / 2;
     for (const q of g.proj.list) {
       if (q.team !== 1 || q.dead) continue;
       const dx = q.x - c.x, dz = q.z - c.z, along = dx * c.nx + dz * c.nz, side = dx * c.nz - dz * c.nx;
-      if (Math.abs(side) > hw || Math.abs(along) > Math.max(0.5, (q.speed || 16) * dt * 0.7) || (q.y || 1.5) > 2.4) continue;
+      if (Math.abs(side) > hw || Math.abs(along) > Math.max(0.55, (q.speed || 16) * dt * 0.75) || (q.y || 1.5) > 2.4) continue;
       q.dead = true; q.life = -1; c.hp -= q.dmg || 8; fx.sparks(q.x, q.y || 1.5, q.z, 3, hue(0xe6ac62, 0x9ab8d8), 6); p.fxFired.coverBlock = (p.fxFired.coverBlock || 0) + 1;
     }
     if (c.hp <= 0 || c.t <= 0) { c.on = false; c.grp.visible = false; fx.dust(c.x, c.z, 10, 0.7, 4); fx.ring(c.x, c.z, 0.5, 3, 0.3, 0xffffff, 1.4, 0.6); g.audio.play('break', { vol: 0.4 }); }
@@ -397,9 +493,18 @@ function packs(p, dt, g) {
     for (const q of g.proj.list) {
       if (q.team !== 1 || q.dead) continue;
       const dx = q.x - p.x, dz = q.z - p.z; if (dx * dx + dz * dz > C.r * C.r || Math.abs(angDiff(p.aim, Math.atan2(dx, dz))) > C.arc) continue;
-      q.dead = true; q.life = -1;
-      g.proj.spawn({ team: 0, kind: 'bullet', x: q.x, y: q.y || 1.5, z: q.z, ang: (q.ang || 0) + Math.PI, speed: (q.speed || 16) * 1.5, life: 1.2, dmg: (q.dmg || 8) * C.k, color: 0xffffff, wid: 0.2, len: 0.7 });
+      q.dead = true; q.life = -1; A.mirHits = (A.mirHits || 0) + 1;
+      const ne = g.nearestEnemy(q.x, q.z, 24), ang = ne ? Math.atan2(ne.x - q.x, ne.z - q.z) : (q.ang || 0) + Math.PI;
+      g.proj.spawn({ team: 0, kind: 'bullet', x: q.x, y: q.y || 1.5, z: q.z, ang, speed: Math.max(36, (q.speed || 16) * 1.7), life: 1.3, dmg: Math.max(65, (q.dmg || 22) * 3.0) * (p.stats.backMul || 1), target: ne, turn: 5.5, color: 0xffffff, wid: 0.24, len: 0.85, heavy: true });
       fx.sparks(q.x, q.y || 1.5, q.z, 4, 0xffffff, 7); fcue(p, 'mirror', q.x, q.z); p.fxFired.mirrorBack = (p.fxFired.mirrorBack || 0) + 1;
+    }
+    if (A.mirrorT <= 0 && A.mirHits > 0) {
+      A.mirHits = 0;
+      const ang = p.aim, rng = 28 * (p.stats.rangeMul || 1), res = g.hitscan(p.x, p.z, ang, rng, 0, { pierce: true, width: 0.5 });
+      const bDmg = (A.mirDmg || 210) * p.dmgMul() * (p.stats.backMul || 1);
+      for (const e of res.hits) g.damage(e, bDmg, { x: e.x, z: e.z, y: 1.5, kind: 'rail', ap: true });
+      fx.beam(p.x, 1.7, p.z, p.x + Math.sin(ang) * res.dist, 1.5, p.z + Math.cos(ang) * res.dist, hue(0xfffbe8, 0xbfe8f4), 0.35, 0.28, 2);
+      g.audio.play('rail', { pitch: 1.35, vol: 0.55 });
     }
   }
 }
@@ -410,9 +515,16 @@ export function fxUpdate(p, dt, g, ctl, input) {
   arms(p, dt, ctl, input);
   optics(p, dt, g, ctl);
   reactor(p, dt, g, ctl);
-  if (A.cover || A.mirrorT > 0) packs(p, dt, g);
+  if ((A.covers && (A.covers[0] || A.covers[1])) || A.mirrorT > 0) packs(p, dt, g);
   const dash = p.stats.dash;
   p.fxSpeed = (p.guardUp ? FX.guard.speed : 1) * (dash.type === 'skate' && p.dashT <= 0 && p.afterDashT > 0.7 - FX.skate.after ? FX.skate.speed : 1) * (p.tailSpeedT > 0 ? 1.3 : 1);
   if (p.tailSpeedT > 0) p.tailSpeedT -= dt;
 }
-export function fxDispose(p) { const c = p.fx && p.fx.cover; if (c) { c.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (c.mat) c.mat.dispose(); if (p.game.scene) p.game.scene.remove(c.grp); } }
+export function fxDispose(p) {
+  for (const c of (p.fx && p.fx.covers) || []) {
+    if (!c) continue;
+    c.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    if (c.mat) c.mat.dispose();
+    if (p.game.scene) p.game.scene.remove(c.grp);
+  }
+}

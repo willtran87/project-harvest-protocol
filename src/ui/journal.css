@@ -1,0 +1,439 @@
+/* ---------- Campaign Journal ("Recipe Book" in Market / "Chronicle" in War) ---------- */
+.jwrap {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 78px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(300px, 34vw) 1fr;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.jleft,
+.jright {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.jtabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: var(--border) solid var(--line);
+  background: var(--bg2);
+}
+
+.jtab {
+  pointer-events: auto;
+  background: var(--bg);
+  border: 2px solid var(--dim);
+  border-radius: calc(var(--panel-radius) * 0.55);
+  padding: 7px 6px;
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink2);
+  text-transform: var(--caps);
+  letter-spacing: var(--ls);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+body[data-theme='horror'] .jtab {
+  font-size: 10.5px;
+  border-radius: 0;
+}
+.jtab small {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
+  text-transform: none;
+}
+.jtab.on {
+  border-color: var(--accent);
+  color: var(--ink);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.jtab:hover {
+  color: var(--ink);
+  border-color: var(--accent2);
+}
+
+.jprog {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  color: var(--ink2);
+  border-bottom: 2px dashed var(--dim);
+}
+.jprog b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.jlist {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jrow {
+  pointer-events: auto;
+  text-align: left;
+  background: var(--bg2);
+  border: 2px solid transparent;
+  border-radius: calc(var(--panel-radius) * 0.65);
+  padding: 9px 11px;
+  display: grid;
+  grid-template-columns: 54px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  transition: border-color 0.12s, transform 0.08s;
+}
+body[data-theme='cozy'] .jrow {
+  border-style: dashed;
+  border-color: var(--dim);
+}
+body[data-theme='horror'] .jrow {
+  border-color: var(--dim);
+}
+.jrow:hover {
+  border-color: var(--accent2);
+}
+.jrow.on {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--bg);
+}
+.jrow.locked {
+  opacity: 0.58;
+}
+
+.jth {
+  width: 54px;
+  height: 54px;
+  border-radius: calc(var(--panel-radius) * 0.5);
+  border: 2px solid var(--line);
+  background: #07050c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.jth.light {
+  background: var(--bg);
+}
+.jth img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.jth .jlock {
+  font-family: var(--font-head);
+  font-size: 18px;
+  color: var(--ink2);
+}
+
+.jmeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.jmeta .jk {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink2);
+}
+.jmeta .jn {
+  font-family: var(--font-head);
+  font-weight: 700;
+  font-size: 15.5px;
+  text-transform: var(--caps);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body[data-theme='horror'] .jmeta .jn {
+  font-size: 11.5px;
+}
+.jmeta .jsub {
+  font-size: 12.5px;
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jbadge {
+  font-family: var(--font-head);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dim);
+  color: var(--ink2);
+  white-space: nowrap;
+}
+body[data-theme='horror'] .jbadge {
+  border-radius: 0;
+  font-size: 10px;
+}
+.jbadge.good {
+  border-color: var(--good);
+  color: var(--good);
+}
+.jbadge.gold {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* Right reading pane */
+.jright {
+  padding: 18px 22px;
+  overflow-y: auto;
+  gap: 14px;
+}
+
+.jhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  border-bottom: 2px dashed var(--dim);
+  padding-bottom: 12px;
+}
+.jhead .jeyebrow {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+body[data-theme='horror'] .jhead .jeyebrow {
+  color: var(--accent2);
+}
+.jhead h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.1;
+}
+body[data-theme='horror'] .jhead h2 {
+  font-size: 16px;
+  color: var(--accent2);
+}
+.jhead .jplace {
+  font-size: 14px;
+  color: var(--ink2);
+  margin-top: 4px;
+}
+
+/* 3-act chiaroscuro triptych for Memory Reels */
+.jtriptych {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.jact {
+  background: #06040b;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--panel-radius) * 0.65);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 8px 6px;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85);
+}
+.jact img {
+  width: 100%;
+  max-width: 156px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.jact span {
+  margin-top: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: #e8d8c4;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+body[data-theme='horror'] .jact span {
+  color: var(--accent2);
+  font-size: 10px;
+}
+
+.jquote {
+  padding: 10px 14px;
+  background: var(--bg2);
+  border-left: 4px solid #c678dd;
+  border-radius: calc(var(--panel-radius) * 0.45);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--ink);
+}
+body[data-theme='horror'] .jquote {
+  font-style: normal;
+  border-left-color: #ff78dc;
+  color: #f3c8eb;
+  font-size: 13.5px;
+}
+
+.jbody {
+  font-size: 16px;
+  line-height: 1.48;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jstage {
+  padding: 10px 13px;
+  background: var(--bg2);
+  border: 1.5px dashed var(--dim);
+  border-radius: calc(var(--panel-radius) * 0.5);
+  font-size: 15px;
+  line-height: 1.42;
+}
+.jstage .jsk {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink2);
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+/* Course detail map + stats row */
+.jcourse-grid {
+  display: grid;
+  grid-template-columns: 164px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.jcmap {
+  width: 164px;
+  height: 164px;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--panel-radius) * 0.6);
+  overflow: hidden;
+  background: var(--bg2);
+}
+.jcmap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.jstats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.jstat {
+  padding: 6px 11px;
+  background: var(--bg2);
+  border: 1.5px solid var(--dim);
+  border-radius: calc(var(--panel-radius) * 0.45);
+  font-size: 13px;
+}
+.jstat span {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink2);
+}
+.jstat b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dossier portrait hero */
+.jdossier-hero {
+  display: grid;
+  grid-template-columns: 116px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+.jdport {
+  width: 116px;
+  height: 116px;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--panel-radius) * 0.6);
+  background: var(--bg2);
+  overflow: hidden;
+}
+.jdport img {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.jactions {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 2px dashed var(--dim);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.jactions .btn {
+  font-size: 15px;
+  padding: 8px 16px;
+}
+body[data-theme='horror'] .jactions .btn {
+  font-size: 12px;
+}
+
+.jlocked-card {
+  margin: auto;
+  text-align: center;
+  padding: 28px 20px;
+  max-width: 420px;
+  color: var(--ink2);
+}
+.jlocked-card .biglock {
+  font-size: 36px;
+  margin-bottom: 8px;
+  opacity: 0.7;
+}
+.jlocked-card h3 {
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+
+@media (max-width: 960px) {
+  .jwrap {
+    grid-template-columns: 270px 1fr;
+    gap: 10px;
+  }
+  .jcourse-grid {
+    grid-template-columns: 128px 1fr;
+  }
+  .jcmap {
+    width: 128px;
+    height: 128px;
+  }
+}

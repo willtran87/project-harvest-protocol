@@ -1,7 +1,7 @@
 // @ts-check
-// Multi-act 3D chiaroscuro stage for the Westworld-inspired Noodle Newt cold-open cutscene.
-// Drives 3-point studio lighting, zoom-locked 2048x2048 5-tap Bayer-dithered shadows, 8x8 Bayer eclipse reveals,
-// and the unbroken Scene 3 continuous macro zoom into the sleeping Noodle Newt's eye as it opens to awaken.
+// Multi-act 3D chiaroscuro stage for Harvest Protocol's campaign vignettes ('intro', 'break', 'nursery', 'guardian', 'epilogue').
+// Drives 3-point studio lighting, zoom-locked 2048x2048 5-tap Bayer-dithered shadows, 8x8 Bayer eclipse reveals
+// (including permanent layer shifts), and macro eye zoom bookends (awakening push-in on 'intro', peaceful pull-back on 'epilogue').
 import * as THREE from 'three';
 import { Builder, SHADE, FX_TIME } from '../gfx/build.js';
 import { STILL_LIFE } from '../gfx/still-life.js';
@@ -67,12 +67,51 @@ const STILL_GRADE = {
   outline: 0.92,
 };
 
-function addStudioLights(scene, war) {
-  const hemi = new THREE.HemisphereLight(war ? 0x5c728c : 0xffebd0, war ? 0x1a1024 : 0x382038, war ? 0.54 : 0.55);
+function addStudioLights(scene, war, vigId = 'intro') {
+  if (vigId === 'intro') {
+    const hemi = new THREE.HemisphereLight(war ? 0x5c728c : 0xffebd0, war ? 0x1a1024 : 0x382038, war ? 0.54 : 0.55);
+    hemi.userData.base = hemi.intensity;
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(war ? 0xd8e8ff : 0xfff1d6, war ? 1.58 : 1.86);
+    const dir = new THREE.Vector3(-0.62, 0.86, 0.52).normalize();
+    sun.userData.dir = dir;
+    sun.position.copy(dir).multiplyScalar(28);
+    sun.userData.base = sun.intensity;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.radius = 18;
+    const c = sun.shadow.camera;
+    c.left = -3.8; c.right = 3.8; c.top = 3.8; c.bottom = -3.8; c.near = 1; c.far = 70;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.014;
+    scene.add(sun);
+    scene.add(sun.target);
+    const rim = new THREE.DirectionalLight(war ? 0xff78dc : 0xffd074, 0.84);
+    rim.position.set(-16, 11, -16);
+    scene.add(rim);
+    const moonRim = new THREE.DirectionalLight(war ? 0x6ac8ff : 0x6e92ec, war ? 0.30 : 0.25);
+    moonRim.position.set(14, -4, -14);
+    scene.add(moonRim);
+    const under = new THREE.PointLight(war ? 0xff78dc : 0xffa834, war ? 0.85 : 0.95, 4.4, 1.8);
+    under.position.set(0, 0.25, 0);
+    scene.add(under);
+    return { hemi, sun, rim, moonRim, under };
+  }
+
+  const skyCol = war
+    ? 0x728eac
+    : vigId === 'break' ? 0xe8f2ff : vigId === 'epilogue' ? 0xfff0d2 : 0xffebd0;
+  const gndCol = war
+    ? 0x221832
+    : vigId === 'guardian' ? 0x3c1c18 : 0x382038;
+  const hemi = new THREE.HemisphereLight(skyCol, gndCol, war ? 0.72 : 0.56);
   hemi.userData.base = hemi.intensity;
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(war ? 0xd8e8ff : 0xfff1d6, war ? 1.58 : 1.86);
+  const sunCol = war
+    ? 0xdceaff
+    : vigId === 'epilogue' ? 0xfff3d6 : vigId === 'guardian' ? 0xffead0 : 0xfff1d6;
+  const sun = new THREE.DirectionalLight(sunCol, war ? 1.66 : 1.68);
   const dir = new THREE.Vector3(-0.62, 0.86, 0.52).normalize();
   sun.userData.dir = dir;
   sun.position.copy(dir).multiplyScalar(28);
@@ -87,16 +126,22 @@ function addStudioLights(scene, war) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const rim = new THREE.DirectionalLight(war ? 0xff78dc : 0xffd074, war ? 0.84 : 0.84);
+  const rimHex = war
+    ? (vigId === 'break' ? 0x72d8ff : 0xff78dc)
+    : vigId === 'break' ? 0xbce6ff : vigId === 'guardian' ? 0xff9a48 : 0xffd074;
+  const rim = new THREE.DirectionalLight(rimHex, war ? 0.92 : 0.82);
   rim.position.set(-16, 11, -16);
   scene.add(rim);
 
-  const moonRim = new THREE.DirectionalLight(war ? 0x6ac8ff : 0x6e92ec, war ? 0.30 : 0.25);
+  const moonRim = new THREE.DirectionalLight(war ? 0x72d4ff : 0x6e92ec, war ? 0.42 : 0.28);
   moonRim.position.set(14, -4, -14);
   scene.add(moonRim);
 
-  const under = new THREE.PointLight(war ? 0xff78dc : 0xffa834, war ? 0.85 : 0.95, 4.4, 1.8);
-  under.position.set(0, 0.25, 0);
+  const underHex = war
+    ? (vigId === 'guardian' ? 0xff7a2a : 0xc874e8)
+    : vigId === 'guardian' ? 0xff7828 : vigId === 'nursery' ? 0xffb246 : 0xffa834;
+  const under = new THREE.PointLight(underHex, war ? 0.52 : 0.46, 5.2, 1.8);
+  under.position.set(-0.4, -0.75, 0.75);
   scene.add(under);
 
   return { hemi, sun, rim, moonRim, under };
@@ -132,7 +177,6 @@ function buildAtmosphereField(war) {
   const farGrp = bFar.build(undefined, { shadow: false, glowMat });
   const nearGrp = bNear.build(undefined, { shadow: false, glowMat });
 
-  // Thermal rising golden bokeh embers drifting gently upward through the chiaroscuro space
   /** @type {Array<{ node: THREE.Group, x0: number, z0: number, ySeed: number, spd: number, phase: number }>} */
   const embers = [];
   const wrap = new THREE.Group();
@@ -172,12 +216,15 @@ export class VignetteStage {
    * @param {any} app
    * @param {string} id
    * @param {() => void} onDone
+   * @param {{ layer?: 0 | 1, pure?: boolean }} [opts]
    */
-  constructor(app, id, onDone) {
+  constructor(app, id, onDone, opts = {}) {
     this.app = app;
     this.px = app.px;
     this.audio = app.audio;
-    this.def = VIGNETTES[id] || VIGNETTES.intro;
+    this.id = VIGNETTES[id] ? id : 'intro';
+    this.def = /** @type {any} */ (VIGNETTES[this.id]);
+    this.opts = opts || {};
     this.onDone = onDone;
     this.t = 0;
     this.done = false;
@@ -185,7 +232,7 @@ export class VignetteStage {
     this._my = 0;
     this._mxT = 0;
     this._myT = 0;
-    this.score = new VignetteScore(this.audio);
+    this.score = new VignetteScore(this.audio, this.id);
     this._rimCol = new THREE.Color();
     this._warmRim = new THREE.Color(0xffe6bd);
     this._chorusRim = new THREE.Color(0xff78dc);
@@ -194,6 +241,7 @@ export class VignetteStage {
     /** @type {HTMLElement | null} */ this.subEl = null;
     /** @type {HTMLElement | null} */ this.txtEl = null;
     this._activeCap = -1;
+    this._activeLook = null;
 
     this._prev = {
       yaw: this.px.yaw,
@@ -210,18 +258,23 @@ export class VignetteStage {
     };
     window.addEventListener('pointermove', this._onMove);
 
-    const startWar = Theme.idx === 1;
+    const resolvedLayer = this.opts.layer !== undefined
+      ? this.opts.layer
+      : (this.def.defaultLayer !== undefined ? this.def.defaultLayer : Theme.idx);
+    const startWar = resolvedLayer === 1;
+    this.startWar = startWar;
+    this.pureLayer = !!this.opts.pure;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x050409);
-    this.lights = addStudioLights(this.scene, startWar);
+    this.lights = addStudioLights(this.scene, startWar, this.id);
     /** @type {ReturnType<typeof buildAtmosphereField> | null} */
     this.stars = buildAtmosphereField(startWar);
     this.scene.add(this.stars.group);
 
     this.altScene = new THREE.Scene();
     this.altScene.background = new THREE.Color(0x050409);
-    this.altLights = addStudioLights(this.altScene, !startWar);
+    this.altLights = addStudioLights(this.altScene, !startWar, this.id);
     if (this.px.lights && this.px.lights.twin) this.px.lights.twin(this.altScene);
     /** @type {ReturnType<typeof buildAtmosphereField> | null} */
     this.altStars = buildAtmosphereField(!startWar);
@@ -245,6 +298,7 @@ export class VignetteStage {
 
     this.primaryLook = startWar ? LOOK_STILL_WAR : LOOK_STILL_MARKET;
     this.altLook = startWar ? LOOK_STILL_MARKET : LOOK_STILL_WAR;
+    this._restoreLook = Theme.idx === 1 ? LOOK_STILL_WAR : LOOK_STILL_MARKET;
 
     this.px.resetView();
     this.px.setAngles(Math.PI / 4, (this.def.acts[0].elev * Math.PI) / 180);
@@ -252,6 +306,7 @@ export class VignetteStage {
     this.px.viewHeight = this.def.acts[0].vh0;
     this.px.setGrade(STILL_GRADE);
     this.px.applyLook(this.primaryLook);
+    this._activeLook = this.primaryLook;
     this.px.fx.fade = 0;
     this.px.fx.glitch = 0;
     this.px.fx.flash = 0;
@@ -259,8 +314,6 @@ export class VignetteStage {
 
     this._isHeadless = typeof navigator !== 'undefined' && !!navigator.webdriver;
     if (this.audio) {
-      // Attempt immediate Web Audio startup in real browsers so site autoplay / high Media Engagement plays from 0.0s
-      // without needing a click; skip under `navigator.webdriver` so headless tests never log Chrome autoplay warnings.
       if (!this._isHeadless) {
         try { this.audio.init(); } catch { /* unlocked on first gesture */ }
       }
@@ -352,35 +405,47 @@ export class VignetteStage {
 
     const cur = this.acts[actIdx];
     const A = cur.def;
+    const useAlt = !!(A.forceAlt && !this.pureLayer);
     const localT = Math.max(0, t - A.t0);
     const actSpan = Math.max(0.01, A.t1 - A.t0);
     const ak = clamp(localT / actSpan, 0, 1);
     const aEase = smooth(ak);
 
     const isFinale = A.piece === 'noodle_newt_emerging';
-    // Scene 3 slow head-first shoreline walk emergence -> unbroken quintic macro zoom -> awakening eye progression:
-    //   localT 0.0..0.65s   (23.6..24.25s): velvet inhale over empty rippling dark water
-    //   localT 0.65..12.8s  (24.25..36.4s): slow head-first walk ashore out of water + Chorus eclipse
-    //   localT 12.8..17.4s  (36.4..41.0s):  slow 4.6s quintic unbroken camera zoom onto closed foreground eye
-    //   localT 16.6..20.0s  (40.2..43.6s):  closed almond eyelids tremble and open to reveal 41 starlights!
-    const zoomK = isFinale ? smoother(clamp((localT - 12.8) / 4.6, 0, 1)) : 0;
-    const postOpenDrift = isFinale ? smoother(clamp((localT - 17.0) / 5.0, 0, 1)) : 0;
-    const eyeOpenK = isFinale ? clamp((localT - 16.6) / 3.4, 0, 1) : 1;
+    const isReverseFinale = A.piece === 'sleeping_newt_cup';
+
+    let zoomK = 0;
+    let postOpenDrift = 0;
+    let eyeOpenK = 0.92;
+    if (isFinale) {
+      zoomK = smoother(clamp((localT - 12.8) / 4.6, 0, 1));
+      postOpenDrift = smoother(clamp((localT - 17.0) / 5.0, 0, 1));
+      eyeOpenK = clamp((localT - 16.6) / 3.4, 0, 1);
+    } else if (isReverseFinale) {
+      // Mirror-bookend of Prologue: begin close on the open Noodle Newt eye (`zoomK = 1`), pull smoothly out to the
+      // curled Newt beside the steaming teacup (`1.8..7.4s`), then gently close eyelids (`6.8..11.2s`) into peaceful rest!
+      zoomK = 1 - smoother(clamp((localT - 1.8) / 5.6, 0, 1));
+      eyeOpenK = 1 - smoother(clamp((localT - 6.8) / 4.4, 0, 1));
+    }
 
     const reducedMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fps = !reducedMotion && A.fps !== 0 ? (A.fps || d.objectFps || 0) : 0;
     const objT = fps > 0 ? Math.floor(localT * fps) / fps : localT;
 
+    const groundedPiece = isFinale || isReverseFinale || A.piece === 'realistic_newt' || A.piece === 'paper_lanterns'
+      || A.piece === 'hatchling_cradle' || A.piece === 'steadfast_tortoise' || A.piece === 'dutch_oven_tortoise_rest'
+      || A.piece === 'sugar_giraffe' || A.piece === 'morning_toast';
+
     // 1. Update model & pivot transforms FIRST so eyeFocus world coordinates are exact for this frame!
-    let yaw = isFinale ? A.yaw0 : (A.yaw0 + objT * A.spin);
-    let rx = isFinale ? 0 : (A.tiltX + Math.sin(objT * 0.24) * 0.020 * (1 - zoomK * 0.90));
-    let rz = isFinale ? 0 : (A.tiltZ + Math.cos(objT * 0.20) * 0.014 * (1 - zoomK * 0.90));
-    if (isFinale && zoomK > 0) {
+    let yaw = (isFinale || isReverseFinale) ? A.yaw0 : (A.yaw0 + objT * A.spin);
+    let rx = (isFinale || isReverseFinale) ? 0 : (A.tiltX + Math.sin(objT * 0.24) * 0.020 * (1 - zoomK * 0.90));
+    let rz = (isFinale || isReverseFinale) ? 0 : (A.tiltZ + Math.cos(objT * 0.20) * 0.014 * (1 - zoomK * 0.90));
+    if ((isFinale || isReverseFinale) && zoomK > 0) {
       yaw = lerp(yaw, 0.305, zoomK);
       rx = lerp(rx, 0.01, zoomK);
       rz = lerp(rz, 0.0, zoomK);
     }
-    const bobY = isFinale || A.piece === 'realistic_newt' ? 0 : Math.sin(objT * 0.38) * 0.022;
+    const bobY = groundedPiece ? 0 : Math.sin(objT * 0.38) * 0.022;
 
     cur.pivot.position.set(0, bobY, 0);
     cur.pivot.rotation.set(rx, yaw, rz);
@@ -391,32 +456,36 @@ export class VignetteStage {
       assemble: A.piece === 'ramen_bowl',
       spread: A.piece === 'ramen_bowl' ? 1 - smoother(clamp(objT / 7.8, 0, 1)) : 0,
       emerge: isFinale ? clamp((localT - 0.65) / 12.15, 0, 1) : 1.0,
-      eyeOpen: isFinale ? eyeOpenK : 0.92,
+      eyeOpen: eyeOpenK,
       zoom: zoomK,
     };
     cur.model.update(objT, poseOpts);
     cur.altModel.update(objT, poseOpts);
 
-    // Compute luxurious 3.2s (`+/-1.6s`) quintic velvet cross-dissolve envelope between acts!
-    const fadeIn = smoother(clamp(t / 2.8, 0, 1));
-    const fadeOut = smoother(clamp((T - t) / 3.0, 0, 1));
+    // Velvet cross-dissolve envelope between acts
+    const fadeIn = smoother(clamp(t / 2.6, 0, 1));
+    const fadeOut = smoother(clamp((T - t) / 2.8, 0, 1));
     let cutDip = 1;
     for (let i = 1; i < this.acts.length; i++) {
       const dCut = Math.abs(t - this.acts[i].def.t0);
-      if (dCut < 1.60) cutDip = Math.min(cutDip, smoother(dCut / 1.60));
+      if (dCut < 1.50) cutDip = Math.min(cutDip, smoother(dCut / 1.50));
     }
 
-    // 2. Compute Camera Framing & Unbroken Macro Zoom into the Sleeping Noodle Newt's Foreground Eye!
+    // 2. Compute Camera Framing & Macro Eye Zoom (push-in on 'intro', pull-out on 'epilogue')
     let vh = lerp(A.vh0, A.vh1, smoother(ak)) * (1 + (1 - cutDip) * 0.09);
     let txCam = A.tx, tyCam = A.ty, tzCam = A.tz;
-    let elevDeg = A.elev;
+    let elevDeg = lerp(A.elev0 ?? A.elev, A.elev1 ?? A.elev, smoother(ak));
     let parScale = 1.0;
 
-    if (isFinale && zoomK > 0 && cur.model.eyeFocus) {
-      cur.pivot.updateMatrixWorld(true);
-      cur.model.eyeFocus.getWorldPosition(this._eyeWorld);
-      const goalVh = lerp(0.74, 0.64, postOpenDrift);
-      const vhWide = lerp(A.vh0, A.vh1, smoother(clamp(12.8 / actSpan, 0, 1)));
+    const focusModel = useAlt ? cur.altModel : cur.model;
+    const focusPivot = useAlt ? cur.altPivot : cur.pivot;
+    if ((isFinale || isReverseFinale) && zoomK > 0 && focusModel && focusModel.eyeFocus) {
+      focusPivot.updateMatrixWorld(true);
+      focusModel.eyeFocus.getWorldPosition(this._eyeWorld);
+      const goalVh = isReverseFinale ? 0.78 : lerp(0.74, 0.64, postOpenDrift);
+      const vhWide = isReverseFinale
+        ? lerp(A.vh0, A.vh1, smoother(ak))
+        : lerp(A.vh0, A.vh1, smoother(clamp(12.8 / actSpan, 0, 1)));
       vh = vhWide * Math.pow(goalVh / vhWide, zoomK);
       txCam = lerp(txCam, this._eyeWorld.x + 0.042, zoomK);
       tyCam = lerp(tyCam, this._eyeWorld.y + 0.010, zoomK);
@@ -430,8 +499,9 @@ export class VignetteStage {
     this.px.target.set(txCam + this._mx * 0.08 * parScale, tyCam - this._my * 0.06 * parScale, tzCam);
 
     // 3. Dynamic Studio Key, Rim, Subsurface Fill & Zoom-Locked 2048x2048 Shadow Frustum!
+    const baseSunY = this.id === 'epilogue' ? 0.62 : 0.76;
     const sunAz = (isFinale ? lerp(A.sunAz0, -0.42, clamp(localT / 17.4, 0, 1)) : lerp(A.sunAz0, A.sunAz1, aEase)) + this._mx * 0.24 * parScale;
-    const sunY = clamp(lerp(0.76, 0.52, zoomK) - this._my * 0.10 * parScale, 0.28, 1.2);
+    const sunY = clamp(lerp(baseSunY, 0.52, zoomK) - this._my * 0.10 * parScale, 0.28, 1.2);
     const shHalf = Math.max(0.55, vh * 0.95);
 
     for (const rig of [this.lights, this.altLights]) {
@@ -448,28 +518,41 @@ export class VignetteStage {
       rig.rim.position.set(this.px.target.x + Math.cos(rimAz) * 20, this.px.target.y + 10, this.px.target.z + Math.sin(rimAz) * 20);
 
       const L = rig.under;
-      if (A.piece === 'ramen_bowl') {
-        L.position.set(0, 0.54, 0.08);
-        L.distance = 2.4;
-        L.intensity = 0.52 + Math.sin(t * 2.4) * 0.08;
-      } else if (A.piece === 'realistic_newt') {
-        L.position.set(0.06, -0.56, 0.36);
-        L.distance = 4.8;
-        L.intensity = 0.48;
-      } else {
-        // Glide warm fill gently from the golden vat without overexposing the cheek during the mid-zoom!
+      if (this.id === 'intro') {
+        if (A.piece === 'ramen_bowl') {
+          L.position.set(0, 0.54, 0.08);
+          L.distance = 2.4;
+          L.intensity = 0.52 + Math.sin(t * 2.4) * 0.08;
+        } else if (A.piece === 'realistic_newt') {
+          L.position.set(0.06, -0.56, 0.36);
+          L.distance = 4.8;
+          L.intensity = 0.48;
+        } else {
+          L.position.set(
+            lerp(0, this._eyeWorld.x + 0.72, zoomK),
+            lerp(-0.68, this._eyeWorld.y + 0.18, zoomK),
+            lerp(0.22, this._eyeWorld.z + 0.78, zoomK)
+          );
+          L.distance = lerp(3.2, 2.4, zoomK);
+          L.intensity = lerp(0.76 + Math.sin(t * 1.6) * 0.08, 0.24, smooth(zoomK));
+        }
+      } else if (isReverseFinale) {
         L.position.set(
-          lerp(0, this._eyeWorld.x + 0.72, zoomK),
-          lerp(-0.68, this._eyeWorld.y + 0.18, zoomK),
-          lerp(0.22, this._eyeWorld.z + 0.78, zoomK)
+          lerp(-0.45, this._eyeWorld.x + 0.72, zoomK),
+          lerp(-0.78, this._eyeWorld.y + 0.18, zoomK),
+          lerp(0.68, this._eyeWorld.z + 0.78, zoomK)
         );
-        L.distance = lerp(3.2, 2.4, zoomK);
-        L.intensity = lerp(0.76 + Math.sin(t * 1.6) * 0.08, 0.24, smooth(zoomK));
+        L.distance = lerp(4.2, 2.4, zoomK);
+        L.intensity = lerp(0.42 + Math.sin(t * 1.4) * 0.05, 0.24, smooth(zoomK));
+      } else {
+        // Position bounce fill cleanly outside/below the sculpture so no vertices ever blow out to flat yellow!
+        L.position.set(-0.35, -0.82, 0.92);
+        L.distance = 5.4;
+        L.intensity = 0.38 + Math.sin(t * 1.65) * 0.06;
       }
     }
     this.px.renderer.shadowMap.needsUpdate = true;
 
-    // Apply velvet cross-dissolve fade envelope computed above
     this.px.fx.fade = fadeIn * fadeOut * cutDip;
 
     for (const st of [this.stars, this.altStars]) {
@@ -494,21 +577,36 @@ export class VignetteStage {
       }
     }
 
-    // Diagonal 8x8 Bayer-dithered eclipse reveal per act
+    // Diagonal 8x8 Bayer-dithered eclipse reveal per act (supports permanent layer shifts!)
     const S = A.slip;
     let slipK = 0;
     let sweepU = 0.5;
-    if (S && t >= S.start && t <= S.end) {
+    if (S && !this.pureLayer && t >= S.start && t <= S.end) {
       sweepU = clamp((t - S.start) / (S.end - S.start), 0, 1);
-      slipK = t < S.peak
-        ? smooth(clamp((t - S.start) / (S.peak - S.start), 0, 1))
-        : smooth(clamp((S.end - t) / (S.end - S.peak), 0, 1));
+      if (S.permanent) {
+        slipK = smooth(clamp((t - S.start) / Math.max(0.01, S.peak - S.start), 0, 1));
+      } else {
+        slipK = t < S.peak
+          ? smooth(clamp((t - S.start) / (S.peak - S.start), 0, 1))
+          : smooth(clamp((S.end - t) / (S.end - S.peak), 0, 1));
+      }
     }
 
-    if (Theme.idx === 0 && cur.model && cur.model.mat && cur.model.mat.userData.rimColor) {
+    const baseScene = useAlt ? this.altScene : this.scene;
+    const baseLook = useAlt ? this.altLook : this.primaryLook;
+    const otherScene = useAlt ? this.scene : this.altScene;
+    const otherLook = useAlt ? this.primaryLook : this.altLook;
+    if (this._activeLook !== baseLook) {
+      this.px.applyLook(baseLook);
+      this._activeLook = baseLook;
+    }
+
+    const activeWar = useAlt ? !this.startWar : this.startWar;
+    const activeModel = useAlt ? cur.altModel : cur.model;
+    if (!activeWar && activeModel && activeModel.mat && activeModel.mat.userData.rimColor) {
       this._rimCol.copy(this._warmRim).lerp(this._chorusRim, slipK * 0.88);
-      cur.model.mat.userData.rimColor.value.copy(this._rimCol);
-      cur.model.mat.userData.rim.value = lerp(0.18, 0.28, slipK) * (1 - zoomK * 0.35);
+      activeModel.mat.userData.rimColor.value.copy(this._rimCol);
+      activeModel.mat.userData.rim.value = lerp(0.18, 0.28, slipK) * (1 - zoomK * 0.35);
       SHADE.cool.value.setRGB(lerp(0.76, 0.68, slipK * 0.6), lerp(0.70, 0.82, slipK * 0.6), lerp(0.98, 1.12, slipK * 0.6));
     }
 
@@ -518,18 +616,21 @@ export class VignetteStage {
       const cx = lerp(0.24, 0.76, sweepU);
       const cy = lerp(0.66, 0.34, sweepU);
       alt = {
-        scene: this.altScene,
-        look: this.altLook,
+        scene: otherScene,
+        look: otherLook,
         cx,
         cy,
         r: 0.0001 + slipK * S.band,
         aspect: (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720),
         tiles: -1,
-        stray: calm ? 0 : slipK * 0.85,
+        stray: calm ? 0 : slipK * (S.permanent ? (1 - slipK * 0.65) : 0.85),
         drain: 0,
         calm: 1,
       };
     }
+
+    const capWar = S && S.permanent && !this.pureLayer && t >= S.peak ? !activeWar : activeWar;
+    const capLayerIdx = capWar ? 1 : 0;
 
     let capIdx = -1;
     for (let i = 0; i < d.captions.length; i++) {
@@ -540,12 +641,12 @@ export class VignetteStage {
       this._activeCap = capIdx;
       const capEl = /** @type {HTMLElement} */ (this.el.querySelector('.vcap'));
       if (capIdx < 0) {
-        // Keep `.chorus` class during fade-out so purple Choir captions never snap to white while dissolving away!
         capEl.classList.remove('on');
       } else {
         const c = /** @type {any} */ (d.captions[capIdx]);
-        this.subEl.textContent = c.sub ? tx(c.sub) : '';
-        const words = String(tx(c.text)).trim().split(/\s+/);
+        const pick = (pair) => Array.isArray(pair) ? pair[capLayerIdx] : pair;
+        this.subEl.textContent = c.sub ? String(pick(c.sub)) : '';
+        const words = String(pick(c.text)).trim().split(/\s+/);
         const stepMs = c.kind === 'chorus' ? 175 : 135;
         this.txtEl.innerHTML = words
           .map((w, wi) => `<span class="vw" style="transition-delay:${wi * stepMs}ms">${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`)
@@ -557,7 +658,7 @@ export class VignetteStage {
       }
     }
 
-    this.px.render(this.scene, dt, alt);
+    this.px.render(baseScene, dt, alt);
   }
 
   finish() {
@@ -587,7 +688,7 @@ export class VignetteStage {
     if (this.stars) { this.stars.dispose(); this.stars = null; }
     if (this.altStars) { this.altStars.dispose(); this.altStars = null; }
     if (this.px) {
-      this.px.applyLook(this.primaryLook);
+      this.px.applyLook(this._restoreLook || this.primaryLook);
       this.px.setGrade(null);
       this.px.resetView();
       this.px.setAngles(this._prev.yaw, this._prev.elev);

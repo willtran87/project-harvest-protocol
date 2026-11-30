@@ -5,8 +5,8 @@ import { Theme } from '../core/theme.js';
 import { rand } from '../core/util.js';
 
 const hz = () => Theme.idx === 1;
-const tone = (g, ...a) => { if (g.audio.ctx && g.audio.vol > 0) g.audio.tone(...a); };
-const noise = (g, ...a) => { if (g.audio.ctx && g.audio.vol > 0) g.audio.noise(...a); };
+const tone = (g, ...a) => { if (g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0) g.audio.tone(...a); };
+const noise = (g, ...a) => { if (g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0) g.audio.noise(...a); };
 const bits = (fx, p, n, c, sp = 4, life = 1.4, size = 0.1) => { for (let i = 0; i < n; i++) fx.lit.spawn(p.x, p.y, p.z, rand(-sp, sp), rand(2, 6), rand(-sp, sp), life * rand(0.7, 1.2), size, size, Array.isArray(c) ? c[i % c.length] : c, undefined, 16, 0.4, 1); };
 const puffs = (fx, p, n, size, c0 = 0xffffff, c1 = 0xfff0e6) => { for (let i = 0; i < n; i++) fx.lit.spawn(p.x + rand(-size, size), p.y + rand(0.2, size), p.z + rand(-size, size), rand(-1.5, 1.5), rand(0.6, 2), rand(-1.5, 1.5), rand(0.5, 1), size * 0.5, size * 1.2, c0, c1, -0.3, 2); };
 const arcs = (fx, p, n, c, r = 1.6) => { for (let i = 0; i < n; i++) fx.beam(p.x, p.y, p.z, p.x + rand(-r, r), p.y + rand(-0.6, 1), p.z + rand(-r, r), c, 0.08, 0.09, 3); };
@@ -31,6 +31,7 @@ export const RAIL = {
   w_skewer: { core: [0.1, 0.12], body: [0.24, 0.2], fc: 0xe8c890, ring: 1.4, shake: 0.16 }, // the harpoon: a line behind the skewer
   w_cracker: { core: [0.1, 0.1], body: [0.22, 0.16], fc: 0xd89a4a, ring: 1.2, shake: 0.12 },
   w_omakase: { core: [0.08, 0.1], body: [0.18, 0.16], fc: 0xff8a6a, ring: 1.0, shake: 0.12 },
+  w_iceberg: { core: [0.14, 0.14], body: [0.34, 0.24], fc: 0xbfefff, ring: 1.5, shake: 0.16 },
   w_pinball: { core: [0.14, 0.12], body: [0.3, 0.2], fc: 0xd8dce4, ring: 1.3, shake: 0.14 },
   w_gauss: { core: [0.2, 0.16], body: [0.42, 0.26], fc: 0x9a4a24, ring: 1.7, shake: 0.2 },
 };
@@ -85,11 +86,33 @@ export const WFX = {
       else { g.fx.decal(p.x, p.z, 2.3, 0xfffdf4); g.fx.decal(p.x + rand(-0.3, 0.3), p.z + rand(-0.3, 0.3), 1.2, 0xffc21a); bits(g.fx, p, 8, [0xfffdf4, 0xffc21a, 0xf6ecd8], 6, 1.8, 0.14); tone(g, 'sine', 500, 180, 0.12, 0.2); }
     },
   },
-  // Hot honey / plasma: sticks and drips, or burns and arcs
+  // Hot honey / plasma: glossy amber globules with honeycomb glints & sticky drips, or contained emerald-plasma arcs
   w_plasma: {
+    muzzle(g, x, y, z, ang) {
+      const sx = Math.sin(ang), sz = Math.cos(ang);
+      g.fx.ring(x, z, 0.14, 0.95, 0.15, hz() ? 0x8dff6a : 0xffcf48, 1.75, y);
+      if (g.fx.spr) {
+        for (let i = 0; i < 3; i++) {
+          g.fx.spr(hz() ? 'zap' : (i === 0 ? 'hex' : 'honey_drip'), x + sx * 0.25, y, z + sz * 0.25, sx * rand(2.5, 6) + rand(-1, 1), rand(-0.3, 1.4), sz * rand(2.5, 6) + rand(-1, 1), 0.36, 0.18, 0.06, 0xfff4b0, hz() ? 0x8dff6a : 0xf2a010, hz() ? 2 : 11, 0.8, { bounce: 1, along: i ? 1 : 0, keep: 1, k: hz() ? 2.4 : 1.45 });
+        }
+      }
+    },
+    flight(g, p) {
+      if (!g.fx.spr || Math.random() > 0.38) return;
+      if (hz()) g.fx.spr('zap', p.x + rand(-0.18, 0.18), p.y + rand(-0.15, 0.15), p.z + rand(-0.18, 0.18), rand(-1.2, 1.2), rand(-0.6, 1), rand(-1.2, 1.2), 0.18, 0.16, 0.04, 0xffffff, 0x8dff6a, 0, 1, { keep: 1, k: 2.3 });
+      else g.fx.spr(Math.random() < 0.3 ? 'hex' : 'honey_drip', p.x + rand(-0.14, 0.14), p.y - 0.06, p.z + rand(-0.14, 0.14), rand(-0.3, 0.3), -0.5, rand(-0.3, 0.3), 0.55, 0.16, 0.06, 0xfff2a8, 0xf2a012, 10, 0.4, { bounce: 1, along: 1, keep: 1, k: 1.4 });
+    },
     impact(g, p) {
-      if (hz()) { g.fx.decal(p.x, p.z, 1.4, 0x0c2a10); arcs(g.fx, p, 4, 0x8dff6a, 2.2); g.fx.burn(p.x, 0.3, p.z, 0.5, 1.2); }
-      else { g.fx.decal(p.x, p.z, 1.5, 0xf2a81e); g.fx.decal(p.x + rand(-1, 1), p.z + rand(-1, 1), 0.5, 0xf2a81e); for (let i = 0; i < 7; i++) g.fx.lit.spawn(p.x + rand(-0.8, 0.8), p.y + rand(0, 0.8), p.z + rand(-0.8, 0.8), 0, rand(-0.4, 0.6), 0, rand(1.2, 2.2), 0.16, 0.08, 0xffc84a, 0xe89a1a, 2.5, 0.5, 1); tone(g, 'sine', 300, 120, 0.18, 0.16); }
+      if (hz()) { g.fx.decal(p.x, p.z, 1.45, 0x0c2a10); arcs(g.fx, p, 4, 0x8dff6a, 2.2); g.fx.burn(p.x, 0.3, p.z, 0.5, 1.2); }
+      else {
+        g.fx.decal(p.x, p.z, 1.55, 0xd9860b); g.fx.decal(p.x + 0.25, p.z - 0.2, 0.72, 0xffcf48);
+        for (let i = 0; i < 3; i++) g.fx.decal(p.x + rand(-1.1, 1.1), p.z + rand(-1.1, 1.1), rand(0.28, 0.52), 0xf2a81e);
+        if (g.fx.burst) {
+          g.fx.burst('honey_drip', p.x, p.y + 0.15, p.z, 7, [0xfff2a8, 0xf5a618, 0xd97a08], { speed: 4.5, up: 4.2, life: 0.85, size: 0.22, grav: 13, bounce: 1, along: 1, keep: 1, k: 1.45 });
+          g.fx.burst('hex', p.x, p.y + 0.35, p.z, 3, [0xfff6be, 0xffcf48], { speed: 2.2, up: 2.2, life: 0.55, size: 0.18, grav: -0.4, keep: 1, k: 1.55 });
+        }
+        tone(g, 'sine', 300, 120, 0.18, 0.16);
+      }
     },
   },
   // Missiles
@@ -116,25 +139,54 @@ export const WFX = {
     },
   },
   // Beams
-  w_laser: { beam(g, m, ex, ez) { if (hz()) return; for (let i = 0; i < 2; i++) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.15, 0.15), m.z + (ez - m.z) * k, rand(-0.4, 0.4), rand(0.6, 1.8), rand(-0.4, 0.4), rand(0.3, 0.7), 0.13, 0.04, 0xffffff, 0x9ae8ff, -0.5, 0.4, 0, 1.6); } } },
-  w_honey: { beam(g, m, ex, ez) { if (!hz()) { const q = Math.random(); g.fx.lit.spawn(m.x + (ex - m.x) * q, m.y - 0.15, m.z + (ez - m.z) * q, 0, -0.6, 0, rand(0.5, 0.9), 0.14, 0.07, 0xf2a81e, 0xd8881a, 9, 0, 1); } const k = Math.random(); if (hz()) g.fx.sparks(ex, m.y, ez, 2, 0xffc84a, 9); else g.fx.lit.spawn(m.x + (ex - m.x) * k, m.y - 0.1, m.z + (ez - m.z) * k, 0, -0.4, 0, rand(0.6, 1.1), 0.12, 0.06, 0xffc84a, 0xe89a1a, 7, 0, 1); } },
+  w_laser: {
+    beam(g, m, ex, ez) {
+      if (hz()) { if (Math.random() < 0.55) g.fx.sparks(ex, m.y, ez, 2, 0x5ff5ff, 9); return; }
+      for (let i = 0; i < 2; i++) { const k = Math.random(); g.fx.glow.spawn(m.x + (ex - m.x) * k, m.y + rand(-0.15, 0.15), m.z + (ez - m.z) * k, rand(-0.4, 0.4), rand(0.6, 1.8), rand(-0.4, 0.4), rand(0.3, 0.7), 0.13, 0.04, 0xffffff, 0x9ae8ff, -0.5, 0.4, 0, 1.6); }
+    },
+  },
+  w_honey: {
+    beam(g, m, ex, ez) {
+      if (hz()) { g.fx.sparks(ex, m.y, ez, 2, 0xffc84a, 9); return; }
+      const q = Math.random();
+      if (g.fx.spr) {
+        g.fx.spr('honey_drip', m.x + (ex - m.x) * q, m.y - 0.15, m.z + (ez - m.z) * q, 0, -0.6, 0, rand(0.5, 0.9), 0.18, 0.07, 0xfff2a8, 0xf2a81e, 10, 0.3, { bounce: 1, along: 1, keep: 1, k: 1.4 });
+        if (Math.random() < 0.35) g.fx.spr('hex', ex + rand(-0.25, 0.25), m.y + 0.15, ez + rand(-0.25, 0.25), rand(-0.5, 0.5), rand(0.5, 1.4), rand(-0.5, 0.5), 0.4, 0.16, 0.05, 0xfff6be, 0xf2a81e, -0.3, 1, { keep: 1, k: 1.5 });
+      }
+    },
+  },
   w_tesla: {
     beam(g, m, ex, ez) {
       const c = hz() ? 0x9dff5a : 0x4fb82a; // (market: a deeper wasabi green)
-      for (let i = 0; i < 2; i++) { const mx = (m.x + ex) / 2 + rand(-1.2, 1.2), mz = (m.z + ez) / 2 + rand(-1.2, 1.2), my = m.y + rand(-0.5, 0.8); g.fx.beam(m.x, m.y, m.z, mx, my, mz, c, 0.07, 0.07, hz() ? 3 : 1.8); g.fx.beam(mx, my, mz, ex, m.y, ez, c, 0.07, 0.07, hz() ? 3 : 1.8); }
-      arcs(g.fx, { x: ex, y: m.y, z: ez }, 1, c, 1.6);
+      arcs(g.fx, { x: ex, y: m.y, z: ez }, 2, c, 1.6);
       if (!hz() && Math.random() < 0.3) puffs(g.fx, { x: ex, y: m.y, z: ez }, 3, 0.5, 0xffffff, 0xe8f8d8); // a sneeze
     },
   },
   // Flame
+  w_flame: {
+    muzzle(g, x, y, z, ang) { if (Math.random() < 0.35 && g.fx.spr) g.fx.spr(hz() ? 'flame_lick' : 'honey_drip', x + Math.sin(ang) * 0.4, y, z + Math.cos(ang) * 0.4, Math.sin(ang) * 4, rand(0.4, 1.4), Math.cos(ang) * 4, 0.35, 0.16, 0.06, 0xffffff, hz() ? 0xff6a1a : 0xe8442a, 9, 0.8, { bounce: 1, along: 1 }); },
+    impact(g, p) { if (!hz() && Math.random() < 0.3) g.fx.decal(p.x, p.z, 0.38, 0xc8301e); },
+  },
+  w_curry: {
+    muzzle(g, x, y, z, ang) { if (Math.random() < 0.35 && g.fx.spr) g.fx.spr('honey_drip', x + Math.sin(ang) * 0.4, y, z + Math.cos(ang) * 0.4, Math.sin(ang) * 3.5, rand(0.4, 1.2), Math.cos(ang) * 3.5, 0.4, 0.18, 0.07, 0xfff0a8, 0xe8a020, 10, 0.7, { bounce: 1, along: 1 }); },
+    impact(g, p) { if (!hz() && Math.random() < 0.35) g.fx.decal(p.x, p.z, 0.45, 0xd88a1a); },
+  },
   w_chili: { // the vent (its flames are combat.js FLAME): a smoking fireball (war) / a hot red chili that bursts into flecks (market)
     flight(g, p) { if (Math.random() < 0.5) g.fx.lit.spawn(p.x, p.y + 0.2, p.z, rand(-0.4, 0.4), rand(0.6, 1.6), rand(-0.4, 0.4), rand(0.5, 0.9), 0.2, 0.55, hz() ? 0x2a282e : 0xffffff, hz() ? 0x121114 : 0xfff0e6, -0.3, 1.4); },
     impact(g, p) { if (hz()) { g.fx.burn(p.x, 0.3, p.z, 1.2, 2.2); for (let i = 0; i < 6; i++) g.fx.lit.spawn(p.x, p.y, p.z, rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.8, 1.4), 0.3, 0.9, 0x2a282e, 0x121114, -0.3, 1.4); } else { bits(g.fx, p, 10, [0xd8442f, 0x7fc24a, 0xff6a3a], 6, 1.4, 0.1); puffs(g.fx, p, 4, 0.9, 0xffffff, 0xffe0d0); } },
   },
   // Melee
-  w_whisk: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.4, y, z: z + Math.cos(ang) * 2.4 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffffff, 10); else bits(g.fx, p, 3, [0xf6e2b8, 0xfff6e0], 4, 1.0, 0.1); } }, // (cream flecks, not a white burst)
-  w_lance: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; const tx = x + Math.sin(ang) * 4.2, tz = z + Math.cos(ang) * 4.2; g.fx.beam(x, y, z, tx, y, tz, hz() ? 0xffb060 : 0xe8c890, 0.34, 0.16, hz() ? 2.4 : 1.4); g.fx.beam(x, y, z, tx, y, tz, 0xffffff, 0.1, 0.1, hz() ? 3 : 1.6); g.fx.ring(p.x, p.z, 0.2, 1.8, 0.18, hz() ? 0xffb060 : 0xffd27a, 2, y); g.fx.shake(0.12); tone(g, 'square', 120, 50, 0.1, 0.2); } }, // the thrust: a straight streak out to the tip
+  w_whisk: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.4, y, z: z + Math.cos(ang) * 2.4 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffffff, 10); else bits(g.fx, p, 3, [0xf6e2b8, 0xfff6e0], 4, 1.0, 0.1); } },
+  w_lance: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; const tx = x + Math.sin(ang) * 4.2, tz = z + Math.cos(ang) * 4.2; g.fx.beam(x, y, z, tx, y, tz, hz() ? 0xffb060 : 0xe8c890, 0.34, 0.16, hz() ? 2.4 : 1.4); g.fx.beam(x, y, z, tx, y, tz, 0xffffff, 0.1, 0.1, hz() ? 3 : 1.6); g.fx.ring(p.x, p.z, 0.2, 1.8, 0.18, hz() ? 0xffb060 : 0xffd27a, 2, y); g.fx.shake(0.12); tone(g, 'square', 120, 50, 0.1, 0.2); } },
   w_blade: { swing(g, x, y, z, ang) { if (!hz()) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; bits(g.fx, p, 3, 0xffe37a, 4, 1.0, 0.1); } } },
+  w_poke: {
+    swing(g, x, y, z, ang) { const tx = x + Math.sin(ang) * 3.1, tz = z + Math.cos(ang) * 3.1; g.fx.ring(tx, tz, 0.1, 0.75, 0.11, hz() ? 0xff9a7a : 0xffffff, 1.8, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xff9a7a, 9); else bits(g.fx, p, 3, [0xff8a6a, 0x8fd05a], 3.5, 0.9, 0.08); },
+  },
+  w_cleaver: {
+    swing(g, x, y, z, ang) { const tx = x + Math.sin(ang) * 3.4, tz = z + Math.cos(ang) * 3.4; g.fx.ring(tx, tz, 0.2, 1.6, 0.15, hz() ? 0xffe08a : 0xffffff, 1.9, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffe08a, 10); else bits(g.fx, p, 5, [0xd8442f, 0xffe08a, 0x8fd05a], 4.5, 1.1, 0.1); },
+  },
 };
 
 Object.assign(WFX, {
@@ -258,6 +310,31 @@ Object.assign(WFX, {
     impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0xffd36b, 11); else bits(g.fx, p, 4, [0x4a2c1a, 0xd8a878], 4, 1.0, 0.08); },
   },
   w_cutter: { impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 4, 0xff6a3a, 9); else bits(g.fx, p, 3, [0xd8442f, 0xffe08a], 3, 1.0, 0.07); } },
+  w_syrup: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.14, 0.85, 0.14, hz() ? 0xc8782a : 0xd88838, 1.5, y); },
+    impact(g, p) { if (!hz()) { g.fx.decal(p.x, p.z, 0.72, 0x6e3814); if (g.fx.burst) g.fx.burst('honey_drip', p.x, p.y, p.z, 4, [0xd88838, 0x9a5220], { speed: 3.5, up: 3, life: 0.7, size: 0.18, grav: 12, bounce: 1, along: 1, keep: 1 }); } else g.fx.sparks(p.x, p.y, p.z, 4, 0xc8782a, 8); },
+  },
+  w_kimchi: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.18, 1.2, 0.15, hz() ? 0x8ef22e : 0xf26430, 1.6, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 5, 0x8ef22e, 9); else { g.fx.decal(p.x, p.z, 1.0, 0xc83a2a); bits(g.fx, p, 5, [0xf2602a, 0x8fd05a, 0xfff0c0], 4.5, 1.2, 0.1); } },
+  },
+  w_sour: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.12, 0.8, 0.12, hz() ? 0x8ef22e : 0xfff4a8, 1.6, y); },
+    impact(g, p) { if (g.fx.burst) g.fx.burst('bubble', p.x, p.y, p.z, 4, hz() ? [0x8ef22e, 0xffffff] : [0xfff4a8, 0xdff4ff], { speed: 3, up: 2.5, life: 0.45, size: 0.16, grav: -0.6, keep: 1 }); },
+  },
+  w_iceberg: {
+    scar(g, ax, az, bx, bz, y) { g.fx.beam(ax, y, az, bx, y, bz, 0xbfefff, 0.08, 0.75, 1.7); if (g.fx.burst) g.fx.burst('flake', bx, y, bz, 5, [0xffffff, 0x9ae8ff], { speed: 5, up: 3.5, life: 0.55, size: 0.2, grav: 6, keep: 1 }); },
+  },
+  w_cracker: {
+    scar(g, ax, az, bx, bz, y) { g.fx.beam(ax, y, az, bx, y, bz, hz() ? 0xffd27a : 0xe6b878, 0.07, 0.55, 1.4); if (!hz()) bits(g.fx, { x: bx, y, z: bz }, 4, [0xf2d8a0, 0xd89a4a], 4, 1.0, 0.08); },
+  },
+  w_omakase: {
+    scar(g, ax, az, bx, bz, y) { g.fx.beam(ax, y, az, bx, y, bz, 0xff8a6a, 0.06, 0.5, 1.6); },
+  },
+  w_kernel: {
+    muzzle(g, x, y, z) { g.fx.ring(x, z, 0.1, 0.65, 0.11, 0xffe08a, 1.5, y); },
+    impact(g, p) { if (hz()) g.fx.sparks(p.x, p.y, p.z, 3, 0xffe08a, 8); else bits(g.fx, p, 3, [0xffe08a, 0xfffaf0], 3.5, 0.95, 0.08); },
+  },
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -267,35 +344,35 @@ Object.assign(WFX, {
 export const SIG = {
   w_auto: ['drop', 'drop', 'crumb', 'pips', [0x3a2a22, 0x6a4a34], 0xffd36b],
   w_flak: ['star', 'crumb', 'puff', 'pips', [0xffffff, 0xfff0c0], 0xffb04a],
-  w_flame: ['ember', 'ember', 'puff', 'scorch', [0xffc04a, 0xff8a3a], 0xff7a2a],
+  w_flame: ['flame_lick', 'flame_lick', 'puff', 'scorch', [0xe8442a, 0xff8a3a], 0xff7a2a],
   w_cannon: ['puff', 'puff', 'puff', 'pool', [0xffffff, 0xfff8ec], 0xffe2a0],
   w_blade: ['sliver', 'sliver', 'sliver', 'none', [0xffe37a, 0xffffff], 0xff9a3c],
   w_chain: ['bubble', 'drop', 'drip', 'splat', [0xfff6c8, 0xffe08a], 0xfff09a],
   w_laser: ['spark', 'spark', 'ring', 'scorch', [0xbff8ff, 0xffffff], 0x5ff5ff],
   w_micro: ['puff', 'puff', 'star', 'none', [0xff8ad0, 0xffe37a], 0xff8ad0],
-  w_plasma: ['drip', 'drip', 'drip', 'pool', [0xf2a81e, 0xffc84a], 0x8dff6a],
+  w_plasma: ['honey_drip', 'hex', 'honey_drip', 'pool', [0xf5a618, 0xffcf48], 0x8dff6a],
   w_rail: ['sliver', 'zap', 'shard', 'scorch', [0xc8a078, 0xffffff], 0xb9a2ff],
-  w_needle: ['sliver', 'sliver', 'sliver', 'pips', [0xe8c890, 0xfff2b0], 0xfff2b0],
+  w_needle: ['pin', 'pin', 'pin', 'pips', [0xe8c890, 0xfff2b0], 0xfff2b0],
   w_burst: ['flake', 'flake', 'flake', 'pips', [0xffffff, 0xeef4ff], 0xffffff],
   w_grenade: ['puff', 'leaf', 'crumb', 'splat', [0xfbf4e6, 0x7fc24a, 0x8a4a2c], 0xffd9a0],
   w_tesla: ['zap', 'zap', 'zap', 'scorch', [0xc8ff9a, 0xffffff], 0x9dff5a],
   w_lance: ['chevron', 'chevron', 'shard', 'none', [0xffd27a, 0xffffff], 0xffd27a],
   w_grater: ['crumb', 'crumb', 'crumb', 'pips', [0xf5b82e, 0xffe08a], 0xffd060],
   w_pop: ['bubble', 'bubble', 'ring', 'steam', [0xbfefff, 0xffffff], 0x7ae8ff],
-  w_chili: ['ember', 'leaf', 'ember', 'scorch', [0xd8442f, 0xb0ff4a], 0xb0ff4a],
+  w_chili: ['flame_lick', 'leaf', 'flame_lick', 'scorch', [0xd8442f, 0x7fc24a], 0xb0ff4a],
   w_rocket: ['puff', 'ember', 'star', 'pool', [0xffa060, 0xffe37a, 0xff9ad0], 0xffa060],
-  w_pea: ['drop', 'leaf', 'drop', 'splat', [0x8fd05a, 0x6fb04a], 0xb8ff7a],
-  w_whisk: ['ring', 'ring', 'puff', 'none', [0xffffff, 0xfff6e0], 0xffffff],
+  w_pea: ['seed', 'leaf', 'seed', 'splat', [0x8fd05a, 0x6fb04a], 0xb8ff7a],
+  w_whisk: ['swirl', 'swirl', 'puff', 'none', [0xffffff, 0xfff6e0], 0xffffff],
   w_hive: ['star', 'drop', 'drip', 'pips', [0xffc0e0, 0xffd84a], 0xffc0e0],
   w_egg: ['drop', 'bubble', 'drip', 'pool', [0xfffdf4, 0xffc21a], 0xfff2c8],
-  w_honey: ['drip', 'drip', 'drop', 'pool', [0xffc84a, 0xf2a81e], 0xffc84a],
+  w_honey: ['honey_drip', 'honey_drip', 'hex', 'pool', [0xffc84a, 0xf2a81e], 0xffc84a],
   w_gravy: ['drip', 'puff', 'drip', 'pool', [0xb07a3a, 0x8a5a2a], 0x7ae8ff],
-  w_boomer: ['chevron', 'chevron', 'crumb', 'none', [0xf2c070, 0xffe6a0], 0x7ae8ff],
-  w_skewer: ['sliver', 'drop', 'crumb', 'none', [0xd8442f, 0x7fc24a, 0xe8c890], 0xe8c890],
+  w_boomer: ['crescent', 'chevron', 'crumb', 'none', [0xf2c070, 0xffe6a0], 0x7ae8ff],
+  w_skewer: ['pin', 'seed', 'crumb', 'none', [0xd8442f, 0x7fc24a, 0xe8c890], 0xe8c890],
   w_fizz: ['bubble', 'bubble', 'bubble', 'steam', [0xdff6ff, 0x7ae8ff], 0x7ae8ff],
   w_fondue: ['drip', 'bubble', 'drip', 'pool', [0xffc21a, 0xffe08a], 0xff7a2a],
   w_gumball: ['drop', 'drop', 'star', 'pips', [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 0xff7ab0],
-  w_vortex: ['ring', 'ring', 'ring', 'ringmark', [0xc48aff, 0xffffff], 0xc48aff],
+  w_vortex: ['swirl', 'ring', 'swirl', 'ringmark', [0xc48aff, 0xffffff], 0xc48aff],
   w_popcandy: ['star', 'star', 'spark', 'pips', [0xff5a7a, 0x6fd0ff, 0xffd84a], 0xff9ad0],
   w_straw: ['bubble', 'drop', 'drip', 'none', [0xff6a8a, 0xffc0d0], 0xff2a4a],
   w_wok: ['ember', 'ember', 'spark', 'scorch', [0xffb060, 0xff7a2a], 0xff5a1a],
@@ -306,37 +383,37 @@ export const SIG = {
   w_cracker: ['shard', 'crumb', 'shard', 'pips', [0xf2d8a0, 0xffd27a], 0xffd27a],
   w_cleaver: ['sliver', 'chevron', 'shard', 'none', [0xffe08a, 0xffffff], 0xffe08a],
   w_kernel: ['star', 'crumb', 'star', 'pips', [0xffe08a, 0xfffaf0], 0xffe08a],
-  w_syrup: ['drip', 'drop', 'drip', 'splat', [0xc8782a, 0xe8a04a], 0xc8782a],
+  w_syrup: ['honey_drip', 'honey_drip', 'honey_drip', 'splat', [0x9c5420, 0xd88832], 0xc8782a],
   w_kimchi: ['leaf', 'leaf', 'leaf', 'splat', [0xf2602a, 0x8fd05a], 0xf2602a],
   w_sour: ['plus', 'bubble', 'plus', 'steam', [0xdff4ff, 0xfff0a0], 0xdff4ff],
   w_iceberg: ['flake', 'shard', 'flake', 'frost', [0xbfefff, 0xffffff], 0xbfefff],
   w_poke: ['plus', 'sliver', 'drop', 'none', [0xff9a7a, 0xffffff], 0xff9a7a],
   w_omakase: ['leaf', 'sliver', 'heart', 'none', [0xff8a6a, 0x2a3a2a, 0xffffff], 0xff8a6a],
   w_tender: ['crumb', 'puff', 'shard', 'ringmark', [0xf5c86a, 0xfff8ec], 0xffb04a],
-  w_lash: ['zap', 'sliver', 'ring', 'none', [0xfff6d8, 0x8fd05a], 0x7ae8ff],
-  w_slicer: ['sliver', 'leaf', 'sliver', 'pips', [0x8fd05a, 0xe8f8d8], 0x8dff6a],
+  w_lash: ['noodle', 'noodle', 'ring', 'none', [0xfff6d8, 0x8fd05a], 0x7ae8ff],
+  w_slicer: ['crescent', 'crescent', 'crescent', 'pips', [0x8fd05a, 0xe8f8d8], 0x8dff6a],
   w_salsa: ['drop', 'crumb', 'drip', 'splat', [0xd8442f, 0x8fd05a, 0xffe08a], 0xff8a4a],
   w_dimsum: ['puff', 'bubble', 'puff', 'steam', [0xfbf4e6, 0xe6c896, 0x8fd05a], 0xffb86c],
-  w_melon: ['drop', 'bubble', 'star', 'splat', [0xff4a6a, 0x3f9a2a, 0x222622], 0xff5a6a],
+  w_melon: ['seed', 'seed', 'honey_drip', 'splat', [0xff4a6a, 0x3f9a2a, 0x222622], 0xff5a6a],
   w_canister: ['crumb', 'star', 'shard', 'pips', [0x3a2a22, 0xd8442f, 0xffffff], 0xffb86c],
   w_bunker: ['ring', 'chevron', 'shard', 'scorch', [0xff5a7a, 0x6fd0ff, 0xffd84a], 0xff8a3a],
   w_siegegun: ['ring', 'puff', 'ring', 'ringmark', [0xd8b078, 0xfff8ec], 0xffb060],
-  w_taro: ['bubble', 'ring', 'zap', 'ringmark', [0xb47ae8, 0x2a1a38, 0xf2e4ff], 0xc48aff],
+  w_taro: ['bubble', 'swirl', 'zap', 'ringmark', [0xb47ae8, 0x321c38, 0xf2e4ff], 0xc48aff],
   w_custard: ['star', 'bubble', 'ring', 'pool', [0xffe066, 0xfff8d8, 0xd8881a], 0xffc84a],
-  w_taffy: ['drip', 'ring', 'spark', 'splat', [0xff8ac4, 0x7ae8ff], 0x7ae8ff],
+  w_taffy: ['noodle', 'ring', 'spark', 'splat', [0xff8ac4, 0x7ae8ff], 0x7ae8ff],
   w_gelato: ['flake', 'puff', 'flake', 'frost', [0xfff8ff, 0x9ae8ff, 0xffb8d8], 0x9ae8ff],
   w_torch: ['spark', 'ember', 'drip', 'scorch', [0xfff4d0, 0xd8881a], 0x7ae8ff],
   w_pocky: ['sliver', 'ember', 'crumb', 'pips', [0x5a3220, 0xff9ac0, 0xf2c88a], 0xff8a6a],
   w_torpedo: ['puff', 'chevron', 'ring', 'pool', [0xe6b46a, 0x7fc24a, 0xd8442f], 0xff9a4a],
   w_prism: ['shard', 'spark', 'star', 'ringmark', [0xff6aa8, 0xffe066, 0x6ae8ff], 0xff9ae8],
-  w_brule: ['ember', 'spark', 'shard', 'scorch', [0xffb84a, 0xc8782a, 0xfff4d0], 0xff9a3c],
+  w_brule: ['flame_lick', 'spark', 'shard', 'scorch', [0xffb84a, 0xc8782a, 0xfff4d0], 0xff9a3c],
   w_pinball: ['spark', 'chevron', 'star', 'ringmark', [0xd8dce4, 0xffd84a, 0xff5a7a], 0x9ae8ff],
   w_gauss: ['chevron', 'zap', 'zap', 'scorch', [0x9a4a24, 0xffd27a], 0x7ae8ff],
   w_magnum: ['ring', 'drop', 'crumb', 'steam', [0x4a2c1a, 0xd8a878], 0xffd36b],
-  w_cutter: ['ring', 'sliver', 'crumb', 'splat', [0xd8442f, 0xffe08a, 0xd8dce4], 0xff6a3a],
+  w_cutter: ['crescent', 'sliver', 'crumb', 'splat', [0xd8442f, 0xffe08a, 0xd8dce4], 0xff6a3a],
 };
-const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1, leaf: 0 };
-const mk = (s) => ({ along: ALONG[s] ? 1 : 0 });
+const ALONG = { sliver: 1, chevron: 1, drip: 1, honey_drip: 1, pin: 1, zap: 1, flame_lick: 1, leaf: 0 };
+const mk = (s) => ({ along: ALONG[s] ? 1 : 0, keep: 1 });
 const pick = (c) => (Array.isArray(c) ? c[(Math.random() * c.length) | 0] : c);
 // what a hit leaves on the ground for a while
 function linger(fx, kind, x, z, col, big) {
@@ -376,4 +453,11 @@ function sigFx(id, hook, g, a, b, c, d, e) {
   }
 }
 
-export const wfx = (id, hook, ...a) => { const w = WFX[id]; if (w && w[hook]) w[hook](...a); sigFx(id, hook, ...a); };
+export const wfx = (id, hook, ...a) => {
+  const w = WFX[id], g = a[0];
+  if (w && w[hook]) {
+    if (hook === 'impact' && a[1] && g && g.audio && g.audio.at) g.audio.at(a[1].x, a[1].z, () => w[hook](...a));
+    else w[hook](...a);
+  }
+  sigFx(id, hook, ...a);
+};

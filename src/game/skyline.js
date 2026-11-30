@@ -261,18 +261,38 @@ export function buildSkyline(scene, W, C, X) {
     }
   };
 
-  // a moored ship: hull, deck, wheelhouse, funnel or mast, riding at the water line
+  // a moored ship: raked bow hull, forecastle, deck coamings, bridge wings, funnel or cargo derrick, riding at the water line
   const ship = (L) => {
-    const ch = chunkOf(L), b = ch.b, wy = (W.waterAt ? W.waterAt(L.x, L.z) : W.waterY) ?? -1.8, along = L.hz > L.hx, len = Math.max(L.hx, L.hz) * 2, wid = Math.min(L.hx, L.hz) * 2;
-    const hull = horror ? pick([0x4a3a44, 0x34404e, 0x4c3e34], L.r0) : pick([0xd8553a, 0x3f7fb5, 0x2f8f7a, 0xf2ead8], L.r0), deck = horror ? 0x4a4c56 : 0xe8d6a0, house = horror ? 0x5a606c : 0xfaf3e4, dk = horror ? 0x16171c : 0x3a3f4a;
-    b.at(L.x, wy, L.z, along ? 0 : Math.PI / 2);
-    b.box(hull, wid, 1.5, len * 0.8, 0, 0.5, 0); b.box(hull, wid * 0.72, 1.5, len * 0.12, 0, 0.5, len * 0.45); b.box(hull, wid * 0.86, 1.5, len * 0.1, 0, 0.5, -len * 0.44);
-    b.box(horror ? 0x8a2f25 : 0xfaf3e4, wid + 0.08, 0.22, len * 0.82, 0, 0.95, 0); b.box(deck, wid - 0.3, 0.12, len * 0.78, 0, 1.3, 0);
-    b.box(house, wid * 0.66, 1.7, len * 0.22, 0, 2.2, -len * 0.2); b.box(dk, wid * 0.72, 0.16, len * 0.25, 0, 3.12, -len * 0.2);
-    for (const s of [-1, 1]) b.gbox(horror ? S.accent : 0xffe8a0, horror ? 1.8 : 1.2, 0.06, 0.5, len * 0.14, s * (wid * 0.33 + 0.02), 2.4, -len * 0.2);
-    if (L.r1 > 0.5) { b.cyl(horror ? 0x2a2c34 : 0xd8553a, 0.42, 0.5, 1.9, 8, 0, 4.1, -len * 0.2); b.cyl(dk, 0.46, 0.46, 0.3, 8, 0, 5.0, -len * 0.2); }
-    else { b.box(dk, 0.14, 4.6, 0.14, 0, 3.6, len * 0.12); b.gbox(horror ? 0xff3a2a : 0xffe8a0, 2, 0.2, 0.2, 0.2, 0, 6.0, len * 0.12); }
-    for (let i = 0; i < 3; i++) b.box(horror ? 0x30333e : pick([0xf2c14e, 0x4fb3bf, 0xe0527a], (L.r2 + i * 0.37) % 1), wid * 0.4, 0.7, 0.9, (i - 1) * 0.1, 1.72, len * 0.08 + i * 1.05);
+    const ch = chunkOf(L), b = ch.b, wy = (W.waterAt ? W.waterAt(L.x, L.z) : W.waterY) ?? -1.8, along = L.hz > L.hx, len = Math.max(L.hx, L.hz) * 2, wid = Math.min(L.hx, L.hz) * 2, H2 = Math.PI / 2;
+    const hull = horror ? pick([0x4a3a44, 0x34404e, 0x4c3e34], L.r0) : pick([0xd8553a, 0x3f7fb5, 0x2f8f7a, 0xf2ead8], L.r0);
+    const deck = horror ? 0x4a4c56 : 0xe8d6a0, house = horror ? 0x5a606c : 0xfaf3e4, dk = horror ? 0x16171c : 0x3a3f4a, boot = horror ? 0x8a2f25 : 0xd8442f;
+    b.at(L.x, wy, L.z, along ? 0 : H2);
+    b.cbox(hull, wid, 1.48, len * 0.72, 0, 0.52, -len * 0.08, 0.08);
+    b.tbox(hull, wid, len * 0.24, 1.52, 0.18, 0.68, 0, 0.56, len * 0.4, H2, 0, 0, 0, -0.22);
+    b.cbox(boot, wid + 0.1, 0.22, len * 0.74, 0, 0.06, -len * 0.08, 0.03);
+    b.cbox(horror ? 0x6a7080 : 0xfaf3e4, wid + 0.12, 0.18, len * 0.74, 0, 1.18, -len * 0.08, 0.04);
+    b.box(deck, wid - 0.28, 0.1, len * 0.7, 0, 1.28, -len * 0.08);
+    // Stepped bridge superstructure, bridge wings & window band
+    b.cbox(house, wid * 0.68, 1.18, len * 0.22, 0, 1.9, -len * 0.24, 0.05);
+    b.tbox(house, wid * 0.84, 0.68, len * 0.16, 0.92, 0.88, 0, 2.76, -len * 0.22);
+    b.cbox(dk, wid * 0.9, 0.14, len * 0.19, 0, 3.16, -len * 0.22, 0.03);
+    b.gbox(horror ? S.accent : 0xffe8a0, horror ? 1.8 : 1.25, wid * 0.72, 0.24, 0.06, 0, 2.82, -len * 0.135);
+    for (const s of [-1, 1]) {
+      b.gbox(horror ? S.accent : 0xffe8a0, horror ? 1.8 : 1.2, 0.06, 0.36, len * 0.14, s * (wid * 0.34 + 0.02), 2.02, -len * 0.24);
+      b.gball(s < 0 ? 0xff4a3a : 0x4ae88a, 2.0, 0.1, 0, s * (wid * 0.43), 2.88, -len * 0.22);
+    }
+    if (L.r1 > 0.5) {
+      b.cyl(horror ? 0x2a2c34 : 0xd8553a, 0.4, 0.5, 1.95, 10, 0, 4.1, -len * 0.28);
+      b.cyl(dk, 0.44, 0.44, 0.32, 10, 0, 5.02, -len * 0.28);
+    } else {
+      b.cyl(dk, 0.12, 0.16, 4.6, 6, 0, 3.6, len * 0.08);
+      b.box(horror ? dk : 0xffc83a, 0.12, 2.6, 0.12, 0, 2.9, len * 0.18, 0.72);
+      b.gbox(horror ? 0xff3a2a : 0xffe8a0, 2.0, 0.2, 0.2, 0.2, 0, 6.0, len * 0.08);
+    }
+    for (let i = 0; i < 3; i++) {
+      const cc = horror ? 0x30333e : pick([0xf2c14e, 0x4fb3bf, 0xe0527a], (L.r2 + i * 0.37) % 1);
+      b.cbox(cc, wid * 0.48, 0.72, 0.96, (i - 1) * 0.1, 1.72, -len * 0.02 + i * 1.12, 0.04);
+    }
   };
   const mole = (L) => { // the stone mole a harbour light or crane stands on, out in the water
     const b = chunkOf(L).b, wy = (W.waterAt ? W.waterAt(L.x, L.z) : W.waterY) ?? -1.8, wb = wy - 0.7, w = L.hx * 2 + 2.4, d = L.hz * 2 + 2.4, st = horror ? 0x3a3d48 : 0x9a8f80;
@@ -337,8 +357,19 @@ export function buildSkyline(scene, W, C, X) {
   // searchlights sweep from the tall rows in the war layer
   if (horror && blob) { let n = 0; for (const L of lots) { if (L.row !== 'B' || L.kind || n >= 3 || L.r1 > 0.3 || L.cap < 60) continue; if ([16, 30, 46].some((y) => sdf(L.x - CX * y / TAN, L.z - CZ * y / TAN) > -6)) continue; /* its beam must never cross in front of the level */ const pg = keep(new THREE.PlaneGeometry(1, 1)); pg.translate(0, 0.5, 0); const m = layer1(new THREE.Mesh(pg, keep(new THREE.MeshBasicMaterial({ map: blob, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, color: mixHex(0xdcecff, S.accent, 0.3), side: THREE.DoubleSide })))); m.position.set(L.x, L.h + 1, L.z); m.scale.set(5, 46, 1); m.renderOrder = 7; near.add(m); movers.push({ kind: 'beam', m, ph: L.r0 * 6, sp: 0.3 + L.r2 * 0.3 }); n++; } }
   // ships cross the far water
-  if (isWater || T.horizon === 'harbour') for (let i = 0; i < 2; i++) { const sb = new Builder(P), hull = fc(horror ? 0x1c1e24 : [0x3a5a7a, 0xc8583a][i], 0.35); sb.box(hull, 5, 2.6, 22, 0, 1.1, 0); sb.box(fc(horror ? 0x2a2228 : 0xfff4e4, 0.35), 4, 3.4, 5, 0, 4.1, -7); sb.cyl(fc(horror ? 0x14161c : 0xe8483a, 0.35), 0.8, 0.9, 2.6, 8, 0, 7, -7); for (let j = 0; j < 3; j++) sb.box(fc(pick(horror ? [0x2a2c34, 0x3a2428] : [0xffd84a, 0x3aa0c0, 0xff8a5a], (j * 0.37 + i * 0.2) % 1), 0.35), 4.2, 2.2, 4, 0, 3.5, j * 4.4 - 1); if (horror) sb.gbox(0xff3a2a, 2, 0.4, 0.4, 0.4, 0, 8.6, -7);
-    const m = sb.build(SHARED_TOON, { shadow: false }); far.add(m); movers.push({ kind: 'ship', m, off: (half + 74 + i * 26) * (i ? -1 : 1), axis: i, t: hash(i, seed) * 600, sp: 2.2 + i }); }
+  if (isWater || T.horizon === 'harbour') for (let i = 0; i < 2; i++) {
+    const sb = new Builder(P), hull = fc(horror ? 0x1c1e24 : [0x3a5a7a, 0xc8583a][i], 0.35), house = fc(horror ? 0x2a2228 : 0xfff4e4, 0.35), H2 = Math.PI / 2;
+    sb.cbox(hull, 5.0, 2.6, 17.5, 0, 1.1, -2.0, 0.12);
+    sb.tbox(hull, 5.0, 5.2, 2.7, 0.18, 0.68, 0, 1.2, 9.3, H2, 0, 0, 0, -0.35);
+    sb.box(fc(horror ? 0x8a2f25 : 0xfaf3e4, 0.35), 5.14, 0.3, 18.0, 0, 2.25, -1.8);
+    sb.cbox(house, 4.0, 2.6, 4.6, 0, 3.7, -7.2, 0.08);
+    sb.tbox(house, 4.8, 1.2, 3.2, 0.92, 0.88, 0, 5.5, -7.0);
+    sb.gbox(horror ? S.accent : 0xffe8a0, 1.8, 4.2, 0.36, 0.14, 0, 5.6, -5.35);
+    sb.cyl(fc(horror ? 0x14161c : 0xe8483a, 0.35), 0.72, 0.88, 2.6, 8, 0, 7.2, -8.2);
+    for (let j = 0; j < 3; j++) sb.cbox(fc(pick(horror ? [0x2a2c34, 0x3a2428] : [0xffd84a, 0x3aa0c0, 0xff8a5a], (j * 0.37 + i * 0.2) % 1), 0.35), 4.2, 2.2, 3.8, 0, 3.5, j * 4.3 - 1.5, 0.06);
+    if (horror) sb.gbox(0xff3a2a, 2, 0.4, 0.4, 0.4, 0, 8.8, -8.2);
+    const m = sb.build(SHARED_TOON, { shadow: false }); far.add(m); movers.push({ kind: 'ship', m, off: (half + 74 + i * 26) * (i ? -1 : 1), axis: i, t: hash(i, seed) * 600, sp: 2.2 + i });
+  }
 
   // everything but the movers and the bays is static: fix the matrices once
   const fix = (o) => { o.traverse((n) => { n.castShadow = false; n.receiveShadow = false; n.updateMatrix(); n.matrixAutoUpdate = false; nodes++; if (n.isMesh && n.geometry) { const g = n.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); };

@@ -23,6 +23,7 @@ import { inkCss } from '../game/marks.js';
 import { BuildScreen } from './hangar-ui.js';
 import { vocFor } from './voc-data.js';
 import { ordersScreen, ordersAction, installNav, lastMission, ask, warmOrderPics } from './orders.js';
+import { journalScreen, journalAction } from './journal.js';
 import { HudX, hudSettingsHtml } from './hudx.js';
 import { bossHud } from './bossbar.js';
 import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
@@ -77,7 +78,13 @@ const keyName = (c) => KEYNAMES[c] || String(c || '?').replace(/^Key|^Digit/, ''
 // What a part is for, in one word, so the list can be filtered by role.
 const WROLE = { bullet: ['Quick', 'Rapid'], shell: ['Hefty', 'Heavy'], laser: ['Steady', 'Beam'], flame: ['Spray', 'Spray'], plasma: ['Splash', 'Burst'], rail: ['Skewer', 'Pierce'], missile: ['Seeking', 'Homing'], lob: ['Tossed', 'Lobbed'], blade: ['Close-up', 'Melee'] };
 const BROLE = { strike: ['Punchy', 'Strike'], guard: ['Protective', 'Defence'], help: ['Helpful', 'Support'], auto: ['Always on', 'Passive'] };
-const BKIND = { missile: 'strike', mortar: 'strike', mines: 'strike', barrage: 'strike', ring: 'strike', pulse: 'strike', ventburst: 'strike', sentry: 'strike', beacon: 'strike', shield: 'guard', armor: 'guard', jelly: 'guard', thorns: 'guard', taunt: 'guard', decoy: 'guard', opening: 'guard', blink: 'guard', repair: 'help', cleanse: 'help', chrono: 'help', field: 'help', over: 'help', copy: 'help', cool: 'auto', boost: 'auto', scale: 'auto', income: 'auto', drone: 'auto' };
+const BKIND = {
+  missile: 'strike', swarm: 'strike', mortar: 'strike', arty: 'strike', mines: 'strike', barrage: 'strike', ring: 'strike', pulse: 'strike', ventburst: 'strike', sentry: 'strike',
+  ion: 'strike', railpack: 'strike', gatturret: 'strike', grapple: 'strike', carpet: 'strike', cryobomb: 'strike', tether: 'strike', flak: 'strike', jetslam: 'strike', bitrack: 'strike',
+  shield: 'guard', armor: 'guard', jelly: 'guard', thorns: 'guard', taunt: 'guard', decoy: 'guard', opening: 'guard', blink: 'guard', cover: 'guard', mirror: 'guard',
+  repair: 'help', medic: 'help', cleanse: 'help', chrono: 'help', field: 'help', over: 'help', copy: 'help', beacon: 'help', autoload: 'help', amp: 'help', wing: 'help',
+  cool: 'auto', boost: 'auto', scale: 'auto', income: 'auto', drone: 'auto',
+};
 const TROLE = { guard: ['Protective', 'Guard'], move: ['Footwork', 'Mobility'], trick: ['Table Trick', 'Control'], help: ['Helpful', 'Utility'] };
 const TKIND = { sweep: 'guard', kick: 'guard', ballast: 'guard', gun: 'guard', flail: 'guard', bristle: 'guard', carve: 'move', cutback: 'move', trim: 'move', slam: 'move', snap: 'move', coolwake: 'move', tether: 'trick', veil: 'trick', autotomy: 'trick', primer: 'trick', static: 'trick', caltrop: 'trick', mend: 'help', spotter: 'help', salvage: 'help' };
 const MKIND = { plate: 'guard', screen: 'guard', glide: 'move', surge: 'move', startle: 'trick', fin: 'help', rally: 'help', sense: 'help' };
@@ -125,6 +132,9 @@ export class UI {
   /** @type {string} */ _lastHubTheme = '';
   /** @type {any} */ _cineT;
   /** @type {any} */ _bleedT;
+  /** @type {any} */ _audPrevT;
+  /** @type {any} */ _warmOrdT;
+  /** @type {number | undefined} */ _slTickAt;
   /** @type {boolean} */ _saidDone = false;
   /** @type {any} */ h = null;
   /** @type {number} */ helpT = 0;
@@ -160,7 +170,7 @@ export class UI {
     this.build = new BuildScreen(this); // the Kitchen / Frame Bay build screen
     this.hudx = new HudX(this); this._tmpV = _v; this._tmpS = _s; this.partsRef = PARTS; this.missionsRef = MISSIONS; this.padRebind = null; // banner queue, prompts, field guide, comfort settings (ui/hudx.js)
     // a mouse button can be given to an action too while the settings panel is waiting
-    window.addEventListener('mousedown', (e) => { const et = e.target instanceof HTMLElement ? e.target : null; if (!this.rebind || e.button > 2 || e.button === 1 || (et && et.closest('[data-a]'))) return; e.preventDefault(); e.stopImmediatePropagation(); const a = this.rebind, st = this.app.save.settings; this.rebind = null; const nb = rebindKey({ ...DEFAULT_BINDS, ...(st.binds || {}) }, a, 'Mouse' + e.button); if (nb) { st.binds = nb; this.app.applySettings(); } this._refreshSettings(); }, true);
+    window.addEventListener('mousedown', (e) => { const et = e.target instanceof Element ? e.target : null; if (!this.rebind || e.button > 2 || e.button === 1 || (et && et.closest('[data-a]'))) return; e.preventDefault(); e.stopImmediatePropagation(); const a = this.rebind, st = this.app.save.settings; this.rebind = null; const nb = rebindKey({ ...DEFAULT_BINDS, ...(st.binds || {}) }, a, 'Mouse' + e.button); if (nb) { st.binds = nb; this.app.applySettings(); } this._refreshSettings(); }, true);
     // while the settings panel is waiting for a key, that key goes nowhere else
     window.addEventListener('keydown', (e) => {
       if (!this.rebind) return;
@@ -176,6 +186,7 @@ export class UI {
     }, true);
     this.t = 0;
     window.addEventListener('mousemove', (e) => { this.cursor.style.left = e.clientX + 'px'; this.cursor.style.top = e.clientY + 'px'; });
+    window.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     this.root.addEventListener('click', (e) => this._click(e));
     this.root.addEventListener('mouseover', (e) => this._hover(e, true));
     this.root.addEventListener('mouseout', (e) => this._hover(e, false));
@@ -189,13 +200,14 @@ export class UI {
 
   // ---------------- events ----------------
   _click(e) {
-    const et = e.target instanceof HTMLElement ? e.target : null;
+    const et = e.target instanceof Element ? e.target : null;
     const t = /** @type {HTMLElement | null} */ (et && et.closest('[data-a]'));
     if (this.dlg && !t) { this._advance(); return; }
     if (!t) return;
     const a = t.dataset.a || '', v = t.dataset.v || '', app = this.app;
     app.audio.init();
     if (ordersAction(this, a, v, t)) return; // mission list: locked rows, difficulty, launch feedback (ui/orders.js)
+    if (journalAction(this, a, v, t)) return;
     app.audio.play('click');
     switch (a) {
       case 'start': app.startGame(); break;
@@ -238,7 +250,7 @@ export class UI {
       case 'mission': this.hubState.mission = v; this.renderHub(); break;
       case 'launch': app.launch(this.hubState.mission); break;
       case 'totitle': app.audio.play('doorOut'); this.doorTransition('out', () => app.gotoTitle({ returning: true })); break;
-      case 'intro': app.audio.play(Theme.idx ? 'beep' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }))); break;
+      case 'intro': app.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }))); break;
       case 'skipintro': if (app.vignette) app.vignette.finish(); break;
       case 'skip': this._endDialogue(); break;
       case 'resume': app.togglePause(false); break;
@@ -249,7 +261,7 @@ export class UI {
     }
   }
   _hover(e, on) {
-    const et = e.target instanceof HTMLElement ? e.target : null;
+    const et = e.target instanceof Element ? e.target : null;
     const t = et && et.closest('[data-a]');
     if (!t) return;
     if (on && !(e.relatedTarget instanceof Node && t.contains(e.relatedTarget))) this.app.audio.play('hover');
@@ -264,6 +276,18 @@ export class UI {
     const s = this.app.save.settings;
     s[k] = Number(et.value);
     this.app.applySettings();
+    if (k === 'volume' || k === 'fx' || k === 'music') {
+      const au = this.app.audio;
+      if (this.app.paused) {
+        au.suspend(false);
+        clearTimeout(this._audPrevT);
+        this._audPrevT = setTimeout(() => { if (this.app.paused) au.suspend(true); }, k === 'music' ? 420 : 140);
+      }
+      if (k !== 'music' && performance.now() - (this._slTickAt || 0) > 65) {
+        this._slTickAt = performance.now();
+        au.play('hover', { vol: 0.55, pitch: 0.85 + Number(et.value) * 0.35 });
+      }
+    }
   }
 
   // the two questions the saved-games block asks, in the game's own panel (both skins)
@@ -281,7 +305,7 @@ export class UI {
       <div class="sethead">Sound</div>
       <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume" aria-label="Sound volume">
       <label>Music</label><input type="range" min="0" max="1" step="0.05" value="${st.music}" data-set="music" aria-label="Music volume">
-      <label>Effects</label><input type="range" min="0" max="1" step="0.05" value="${st.fx ?? 0.7}" data-set="fx" aria-label="Effects volume">
+      <label>Sound effects</label><input type="range" min="0" max="1" step="0.05" value="${st.fx ?? 0.7}" data-set="fx" aria-label="Effects volume">
       <div class="sethead">Play</div>
       <label>Difficulty</label><select data-set="diff">${[[0, tx(['Gentle', 'Recruit'])], [1, 'Standard'], [2, tx(['Spicy', 'Veteran'])]].map(([v, n]) => `<option value="${v}" ${(st.diff ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -309,7 +333,7 @@ export class UI {
       <div class="bindnote">Saved games stay in this browser. Nothing is sent anywhere.</div>` : ''}
       <div class="bindhead">${ti ? 'Key bindings' : 'Keys'} <button class="btn alt small" data-a="bindreset">Reset</button></div>
       ${binds}
-      <div class="bindnote">Click a row, then press a key or a mouse button. Arrow keys also move; L Shift and the middle mouse button also use the left pack. M, or holding Tab, enlarges the map.</div>
+      <div class="bindnote">Click a row, then press a key or a mouse button. Arrow keys also move; R Shift also sprints; the middle mouse button also uses the left pack. M, or holding Tab, enlarges the map.</div>
     </div>`;
   }
   keys() { const b = /** @type {Record<string, string>} */ ({ ...DEFAULT_BINDS, ...(this.app.save.settings.binds || {}) }), o = /** @type {Record<string, string>} */ ({}); for (const k of Object.keys(b)) o[k] = keyName(b[k]); return o; }
@@ -485,18 +509,39 @@ export class UI {
       if (id !== this._dwId || !node.isConnected) return;
       node.classList.remove('shut');
       node.classList.add('held');
+      // Stage battle teardown, Hub DOM build, and visible thumbnail pre-fill across separate opaque `held` frames
+      // so the door-open reveal runs at a locked 60fps with zero pop-in or frame spikes.
       setTimeout(() => {
         if (id !== this._dwId || !node.isConnected) return;
-        swapFn();
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
+        const finishSwap = () => {
+          if (id !== this._dwId || !node.isConnected) return;
+          swapFn();
+          let rem = 6;
+          const settle = () => {
             if (id !== this._dwId || !node.isConnected) return;
-            node.classList.remove('held');
-            node.classList.add('open');
-            setTimeout(() => { if (node.isConnected) node.remove(); }, 460);
-          });
-        });
-      }, 105);
+            if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(22)) {
+              requestAnimationFrame(settle);
+              return;
+            }
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                if (id !== this._dwId || !node.isConnected) return;
+                if (this.build) this.build._actAt = performance.now();
+                node.classList.remove('held');
+                node.classList.add('open');
+                setTimeout(() => { if (node.isConnected) node.remove(); }, 460);
+              });
+            });
+          };
+          requestAnimationFrame(settle);
+        };
+        if (goingIn && this.app && this.app.battle) {
+          this.app._endBattle();
+          requestAnimationFrame(finishSwap);
+        } else {
+          finishSwap();
+        }
+      }, 65);
     }, 190);
   }
   layerTransition(wasWar, swapFn) {
@@ -512,14 +557,24 @@ export class UI {
       node.classList.remove('shut');
       node.classList.add('held');
       swapFn();
-      requestAnimationFrame(() => {
+      let rem = 5;
+      const settle = () => {
+        if (id !== this._lwId || !node.isConnected) return;
+        if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(22)) {
+          requestAnimationFrame(settle);
+          return;
+        }
         requestAnimationFrame(() => {
-          if (id !== this._lwId || !node.isConnected) return;
-          node.classList.remove('held');
-          node.classList.add('open');
-          setTimeout(() => { if (node.isConnected) node.remove(); }, 620);
+          requestAnimationFrame(() => {
+            if (id !== this._lwId || !node.isConnected) return;
+            if (this.build) this.build._actAt = performance.now();
+            node.classList.remove('held');
+            node.classList.add('open');
+            setTimeout(() => { if (node.isConnected) node.remove(); }, 620);
+          });
         });
-      });
+      };
+      requestAnimationFrame(settle);
     }, 155);
   }
   ghostHub(includeTop = false) {
@@ -604,8 +659,9 @@ export class UI {
               <button class="btn t-primary" data-a="start"><i class="bi" aria-hidden="true">${ti ? '◈' : '★'}</i><span>${esc(s.started ? w('cont') : w('start'))}</span><b class="bchv" aria-hidden="true">${ti ? '▸' : 'Serve ▸'}</b></button>
               ${s.started ? `<button class="btn alt t-reset" data-a="newgame"><i class="bi" aria-hidden="true">↺</i><span>${ti ? 'Purge Record' : 'Start Fresh'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>` : ''}
               <button class="btn alt" data-a="intro"><i class="bi" aria-hidden="true">${ti ? '▷' : '❦'}</i><span>Prologue</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>
+              <button class="btn alt" data-a="titlejournal"><i class="bi" aria-hidden="true">${ti ? '▤' : '📖'}</i><span>${ti ? 'Chronicle' : 'Recipe Book'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>
               <button class="btn alt ${this.settingsOpen ? 'on' : ''}" data-a="settings"><i class="bi" aria-hidden="true">⚙</i><span>${ti ? 'Calibration' : 'Settings'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">${this.settingsOpen ? '▾' : '▸'}</b></button>
-              ${canLayer ? `<button class="btn alt t-layer" data-a="layer"><i class="bi" aria-hidden="true">◐</i><span>${ti ? 'Market Layer' : 'War Layer'}</span><i class="bdots" aria-hidden="true"></i><kbd class="bkbd">F9</kbd></button>` : ''}
+              ${canLayer ? `<button class="btn alt" data-a="layer"><i class="bi" aria-hidden="true">◐</i><span>${ti ? 'Market Layer' : 'War Layer'}</span><i class="bdots" aria-hidden="true"></i><b class="bchv" aria-hidden="true">▸</b></button>` : ''}
               ${this.settingsOpen ? `<div class="panel setwrap">${this._settingsHtml(true)}</div>` : ''}
             </div>
             ${slotRow}
@@ -670,6 +726,7 @@ export class UI {
         <div class="brand h">${esc(w('title'))}</div>
         <button class="tab ${hs.tab === 'hangar' ? 'on' : ''}" data-a="tab" data-v="hangar">${esc(w('hangar'))}</button>
         <button class="tab ${hs.tab === 'missions' ? 'on' : ''}" data-a="tab" data-v="missions">${esc(w('missions'))}</button>
+        <button class="tab ${hs.tab === 'journal' ? 'on' : ''}" data-a="tab" data-v="journal">${esc(ti ? 'Chronicle' : 'Recipe Book')}</button>
         <div class="spacer"></div>
         <div class="scrap" id="hubscrap"><i class="coin"></i>${s.scrap.toLocaleString()} <small>${esc(w('scrap'))}</small></div>
         ${(() => { // top-bar tools: a small picture, a label that drops away on narrow windows, and a tip on hover or keyboard focus
@@ -683,6 +740,10 @@ export class UI {
     </div>`);
     if (hs.tab === 'hangar') {
       this.build.render(hub); // the build screen: parts, stats, outfits (hangar-ui.js)
+    } else if (hs.tab === 'journal') {
+      const t = document.createElement('template');
+      t.innerHTML = journalScreen(this);
+      hub.append(...t.content.children);
     } else {
       // the mission list: rows, level preview, who you will meet, difficulty and the build summary (ui/orders.js)
       { const t = document.createElement('template'); t.innerHTML = ordersScreen(this); hub.append(...t.content.children); }
@@ -697,7 +758,8 @@ export class UI {
         this.build._fit(0, hub);
         this.build.fitT = 0.45;
       }
-      setTimeout(() => { try { warmOrderPics(this); } catch (e) { /* idle warm only */ } }, 900);
+      clearTimeout(this._warmOrdT);
+      this._warmOrdT = setTimeout(() => { try { warmOrderPics(this); } catch (e) { /* idle warm only */ } }, 1800);
     }
     if (swap) hub.classList.add('hub-swap');
     if (enter) hub.classList.add('hub-enter');
@@ -796,6 +858,7 @@ export class UI {
     d.txt.textContent = '';
     if (b.s === 'SYSTEM' || b.m === 'glitch') this.app.audio.play('glitch', { vol: 0.4 });
     else if (b.s === 'Tabs' && !Theme.idx) this.app.audio.play('tabs', { mood: b.m, vol: 0.8 });
+    else if (b.s === 'T.A.B.S.') this.app.audio.play('tabsAck', { vol: 0.5 });
   }
   _advance() {
     const d = this.dlg;
@@ -844,7 +907,7 @@ export class UI {
         ${[0, 1].map((i) => (p.backs[i].bk !== 'none' ? `<div class="panel wslot" id="h-back${i}">${thImg(p.backs[i].id, this.app.save.paint, 'wi')}<div class="key"><span>${esc(p.backs[1 - i].bk === 'none' ? K.packL : i ? K.packR : K.packL)}</span><span class="bn"></span></div><div class="nm">${esc(p.backs[i].name[ti])}</div><div class="meter"><i></i></div></div>` : '')).join('')}
         <div class="panel wslot" id="h-wr">${thImg(parts.wr.id, this.app.save.paint, 'wi')}<div class="key"><span>RMB</span><span>${ti ? 'R' : 'Right'}</span></div><div class="nm">${esc(parts.wr.name[ti])}</div><div class="meter"><i></i></div></div>
       </div>
-      <div class="panel help" id="h-help"><b>${esc(K.up + K.left + K.down + K.right)}</b> move · <b>Mouse</b> aim<br><b>LMB / RMB</b> ${L('utensils', 'weapons')} · <b>${esc(K.dash)}</b> dash<br><b>${esc(K.special)}</b> ${L('driver', 'pilot')} special · <b>${esc(K.packL)}</b> / <b>${esc(K.packR)}</b> ${L('packs', 'back units')}<br><b>${esc(K.vent)}</b> ${L('cool off', 'vent heat')} · <b>Esc</b> pause</div>`;
+      <div class="panel help" id="h-help"><b>${esc(K.up + K.left + K.down + K.right)}</b> move · <b>Mouse</b> aim<br><b>LMB / RMB</b> ${L('utensils', 'weapons')} · <b>${esc(K.sprint)}</b> ${L('hustle', 'sprint')} · <b>${esc(K.dash)}</b> dash<br><b>${esc(K.special)}</b> ${L('driver', 'pilot')} special · <b>${esc(K.packL)}</b> / <b>${esc(K.packR)}</b> ${L('packs', 'back units')}<br><b>${esc(K.vent)}</b> ${L('cool off', 'vent heat')} · <b>Esc</b> pause</div>`;
     const q = (/** @type {string} */ id) => /** @type {any} */ (this.hudEl.querySelector(id));
     this.h = /** @type {any} */ ({
       goal: q('#h-goal'), timer: q('#h-timer'), prog: q('#h-prog'), boss: q('#h-boss'), mini: q('#h-mini'), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'),
@@ -892,12 +955,14 @@ export class UI {
     h.dash.classList.toggle('ready', dr >= 1 && p.energy >= p.stats.dash.cost);
     for (let i = 0; i < 2; i++) {
       const el = h.back[i]; if (!el) continue;
-      const b = p.backs[i]; let r = 1;
+      const b = p.backs[i], effCd = (b.cd || 1) * (p.stats.backCdMul || 1), maxCh = (p.maxCharges && p.maxCharges[i]) || b.charges || 0;
+      let r = 1;
       if (b.bk === 'shield') r = p.shieldBreak > 0 ? 0 : p.energy / p.maxEnergy;
-      else if (b.cd) r = p.backCds[i] <= 0 ? 1 : 1 - clamp(p.backCds[i] / b.cd, 0, 1);
-      el.querySelector('i').style.width = r * 100 + '%'; el.classList.toggle('ready', r >= 1);
+      else if (b.cd) r = p.backCds[i] <= 0 ? 1 : 1 - clamp(p.backCds[i] / effCd, 0, 1);
+      el.querySelector('i').style.width = r * 100 + '%'; el.classList.toggle('ready', r >= 1 && (maxCh === 0 || p.chargesArr[i] > 0));
       const cdLeft = b.cd && b.bk !== 'shield' && p.backCds[i] > 0 ? Math.ceil(p.backCds[i]) + 's' : '';
-      el.querySelector('.bn').textContent = (b.bk === 'repair' ? '×' + p.chargesArr[i] + ' ' : '') + (cdLeft || (['drone', 'boost', 'armor', 'cool', 'scale', 'income'].includes(b.bk) ? 'auto' : b.bk === 'repair' ? '' : r >= 1 ? L('ready', 'RDY') : ''));
+      const chTxt = maxCh > 0 ? '×' + p.chargesArr[i] + ' ' : '';
+      el.querySelector('.bn').textContent = chTxt + (cdLeft || (maxCh > 0 ? '' : r >= 1 && b.bk !== 'none' ? L('ready', 'RDY') : ''));
     }
     { // the goal with its distance, and the sub-goal on a line of its own
       const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '' /* (kept together: the unit used to wrap onto a line of its own) */, gt = O.text + gd;
@@ -946,6 +1011,7 @@ export class UI {
     add(p.overT || 0, 'Sugar rush', 'OVERCHARGE'); add(p.coldT || 0, 'Chilled', 'COLD FLUSH'); add(p.crackT || 0, 'Sharp', 'ALL CRIT');
     add(p.thornsT || 0, 'Prickly', 'RETALIATE'); add(p.tauntT || 0, 'Look at me', 'TAUNT'); add(Math.max(p.regrowT || 0, p.healT || 0), 'Mending', 'REPAIRING');
     add(p.afterDashT || 0, 'First bite +35%', 'DASH STRIKE +35%'); if ((p.combo || 0) > 0) add(p.comboT || 0, 'On a roll', 'CHAIN', false, ' ×' + p.combo);
+    if (p.sprinting) add(p.overT > 0 ? p.overT : Math.max(0.1, p.energy / 14), 'Hustling', 'SPRINT');
     add(p.slowT || 0, 'Sticky!', 'SLOWED', true);
     if (p.sg && p.sg.row_shield && p.rowT > 0 && p.rowT < 6) B.push([L('Wrap in', 'BARRIER IN'), p.rowT, false, true]);
     const key = B.map((b) => b[0]).join('|');
@@ -1216,9 +1282,29 @@ export class UI {
       if (chips.length) gotHtml = `<div class="rgot" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.map((c, ci) => c.replace(/^<span /, `<span style="--i:${ci}" `)).join('')}</div>`;
     } catch (e) { gotHtml = ''; } }
     const lines = ledger.filter((l) => !l.mute).map(row).join(''), notesHtml = ledger.filter((l) => l.mute).map(row).join('');
+    const warKicker = ti
+      ? `<div class="res-kicker"><span>${r.win ? '◈ AFTER-ACTION TELEMETRY' : '◈ INCIDENT TELEMETRY'}</span><span>${r.win ? 'STATUS // CLEARED' : 'STATUS // FRAME LOST'}</span></div>`
+      : '';
+    const warBrief = ti && r.win
+      ? (() => {
+        const S = r.stats || {};
+        const hpPct = Math.round(clamp((this.app.save.last && this.app.save.last.hp) ?? 1, 0, 1) * 100);
+        const recN = S.recovered || 0;
+        const tLine = hpPct >= 92
+          ? 'Hull plating intact. Minimal repair cycle required.'
+          : hpPct < 35
+            ? 'Heavy structural damage logged. Recommend armour refit in bay.'
+            : recN > 0
+              ? `${recN} survivor${recN === 1 ? '' : 's'} extracted to medical bay.`
+              : 'Sector telemetry logged. Salvage routed to bay stores.';
+        return `<div class="war-brief"><b>T.A.B.S. //</b> <span>${esc(tLine)}</span></div>`;
+      })()
+      : '';
     this.overlayEl.append(el(`<div class="overlay res-ov ${r.win ? 'win' : 'lose'}"><div class="panel card result">
+      ${warKicker}
       <h1 class="h ${r.win ? '' : 'bad'}">${esc(r.win ? w('win') : w('lose'))}</h1>
       <div class="subt">${esc(r.sub)}</div>
+      ${warBrief}
       ${gotHtml}
       ${r.postcard ? `<div class="postcard"><img src="${r.postcard}" alt=""><span>${esc(r.cap || '')}</span></div>` : ''}
       <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot" id="r-tot">+${r.total.toLocaleString()}</span></div>
@@ -1228,6 +1314,11 @@ export class UI {
       <div class="btns">${r.win ? '' : `${r.bossTip ? `<button class="btn" data-a="retryboss">${ti ? 'Retry at the boss' : 'Straight back to the head table'}</button>` : ''}<button class="btn${r.bossTip ? ' alt' : ''}" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
     </div></div>`));
     this.hudx.animateTotal(this.overlayEl.querySelector('#r-tot'), r.total);
+    if (ti && r.win) {
+      setTimeout(() => this.app.audio.play('teletick', { pitch: 0.95 }), 300);
+      setTimeout(() => this.app.audio.play('teletick', { pitch: 1.08 }), 420);
+      setTimeout(() => this.app.audio.play('teletick', { pitch: 1.22 }), 540);
+    }
     if (!ti && r.win) {
       const says = ['Would queue again.', 'Compliments to the chef!', 'Lively atmosphere. Bring a napkin.', 'Generous portions.', 'Best lunch rush in years.', 'Everyone left full.'][(Math.random() * 6) | 0];
       const sub = this.overlayEl.querySelector('.subt'), card = this.overlayEl.querySelector('.card'), S = r.stats || {};
@@ -1262,7 +1353,11 @@ export class UI {
       [tx(['Sleepers carried out awake', 'Pilots recovered alive']), rec > 0 ? rec.toLocaleString() + tx([', counted by hand', ', counted by hand']) : tx(['Tabs is still counting', 'count in progress'])],
       [tx(['Hatchlings awake', 'Hatchlings awake']), tx(['forty-one, counted twice', 'forty-one, counted twice'])],
       [tx(['Shifts worked', 'Sorties flown']), t.sorties], [tx(['Time at the pass', 'Time at the controls']), fmtTime(t.time)], [tx(['Parts in the pantry', 'Parts in the bay']), owned]];
+    const epiKicker = Theme.idx
+      ? '<div class="res-kicker"><span>◈ PROJECT GREEN ARK // FINAL MANIFEST</span><span>CHORUS // SEVERED</span></div>'
+      : '';
     const n = el(`<div class="overlay epi"><div class="panel card">
+      ${epiKicker}
       <h1 class="h">${esc(tx(['The Table Remains', 'The Table Remains']))}</h1>
       <div class="subt">${esc(tx(['The Chorus has let go. The Long Table is closed. The ones who could wake are awake.', 'The Chorus is severed. The Long Table is closed. Those who could wake are awake.']))}</div>
       <p class="epitxt">${esc(tx([
@@ -1307,7 +1402,7 @@ export class UI {
           d.acc -= add; d.n = Math.min(b.t.length, d.n + add);
           d.txt.textContent = b.t.slice(0, d.n);
           const ch = b.t[d.n - 1];
-          if (ch && ch !== ' ' && (d.n & 1)) this.app.audio.play('talk', b.s === 'You' ? { f: 300, wave: 'triangle' } : b.s === 'Tabs' ? { f: 640 } : b.s === 'The Chorus' ? { f: 420 + ((d.n * 37) % 5) * 45, wave: 'sine', who: 'chorus' } : b.s === 'Line 22' ? { f: 380, wave: 'triangle' } : { f: 180, wave: 'sawtooth' }); // the Chorus: several soft voices, never quite the same note
+          if (ch && ch !== ' ' && (d.n & 1)) this.app.audio.play('talk', b.s === 'You' ? { f: 300, wave: 'triangle' } : b.s === 'Tabs' ? { f: 640 } : b.s === 'T.A.B.S.' ? { f: 560, wave: 'triangle' } : b.s === 'The Chorus' ? { f: 420 + ((d.n * 37) % 5) * 45, wave: 'sine', who: 'chorus' } : b.s === 'Line 22' ? { f: 380, wave: 'triangle' } : { f: 180, wave: 'sawtooth' }); // the Chorus: several soft voices, never quite the same note
         }
       }
       const sv = this.app.save;

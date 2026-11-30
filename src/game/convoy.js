@@ -21,14 +21,92 @@ export class EscortTrain {
     this.g = game; this.cv = cv; this.along = along; this.total = total; this.speedK = 1; this.rider = false; this.fireT = 0; this.promptT = 0; this.smokeT = 0;
     const war = game.horror, P = game.world.pal; this.cars = {};
     const mk = (key, spec) => { const B = buildVehicle(spec, P, war); const v = new Vehicle(game, B, { obstacle: false, fixed: true, skip: key === 'guard' ? (e) => this.rider && e === game.player : undefined /* solid: frames walk round the column and it shoves what stands in its road, harmlessly (no cover of its own: shots pass, as before). Whoever is in the seat is not in its way */, crush: false, team: 0, cost: VEH.budget.cost, sound: key === 'lead' ? 'engine' : null, noTracks: key !== 'lead', kind: 'convoy-' + key }); v.gap = CONVOY.gaps[key]; this.cars[key] = v; return v; };
-    mk('lead', { ...SPECS.lead(war), dress: (b, S, w, d) => { // a plough (war) or a bandstand front with a bell (market): the one that clears the way
-      if (war) { b.cbox(0xe9b22a, d.W * 1.1, 0.5, 0.2, 0, d.floor + 0.2, d.L / 2 + 0.22, 0.04, 0.4); b.cyl(P.metal, 0.07, 0.07, 1.2, 6, d.W * 0.36, d.floor + d.H + 0.6, -d.L * 0.2); }
-      else { b.cyl(0xffd84a, 0.2, 0.26, 0.26, 10, 0, d.floor + d.H + 0.44, d.L * 0.2); for (let i = 0; i < 5; i++) b.cone([P.cloth1, P.cloth3, 0xffd84a][i % 3], 0.12, 0.26, 3, -d.W * 0.4 + i * d.W * 0.2, d.floor + d.H * 0.9, d.L / 2 - d.L * 0.28 - 0.02, Math.PI); } } });
-    mk('wagon', { ...SPECS.wagon(war) });
-    mk('guard', { ...SPECS.guard(war), dress: (b, S, w, d) => { b.cyl(war ? P.metalD : 0xfff2d8, 0.5, 0.56, 0.24, 10, 0, d.floor + d.H + 0.12, -d.L * 0.12); for (const s of [-1, 1]) b.box(war ? P.metal : P.cloth2, 0.06, 0.4, d.L * 0.5, s * d.W * 0.44, d.floor + d.H + 0.2, -d.L * 0.1); } });
-    // the turret on the rear guard: a node of its own so it can turn to the aim
-    { const tb = new Builder(P), g = this.cars.guard.built; if (war) { tb.cbox(P.metal, 0.5, 0.3, 0.6, 0, 0.15, 0, 0.05); tb.cyl(P.metalD, 0.07, 0.07, 1.0, 6, 0, 0.2, 0.6, Math.PI / 2); tb.gbox(P.glow, 1.8, 0.3, 0.06, 0.06, 0, 0.32, -0.2); } else { tb.cbox(0xfff2d8, 0.6, 0.3, 0.5, 0, 0.15, 0, 0.08); tb.cyl(0xc8ccd4, 0.09, 0.12, 0.8, 8, 0, 0.22, 0.5, Math.PI / 2); tb.ball(P.food1 ?? 0xd8442f, 0.14, 1, 0, 0.4, 0); }
-      this.turret = tb.build(); this.turret.position.set(0, g.dims.floor + g.dims.H + 0.24, -g.dims.L * 0.12); g.body.add(this.turret); }
+    // Lead car: angled V-plough, hydraulic rams, lightbar & exhausts (war) or brass bandstand prow, bell arch & bunting (market)
+    mk('lead', { ...SPECS.lead(war), dress: (b, S, w, d) => {
+      const dark = war ? 0x16181c : 0x2c2623, chr = war ? 0x7a828e : 0xdadce2, top = d.floor + d.H, fz = d.L / 2;
+      if (war) {
+        for (const s of [-1, 1]) {
+          b.cbox(0xe9b22a, d.W * 0.62, 0.56, 0.16, s * d.W * 0.27, d.floor + 0.24, fz + 0.28, 0.03, 0.28, s * -0.34, 0);
+          b.box(dark, d.W * 0.58, 0.1, 0.19, s * d.W * 0.27, d.floor + 0.24, fz + 0.29, 0.28, s * -0.34, 0);
+          b.cyl(chr, 0.055, 0.065, 0.42, 6, s * d.W * 0.3, d.floor + 0.18, fz + 0.08, Math.PI / 2);
+          b.cyl(P.metalD, 0.08, 0.1, 1.15, 7, s * (d.W * 0.5 + 0.04), top - 0.12, d.L * 0.08);
+          b.gcyl(0xff6a20, 1.8, 0.065, 0.065, 0.07, 6, s * (d.W * 0.5 + 0.04), top + 0.48, d.L * 0.08);
+        }
+        b.cbox(P.metalD, 0.22, 0.58, 0.22, 0, d.floor + 0.25, fz + 0.4, 0.03, 0.22);
+        b.cbox(P.metal, d.W * 0.68, 0.14, 0.24, 0, top + 0.14, d.L * 0.22, 0.03);
+        for (const s of [-1, 1]) b.gbox(s < 0 ? 0xff4a3a : 0x2ee6ff, 2.2, d.W * 0.22, 0.1, 0.2, s * d.W * 0.18, top + 0.15, d.L * 0.22);
+        b.cyl(P.metal, 0.035, 0.05, 1.35, 5, d.W * 0.36, top + 0.68, -d.L * 0.28);
+        b.gball(P.glow, 2.2, 0.09, 0, d.W * 0.36, top + 1.38, -d.L * 0.28);
+        b.cyl(dark, 0.34, 0.34, 0.2, 10, 0, d.floor + d.H * 0.52, -fz - 0.14, Math.PI / 2);
+        b.cyl(P.metal, 0.18, 0.18, 0.23, 8, 0, d.floor + d.H * 0.52, -fz - 0.14, Math.PI / 2);
+      } else {
+        b.cbox(0xffd84a, d.W * 0.96, 0.18, 0.18, 0, d.floor + 0.16, fz + 0.14, 0.04);
+        for (const s of [-1, 1]) {
+          b.cyl(0xffd84a, 0.04, 0.04, 0.52, 6, s * d.W * 0.28, top + 0.3, d.L * 0.18);
+          b.cone(0xffd84a, 0.2, 0.46, 8, s * d.W * 0.34, top + 0.24, d.L * 0.3, -Math.PI / 2 + 0.18, s * 0.2, 0);
+        }
+        b.box(0xffd84a, d.W * 0.66, 0.07, 0.08, 0, top + 0.56, d.L * 0.18);
+        b.cyl(0xffd84a, 0.16, 0.24, 0.26, 10, 0, top + 0.38, d.L * 0.18);
+        b.gball(0xffe9a0, 2.0, 0.08, 0, 0, top + 0.24, d.L * 0.18);
+        for (let i = 0; i < 6; i++) b.cone([P.cloth1, P.cloth3, 0xffd84a][i % 3], 0.13, 0.28, 4, -d.W * 0.42 + i * d.W * 0.168, d.floor + d.H * 0.9, fz - d.L * 0.28, Math.PI);
+      }
+    } });
+    // Cargo wagon: arched canopy ribs / conduit hoops, side toolboxes, and wheel chock racks
+    mk('wagon', { ...SPECS.wagon(war), dress: (b, S, w, d) => {
+      const dark = war ? 0x16181c : 0x6a4a2e, ribC = war ? P.metal : 0xc89a62, bedY = d.floor + d.H * 0.3;
+      for (const z of [-d.L * 0.34, 0, d.L * 0.34]) {
+        for (const s of [-1, 1]) b.cyl(ribC, 0.038, 0.042, 0.92, 5, s * d.W * 0.46, bedY + 0.46, z);
+        b.torus(ribC, d.W * 0.46, 0.035, 0, bedY + 0.9, z, 0, 0, 0, 12);
+      }
+      for (const s of [-1, 1]) {
+        b.box(dark, 0.05, 0.06, d.L * 0.72, s * d.W * 0.46, bedY + 0.88, 0);
+        b.cbox(war ? P.metalD : 0x8a5a32, 0.24, 0.24, 0.72, s * d.W * 0.38, d.floor - 0.04, 0, 0.03);
+      }
+    } });
+    // Rear guard: raised turret ring, armoured parapet / serving counter, and rear boarding rungs
+    mk('guard', { ...SPECS.guard(war), dress: (b, S, w, d) => {
+      const top = d.floor + d.H, dark = war ? 0x16181c : 0x6a4a2e, chr = war ? 0x7a828e : 0xdadce2;
+      b.cyl(war ? P.metalD : 0xfff2d8, 0.58, 0.66, 0.22, 12, 0, top + 0.11, -d.L * 0.12);
+      b.torus(war ? P.accent : 0xffd84a, 0.56, 0.04, 0, top + 0.22, -d.L * 0.12, Math.PI / 2, 0, 0, 12);
+      for (const s of [-1, 1]) {
+        b.cbox(war ? P.metal : P.cloth2, 0.1, 0.42, d.L * 0.54, s * d.W * 0.44, top + 0.21, -d.L * 0.12, 0.02);
+        b.cbox(war ? 0x5a6a3a : 0xc8824a, 0.28, 0.24, 0.44, s * d.W * 0.3, top + 0.12, -d.L * 0.34, 0.03);
+        b.cyl(chr, 0.025, 0.025, d.H * 0.78, 5, s * 0.24, d.floor + d.H * 0.5, -d.L / 2 - 0.06);
+      }
+      for (let k = 0; k < 4; k++) b.box(dark, 0.48, 0.035, 0.04, 0, d.floor + d.H * (0.2 + k * 0.2), -d.L / 2 - 0.06);
+    } });
+    // Rear guard pintle turret: twin autocannon with gun shield, ammo drum & sight (war) or twin brass confection launcher (market)
+    {
+      const tb = new Builder(P), g = this.cars.guard.built, H2 = Math.PI / 2;
+      if (war) {
+        tb.cyl(P.metalD, 0.34, 0.4, 0.16, 10, 0, 0.08, 0);
+        tb.cbox(P.metal, 0.56, 0.32, 0.68, 0, 0.28, -0.04, 0.05);
+        tb.tbox(P.accent, 0.92, 0.56, 0.09, 0.82, 1.0, 0, 0.36, 0.32, -0.22);
+        for (const s of [-0.14, 0.14]) {
+          tb.cyl(0x16181c, 0.065, 0.075, 1.18, 7, s, 0.3, 0.64, H2);
+          tb.cyl(P.metalD, 0.095, 0.095, 0.42, 7, s, 0.3, 0.44, H2);
+          tb.cyl(P.accent, 0.085, 0.085, 0.16, 7, s, 0.3, 1.22, H2);
+          tb.cyl(P.metal, 0.03, 0.03, 0.26, 5, s * 1.4, 0.36, -0.44, 0.3);
+        }
+        tb.cyl(0x4a5638, 0.18, 0.18, 0.28, 8, 0.38, 0.28, -0.06, 0, 0, H2);
+        tb.cbox(0x16181c, 0.24, 0.14, 0.22, 0, 0.52, 0.06, 0.02);
+        tb.gbox(0x2ee6ff, 2.2, 0.18, 0.08, 0.05, 0, 0.52, 0.18);
+        tb.gbox(P.glow, 1.8, 0.34, 0.06, 0.06, 0, 0.38, -0.38);
+      } else {
+        tb.cyl(0xd8c8a8, 0.36, 0.42, 0.16, 10, 0, 0.08, 0);
+        tb.cbox(0xfff2d8, 0.64, 0.34, 0.58, 0, 0.28, -0.04, 0.08);
+        tb.tbox(P.cloth1 ?? 0xff8ab0, 0.88, 0.5, 0.08, 0.84, 1.0, 0, 0.34, 0.28, -0.18);
+        for (const s of [-0.14, 0.14]) {
+          tb.cyl(0xffd84a, 0.075, 0.095, 0.92, 8, s, 0.3, 0.52, H2);
+          tb.torus(0xd8442f, 0.095, 0.025, s, 0.3, 0.96, 0, 0, 0, 8);
+          tb.cyl(0x8a5a32, 0.03, 0.03, 0.24, 5, s * 1.4, 0.34, -0.38, 0.3);
+        }
+        tb.cyl(0x9ad8ff, 0.22, 0.2, 0.24, 10, 0, 0.54, -0.06);
+        tb.ball(P.food1 ?? 0xd8442f, 0.16, 1, 0, 0.7, -0.06);
+        tb.gball(0xffe9a0, 2.0, 0.08, 0, 0, 0.54, 0.28);
+      }
+      this.turret = tb.build(); this.turret.position.set(0, g.dims.floor + g.dims.H + 0.22, -g.dims.L * 0.12); g.body.add(this.turret);
+    }
     this.place(0, true);
     // the float itself: its obstacle stays for cover and shots, but frames collide with the hull as it is turned on the route
     if (cv.ob) { cv.ob.obb = true; this.floatBody = new Solid(game, { kind: 'float', x: cv.x, z: cv.z, yaw: this._floatYaw(), ...CONVOY.float, fixed: true, live: () => cv.alive && cv.ob.alive !== false }); }

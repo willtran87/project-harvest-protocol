@@ -256,6 +256,62 @@ export class Level {
     else { b.cbox(P.wood, 0.9, 0.6, 0.7, 0, 0.3, 0, 0.05); b.torus(P.woodD, 0.3, 0.04, 0, 0.7, 0, 0, 0, 0, 8); const c = [P.food1, P.food2, P.food3, 0x8dc24a][i % 4]; for (let k = 0; k < 4; k++) b.ball(c, 0.2, 0, -0.24 + (k % 2) * 0.48, 0.7, -0.14 + ((k / 2) | 0) * 0.28); b.cone(P.plant, 0.12, 0.3, 4, 0, 0.94, 0); }
     const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); return m;
   }
+  holdPost() {
+    const P = this.world.pal, b = new Builder(P), fb = new Builder(P), grp = new THREE.Group();
+    if (this.horror) {
+      b.cyl(0x282d36, 0.72, 0.86, 0.22, 8, 0, 0.11, 0);
+      b.cyl(P.metalD, 0.12, 0.16, 3.45, 6, 0, 1.85, 0);
+      for (let k = 0; k < 3; k++) { const a = k * 2.094; b.box(P.metal, 0.1, 0.75, 0.28, Math.sin(a) * 0.38, 0.48, Math.cos(a) * 0.38, -0.28, a, 0); }
+      b.gball(0xffd23a, 2.4, 0.18, 1, 0, 3.68, 0);
+      fb.cyl(P.metal, 0.26, 0.26, 0.28, 8, 0, 0, 0);
+      for (let k = 0; k < 3; k++) { const a = k * 2.094; fb.gbox(0xffd23a, 2.2, 0.12, 0.34, 0.42, Math.sin(a) * 0.34, 0, Math.cos(a) * 0.34, 0, a, 0); }
+    } else {
+      b.cyl(P.woodD, 0.68, 0.8, 0.2, 12, 0, 0.1, 0);
+      b.torus(0xffd84a, 0.68, 0.04, 0, 0.2, 0, H, 0, 0, 12);
+      b.cyl(P.wood, 0.09, 0.12, 3.5, 8, 0, 1.85, 0);
+      b.ball(0xffd84a, 0.18, 1, 0, 3.68, 0);
+      fb.cyl(0xffd84a, 0.16, 0.16, 0.16, 8, 0, 0, 0);
+      fb.box(P.woodD, 0.95, 0.07, 0.07, 0.48, 0.16, 0);
+      fb.cbox(P.cloth1 || 0xe85a4a, 0.82, 0.56, 0.06, 0.52, -0.14, 0, 0.02);
+      fb.box(0xffd84a, 0.84, 0.1, 0.07, 0.52, -0.38, 0);
+      fb.gball(0xffe9a0, 2.2, 0.14, 0, 0.92, -0.04, 0);
+    }
+    const base = b.build(), flag = fb.build();
+    base.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+    flag.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+    flag.position.y = 0.85;
+    grp.add(base, flag); this.game.scene.add(grp);
+    (this.objProps = this.objProps || []).push(grp);
+    return { grp, flag, y0: 0.85, y1: 3.05 };
+  }
+  dropPot() {
+    const P = this.world.pal, b = new Builder(P), sb = new Builder(P), grp = new THREE.Group();
+    if (this.horror) {
+      b.cyl(0x262b34, 1.35, 1.5, 0.22, 8, 0, 0.11, 0);
+      b.gcyl(0xffd23a, 1.9, 1.42, 1.42, 0.05, 8, 0, 0.2, 0);
+      b.cbox(P.metalD, 1.15, 1.35, 0.95, -0.35, 0.88, 0, 0.06);
+      b.gbox(0x2ee6ff, 2.2, 0.72, 0.42, 0.06, -0.35, 1.12, 0.49);
+      b.cyl(P.metal, 0.12, 0.16, 1.6, 8, 0.52, 0.95, 0);
+      sb.torus(0xffd23a, 0.48, 0.045, 0, 0, 0, 0.6, 0, 0, 12);
+      sb.gball(0x2ee6ff, 2.6, 0.22, 1, 0, 0, 0);
+    } else {
+      b.cyl(P.stoneD || 0x8a7a6a, 1.32, 1.45, 0.34, 14, 0, 0.17, 0);
+      b.gcyl(0xff7a2a, 2.0, 1.05, 1.05, 0.08, 12, 0, 0.34, 0);
+      b.cyl(0x5c3c2e, 1.18, 0.96, 1.05, 14, 0, 0.88, 0);
+      b.torus(0xd89a48, 1.16, 0.075, 0, 1.38, 0, H, 0, 0, 14);
+      for (const s of [-1, 1]) b.torus(0xd89a48, 0.22, 0.045, s * 1.2, 1.12, 0, 0, H, 0, 8);
+      b.gcyl(0xffd86a, 1.7, 1.06, 1.06, 0.06, 14, 0, 1.32, 0);
+      sb.cyl(P.wood, 0.055, 0.055, 1.35, 6, 0.28, 0.42, 0, 0, 0, -0.38);
+      for (let k = 0; k < 3; k++) { const a = k * 2.094; sb.ball([0xe85a4a, 0x7ac25a, 0xfff6dc][k], 0.16, 0, Math.cos(a) * 0.48, 0.06, Math.sin(a) * 0.48); }
+    }
+    const base = b.build(), stir = sb.build();
+    base.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+    stir.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+    stir.position.set(this.horror ? 0.52 : 0, this.horror ? 2.05 : 1.36, 0);
+    grp.add(base, stir); this.game.scene.add(grp);
+    (this.objProps = this.objProps || []).push(grp);
+    return { grp, stir };
+  }
 
   // ------------------------------------------------------------------
   update(dt, rawDt) {
@@ -318,6 +374,7 @@ export class Level {
   dispose() {
     const sc = this.game.scene;
     for (const bc of this.beacons) this.dropBeacon(bc);
+    for (const gp of this.objProps || []) { sc.remove(gp); gp.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); }
     if (this.destruct) this.destruct.dispose();
     for (const pc of this.pieces) { sc.remove(pc.mark); pc.mark.geometry.dispose(); pc.mark.material.dispose(); }
     this.bits.material.dispose(); this.craters.material.dispose();

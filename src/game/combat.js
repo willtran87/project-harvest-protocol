@@ -2,6 +2,7 @@
 // Projectiles, lobbed shells, and scrap pickups.
 import * as THREE from 'three';
 import { toonMat } from '../gfx/build.js';
+import { DIRECT_ARCHS, LOB_ARCHS, buildMunitionGeos, PROJ_ARCH, explosionProfile } from '../gfx/proj-shapes.js';
 import { rand, angDiff, clamp } from '../core/util.js';
 import { wfx } from './weaponfx.js';
 import { speciesFx } from './speciesfx.js';
@@ -31,21 +32,24 @@ const _c2 = new THREE.Color();
 
 // What each utensil throws in the market: [colour or colours, size, stretch along travel (1 = round, tumbling)].
 const FOOD = {
-  w_auto: [0x3a2a22, 0.8], w_needle: [0xe8c890, 0.7, 3.2], w_burst: [[0xb8c6e0, 0x7a8aaa, 0xdde4f2], 1.05],
-  w_flak: [[0xfffbe8, 0xfff0c0], 1.25], w_chain: [[0xffc21a, 0xffb000, 0xffd84a], 0.9],
-  w_cannon: [0xf2dcb0, 1.0, 0.55, 2.6],
-  w_grenade: [0xfbf4e6, 1.2], w_egg: [0xfffdf4, 1.3, 1.3], w_plasma: [0xf2a81e, 1.2], w_grater: [[0xf5b82e, 0xffe08a], 1.55],
-  w_micro: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 0.9, 1.8], w_hive: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 0.8, 1.6], w_rocket: [0xd89a4a, 1.3, 2.6],
-  w_pea: [0x8fd05a, 1], w_gravy: [0x8a5a2a, 1], w_boomer: [0xe6ac62, 1.75, 1.7], w_skewer: [0xe8c890, 0.9, 4], w_fizz: [[0xdff6ff, 0xbfefff, 0xffffff], 0.7], w_fondue: [0xffc21a, 1.4],
-  w_gumball: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 1.2], w_vortex: [0xc48aff, 1], w_popcandy: [[0xff9ad0, 0x6fd0ff, 0xffd84a], 1.2], w_wok: [[0x8fd05a, 0xd8442f, 0xffb060], 0.9],
-  w_fortune: [0xe6c070, 0.9, 1.4], w_curry: [0xe8a020, 1], w_cracker: [0xd89a4a, 1.1], w_kernel: [0xffe08a, 0.85], w_syrup: [0x8a4a1c, 1.25], w_kimchi: [0xd8442f, 1.3],
-  w_sour: [0xfffbe8, 1.1], w_iceberg: [0xbfe8f4, 0.9, 1.6], w_omakase: [0xff8a6a, 1, 1.8],
-  w_chili: [0xd8442f, 1.5, 2.4],
-  w_salsa: [[0xd8442f, 0x8fd05a, 0xffb04a], 1.15], w_dimsum: [0xe6c896, 1.25, 0.8], w_melon: [[0x3f9a2a, 0xff4a6a], 1.55, 1.15],
-  w_canister: [[0x3a2a22, 0x6a4a34], 1.3, 1.1], w_bunker: [[0xff5a7a, 0x6fd0ff, 0xffd84a, 0xffffff], 1.35, 1.3], w_siegegun: [0xc89a68, 1.5, 1.4],
-  w_taro: [[0xb484e8, 0x3a2238], 1.55], w_custard: [0xffe066, 1.4], w_taffy: [[0xff8ab8, 0x7ae8ff, 0xfff4c8], 1.2],
-  w_pocky: [[0x5a3424, 0xff8ab8, 0xf2dcb0], 0.85, 2.8], w_torpedo: [0xd89a52, 1.45, 2.4],
-  w_pinball: [0xd8dce4, 1.15], w_gauss: [0x9a4a24, 0.9, 3.4], w_magnum: [0x4a2e1e, 1.2, 1.2], w_cutter: [0xd8dce4, 1.65, 1.0],
+  w_auto: [0x3a2a22, 0.85, 1.15], w_needle: [0xe8c890, 0.78, 3.0], w_burst: [[0xb8c6e0, 0x7a8aaa, 0xdde4f2], 1.05, 1.35],
+  w_flak: [[0xfffbe8, 0xfff0c0], 1.25], w_chain: [[0xffc21a, 0xffb000, 0xffd84a], 0.92, 1.1],
+  w_cannon: [0xf2dcb0, 1.05, 0.65, 2.5],
+  w_grenade: [0xfbf4e6, 1.2], w_egg: [0xfffdf4, 1.3, 1.3], w_plasma: [[0xf5a618, 0xffbf30, 0xe89012], 1.22, 1.68], w_grater: [[0xf5b82e, 0xffe08a], 1.5, 1.0],
+  w_micro: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a], 0.92, 1.85], w_hive: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 0.85, 1.7], w_rocket: [0xd89a4a, 1.32, 2.4],
+  w_pea: [0x8fd05a, 1.05, 1.12], w_gravy: [0x8a5a2a, 1.12, 1.45], w_boomer: [0xe6ac62, 1.7, 1.55], w_skewer: [0xe8c890, 0.92, 3.6], w_fizz: [[0xdff6ff, 0xbfefff, 0xffffff], 0.82], w_fondue: [0xffc21a, 1.38, 1.4],
+  w_gumball: [[0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff], 1.22], w_vortex: [0xc48aff, 1.18], w_popcandy: [[0xff9ad0, 0x6fd0ff, 0xffd84a], 1.2], w_wok: [[0x8fd05a, 0xd8442f, 0xffb060], 0.95],
+  w_fortune: [0xe6c070, 0.95, 1.55], w_curry: [0xe8a020, 1.12, 1.4], w_cracker: [0xd89a4a, 1.15, 1.1], w_kernel: [0xffe08a, 0.92], w_syrup: [0x9a5420, 1.22, 1.55], w_kimchi: [0xd8442f, 1.28, 1.35],
+  w_sour: [0xfff4a8, 1.12, 1.42], w_iceberg: [0xbfe8f4, 0.95, 2.1], w_omakase: [0xff8a6a, 1.02, 1.9],
+  w_chili: [0xd8442f, 1.45, 1.8], w_meatball: [0xd8442f, 1.28, 1.15],
+  w_salsa: [[0xd8442f, 0x8fd05a, 0xffb04a], 1.18], w_dimsum: [0xf6ead6, 1.25, 0.9], w_melon: [0x46ad32, 1.55, 1.18],
+  w_canister: [[0x3a2a22, 0x6a4a34], 1.28, 1.2], w_bunker: [[0xff5a7a, 0x6fd0ff, 0xffd84a, 0xffffff], 1.32, 1.35], w_siegegun: [0xc89a68, 1.48, 1.45],
+  w_taro: [0xc494f4, 1.55], w_custard: [0xffe066, 1.42], w_taffy: [[0xff8ab8, 0x7ae8ff, 0xfff4c8], 1.22],
+  w_pocky: [[0x5a3424, 0xff8ab8, 0xf2dcb0], 0.9, 2.6], w_torpedo: [0xd89a52, 1.42, 2.3],
+  w_pinball: [0xd8dce4, 1.18], w_gauss: [0x9a4a24, 0.92, 3.2], w_magnum: [0x5a3824, 1.22, 1.3], w_cutter: [0xd8dce4, 1.65, 1.0],
+  b_missile: [[0xff7aa8, 0xffd84a, 0x7ae8ff], 1.08, 2.1], b_swarm: [[0xff9ad0, 0xffe37a, 0x8dff6a], 0.88, 1.8],
+  b_mortar: [0xffc21a, 1.3], b_arty: [0xf2dcb8, 1.5, 1.2], b_cryobomb: [0xa8ecff, 1.2],
+  b_drone: [0xffe07a, 0.9, 1.3], b_gatturret: [0xffb84a, 0.85, 1.25], b_income: [0xffd84a, 1.15, 1.0],
 };
 const THROWN = [[0xd8442f, 0x8a4ab0, 0xf2902a], 1.1];
 // What each flame weapon pours in the market: cs = colours, s = [size leaving, size at the end of its reach], st = stretch along
@@ -55,8 +59,8 @@ const FLAME = {
   w_flame: { cs: [0xe8442a, 0xc8301e, 0xff5a3a], s: [0.2, 0.5], st: 2.2, bit: ['drip', [0xc8301e, 0xe8442a]] },        // hot sauce: stretched red drops
   w_chili: { cs: [0x3f9a2a, 0xd8301f, 0x2f7a1f, 0xe8442a], s: [0.3, 0.55], st: 1.3, spin: true, bit: ['fleck', [0x7fc24a, 0xd8442f]], haze: true }, // chili flecks in a shimmer
   w_wok: { cs: [0xffb060, 0xff7a2a, 0xffd060], s: [0.22, 0.5], st: 1.6, bit: ['stir', [0x8fd05a, 0xd8442f, 0xffb060, 0xfff0c0]] }, // flame licks and bits of stir-fry
-  w_curry: { cs: [0xe8a020, 0xffd060, 0xd88a1a], s: [0.3, 0.7], st: 1.1, bit: ['drip', [0xe8a020, 0xc87a1a]] },          // thick curry gouts
-  w_gelato: { cs: [0xdff6ff, 0x9ae8ff, 0xffffff], s: [0.24, 0.62], st: 1.35, spin: true, bit: ['fleck', [0xffffff, 0xbfefff]] },
+  w_curry: { cs: [0xe8a020, 0xffd060, 0xd88a1a], s: [0.3, 0.7], st: 1.4, bit: ['drip', [0xe8a020, 0xc87a1a]] },          // thick curry gouts
+  w_gelato: { cs: [0xdff6ff, 0x9ae8ff, 0xffffff], s: [0.24, 0.62], st: 1.35, spin: true, bit: ['ice', [0xffffff, 0xbfefff]] },
   w_torch: { cs: [0x6fd0ff, 0xfff0a0, 0xff9a3c], s: [0.16, 0.34], st: 2.8, bit: ['fleck', [0xfff0a0, 0xd8881a]], haze: true },
 };
 // Rings the player's own weapons draw on the ground are white, never the weapon's colour: a coral, violet or orange ring on
@@ -64,46 +68,62 @@ const FLAME = {
 export const OWN_RING = 0xffffff; // what rival caterers throw back: tomatoes, berries, oranges
 // War-layer shot shapes, so each weapon's fire can be told apart in flight: [width, length, height ratio, tumble speed].
 const WAR = {
-  w_auto: [1, 1], w_needle: [0.55, 2.2], w_burst: [0.8, 1.3], w_flak: [1.5, 0.5, 1, 14], w_chain: [0.7, 1.6], w_cannon: [1.6, 1.1], w_grenade: [1.5, 0.7, 1, 10], w_egg: [1.4, 0.8, 1, 8],
-  w_grater: [1.3, 0.3, 1.6, 16], w_pea: [1.1, 0.6], w_gravy: [1.3, 0.9], w_boomer: [2.4, 0.55, 0.3, 18], w_skewer: [0.45, 3], w_fizz: [0.9, 0.5, 1, 12], w_fondue: [1.5, 1], w_gumball: [1.3, 0.6, 1, 10],
-  w_vortex: [1.4, 0.6, 1, 20], w_popcandy: [1.2, 0.6, 1, 12], w_wok: [1.1, 0.7, 1, 9], w_fortune: [1.2, 0.8, 0.5, 12], w_curry: [1.2, 1], w_cracker: [1.4, 0.6, 0.4, 10], w_kernel: [0.9, 0.5, 1, 15],
-  w_syrup: [1.15, 1.4], w_kimchi: [1.4, 0.8], w_chili: [2.2, 2.2], w_sour: [1.2, 0.8], w_iceberg: [0.85, 2.0], w_omakase: [0.9, 1.6], w_micro: [0.8, 1.4], w_hive: [0.7, 1.2], w_rocket: [1.25, 1.9],
-  w_salsa: [1.2, 0.9, 0.9, 14], w_dimsum: [1.35, 0.85, 0.9, 10], w_melon: [1.65, 1.2, 1.1, 8],
-  w_canister: [1.45, 0.95], w_bunker: [0.95, 1.9], w_siegegun: [1.75, 1.3],
-  w_taro: [1.6, 1.6, 1, 8], w_custard: [1.5, 1.5], w_taffy: [1.25, 1.25, 0.7, 16],
-  w_pocky: [0.65, 1.7], w_torpedo: [1.35, 2.2],
-  w_pinball: [1.1, 1.1], w_gauss: [0.55, 2.8], w_magnum: [1.15, 1.5], w_cutter: [2.1, 0.55, 0.25, 24],
+  w_auto: [1, 1.2], w_needle: [0.55, 2.2], w_burst: [0.8, 1.35], w_flak: [1.4, 0.9, 1, 14], w_chain: [0.75, 1.5], w_cannon: [1.5, 1.3], w_grenade: [1.4, 0.9, 1, 10], w_egg: [1.35, 0.95, 1, 8],
+  w_plasma: [1.1, 1.65], w_meatball: [1.35, 1.05],
+  w_grater: [1.35, 1.35, 0.35, 18], w_pea: [1.0, 1.15], w_gravy: [1.2, 1.3], w_boomer: [2.1, 2.1, 0.3, 20], w_skewer: [0.5, 2.8], w_fizz: [1.0, 0.95, 1, 12], w_fondue: [1.35, 1.2], w_gumball: [1.25, 1.25, 1, 10],
+  w_vortex: [1.35, 1.35, 1, 20], w_popcandy: [1.2, 1.1, 1, 12], w_wok: [1.1, 0.95, 1, 9], w_fortune: [0.9, 1.5, 0.7, 12], w_curry: [1.15, 1.25], w_cracker: [1.35, 1.35, 0.35, 16], w_kernel: [0.95, 0.95, 1, 15],
+  w_syrup: [1.15, 1.5], w_kimchi: [1.3, 1.2], w_chili: [1.8, 1.8], w_sour: [1.15, 1.25], w_iceberg: [0.8, 2.1], w_omakase: [0.85, 1.75], w_micro: [0.85, 1.55], w_hive: [0.75, 1.35], w_rocket: [1.25, 2.0],
+  w_salsa: [1.2, 1.1, 0.95, 14], w_dimsum: [1.3, 1.0, 0.95, 10], w_melon: [1.55, 1.35, 1.05, 8],
+  w_canister: [1.35, 1.15], w_bunker: [1.0, 1.85], w_siegegun: [1.65, 1.45],
+  w_taro: [1.55, 1.55, 1, 8], w_custard: [1.45, 1.45], w_taffy: [1.25, 1.25, 0.85, 16],
+  w_pocky: [0.7, 1.8], w_torpedo: [1.3, 2.2],
+  w_pinball: [1.15, 1.15], w_gauss: [0.55, 2.7], w_magnum: [1.15, 1.5], w_cutter: [1.95, 1.95, 0.28, 24],
+  b_missile: [1.05, 1.85], b_swarm: [0.8, 1.45], b_mortar: [1.35, 1.1], b_arty: [1.6, 1.4], b_cryobomb: [1.25, 1.05],
+  b_drone: [0.85, 1.3], b_gatturret: [0.8, 1.25], b_income: [1.15, 1.15, 0.35, 16],
 };
 // War colours that differ from a weapon's own data colour (which is its market sauce): the cryo canister is icy, the glaive cyan.
 const WAR_TINT = { w_gravy: 0x9ae8ff, w_boomer: 0x7ae8ff, w_gelato: 0x7ae8ff };
 // What each weapon's shots leave behind them: [kind, seconds between bits].
 const TRAILS = {
-  w_auto: ['tracer', 0.06], w_needle: ['line', 0.03], w_burst: ['tracer', 0.05], w_flak: ['smoke', 0.09], w_chain: ['spark', 0.07, 'froth'], w_pea: ['drip', 0.08], w_gravy: ['drip', 0.05], w_skewer: ['line', 0.03],
-  w_fizz: ['fizz', 0.05], w_kernel: ['spark', 0.06], w_syrup: ['drip', 0.04], w_iceberg: ['ice', 0.04], w_curry: ['ember', 0.05], w_wok: ['ember', 0.07], w_kimchi: ['ember', 0.06], w_sour: ['fizz', 0.06],
-  w_gumball: ['sprinkle', 0.07], w_popcandy: ['sprinkle', 0.05], w_fortune: ['crumb', 0.07], w_cracker: ['crumb', 0.06], w_boomer: ['line', 0.03], w_grater: ['crumb', 0.08], w_omakase: ['line', 0.04],
-  w_vortex: ['fizz', 0.04], w_grenade: ['smoke', 0.07], w_egg: ['crumb', 0.09], w_chili: ['ember', 0.03], w_cannon: ['smoke', 0.05],
+  w_auto: ['tracer', 0.06], w_needle: ['line', 0.03], w_burst: ['tracer', 0.05], w_flak: ['smoke', 0.08, 'crumb'], w_chain: ['spark', 0.07, 'froth'], w_pea: ['line', 0.05, 'drip'], w_gravy: ['ice', 0.05, 'drip'], w_skewer: ['line', 0.03],
+  w_plasma: ['plasma_arc', 0.038, 'honey'], w_fondue: ['ember', 0.045, 'honey'], w_meatball: ['smoke', 0.05, 'drip'],
+  w_fizz: ['fizz', 0.05], w_kernel: ['spark', 0.06, 'crumb'], w_syrup: ['drip', 0.04, 'honey'], w_iceberg: ['ice', 0.038], w_curry: ['ember', 0.05, 'drip'], w_wok: ['ember', 0.07], w_kimchi: ['ember', 0.055, 'fizz'], w_sour: ['fizz', 0.055],
+  w_gumball: ['sprinkle', 0.07], w_popcandy: ['sprinkle', 0.05], w_fortune: ['crumb', 0.07], w_cracker: ['crumb', 0.06], w_boomer: ['line', 0.03, 'crumb'], w_grater: ['crumb', 0.07], w_omakase: ['line', 0.04],
+  w_vortex: ['fizz', 0.04], w_grenade: ['smoke', 0.065], w_egg: ['crumb', 0.08], w_chili: ['ember', 0.03], w_cannon: ['smoke', 0.05],
   w_salsa: ['ember', 0.05, 'drip'], w_dimsum: ['smoke', 0.06], w_melon: ['smoke', 0.05, 'drip'],
-  w_canister: ['smoke', 0.06, 'crumb'], w_bunker: ['spark', 0.04, 'sprinkle'], w_siegegun: ['smoke', 0.04, 'fizz'],
-  w_taro: ['fizz', 0.045], w_custard: ['ember', 0.045, 'drip'], w_taffy: ['line', 0.035, 'sprinkle'],
+  w_canister: ['smoke', 0.06, 'crumb'], w_bunker: ['spark', 0.04, 'sprinkle'], w_siegegun: ['smoke', 0.04, 'crumb'],
+  w_taro: ['fizz', 0.045], w_custard: ['ember', 0.042, 'honey'], w_taffy: ['line', 0.035, 'sprinkle'],
   w_pocky: ['crumb', 0.05], w_torpedo: ['smoke', 0.04, 'crumb'],
-  w_pinball: ['spark', 0.035], w_gauss: ['spark', 0.035, 'crumb'], w_magnum: ['tracer', 0.04, 'smoke'], w_cutter: ['spark', 0.04, 'crumb'],
+  w_pinball: ['spark', 0.035], w_gauss: ['spark', 0.035, 'crumb'], w_magnum: ['tracer', 0.04, 'smoke'], w_cutter: ['spark', 0.038, 'crumb'],
+  b_missile: ['smoke', 0.04, 'sprinkle'], b_swarm: ['spark', 0.045, 'sprinkle'], b_mortar: ['smoke', 0.05, 'honey'],
+  b_arty: ['smoke', 0.04, 'crumb'], b_cryobomb: ['ice', 0.045], b_drone: ['tracer', 0.06], b_gatturret: ['tracer', 0.06], b_income: ['spark', 0.05, 'sprinkle'],
 };
 const SPRINK = [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff];
 const tk = (T, hz) => (hz ? T[0] : T[2] || T[0]); // a trail may name a market kind of its own as its third entry
 function trailBit(fx, kind, p, dx, dz, hz, col) {
-  const x = p.x - dx * 0.3, z = p.z - dz * 0.3, y = p.y;
+  const x = p.x - dx * 0.3, z = p.z - dz * 0.3, y = p.y, sp = !!(fx.sp && fx.sp.ok);
   switch (kind) {
-    case 'tracer': if (hz) fx.glow.spawn(x, y, z, 0, 0, 0, 0.09, 0.12, 0.02, 0xffffff, p.color, 0, 0, 0, 2.2); else fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.1, 0.5), rand(-0.3, 0.3), 0.3, 0.07, 0.05, col, col, 6, 1, 1); break;
+    case 'honey':
+      if (sp) {
+        fx.spr('honey_drip', x + rand(-0.1, 0.1), y - 0.05, z + rand(-0.1, 0.1), -dx * 0.6 + rand(-0.3, 0.3), rand(-0.3, 0.2), -dz * 0.6 + rand(-0.3, 0.3), 0.55, 0.18, 0.06, 0xfff0a6, col || 0xf2a81e, 11, 0.4, { bounce: 1, along: 1, k: 1.4 });
+        if (Math.random() < 0.32) fx.spr('hex', x + rand(-0.14, 0.14), y + rand(-0.08, 0.12), z + rand(-0.14, 0.14), 0, rand(0.2, 0.8), 0, 0.38, 0.15, 0.04, 0xfff4b8, 0xf2a81e, -0.3, 1.2, { keep: 1, k: 1.55 });
+      } else fx.lit.spawn(x, y - 0.1, z, 0, -0.4, 0, 0.55, 0.12, 0.05, col, col, 12, 0, 1);
+      break;
+    case 'plasma_arc':
+      if (sp) fx.spr(Math.random() < 0.35 ? 'zap' : 'sliver', x + rand(-0.15, 0.15), y + rand(-0.12, 0.12), z + rand(-0.15, 0.15), rand(-1.5, 1.5), rand(-0.8, 1.2), rand(-1.5, 1.5), 0.2, 0.2, 0.04, 0xffffff, p.color, 0, 1, { along: 1, k: 2.5 });
+      else fx.glow.spawn(x, y, z, rand(-1.5, 1.5), rand(-0.8, 1.2), rand(-1.5, 1.5), 0.2, 0.18, 0.03, 0xffffff, p.color, 0, 0, 0, 2.3);
+      break;
+    case 'tracer': if (hz) fx.glow.spawn(x, y, z, 0, 0, 0, 0.09, 0.12, 0.02, 0xffffff, p.color, 0, 0, 0, 2.2); else if (sp) fx.spr('seed', x, y, z, rand(-0.3, 0.3), rand(0.1, 0.5), rand(-0.3, 0.3), 0.32, 0.11, 0.05, col, col, 6, 1, { bounce: 1 }); else fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.1, 0.5), rand(-0.3, 0.3), 0.3, 0.07, 0.05, col, col, 6, 1, 1); break;
     case 'line': fx.glow.spawn(x, y, z, 0, 0, 0, 0.16, hz ? 0.1 : 0.12, 0.01, 0xffffff, hz ? p.color : col, 0, 0, 0, hz ? 2.6 : 1.6); break;
-    case 'smoke': if (hz) fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3), 0.4, 0.1, 0.26, 0x2a282e, 0x121114, 0, 1); else fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3), 0.35, 0.1, 0.22, 0xffffff, 0xfff0dc, 0, 2); break;
-    case 'spark': fx.glow.spawn(x, y, z, rand(-1.5, 1.5), rand(0, 1.5), rand(-1.5, 1.5), 0.18, 0.08, 0.02, 0xffffff, hz ? 0xff7a1a : col, 8, 1, 0, hz ? 2.4 : 1.7); break;
-    case 'drip': fx.lit.spawn(x, y - 0.1, z, 0, -0.4, 0, 0.5, 0.1, 0.04, hz ? 0x1a8a6a : col, hz ? 0x0a3a2a : col, 14, 0, 1); break;
-    case 'fizz': fx.glow.spawn(x + rand(-0.15, 0.15), y, z + rand(-0.15, 0.15), 0, rand(0.6, 1.4), 0, 0.3, 0.07, 0.12, 0xffffff, hz ? p.color : col, -0.4, 1, 0, hz ? 2.2 : 1.6); break;
+    case 'smoke': if (sp) fx.spr('puff', x, y, z, rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3), 0.38, 0.12, 0.26, hz ? 0x2a282e : 0xffffff, hz ? 0x121114 : 0xfff0dc, 0, 1.6, { k: hz ? 1 : 1.15 }); else if (hz) fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3), 0.4, 0.1, 0.26, 0x2a282e, 0x121114, 0, 1); else fx.lit.spawn(x, y, z, rand(-0.3, 0.3), rand(0.2, 0.6), rand(-0.3, 0.3), 0.35, 0.1, 0.22, 0xffffff, 0xfff0dc, 0, 2); break;
+    case 'spark': if (sp) fx.spr(hz ? 'sliver' : 'spark', x, y, z, rand(-1.5, 1.5), rand(0, 1.5), rand(-1.5, 1.5), 0.2, 0.15, 0.04, 0xffffff, hz ? 0xff7a1a : col, 8, 1, { along: hz ? 1 : 0, k: hz ? 2.4 : 1.7 }); else fx.glow.spawn(x, y, z, rand(-1.5, 1.5), rand(0, 1.5), rand(-1.5, 1.5), 0.18, 0.08, 0.02, 0xffffff, hz ? 0xff7a1a : col, 8, 1, 0, hz ? 2.4 : 1.7); break;
+    case 'drip': if (sp) fx.spr('honey_drip', x, y - 0.08, z, 0, -0.4, 0, 0.52, 0.15, 0.05, hz ? 0x4affc8 : 0xffffff, hz ? 0x1a8a6a : col, 14, 0.3, { bounce: 1, along: 1, k: hz ? 2.0 : 1.3 }); else fx.lit.spawn(x, y - 0.1, z, 0, -0.4, 0, 0.5, 0.1, 0.04, hz ? 0x1a8a6a : col, hz ? 0x0a3a2a : col, 14, 0, 1); break;
+    case 'fizz': if (sp) fx.spr('bubble', x + rand(-0.15, 0.15), y, z + rand(-0.15, 0.15), 0, rand(0.6, 1.4), 0, 0.34, 0.11, 0.18, 0xffffff, hz ? p.color : col, -0.5, 1, { spin: 0, k: hz ? 2.2 : 1.6 }); else fx.glow.spawn(x + rand(-0.15, 0.15), y, z + rand(-0.15, 0.15), 0, rand(0.6, 1.4), 0, 0.3, 0.07, 0.12, 0xffffff, hz ? p.color : col, -0.4, 1, 0, hz ? 2.2 : 1.6); break;
     case 'froth': fx.lit.spawn(x + rand(-0.12, 0.12), y + rand(-0.05, 0.1), z + rand(-0.12, 0.12), rand(-0.3, 0.3), rand(0.2, 0.7), rand(-0.3, 0.3), 0.45, 0.09, 0.14, 0xffffff, 0xfff8ee, 2, 0.6, 1); break; // white froth
-    case 'ice': fx.glow.spawn(x, y, z, rand(-0.4, 0.4), rand(-0.2, 0.4), rand(-0.4, 0.4), 0.35, 0.1, 0.02, 0xffffff, 0xbfefff, 2, 0.5, 0, 1.8); break;
-    case 'ember': if (hz) fx.glow.spawn(x, y, z, rand(-0.6, 0.6), rand(0.2, 1), rand(-0.6, 0.6), 0.4, 0.08, 0.02, 0xffe0a0, 0xff3a10, 4, 0.5, 0, 2.2); else fx.lit.spawn(x, y, z, rand(-0.6, 0.6), rand(0.4, 1.2), rand(-0.6, 0.6), 0.6, 0.06, 0.05, col, col, 9, 0.5, 1); break;
-    case 'sprinkle': { const c = SPRINK[(Math.random() * 5) | 0]; if (hz) fx.glow.spawn(x, y, z, rand(-1, 1), rand(0, 1), rand(-1, 1), 0.25, 0.08, 0.02, 0xffffff, c, 6, 1, 0, 2.2); else fx.lit.spawn(x, y, z, rand(-0.8, 0.8), rand(0.5, 1.5), rand(-0.8, 0.8), 0.9, 0.06, 0.06, c, c, 10, 1, 1); break; }
-    default: fx.lit.spawn(x, y, z, rand(-0.5, 0.5), rand(0.3, 1), rand(-0.5, 0.5), 0.6, 0.07, 0.05, hz ? 0x6a707a : col, hz ? 0x2a2d33 : col, 14, 0.3, 1);
+    case 'ice': if (sp) fx.spr('flake', x, y, z, rand(-0.4, 0.4), rand(-0.2, 0.4), rand(-0.4, 0.4), 0.38, 0.15, 0.04, 0xffffff, 0xbfefff, 2, 0.5, { keep: 1, k: 1.8 }); else fx.glow.spawn(x, y, z, rand(-0.4, 0.4), rand(-0.2, 0.4), rand(-0.4, 0.4), 0.35, 0.1, 0.02, 0xffffff, 0xbfefff, 2, 0.5, 0, 1.8); break;
+    case 'ember': if (sp) fx.spr('flame_lick', x, y, z, rand(-0.6, 0.6), rand(0.3, 1.1), rand(-0.6, 0.6), 0.45, 0.14, 0.04, hz ? 0xffe0a0 : 0xffffff, hz ? 0xff3a10 : col, 5, 0.6, { k: hz ? 2.2 : 1.4 }); else if (hz) fx.glow.spawn(x, y, z, rand(-0.6, 0.6), rand(0.2, 1), rand(-0.6, 0.6), 0.4, 0.08, 0.02, 0xffe0a0, 0xff3a10, 4, 0.5, 0, 2.2); else fx.lit.spawn(x, y, z, rand(-0.6, 0.6), rand(0.4, 1.2), rand(-0.6, 0.6), 0.6, 0.06, 0.05, col, col, 9, 0.5, 1); break;
+    case 'sprinkle': { const c = SPRINK[(Math.random() * 5) | 0]; if (sp) fx.spr(hz ? 'sliver' : 'star', x, y, z, rand(-0.9, 0.9), rand(0.3, 1.3), rand(-0.9, 0.9), hz ? 0.28 : 0.75, 0.13, 0.05, hz ? 0xffffff : c, c, 9, 1, { bounce: 1, keep: 1, along: hz ? 1 : 0, k: hz ? 2.2 : 1.4 }); else if (hz) fx.glow.spawn(x, y, z, rand(-1, 1), rand(0, 1), rand(-1, 1), 0.25, 0.08, 0.02, 0xffffff, c, 6, 1, 0, 2.2); else fx.lit.spawn(x, y, z, rand(-0.8, 0.8), rand(0.5, 1.5), rand(-0.8, 0.8), 0.9, 0.06, 0.06, c, c, 10, 1, 1); break; }
+    default: if (sp) fx.spr(hz ? 'shard' : 'crumb', x, y, z, rand(-0.5, 0.5), rand(0.3, 1), rand(-0.5, 0.5), 0.55, 0.13, 0.06, hz ? 0x6a707a : col, hz ? 0x2a2d33 : col, 14, 0.3, { bounce: 1 }); else fx.lit.spawn(x, y, z, rand(-0.5, 0.5), rand(0.3, 1), rand(-0.5, 0.5), 0.6, 0.07, 0.05, hz ? 0x6a707a : col, hz ? 0x2a2d33 : col, 14, 0.3, 1);
   }
 }
 
@@ -113,6 +133,7 @@ export class Projectiles {
     this.game = game;
     this.list = [];
     this.max = 800;
+    this.geos = buildMunitionGeos(this.food);
     const mat = this.food ? toonMat({ vertexColors: false }) : new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false });
     const mesh = (this.mesh = new THREE.InstancedMesh(this.food ? new THREE.IcosahedronGeometry(0.5, 1) : new THREE.BoxGeometry(1, 1, 1), mat, this.max));
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -120,6 +141,21 @@ export class Projectiles {
     if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false; if (!this.food) mesh.layers.set(1); mesh.count = 0;
     game.scene.add(mesh);
+    this.meshPool = { m: mesh, n: 0, max: this.max };
+    // Pre-warmed 3D munition archetype pools (1 draw call per active shape)
+    const archMat = this.food ? toonMat({ vertexColors: true }) : new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false });
+    /** @type {Record<string, { m: THREE.InstancedMesh, n: number, max: number }>} */
+    this.archPools = {};
+    for (const k of DIRECT_ARCHS) {
+      const cap = 240, am = new THREE.InstancedMesh(this.geos[k], archMat, cap);
+      am.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      am.setColorAt(0, _c.set(0xffffff));
+      if (am.instanceColor) am.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      am.frustumCulled = false; if (!this.food) am.layers.set(1); am.count = 0;
+      game.scene.add(am);
+      this.archPools[k] = { m: am, n: 0, max: cap };
+    }
+    this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._m4 = new THREE.Matrix4();
     // a small shadow under every shot: it is what makes them read as things flying over the ground
     const sh = (this.shadow = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }), this.max));
     sh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sh.frustumCulled = false; sh.layers.set(1); sh.count = 0;
@@ -127,13 +163,13 @@ export class Projectiles {
     // lobbed shells
     this.lobs = [];
     this.lobPool = [];
-    const geo = new THREE.IcosahedronGeometry(0.5, 0);
+    const lobKeys = [...LOB_ARCHS, 'orb_core'];
     // every shell has a dark disc on the ground straight under it: at this camera that disc is what shows how high the shell is and where it is going
     // (the night ground of the war layer swallows a plain shadow, so there the disc carries a thin lit rim: yours in your mark's colour, theirs in red)
     const shGeo = new THREE.CircleGeometry(0.5, 14).rotateX(-Math.PI / 2), shMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: game.horror ? 0.5 : 0.36, depthWrite: false });
     const rimGeo = new THREE.RingGeometry(0.5, 0.62, 18).rotateX(-Math.PI / 2);
     for (let i = 0; i < 56; i++) {
-      const m = new THREE.Mesh(geo, toonMat({ vertexColors: false, color: game.horror ? 0x2a2a30 : 0x9a5a34 }));
+      const m = new THREE.Mesh(this.geos[lobKeys[i % lobKeys.length]], toonMat({ vertexColors: true, color: game.horror ? 0x585c68 : 0xffffff }));
       m.visible = false; m.castShadow = true;
       const sh = new THREE.Mesh(shGeo, shMat); sh.visible = false; sh.layers.set(1); sh.frustumCulled = false; sh.renderOrder = 5;
       if (game.horror) { const rim = new THREE.Mesh(rimGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })); rim.layers.set(1); rim.frustumCulled = false; rim.renderOrder = 5; sh.add(rim); sh.userData.rim = rim; }
@@ -158,12 +194,13 @@ export class Projectiles {
       ...o,
     };
     p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
+    p.x0 = p.x; p.z0 = p.z;
     p.life0 = p.life;
     if (p.team === 0 && this.game.horror && WAR_TINT[p.style]) p.color = WAR_TINT[p.style]; // its war colour, flight to impact
     // signature munitions (looks only, munitions.js): the player's shots take their species' shape and colours
     // A weapon with a themed look of its own keeps it: the species only adds a garnish (a few bits of its colour in the trail).
     // Only a weapon with no look of its own takes the species' whole munition shape.
-    if (p.team === 0 && p.style && p.sp === undefined) { const mu = this.game.player && this.game.player.mun; const s = mu ? mu.all || (p.style === mu.wlId ? mu.wl : p.style === mu.wrId ? mu.wr : null) || null : null; if (s && (FOOD[p.style] || WAR[p.style] || TRAILS[p.style])) { p.sp = null; p.garnish = s; } else p.sp = s; }
+    if (p.team === 0 && p.style && p.sp === undefined) { const mu = this.game.player && this.game.player.mun; const s = mu ? mu.all || (p.style === mu.wlId ? mu.wl : p.style === mu.wrId ? mu.wr : null) || null : null; if (s && (PROJ_ARCH[p.style] || FOOD[p.style] || WAR[p.style] || TRAILS[p.style])) { p.sp = null; p.garnish = s; } else p.sp = s; }
     { const st = this.game.structs; p.gy = o.gy ?? (st ? st.heightAt(p.x, p.z, p.y - 0.6) : 0); } // the level the shot is travelling on
     if (p.kind === 'flame' || p.pierce) p.hitSet = new Set();
     this.list.push(p);
@@ -221,11 +258,14 @@ export class Projectiles {
     if (L.over === undefined) L.over = Math.min(LOB.high, Math.max(LOB.over, L.height));
     if (!L.free) { const p = this.lobPath(L.x0, L.z0, L.x1, L.z1, L.over); if (p.k < 1) { L.kEnd = p.k; L.blocked = true; L.roof = p.roof; L.ob = p.ob; } }
     mesh.visible = true; mesh.userData.sh.visible = true;
-    const size = L.size || clamp(0.42 + L.aoe * 0.13, 0.4, 1.05); mesh.scale.setScalar(size); L.size = size;
+    const A = L.style ? PROJ_ARCH[L.style] : null;
+    mesh.geometry = this.geos[(A && A.lob) || (L.team === 0 ? 'lob_dumpling' : 'orb_core')] || this.geos.lob_dumpling;
+    mesh.rotation.set(0, Math.atan2(L.x1 - L.x0, L.z1 - L.z0), 0);
+    const size = L.size || clamp(0.46 + L.aoe * 0.14, 0.44, 1.15); mesh.scale.setScalar(size); L.size = size;
     { const F = this.food && L.team === 0 ? FOOD[L.style] : null, Wl = !this.food && L.team === 0 ? WAR[L.style] : null; // the weapon's own shape: an egg is egg-shaped
       if (F && F[2]) mesh.scale.set(size, size * F[2], size); else if (Wl) mesh.scale.set(size * Wl[0], size * (Wl[2] || 1), size * Wl[1]);
-      mesh.material.color.set(F ? (Array.isArray(F[0]) ? F[0][(Math.random() * F[0].length) | 0] : F[0]) : this.food ? (L.team === 0 ? 0x9a5a34 : 0xd8442f) : 0x2a2a30);
-      if (!this.food) mesh.material.color.lerp(_c.set(L.team === 0 ? WAR_TINT[L.style] ?? L.color : 0xff4030), L.team === 0 ? 0.7 : 0.5); // a lit shell: a dark one is lost against the night (WAR_TINT: the war colour a weapon's look calls for)
+      mesh.material.color.set(F ? (Array.isArray(F[0]) ? F[0][(Math.random() * F[0].length) | 0] : F[0]) : this.food ? (L.team === 0 ? (L.color || 0xf2dcb8) : 0xd8442f) : 0x585c68);
+      if (!this.food) mesh.material.color.lerp(_c.set(L.team === 0 ? WAR_TINT[L.style] ?? L.color : 0xff4030), L.team === 0 ? 0.72 : 0.55); // a lit shell: a dark one is lost against the night (WAR_TINT: the war colour a weapon's look calls for)
       const rim = mesh.userData.sh.userData.rim; if (rim) rim.material.color.set(L.team === 0 ? teleColor('own') : 0xff4030); }
     this.lobs.push(L);
     // the mark: where it will really come down (short of the aim when something tall is in the way), filling as it falls
@@ -362,7 +402,7 @@ export class Projectiles {
         if (!p.dead && p.bunker) { embedBunker(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
         if (p.kind === 'flame' && p.team === 0 && this.food && FLAME[p.style] && Math.random() < 0.12) fx.splat(p.x, p.z, 0.3, FLAME[p.style].cs[0]); // a sauce lands where its reach ends
         if (!p.dead && !p.aoe && p.kind === 'bullet' && p.team === 0 && Math.random() < 0.3) { fx.splat(p.x, p.z, 0.22 + (p.wid || 0.2) * 0.6, this.food ? this._foodCol(p) : undefined); fx.dust(p.x, p.z, 1, 0.25, 1); }
-        if (!p.dead && p.aoe && p.kind !== 'flame') { if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p); if (p.aoe && aoeRider(p)) this._aoeStatus(p); if (p.ram) this._ram(p, p.vx / (p.speed || 1), p.vz / (p.speed || 1)); g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc }); }
+        if (!p.dead && p.aoe && p.kind !== 'flame') { if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p); if (p.aoe && aoeRider(p)) this._aoeStatus(p); if (p.ram) this._ram(p, p.vx / (p.speed || 1), p.vz / (p.speed || 1)); g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, profile: explosionProfile(p.style, g.horror), crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc }); }
         list[i] = list[list.length - 1]; list.pop();
         continue;
       }
@@ -412,7 +452,7 @@ export class Projectiles {
       if (wallE && !hitTarget) { hitTarget = wallE; p.pierceLeft = 0; p.hitSet = null; p.chain = 0; } // (nothing pierces or chains through the wall)
       p.x += dx * hitT; p.z += dz * hitT;
       if (hitTarget) {
-        if (p.crushSwarm && hitTarget.def && hitTarget.def.swarm) {
+        if (p.crushSwarm && (hitTarget.type === 'swarm' || hitTarget.type === 'roller' || hitTarget.arm === 'swarm' || (hitTarget.def && hitTarget.def.swarm))) {
           (p.crushSet || (p.crushSet = new Set())).add(hitTarget);
           g.damage(hitTarget, p.dmg * 0.85, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: 'ram' });
           if (hitTarget.knock) hitTarget.knock(dx * 8, dz * 8);
@@ -486,7 +526,10 @@ export class Projectiles {
         const S = L.stuck, t = S.tg && S.tg.alive ? S.tg : null; S.t -= dt;
         if (t) { L.x1 = t.x; L.z1 = t.z; L.stuckTg = t; control(t, 'slow', 0.22); }
         const gy = t ? t.gy || 0 : S.gy;
-        M.position.set(L.x1, gy + (t ? 1.7 : 0.3), L.z1); M.scale.setScalar(L.size * (1 + 0.25 * Math.sin(S.t * 26))); sh.visible = false;
+        M.position.set(L.x1, gy + (t ? 1.7 : 0.3), L.z1);
+        if (L.style === 'w_bunker') { M.rotation.z += dt * 32; M.scale.set(L.size * 0.95, L.size * 0.95, L.size * 1.45); if (Math.random() < dt * 28) fx.sparks(L.x1, gy + (t ? 1.7 : 0.3), L.z1, 1, L.color, 5); }
+        else M.scale.setScalar(L.size * (1 + 0.25 * Math.sin(S.t * 26)));
+        sh.visible = false;
         if (L.mark) { L.mark.x = L.x1; L.mark.z = L.z1; }
         if ((S.bt -= dt) <= 0) { S.bt = Math.max(0.07, S.t * 0.22); fx.ring(L.x1, L.z1, 0.3, 1.1, 0.16, L.team === 0 ? OWN_RING : L.color, 1.8, gy + 0.2, false); if (g.audio.ctx && g.audio.vol > 0) g.audio.tone('square', 1500, 1500, 0.03, 0.05); }
         if (S.t <= 0) { this.lobs.splice(i, 1); M.visible = false; this._lobLand(L, L.x1, L.z1); }
@@ -499,7 +542,16 @@ export class Projectiles {
       const k = Math.min(L.kEnd, L.t / L.T);
       const x = L.x0 + (L.x1 - L.x0) * k, y = L.y0 * (1 - k) + 4 * L.height * k * (1 - k), z = L.z0 + (L.z1 - L.z0) * k;
       M.position.set(x, y, z);
-      M.rotation.x += dt * 9;
+      const tdx = (L.x1 - L.x0) / (L.T || 1), tdy = (-L.y0 + 4 * L.height * (1 - 2 * k)) / (L.T || 1), tdz = (L.z1 - L.z0) / (L.T || 1);
+      M.rotation.x += dt * (L.style === 'w_melon' || L.style === 'w_siegegun' ? 5.5 : 9);
+      M.rotation.z += dt * 2.8;
+      if (fx.streak3D && L.t > 0.04) {
+        const A = L.style ? PROJ_ARCH[L.style] : null;
+        const sc = this.food ? ((A && A.streak) || (mine ? L.color : 0xff9ab8)) : (mine ? L.color : 0xff4030);
+        const sl = clamp(Math.hypot(tdx, tdy, tdz) * (L.sub ? 0.055 : 0.085), 0.7, 2.9);
+        fx.streak3D(x, y, z, tdx, tdy, tdz, sl, (L.sub ? 0.16 : 0.28) * L.size, sc, g.horror ? 1.85 : 1.25);
+        if (g.horror && !L.sub) fx.streak3D(x, y, z, tdx, tdy, tdz, sl * 0.55, 0.11 * L.size, 0xffffff, 2.4);
+      }
       { const fy = (g.world.heightAt ? g.world.heightAt(x, z, 99) || 0 : 0), up = Math.max(0, y - fy), s = (0.45 + L.size * 0.9) * clamp(1.4 - up * 0.07, 0.6, 1.4); sh.position.set(x, fy + 0.07, z); sh.scale.setScalar(s); }
       // the trail: a steady line of puffs so the whole arc can be read, in the weapon's own shapes when it is one of yours
       if ((L.trT = (L.trT || 0) - dt) <= 0) {
@@ -512,7 +564,7 @@ export class Projectiles {
       if (k >= L.kEnd) {
         if (L.blocked) { // stopped by something taller than its arc: it bursts on the face of that, short and weak, and leaves nothing
           this.lobs.splice(i, 1); M.visible = false; sh.visible = false;
-          g.explode(x, z, Math.max(0.7, L.aoe * LOB.dud), L.dmg * LOB.dud, L.team, { color: L.color, y, gy: L.roof || y > 2.6 ? Math.max(2.4, y) : undefined, crit: L.crit });
+          g.explode(x, z, Math.max(0.7, L.aoe * LOB.dud), L.dmg * LOB.dud, L.team, { color: L.color, profile: explosionProfile(L.style, g.horror), y, gy: L.roof || y > 2.6 ? Math.max(2.4, y) : undefined, crit: L.crit });
           if (L.ob && L.ob.colors) fx.debris(x, y, z, 4, L.ob.colors, 5);
           if (mine && fx.feedback && L.ob) fx.feedback('cover', L.ob, { x, y, z, team: 0, dmg: L.dmg }, g);
           continue;
@@ -572,21 +624,29 @@ export class Projectiles {
     }
     if (L.rider && mine) this._aoeStatus({ team: 0, x, z, aoe: hitR, dmg, crit: L.crit, weak: L.rider.weak, slow: L.rider.slow, shred: L.rider.shred, spread: L.rider.spread, status: L.rider.status, stun: L.rider.stun, lock: L.rider.lock });
     const ay = L.air ? (L.airY || 2.6 + (g.levelAt ? g.levelAt(x, z, true) : 0)) : undefined;
-    g.explode(x, z, hitR, dmg, L.team, { color: L.color, big: true, top: true, crit: L.crit, heavy: !!L.heavy, wc: L.heavy ? 'heavy' : undefined, from: L.team === 1 ? 'siege' : undefined, y: ay });
+    g.explode(x, z, hitR, dmg, L.team, { color: L.color, profile: explosionProfile(L.style, g.horror), big: true, top: true, crit: L.crit, heavy: !!L.heavy, wc: L.heavy ? 'heavy' : undefined, from: L.team === 1 ? 'siege' : undefined, y: ay });
     if (L.heavy && !L.sub) { fx.ring(x, z, 0.5, hitR * 1.25, 0.34, mine ? OWN_RING : L.color, 2.2, 0.22, false); fx.shake(clamp(hitR * 0.065, 0.2, 0.42)); }
-    if (L.air) { fx.ring(x, z, 0.4, hitR, 0.28, L.color, 2, ay || 2.4, false); fx.ring(x, z, hitR * 0.6, hitR, 0.4, mine ? OWN_RING : L.color, 1.4, 0.1, false); }
+    if (L.air) {
+      const my = ay || 2.4;
+      fx.ring(x, z, 0.4, hitR, 0.28, L.color, 2, my, false); fx.ring(x, z, hitR * 0.6, hitR, 0.4, mine ? OWN_RING : L.color, 1.4, 0.1, false);
+      if (fx.shockDome) fx.shockDome(x, Math.max(0.4, my - 0.5), z, hitR * 0.96, 0.24, L.color, g.horror ? 2.4 : 1.65, false);
+      if (fx.hitFrame) fx.hitFrame(x, my, z, 0.95 + hitR * 0.45, 0xffffff, 'starburst', 0.09);
+      if (fx.slashArc) fx.slashArc(x, my, z, rand(6.28), hitR * 0.85, { spin: 2.2, tilt: 0.2, c0: 0xffffff, color: L.color, T: 0.18 });
+    }
     if (L.zone) g.zones.add({ ...L.zone, x, z, style: mine ? L.style : undefined });
     if (L.skip > 0) { // a skipping lob bowls on along its line, shoving and cracking formations
       const dx = L.x1 - L.x0, dz = L.z1 - L.z0, d = Math.hypot(dx, dz) || 1, hop = Math.min(6.5, Math.max(3.4, d * 0.42));
+      if (fx.crown) fx.crown(x, 0.08, z, Math.max(0.8, L.aoe * 0.48), 0.7, 0.22, 0xffffff, L.color);
       this.lob({ team: L.team, own: L.own, style: L.style, crit: L.crit, x0: x, y0: 0.4, z0: z, x1: x + (dx / d) * hop, z1: z + (dz / d) * hop, T: Math.max(0.26, L.T * 0.48), dmg: dmg * (L.skipK || 0.72), aoe: L.aoe * 0.88, color: L.color, height: Math.max(1.8, L.height * 0.46), zone: L.zone, rider: L.rider, shove: L.shove ? L.shove * 0.85 : 0, breach: L.breach ? L.breach * 0.75 : 0, heavy: L.heavy, ap: L.ap, skipDir: true, skip: L.skip - 1, skipK: L.skipK || 0.72 });
     }
     if (L.cluster > 0) { // a cluster shell scatters bomblets out in a ring (or rains them down from an airburst), biasing toward nearby hostiles
-      const n = L.cluster, a0 = Math.random() * 6.283, near = mine ? g.enemiesNear(x, z, L.aoe * 2.4, n) : null;
+      const n = L.cluster, a0 = Math.random() * 6.283, near = mine ? g.enemiesNear(x, z, L.aoe * 2.4, n) : null, cy = ay || 0.55;
       for (let j = 0; j < n; j++) {
         const a = a0 + (j / n) * 6.283 + rand(-0.18, 0.18), r = L.aoe * rand(0.9, 1.45), tg = near && near.length ? near[j % near.length] : null;
         const bx = tg ? x + (tg.x - x) * 0.75 + rand(-0.5, 0.5) : x + Math.sin(a) * r;
         const bz = tg ? z + (tg.z - z) * 0.75 + rand(-0.5, 0.5) : z + Math.cos(a) * r;
-        this.lob({ team: L.team, own: L.own, sub: true, style: L.style, crit: L.crit, x0: x, y0: ay || 0.5, z0: z, x1: bx, z1: bz, T: rand(0.26, 0.42), dmg: dmg * LOB.bomblet, aoe: L.aoe * 0.76, color: L.color, height: ay ? 1.2 : 2.0, over: LOB.low, ap: L.ap, tg, seek: tg ? 8 : 0, size: 0.34 });
+        fx.beam(x, cy, z, x + (bx - x) * 0.45, cy + (ay ? -0.3 : 1.15), z + (bz - z) * 0.45, L.color, 0.08, 0.14, g.horror ? 2.5 : 1.7);
+        this.lob({ team: L.team, own: L.own, sub: true, style: L.style, crit: L.crit, x0: x, y0: cy, z0: z, x1: bx, z1: bz, T: rand(0.26, 0.42), dmg: dmg * LOB.bomblet, aoe: L.aoe * 0.76, color: L.color, height: ay ? 1.2 : 2.0, over: LOB.low, ap: L.ap, tg, seek: tg ? 8 : 0, size: 0.34 });
       }
       fx.ring(x, z, 0.4, L.aoe * 1.5, 0.3, mine ? OWN_RING : L.color, 1.6, ay || 0.3, false);
     }
@@ -640,9 +700,12 @@ export class Projectiles {
         p.trailT = 0.1;
         if (hz) { if (Math.random() < 0.5) fx.lit.spawn(p.x, p.y + 0.3, p.z, rand(-0.5, 0.5), rand(1, 2.4), rand(-0.5, 0.5), 0.8, 0.2, 0.5, 0x1a181c, 0x0c0b0e, -0.4, 1); }
         else if (FL) { // what drips, flecks or flies off it
-          const c = FL.bit[1][(Math.random() * FL.bit[1].length) | 0];
-          if (Math.random() < 0.5) {
-            if (FL.bit[0] === 'drip') fx.lit.spawn(p.x, p.y - 0.1, p.z, p.vx * 0.05, -0.4, p.vz * 0.05, 0.6, 0.12, 0.05, c, c, 14, 0, 1);
+          const c = FL.bit[1][(Math.random() * FL.bit[1].length) | 0], hasSpr = !!(fx.sp && fx.sp.ok);
+          if (Math.random() < 0.55) {
+            if (hasSpr) {
+              const kind = FL.bit[0] === 'drip' ? 'honey_drip' : FL.bit[0] === 'ice' ? 'flake' : FL.bit[0] === 'fleck' ? 'flame_lick' : Math.random() < 0.5 ? 'leaf' : 'seed';
+              fx.spr(kind, p.x, p.y - 0.05, p.z, p.vx * 0.05 + rand(-0.8, 0.8), FL.bit[0] === 'drip' ? -0.4 : rand(0.6, 2.2), p.vz * 0.05 + rand(-0.8, 0.8), 0.65, 0.15, 0.06, 0xffffff, c, FL.bit[0] === 'ice' ? 3 : 12, 0.5, { bounce: 1, along: kind === 'honey_drip' ? 1 : 0, keep: 1, k: 1.3 });
+            } else if (FL.bit[0] === 'drip') fx.lit.spawn(p.x, p.y - 0.1, p.z, p.vx * 0.05, -0.4, p.vz * 0.05, 0.6, 0.12, 0.05, c, c, 14, 0, 1);
             else if (FL.bit[0] === 'fleck') fx.lit.spawn(p.x, p.y, p.z, rand(-1, 1), rand(0.5, 2), rand(-1, 1), 1.0, 0.07, 0.06, c, c, 10, 0.5, 1);
             else fx.lit.spawn(p.x, p.y, p.z, rand(-1.5, 1.5), rand(1.5, 3), rand(-1.5, 1.5), 0.9, 0.09, 0.08, c, c, 12, 0.4, 1); // stir-fry bits tossed up
           }
@@ -704,13 +767,16 @@ export class Projectiles {
     for (const t of L) {
       if (t.alive && t.pinN > 0 && now - t.pinAt <= t.pinKeep) {
         const d = t.pinN * t.pinD; n += t.pinN;
-        g.fx.ring(t.x, t.z, 0.2, 1.2 + t.pinN * 0.07, 0.2, this.food ? 0xffffff : 0xfff2b0, 2, 1.6); g.fx.sparks(t.x, 1.6, t.z, 4 + (t.pinN >> 1), this.food ? 0xe8c890 : 0xfff2b0, 9);
+        const pc = this.food ? 0xe8c890 : 0xfff2b0;
+        g.fx.ring(t.x, t.z, 0.2, 1.3 + t.pinN * 0.08, 0.22, this.food ? 0xffffff : 0xfff2b0, 2.2, 1.6);
+        g.fx.sparks(t.x, 1.6, t.z, 4 + (t.pinN >> 1), pc, 9);
+        if (g.fx.burst) g.fx.burst('pin', t.x, 1.6 + (t.gy || 0), t.z, Math.min(10, 3 + t.pinN), [0xffffff, pc], { speed: 7, up: 4.5, life: 0.55, size: 0.24, grav: 12, bounce: 1, along: 1, keep: 1, k: this.food ? 1.45 : 2.3 });
         g.damage(t, d, { x: t.x, z: t.z, y: 1.6, kind: 'bullet' });
       }
       t.pinN = 0;
     }
     L.length = 0;
-    if (n && g.audio.ctx && g.audio.vol > 0) g.audio.tone('square', 900 + n * 30, 2400, 0.06, 0.08);
+    if (n && g.audio) g.audio.play('lock', { pitch: Math.min(2.2, 1.1 + n * 0.08), vol: 0.45 });
     return n;
   }
   // An instant (rail) weapon that has a thrown look of its own (FOOD / WAR / TRAILS: a skewer, a cracker, a coil round) shows
@@ -823,11 +889,20 @@ export class Projectiles {
       if (p.air && ((t.def && t.def.fly) || t.kind === 'gunship')) rk *= p.air;
       if (pl && (p.flank || p.far)) {
         const ddx = pl.x - t.x, ddz = pl.z - t.z, l = Math.hypot(ddx, ddz) || 1;
-        if (p.far) rk *= 1 + Math.min(1, Math.max(0, (l - 14) / 16)) * (p.far - 1);
+        if (p.far) rk *= 1 + Math.min(1, Math.max(0, (l - 9) / 14)) * (p.far - 1);
         if (p.flank) { const fa = t.heading !== undefined ? t.heading : t.aim; if (fa !== undefined && (Math.sin(fa) * ddx + Math.cos(fa) * ddz) / l < 0.3) { rk *= p.flank; if (!(t._flkT > this.game.time)) { t._flkT = (this.game.time || 0) + 0.5; this.game.fx.ring(t.x, t.z, 0.3, 1.3, 0.16, 0xffe08a, 1.6, 1.8); } } }
       }
       if (p._rkD !== undefined && p.dmg === p._rkD) p.dmg /= p._rk; // a piercing shot keeps its own damage between targets
       p.dmg *= rk; p._rk = rk; p._rkD = p.dmg;
+    }
+    if (p.team === 0 && p.kind !== 'rail' && !p.far && !p.aoe) {
+      const trv = Math.hypot(t.x - (p.x0 ?? p.x), t.z - (p.z0 ?? p.z));
+      if (trv > 17) {
+        const rf = 1 - 0.4 * Math.min(1, (trv - 17) / 12);
+        if (p._rfD !== undefined && p.dmg === p._rfD) p.dmg /= p._rf;
+        p.dmg *= rf; p._rf = rf; p._rfD = p.dmg;
+        if (trv > 18) t._farHitT = (this.game.time || 0) + 0.08;
+      }
     }
     if (p.stun && t.def && !t.static && control(t, 'stun', p.stun) > 0) { this.game.fx.ring(t.x, t.z, 0.3, 1.6, 0.2, 0xffffff, 1.6, 1.4); }
   }
@@ -838,7 +913,8 @@ export class Projectiles {
       const fx = g.fx, w0 = Math.min(1, (p.dmg || 10) / 90), mine = p.team === 0;
       if (target && fx.scar && (p.crit || (p.dmg || 0) >= (mine ? 18 : 12))) fx.scar(target, p.x, p.y, p.z); // the hit leaves a mark that stays
       if (target && fx.hitFrame && (w0 > 0.2 || (this._hfT || 0) < g.time)) { if (w0 <= 0.2) this._hfT = g.time + 0.07;
-        fx.hitFrame(p.x, p.y + 0.1, p.z, 0.45 + w0 * 1.5, p.crit ? 0xfff0a0 : mine ? (this.food ? 0xffffff : p.color) : 0xff7a5a, p.crit ? 'burst' : this.food ? 'splat' : w0 > 0.3 ? 'burst' : 'slash', p.crit ? 0.11 : 0.08);
+        fx.hitFrame(p.x, p.y + 0.1, p.z, 0.48 + w0 * 1.55, p.crit ? 0xfff0a0 : mine ? (this.food ? 0xffffff : p.color) : 0xff7a5a, p.crit ? 'starburst' : this.food ? (w0 > 0.45 ? 'starburst' : 'splat') : w0 > 0.3 ? 'burst' : 'slash', p.crit ? 0.11 : 0.08);
+        if (p.crit && mine) { fx.hitFrame(p.x, p.y + 0.1, p.z, 0.72 + w0 * 1.1, 0xffffff, 'nova', 0.07); if (fx.burst) fx.burst(this.food ? 'star' : 'diamond', p.x, p.y + 0.1, p.z, 4, [0xffffff, 0xffe08a], { speed: 6.5, up: 3.5, life: 0.36, size: 0.2, grav: 5, k: g.horror ? 2.6 : 1.75 }); }
         if (mine && w0 > 0.55) fx.whiteFlash(0.05 + w0 * 0.07); if (w0 > 0.3) fx._L(p.x, p.y, p.z, this.food ? 0xfff0e0 : p.color, 0.5 + w0, 3 + w0 * 4, 0.12); }
       if (!target && !ob && g.world.splash && g.world.inside && !g.world.inside(p.x, p.z)) g.world.splash(p.x, p.z, 0.4 + w0);
       if (target) { if (mine || (this._spT || 0) < g.time) { if (!mine) this._spT = g.time + 0.15; speciesFx(fx, mine ? g.player.species : p.species, p.x, p.y, p.z, dx, dz, w0 > 0.3 ? 3 : 1, true); } }
@@ -850,9 +926,10 @@ export class Projectiles {
       if (wgt > 0.24 || (this._ringT || 0) < g.time) { if (wgt <= 0.24) this._ringT = g.time + 0.22; g.fx.ring(p.x, p.z, 0.15, 0.7 + (p.wid || 0.2) * 2.2 + wgt, 0.2, this.food ? 0xffffff : p.color, wgt > 0.24 ? 1.6 : 1.1, Math.max(0.1, p.y - 0.4)); }
       if (target && target.knock) target.knock(dx * (0.8 + wgt * 4), dz * (0.8 + wgt * 4));
       if (wgt > 0.3) { g.fx.shake(0.04 + wgt * 0.1); g.fx.dust(p.x, p.z, 2 + Math.round(wgt * 4), 0.4, 2.5); }
+      if (wgt > 0.4 && !p.aoe && g.fx.slashArc) g.fx.slashArc(p.x, p.y, p.z, Math.atan2(dx, dz), 0.75 + wgt * 0.9, { spin: 1.5, tilt: 0.35, c0: 0xffffff, color: p.color, T: 0.13 });
       if (wgt > 0.45) g.hitstop(0.018 + wgt * 0.02);
     }
-    if (this.food && g.audio.ctx && g.audio.vol > 0 && (this._sfxT || 0) < g.time) { this._sfxT = g.time + 0.08; g.audio.tone('sine', 300 + rand(220), 110, 0.07, 0.04); g.audio.noise(0.06, 0.03, { type: 'lowpass', f0: 900, f1: 300 }); } // a soft splat
+    if (this.food && g.audio.ctx && g.audio.vol > 0 && g.audio.fxVol > 0 && (this._sfxT || 0) < g.time) { this._sfxT = g.time + 0.08; g.audio.at(p.x, p.z, () => { g.audio.tone('sine', 300 + rand(220), 110, 0.07, 0.04); g.audio.noise(0.06, 0.03, { type: 'lowpass', f0: 900, f1: 300 }); }); } // a soft splat
     if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p, target); if (p.aoe && aoeRider(p)) this._aoeStatus(p);
     if (p.aoe && p.ram) this._ram(p, dx, dz);
     if (p.aoe && p.shove > 0 && p.team === 0) {
@@ -867,7 +944,7 @@ export class Projectiles {
       if (p.fortuneTag) this._status(p, target);
       if (p.direct) g.damage(target, p.dmg * (p.direct - 1), { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.heavy ? 'heavy' : p.wc });
     }
-    if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
+    if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, profile: explosionProfile(p.style, g.horror), crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
     else {
       if (target) this._status(p, target);
       if (target) g.damage(target, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc });
@@ -877,69 +954,139 @@ export class Projectiles {
   }
 
   _draw() {
-    const m = this.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (this.mesh.instanceColor).array, fx = this.game.fx;
-    const list = this.list;
-    const n = Math.min(list.length, this.max);
+    const fx = this.game.fx, list = this.list, n = Math.min(list.length, this.max);
+    this.meshPool.n = 0;
+    for (const k in this.archPools) this.archPools[k].n = 0;
     for (let i = 0; i < n; i++) {
       const p = list[i];
       let w = p.wid, l = p.len, h = p.wid;
       _c.set(p.color);
       let k = p.k;
+      const MU = p.sp ? MUN[p.sp] : null;
+      const A = !MU && p.style ? PROJ_ARCH[p.style] : null;
+      let yaw = p.ang, pitch = 0, roll = 0;
       if (p.kind === 'flame') {
         const t = 1 - p.life / p.life0, FL = this.food && p.team === 0 ? FLAME[p.style] : null;
-        if (!this.food && p.team === 0) { w = l = h = 0.001; k = 0; } // war: the flame is drawn as growing glow sprites (_trail), not a block
-        else if (FL) { // market: each sauce its own drops, flecks or licks
+        if (!this.food && p.team === 0) { w = l = h = 0.001; k = 0; }
+        else if (FL) {
           if (p.fs === undefined) p.fs = (Math.random() * 8) | 0;
           const s = FL.s[0] + t * (FL.s[1] - FL.s[0]); w = h = s; l = s * FL.st; _c.set(FL.cs[p.fs % FL.cs.length]);
-          if (t > 0.7) _c.lerp(_c2.set(0x5a2a1a), ((t - 0.7) / 0.3) * 0.45); k = 1.1;
+          if (t > 0.7) _c.lerp(_c2.set(0x5a2a1a), ((t - 0.7) / 0.3) * 0.45); k = 1.12;
+          if (FL.spin) { yaw = p.ang + p.age * 11 + p.fs; roll = p.age * 8; }
         } else {
           w = l = h = 0.3 + t * 1.1;
           _c.set(0xffe9a0).lerp(_c2.set(p.color), Math.min(1, t * 1.6));
           if (t > 0.6) _c.lerp(_c2.set(0x7a1a10), (t - 0.6) / 0.4);
           k = 2.2 - t * 1.2;
         }
-      } else if (p.kind === 'plasma') { const s = 1 + Math.sin(p.age * 30) * 0.15; w *= s; l *= s; h *= s; }
-      let ang = p.ang;
-      const MU = p.sp ? MUN[p.sp] : null; // a species munition overrides the weapon's own flight shape
-      if (!this.food && MU && p.kind !== 'flame' && p.kind !== 'laser') { const W = MU.w; h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) ang = p.ang + p.age * W[3]; _c.lerp(_c2.set(MU.c), 0.55); }
-      else if (!this.food && p.kind !== 'flame') { const W = WAR[p.style]; if (W) { h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) ang = p.ang + p.age * W[3]; } } // the weapon's own war shape, whatever kind of shot it is
+      } else if (p.kind === 'plasma') {
+        const s = 1 + Math.sin(p.age * 24) * 0.12; w *= s; h *= 2 - s; l *= s;
+      }
+      if (!this.food && MU && p.kind !== 'flame' && p.kind !== 'laser') {
+        const W = MU.w; h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3]) yaw = p.ang + p.age * W[3]; _c.lerp(_c2.set(MU.c), 0.55);
+      } else if (!this.food && p.kind !== 'flame') {
+        const W = WAR[p.style];
+        if (W) { h = w * W[0] * (W[2] || 1); w *= W[0]; l *= W[1]; if (W[3] && !(A && A.spin)) yaw = p.ang + p.age * W[3]; }
+      }
       if (this.food) {
-        k = 1;
+        k = 1.05;
         if (p.kind !== 'flame') {
           const F = (MU && MU.f) || FOOD[p.style] || (p.team === 1 ? THROWN : null);
           if (p.fs === undefined) p.fs = (Math.random() * 8) | 0;
-          const base = Math.max(0.24, p.wid * 1.3);
-          if (F) { _c.set(Array.isArray(F[0]) ? F[0][p.fs % F[0].length] : F[0]); w = h = base * (F[1] || 1); l = w * (F[2] || 1); if (F[3]) w *= F[3]; if (!F[2]) ang = p.ang + p.age * 9 + p.fs; } // F[3]: as wide again across its path (a rolling pin's log)
-          else { w = h = base; l = base * 1.2; }
-          if (!F || !F[2]) h *= 0.9 + 0.1 * Math.sin(p.age * 14 + p.fs); // a little wobble
-          if (p.kind === 'plasma') { const s2 = 1 + Math.sin(p.age * 12) * 0.12, B = F ? 1.1 : 1.5; w *= B * s2; h *= B / s2; l *= B * s2; } // (a food blob of its own stays its own size: hot honey is a small amber blob)
+          const base = Math.max(0.25, p.wid * 1.32);
+          if (F) {
+            _c.set(Array.isArray(F[0]) ? F[0][p.fs % F[0].length] : F[0]);
+            w = h = base * (F[1] || 1); l = w * (F[2] || 1);
+            if (F[3] && !(A && A.spin === 'cross')) w *= F[3];
+            if (!F[2] && !A) yaw = p.ang + p.age * 9 + p.fs;
+          } else { w = h = base; l = base * 1.2; }
+          if ((!F || !F[2]) && !A) h *= 0.9 + 0.1 * Math.sin(p.age * 14 + p.fs);
+          if (p.kind === 'plasma') { const s2 = 1 + Math.sin(p.age * 14) * 0.11; w *= 1.08 * s2; h *= 1.08 / s2; l *= 1.12 * s2; }
         } else if (!(p.team === 0 && FLAME[p.style])) _c.lerp(_c2.set(0xff7a3a), 0.3);
-        else if (FLAME[p.style].spin) ang = p.ang + p.age * 12 + p.fs; // chili flecks tumble
       }
-      if (p.kind !== 'flame' && !p.turn && p.speed > 24 && fx.streak) { // a tapered ribbon behind anything fast
-        const grow = Math.min(1, p.age * 7), sl = Math.min(3.4, p.speed * 0.05) * grow, hy = p.y + (p.kind === 'bullet' ? 0.2 : 0.65) * Math.sin(Math.PI * Math.min(1, p.age / (p.life0 || 1))) * (this.food ? 1.5 : 1);
-        if (this.food) fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * 0.7, Math.max(0.16, p.wid * 1.5), 0xffffff, 1); // a ribbon of icing
-        else { fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * (p.kind === 'plasma' ? 0.8 : 1.15), Math.max(0.12, p.wid * (p.kind === 'plasma' ? 2.4 : 1.7)), p.color, 1.5); fx.streak(p.x, hy, p.z, p.ang, sl * 0.6, Math.max(0.05, p.wid * 0.7), 0xffffff, 2.2);
-          if (p.speed > 58 && ((p.hzN = (p.hzN || 0) + 1) & 7) === 1) fx._haze(p.x, p.y, p.z, 0.2, 1.1, 0.22); }
+      if (A && p.kind !== 'flame') {
+        const spMode = A.spin || 'none', ph = p.fs || 0;
+        if (spMode === 'flat') { yaw = p.ang + p.age * (p.grindWait > 0 ? 38 : 22) + ph; l = w; h = Math.max(0.2, w * 0.85); }
+        else if (spMode === 'roll') { roll = p.age * (p.drilled || p.bunker ? 30 : 12) + ph; }
+        else if (spMode === 'cross') {
+          if (this.food) { yaw = p.ang + Math.PI * 0.5; roll = p.age * 18 + ph; l = w * 2.15; }
+          else roll = p.age * 10 + ph;
+        } else if (spMode === 'tumble') { yaw = p.ang + p.age * 7 + ph; pitch = p.age * 8.5 + ph; roll = p.age * 5.5; }
       }
-      const s = Math.sin(ang), c = Math.cos(ang);
-      const o = i * 16;
-      m[o] = c * w; m[o + 1] = 0; m[o + 2] = -s * w; m[o + 3] = 0;
-      m[o + 4] = 0; m[o + 5] = h; m[o + 6] = 0; m[o + 7] = 0;
-      m[o + 8] = s * l; m[o + 9] = 0; m[o + 10] = c * l; m[o + 11] = 0;
-      // a shallow arc: thrown things rise and fall (visual only, hits are unchanged)
+      if (p.sunK > 0) { const sk = 1 + p.sunK * 0.55; w *= sk; h *= sk; l *= sk; }
       const arc = p.kind === 'flame' ? 0 : Math.sin(Math.PI * Math.min(1, p.age / (p.life0 || 1))) * (p.kind === 'bullet' ? 0.2 : 0.65) * (this.food ? 1.5 : 1);
-      m[o + 12] = p.x; m[o + 13] = p.y + arc; m[o + 14] = p.z; m[o + 15] = 1;
-      { const sm = this.shadow.instanceMatrix.array, sw = p.kind === 'flame' ? 0.001 : Math.max(0.24, w * 1.25); sm.fill(0, o, o + 16); sm[o] = sw; sm[o + 5] = 1; sm[o + 10] = sw; sm[o + 12] = p.x; sm[o + 13] = 0.06 + (this.game.world.heightAt ? this.game.world.heightAt(p.x, p.z, p.gy || 0) : 0); sm[o + 14] = p.z; sm[o + 15] = 1; }
-      col[i * 3] = _c.r * k; col[i * 3 + 1] = _c.g * k; col[i * 3 + 2] = _c.b * k;
+      const hy = p.y + arc;
+      if (p.kind !== 'flame' && (!p.turn || p.wireGuide) && (p.speed > 24 || p.kind === 'plasma') && fx.streak) {
+        const grow = Math.min(1, p.age * 7), sl = Math.min(3.6, Math.max(18, p.speed) * 0.054) * grow;
+        if (this.food) {
+          const stCol = (A && A.streak) || (p.team === 0 ? this._foodCol(p) : 0xffb89a);
+          fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * (p.kind === 'plasma' ? 1.05 : 0.8), Math.max(0.17, p.wid * (p.kind === 'plasma' ? 1.95 : 1.55)), stCol, p.kind === 'plasma' ? 1.35 : 1.15);
+          if (p.team === 0 && (p.kind === 'plasma' || (A && (A.arch === 'globule' || A.arch === 'orb_core')))) {
+            fx.streak(p.x, hy, p.z, p.ang, sl * 0.52, Math.max(0.08, p.wid * 0.72), 0xfff8dc, 1.45);
+          }
+        } else {
+          fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * (p.kind === 'plasma' ? 0.95 : 1.22), Math.max(0.13, p.wid * (p.kind === 'plasma' ? 2.5 : 1.8)), p.color, 1.6);
+          fx.streak(p.x, hy, p.z, p.ang, sl * 0.64, Math.max(0.06, p.wid * 0.76), 0xffffff, 2.35);
+          if (p.speed > 58 && ((p.hzN = (p.hzN || 0) + 1) & 7) === 1) fx._haze(p.x, p.y, p.z, 0.2, 1.1, 0.22);
+        }
+      }
+      if (A && p.team === 0 && p.kind !== 'flame') {
+        if (A.arch === 'disc_saw' && fx.slashArc && ((p._sawN = (p._sawN || 0) + 1) % (p.grindWait > 0 ? 3 : 6) === 0)) {
+          fx.slashArc(p.x, hy, p.z, yaw, Math.max(0.45, w * 1.45), { spin: 2.1, tilt: 0, c0: 0xffffff, color: this.food ? (A.streak || 0xffe08a) : p.color, T: 0.08, k: this.food ? 1.35 : 2.1 });
+        } else if (A.arch === 'orb_core' && fx.sp && fx.sp.pix) {
+          const oa = p.age * 11 + (p.fs || 0), or = Math.max(0.38, w * 1.35);
+          const mk = p.style === 'w_taro' || p.style === 'w_vortex' ? 'spiral' : this.food ? 'star' : 'diamond';
+          const mc = this.food ? (A.streak || 0xffe478) : p.color;
+          for (let s = 0; s < 2; s++) {
+            const sa = oa + s * Math.PI;
+            fx.sp.still(mk, p.x + Math.cos(sa) * or, hy + Math.sin(sa * 1.5) * 0.16, p.z + Math.sin(sa) * or, 0.18, s ? mc : 0xffffff, 1, 0.12);
+          }
+        }
+      }
+      if (p.style === 'w_pea' && p.age > 0.14 && ((p._peaR = (p._peaR || 0) + 1) % 7 === 0)) {
+        fx.ring(p.x, p.z, 0.12, 0.46, 0.12, this.food ? 0x9ce864 : 0xb8ff7a, 1.5, hy);
+      }
+      let pool = (A && A.arch && !(p.kind === 'flame' && !this.food) && this.archPools[A.arch]) || this.meshPool;
+      if (pool.n >= pool.max) pool = this.meshPool;
+      const pi = pool.n++, pm = pool.m.instanceMatrix.array, pcol = /** @type {THREE.InstancedBufferAttribute} */ (pool.m.instanceColor).array;
+      this._e.set(pitch, yaw, roll); this._q.setFromEuler(this._e);
+      this._m4.compose(this._p.set(p.x, hy, p.z), this._q, this._s.set(w, h, l));
+      this._m4.toArray(pm, pi * 16);
+      pcol[pi * 3] = _c.r * k; pcol[pi * 3 + 1] = _c.g * k; pcol[pi * 3 + 2] = _c.b * k;
+
+      const o = i * 16, sm = this.shadow.instanceMatrix.array, sw = p.kind === 'flame' ? 0.001 : Math.max(0.24, w * 1.25);
+      sm.fill(0, o, o + 16); sm[o] = sw; sm[o + 5] = 1; sm[o + 10] = sw; sm[o + 12] = p.x; sm[o + 13] = 0.06 + (this.game.world.heightAt ? this.game.world.heightAt(p.x, p.z, p.gy || 0) : 0); sm[o + 14] = p.z; sm[o + 15] = 1;
     }
-    this.mesh.count = n;
-    this.shadow.count = n; this.shadow.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.count = this.meshPool.n;
+    if (this.meshPool.n) { this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; }
+    for (const k in this.archPools) {
+      const P = this.archPools[k]; P.m.count = P.n;
+      if (P.n) { P.m.instanceMatrix.needsUpdate = true; if (P.m.instanceColor) P.m.instanceColor.needsUpdate = true; }
+    }
+    this.shadow.count = n; if (n) this.shadow.instanceMatrix.needsUpdate = true;
+    // Bristling stuck toothpicks / needles on pinned targets (w_needle)
+    if (this.pinned && this.pinned.length && fx.sp && fx.sp.pix) {
+      const now = this.game.time || 0, pc = this.food ? 0xf2d89c : 0xfff2b0;
+      for (let q = this.pinned.length - 1; q >= 0; q--) {
+        const t = this.pinned[q];
+        if (!t.alive || !(t.pinN > 0) || now - (t.pinAt || 0) > (t.pinKeep || 4)) continue;
+        const rad = (t.radius || 1) * 0.72, gy = 1.45 + (t.gy || 0), cnt = Math.min(8, t.pinN);
+        for (let j = 0; j < cnt; j++) {
+          const a = j * 1.9 + (t.id || 0), hy2 = gy + ((j % 3) - 1) * 0.28;
+          fx.sp.still('pin', t.x + Math.cos(a) * rad, hy2, t.z + Math.sin(a) * rad, 0.23, j === cnt - 1 && now - t.pinAt < 0.08 ? 0xffffff : pc, 1, (t.radius || 1) * 0.85);
+        }
+      }
+    }
   }
 
-  clear() { this.list.length = 0; if (this.reels) this.reels.length = 0; if (this.pinned) { for (const t of this.pinned) t.pinN = 0; this.pinned.length = 0; } for (const L of this.lobs) { L.mesh.visible = false; L.mesh.userData.sh.visible = false; if (L.mark && L.mark.cancel) L.mark.cancel(); } this.lobs.length = 0; this.mesh.count = 0; this.shadow.count = 0; if (this.aim) for (const A of this.aim) A.grp.visible = false; }
+  clear() {
+    this.list.length = 0; if (this.reels) this.reels.length = 0;
+    if (this.pinned) { for (const t of this.pinned) t.pinN = 0; this.pinned.length = 0; }
+    for (const L of this.lobs) { L.mesh.visible = false; L.mesh.userData.sh.visible = false; if (L.mark && L.mark.cancel) L.mark.cancel(); }
+    this.lobs.length = 0; this.mesh.count = 0; this.meshPool.n = 0;
+    for (const k in this.archPools) { this.archPools[k].n = 0; this.archPools[k].m.count = 0; }
+    this.shadow.count = 0; if (this.aim) for (const A of this.aim) A.grp.visible = false;
+  }
 }
 
 // Coins (cozy) / scrap (horror) that fly out of wrecks and magnetise to the player.

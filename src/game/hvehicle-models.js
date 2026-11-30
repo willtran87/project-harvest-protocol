@@ -59,8 +59,18 @@ export function detail(kind, b, W, d, S, C) {
       conduit(1, bed + 0.08, z0 + 0.2, z1 - 0.2); aerial(-hx * 0.7, z1 - 0.3, 1.5, bed); aerial(hx * 0.7, z1 - 0.3, 1.1, bed);
       chevrons(bed - 0.05, z0 - 0.04, Wd, 6, 0.16);
     } else {
-      b.cone(0xffd84a, 0.95, 1.5, 12, 0, bed + 1.25, z0 + 0.5, -2.1); b.cyl(0xb8834a, 0.1, 0.14, 0.8, 6, 0, bed + 0.4, z0 + 0.9); // gramophone horn
-      for (const s of [-1, 1]) { b.cyl(0x3a2e2a, 0.44, 0.44, 0.16, 12, s * (hx + 0.06), bed + 0.55, bz + 0.5, 0, 0, H2); b.cyl(0xfff6dc, 0.2, 0.2, 0.18, 10, s * (hx + 0.07), bed + 0.55, bz + 0.5, 0, 0, H2); } // speakers
+      b.cbox(0xb8834a, 1.04, 0.44, 1.12, 0, bed + 0.24, z0 + 0.88, 0.05);
+      b.cyl(0x232024, 0.42, 0.42, 0.06, 12, 0, bed + 0.49, z0 + 0.88);
+      b.cyl(0xffd84a, 0.12, 0.12, 0.08, 8, 0, bed + 0.51, z0 + 0.88);
+      b.cone(0xffd84a, 0.95, 1.5, 12, 0, bed + 1.32, z0 + 0.46, -2.1);
+      b.torus(0xfff6dc, 0.92, 0.045, 0, bed + 1.96, z0 - 0.18, 0.52, 0, 0, 12);
+      b.cyl(0xb8834a, 0.1, 0.14, 0.82, 6, 0, bed + 0.58, z0 + 0.92);
+      for (const s of [-1, 1]) {
+        b.cbox(0x8a5a36, 0.36, 0.72, 0.62, s * (hx - 0.16), bed + 0.42, bz + 0.5, 0.04);
+        b.cyl(0x3a2e2a, 0.26, 0.26, 0.1, 10, s * (hx + 0.04), bed + 0.52, bz + 0.5, 0, 0, H2);
+        b.cyl(0xfff6dc, 0.12, 0.12, 0.12, 8, s * (hx + 0.05), bed + 0.52, bz + 0.5, 0, 0, H2);
+        for (let i = 0; i < 3; i++) b.cone(i % 2 ? 0xfff6dc : B, 0.12, 0.24, 4, s * (hx + 0.02), bed + 0.18, z0 + 0.4 + i * 0.52, Math.PI);
+      }
     }
   } else if (kind === 'harvest') {
     if (W) {
@@ -71,8 +81,16 @@ export function detail(kind, b, W, d, S, C) {
       conduit(-1, f + Hh * 0.9, z0 + 0.3, z1 - 0.2); aerial(hx * 0.74, z1 - 0.3, 1.6);
       chevrons(f + 0.25, Ln / 2 + 0.05, Wd, 6);
     } else {
-      b.cyl(0xb8834a, 0.045, 0.045, 2.4, 5, hx * 0.7, top + 1.0, z0 + 0.5, 0.25); b.cbox(0xffd84a, 0.5, 0.36, 0.16, hx * 0.7, top + 2.15, z0 + 0.82, 0.03); // the broom
-      b.cyl(0x9ad8ff, 0.44, 0.34, 0.56, 10, -hx * 0.5, top + 0.3, z0 + 0.6); for (const [x, y, z, r] of [[0, 0.7, 0, 0.22], [0.2, 0.86, 0.1, 0.16], [-0.16, 0.92, -0.1, 0.13]]) b.ball(0xffffff, r, 1, -hx * 0.5 + x, top + y, z0 + 0.6 + z); // bucket and suds
+      b.cyl(0xfff6dc, 0.62, 0.62, Wd * 0.78, 12, 0, top + 0.44, z0 + 1.25, 0, 0, H2);
+      for (const s of [-1, 1]) {
+        b.torus(B, 0.63, 0.045, s * Wd * 0.24, top + 0.44, z0 + 1.25, 0, H2, 0, 12);
+        b.cyl(0x9ad8ff, 0.42, 0.42, 0.32, 10, s * (hx - 0.28), f + 0.22, Ln / 2 + 0.18);
+        b.cyl(0xffd84a, 0.46, 0.46, 0.1, 10, s * (hx - 0.28), f + 0.1, Ln / 2 + 0.18);
+      }
+      b.cyl(0xb8834a, 0.045, 0.045, 2.3, 5, hx * 0.7, top + 0.98, z0 + 0.46, 0.25);
+      b.cbox(0xffd84a, 0.52, 0.34, 0.18, hx * 0.7, top + 2.1, z0 + 0.78, 0.03);
+      b.cyl(0x9ad8ff, 0.44, 0.34, 0.56, 10, -hx * 0.5, top + 0.3, z0 + 0.52);
+      for (const [x, y, z, r] of [[0, 0.68, 0, 0.22], [0.2, 0.86, 0.1, 0.16], [-0.16, 0.92, -0.1, 0.13], [0.06, 1.08, -0.04, 0.1]]) b.ball(0xffffff, r, 1, -hx * 0.5 + x, top + y, z0 + 0.52 + z);
     }
   } else if (kind === 'bike') {
     if (W) {
@@ -80,7 +98,15 @@ export function detail(kind, b, W, d, S, C) {
       for (const s of [-1, 1]) { b.cyl(D, 0.06, 0.08, 0.95, 6, s * 0.3, f + 0.22, -0.7, H2); b.gcyl(0xff6a20, 1.8, 0.07, 0.07, 0.08, 6, s * 0.3, f + 0.22, -1.2, H2); b.cbox(M, 0.2, 0.34, 0.5, s * 0.42, f + 0.5, -0.55, 0.04); }
       aerial(0, -0.95, 1.3, f + 0.85);
     } else {
-      b.cbox(0xfff6dc, 0.74, 0.62, 0.72, 0, f + 1.0, -0.88, 0.08); b.box(B, 0.76, 0.14, 0.74, 0, f + 1.0, -0.88); b.cbox(0xb8834a, 0.52, 0.3, 0.32, 0, f + 0.9, 0.98, 0.05); // delivery box and basket
+      b.box(0x9ad8ff, 0.54, 0.46, 0.04, 0, f + 1.24, 0.72, -0.26);
+      b.cbox(0xfff6dc, 0.74, 0.62, 0.72, 0, f + 1.0, -0.88, 0.08);
+      b.box(B, 0.78, 0.14, 0.76, 0, f + 1.0, -0.88);
+      b.cyl(0x8a5a36, 0.025, 0.025, 0.62, 4, 0.28, f + 1.6, -1.16);
+      b.box(0xffd84a, 0.03, 0.22, 0.34, 0.28, f + 1.78, -1.32);
+      for (const s of [-1, 1]) b.cbox(0xd9a066, 0.18, 0.34, 0.48, s * 0.42, f + 0.54, -0.52, 0.04);
+      b.cbox(0xb8834a, 0.52, 0.3, 0.34, 0, f + 0.9, 0.98, 0.05);
+      b.ball(0xd8442f, 0.11, 1, -0.1, f + 1.08, 0.98);
+      b.ball(0xffd84a, 0.1, 1, 0.12, f + 1.07, 0.96);
     }
   } else if (kind === 'ram') {
     if (W) {
@@ -90,8 +116,18 @@ export function detail(kind, b, W, d, S, C) {
       for (const s of [-1, 1]) { for (const k of [-1, 1]) b.cyl(D, 0.06, 0.06, 0.9, 5, s * hx * 0.84, top + 0.45, bz + k * boxL * 0.4); b.box(D, 0.09, 0.09, boxL * 0.84, s * hx * 0.84, top + 0.9, bz); for (const z of [z0 + 0.55, z1 - 0.2]) b.cbox(M, 0.16, 0.4, 1.0, s * (hx + 0.06), f + 0.34, z, 0.05); } // roll cage, wheel arches
       b.box(D, Wd * 0.84, 0.09, 0.09, 0, top + 0.9, bz - boxL * 0.4);
     } else {
-      for (const [x, y, z, s] of [[-0.4, 0.3, 0, 0.6], [0.35, 0.28, 0.1, 0.56], [0, 0.82, 0.05, 0.5]]) { b.cbox(0xd9a066, s, s, s, x, top + y, bz - boxL * 0.12 + z, 0.05); b.box(B, s * 1.03, 0.08, s * 1.03, x, top + y, bz - boxL * 0.12 + z); } // crates
-      b.cone(0xffd84a, 0.3, 0.7, 8, hx * 0.6, top + 0.34, z1 + 0.3, -H2); // horn
+      b.cbox(0xb8834a, Wd * 1.08, 0.36, 0.22, 0, f + 0.24, Ln / 2 + 0.32, 0.04);
+      for (let k = -1; k <= 1; k++) b.torus(0xd9a066, 0.2, 0.05, k * Wd * 0.32, f + 0.24, Ln / 2 + 0.44, 0, 0, 0, 8);
+      for (const s of [-1, 1]) {
+        b.box(0x8a5a36, 0.07, 0.54, boxL * 0.86, s * hx * 0.9, top + 0.27, bz);
+        for (let k = -1; k <= 1; k++) b.box(0x6a4426, 0.09, 0.6, 0.09, s * hx * 0.9, top + 0.3, bz + k * boxL * 0.36);
+      }
+      for (const [x, y, z, s] of [[-0.42, 0.3, -0.1, 0.62], [0.36, 0.28, 0.12, 0.58], [0, 0.84, 0.04, 0.52]]) {
+        b.cbox(0xd9a066, s, s, s, x, top + y, bz - boxL * 0.1 + z, 0.05);
+        b.box(B, s * 1.04, 0.08, s * 1.04, x, top + y, bz - boxL * 0.1 + z);
+      }
+      b.cone(0xffd84a, 0.32, 0.74, 8, hx * 0.6, top + 0.38, z1 + 0.28, -H2);
+      b.torus(0xfff6dc, 0.31, 0.035, hx * 0.6, top + 0.38, z1 + 0.64, 0, 0, 0, 8);
     }
   } else if (kind === 'van') {
     if (W) {

@@ -99,7 +99,7 @@ export function stance(P, L) {
     const u = clamp(Math.max(1, (depth * 1.05) / 1.0, (P.beltX * 0.96) / 1.0), 1, 1.16);
     return { sx: u, sy: u, sz: u, limb: 1 };
   }
-  if (L.wheel && L.wheel.nodes && L.wheel.nodes.length === 1) {
+  if ((L.wheel && L.wheel.nodes && L.wheel.nodes.length === 1) || L.kind === 'clockwork') {
     const u = clamp((P.beltX * 1.95) / cw, 1, 1.26);
     return { sx: u, sy: u, sz: u, limb: 1 };
   }
@@ -110,6 +110,14 @@ export function stance(P, L) {
   if (L.kind === 'slither') {
     const u = clamp((P.beltX * 1.85) / cw, 1, 1.26);
     return { sx: u, sy: clamp(1 + (u - 1) * 0.6, 1, 1.16), sz: clamp(1 + (u - 1) * 0.5, 1, 1.14), limb: 1 };
+  }
+  if (L.kind === 'top' || L.kind === 'skillet' || L.kind === 'orbit' || L.kind === 'mortar') {
+    const u = clamp(Math.max((P.beltX * 2.05) / cw, (depth * 2.05) / cd), 1, 1.24);
+    return { sx: u, sy: clamp(1 + (u - 1) * 0.55, 1, 1.16), sz: u, limb: 1 };
+  }
+  if (L.kind === 'screw' || L.kind === 'tesla') {
+    const u = clamp((P.beltX * 2.12) / cw, 1, 1.24);
+    return { sx: u, sy: u, sz: clamp(Math.max(u, (depth * 2.06) / cd), 1, 1.22), limb: 1 };
   }
   const sx = clamp((P.beltX * 2.16) / cw, 1, 1.32);
   const yz = clamp(Math.max(1 + (sx - 1) * 0.55, (depth * 2.12) / cd), 1, 1.22);
@@ -130,6 +138,43 @@ export function tailSize(P, cb, L, stn, ty) {
   const ky = Math.min(k, clearK);
   const kz = Math.min(k * clamp(0.95 + (vol - 2.0) * 0.05, 0.94, 1.06), clearK * 1.1);
   return { k, kx: k * girth, ky, kz };
+}
+
+// Hull-driven adaptive back-pack sizing: enlarges back attachments so they read with weapon-grade presence on compact
+// frames and scale up proportionally with the hull's 3D bulk and shoulder span on medium, heavy, and mammoth bodies.
+/** @param {any} P @param {THREE.Box3} cb @param {any} C @param {number} fk @param {boolean} pair @param {THREE.Box3 | null} ubox */
+export function backSize(P, cb, C, fk, pair, ubox) {
+  const w = Math.max(1.2, (cb.max.x - cb.min.x) * fk, (P.wide || 0.75) * 2);
+  const h = Math.max(1.2, (cb.max.y - cb.min.y) * fk);
+  const d = Math.max(0.95, (cb.max.z - cb.min.z) * fk, P.beltZ1 - P.beltZ0);
+  const vol = Math.cbrt(w * h * d);
+  const span = Math.max(w * 0.52, C.shoulderX * 0.95);
+  const bulk = vol * 0.62 + span * 0.68;
+  const uw = ubox ? ubox.max.x - ubox.min.x : 0.9;
+  const unitK = clamp(1.13 - Math.max(0.65, uw) * 0.12, 0.96, 1.05);
+  const single = clamp((0.68 + bulk * 0.38) * unitK, 1.28, 1.88);
+  const sc = pair ? clamp(single * 0.76, 1.0, 1.42) : single;
+  const off = pair ? clamp(Math.min(C.shoulderX * 0.62, w * 0.33), 0.44, 1.04) : 0;
+  const dy = ubox ? -Math.max(0, ubox.min.y) * (sc - 1) : 0;
+  return { sc, off, dy };
+}
+
+// Hull-driven adaptive head sizing: enlarges heads for mascot/casque readability and scales proportionally with the
+// body's real 3D bulk and shoulder span while normalizing intrinsically tiny or giant skull boxes.
+/** @param {any} P @param {THREE.Box3} cb @param {any} C @param {THREE.Box3 | null} sbox */
+export function headSize(P, cb, C, sbox) {
+  const w = Math.max(1.2, cb.max.x - cb.min.x, (P.wide || 0.75) * 2);
+  const h = Math.max(1.0, cb.max.y - cb.min.y);
+  const d = Math.max(0.95, cb.max.z - cb.min.z, P.beltZ1 - P.beltZ0);
+  const vol = Math.cbrt(w * h * d);
+  const span = Math.max(w * 0.46, C.shoulderX * 0.82);
+  const bulk = vol * 0.62 + span * 0.38;
+  const sw = sbox ? Math.max(0.54, sbox.max.x - sbox.min.x) : 0.86;
+  const sh = sbox ? Math.max(0.44, sbox.max.y - sbox.min.y) : 0.76;
+  const sd = sbox ? Math.max(0.58, sbox.max.z - sbox.min.z) : 0.88;
+  const svol = Math.cbrt(sw * sh * sd);
+  const unitK = clamp(0.92 / Math.max(0.66, svol), 0.9, 1.22);
+  return clamp((0.76 + bulk * 0.32) * unitK, 1.24, 1.66);
 }
 
 // Sockets on the body surface, in the torso frame, after the body has been seated (C is the builder's result, already moved).
@@ -226,6 +271,45 @@ export function seatCollar(P, L, seat, pal, mat) {
   const m = b.build(mat); m.name = 'seatCollar'; return m;
 }
 
+// A fixed neck joint bridging the hull's upper-front surface to the head's neck stem, so no head ever floats over an
+// open bowl, ring, pan, or wrapper in either layer. Symmetric twin struts bridge center-slotted or ring hulls.
+/** @param {THREE.Vector3} hp @param {number[] | null} q @param {number[] | null} q2 @param {any} nk @param {number} hs @param {any} pal @param {any} mat */
+export function neckCollar(hp, q, q2, nk, hs, pal, mat) {
+  const war = !!Theme.idx, b = new Builder(pal);
+  const R = clamp((nk ? nk.nr : 0.28) * hs * 0.96, 0.22, 0.48);
+  const nx = hp.x, ny = hp.y + 0.04 * hs, nz = hp.z + 0.06 * hs;
+  const anchors = q && q2 ? [q, q2] : [q || [nx, ny - 0.16 * hs, nz - 0.16 * hs]];
+  const split = anchors.length > 1;
+  for (const a of anchors) {
+    const bx = a[0], qy = a[1], qz = a[2], dx = nx - bx, dy = ny - qy, dz = nz - qz;
+    const len = Math.max(0.08, Math.hypot(dx, dy, dz));
+    const ux = dx / len, uy = dy / len, uz = dz / len;
+    const cx = bx + dx * 0.48 - ux * 0.02, cy = qy + dy * 0.48 - uy * 0.02, cz = qz + dz * 0.48 - uz * 0.02;
+    const rx = Math.atan2(dz, dy), rz = -Math.atan2(dx, Math.hypot(dy, dz));
+    const rArm = split ? R * 0.64 : R;
+    if (war) {
+      b.cyl('PD', rArm * 0.94, rArm * 1.18, len + 0.1, 10, cx, cy, cz, rx, 0, rz);
+      b.cyl('K', rArm * 1.24, rArm * 1.32, 0.08, 10, bx - ux * 0.02, qy - uy * 0.02, qz - uz * 0.02, rx, 0, rz);
+      const nB = Math.max(1, Math.min(4, Math.round(len / 0.09)));
+      for (let i = 0; i < nB; i++) {
+        const t = (i + 0.5) / nB;
+        b.cyl(i % 2 ? 'K' : 'L', rArm * 1.05, rArm * 1.05, 0.04, 8, bx + dx * t, qy + dy * t, qz + dz * t, rx, 0, rz);
+      }
+    } else {
+      b.cyl('wood', rArm * 1.12, rArm * 1.24, 0.07, 12, bx - ux * 0.02, qy - uy * 0.02, qz - uz * 0.02, rx, 0, rz);
+      b.cyl('S', rArm * 0.92, rArm * 1.08, len + 0.1, 12, cx, cy, cz, rx, 0, rz);
+    }
+  }
+  if (war) {
+    b.cyl('PD', R * 1.12, R * 1.04, 0.09, 10, nx, ny, nz, 1.0, 0, 0);
+    for (const sd of [-1, 1]) b.cbox('L', 0.06, 0.12, R * 1.2, nx + sd * R * 1.06, ny + 0.02, nz - 0.02, 0.015, 0.4, 0, sd * -0.2);
+  } else {
+    b.torus('cream', R * 0.96, 0.038 * Math.min(1.3, hs * 0.8), nx, ny, nz, Math.PI / 2 + 1.0, 0, 0, 14);
+    b.ball('SL', R * 0.56, 0, nx, ny - R * 0.28, nz + R * 0.52, 1.1, 0.72, 0.85);
+  }
+  const m = b.build(mat); m.name = 'neckCollar'; return m;
+}
+
 // A fixed joint on the body at each shoulder, reaching from the body's side out to the arm's pivot, so the arm
 // is plugged into something at every pose (the arm's own shoulder ball turns inside it).
 export function shoulderJoint(side, C, SK, pal, mat, armX = C.shoulderX) {
@@ -283,11 +367,12 @@ export function packPlate(x, y, z, sc, pal, mat, reach = 0) {
   else { b.rbox('SL', 0.6 * sc, 0.48 * sc, 0.18, x, y, z, 0.07); b.torus('K', 0.2 * sc, 0.03, x, y, z - 0.08, 0, 0, 0, 10); for (const sx of [-1, 1]) b.cyl('wood', 0.035, 0.035, 0.2, 6, x + sx * 0.24 * sc, y, z - 0.06, Math.PI / 2); }
   const m = b.build(mat); m.name = 'packPlate'; return m;
 }
+const _ti = new THREE.Matrix4(), _tm = new THREE.Matrix4();
 // The highest surface of a part near a point (in the part's own frame), for standing crests and trim on real geometry.
 export function topAt(obj, x, z, r = 0.22, fallback = 0.8, hullOnly = false) {
   obj.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(), m = new THREE.Matrix4(); let y = -Infinity;
-  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position, n = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < n; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
+  _ti.copy(obj.matrixWorld).invert(); let y = -Infinity;
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; _tm.multiplyMatrices(_ti, o.matrixWorld); const a = o.geometry.attributes.position, n = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < n; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(_tm); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
   return y > -Infinity ? y : fallback;
 }
 

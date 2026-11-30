@@ -162,6 +162,7 @@ body:has(#fade.on .veil-card) #hp-build { opacity: 0 !important; pointer-events:
   z-index: 75;
   overflow: hidden;
   pointer-events: none;
+  contain: strict;
 }
 #door-wipe .dw-leaf {
   position: absolute;
@@ -171,6 +172,7 @@ body:has(#fade.on .veil-card) #hp-build { opacity: 0 !important; pointer-events:
   display: flex;
   flex-direction: column;
   will-change: transform;
+  contain: layout paint;
 }
 #door-wipe .dw-l { left: 0; transform: translateX(-104%); }
 #door-wipe .dw-r { right: 0; transform: translateX(104%); }

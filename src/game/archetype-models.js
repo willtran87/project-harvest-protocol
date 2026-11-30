@@ -112,6 +112,24 @@ const FRAME = {
     t.gball(war ? 'G' : 0x9ae8ff, 2.4, 0.09, 0, 0, y, z + 0.06);
     for (const s of [1, -1]) t.cyl('K', 0.05, 0.05, 0.5, 5, s * R * 0.7, D.top - 0.1, z + 0.1);
   },
+  // twin crossed cleaver crests on the shoulders and a horned brow: built to rush in and swing
+  brawl(D, h, t, war) {
+    for (const s of [1, -1]) {
+      t.cbox('B', 0.1, 0.95, 0.48, s * D.cw * 0.85, D.top + 0.38, D.bz + 0.05, 0.02, -0.35, 0, s * -0.28);
+      t.cbox('L', 0.12, 0.14, 0.54, s * D.cw * 0.92, D.top + 0.78, D.bz + 0.02, 0.02, -0.35, 0, s * -0.28);
+      h.cone('B', 0.08, 0.36, 5, s * D.hw * 0.75, D.ht + 0.06, D.hf - 0.05, 0.35, 0, s * -0.55);
+    }
+    if (war) t.gbox('G', 2.4, D.cw * 1.1, 0.06, 0.05, 0, D.cy + 0.22, D.fz + 0.03);
+  },
+  // a rack of snare rings and twin launcher prongs over the shoulders
+  trapper(D, h, t, war) {
+    const z = D.bz - 0.18, y = D.cy + 0.28;
+    for (let i = 0; i < 3; i++) t.torus('B', 0.36, 0.055, (i - 1) * 0.34, y + 0.2, z, 0, 0.4, 0, 12);
+    for (const s of [1, -1]) {
+      t.cyl('K', 0.06, 0.09, 0.85, 6, s * D.cw * 0.65, D.top + 0.28, D.fz - 0.1, 0.85);
+      t.gball(war ? 'G' : 0xf09020, 2.3, 0.08, 0, s * D.cw * 0.65, D.top + 0.56, D.fz + 0.22);
+    }
+  },
 };
 
 const SMALL = {
@@ -141,6 +159,12 @@ const SMALL = {
   mine(b, war) {
     b.cyl('K', 0.05, 0.05, 0.3, 5, 0, 1.45, 0); b.gball(war ? 'G' : 0xffd84a, 3, 0.14, 0, 0, 1.65, 0);
     b.torus('B', 0.74, 0.06, 0, 0.72, 0, HPI, 0, 0, 12);
+  },
+  // open jaws / tart ring lying low to catch a foot
+  snare(b, war) {
+    b.torus('B', 0.92, 0.09, 0, 0.38, 0, HPI, 0, 0, 12);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; b.cone('L', 0.09, 0.28, 4, Math.sin(a) * 0.88, 0.54, Math.cos(a) * 0.88, 0, 0, 0); }
+    b.gball(war ? 0xe050ff : 0xf09020, 2.6, 0.18, 0, 0, 0.95, 0);
   },
 };
 

@@ -25,8 +25,8 @@ export const SQUADS = {
     counter: ['Send the one with the flag home and the queue falls apart.', 'DROP THE FLAGGED LEADER. THE LINE BREAKS.'],
     hint: ['Tabs: "A Breakfast Queue. The one with the flag keeps it in step. Send the flag home and the queue falls apart."', 'T.A.B.S.: SKIRMISH LINE. THE FLAGGED FRAME COMMANDS IT. DROP THE LEADER AND THE LINE BREAKS.'],
     slots: [
-      { role: 'front', kinds: ['grunt', 'flak', 'flamer', 'a_split', 'a_hook', 'heavy'], n: [2, 4], lead: 2 },
-      { role: 'ranged', kinds: ['bomber', 'sniper', 'blinker', 'a_spot'], n: [0, 1], lead: 0 },
+      { role: 'front', kinds: ['grunt', 'flak', 'flamer', 'a_brawl', 'a_split', 'a_hook', 'heavy'], n: [2, 4], lead: 2 },
+      { role: 'ranged', kinds: ['bomber', 'sniper', 'blinker', 'a_spot', 'a_trapper'], n: [0, 1], lead: 0 },
     ],
     range: 11, near: 4.5, speed: 3.6, min: 2,
     terrain: { corridor: 1.2, open: 1, high: 0.7, interior: 1.1 },
@@ -37,8 +37,8 @@ export const SQUADS = {
     counter: ['Keep something solid on one side and see to them one at a time.', 'PUT COVER ON ONE SIDE. KILL ONE AT A TIME.'],
     hint: ['Tabs: "A Tag Team. They come at you from both sides at once. Keep a wall on one side and see to them one at a time."', 'T.A.B.S.: HUNTER PAIR. THEY SPLIT AND CLOSE FROM BOTH FLANKS. PUT COVER ON ONE SIDE. KILL ONE AT A TIME.'],
     slots: [
-      { role: 'flank', kinds: ['flak', 'blinker', 'flamer', 'a_jump', 'a_hook', 'grunt'], n: [2, 2], lead: 2 },
-      { role: 'front', kinds: ['grunt', 'a_split'], n: [0, 1], lead: 0 },
+      { role: 'flank', kinds: ['flak', 'blinker', 'flamer', 'a_brawl', 'a_jump', 'a_hook', 'grunt'], n: [2, 2], lead: 2 },
+      { role: 'front', kinds: ['grunt', 'a_split', 'a_brawl'], n: [0, 1], lead: 0 },
     ],
     range: 9, near: 0, speed: 5, min: 2,
     terrain: { corridor: 0.4, open: 1.5, high: 0.8, interior: 0.7 },
@@ -49,9 +49,9 @@ export const SQUADS = {
     counter: ['Step off each stripe in turn and let them meet a wall.', 'ONE LANE AT A TIME. BAIT THEM INTO WALLS. SPLASH THE SCREEN.'],
     hint: ['Tabs: "A Stampede Party. They run their stripes one after another, never all together. Step off each stripe in turn, and let them meet a wall."', 'T.A.B.S.: RAM PACK. THEY RUN THEIR LANES IN SEQUENCE BEHIND A SWARM SCREEN. LEAVE EACH LANE. BAIT THEM INTO WALLS.'],
     slots: [
-      { role: 'front', kinds: ['charger'], n: [1, 3], lead: 3 },
+      { role: 'front', kinds: ['charger', 'a_brawl'], n: [1, 3], lead: 3 },
       { role: 'screen', kinds: ['swarm', 'scuttler', 'hopper'], n: [0, 6], lead: -1 },
-      { role: 'front', kinds: ['roller', 'grunt'], n: [0, 2], lead: 0 },
+      { role: 'front', kinds: ['roller', 'grunt', 'a_brawl'], n: [0, 2], lead: 0 },
     ],
     range: 15, near: 6, speed: 4.2, min: 1, gap: 4.4,
     terrain: { corridor: 1.5, open: 1.2, high: 0.4, interior: 0.5 },
@@ -64,7 +64,7 @@ export const SQUADS = {
     slots: [
       { role: 'wall', kinds: ['shield', 'a_wall'], n: [2, 3], lead: 1 },
       { role: 'siege', kinds: ['mortar', 'bomber', 'heavy'], n: [0, 1], lead: 3 },
-      { role: 'ranged', kinds: ['sniper', 'a_spot', 'a_tether', 'blinker'], n: [0, 1], lead: 2 }, // straight-shooters wait behind the closed wall; it opens for their volley
+      { role: 'ranged', kinds: ['sniper', 'a_spot', 'a_tether', 'a_trapper', 'blinker'], n: [0, 1], lead: 2 }, // straight-shooters wait behind the closed wall; it opens for their volley
       { role: 'support', kinds: ['medic', 'a_conduct', 'a_relink'], n: [0, 1], lead: 2 },
       { role: 'front', kinds: ['grunt', 'flamer'], n: [0, 1], lead: 0 },
     ],
@@ -94,7 +94,7 @@ export const SQUADS = {
     slots: [
       { role: 'siege', kinds: ['mortar', 'bomber'], n: [1, 2], lead: 3 },
       { role: 'guard', kinds: ['grunt', 'flak', 'flamer', 'shield', 'heavy'], n: [1, 2], lead: 0, ward: 'siege' },
-      { role: 'support', kinds: ['a_spot', 'a_lull', 'a_hazard', 'a_miner', 'a_jam'], n: [0, 1], lead: 0 }, // (a_jam: the battery hides in a blanked patch of the minimap)
+      { role: 'support', kinds: ['a_spot', 'a_lull', 'a_hazard', 'a_miner', 'a_trapper', 'a_jam'], n: [0, 1], lead: 0 }, // (a_jam: the battery hides in a blanked patch of the minimap)
     ],
     range: 27, near: 14, speed: 3.2, min: 2,
     terrain: { corridor: 0.7, open: 1.5, high: 1.4, interior: 0.3 },
@@ -134,7 +134,7 @@ export function teachOf(id) { return SQUAD_PLAN[id] || null; }
 export function allowedFor(id) { const k = ORDER.indexOf(id); if (k < 0) return SQUAD_IDS.slice(); return SQUAD_IDS.filter((t) => ORDER.indexOf(SQUADS[t].first) <= k); }
 
 // An elite anchors the formation built round what it does (by its base kind).
-export const ELITE_ANCHOR = { grunt: 'line', a_split: 'line', flak: 'hunters', flamer: 'hunters', blinker: 'hunters', a_jump: 'hunters', a_hook: 'hunters', charger: 'pack', shield: 'wall', heavy: 'wall', sniper: 'nest', mortar: 'battery', bomber: 'battery', medic: 'cell', carrier: 'cell', a_conduct: 'cell', a_miner: 'battery' };
+export const ELITE_ANCHOR = { grunt: 'line', a_split: 'line', a_brawl: 'hunters', flak: 'hunters', flamer: 'hunters', blinker: 'hunters', a_jump: 'hunters', a_hook: 'hunters', charger: 'pack', shield: 'wall', heavy: 'wall', sniper: 'nest', mortar: 'battery', bomber: 'battery', medic: 'cell', carrier: 'cell', a_conduct: 'cell', a_miner: 'battery', a_trapper: 'wall' };
 
 // Every number here is a knob.
 export const FORM = {
@@ -147,7 +147,7 @@ export const FORM = {
   lag: 2.6,                      // a front-row member this far off its slot makes the whole formation wait
   rowW: 0.55,                    // ...and its width
   rowY: 0.45,                    // ...and its height above the floor (clear of decals, splats and craters)
-  flag: { k: 1.15, tall: 1.6, raised: 1.3 }, // the leader's flag: overall size, extra height, and how much higher it stands just after a lock
+  flag: { k: 1.08, tall: 1.14, raised: 1.24 }, // the leader's dorsal standard: overall size, vertical proportion, and crest lift on lock / command order
   face: 3.5,                     // radians a second a holding member turns to face where its formation faces (they turn together)
   rowShow: 7.5,                // the formation line on the ground joins neighbours in the front row up to this far apart
   holdAnyway: 4,                 // ...but once its anchor has been in range this long it holds there anyway (a member stuck behind a wall cannot keep it marching for ever)
@@ -163,7 +163,7 @@ export const FORM = {
   charge: { gap: 1.2, hold: 0.6 }, // seconds between one charger finishing and the next starting; how long the others are held back each check
   guard: { ahead: 2.9, w: 0.9, side: 1.7, hop: 9 },
   hunt: { side: 11, T: 5.5, strike: 5.5, near: 4 },
-  leader: { hull: 1.5, brokenT: 9, stagger: 0.9, mid: true }, // hull: only if data/tough.js has no `lead` of its own; mid: an elite leader gets the mid-boss kit (miniboss.js attachMid)
+  leader: { hull: 1.5, scale: 1.28, eliteScale: 1.12, reformScale: 1.2, radK: 0.5, dmg: 1.28, rate: 1.18, orderEvery: 8.5, orderT: 3.5, orderDmg: 1.16, orderSpd: 1.14, brokenT: 9, stagger: 0.95, mid: true }, // hull: only if data/tough.js has no `lead` of its own; scale/dmg/rate/order*: commander stature, punch, and squad rally call; mid: an elite leader gets the mid-boss kit (miniboss.js attachMid)
   buff: { reach: 17, n: 2, haste: 1.25, hasteCd: 1.3, ward: 0.6, heal: 0.03 }, // heal: share of hull a second (supports that are not menders)
   watch: { r: 34, wind: 0.75, dmg: 24, len: 39, wid: 1.7, cd: 5.5, shove: 6 }, // r: how far the watcher sees; wind: the marked lane's count-down before the shot (never under 0.7)
   combo: { slowR: 4.4, slowT: 4, every: 7 },

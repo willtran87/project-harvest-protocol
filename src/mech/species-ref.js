@@ -735,5 +735,39 @@ export const REF = {
    "Salsa Crest Gecko",
    "Market-Bowl Basilisk"
   ]
+ },
+ "sundae_giraffe": {
+  "name": "Sundae Giraffe",
+  "rarity": "rare",
+  "traits": [
+   "sweet",
+   "breakfast"
+  ],
+  "role": "Tall Spotter",
+  "ability": "formation_captain",
+  "abilityText": "Lookout rally",
+  "forms": [
+   "Sundae Calf",
+   "Sundae Giraffe",
+   "Parfait Spire",
+   "Cherry-Top Sovereign"
+  ]
+ },
+ "matcha_frog": {
+  "name": "Matcha Frog",
+  "rarity": "uncommon",
+  "traits": [
+   "fresh",
+   "sweet"
+  ],
+  "role": "Calm Hopper",
+  "ability": "cleanse",
+  "abilityText": "Whisked calm",
+  "forms": [
+   "Matcha Tadpole",
+   "Matcha Frog",
+   "Whisked Bullfrog",
+   "Tea-House Sage"
+  ]
  }
 };

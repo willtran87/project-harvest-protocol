@@ -207,17 +207,72 @@ export const SETPIECES = {
   },
   // Food truck / wrecked carrier
   truck(b, P, r, horror) {
+    const dark = horror ? 0x121316 : 0x282422, chr = horror ? 0x7c8490 : 0xdadce2;
     if (horror) {
-      b.cbox(P.metal, 5.6, 1.8, 2.6, 0, 1.3, 0, 0.2, 0, 0, 0.06); b.cbox(P.metalD, 1.8, 1.2, 2.4, 2.2, 2.5, 0, 0.14, 0, 0, 0.06); b.box(0x101114, 0.1, 0.6, 1.8, 3.12, 2.6, 0);
-      for (const x of [-1.9, 0, 1.9]) for (const z of [-1.3, 1.3]) b.axle(0x121316, 0.6, 0.5, 10, x, 0.56, z);
-      b.cyl(P.metalD, 0.2, 0.2, 2.6, 6, -1.4, 2.5, 0.4, 0, 0, 1.2); b.gbox(P.glow, 1.4, 0.2, 0.2, 0.06, 3.0, 1.2, 0.9); for (let i = 0; i < 4; i++) b.box(P.accent, 0.5, 0.2, 0.03, -2 + i, 1.2, 1.32, 0, 0, 0.78);
+      // Wrecked 6x6 APC carrier: canted hull, sloped glacis cab, armored bogies, turret with bent barrel, jerry cans & scorch
+      b.cbox(dark, 5.4, 0.28, 2.36, -0.1, 0.52, 0, 0.05, 0, 0, 0.06);
+      b.cbox(P.metal, 4.3, 1.76, 2.58, -0.55, 1.36, 0, 0.16, 0, 0, 0.06);
+      b.tbox(P.metalD, 1.56, 1.56, 2.46, 0.72, 0.86, 2.15, 1.38, 0, 0, 0, 0.06, -0.16, 0);
+      b.tbox(P.metalD, 1.4, 0.72, 2.28, 0.8, 0.84, 2.02, 2.32, 0, 0, 0, 0.06, -0.12, 0);
+      b.box(0x101114, 0.08, 0.42, 1.76, 2.68, 2.34, 0, 0, 0, -0.18);
+      b.gbox(P.glow, 1.6, 0.09, 0.16, 0.66, 2.7, 2.34, 0.42);
+      b.cbox(P.metalD, 0.24, 0.28, 2.66, 2.92, 0.68, 0, 0.04);
+      for (const x of [-1.95, -0.25, 1.65]) for (const s of [-1, 1]) {
+        b.cbox(P.metalD, 1.06, 0.42, 0.14, x, 0.74, s * 1.33, 0.04);
+        b.cyl(dark, 0.54, 0.54, 0.34, 12, x, 0.54, s * 1.24, H);
+        b.cyl(P.metal, 0.3, 0.3, 0.38, 8, x, 0.54, s * 1.24, H);
+        b.cyl(chr, 0.13, 0.13, 0.42, 6, x, 0.54, s * 1.24, H);
+      }
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 3; i++) b.box(dark, 0.48, 0.16, 0.06, -1.8 + i * 1.05, 1.68, s * 1.3);
+        for (let i = 0; i < 5; i++) b.box(i % 2 ? P.accent : dark, 0.44, 0.18, 0.04, -2.1 + i * 0.46, 0.92, s * 1.31);
+      }
+      // Roof turret cupola + bent cannon barrel + rear jerry cans & open ramp slab
+      b.cyl(P.metalD, 0.62, 0.7, 0.36, 10, -0.65, 2.38, 0.08, 0, 0, 0.08);
+      b.cyl(dark, 0.11, 0.14, 2.35, 8, -1.55, 2.56, 0.32, 0.15, 0.22, 1.28);
+      b.cbox(0x4c5a3a, 0.24, 0.48, 0.36, -2.78, 1.18, 0.62, 0.03);
+      b.cbox(0x4c5a3a, 0.24, 0.48, 0.36, -2.78, 1.18, -0.62, 0.03);
+      b.gbox(P.glow, 1.5, 0.08, 0.2, 0.28, 2.86, 1.06, 0.86);
       b.cyl(0x0c0a0c, 1.6, 1.6, 0.02, 10, -1, 0.012, 1.8);
     } else {
-      b.cbox(P.cloth2, 5.2, 2.2, 2.4, 0, 1.6, 0, 0.2); b.box(P.cloth1, 5.24, 0.6, 2.44, 0, 0.9, 0); b.cbox(P.cloth3, 1.4, 1.4, 2.2, 2.0, 1.5, 0, 0.14); b.box(0xbfefff, 0.1, 0.7, 1.7, 2.72, 1.8, 0);
-      for (const x of [-1.6, 1.7]) for (const z of [-1.2, 1.2]) b.axle(0x2a2a30, 0.5, 0.4, 10, x, 0.5, z);
-      b.box(P.metalD, 2.4, 0.9, 0.1, -0.8, 1.9, 1.22); b.box(P.glow2, 2.2, 0.7, 0.1, -0.8, 1.9, 1.24); for (let i = 0; i < 8; i++) b.box(i % 2 ? P.cloth2 : P.cloth1, 0.36, 0.08, 1.2, -1.9 + i * 0.32, 2.7, 1.7, 0.3);
-      b.box(P.wood, 2.4, 0.1, 0.5, -0.8, 1.4, 1.46); for (let i = 0; i < 4; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.16, 0, -1.6 + i * 0.5, 1.6, 1.46);
-      b.ball(P.food1, 0.7, 1, -1, 3.2, 0, 1, 0.8, 1); b.cyl(P.cloth2, 0.5, 0.2, 0.6, 8, -1, 2.84, 0);
+      // Gourmet Market Food Truck: stepped raked cab, grille, mirrors, hubbed wheels, kitchen counter, awning & roof steamer
+      b.cbox(dark, 5.0, 0.24, 2.16, 0.1, 0.54, 0, 0.04);
+      b.cbox(P.cloth2, 3.9, 2.16, 2.4, -0.68, 1.62, 0, 0.16);
+      b.cbox(P.cloth3, 1.52, 1.08, 2.28, 1.98, 1.12, 0, 0.12);
+      b.tbox(0xfff8ec, 1.4, 0.94, 2.2, 0.88, 0.78, 1.92, 2.06, 0, 0, 0, 0, -0.14, 0);
+      b.box(P.cloth1, 3.96, 0.48, 2.44, -0.68, 0.88, 0);
+      b.cbox(chr, 0.18, 0.2, 2.38, 2.78, 0.62, 0, 0.04);
+      b.cbox(chr, 0.18, 0.2, 2.44, -2.68, 0.62, 0, 0.04);
+      // Cab windscreen, radiator grille, headlights & wing mirrors
+      b.box(dark, 0.07, 0.62, 1.82, 2.58, 2.04, 0, 0, 0, 0.22);
+      b.box(0xbfefff, 0.08, 0.54, 1.72, 2.59, 2.04, 0, 0, 0, 0.22);
+      b.cbox(dark, 0.06, 0.38, 1.04, 2.75, 1.02, 0, 0.02);
+      for (let k = -1; k <= 1; k++) b.box(chr, 0.07, 0.035, 0.92, 2.76, 1.02 + k * 0.1, 0);
+      for (const s of [-1, 1]) {
+        b.box(0xbfefff, 0.78, 0.48, 0.06, 1.92, 2.04, s * 1.11);
+        b.cbox(chr, 0.08, 0.22, 0.12, 2.38, 1.98, s * 1.24, 0.02);
+        b.gball(0xffe9a8, 1.8, 0.12, 0, 2.76, 1.04, s * 0.82);
+        b.gbox(0xff4a3a, 1.8, 0.06, 0.14, 0.22, -2.65, 0.88, s * 0.88);
+        for (const x of [-1.58, 1.82]) {
+          b.cbox(0xfff8ec, 0.98, 0.36, 0.14, x, 0.72, s * 1.22, 0.04);
+          b.cyl(dark, 0.48, 0.48, 0.32, 12, x, 0.48, s * 1.12, H);
+          b.cyl(0xfff8ec, 0.28, 0.28, 0.36, 8, x, 0.48, s * 1.12, H);
+          b.cyl(chr, 0.12, 0.12, 0.4, 6, x, 0.48, s * 1.12, H);
+        }
+      }
+      // Serving window, counter, menu board, awning & rear propane tanks
+      b.box(dark, 2.38, 0.94, 0.08, -0.72, 1.92, 1.2);
+      b.box(P.glow2, 2.22, 0.78, 0.08, -0.72, 1.92, 1.22);
+      b.cbox(0x2a3430, 0.48, 0.76, 0.06, 0.72, 1.92, 1.22, 0.02);
+      b.cbox(P.wood, 2.52, 0.1, 0.48, -0.72, 1.42, 1.42, 0.02);
+      for (let i = 0; i < 4; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.14, 0, -1.52 + i * 0.52, 1.56, 1.44);
+      for (let i = 0; i < 8; i++) b.box(i % 2 ? P.cloth2 : P.cloth1, 0.34, 0.07, 1.16, -1.92 + i * 0.34, 2.62, 1.66, 0.28);
+      for (const s of [-0.42, 0.42]) b.cyl(0xd8dce4, 0.18, 0.18, 0.68, 8, -2.76, 1.12, s);
+      // Roof AC unit + giant bamboo steamer & bao sign
+      b.cbox(0xfff8ec, 0.86, 0.22, 0.92, 0.42, 2.8, 0, 0.04);
+      b.cyl(0xd9a066, 0.78, 0.82, 0.38, 12, -1.05, 2.88, 0);
+      b.torus(0xb87c44, 0.8, 0.045, -1.05, 3.06, 0, H, 0, 0, 12);
+      for (const [bx, bz] of [[-1.25, -0.18], [-0.82, -0.16], [-1.05, 0.24]]) b.ball(0xfffbe8, 0.28, 1, bx, 3.18, bz, 1, 0.78, 1);
     }
     return { hx: 2.9, hz: 1.4, h: 3 };
   },
@@ -276,10 +331,42 @@ export const BREAKABLES = {
     return { hx: 0.5, hz: 0.5, h: 1.25, hp: 28, scrap: 2, colors: [horror ? P.metalD : P.wood, horror ? P.accent : P.woodD], splat: horror ? 0x0c0a0c : [0xd8442f, 0xf2c14e, 0x8a48b0][r.int(0, 2)] };
   },
   dcart(b, P, r, horror) {
-    b.cbox(P.wood, 2.4, 0.5, 1.2, 0, 0.9, 0, 0.05); b.box(P.woodD, 2.5, 0.1, 1.3, 0, 1.16, 0); for (const x of [-0.8, 0.8]) for (const z of [-0.66, 0.66]) b.axle(horror ? 0x121316 : P.woodD, 0.44, 0.1, 10, x, 0.46, z);
-    b.box(P.woodD, 0.1, 0.1, 1.4, 1.5, 0.9, 0); b.box(P.woodD, 0.5, 0.08, 0.08, 1.36, 0.9, 0.6); b.box(P.woodD, 0.5, 0.08, 0.08, 1.36, 0.9, -0.6);
-    if (horror) { b.cbox(P.metalD, 1.0, 0.6, 0.8, -0.5, 1.5, 0, 0.05); b.gbox(P.glow, 1.8, 0.2, 0.1, 0.03, -0.5, 1.6, 0.41); b.cbox(P.metal, 0.7, 0.4, 0.7, 0.6, 1.4, 0.1, 0.05); }
-    else { for (let i = 0; i < 9; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.2, 0, -0.9 + (i % 5) * 0.45, 1.36 + Math.floor(i / 5) * 0.2, -0.3 + (i % 3) * 0.3); for (const x of [-1.1, 1.1]) b.cyl(P.woodD, 0.04, 0.04, 1.3, 4, x, 1.8, 0.56); for (let i = 0; i < 6; i++) b.box(i % 2 ? P.cloth2 : P.cloth1, 0.4, 0.06, 1.3, -1.0 + i * 0.4, 2.44, 0.3, 0.2); }
+    const frameC = horror ? P.metalD : P.wood, trimC = horror ? P.metal : P.woodD, chr = horror ? 0x7c8490 : 0xd8a84a;
+    b.cbox(frameC, 2.38, 0.44, 1.2, 0, 0.9, 0, 0.05);
+    b.box(trimC, 2.48, 0.1, 1.3, 0, 1.14, 0);
+    for (const s of [-1, 1]) {
+      b.box(trimC, 2.0, 0.08, 0.08, 0, 0.62, s * 0.5);
+      b.cyl(trimC, 0.045, 0.045, 0.56, 6, 1.38, 0.92, s * 0.54, 0, 0, -1.35);
+      // Correctly oriented wheels rolling along X (axis along Z) with rims, spokes & brass/steel hubs
+      for (const x of [-0.78, 0.78]) {
+        const wz = s * 0.66;
+        if (horror) {
+          b.cyl(0x14161c, 0.42, 0.42, 0.14, 10, x, 0.42, wz, H);
+          b.cyl(P.metal, 0.24, 0.24, 0.17, 8, x, 0.42, wz, H);
+          b.cyl(chr, 0.1, 0.1, 0.2, 6, x, 0.42, wz, H);
+        } else {
+          b.torus(trimC, 0.39, 0.055, x, 0.44, wz, 0, 0, 0, 12);
+          b.torus(chr, 0.42, 0.02, x, 0.44, wz, 0, 0, 0, 12);
+          b.cyl(chr, 0.1, 0.1, 0.16, 8, x, 0.44, wz, H);
+          for (let k = 0; k < 3; k++) b.box(P.wood, 0.04, 0.72, 0.04, x, 0.44, wz, 0, 0, k * 1.047);
+        }
+      }
+    }
+    b.cyl(trimC, 0.045, 0.045, 1.24, 6, 1.62, 0.98, 0, H);
+    b.box(trimC, 0.08, 0.48, 0.08, 1.06, 0.28, 0);
+    if (horror) {
+      b.cbox(P.metalD, 1.04, 0.58, 0.84, -0.48, 1.46, 0, 0.05);
+      b.box(P.accent, 1.08, 0.08, 0.88, -0.48, 1.56, 0);
+      b.gbox(P.glow, 1.9, 0.26, 0.1, 0.04, -0.48, 1.56, 0.44);
+      b.cbox(P.metal, 0.72, 0.44, 0.72, 0.58, 1.38, 0.06, 0.05);
+      b.cyl(0x4c5a3a, 0.18, 0.18, 0.52, 8, 0.58, 1.44, -0.34);
+    } else {
+      for (const cx of [-0.62, 0.48]) b.cbox(P.woodD, 0.92, 0.22, 0.96, cx, 1.26, 0, 0.03);
+      for (let i = 0; i < 9; i++) b.ball([P.food1, P.food2, P.food3][i % 3], 0.19, 0, -0.9 + (i % 5) * 0.45, 1.42 + Math.floor(i / 5) * 0.18, -0.28 + (i % 3) * 0.28);
+      for (const x of [-1.08, 1.08]) for (const z of [-0.54, 0.54]) b.cyl(P.woodD, 0.038, 0.038, 1.28, 5, x, 1.8, z);
+      for (let i = 0; i < 6; i++) b.box(i % 2 ? P.cloth2 : P.cloth1, 0.42, 0.07, 1.38, -1.05 + i * 0.42, 2.44, 0.08, 0.18);
+      b.gball(0xffe6a0, 1.9, 0.1, 0, 1.08, 2.18, 0.58);
+    }
     return { hx: 1.25, hz: 0.66, h: horror ? 1.8 : 2.4, hp: 70, scrap: 8, colors: [P.wood, P.woodD, horror ? P.metal : P.food1, horror ? P.metalD : P.food2] };
   },
   dpot(b, P, r, horror) {
@@ -383,11 +470,33 @@ Object.assign(BREAKABLES, {
 Object.assign(BREAKABLES, {
   // Balloon cart (market) / gas canister rack (war): pops, and sets off its neighbours.
   dballoon(b, P, r, horror) {
-    b.cbox(P.wood, 0.9, 0.5, 0.6, 0, 0.45, 0, 0.04); for (const x of [-0.36, 0.36]) b.cyl(P.woodD, 0.2, 0.2, 0.08, 8, x, 0.2, 0.34, Math.PI / 2);
+    const frameC = horror ? P.metalD : P.wood, trimC = horror ? P.metal : P.woodD, chr = horror ? 0x7c8490 : 0xd8a84a;
+    b.cbox(frameC, 0.92, 0.44, 0.62, 0, 0.44, 0, 0.04);
+    b.box(trimC, 0.98, 0.07, 0.68, 0, 0.68, 0);
+    for (const s of [-1, 1]) {
+      for (const x of [-0.34, 0.34]) {
+        b.cyl(horror ? 0x14161c : trimC, 0.22, 0.22, 0.08, 10, x, 0.22, s * 0.34, H);
+        b.cyl(chr, 0.09, 0.09, 0.1, 6, x, 0.22, s * 0.34, H);
+      }
+      b.cyl(trimC, 0.03, 0.03, 0.56, 5, -0.52, 0.78, s * 0.24, 0, 0, 0.35);
+    }
+    b.cyl(trimC, 0.032, 0.032, 0.54, 6, -0.62, 1.02, 0, H);
+    if (!horror) {
+      b.cyl(0x3aa0c0, 0.12, 0.12, 0.62, 8, -0.34, 0.96, 0);
+      b.cyl(chr, 0.06, 0.08, 0.1, 6, -0.34, 1.31, 0);
+    } else {
+      b.box(P.accent, 0.88, 0.06, 0.64, 0, 1.04, 0);
+    }
     for (let i = 0; i < 5; i++) {
       const x = -0.3 + i * 0.15, top = 1.7 + (i % 2) * 0.4 + (i === 2 ? 0.3 : 0);
-      if (horror) { b.cyl(P.metalD, 0.1, 0.1, 0.6, 6, x * 1.6, 1.0, 0); b.gbox(P.accent, 1.8, 0.06, 0.06, 0.03, x * 1.6, 1.1, 0.11); }
-      else { b.cyl(0xfffbe8, 0.01, 0.01, top - 0.7, 3, x, (top + 0.7) / 2, 0); b.ball([0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff][i], 0.24, 1, x * 1.8, top, (i % 2) * 0.16, 1, 1.2, 1); }
+      if (horror) {
+        b.cyl(i % 2 ? 0x7a2a24 : P.metalD, 0.105, 0.105, 0.68, 8, x * 1.45, 1.02, (i % 2 ? 0.1 : -0.1));
+        b.cyl(chr, 0.05, 0.06, 0.1, 6, x * 1.45, 1.4, (i % 2 ? 0.1 : -0.1));
+        b.gbox(P.accent, 1.8, 0.06, 0.06, 0.03, x * 1.45, 1.12, (i % 2 ? 0.21 : 0.01));
+      } else {
+        b.cyl(0xfffbe8, 0.012, 0.012, top - 0.7, 3, x, (top + 0.7) / 2, 0);
+        b.ball([0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a, 0xc48aff][i], 0.24, 1, x * 1.8, top, (i % 2) * 0.16, 1, 1.2, 1);
+      }
     }
     return { hx: 0.48, hz: 0.34, h: 1.1, hp: 8, scrap: 2, explosive: true, blast: 2.6, dmg: 22, colors: [0xff5a7a, 0xffd84a, 0x6fd0ff, 0x8dff6a] };
   },

@@ -108,8 +108,22 @@ export function buildHostile(kind, pal, P, W, mat) {
       if (W) { for (const s of [-1, 1]) { b.cyl(D, 0.2, 0.2, 1.6, 6, s * 1.3, top + 0.7, -Ln * 0.4); b.gbox(0xd0f040, 1.6, 0.1, 0.9, 0.5, s * (Wd / 2 + 0.03), f + Hh * 0.5, -0.8); } }
       else { b.box(0xfff6dc, Wd * 1.03, 0.5, Ln * 0.6, 0, f + Hh * 0.55, -0.9); for (let i = 0; i < 3; i++) b.cyl(0xfff6dc, 0.6 - i * 0.05, 0.6 - i * 0.05, 0.08, 10, -0.9 + i * 0.9, top + 0.06 + i * 0.09, -0.6); }
     } else if (kind === 'bike') {
-      b.cbox(B, 0.7, 0.6, 0.6, 0, f + 0.55, -0.7, 0.1); b.cyl(D, 0.05, 0.05, 0.9, 5, 0, f + 0.85, 0.6, 0.4); b.box(D, 0.8, 0.06, 0.06, 0, f + 1.2, 0.78);
-      b.cbox(W ? M : 0x7a5a48, 0.4, 0.6, 0.4, 0, f + 1.05, -0.1, 0.1); b.ball(W ? D : 0xfff2d8, 0.24, 1, 0, f + 1.57, -0.05); if (W) b.gbox(G, 1.8, 0.3, 0.08, 0.1, 0, f + 1.57, 0.16); // the rider
+      b.tbox(A, 0.58, 0.44, 0.52, 0.58, 0.78, 0, f + 0.58, 0.68, -0.18);
+      b.cbox(B, 0.68, 0.54, 0.62, 0, f + 0.56, -0.7, 0.1);
+      b.cyl(D, 0.045, 0.045, 0.86, 5, 0, f + 0.84, 0.58, 0.36);
+      b.cyl(D, 0.035, 0.035, 0.84, 6, 0, f + 1.18, 0.74, 0, 0, H2);
+      for (const s of [-1, 1]) {
+        b.cyl(0x1a1c22, 0.048, 0.048, 0.16, 6, s * 0.38, f + 1.18, 0.74, 0, 0, H2);
+        b.cyl(W ? M : 0x7a5a48, 0.055, 0.065, 0.56, 5, s * 0.24, f + 1.16, 0.36, 1.12, 0, s * -0.18);
+      }
+      b.gball(W ? 0xff5a2a : 0xffe9a8, 2.1, 0.11, 0, 0, f + 0.78, 0.94);
+      b.cbox(W ? M : 0x7a5a48, 0.42, 0.58, 0.36, 0, f + 1.06, -0.08, 0.09, 0.2);
+      b.ball(W ? D : 0xf2c9a0, 0.22, 1, 0, f + 1.55, 0.0);
+      b.ball(W ? A : B, 0.24, 1, 0, f + 1.6, -0.03, 1, 0.76, 1.06);
+      if (W) {
+        b.gbox(G, 2.0, 0.28, 0.08, 0.08, 0, f + 1.56, 0.19);
+        b.torus(0xffd020, 0.2, 0.035, 0, f + 0.92, -0.82, H2, 0, 0, 8);
+      }
     } else if (kind === 'ram') {
       b.tbox(W ? D : 0xfff6dc, Wd * 1.22, 1.5, 1.0, 0.8, 0.3, 0, f + 0.6, Ln / 2 + 0.45, 0, 0, 0, 0, -0.35); b.box(W ? 0xffd020 : B, Wd * 1.24, 0.24, 0.3, 0, f, Ln / 2 + 0.95); // the plough
       for (const s of [-1, 1]) { b.cyl(D, 0.16, 0.2, 1.3, 6, s * 0.9, top + 0.5, -Ln * 0.3); b.gcyl(W ? 0xff6a20 : 0xfff0b0, 1.8, 0.12, 0.12, 0.1, 6, s * 0.9, top + 1.18, -Ln * 0.3); }
@@ -123,9 +137,13 @@ export function buildHostile(kind, pal, P, W, mat) {
   const built = buildKit({ kind: 'h_' + kind, ...S, lamp: S.lamp && W, palette: [A, W ? M : kind === 'van' || kind === 'carrier' ? 0xfff2d8 : B], accents: [B, W ? G : 0xffd84a], mat, dress }, P, W);
   const d = built.dims, f = d.floor, top = f + d.H, parts = built.parts;
   if (kind === 'carrier') parts.ramp = part((q) => {
-    q.cbox(W ? D : B, d.W * 0.88, 1.5, 0.14, 0, 0.75, 0, 0.04);
-    for (let k = 0; k < 4; k++) q.box(L, d.W * 0.72, 0.06, 0.17, 0, 0.28 + k * 0.32, 0);
-    for (const s of [-1, 1]) q.cyl(L, 0.04, 0.04, 1.35, 5, s * d.W * 0.38, 0.72, 0.08);
+    q.cbox(W ? D : B, d.W * 0.88, 1.52, 0.14, 0, 0.76, 0, 0.04);
+    for (const s of [-1, 1]) {
+      q.cbox(W ? M : 0xfff6dc, 0.14, 1.54, 0.2, s * d.W * 0.41, 0.77, 0, 0.02);
+      q.cyl(L, 0.045, 0.045, 1.38, 6, s * d.W * 0.36, 0.74, 0.09);
+      q.cyl(D, 0.055, 0.055, 0.24, 6, s * d.W * 0.3, 0.04, 0, 0, 0, H2);
+    }
+    for (let k = 0; k < 5; k++) q.box(W ? (k % 2 ? 0xffd020 : 0x16181c) : L, d.W * 0.72, 0.065, 0.18, 0, 0.22 + k * 0.28, 0);
   }, 0, f + 0.05, -d.L / 2 - 0.12);
   if (kind === 'crawler') parts.turret = part((q) => {
     if (W) {
@@ -142,12 +160,18 @@ export function buildHostile(kind, pal, P, W, mat) {
       q.gbox(G, 2.0, 0.34, 0.14, 0.26, 0.46, 0.92, 0.38);
       q.cbox(D, 1.4, 0.36, 0.42, 0, 0.52, -1.25, 0.04);
     } else {
-      q.cyl(0xfff6dc, 0.78, 0.88, 0.58, 12, 0, 0.34, 0.35);
-      q.torus(0xffd84a, 0.82, 0.06, 0, 0.58, 0.35, H2, 0, 0, 12);
-      q.cyl(0xffd84a, 0.22, 0.34, 2.55, 10, 0, 0.48, 1.95, H2);
-      for (const z of [1.15, 2.15]) q.torus(B, 0.29, 0.045, 0, 0.48, z, 0, 0, 0, 10);
-      q.cone(0xfff6dc, 0.38, 0.52, 8, 0, 0.48, 3.38, H2);
-      q.torus(B, 0.34, 0.05, 0, 0.48, 3.16, 0, 0, 0, 10);
+      q.cyl(0xfff6dc, 0.84, 0.94, 0.58, 14, 0, 0.32, 0.28);
+      q.torus(0xffd84a, 0.86, 0.06, 0, 0.58, 0.28, H2, 0, 0, 14);
+      q.ball(0xffffff, 0.62, 1, 0, 0.76, 0.28, 1, 0.65, 1);
+      q.ball(0xd8442f, 0.16, 1, 0, 1.18, 0.28);
+      for (const s of [-1, 1]) {
+        q.cyl(B, 0.24, 0.24, 0.52, 10, s * 0.76, 0.44, 0.2, 0, 0, H2);
+        q.cyl(0xffd84a, 0.07, 0.07, 1.2, 6, s * 0.42, 0.64, 1.28, H2);
+      }
+      q.cyl(0xffd84a, 0.24, 0.36, 2.55, 12, 0, 0.48, 1.95, H2);
+      for (const z of [1.15, 1.75, 2.35]) q.torus(B, 0.31 - (z - 1.15) * 0.03, 0.045, 0, 0.48, z, 0, 0, 0, 10);
+      q.cone(0xfff6dc, 0.4, 0.56, 10, 0, 0.48, 3.4, H2);
+      q.torus(B, 0.36, 0.05, 0, 0.48, 3.16, 0, 0, 0, 10);
     }
   }, 0, top + 0.9, 0.2);
   if (kind === 'relay') parts.mast = part((q) => {
@@ -160,15 +184,28 @@ export function buildHostile(kind, pal, P, W, mat) {
     if (!W) q.torus(0xffd84a, 0.62, 0.07, 0, 3.0, 0, 0.3);
   }, 0, f + d.H * 0.3 + 0.55, -1.2);
   if (kind === 'harvest') parts.scoop = part((q) => {
-    q.cbox(W ? D : B, d.W * 1.05, 0.52, 0.32, 0, 0, 1.3, 0.04);
-    q.axle(W ? 0x23262e : 0xffd84a, W ? 0.24 : 0.3, d.W * 0.96, 10, 0, -0.1, 1.44);
-    for (const s of [-1, 1]) { q.cbox(M, 0.22, 0.32, 1.55, s * 1.52, 0.08, 0.62, 0.04); q.cyl(L, 0.05, 0.05, 1.1, 5, s * 1.32, 0.34, 0.65, H2 - 0.28); }
-    if (W) { for (let i = 0; i < 7; i++) q.cone(L, 0.13, 0.52, 5, -1.44 + i * 0.48, -0.18, 1.58, H2 + 0.48); }
-    else { for (let i = 0; i < 5; i++) q.torus(0xfff6dc, 0.31, 0.04, -1.2 + i * 0.6, -0.1, 1.44, 0, H2, 0, 10); }
+    q.cbox(W ? D : B, d.W * 1.06, 0.56, 0.34, 0, 0.02, 1.3, 0.05);
+    q.axle(W ? 0x23262e : 0xffd84a, W ? 0.26 : 0.32, d.W * 0.96, 12, 0, -0.1, 1.46);
+    for (const s of [-1, 1]) {
+      q.cbox(M, 0.24, 0.38, 1.58, s * 1.54, 0.1, 0.62, 0.04);
+      q.cyl(L, 0.06, 0.07, 1.15, 6, s * 1.32, 0.36, 0.65, H2 - 0.28);
+      q.axle(L, 0.14, 0.18, 8, s * (d.W * 0.49), -0.1, 1.46);
+    }
+    if (W) {
+      for (let i = 0; i < 6; i++) q.box(i % 2 ? 0x16181c : 0xffd020, d.W * 0.16, 0.14, 0.05, -d.W * 0.4 + i * d.W * 0.16, 0.2, 1.48);
+      for (let i = 0; i < 7; i++) q.cone(L, 0.13, 0.54, 5, -1.44 + i * 0.48, -0.18, 1.6, H2 + 0.48);
+    } else {
+      for (let i = 0; i < 6; i++) q.torus(i % 2 ? 0xfff6dc : 0x9ad8ff, 0.32, 0.045, -1.25 + i * 0.5, -0.1, 1.46, 0, H2, 0, 10);
+    }
   }, 0, f + 0.25, d.L / 2 - 0.2);
   if (kind === 'van') parts.hatch = part((q) => {
-    q.cbox(W ? D : B, d.W * 0.86, 1.5, 0.12, 0, -0.75, 0, 0.04);
-    for (let k = 0; k < 3; k++) q.box(L, d.W * 0.72, 0.05, 0.14, 0, -0.35 - k * 0.4, 0);
+    q.cbox(W ? D : 0xfff6dc, d.W * 0.86, 1.52, 0.12, 0, -0.76, 0, 0.04);
+    q.cbox(W ? M : B, d.W * 0.76, 1.34, 0.14, 0, -0.76, 0, 0.03);
+    for (const s of [-1, 1]) {
+      q.cyl(L, 0.035, 0.035, 0.92, 5, s * d.W * 0.36, -0.52, 0.08, 0.22);
+      q.cbox(L, 0.12, 0.08, 0.16, s * d.W * 0.3, -0.03, 0, 0.02);
+    }
+    for (let k = 0; k < 4; k++) q.box(W ? (k % 2 ? 0x8ad840 : 0x16181c) : 0xfff6dc, d.W * 0.68, 0.06, 0.16, 0, -0.3 - k * 0.32, 0);
   }, 0, top - 0.1, -d.L / 2 - 0.1);
   for (const k of ['ramp', 'turret', 'mast', 'scoop', 'hatch']) if (parts[k]) { parts[k].traverse((o) => { if (o.isMesh) o.castShadow = true; }); built.body.add(parts[k]); }
   return built;

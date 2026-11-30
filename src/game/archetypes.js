@@ -54,22 +54,29 @@ export const ARCH_DEFS = {
   a_jam: { name: ['Steam Kettle', 'Jammer Drone'], arch: 'jam', ai: 'a_jam', hp: 46, speed: 6.5, radius: 0.65, scrap: 12, model: 'drone', fly: true, cost: 2, range: 26, pal: P(0xd8ecf4, 0x4a9ab8, 0xffffff, 0x5a6a78, 0x3ab8d8, 0x9ae8ff) },
   a_decoy: { name: ['Trickster', 'Spoof Drone'], arch: 'decoy', ai: 'a_decoy', hp: 34, speed: 7.5, radius: 0.6, scrap: 10, model: 'drone', fly: true, cost: 1.5, range: 24, pal: P(0xf4d8f0, 0xb86ad8, 0xffc8f4, 0x6a5a7a, 0xb04ad8, 0xe08aff) },
   a_lull: { name: ['Music Box', 'Lull Emitter'], arch: 'lull', ai: 'a_lull', hp: 150, speed: 2.4, radius: 0.95, scrap: 22, model: 'turret', cost: 3, range: 8, chorus: true, pal: P(0xe8d8f8, 0x9a7ad8, 0xc9a8ff, 0x625a7a, 0xa080ff, 0xb090ff) },
+  a_brawl: { name: ['Meat Mallet', 'Berserker Frame'], arch: 'brawl', ai: 'a_brawl', hp: 175, speed: 6.7, radius: 1.05, scrap: 26, scale: 0.88, cost: 4, range: 8, pal: P(0xf6c0b0, 0xd8442f, 0xff8a6a, 0x6e4a46, 0xd83a28, 0xff5a32),
+    lo: { legs: 'legs_trot', core: 'core_heavy', head: 'head_boar', arms: 'arms_claw', wl: 'w_tender', wr: 'w_cleaver' } },
+  a_trapper: { name: ['Syrup Slinger', 'Snare Frame'], arch: 'trapper', ai: 'a_trapper', hp: 165, speed: 5.8, radius: 1.0, scrap: 24, scale: 0.84, cost: 3.5, range: 20, pal: P(0xf6d898, 0xc8781e, 0xffb84a, 0x685648, 0xb84ad8, 0xe050ff),
+    lo: { legs: 'legs_crab', core: 'core_waffle', head: 'head_newt', arms: 'arms_tongs', wl: 'w_needle', wr: 'w_needle' } },
+  a_snare: { name: ['Sticky Tart', 'Jaw Snare'], arch: 'snare', ai: 'a_snare', hp: 26, speed: 0, radius: 0.55, scrap: 0, model: 'roller', scale: 0.55, cost: 0.25, base: 'swarm', pal: P(0xf6d898, 0xc8781e, 0xf09020, 0x58485e, 0xb84ad8, 0xe050ff) },
 };
 
 // For the balance pass: what each kind is for, where it could first appear, and its threat per second (the sim's unit: what a
 // standing player takes from one of them). `spawn` is the id to hand to battle.spawnGroup.
 export const ARCH_TABLE = [
+  { id: 'a_brawl', first: 'm1', threat: 8.5, role: 'fast plated melee brawler; lunges into a wide cleave and overhead slam' },
+  { id: 'a_trapper', first: 'm2', threat: 7, role: 'flings predictive jaw snares ahead of the player that pin and lock out dash' },
   { id: 'a_split', first: 'm2', threat: 6, role: 'melee slam; divides into two when stopped' },
   { id: 'a_jump', first: 'm2', threat: 7, role: 'leaps over cover onto a marked circle' },
   { id: 'a_miner', first: 'm3', threat: 7, role: 'rings the player with timed charges that can be popped' },
   { id: 'a_burrow', first: 'm3', threat: 7, role: 'travels under the ground and comes up beneath the player' },
+  { id: 'a_tether', first: 'm3', threat: 5, role: 'leashes the player in place for the others' },
   { id: 'a_hook', first: 'm4', threat: 8, role: 'drags the player along a marked lane into a close sweep' },
   { id: 'a_wall', first: 'm4', threat: 9, role: 'a linked pair that blocks from the front and shoves down a lane (one id spawns both)' },
   { id: 'a_spot', first: 'm5', threat: 6, role: 'marks the player for a strike from above; stopping it cancels the strike. While it has the player in sight they are painted: siege fire comes faster and closer' },
   { id: 'a_jam', first: 'm5', threat: 0, role: 'hides a patch of the minimap, roughly where it is, until it is stopped' },
   { id: 'a_decoy', first: 'm4', threat: 0, role: 'draws false marks near the player (hollow, flickering, nothing lands) until it is stopped' },
-  { id: 'a_tether', first: 'm6', threat: 4, role: 'leashes the player in place for the others' },
-  { id: 'a_hazard', first: 'm6', threat: 7, role: 'breaks scenery near the player and leaves a burning or sticky patch' },
+  { id: 'a_hazard', first: 'm5', threat: 7, role: 'breaks scenery near the player and leaves a burning or snare patch' },
   { id: 'a_stalk', first: 'm7', threat: 8, role: 'unseen but for a shimmer until it strikes from behind' },
   { id: 'a_lull', first: 'm7', threat: 4, role: 'Chorus: a slow field around it' },
   { id: 'a_conduct', first: 'm8', threat: 6, role: 'Chorus: nearby sleepers act sooner on its beat; they stagger when it stops' },
@@ -119,11 +126,13 @@ function tick(g, dt) {
     const e = L.e; L.t += dt;
     const dx = e.x - pl.x, dz = e.z - pl.z, d = hyp(dx, dz) || 1;
     L.dark = g.world.los(e.x, e.z, pl.x, pl.z) ? 0 : L.dark + dt;
-    if (!e.alive || !pl.alive || e.stunT > 0 || L.t > 5 || L.dark > 0.3 || (pl.dashT > 0 && L.t > 0.25) || e.hp < L.hp0 - e.maxHp * 0.2 || g.state !== 'play') endLeash(g, true);
+    if (pl.dashT > 0 && !L.inDash && L.t > 0.2) { L.inDash = true; L.dashes = (L.dashes || 0) + 1; if (L.dashes === 1) g.floatText(pl.x, 3.6, pl.z, ['Almost free!', 'TETHER STRAINED'][war() ? 1 : 0], 'warn'); }
+    else if (!(pl.dashT > 0)) L.inDash = false;
+    if (!e.alive || !pl.alive || e.stunT > 0 || L.t > 5.5 || L.dark > 0.45 || (L.dashes || 0) >= 2 || e.hp < L.hp0 - e.maxHp * 0.2 || g.state !== 'play') endLeash(g, true);
     else {
-      const len = 6.5; // the line goes taut here: past it you are hauled back, harder the further you strain
-      if (d > len) { const k = Math.min(1, (d - len) / 2.5), out = -(pl.vx * dx + pl.vz * dz) / d; if (out > 0) { pl.vx += (dx / d) * out * k; pl.vz += (dz / d) * out * k; } pl.vx += (dx / d) * 40 * k * dt; pl.vz += (dz / d) * 40 * k * dt; }
-      if ((L.bt = (L.bt || 0) - dt) <= 0) { L.bt = 0.05; g.fx.beam(e.x, 2, e.z, pl.x, 1.5, pl.z, war() ? 0xff4ad8 : 0xff8ad0, 0.1, 0.07, 2.2); }
+      const len = 6.0; // the line goes taut here: past it you are hauled back, harder the further you strain
+      if (d > len) { const k = Math.min(1, (d - len) / 2.2), out = -(pl.vx * dx + pl.vz * dz) / d; if (out > 0) { pl.vx += (dx / d) * out * k; pl.vz += (dz / d) * out * k; } pl.vx += (dx / d) * 55 * k * dt; pl.vz += (dz / d) * 55 * k * dt; }
+      if ((L.bt = (L.bt || 0) - dt) <= 0) { L.bt = 0.05; g.fx.beam(e.x, 2, e.z, pl.x, 1.5, pl.z, war() ? 0xff4ad8 : 0xff8ad0, 0.12, 0.07, 2.2); }
     }
   }
   const H = g._hookPull;
@@ -161,49 +170,48 @@ const MOVES = {
   },
   // Leash: a lane is marked, then the line is thrown down it. Caught, you are held within reach of it.
   a_tether: {
-    cd: [9, 12], expose: 0.6, can: (e, t, d, g) => e.los && d > 5 && d < 15 && t.isPlayer && !g._leash && !(e.leashCd > 0),
-    start(e, g, t, M) { M.a = K.aimAt(e, t); M.h = tele(g).lane(e.x, e.z, M.a, 16, 2, 0.8, 'wall', e); g.audio.play('charge', { dur: 0.7, vol: 0.3 }); },
+    cd: [7, 9.5], expose: 0.6, can: (e, t, d, g) => e.los && d > 4.5 && d < 17 && t.isPlayer && !g._leash && !(e.leashCd > 0),
+    start(e, g, t, M) { M.a = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z); M.h = tele(g).lane(e.x, e.z, M.a, 17.5, 2.3, 0.8, 'wall', e); g.audio.play('charge', { dur: 0.7, vol: 0.3 }); },
     run(e, g, dt, t, M) {
       K.hold(e, dt);
-      if (M.t < 0.5) { M.a += clamp(angDiff(M.a, K.aimAt(e, t)), -2.4 * dt, 2.4 * dt); M.h.a = M.a; }
+      if (M.t < 0.55) { const la = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z); M.a += clamp(angDiff(M.a, la), -2.8 * dt, 2.8 * dt); M.h.a = M.a; }
       K.face(e, M.a); M.h.x = e.x; M.h.z = e.z;
       if (M.t < 0.8) { K.wind(e); return false; }
       const sx = Math.sin(M.a), sz = Math.cos(M.a);
-      g.fx.beam(e.x, 2, e.z, e.x + sx * 16, 1.5, e.z + sz * 16, war() ? 0xff4ad8 : 0xff8ad0, 0.2, 0.2, 2.4); g.audio.play('dash', { vol: 0.4, pitch: 1.5 });
+      g.fx.beam(e.x, 2, e.z, e.x + sx * 17.5, 1.5, e.z + sz * 17.5, war() ? 0xff4ad8 : 0xff8ad0, 0.2, 0.2, 2.4); g.audio.play('dash', { vol: 0.4, pitch: 1.5 });
       const pl = g.player;
-      if (pl.alive && !(pl.dashT > 0) && K.inLane(e.x, e.z, M.a, 16, 2)(pl) && g.world.los(e.x, e.z, pl.x, pl.z)) {
-        g._leash = { e, t: 0, dark: 0, hp0: e.hp }; g.floatText(pl.x, 3.6, pl.z, ['Leashed!', 'TETHERED'][war() ? 1 : 0], 'warn'); g.fx.shake(0.15);
+      if (pl.alive && !(pl.dashT > 0) && K.inLane(e.x, e.z, M.a, 17.5, 2.3)(pl) && g.world.los(e.x, e.z, pl.x, pl.z)) {
+        g._leash = { e, t: 0, dark: 0, hp0: e.hp, dashes: 0 }; pl.slowT = Math.max(pl.slowT || 0, 1.2); g.floatText(pl.x, 3.6, pl.z, ['Leashed!', 'TETHERED'][war() ? 1 : 0], 'warn'); g.fx.shake(0.15);
       }
       return true;
     },
   },
-  // Sapper: sets three timed charges round you. Each is a thing on the ground you can pop before it goes.
+  // Sapper: sets three timed charges ahead of your path. Each is a thing on the ground you can pop before it goes.
   a_miner: {
-    cd: [9, 12], expose: 1.0, can: (e, t, d) => d < 20 && d > 4 && t.isPlayer,
+    cd: [7, 9.5], expose: 1.0, can: (e, t, d) => d < 22 && d > 4 && t.isPlayer,
     start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.6, 0.7, 'rush', e); g.audio.play('charge', { dur: 0.6, vol: 0.25 }); },
     run(e, g, dt, t, M) {
       K.hold(e, dt); K.face(e, K.aimAt(e, t));
       if (M.t < 0.7) { K.wind(e); return false; }
-      // one where you stand, two where you were heading (or either side, if you were still): staying put is not safe, and there is a way out
-      const sp = hyp(t.vx || 0, t.vz || 0), a0 = sp > 1 ? Math.atan2(t.vx, t.vz) : rand(6.28);
-      for (let i = 0; i < 3; i++) { const a = a0 + (i === 1 ? 0.75 : -0.75), d = i ? 5.4 : 0, p = g.world.freePoint(t.x + Math.sin(a) * d, t.z + Math.cos(a) * d, 0, 1.2); push(g, 'a_mine', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) }); g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xffd020 : 0xffd84a, 0.07, 0.25, 2); }
+      const sp = hyp(t.vx || 0, t.vz || 0), a0 = sp > 1 ? Math.atan2(t.vx, t.vz) : rand(6.28), lx = t.x + (t.vx || 0) * 0.5, lz = t.z + (t.vz || 0) * 0.5;
+      for (let i = 0; i < 3; i++) { const a = a0 + (i === 1 ? 0.68 : i === 2 ? -0.68 : 0), d = i ? 5.2 : 1.5, p = g.world.freePoint(lx + Math.sin(a) * d, lz + Math.cos(a) * d, 0, 1.2); push(g, 'a_mine', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) }); g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xffd020 : 0xffd84a, 0.07, 0.25, 2); }
       g.audio.play('mortar', { vol: 0.5 }); K.say(g, e, 'Mind the crumbs!', 'CHARGES SET');
       return true;
     },
   },
-  // Vault: crouches, the landing is marked, and it comes down on it from over whatever is in the way.
+  // Vault: crouches, leads your path with a marked landing circle, and comes down on it from over whatever is in the way.
   a_jump: {
-    cd: [6, 9], expose: 1.2, can: (e, t, d) => d > 6 && d < 26,
-    start(e, g, t, M) { const p = g.world.freePoint(t.x, t.z, 0, 1.6); M.lx = p.x; M.lz = p.z; M.x0 = e.x; M.z0 = e.z; M.h = tele(g).circle(M.lx, M.lz, 3.8, 1.4, 'blast', e); g.audio.play('charge', { dur: 0.8, vol: 0.3 }); },
+    cd: [5, 7.5], expose: 1.15, can: (e, t, d) => d > 5 && d < 26,
+    start(e, g, t, M) { const p = g.world.freePoint(t.x + (t.vx || 0) * 0.55, t.z + (t.vz || 0) * 0.55, 0, 1.6); M.lx = p.x; M.lz = p.z; M.x0 = e.x; M.z0 = e.z; M.h = tele(g).circle(M.lx, M.lz, 4.0, 1.3, 'blast', e); g.audio.play('charge', { dur: 0.75, vol: 0.35 }); },
     run(e, g, dt, t, M) {
       K.face(e, Math.atan2(M.lx - e.x, M.lz - e.z));
-      if (M.t < 0.85) { K.hold(e, dt); K.wind(e, 1.3); M.x0 = e.x; M.z0 = e.z; return false; }
-      const k = Math.min(1, (M.t - 0.85) / 0.55); e.vx = e.vz = 0;
+      if (M.t < 0.78) { K.hold(e, dt); K.wind(e, 1.3); M.x0 = e.x; M.z0 = e.z; return false; }
+      const k = Math.min(1, (M.t - 0.78) / 0.52); e.vx = e.vz = 0;
       if (!M.up) { M.up = true; g.fx.dust(e.x, e.z, 8, 0.5, 2.5); g.audio.play('dash', { vol: 0.5 }); }
       e.x = M.x0 + (M.lx - M.x0) * k; e.z = M.z0 + (M.lz - M.z0) * k; e.y = Math.sin(k * Math.PI) * 7;
       if (k < 1) return false;
       e.y = 0; if (e.mech && e.mech.walker) e.mech.walker.reset(e.mech.root);
-      K.land(g, { shape: 'c', x: M.lx, z: M.lz, r: 3.8, dmg: 28, push: 10, src: e, wreck: 140, shake: 0.3, sound: 'land' });
+      K.land(g, { shape: 'c', x: M.lx, z: M.lz, r: 4.0, dmg: 32, push: 12, src: e, wreck: 140, shake: 0.3, sound: 'land' });
       impact(g, M.lx, M.lz, (e.radius || 1) * 1.3, { noShake: true, quiet: true }); // the shared landing: ring, dust and scorch (drops.js)
       return true;
     },
@@ -287,19 +295,77 @@ const MOVES = {
   },
   // Saboteur: picks the nearest breakable thing to you, or the ground you stand on, and makes it a hazard.
   a_hazard: {
-    cd: [7, 10], expose: 1.0, can: (e, t, d) => d < 24 && t.isPlayer,
+    cd: [6.5, 9], expose: 1.0, can: (e, t, d) => d < 24 && t.isPlayer,
     start(e, g, t, M) {
       let best = null, bd = 7.5; const obs = g.world.obstacles || [];
       for (const o of obs) { if (!o.alive || o.hp === undefined || o.gate || o.sturdy) continue; const d = hyp(o.x - t.x, o.z - t.z); if (d < bd && hyp(o.x - e.x, o.z - e.z) < 26) { bd = d; best = o; } }
-      M.x = best ? best.x : t.x + t.vx * 0.4; M.z = best ? best.z : t.z + t.vz * 0.4; M.prop = !!best; M.r = best ? 4.4 : 3.6;
+      M.x = best ? best.x : t.x + (t.vx || 0) * 0.55; M.z = best ? best.z : t.z + (t.vz || 0) * 0.55; M.prop = !!best; M.r = best ? 4.4 : 3.8;
       M.h = tele(g).circle(M.x, M.z, M.r, 1.0, 'blast', e); g.audio.play('charge', { dur: 0.9, vol: 0.3 }); K.say(g, e, best ? 'Oops!' : 'Slippery!', best ? 'RIGGING COVER' : 'DENYING GROUND');
     },
     run(e, g, dt, t, M) {
       K.hold(e, dt); K.face(e, Math.atan2(M.x - e.x, M.z - e.z));
       if (M.t < 1.0) { K.wind(e); return false; }
       g.fx.beam(e.x, 2.4, e.z, M.x, 0.6, M.z, war() ? 0xff7a2a : 0xffb04a, 0.14, 0.2, 2.2);
-      const burn = war() || M.prop;
-      K.land(g, { shape: 'c', x: M.x, z: M.z, r: M.r, dmg: 20, src: e, wreck: 900, shake: 0.2, sound: 'flak', zone: { t: 5, type: burn ? 'burn' : 'slow', dmg: 5 * e.dmgMul }, zr: M.r * 0.75 });
+      K.land(g, { shape: 'c', x: M.x, z: M.z, r: M.r, dmg: 22, src: e, wreck: 900, shake: 0.2, sound: 'flak', zone: { t: 5.5, type: M.prop ? 'burn' : 'snare', dmg: 6 * e.dmgMul }, zr: M.r * 0.8 });
+      return true;
+    },
+  },
+  // Berserker: sprints in down a short lunge lane for a wide cleave, then brings its mallet down on a tracked slam circle.
+  a_brawl: {
+    cd: [4.8, 7], expose: 1.25, can: (e, t, d) => e.los && d < 14,
+    start(e, g, t, M) {
+      M.ph = 0; M.a = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z);
+      M.len = Math.min(10.5, Math.max(4.5, hyp(t.x - e.x, t.z - e.z) + 1.2));
+      M.h = tele(g).lane(e.x, e.z, M.a, M.len, 3.2, 0.8, 'rush', e);
+      g.audio.play('charge', { dur: 0.75, vol: 0.4, pitch: 0.85 }); K.say(g, e, 'Chop chop!', 'CLEAVING');
+    },
+    run(e, g, dt, t, M) {
+      if (M.ph === 0) {
+        K.face(e, M.a);
+        if (M.t < 0.8) {
+          K.hold(e, dt); K.wind(e, 1.3);
+          if (M.t < 0.45) { const la = Math.atan2(t.x + (t.vx || 0) * 0.3 - e.x, t.z + (t.vz || 0) * 0.3 - e.z); M.a += clamp(angDiff(M.a, la), -2.6 * dt, 2.6 * dt); M.h.a = M.a; }
+          M.h.x = e.x; M.h.z = e.z; return false;
+        }
+        if (!M.lunge) { M.lunge = true; g.audio.play('dash', { vol: 0.6, pitch: 0.9 }); if (e.mech) e.mech.swing(1); }
+        const sx = Math.sin(M.a), sz = Math.cos(M.a);
+        e.vx = sx * 28; e.vz = sz * 28; e.x += sx * 28 * dt; e.z += sz * 28 * dt; g.world.collide(e);
+        M.go = (M.go || 0) + 28 * dt;
+        if (M.go < M.len) return false;
+        e.vx = e.vz = 0;
+        K.land(g, { shape: 'k', x: e.x, z: e.z, a: M.a, r: 5.0, half: 1.05, dmg: 32, push: 10, src: e, wreck: 140, shake: 0.22, sound: 'flak' });
+        M.ph = 1; M.t1 = M.t; M.a = Math.atan2(t.x + (t.vx || 0) * 0.25 - e.x, t.z + (t.vz || 0) * 0.25 - e.z);
+        M.sx = e.x + Math.sin(M.a) * 3.0; M.sz = e.z + Math.cos(M.a) * 3.0;
+        M.h = tele(g).circle(M.sx, M.sz, 4.0, 0.72, 'blast', e);
+        g.audio.play('charge', { dur: 0.65, vol: 0.38, pitch: 0.7 });
+        return false;
+      }
+      K.hold(e, dt); K.face(e, M.a);
+      if (M.t - M.t1 < 0.72) { K.wind(e, 1.45); return false; }
+      if (e.mech) { e.mech.swing(-1); e.mech.kick(1, 1.3); }
+      K.land(g, { shape: 'c', x: M.sx, z: M.sz, r: 4.0, dmg: 42, push: 16, src: e, wreck: 260, shake: 0.34, sound: 'land' });
+      return true;
+    },
+  },
+  // Snare frame: flings three predictive jaw snares ahead of your movement path to pin you and lock out your dash.
+  a_trapper: {
+    cd: [6.5, 9], expose: 0.95, can: (e, t, d) => d < 23 && d > 3.5 && t.isPlayer,
+    start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.7, 0.7, 'wall', e); g.audio.play('charge', { dur: 0.6, vol: 0.3, pitch: 1.3 }); },
+    run(e, g, dt, t, M) {
+      K.hold(e, dt); K.face(e, K.aimAt(e, t)); M.h.x = e.x; M.h.z = e.z;
+      if (M.t < 0.7) { K.wind(e); return false; }
+      let live = 0; for (const o of g.enemies) if (o.alive && o.def.arch === 'snare') live++;
+      const room = Math.max(1, Math.min(e.def.elite ? 4 : 3, 7 - live));
+      const sp = hyp(t.vx || 0, t.vz || 0), a0 = sp > 0.8 ? Math.atan2(t.vx, t.vz) : Math.atan2(e.x - t.x, e.z - t.z);
+      const cx = t.x + (t.vx || 0) * 1.1, cz = t.z + (t.vz || 0) * 1.1;
+      for (let i = 0; i < room; i++) {
+        const a = a0 + (i === 0 ? 0 : i === 1 ? 0.62 : i === 2 ? -0.62 : 1.15), r = i === 0 ? 2.6 : 4.8;
+        const p = g.world.freePoint(cx + Math.sin(a) * r, cz + Math.cos(a) * r, 0, 1.4);
+        push(g, 'a_snare', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) });
+        g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xe050ff : 0xf09020, 0.08, 0.25, 2.1);
+        g.fx.ring(p.x, p.z, 0.3, 2.2, 0.35, war() ? 0xe050ff : 0xf09020, 1.8, 0.1);
+      }
+      g.audio.play('mortar', { vol: 0.5, pitch: 1.35 }); K.say(g, e, 'Sticky treats!', 'SNARES DEPLOYED');
       return true;
     },
   },
@@ -355,6 +421,7 @@ export function archInit(e, opts) {
   e.amx = 0; e.amz = 0;
   if (a === 'wall') { const t = opts && opts.twin; if (t && t.alive && !t.pair) { e.pair = t; t.pair = e; e.lead = false; } else { e.lead = true; e._twinT = 0.3; } }
   else if (a === 'mine') { e.fuse = 2.8; e.h = tele(g).circle(e.x, e.z, 3.0, 2.8, 'blast', e); e.static = false; }
+  else if (a === 'snare') { e.armT = 0.55; e.life = 14; e.pulse = 0.2; e.static = false; e.maxHp = e.hp = 24; e.unfoldMul = 0; }
   else if (a === 'lull') { e.inT = 0; e.pulse = 0; }
   else if (a === 'conduct') e.beat = rand(1, 2.4);
   else if (a === 'relink') { e.scan = 1; e.made = 0; }
@@ -373,6 +440,8 @@ export function archTick(e, dt, tgt, dist, active) {
       if (g._leash && g._leash.e === e) { e.aim += clamp(angDiff(e.aim, Math.atan2(pl.x - e.x, pl.z - e.z)), -6 * dt, 6 * dt); e.heading = e.aim; e.vx *= 0.8; e.vz *= 0.8; e.tellT = Math.max(e.tellT, 0.1); return true; }
       keep(e, tgt, dist, 7, 12); break;
     case 'miner': keep(e, tgt, dist, 9, 15); break;
+    case 'trapper': keep(e, tgt, dist, 9.5, 16, 0.85); break;
+    case 'brawl': e.spdK = dist > 5 ? 1.15 : 1; keep(e, tgt, dist, 0, 3.0, 0.35); break;
     case 'jump': keep(e, tgt, dist, 11, 19); break;
     case 'hook': keep(e, tgt, dist, 9, 15, 0.5); break;
     case 'hazard': keep(e, tgt, dist, 11, 18); break;
@@ -450,7 +519,27 @@ export function archTick(e, dt, tgt, dist, active) {
     case 'mine': {
       e.fuse -= dt; e.aim += dt * 3;
       if ((e.bp = (e.bp || 0) - dt) <= 0) { e.bp = 0.08 + e.fuse * 0.12; e.pop = 0.14; g.audio.play('beep', { pitch: 2.4 - e.fuse * 0.3, vol: 0.1 }); }
-      if (e.fuse <= 0) { K.land(g, { shape: 'c', x: e.x, z: e.z, r: 3.0, dmg: 26, boom: true, src: { x: e.x, z: e.z, dmgMul: e.dmgMul }, shake: 0.2 }); e.die(true); }
+      if (e.fuse <= 0) { K.land(g, { shape: 'c', x: e.x, z: e.z, r: 3.0, dmg: 26, boom: true, src: { x: e.x, z: e.z, dmgMul: e.dmgMul }, shake: 0.2, zone: { type: 'snare', t: 2.8 }, zr: 2.2 }); e.die(true); }
+      return true;
+    }
+    case 'snare': {
+      e.life -= dt; e.aim += dt * 1.6;
+      if (e.armT > 0) { e.armT -= dt; return true; }
+      const c = war() ? 0xe050ff : 0xf09020;
+      if ((e.pulse -= dt) <= 0) { e.pulse = 0.85; fx.ring(e.x, e.z, 2.15, 2.35, 0.85, c, 1.35, 0.08, false); }
+      if (pl.alive && !pl.untargetable && pl.y < 0.6 && Math.abs((pl.gy || 0) - (e.gy || 0)) < 2.2 && hyp(pl.x - e.x, pl.z - e.z) < 2.35) {
+        g.damage(pl, 16 * e.dmgMul, { x: pl.x, z: pl.z, y: 1.2, kind: 'ram', from: e });
+        if (!(pl.immuneT > 0)) {
+          pl.rootT = Math.max(pl.rootT || 0, 0.55); pl.snareT = Math.max(pl.snareT || 0, 2.4); pl.slowT = Math.max(pl.slowT || 0, 2.4);
+          pl.vx *= 0.2; pl.vz *= 0.2;
+          g.zones.add({ x: e.x, z: e.z, r: 2.6, t: 3.2, type: 'snare', team: 1 });
+          g.floatText(pl.x, 3.8, pl.z, ['Stuck fast!', 'SNARED // NO DASH'][war() ? 1 : 0], 'warn');
+        }
+        allies(g, e, 16, (o) => { if (o.mcd !== undefined && o.mcd > 0.25) o.mcd = 0.25; o._rushT = Math.max(o._rushT || 0, 2.5); });
+        fx.ring(e.x, e.z, 2.5, 0.3, 0.28, c, 2.2, 0.2); g.audio.play('clank', { vol: 0.6, pitch: 1.4 }); fx.shake(0.18);
+        e.die(true); return true;
+      }
+      if (e.life <= 0) e.die(true);
       return true;
     }
   }
@@ -475,6 +564,9 @@ export function archDamage(e, d, info) {
       break;
     case 'mine':
       if (d >= e.hp && e.alive && !e.untargetable) { txt(g, e, ['Swept up!', 'DEFUSED'], war() ? 'grim' : 'cozy'); e.die(true); return 0; }
+      break;
+    case 'snare':
+      if (d >= e.hp && e.alive && !e.untargetable) { txt(g, e, ['Swept up!', 'TRAP CLEARED'], war() ? 'grim' : 'cozy'); e.die(true); return 0; }
       break;
   }
   return d;

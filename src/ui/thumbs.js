@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BUILDERS } from '../mech/builders.js';
 import { tmBuilder } from '../mech/tailmantle.js';
 import { toonMat, BASE_PAL, setSoft } from '../gfx/build.js';
-import { foodPal, takeEyes, takeLimb, buildEye } from '../mech/animal.js';
+import { foodPal, takeEyes, takeMouths, takeNeck, takeLimb, buildEye } from '../mech/animal.js';
 import { cozyPartPal } from '../mech/species-pal.js';
 import { warPaint, warSeed, warSurface } from '../mech/warsurf.js';
 import { hipJoints } from '../mech/sockets.js';
@@ -20,10 +20,11 @@ function buildPartGroup(id, fn, paint = {}) {
   const base = { ...BASE_PAL, ...foodPal(wp), ...wp };
   const pal = war ? base : cozyPartPal(id, base), mat = thumbMat || (thumbMat = toonMat());
   warSurface(mat, war, war ? warSeed({ core: id }, 0) : 0, false);
-  takeEyes(); takeLimb();
+  takeEyes(); takeMouths(); takeNeck(); takeLimb();
   if (!war) setSoft(1.7);
   let built;
   try { built = fn(pal, mat, 1); } finally { if (!war) setSoft(1); }
+  takeMouths(); takeNeck();
   const g = new THREE.Group();
   g.add(built.group);
   for (const e of takeEyes()) { const n = new THREE.Object3D(); n.position.set(e.x, e.y, e.z); const b = buildEye(pal, mat, e.s); n.add(b.pupil); n.add(b.brow); built.group.add(n); }
@@ -107,31 +108,25 @@ export function thumb(id, paint = {}) {
 }
 
 // ---- review renders: any part or a whole frame, at any size and angle (used by the model gallery and audits) ----
-let R2 = null, scene2, cam2, holder2, thumbMat2 = null;
 function shoot(g, size, yaw, pitch, bg) {
-  if (!R2) {
-    R2 = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
-    scene2 = new THREE.Scene();
-    scene2.add(new THREE.HemisphereLight(0xffffff, 0x8a7a6a, 2.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.6); sun.position.set(-3, 6, 4); scene2.add(sun);
-    cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 80);
-    holder2 = new THREE.Group(); scene2.add(holder2);
-    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), thumbMat2 || (thumbMat2 = toonMat()));
-    pin.position.set(0, 0, 200); pin.frustumCulled = false; scene2.add(pin);
-    R2.compile(scene2, cam2);
-  }
-  R2.setSize(size, size, false);
-  R2.setClearColor(bg ?? 0x000000, bg === undefined ? 0 : 1);
-  holder2.add(g); g.updateMatrixWorld(true);
+  if (!R) init();
+  R.setSize(size, size, false);
+  R.setClearColor(bg ?? 0x000000, bg === undefined ? 0 : 1);
+  holder.add(g); g.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
   const r = Math.max(s.x, s.y, s.z) * 0.6 + 0.08;
-  cam2.left = -r; cam2.right = r; cam2.top = r; cam2.bottom = -r; cam2.updateProjectionMatrix();
+  cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = 80; cam.updateProjectionMatrix();
   const d = 12, cp = Math.cos(pitch);
-  cam2.position.set(c.x + Math.sin(yaw) * cp * d, c.y + Math.sin(pitch) * d, c.z + Math.cos(yaw) * cp * d); cam2.lookAt(c);
-  R2.render(scene2, cam2);
-  const url = R2.domElement.toDataURL('image/png');
-  holder2.remove(g);
-  return url;
+  cam.position.set(c.x + Math.sin(yaw) * cp * d, c.y + Math.sin(pitch) * d, c.z + Math.cos(yaw) * cp * d); cam.lookAt(c);
+  try {
+    R.render(scene, cam);
+    return R.domElement.toDataURL('image/png');
+  } finally {
+    holder.remove(g);
+    R.setSize(SIZE, SIZE, false);
+    R.setClearColor(0x000000, 0);
+    cam.far = 60;
+  }
 }
 export function partThumb(id, o = {}) {
   const fn = BUILDERS[id] || tmBuilder(id); if (!fn) return ''; // tails and mantles build from tailmantle.js

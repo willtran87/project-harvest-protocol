@@ -431,6 +431,20 @@ const GOLD = {
       const top = S.max[1], h = S.max[1] - S.min[1];
       if (war) plates(S, b, { n: 2, seed: 'rd', w: 0.2, h: 0.12, th: 0.03, rows: 2, col: 'PD', col2: 'P', bolt: 'L', keep: (p, n) => Math.abs(n.x) > 0.5 && Math.abs(n.y) < 0.6 && p.y > top - h * 0.6 });
     },
+    head_heavy: (b, S, m, war) => {
+      const top = S.max[1], h = S.max[1] - S.min[1], ey = m.eyes[0] ? m.eyes[0].n.position.y : top - h * 0.45;
+      if (war) { const F = on(b, S, 2, 0, ey + 0.18, 1, 0.5); if (F) { panel(b, F, 'PD', 0.42, 0.14, 0.045, { bolt: 'L', bv: 0.03 }); put(b, F, 'box', 'W', [0.32, 0.03, 0.02], [0, -0.03, 0.045]); } }
+      else { const F = on(b, S, 1, 0, S.min[2] + (S.max[2] - S.min[2]) * 0.45, 1, 0.6); if (F) { put(b, F, 'torus', 'L', [0.1, 0.024], [0, 0, 0.04], { rx: Math.PI / 2, seg: 8 }); } }
+    },
+    head_sniper: (b, S, m, war) => {
+      if (war) plates(S, b, { n: 2, seed: 'sn', w: 0.18, h: 0.12, th: 0.028, rows: 1, col: 'PD', col2: 'K', bolt: 'L', keep: (p, n) => n.x < -0.4 && Math.abs(n.y) < 0.5 });
+      else { const F = on(b, S, 0, S.min[1] + (S.max[1] - S.min[1]) * 0.4, (S.min[2] + S.max[2]) * 0.5, -1, 0.5); if (F) put(b, F, 'ball', 'leaf', [0.055, 1.4, 0.5, 1], [0, 0, 0.02]); }
+    },
+    head_owl: (b, S, m, war) => {
+      const ey = m.eyes[0] ? m.eyes[0].n.position.y : (S.min[1] + S.max[1]) * 0.5;
+      if (war) { for (const s of [-1, 1]) { const F = on(b, S, 0, ey, (S.min[2] + S.max[2]) * 0.5, s, 0.5); if (F) panel(b, F, 'PD', 0.22, 0.22, 0.035, { bolt: 'L', bv: 0.02 }); } }
+      else { const F = on(b, S, 2, 0, ey - 0.18, 1, 0.5); if (F) { for (const sx of [-1, 1]) put(b, F, 'tbox', 'tomato', [0.09, 0.07, 0.025, 0.4, 1], [sx * 0.06, 0, 0.02], { rz: sx * 1.4 }); put(b, F, 'ball', 'butter', [0.035], [0, 0, 0.03]); } }
+    },
   },
   legs: {
     // pillar legs: a knee cop, tiled greaves down the shin, and an anklet (bells in the market, spikes in the war layer)

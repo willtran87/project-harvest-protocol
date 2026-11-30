@@ -221,9 +221,10 @@ function pumpIcons(ui) {
     iconBusy = false;
     if (ui.app.state !== 'hub') { iconQueue = []; return; }
     const f = ui.fadeEl;
-    if ((f && (f.classList.contains('veil-in') || f.classList.contains('veil-out'))) || document.getElementById('layer-wipe') || (ui.hubState.tab === 'hangar' && ui.build && (ui.build._thRaf || ui.app.dragging))) {
+    const hangarBusy = ui.hubState.tab === 'hangar' && ui.build && (ui.build._thRaf || ui.app.dragging || (ui.build.isBusy && ui.build.isBusy()));
+    if ((f && (f.classList.contains('veil-in') || f.classList.contains('veil-out'))) || document.getElementById('layer-wipe') || hangarBusy) {
       iconBusy = true;
-      setTimeout(run, 260);
+      setTimeout(run, 420);
       return;
     }
     const job = iconQueue.shift(); if (!job) return;
@@ -251,7 +252,7 @@ function pumpIcons(ui) {
     } catch (e) { report('orders:picture', e); }
     pumpIcons(ui);
   };
-  (window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 180))(run);
+  (window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 1600 }) : (f) => setTimeout(f, 240))(run);
 }
 
 // ---- the build you are taking: a proper card beside the launch button, with the way back to change it ----
@@ -547,7 +548,7 @@ export function installNav(ui) {
   // as the new setting says (their hull stays as it was built), new arrivals and the director's caps follow it, and remains and pods too.
   { const as = app.applySettings.bind(app); app.applySettings = (...a) => { const r = as(...a); try { liveSettings(app); } catch (e) { report('orders:liveSettings', e); } return r; }; }
   const live = () => !ui.dlg && !ui.rebind && !app.photo && (app.state === 'title' || (app.state === 'hub'));
-  const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions') return true; const f = /** @type {any} */ (document.activeElement); return !!(f && f.closest && f.closest('.topbar')); };
+  const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions' || ui.hubState.tab === 'journal') return true; const f = /** @type {any} */ (document.activeElement); return !!(f && f.closest && f.closest('.topbar')); };
   const items = () => [...(ui._ask ? ui._ask.n : root).querySelectorAll(ui._ask ? 'button:not([disabled])' : FOCUSABLE)].filter(/* while a question is up, only its own buttons */(e) => { if (e.offsetParent === null) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
   window.addEventListener('mousedown', () => document.body.classList.remove('navkeys'), true);
   const move = (dx, dy) => {
@@ -561,11 +562,19 @@ export function installNav(ui) {
   const adjust = (dir) => { const f = /** @type {any} */ (document.activeElement); if (!f) return false; if (f.tagName === 'SELECT') { const n = Math.max(0, Math.min(f.options.length - 1, f.selectedIndex + dir)); if (n !== f.selectedIndex) { f.selectedIndex = n; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); } return true; } if (f.tagName === 'INPUT' && f.type === 'range') { const st = +f.step || 1; f.value = String(Math.max(+f.min, Math.min(+f.max, +f.value + dir * st))); f.dispatchEvent(new Event('input', { bubbles: true })); return true; } return false; };
   const back = () => {
     if (ui._ask) { closeAsk(ui); app.audio.play('click'); return true; }
-    if (app.state === 'hub' && ui.hubState.tab === 'missions') { ui.hubState.tab = 'hangar'; app.audio.play('click'); ui.renderHub(); return true; }
+    if (app.state === 'hub' && (ui.hubState.tab === 'missions' || ui.hubState.tab === 'journal')) {
+      if (ui.hubState.tab === 'journal' && ui._journalFromTitle) {
+        ui._journalFromTitle = false;
+        app.audio.play('doorOut');
+        ui.doorTransition('out', () => app.gotoTitle({ returning: true }));
+        return true;
+      }
+      ui.hubState.tab = 'hangar'; app.audio.play('click'); ui.renderHub(); return true;
+    }
     if (app.state === 'title' && ui.settingsOpen) { ui.settingsOpen = false; ui.rebind = null; app.audio.play('click'); ui.showTitle(); return true; }
     return false;
   };
-  const tabStep = (dir) => { if (app.state !== 'hub') return; const order = ['hangar', 'missions'], n = order[(order.indexOf(ui.hubState.tab) + dir + order.length) % order.length]; if (n === 'missions' && root.querySelector('.deploybar [data-v="missions"][disabled]')) { app.audio.play('error'); return; } ui.hubState.tab = n; app.audio.play('click'); ui.renderHub(); };
+  const tabStep = (dir) => { if (app.state !== 'hub') return; const order = ['hangar', 'missions', 'journal'], n = order[(order.indexOf(ui.hubState.tab) + dir + order.length) % order.length]; if (n === 'missions' && root.querySelector('.deploybar [data-v="missions"][disabled]')) { app.audio.play('error'); return; } ui.hubState.tab = n; app.audio.play('click'); ui.renderHub(); };
   window.addEventListener('keydown', (e) => {
     if (!live() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const f = /** @type {any} */ (document.activeElement), typing = f && (f.tagName === 'SELECT' || f.tagName === 'INPUT');

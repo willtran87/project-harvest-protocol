@@ -87,6 +87,7 @@ export const EXTRA_PARTS = [
   E('k_lucky', 'perk', ['Lucky Crumb', 'Things just turn up. Skill has little to do with it.'], ['Lucky', 'Power-ups drop twice as often. -3% crit.'], 1200, { mod: { luck: 2, critAdd: -0.03 } }),
   E('k_demo', 'perk', ['Big Portions', 'Heaps every bowl and platter high so splashes reach wider and hit harder, though carrying it all slows your step.'], ['Ordnance Spec', '+18% blast, orb and zone radius, +12% splash damage. -7% speed.'], 1100, { mod: { aoeMul: 1.18, splashMul: 1.12, speed: 0.93 } }),
   E('k_flux', 'perk', ['High Simmer', 'Everything winds up quicker on the stove and pours further across the counter, at the cost of a thinner pot.'], ['Flux Tech', '+25% charge and draw speed on hold-charge mounts, +14% beam and flame reach. -8% hull.'], 1100, { mod: { chargeMul: 1.25, beamMul: 1.14, armor: 0.92 } }),
+  E('k_ordnance', 'perk', ['Pack Rack', 'Straps extra helpings onto your back so every pack lands much harder and multi-helping packs carry one extra, though your hands serve a touch slower.'], ['Hardpoint Spec', '+28% back-unit output and barrier, +1 max charge on multi-charge back units. -12% fire rate.'], 1250, { mod: { backMul: 1.28, backChargeAdd: 1, rof: 0.88 } }),
   // ---- coats / patterns (cosmetic) ----
   E('pt_none', 'pattern', ['Natural', 'Just as nature made it.'], ['Factory Finish', 'Default surface.'], 0),
   E('pt_plain', 'pattern', ['Woolly Jumper', 'A cosy knit.'], ['Weave', 'Woven surface.'], 200, { pat: 0 }),

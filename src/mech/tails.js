@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { TAIL_PARTS } from './tailmantle-data.js';
+import { buildExoticTail } from './tails-exotic.js';
 
 const H = Math.PI / 2;
 const BY = Object.fromEntries(TAIL_PARTS.map((p) => [p.id, p]));
@@ -687,7 +688,7 @@ export function buildTail(id, pal, mat, lite = false) {
       break;
     }
 
-    default: /* tl_piping */ {
+    case 'tl_piping': {
       gait = 'heavy'; actKind = 'pump'; noKink = true;
       C = ch(2, 0.17, 0.095, 0.082, war ? K : 'wood', null, [0.02, -0.03], 1, null, true);
       const pn = subNode(C.tip, 0, 0, -C.len - 0.03);
@@ -706,6 +707,13 @@ export function buildTail(id, pal, mat, lite = false) {
       }
       pn.add(pb.build(mat));
       movers.push({ node: pn, kind: 'pump' });
+      break;
+    }
+
+    default: {
+      const ex = buildExoticTail(id, pal, mat, war, lite, ch, subNode, mkB, movers);
+      if (!ex) return null;
+      C = ex.C; gait = ex.gait; actKind = ex.actKind; noKink = ex.noKink;
       break;
     }
   }

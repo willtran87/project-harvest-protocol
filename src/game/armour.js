@@ -45,6 +45,17 @@ export function giveGuard(e, leader) {
 export const guardUp = (e) => !!(e.gd && e.gd.v > 0);
 export const guardShare = (e) => (e.gd ? Math.max(0, e.gd.v / e.gd.max) : 0);
 
+export function crackGuard(e, amt, info = {}) {
+  const gd = e && e.gd;
+  if (!gd || !(gd.v > 0)) return false;
+  const t = (e.game && e.game.time) || 0;
+  gd.v = Math.max(0, gd.v - amt);
+  gd.hitAt = t; gd.fill = false;
+  if (gd.v <= 0) { breakGuard(e, info); return true; }
+  if (e.game && e.game.audio) e.game.audio.playAt('clank', e.x, e.z, { vol: 0.34, pitch: 1.2 });
+  return false;
+}
+
 // ---- what a hit sounds and looks like: a clang off plate, a splash into a soft spot (rate-limited per frame and per field)
 function cue(e, info, k, blocked, cls) {
   const g = e.game, fx = g.fx, t = g.time || 0, A = g.armour || e;
@@ -69,7 +80,8 @@ function breakGuard(e, info) {
   const g = e.game, fx = g.fx, gd = e.gd, t = g.time || 0, r = e.radius || 1, w = war();
   gd.v = 0; gd.brokeAt = t; gd.openUntil = t + G.open; gd.fill = false;
   e.guardDownT = t + G.down; // formations.js: a bearer whose guard is down drops its links in the wall
-  if (e.def.speed > 0) control(e, 'stagger', G.stagger * (r > 1.25 ? 0.7 : 1));
+  e._mvBreak = true;
+  if (e.def.speed > 0) control(e, 'open', G.stagger * (r > 1.25 ? 0.7 : 1));
   e.turtleT = 0; e.shownT = Math.max(e.shownT || 0, G.open + 0.5);
   if (e.mech) { e.mech.flash = 1; e.mech.sq = Math.min(0.26, (e.mech.sq || 0) + 0.14); }
   fx.ring(e.x, e.z, r * 0.6, r * 2.6, 0.3, w ? 0xcfe6ff : 0xffffff, 2, 2);
@@ -105,7 +117,8 @@ export function armourIntake(e, d, info, raw) {
     const frontal = e.arm === 'shield';
     if (frontal ? side > 0 && (cls !== 'area' || info.kind === 'flame') && !bare : true) { // a shield's guard is its front, and blasts and lobs go round it (a jet of flame does not); any other guard is all round
       k *= frontal ? G.block : side < 0 ? G.backThrough : G.through; blocked = side >= 0;
-      gd.v -= raw * (G.drain[cls] || 1) * (e.apT > t ? 2 : 1); gd.hitAt = t; gd.fill = false; broke = gd.v <= 0;
+      const farCut = e._farHitT > t && cls === 'rapid' ? 0.5 : 1;
+      gd.v -= raw * (G.drain[cls] || 1) * farCut * (e.apT > t ? 2 : 1); gd.hitAt = t; gd.fill = false; broke = gd.v <= 0;
     }
   } else if (gd) gd.hitAt = t;
   if (e.apT > t && k < 0.85) k = 0.85; // armour-piercing shots (combat._status sets apT) mostly ignore plate and guard
@@ -150,7 +163,8 @@ export function armourTick(e, dt) {
   if (exempt(e) || e.def.swarm || e.state !== 'fight' || e.untargetable) return;
   const leads = !!(e.isLead || (e.squad && e.squad.leader === e));
   if (!gd && leads) { if ((e._ldN = (e._ldN || 0) + 1) >= 3) giveGuard(e, true); } // a squad's leader has a guard (once it has held the flag for a second: the first pick is often changed as the squad forms)
-  else if (!leads) { e._ldN = 0; if (gd && gd.lead && !(gd.openUntil > t)) { e.gd = null; return; } } // the flag has passed on: so has the guard that came with it
+  else if (gd && leads && !gd.lead && !gd.leadBoost && (e._ldN = (e._ldN || 0) + 1) >= 3) { const km = G.leadMul || 1.25; gd.base *= km; gd.max *= km; gd.v *= km; gd.leadBoost = true; } // an already-guarded front-liner that leads a formation carries a heavier command guard
+  else if (!leads) { e._ldN = 0; if (gd && gd.lead && !(gd.openUntil > t)) { e.gd = null; return; } if (gd && gd.leadBoost) { const km = 1 / (G.leadMul || 1.25); gd.base *= km; gd.max *= km; if (gd.v > gd.max) gd.v = gd.max; gd.leadBoost = false; } } // the flag has passed on: so has the guard that came with it
   if (gd && e.linkN !== undefined) { const m = gd.base * (1 + G.link * (e.linkN || 0)); if (m !== gd.max) { gd.max = m; if (gd.v > m) gd.v = m; } } // a linked wall stands behind a bigger guard
   const hf = e.hp / e.maxHp, plated = e.arm === 'plate' || e.arm === 'shield';
   if (plated) {

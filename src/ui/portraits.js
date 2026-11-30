@@ -135,6 +135,18 @@ const BASE_SPECIES_PAINT = /** @type {Record<string, [number, number, number]>} 
   capybara: [0xc48c58, 0xd8442f, 0x8dff6a],
   basilisk: [0x78b868, 0x4a342c, 0xff7ad9],
   badger: [0x6e6a74, 0xfbf4e6, 0x6ff2ff],
+  toque: [0xf4e6cf, 0xd8442f, 0x6ff2ff],
+  kettle: [0xd98438, 0xf2c84b, 0xffc94a],
+  cloche: [0x505868, 0xf0b83a, 0xffc94a],
+  espresso: [0xd4e0e8, 0x7a4224, 0xffc94a],
+  cruet: [0xc89a5a, 0x4e3c34, 0x6ff2ff],
+  brulee: [0xf6df9e, 0xd86828, 0x6ff2ff],
+  colander: [0xe8b844, 0xd8442f, 0x8dff6a],
+  sorbet: [0x8ff5d8, 0xff8ab8, 0x6ff2ff],
+  angler: [0x6a5498, 0xff8ab8, 0xffc94a],
+  hammer: [0x6c9688, 0x9ce06c, 0x8dff6a],
+  toucan: [0x383e4c, 0xe89c38, 0xffc94a],
+  triceratops: [0xd89842, 0xf2bc38, 0xff5a4a],
 });
 /** @param {string} sp @returns {HP.Paint} */
 export function speciesPaint(sp) {
@@ -212,6 +224,17 @@ function topper(sp, A, B, y0) {
     case 'shark': poly([[27, y0 + 4], [41, y0 + 4], [39, y0 - 13]], (x) => A[x < 34 ? 3 : 1]); break;
     case 'kraken': for (const sg of [-1, 1]) for (const k of [0, 1]) { const x = 32 + sg * (20 + k * 5); for (let i = 0; i < 14; i++) ball(x + Math.sin(i * 0.6 + k) * 2 * sg, y0 + 22 + i * 1.6, 2.6 - i * 0.1, 2.6 - i * 0.1, i % 3 ? A : B); } break;
     case 'porcupine': for (let i = 0; i < 11; i++) { const a = -2.6 + i * 0.21; line(32 + Math.cos(a) * 12, y0 + 12 + Math.sin(a) * 10, 32 + Math.cos(a) * 26, y0 + 12 + Math.sin(a) * 23, i % 2 ? 0xfff6e0 : A[0], 2); } break;
+    case 'kettle': for (const sg of [-1, 1]) rect(32 + sg * 13 - 1, y0 - 8, 3, 12, B[2]); rect(19, y0 - 10, 26, 4, B[0]); ball(49, y0 + 14, 5, 3.5, A); break;
+    case 'cloche': ball(32, y0 + 8, 26, 6, A); ball(32, y0 - 5, 4.5, 3.5, B); break;
+    case 'espresso': poly([[20, y0 + 5], [44, y0 + 5], [38, y0 - 6], [26, y0 - 6]], (x) => A[x < 32 ? 3 : 1]); ball(32, y0 - 9, 3.5, 3.5, B); rect(9, y0 + 8, 5, 12, B[1]); break;
+    case 'cruet': ball(23, y0 - 3, 6.5, 8, ramp(0xfffaf0, 0x7a7888, 0xffffff)); ball(41, y0 - 2, 6.5, 7, B); rect(31, y0 - 10, 2, 12, A[2]); break;
+    case 'brulee': rect(29, y0 - 9, 6, 11, B[2]); ball(32, y0 - 10, 3, 3, 0xff6a4a); for (const sg of [-1, 1]) rect(32 + sg * 22 - 2, y0 + 12, 4, 5, B[3]); break;
+    case 'colander': ball(32, y0 + 2, 25, 9, A); for (const sg of [-1, 1]) ball(32 + sg * 25, y0 + 5, 3.5, 3.5, B); break;
+    case 'sorbet': for (const [dx, h, col] of [[-7, 12, 0x8ff5d8], [7, 11, 0xff8ab8], [0, 15, 0xdff6ff]]) poly([[32 + dx - 5, y0 + 4], [32 + dx + 5, y0 + 4], [32 + dx, y0 - h]], col); break;
+    case 'angler': line(32, y0 + 2, 42, y0 - 11, B[2], 2); line(42, y0 - 11, 49, y0 - 3, B[3], 2); ball(50, y0, 4.2, 4.2, ramp(0xffe066, 0x9a5818, 0xffffff)); break;
+    case 'hammer': rect(5, y0 + 10, 54, 7, A[2]); for (const sg of [-1, 1]) ball(32 + sg * 26, y0 + 13, 4.5, 5, B); break;
+    case 'toucan': poly([[27, y0 + 4], [37, y0 + 4], [33, y0 - 9]], B[2]); break;
+    case 'triceratops': ball(32, y0 + 11, 27, 18, B); for (const sg of [-1, 1]) poly([[32 + sg * 8, y0 + 5], [32 + sg * 13, y0 + 5], [32 + sg * 19, y0 - 12]], ramp(0xfff6e0)[4]); break;
     default: break;
   }
 }
@@ -276,16 +299,28 @@ function foodCrown(sp, B, y0) {
     /* Seeded golden Bagel & cream cheese ring! */
     ball(32, y0 + 1, 10.5, 4, ramp(0xdc8c34, 0x6a3014, 0xffd88c));
     ball(32, y0 + 2.5, 9.5, 2, cream);
-  } else if (sp === 'tiger') {
-    /* Crispy golden Taco crest with lettuce & salsa bits! */
-    ball(32, y0 + 1, 9, 4.5, ramp(0xf2bc3c, 0x7a4814, 0xfff29a));
+  } else if (sp === 'tiger' || sp === 'triceratops') {
+    /* Crispy golden Taco / Nacho crest with cheddar & salsa bits! */
+    ball(32, y0 + 1, 9.5, 4.5, ramp(0xf2bc3c, 0x7a4814, 0xfff29a));
     put(29, y0 - 1, 0x62cc44); put(32, y0 - 2, 0xe03c2c); put(35, y0 - 1, 0x62cc44);
+  } else if (sp === 'brulee') {
+    ball(32, y0 + 2, 13, 4, ramp(0xd87824, 0x6a2c10, 0xffdf98));
+  } else if (sp === 'hammer') {
+    ball(32, y0 + 1, 7.5, 4.5, ramp(0x98e068, 0x386c24, 0xe4ffb8));
+    ball(38, y0 + 2, 5, 2.5, 0xf7a8b8);
+  } else if (sp === 'sorbet') {
+    rect(20, y0 + 2, 24, 3, 0xe2eef6);
+    line(40, y0 + 2, 46, y0 - 9, 0xe6ac62, 2);
+  } else if (sp === 'colander') {
+    ball(32, y0 - 6, 4.5, 3, ramp(0xe03c2c, 0x5c1014, 0xffa898));
+    poly([[26, y0 - 6], [31, y0 - 8], [29, y0 - 4]], 0x62c448);
   }
 }
 
 /** @param {number} t @param {string} mood @param {any} paint @param {string} [head] @param {any} [o] */
 function frame(t, mood, paint, head, o = {}) {
   const sp = speciesOf(head), defP = speciesPaint(sp);
+  const useToque = !!(o.toque || sp === 'toque');
   const pA = num(paint && paint.A !== undefined ? paint.A : defP.A);
   const pB = num(paint && paint.B !== undefined ? paint.B : defP.B);
   const G = num(paint && paint.G !== undefined ? paint.G : defP.G);
@@ -295,7 +330,7 @@ function frame(t, mood, paint, head, o = {}) {
   const steel = ramp(0x526068, 0x101822, 0xc4dce8), coat = ramp(0xfffaf0, 0x8c7874, 0xffffff), bone = ramp(0xfff6e4, 0x6a5a68, 0xffffff);
   const dy = mood === 'shock' ? -2 : mood === 'concerned' ? 1 : mood === 'bright' ? Math.round(Math.sin(t * 5) * 0.6) : 0;
   const hy = 32 + dy, y0 = hy - 18;
-  const shell = /tortoise|armadillo|oyster|golem/.test(sp), wide = /mammoth|walrus|golem|rhino|yeti/.test(sp), slim = /cobra|python|viper|mantis|newt|gecko|hare/.test(sp);
+  const shell = /tortoise|armadillo|oyster|golem|cloche|colander/.test(sp), wide = /mammoth|walrus|golem|rhino|yeti|cloche|angler|triceratops/.test(sp), slim = /cobra|python|viper|mantis|newt|gecko|hare|espresso|toucan/.test(sp);
   const rx = wide ? 22 : slim ? 18.5 : 20.5, ry = 17.5;
   const blink = Math.sin(t * 1.7 + 1) > 0.985 && mood !== 'shock';
 
@@ -312,7 +347,7 @@ function frame(t, mood, paint, head, o = {}) {
         put(26, 55 + dy, 0xfff6e4); put(38, 55 + dy, 0xfff6e4); put(32, 58 + dy, 0xfff6e4);
       }
       topper(sp, A, B, y0);
-      if (o.toque) {
+      if (useToque) {
         for (const [x, r] of [[21, 8.2], [32, 10], [43, 8.2]]) ball(x, y0 - 5 - (x === 32 ? 2 : 0), r, r, coat);
         rect(18, y0 - 1, 28, 7, coat[2]);
       } else {
@@ -320,7 +355,7 @@ function frame(t, mood, paint, head, o = {}) {
       }
       /* Warm rounded animal head */
       ball(32, hy, rx, ry, A);
-      if (o.toque) {
+      if (useToque) {
         rect(15, y0 + 2, 34, 5, coat[3]); rect(15, y0 + 6, 34, 1, coat[1]);
         for (const x of [20, 26, 32, 38, 44]) rect(x, y0 + 2, 1, 4, coat[1]);
       } else if (sp === 'golem') {
@@ -350,15 +385,19 @@ function frame(t, mood, paint, head, o = {}) {
       const eo = { ink, iris, skin: mix(A[1], A[2], 0.5), white: 0xffffff, irisK: 0.86, brow: A[0] };
       eye(22.5, hy - 1, 9.4, 8.8, mood, -1, eo, blink);
       eye(41.5, hy - 1, 9.4, 8.8, mood, 1, eo, blink);
-      if (sp === 'seal') {
-        for (let a = 0; a < 6.3; a += 0.18) put(41.5 + Math.cos(a) * 6.8, hy - 1 + Math.sin(a) * 6.5, 0xebc44c);
-        line(47, hy + 3, 50, hy + 13, 0xebc44c);
+      if (sp === 'seal' || sp === 'toque' || sp === 'brulee') {
+        for (const cx of (sp === 'seal' ? [41.5] : [22.5, 41.5])) {
+          for (let a = 0; a < 6.3; a += 0.18) put(cx + Math.cos(a) * 6.8, hy - 1 + Math.sin(a) * 6.5, 0xebc44c);
+        }
+        if (sp === 'seal') line(47, hy + 3, 50, hy + 13, 0xebc44c);
+        else rect(29, hy - 2, 6, 2, 0xebc44c);
       }
       /* Species snouts, beaks, tusks, buck-teeth & smiling mouths */
       const my = hy + 9;
-      if (/owl|penguin|rooster|dodo|goose/.test(sp)) {
-        const bk = ramp(sp === 'dodo' ? 0xe8c060 : 0xf5982a, 0x5a2814, 0xffe898);
+      if (/owl|penguin|rooster|dodo|goose|toucan/.test(sp)) {
+        const bk = ramp(sp === 'dodo' ? 0xe8c060 : sp === 'toucan' ? 0xe89c38 : 0xf5982a, 0x5a2814, 0xffe898);
         if (sp === 'goose') { ball(32, hy + 8, 8.5, 3.8, bk); line(24, hy + 8, 40, hy + 8, 0x8a4812); }
+        else if (sp === 'toucan') { poly([[26, hy + 3], [44, hy + 5], [48, hy + 14], [32, hy + 13]], (x) => (x > 43 ? 0x5a2e18 : bk[x < 35 ? 3 : 2])); }
         else { poly([[27, hy + 5], [37, hy + 5], [32, hy + 13]], (x) => bk[x < 32 ? 3 : 2]); }
         if (sp === 'rooster') ball(32, hy + 15, 3, 3.5, ramp(0xd8372a, 0x4a1030));
       } else if (sp === 'boar') {
@@ -377,6 +416,10 @@ function frame(t, mood, paint, head, o = {}) {
         if (/beaver|hamster|hare|capybara/.test(sp) && mood !== 'shock') {
           rect(30, my + 1, 2, 3, 0xffffff); rect(32, my + 1, 2, 3, 0xfff4dc);
         }
+        if (sp === 'angler') {
+          for (const fx of [25, 29, 35, 39]) poly([[fx - 1, my + 3], [fx + 1, my + 3], [fx, my - 2]], bone[4]);
+        }
+        if (sp === 'triceratops') poly([[29, hy + 7], [35, hy + 7], [32, hy + 1]], 0xffe066);
         if (sp === 'walrus') {
           for (const sg of [-1, 1]) poly([[32 + sg * 4, my + 1], [32 + sg * 7, my + 1], [32 + sg * 6, my + 12]], bone[4]);
         }
@@ -405,7 +448,7 @@ function frame(t, mood, paint, head, o = {}) {
     for (const x of [25, 31, 37]) rect(x, 52 + dy, 2, 3, steel[0]);
     topper(sp, A, B, y0);
     /* Line 22 in War: cantilevered OWL Radar Dish mast instead of a white chef toque! */
-    if (o.toque) {
+    if (useToque) {
       rect(41, y0 - 11, 3, 14, steel[2]);
       ball(42.5, y0 - 11, 7.5, 4.2, steel, { b: 0.15 });
       put(42, y0 - 12, 0x4ad8ff); put(43, y0 - 12, 0xffffff);

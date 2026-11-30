@@ -25,14 +25,14 @@ const eliteHp = +(src.match(/hp: d\.hp \* ([\d.]+), scrap/) || [0, 2.3])[1];
 // shape and dashes. Re-measure after touching fire rates or moves (the harness is described in tests/threat-measure.browser.js);
 // tests/threat-measured.json, when present, replaces both tables: { still: {...}, dodge: {...} }.
 export const STILL = { drone: 2.5, grunt: 13.3, flak: 11.4, roller: 1.2, sniper: 12.2, heavy: 12.1, mortar: 12.9, turret: 8.1, swarm: 0.7, scuttler: 1, hopper: 1.2, shield: 9.6, bomber: 19.2, flamer: 13.3, medic: 0, charger: 6.2, blinker: 10.2, carrier: 3, holo: 3, elite: 12.8, warden: 62.9,
-  a_burrow: 2.7, a_tether: 0, a_miner: 2.2, a_mine: 0, a_jump: 3.6, a_wall: 3.7, a_hook: 1.1, a_stalk: 5.6, a_spot: 4.2, a_split: 4.1, a_split_s: 2, a_hazard: 3, a_conduct: 2.2, a_relink: 0, a_lull: 3, a_jam: 0, a_decoy: 0,
+  a_burrow: 2.7, a_tether: 0, a_miner: 2.2, a_mine: 0, a_jump: 3.6, a_wall: 3.7, a_hook: 1.1, a_stalk: 5.6, a_spot: 4.2, a_split: 4.1, a_split_s: 2, a_hazard: 3, a_conduct: 2.2, a_relink: 0, a_lull: 3, a_jam: 0, a_decoy: 0, a_brawl: 9.5, a_trapper: 3.2, a_snare: 0,
   // hostile vehicles (hvehicles.js): ESTIMATES from short runs on a noisy level, not the 20 s harness. Not in any roster yet; re-measure before using.
   v_bike: 1.0, v_ram: 5.5, v_gunship: 4.6, v_crawler: 4, v_harvest: 0.5, v_van: 3, v_carrier: 0.5, v_relay: 0 }; // vehicles: measured on a quiet m1, 22 s each (bikes as a pack of three, van with its swarm; a carrier is its cargo)
 export const DODGED = { drone: 1.5, grunt: 5.5, flak: 5.7, roller: 1.2, sniper: 5.3, heavy: 11.1, mortar: 8.1, turret: 3.4, swarm: 0, scuttler: 0, hopper: 0, shield: 7, bomber: 5.4, flamer: 7.6, medic: 0, charger: 0, blinker: 6.3, carrier: 2.2, holo: 1.5, elite: 9.6, warden: 50.8,
-  a_burrow: 0, a_tether: 0, a_miner: 0.7, a_mine: 0, a_jump: 0, a_wall: 0, a_hook: 0, a_stalk: 1.3, a_spot: 0.4, a_split: 0, a_split_s: 0, a_hazard: 0, a_conduct: 0, a_relink: 0, a_lull: 1.7, a_jam: 0, a_decoy: 0,
+  a_burrow: 0, a_tether: 0, a_miner: 0.7, a_mine: 0, a_jump: 0, a_wall: 0, a_hook: 0, a_stalk: 1.3, a_spot: 0.4, a_split: 0, a_split_s: 0, a_hazard: 0, a_conduct: 0, a_relink: 0, a_lull: 1.7, a_jam: 0, a_decoy: 0, a_brawl: 2.8, a_trapper: 1.2, a_snare: 0,
   v_bike: 0.4, v_ram: 1.4, v_gunship: 0, v_crawler: 0.5, v_harvest: 0, v_van: 0.5, v_carrier: 0, v_relay: 0 }; // measured with the dodging bot, as above (crawler rounded up from 0)
 // What a kind adds without hitting anyone itself (mending, holding the player still, hurrying the others, bringing them back).
-const SUPPORT = { medic: 2.5, a_tether: 3, a_conduct: 3, a_relink: 1.5, a_lull: 1.5, shield: 1, carrier: 2 };
+const SUPPORT = { medic: 2.5, a_tether: 3, a_trapper: 2.5, a_conduct: 3, a_relink: 1.5, a_lull: 1.5, shield: 1, carrier: 2 };
 try { const J = JSON.parse(readFileSync(new URL('./threat-measured.json', import.meta.url), 'utf8')); if (J.still) Object.assign(STILL, J.still); if (J.dodge) Object.assign(DODGED, J.dodge); } catch (e) { /* use the tables above */ }
 const SKILL = 0.6; // how much of the time the player is assumed to dodge like the bot; the rest they stand and take it
 // Lobbed answers to cover (src/game/moves.js TOSS): a kind listed here throws a marked charge over whatever hides its target
@@ -131,18 +131,19 @@ export function weaponRow(w) {
   const beam = w.wk === 'laser', melee = w.wk === 'blade';
   const multi = (w.lob && w.lob.n ? w.lob.n * 0.85 : 1) * (w.lob && w.lob.carpet ? w.lob.carpet.n * 0.58 : 1) * (w.lob && w.lob.skip ? 1.4 : 1) * (w.lob && w.lob.cluster ? 1 + w.lob.cluster * 0.4 * 0.25 : 1) * (w.salvoLock ? (w.salvoLock.min + w.salvoLock.max) * 0.46 : 1) * (w.fl && w.fl.n ? w.fl.n * 0.75 : 1) * (w.wk === 'flame' && w.heatScale ? 1 + 0.25 * w.heatScale : 1);
   const R0 = w.rider || {}, rate0 = w.charge ? 1 / (1 / w.rate + w.charge) : w.lobCharge ? 1 / (1 / w.rate + w.lobCharge.t * 0.55) : w.sunCharge ? 1 / (1 / w.rate + w.sunCharge.t * 0.55) : w.salvoLock ? 1 / (1 / w.rate + w.salvoLock.t * 0.55) : w.rate, rate = w.mag ? w.mag.n / (w.mag.n / rate0 + w.mag.reload) : rate0;
-  const mech = (w.tracer ? 1 + (w.tracer.mul - 1) / w.tracer.n : 1) * (w.lobCharge ? 1 + (w.lobCharge.mul - 1) * 0.6 : 1) * (w.sunCharge ? 1 + (w.sunCharge.mul - 1) * 0.6 : 1) * (R0.canister ? 1 + R0.canister.n * R0.canister.k * 0.55 : 1) * (R0.bunker ? 1 + (R0.bunker.mul - 1) * 0.65 : 1) * (R0.novaCore ? 1 + (R0.novaCore.mul - 1) * 0.55 : 1) * (R0.tetherPair ? 1.35 : 1) * (R0.grind ? R0.grind.n * R0.grind.k : 1) * (R0.liveReturn ? 1.65 : 1) * (R0.fortuneTag ? 1 + (R0.fortuneTag.mul - 1) / R0.fortuneTag.n : 1) * (w.ricochet ? 1 + w.ricochet.mul * 0.65 : 1) * (w.stakeArc ? 1 + w.stakeArc.k * 0.75 : 1) * (w.fanDash ? 1.12 : 1) * (w.combo ? 1 + (w.combo.mul - 1) / w.combo.n : 1) * (w.tip ? 1 + (w.tip.mul - 1) * 0.45 : 1) * (w.flank ? 1 + (w.flank - 1) * 0.35 : 1) * (R0.pins ? (1 + R0.pins.k) * (R0.pins.max / rate) / (R0.pins.max / rate + R0.pins.release) : 1) * (R0.direct ? 1 + (R0.direct - 1) / ((w.pellets || 1) * (w.burst || 1) * multi) : 1);
+  const mech = (w.tracer ? 1 + (w.tracer.mul - 1) / w.tracer.n : 1) * (w.mag ? 1 + (w.mag.bonus - 1) * 0.35 : 1) * (w.over ? 1 + (w.over.mul - 1) * 0.35 : 1) * (w.still ? 1 + w.still.dmg * 0.35 : 1) * (w.lobCharge ? 1 + (w.lobCharge.mul - 1) * 0.6 : 1) * (w.sunCharge ? 1 + (w.sunCharge.mul - 1) * 0.6 : 1) * (R0.canister ? 1 + R0.canister.n * R0.canister.k * 0.55 : 1) * (R0.bunker ? 1 + (R0.bunker.mul - 1) * 0.55 : 1) * (R0.novaCore ? 1 + (R0.novaCore.mul - 1) * 0.5 : 1) * (R0.tetherPair ? 1.35 : 1) * (R0.grind ? R0.grind.n * R0.grind.k : 1) * (R0.liveReturn ? 1.65 : 1) * (R0.fortuneTag ? 1 + (R0.fortuneTag.mul - 1) / R0.fortuneTag.n : 1) * (R0.combo ? 1.48 : 1) * (R0.far ? 1 + (R0.far - 1) * 0.45 : 1) * (R0.execute ? 1 + (2.5 - 1) * 0.25 : 1) * (w.ricochet ? 1 + w.ricochet.mul * 0.6 : 1) * (w.stakeArc ? 1 + w.stakeArc.k * 0.65 : 1) * (w.fanDash ? 1.15 : 1) * (w.combo ? 1 + (w.combo.mul - 1) / w.combo.n : 1) * (w.tip ? 1 + (w.tip.mul - 1) * 0.45 : 1) * (w.flank ? 1 + (w.flank - 1) * 0.35 : 1) * (R0.pins ? (1 + R0.pins.k) * (R0.pins.max / rate) / (R0.pins.max / rate + R0.pins.release) : 1) * (R0.direct ? 1 + (R0.direct - 1) / ((w.pellets || 1) * (w.burst || 1) * multi) : 1);
   const beamK = (w.ramp ? 1 + w.ramp.max * 0.75 : 1) * (w.refract ? 1 + w.refract.n * w.refract.k * 0.35 : 1) * (w.brittle ? 1 + w.brittle * 0.45 : 1);
-  const dps = beam ? w.dmg * beamK + (w.sweepSear ? w.sweepSear.dmg * 0.55 : 0) : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * rate * mech;
+  const zoneDps = (R0.zone && R0.zone.dmg ? R0.zone.dmg * 0.85 : 0) + (w.fl && w.fl.zone && w.fl.zone.dmg && w.fl.zone.type !== 'cool' ? w.fl.zone.dmg * 0.7 : 0);
+  const dps = (beam ? w.dmg * beamK + (w.sweepSear ? w.sweepSear.dmg * 0.55 : 0) : w.dmg * (w.pellets || 1) * (w.burst || 1) * multi * rate * mech) + zoneDps;
   const heatRate = beam ? w.heat : w.heat * (w.salvoLock || w.sunCharge ? rate0 : w.rate);
   let duty = 1;
   if (heatRate > COOL) { const t1 = HEAT_CAP / (heatRate - COOL), t2 = 1.5 + (HEAT_CAP * 0.7) / (COOL * 1.6); duty = t1 / (t1 + t2); }
   const range = w.range || (melee ? 4.2 : w.wk === 'rail' ? 46 : 26);
-  const acc = melee ? 0.9 : w.wk === 'missile' ? 0.9 : w.wk === 'lob' ? 0.88 : (w.pellets || 1) > 1 || w.wk === 'flame' ? Math.max(0.45, 1 - (w.spread || 0) * 1.2) : Math.max(0.6, 1 - (w.spread || 0) * 4);
-  const reach = Math.sqrt(Math.min(1.3, Math.max(0.35, range / 30)));
-  const splash = 1 + Math.min(0.6, (w.aoe || 0) * 0.13);
-  const rk = [...(w.rider ? Object.keys(w.rider).filter((k) => k !== 'status' && k !== 'direct' && k !== 'pins') : []), ...Object.keys(R0.status || w.status || {}), ...['pull', 'fork', 'vent', 'focus', 'still', 'over', 'lobCharge', 'sunCharge', 'salvoLock', 'refract', 'sweepSear', 'ricochet', 'stakeArc', 'guardPop', 'execReset', 'recoilBack', 'muzzleClear', 'dripZone', 'brittle', 'lineCool', 'ap', 'wc', 'breach', 'stun', 'shove', 'deflect', 'dashRefund', 'line'].filter((k) => w[k])];
-  const util = 1 + Math.min(0.36, rk.length * 0.12) + (rk.includes('zone') || rk.includes('trail') || (w.fl && w.fl.zone) ? 0.35 : 0) + (w.leech ? 0.14 : 0) + (rk.includes('chill') ? 0.08 : 0) + (w.charge || w.lobCharge || w.sunCharge ? -0.1 : 0) + (w.whiff ? -0.06 : 0);
+  const acc = melee ? 0.9 : w.wk === 'missile' ? 0.9 : w.wk === 'lob' ? 0.88 : (w.pellets || 1) > 1 || w.wk === 'flame' ? Math.max(0.55, 1 - (w.spread || 0) * 1.0) : Math.max(0.65, 1 - (w.spread || 0) * 3.5);
+  const reach = Math.sqrt(Math.min(1.16, Math.max(0.55, range / 26)));
+  const splash = 1 + Math.min(0.32, (w.aoe || 0) * 0.075);
+  const rk = [...(w.rider ? Object.keys(w.rider).filter((k) => !/^(status|direct|pins|far|execute|combo|comboPop)$/.test(k)) : []), ...Object.keys(R0.status || w.status || {}), ...['pull', 'fork', 'vent', 'focus', 'still', 'over', 'lobCharge', 'sunCharge', 'salvoLock', 'refract', 'sweepSear', 'ricochet', 'stakeArc', 'guardPop', 'execReset', 'recoilBack', 'muzzleClear', 'dripZone', 'brittle', 'lineCool', 'ap', 'wc', 'breach', 'stun', 'shove', 'deflect', 'dashRefund', 'line'].filter((k) => w[k])];
+  const util = 1 + Math.min(0.22, rk.length * 0.065) + ((rk.includes('zone') || rk.includes('trail') || (w.fl && w.fl.zone)) && !zoneDps ? 0.18 : 0) + (w.leech ? 0.12 : 0) + (rk.includes('chill') ? 0.07 : 0) + (w.charge || w.lobCharge || w.sunCharge ? -0.06 : 0) + (w.whiff ? -0.05 : 0);
   const power = dps * duty * acc * reach * splash * util;
   return { id: w.id, price: w.price, wk: w.wk, dps, sustained: dps * duty, duty, range, power };
 }
@@ -311,11 +312,10 @@ for (const h of hosts) {
 console.log('\n' + pad('mission', 8), pad('type', 12), pad('hull', 7), pad('armour x', 9), pad('dps', 6), pad('clear', 7), pad('pressure', 9), pad('taken', 7), pad('of hull', 8), 'reward   guns bought (class shares)');
 let prev = 0, prevArena = 0;
 for (const m of miss) {
-  // Pure boss arenas (giraffe m5, overmind m10) have no mob lead-in, and kit bosses (BOSS_FIT) were left untouched by the 4x
-  // ordinary-hostile hull/damage lift (tough.js lift), so they are held to their own measured boss floor rather than the lifted
-  // mob curve; lead-in boss missions (hunt m4/m8, rush m9) use the 0.4 boss threshold.
+  // Pure boss arenas (giraffe m5, overmind m10) have no mob lead-in, and kit bosses (BOSS_FIT) were fitted against the starter
+  // gun (144 dps -> 34% hull on m5), so upgraded mid-catalogue guns (~175 dps) shorten m5 to ~28% while m10 climbs above it.
   const arenaBoss = /giraffe|overmind/.test(m.type || ''), bossy = arenaBoss || Boolean(BOSS_FIT[m.id]);
-  const up = arenaBoss ? m.takenPct >= Math.max(0.3, prevArena * 0.85) : m.takenPct >= prev * (bossy ? 0.4 : 0.7);
+  const up = arenaBoss ? m.takenPct >= Math.max(0.27, prevArena * 0.85) : m.takenPct >= prev * (bossy ? 0.4 : 0.7);
   console.log(pad(m.id, 8), pad(m.type, 12), pad(Math.round(m.hull), 7), pad(m.effK.toFixed(2), 9), pad(f1(m.dps), 6), pad(Math.round(m.clear) + 's', 7), pad(f1(m.pressure), 9), pad(Math.round(m.taken), 7), pad(Math.round(m.takenPct * 100) + '%', 8), pad(m.reward, 8) + Object.entries(m.mix).map(([k, v]) => (k || 'plain') + ' ' + Math.round(v * 100) + '%').join(', ') + (up ? '' : '  DIP'));
   if (!up) bad++;
   if (arenaBoss) prevArena = Math.max(prevArena, m.takenPct);

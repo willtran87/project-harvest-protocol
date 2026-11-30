@@ -1,6 +1,8 @@
 // @ts-check
 import { SPECIES_BUILDERS } from './species-build.js';
 import { NEW_WEAPON_BUILDERS } from './weapons-new.js';
+import { NEW_BACK_BUILDERS } from './backs-new.js';
+import { EXOTIC_HEAD_BUILDERS } from './heads-exotic.js';
 import { report } from '../core/report.js';
 import { layerWeapon } from './detail.js';
 import { fitLegPart } from './legs-polish.js';
@@ -1118,7 +1120,7 @@ export const BUILDERS = {
   w_wok, w_fortune, w_meatball, w_snow, w_tender, w_lash, w_slicer, w_salsa, w_dimsum, w_melon, b_cutout, b_jelly, b_timer,
 };
 
-Object.assign(BUILDERS, SPECIES_BUILDERS, NEW_WEAPON_BUILDERS);
+Object.assign(BUILDERS, SPECIES_BUILDERS, NEW_WEAPON_BUILDERS, NEW_BACK_BUILDERS, EXOTIC_HEAD_BUILDERS);
 
 // Back units that were modelled as a mirrored pair are built as one unit: fit two if you want two.
 for (const id of ['b_missile', 'b_swarm', 'b_repair', 'b_boost', 'b_over', 'b_ventburst', 'b_medic']) {

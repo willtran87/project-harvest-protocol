@@ -12,8 +12,8 @@ ok(Object.keys(buildKeyMap(DEFAULT_BINDS)).length === 0, 'default binds need no 
 ok(Object.keys(buildKeyMap(undefined)).length === 0, 'missing binds behave as defaults');
 
 { // a plain rebind: the new key acts, the old one does nothing
-  const b = rebindKey(DEFAULT_BINDS, 'dash', 'ShiftLeft'), m = buildKeyMap(b);
-  ok(b.dash === 'ShiftLeft' && logical(m, 'ShiftLeft') === 'Space', 'rebound key produces the action');
+  const b = rebindKey(DEFAULT_BINDS, 'dash', 'ShiftRight'), m = buildKeyMap(b);
+  ok(b.dash === 'ShiftRight' && logical(m, 'ShiftRight') === 'Space', 'rebound key produces the action');
   ok(logical(m, 'Space') === null, 'the old key is released');
   ok(logical(m, 'KeyW') === 'KeyW', 'untouched keys keep their meaning');
 }

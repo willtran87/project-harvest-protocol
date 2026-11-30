@@ -9,6 +9,7 @@ import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDp
 import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
 import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
 import { limbText, limbSig } from '../mech/limb-sigs.js';
+import { headSigText, headSig } from '../mech/head-sigs.js';
 import { frameText, dashName, OPTIC, REACTOR, WEIGHT_PERK } from '../mech/frame-data.js';
 import { DEFENCE, DEF_TEXT, RES_TEXT, RES_KEYS } from '../mech/defence-data.js';
 import { REF } from '../mech/species-ref.js';
@@ -87,6 +88,12 @@ export class BuildScreen {
   constructor(ui) {
     this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
     this.list = /** @type {any[]} */ ([]); this.rg = /** @type {any} */ (null);
+    this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0;
+    window.addEventListener('pointerdown', () => { this._pressing = true; this._actAt = performance.now(); }, { passive: true });
+    const release = () => { this._pressing = false; };
+    window.addEventListener('pointerup', release, { passive: true });
+    window.addEventListener('pointercancel', release, { passive: true });
+    window.addEventListener('blur', release);
     window.addEventListener('keydown', (e) => this._key(e));
     const cv = this.app.canvas; // a click (not a drag) on a part of the frame selects its slot
     if (cv) { cv.addEventListener('pointerdown', (e) => { this._dn = [e.clientX, e.clientY]; });
@@ -148,9 +155,42 @@ export class BuildScreen {
     return h || `<div class="bnote">${L('Nothing like that on the shelf.', 'Nothing matches these filters.')}</div>`;
   }
   // NEW: something you could not afford the last time you looked, and can now
-  isNew(id) { const s = this.app.save, p = PARTS[id]; return !!p && Array.isArray(s.seenParts) && !s.owned.includes(id) && p.price <= s.scrap && !s.seenParts.includes(id); }
+  _sets() {
+    const s = this.app.save, seenArr = Array.isArray(s.seenParts) ? s.seenParts : null;
+    const k = s.owned.length + '|' + (seenArr ? seenArr.length : -1) + '|' + s.scrap;
+    if (this._setKey !== k || this._setSave !== s) {
+      this._setSave = s;
+      this._setKey = k;
+      this._ownSet = new Set(s.owned);
+      this._seenSet = seenArr ? new Set(seenArr) : null;
+    }
+    return { own: /** @type {Set<string>} */ (this._ownSet), seen: this._seenSet };
+  }
+  _baseStats() {
+    const s = this.app.save;
+    const k = JSON.stringify(s.loadout) + '|' + s.pilot + '|' + s.exts.join() + '|' + JSON.stringify(s.tiers || {}) + '|' + Theme.idx;
+    if (this._baseK !== k) { this._baseK = k; this._baseS = sheetStats(s.loadout, s.pilot, s.exts); }
+    return this._baseS;
+  }
+  isBusy() {
+    return !!(this._thRaf || this._pressing || this._pvT || this._hiT || this._lvT || performance.now() - (this._actAt || 0) < 2200);
+  }
+  isNew(id) {
+    const s = this.app.save, p = PARTS[id];
+    if (!p || p.price > s.scrap) return false;
+    const { own, seen } = this._sets();
+    return !!seen && !own.has(id) && !seen.has(id);
+  }
   slotHasNew(slot) { const kind = SLOT_KIND[slot]; return !!kind && PART_LIST.some((p) => p.kind === kind && this.isNew(p.id)); }
-  seen(id) { const s = this.app.save; if (Array.isArray(s.seenParts) && this.isNew(id)) { s.seenParts.push(id); this.app.saveNow(); } }
+  seen(id) {
+    const s = this.app.save;
+    if (Array.isArray(s.seenParts) && this.isNew(id)) {
+      s.seenParts.push(id);
+      if (this._seenSet) this._seenSet.add(id);
+      if (this.app.hold) this.app.saveNow();
+      else { clearTimeout(this._seenSaveT); this._seenSaveT = setTimeout(() => this.app.saveNow(), 500); }
+    }
+  }
   chips(/** @type {any} */ p) { return partChips(p, this.hs().slot, this.app.save.loadout, Theme.idx); }
   against(p) { return againstTags(p, Theme.idx); }
   chipHtml(c) { return renderChip(c); }
@@ -194,7 +234,8 @@ export class BuildScreen {
     if (hs.slot) hs.group = groupOf(hs.slot);
     if (B._lastSlot !== hs.slot) {
       B._lastSlot = hs.slot;
-      if (B.hov || this.trying) { B.hov = null; this.trying = ''; clearTimeout(this._pvT); clearTimeout(this._dmT); if (!B.prop) this.app.previewPart(null); }
+      clearTimeout(this._hiT); clearTimeout(this._lvT); this._hiT = 0; this._lvT = 0;
+      if (B.hov || this.trying) { B.hov = null; this.trying = ''; clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0; if (!B.prop) this.app.previewPart(null); }
     }
     const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0], gSlots = groupSlots(G);
     const slotName = (k) => (k === 'pilot' ? L('Driver', 'Pilot') : k === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
@@ -252,10 +293,17 @@ export class BuildScreen {
   _bindHub(hub) {
     if (/** @type {any} */ (hub)._bBound) return;
     /** @type {any} */ (hub)._bBound = 1;
+    hub.addEventListener('pointermove', (e) => {
+      this._dx = e.clientX - (this._px || e.clientX);
+      this._dy = e.clientY - (this._py || e.clientY);
+      this._px = e.clientX;
+      this._py = e.clientY;
+      this._actAt = performance.now();
+    }, { passive: true });
     hub.addEventListener('click', (e) => this._click(e));
     hub.addEventListener('mouseover', (e) => this._over(e, true));
     hub.addEventListener('mouseout', (e) => this._over(e, false));
-    hub.addEventListener('focusin', (e) => this._over(e, true));
+    hub.addEventListener('focusin', (e) => { if (document.body.classList.contains('navkeys')) this._over(e, true); });
     hub.addEventListener('input', (e) => this._input(e));
     hub.addEventListener('change', (e) => this._change(e));
   }
@@ -276,6 +324,7 @@ export class BuildScreen {
     hub.append(el(`<div class="btip panel hidden" id="btip"></div>`));
     hub.append(el(`<div class="deploybar bgo" id="bgo">${this._goInner()}</div>`));
     if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
+    this._actAt = performance.now();
     this._bindHub(hub);
     this._kickThumbs();
     if (B.drawer === 'outfits') setTimeout(() => this._fillThumbs(), 30);
@@ -375,48 +424,87 @@ export class BuildScreen {
     if (this._thRaf || this.app.hold) return;
     this._thRaf = requestAnimationFrame(() => this._pumpThumbs());
   }
-  _pumpThumbs() {
-    this._thRaf = 0;
-    if (!this.on) return;
-    if (warmThumbRenderer()) { this._kickThumbs(); return; }
-    const t0 = performance.now(), s = this.app.save, paint = s.paint, bleft = document.getElementById('bleft');
-    if (!bleft) return;
+  _visThumbQueue() {
+    const bleft = document.getElementById('bleft');
+    if (!bleft) return null;
     const hi = [...bleft.querySelectorAll('.bslots img[data-th], .bslots img[data-pth], #bdetail img[data-th], #bdetail img[data-pth], #bdetail img[data-needsw]')];
     const bl = document.getElementById('blist');
     const lo = bl ? [...bl.querySelectorAll('img[data-th], img[data-pth], img[data-needsw]')] : [];
-    if (bl && lo.length > 1) {
+    const inView = [], outView = [];
+    if (bl && lo.length) {
       const top = bl.scrollTop - 80, bot = bl.scrollTop + bl.clientHeight + 140, off = bl.offsetTop;
-      const inView = [], outView = [];
       for (const img of lo) {
         const row = /** @type {HTMLElement | null} */ (img.parentElement);
         const y = row ? row.offsetTop - off : 0;
         if (y >= top && y <= bot) inView.push(img); else outView.push(img);
       }
-      lo.length = 0; lo.push(...inView, ...outView);
     }
-    const queue = [...hi, ...lo];
+    return { bleft, hi, inView, outView };
+  }
+  _renderThumbEl(/** @type {HTMLElement} */ bleft, /** @type {HTMLImageElement} */ img, paint) {
+    const thId = img.dataset.th, pId = img.dataset.pth, swId = img.dataset.needsw;
+    if (thId) {
+      const u = thumb(thId, paint);
+      for (const m of bleft.querySelectorAll(`img[data-th="${thId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-th'); }
+    } else if (pId) {
+      const u = pilotThumb(pId);
+      for (const m of bleft.querySelectorAll(`img[data-pth="${pId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-pth'); }
+    } else if (swId) {
+      const u = this.swatch(swId);
+      for (const m of bleft.querySelectorAll(`img[data-needsw="${swId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-needsw'); }
+    }
+  }
+  // Pre-fills visible slot/list thumbnails while the screen is covered by a closed transition door (#door-wipe.held / #layer-wipe.held).
+  prewarmStep(budgetMs = 22) {
+    if (!this.on) return false;
+    const t0 = performance.now();
+    if (warmThumbRenderer() && performance.now() - t0 >= budgetMs) return true;
+    const q = this._visThumbQueue();
+    if (!q) return false;
+    const queue = [...q.hi, ...q.inView];
+    if (!queue.length) return false;
+    const paint = this.app.save.paint;
+    let i = 0;
+    while (i < queue.length) {
+      if (i > 0 && performance.now() - t0 >= budgetMs) break;
+      const n = /** @type {HTMLImageElement} */ (queue[i++]);
+      if (!n.dataset.th && !n.dataset.pth && !n.dataset.needsw) continue;
+      this._renderThumbEl(q.bleft, n, paint);
+    }
+    const after = this._visThumbQueue();
+    return !!(after && (after.hi.length || after.inView.length));
+  }
+  _pumpThumbs() {
+    this._thRaf = 0;
+    if (!this.on) return;
+    // Never steal main-thread frame time while the doorway / layer shutter is animating open.
+    if (document.getElementById('door-wipe') || document.getElementById('layer-wipe')) {
+      if (!this._wipeWaitT) {
+        this._wipeWaitT = setTimeout(() => { this._wipeWaitT = 0; this._kickThumbs(); }, 90);
+      }
+      return;
+    }
+    if (warmThumbRenderer()) { this._kickThumbs(); return; }
+    const t0 = performance.now(), s = this.app.save, paint = s.paint;
+    const q = this._visThumbQueue();
+    if (!q) return;
+    const { bleft, hi, inView, outView } = q;
+    const renderImg = (/** @type {HTMLImageElement} */ img) => this._renderThumbEl(bleft, img, paint);
+    const queue = [...hi, ...inView];
     if (queue.length) {
+      if (this._pressing) { this._kickThumbs(); return; }
+      const budget = Theme.idx ? 2.6 : 0.1;
       let first = true;
       for (const n of queue) {
-        if (!first && performance.now() - t0 >= 4.0) break;
+        if (!first && performance.now() - t0 >= budget) break;
         first = false;
-        const img = /** @type {HTMLImageElement} */ (n);
-        const thId = img.dataset.th, pId = img.dataset.pth, swId = img.dataset.needsw;
-        if (thId) {
-          const u = thumb(thId, paint);
-          for (const m of bleft.querySelectorAll(`img[data-th="${thId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-th'); }
-        } else if (pId) {
-          const u = pilotThumb(pId);
-          for (const m of bleft.querySelectorAll(`img[data-pth="${pId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-pth'); }
-        } else if (swId) {
-          const u = this.swatch(swId);
-          for (const m of bleft.querySelectorAll(`img[data-needsw="${swId}"]`)) { /** @type {HTMLImageElement} */ (m).src = u || BLANK_IMG; m.removeAttribute('data-needsw'); }
-        }
+        renderImg(/** @type {HTMLImageElement} */ (n));
       }
       this._kickThumbs();
       return;
     }
     if (this._bestWork) {
+      if (this._pressing) { this._kickThumbs(); return; }
       const bw = this._bestWork;
       while (bw.i < bw.parts.length) {
         const p = bw.parts[bw.i++];
@@ -428,7 +516,7 @@ export class BuildScreen {
             if (bw.out[r.k] === undefined || (r.low ? v < bw.out[r.k] : v > bw.out[r.k])) bw.out[r.k] = v;
           }
         }
-        if (performance.now() - t0 >= 2.8) break;
+        if (performance.now() - t0 >= 1.8) break;
       }
       if (bw.i >= bw.parts.length) {
         if (!this._bestMap) this._bestMap = new Map();
@@ -439,11 +527,23 @@ export class BuildScreen {
       this._kickThumbs();
       return;
     }
-    if (this.app.dragging) return;
+    if (this.app.dragging || this._pressing || this._pvT || this._hiT) return;
+    if (outView.length) {
+      if (t0 - (this._actAt || 0) >= 650 && ((this._warmSkip = ((this._warmSkip || 0) + 1) & 3) === 0)) {
+        renderImg(/** @type {HTMLImageElement} */ (outView[0]));
+      }
+      this._kickThumbs();
+      return;
+    }
     if (!this._warmIds) this._warmIds = [...PART_LIST.filter((p) => hasThumb(p.id)).map((p) => 'p:' + p.id), ...PILOT_LIST.map((p) => 'd:' + p.id)];
     const W = this._warmIds, wKey = Theme.idx + '|' + (Theme.idx ? JSON.stringify(paint) : 'cozy');
     if (this._warmKey !== wKey) { this._warmKey = wKey; this._warmAt = 0; }
     let at = this._warmAt || 0;
+    if (at >= W.length) return;
+    if (t0 - (this._actAt || 0) < 650 || ((this._warmSkip = ((this._warmSkip || 0) + 1) & 3) !== 0)) {
+      this._kickThumbs();
+      return;
+    }
     while (at < W.length) {
       const item = W[at++], id = item.slice(2);
       if (item[0] === 'p') {
@@ -453,7 +553,7 @@ export class BuildScreen {
         if (madePilotThumb(id)) continue;
         pilotThumb(id);
       }
-      if (performance.now() - t0 >= 2.2) break;
+      break;
     }
     this._warmAt = at;
     if (at < W.length) this._kickThumbs();
@@ -493,10 +593,11 @@ export class BuildScreen {
       if (p.kind === 'wmod' && pChips.length) extra.push(`<span class="tg">${esc(pChips.map((x) => `${x.k} ${x.v}`).join(', '))}</span>`);
       if (p.kind !== 'head' && p.kind !== 'core' && p.mod) extra.push(`<span class="tg">${esc(voc(modText(p.mod)))}</span>`);
       if (limbText(p.id)) extra.push(`<span class="tg hi">${esc(limbText(p.id, ti))}</span>`);
+      if (headSigText(p.id, ti)) extra.push(`<span class="tg hi">${esc(headSigText(p.id, ti))}</span>`);
       if (frameText(p, ti)) extra.push(`<span class="tg hi">${esc(frameText(p, ti))}</span>`);
       if (p.sig && p.mod) extra.push(`<span class="tg hi">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))} ${esc(voc(modText(p.mod)))}</span>`);
       if (p.forms) { const t = tierOf(p.id); extra.push(`<span class="tg">${esc(p.forms[t] || '')} ${'★'.repeat(t)}${'☆'.repeat(3 - t)}</span>`); }
-      if (p.traits || p.kind === 'head' || p.kind === 'core') { const now = sheetStats(s.loadout, s.pilot, s.exts), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
+      if (p.traits || p.kind === 'head' || p.kind === 'core') { const now = this._baseStats(), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
         for (const t of p.traits || []) { if (!TRAITS[t]) continue; const a = (now.sets.find((x) => x.t === t) || { n: 0 }).n, b = then.sets.find((x) => x.t === t) || { n: 0, k: 0 }; extra.push(`<span class="tg set ${b.k ? 'hi' : ''}">${esc(TRAITS[t].n[ti])} ${L('set', 'set')}: ${b.n} ${L('of', 'of')} 4${b.n > a ? ' ▲' : ''} — ${b.k ? esc(voc(TRAITS[t].t[b.k - 1])) : L('wear two for a bonus', 'fit two for a bonus')}</span>`); }
         if (then.kit && !now.kit) extra.push(`<span class="tg hi">${L('Matching set! +5% health', 'FULL KIT +5% hull')}</span>`); }
       const t = p.forms ? tierOf(p.id) : 3;
@@ -550,7 +651,7 @@ export class BuildScreen {
     const sheet = document.getElementById('sheet'); if (!sheet) return;
     const app = this.app, s = app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, slot = hs.slot;
     const lo0 = s.loadout, prop = B.prop && B.prop.lo;
-    const base = sheetStats(lo0, s.pilot, s.exts);
+    const base = this._baseStats();
     const cur = prop ? sheetStats(prop, s.pilot, s.exts) : previewId && SLOT_KIND[slot] && PARTS[previewId] ? sheetStats({ ...lo0, [slot]: previewId }, s.pilot, s.exts) : base;
     const changed = cur !== base;
     // The first time the build as worn passes 100% of what the legs carry: one note beside the meters saying that this is allowed,
@@ -601,13 +702,14 @@ export class BuildScreen {
     const binds = { ...DEFAULT_BINDS, ...(s.settings.binds || {}) }, P = cur.parts, pilot = PILOTS[s.pilot];
     const key = (k, what, sub) => `<span class="bkey" data-tip="${esc(k)}: ${esc(what)}${sub ? ' · ' + esc(sub) : ''}" tabindex="0"><kbd>${esc(k)}</kbd><span>${esc(what)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></span>`;
     const dashN = dashName(cur.dash.type, ti);
-    const keys = [key(L('Left click', 'LMB'), P.wl.name[ti]), key(L('Right click', 'RMB'), P.wr.name[ti]), key(keyName(binds.dash), dashN, cur.dash.cd.toFixed(1) + 's · ' + Math.round(cur.dash.cost)), key(keyName(binds.special), pilot.special[ti], pilot.cd + 's')];
+    const keys = [key(L('Left click', 'LMB'), P.wl.name[ti]), key(L('Right click', 'RMB'), P.wr.name[ti]), key(keyName(binds.sprint), L('Hustle', 'Sprint'), '14/s'), key(keyName(binds.dash), dashN, cur.dash.cd.toFixed(1) + 's · ' + Math.round(cur.dash.cost)), key(keyName(binds.special), pilot.special[ti], pilot.cd + 's')];
     if (P.bl && P.bl.bk !== 'none') keys.push(key(keyName(binds.packL), P.bl.name[ti], P.bl.cd ? P.bl.cd + 's' : ''));
     if (P.br && P.br.bk !== 'none') keys.push(key(keyName(binds.packR), P.br.name[ti], P.br.cd ? P.br.cd + 's' : ''));
     // talents and sets, each with what it does in a line: nothing to hover for
     const tal = [], sets = [], tr = (n, d, hi) => `<div class="trait ${hi ? 'hi' : ''}"><b>${esc(n)}</b> <span>${esc(d)}</span></div>`;
     for (const id of s.exts) tal.push(tr(EXTS[id].name[ti], EXTS[id].desc[ti]));
     for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
+    { const hs0 = P.head && headSig(P.head.id); if (hs0) tal.push(tr(hs0.n[ti], hs0.d[ti], true)); }
     for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
     for (const q of [cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true)); // the head's optic, the core's reactor, the weight perk
     for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) sets.push(tr(`${TRAITS[x.t].n[ti]} ${x.n}/4`, x.k ? voc(TRAITS[x.t].t[x.k - 1]) : L('One more for a bonus.', 'One more for a bonus.'), !!x.k));
@@ -748,8 +850,9 @@ export class BuildScreen {
   take(id) {
     const app = this.app, s = app.save, hs = this.hs(), B = hs.b, it = (this.list || []).find((x) => x.id === id); if (!it) return;
     if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(['A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.']); this.shake(id); this.sheet(null); return; }
-    this.push(); const bought = !it.owned; B.sel = id; B.pop = id; B.hov = null; B.ask = false;
-    clearTimeout(this._pvT); clearTimeout(this._dmT);
+    this.push(); const bought = !it.owned; B.sel = id; B.selLock = 0; B.pop = id; B.hov = null; B.ask = false;
+    clearTimeout(this._pvT); clearTimeout(this._dmT); clearTimeout(this._hiT); clearTimeout(this._lvT);
+    this._pvT = 0; this._hiT = 0; this._lvT = 0;
     if (it.type === 'part') this.fitted = { t: 1.1, name: it.name, slot: hs.slot };
     if (bought) (B.bought || (B.bought = [])).push({ id, price: it.price, type: it.type, prev: it.type === 'part' ? { ...s.loadout } : it.type === 'pilot' ? s.pilot : null });
     if (bought) {
@@ -768,11 +871,16 @@ export class BuildScreen {
     if (B.menu && a !== 'menu') this._closeMenu();
     switch (a) {
       case 'row': { const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +t.dataset.i;
-        const now = performance.now(), dbl = this._rcId === v && now - (this._rcAt || 0) < 360; this._rcId = v; this._rcAt = now;
+        const now = performance.now(), dbl = this._rcId === v && now - (this._rcAt || 0) < 420; this._rcId = v; this._rcAt = now;
         if (it.type === 'ext' && it.owned) { this.take(v); break; }
         if (it.owned && !it.eq) { this.take(v); break; }
-        if (!it.owned && dbl && s.scrap >= it.price) { this.take(v); break; }
-        B.sel = v; this.seen(v); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); t.classList.add('sel'); this.detail(); break; }
+        if (!it.owned && (dbl || B.sel === v) && s.scrap >= it.price) { this.take(v); break; }
+        clearTimeout(this._hiT); clearTimeout(this._lvT); this._hiT = 0; this._lvT = 0;
+        B.sel = v; B.selLock = now + 900; B.hov = v;
+        this.seen(v); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); t.classList.add('sel');
+        this.sheet(it.type === 'part' ? v : null);
+        if (it.type === 'part') app.previewPart(hs.slot, v);
+        break; }
       case 'take': this.take(v); break;
       case 'takeother': { const other = PAIRED_SLOT[hs.slot]; if (other && PARTS[v] && s.owned.includes(v)) { this.push(); this.fitted = { t: 1.1, name: PARTS[v].name[Theme.idx], slot: other }; app.pickPart(other, v); } break; }
       case 'swappair': { const other = PAIRED_SLOT[hs.slot]; if (other && s.loadout[hs.slot] !== s.loadout[other]) { this.push(); const tmp = s.loadout[hs.slot]; s.loadout[hs.slot] = s.loadout[other]; s.loadout[other] = tmp; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.3; app.audio.play('equip'); app.saveNow(); ui.renderHub(); } break; }
@@ -827,19 +935,39 @@ export class BuildScreen {
     const B = this.hs().b, tp = e.target.closest('[data-tip]'), tipEl = document.getElementById('btip');
     if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
     const st = e.target.closest('.bslots .slot'); if (st) { this.tabHov = on ? st.dataset.v : null; }
+    if (this._pressing && !this.app.hold) return;
     const rel = /** @type {HTMLElement | null} */ (e.relatedTarget);
-    if (!on && B.hov && e.target.closest && e.target.closest('#bdetail')) {
+    if (e.target.closest && e.target.closest('#bdetail')) {
+      if (on) { clearTimeout(this._lvT); clearTimeout(this._hiT); this._lvT = 0; this._hiT = 0; return; }
       const bd = document.getElementById('bdetail');
-      if (bd && (!rel || (!bd.contains(rel) && !(rel.closest && rel.closest('[data-b="row"]'))))) this.hover(null);
+      if (B.hov && bd && (!rel || (!bd.contains(rel) && !(rel.closest && rel.closest('[data-b="row"]'))))) {
+        if (this.app.hold) this.hover(null);
+        else { clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, 130); }
+      }
       return;
     }
     const t = e.target.closest('[data-b="row"]'); if (!t) return;
-    if (on) { if (B.hov !== t.dataset.v) this.hover(t.dataset.v); }
-    else if (e.type === 'mouseout' && !t.contains(rel) && !(rel && rel.closest && rel.closest('#bdetail'))) this.hover(null);
+    if (on) {
+      clearTimeout(this._lvT); this._lvT = 0;
+      const v = t.dataset.v;
+      if (B.hov === v) { clearTimeout(this._hiT); this._hiT = 0; return; }
+      if (this.app.hold) { this.hover(v); return; }
+      clearTimeout(this._hiT);
+      const now = performance.now();
+      const aimingDetail = (B.hov || now < (B.selLock || 0)) && this._dy > 1.2 && this._dy > Math.abs(this._dx) * 0.85;
+      const delay = aimingDetail || now < (B.selLock || 0) ? 175 : 50;
+      this._hiT = setTimeout(() => { this._hiT = 0; if (!this._pressing) this.hover(v); }, delay);
+    } else if (e.type === 'mouseout' && !t.contains(rel)) {
+      clearTimeout(this._hiT); this._hiT = 0;
+      if (rel && rel.closest && rel.closest('#bdetail')) return;
+      if (this.app.hold) this.hover(null);
+      else { clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, 130); }
+    }
   }
   hover(id) {
     const app = this.app, hs = this.hs(), B = hs.b; if (B.prop) return;
-    clearTimeout(this._pvT); clearTimeout(this._dmT);
+    clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0;
+    if (B.hov === id && id !== null) return;
     B.hov = id; const it = id && (this.list || []).find((x) => x.id === id);
     this.trying = it && it.type === 'part' && !it.eq ? it.name : '';
     if (it && it.type === 'part') {
@@ -847,10 +975,14 @@ export class BuildScreen {
       if (app.hold) { app.previewPart(hs.slot, id); if (!it.eq) this.demo(hs.slot); }
       else {
         const sl = hs.slot;
-        this._pvT = setTimeout(() => { if (this.hs().b.hov === id) app.previewPart(sl, id); }, 45);
-        if (!it.eq) this._dmT = setTimeout(() => { if (this.hs().b.hov === id) this.demo(sl); }, 180);
+        this._pvT = setTimeout(() => { this._pvT = 0; if (this.hs().b.hov === id && !this._pressing) app.previewPart(sl, id); }, 125);
+        if (!it.eq) this._dmT = setTimeout(() => { if (this.hs().b.hov === id && !this._pressing) this.demo(sl); }, 260);
       }
-    } else { app.previewPart(null); this.sheet(null); }
+    } else {
+      this.sheet(null);
+      if (app.hold) app.previewPart(null);
+      else this._pvT = setTimeout(() => { this._pvT = 0; if (!this.hs().b.hov && !this._pressing) app.previewPart(null); }, 140);
+    }
   }
   // the part shows what it does: a kick from the utensil, a nod from the lid, a shuffle from the feet
   demo(slot) {

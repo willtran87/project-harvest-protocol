@@ -3,6 +3,7 @@
 // shaped by a compact spec. Also the evolution-tier decorations added to grown heads and bodies.
 import * as THREE from 'three';
 import { SPEC, ARMS, LEGS, WEAPONS, BACKS } from './species-data.js';
+import { SPECIES_BACK_BUILDERS } from './backs-new.js';
 import { skirtPlates } from './warsurf.js';
 import { NEW_LEGS } from './legs-new.js';
 import { buildCozyCore } from './cores-cozy.js';
@@ -11,6 +12,7 @@ import { buildArm } from './arms.js';
 import { mouth, nb, hz, skull, snout, ear, eye, neck, setNeck, waist, belly, walkerLeg, tail, drips, seeds, bolts, LIMB, nails, put, pr } from './animal.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const fc = (c, hk = 'P') => (hz() ? hk : c); // food colour in the market, plate in the war layer
 // The most colourful of a species' three food colours, used as its unit marking; dimmed for the war layer.
 function speciesTint(S, war) {
@@ -25,36 +27,106 @@ const PINK = 0xf7b0b8, CREAM = 0xfffbe8;
 function genHat(b, hat, y, z) {
   const [k, c1, c2, c3] = hat || ['none'];
   if (k === 'none') return;
-  if (hz()) { b.rbox('PD', 0.44, 0.08, 0.44, 0, y + 0.02, z, 0.03); b.gbox('G', 2, 0.3, 0.04, 0.05, 0, y + 0.07, z + 0.2); b.cyl('L', 0.02, 0.02, 0.44, 5, 0.16, y + 0.26, z - 0.12); return; }
+  if (hz()) {
+    switch (k) {
+      case 'stack':
+        for (let i = 0; i < 3; i++) b.cyl(i % 2 ? 'PD' : 'P', 0.34 - i * 0.04, 0.36 - i * 0.04, 0.08, 8, 0, y + 0.03 + i * 0.09, z);
+        b.gbox('G', 2.2, 0.24, 0.04, 0.24, 0, y + 0.3, z, 0, 0.5, 0);
+        b.cyl('L', 0.025, 0.03, 0.42, 5, 0.16, y + 0.44, z - 0.1);
+        break;
+      case 'scoop':
+        b.ball('P', 0.28, 1, -0.08, y + 0.1, z, 1, 0.85, 1);
+        b.ball('PD', 0.22, 1, 0.14, y + 0.22, z + 0.04, 1, 0.9, 1);
+        b.gcyl('G', 2.4, 0.1, 0.1, 0.05, 8, -0.08, y + 0.14, z + 0.24, H);
+        b.gcyl('G', 2.4, 0.07, 0.07, 0.05, 8, 0.14, y + 0.24, z + 0.22, H);
+        break;
+      case 'slab':
+        b.cbox('PD', 0.56, 0.13, 0.48, 0, y + 0.05, z + 0.02, 0.03, 0.12);
+        b.sym((s) => { b.cbox('K', 0.16, 0.09, 0.18, s * 0.16, y + 0.14, z + 0.06, 0.02); b.gbox('G', 2.2, 0.11, 0.035, 0.03, s * 0.16, y + 0.14, z + 0.16); });
+        break;
+      case 'ring':
+        b.torus('PD', 0.28, 0.075, 0, y + 0.14, z, H, 0, 0, 12);
+        b.torus('K', 0.2, 0.035, 0, y + 0.14, z, H, 0, 0, 10);
+        for (const a of [0, H, Math.PI, -H]) b.cyl('L', 0.028, 0.032, 0.16, 5, Math.cos(a) * 0.22, y + 0.06, z + Math.sin(a) * 0.22);
+        b.gball('G', 2.2, 0.08, 0, 0, y + 0.16, z);
+        break;
+      case 'chip':
+        b.cbox('PD', 0.06, 0.34, 0.26, -0.28, y + 0.1, z + 0.04, 0.02, 0, 0.2, 0.42);
+        b.cbox('B', 0.05, 0.26, 0.2, -0.22, y + 0.06, z + 0.18, 0.02, 0, -0.2, 0.32);
+        b.gbox('G', 2.0, 0.03, 0.2, 0.04, -0.31, y + 0.12, z + 0.12, 0, 0, 0.42);
+        break;
+      case 'bowl':
+        b.cyl('PD', 0.32, 0.22, 0.18, 10, 0, y + 0.08, z);
+        b.torus('K', 0.32, 0.032, 0, y + 0.17, z, H, 0, 0, 10);
+        b.gcyl('G', 2.2, 0.18, 0.18, 0.04, 10, 0, y + 0.16, z);
+        b.cbox('L', 0.12, 0.16, 0.06, -0.14, y + 0.22, z - 0.18, 0.02, -0.3);
+        break;
+      case 'leaf':
+        b.sym((s) => { b.cbox('PD', 0.05, 0.42, 0.14, s * 0.14, y + 0.18, z - 0.04, 0.02, -0.35, 0, s * -0.38); b.gbox('G', 2.2, 0.03, 0.28, 0.03, s * 0.18, y + 0.2, z + 0.03, -0.35, 0, s * -0.38); });
+        b.cyl('L', 0.03, 0.04, 0.28, 5, 0, y + 0.14, z - 0.08, -0.2);
+        break;
+      case 'wrap':
+        b.torus('PD', 0.32, 0.085, 0, y - 0.02, z, H, 0, 0.18, 12);
+        b.cbox('B', 0.16, 0.16, 0.2, 0.28, y + 0.02, z + 0.04, 0.03);
+        b.gball('G', 2.2, 0.05, 0, 0.34, y + 0.02, z + 0.14);
+        break;
+      case 'jar':
+        b.gcyl('G', 2.0, 0.15, 0.15, 0.28, 8, 0, y + 0.15, z);
+        b.cyl('K', 0.2, 0.2, 0.06, 8, 0, y + 0.02, z);
+        b.cyl('L', 0.21, 0.19, 0.07, 8, 0, y + 0.31, z);
+        for (let i = 0; i < 4; i++) { const a = i * H + 0.4; b.cyl('PD', 0.022, 0.022, 0.28, 4, Math.cos(a) * 0.18, y + 0.16, z + Math.sin(a) * 0.18); }
+        break;
+      case 'pop':
+        b.cbox('K', 0.36, 0.08, 0.32, 0, y + 0.04, z, 0.02);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * TAU;
+          b.cyl('PD', 0.065, 0.07, 0.22, 6, Math.cos(a) * 0.13, y + 0.15, z + Math.sin(a) * 0.13, Math.sin(a) * 0.28, 0, Math.cos(a) * -0.28);
+          b.gball(i % 2 ? 'R' : 'G', 2.2, 0.045, 0, Math.cos(a) * 0.16, y + 0.25, z + Math.sin(a) * 0.16);
+        }
+        break;
+      case 'slices':
+        for (let i = -1; i <= 1; i++) b.cbox(i === 0 ? 'P' : 'PD', 0.16, 0.06, 0.34, i * 0.18, y + 0.07 + (i + 1) * 0.02, z, 0.02, 0.22, 0, 0.28);
+        b.gbox('G', 2.0, 0.42, 0.035, 0.04, 0, y + 0.05, z + 0.18);
+        break;
+      case 'roll':
+        b.cbox('PD', 0.68, 0.12, 0.18, 0, y + 0.08, z + 0.04, 0.04);
+        b.sym((s) => { b.cyl('K', 0.09, 0.09, 0.2, 8, s * 0.34, y + 0.08, z + 0.06, H); b.gcyl('G', 2.4, 0.065, 0.065, 0.04, 8, s * 0.34, y + 0.08, z + 0.17, H); });
+        break;
+      default:
+        b.rbox('PD', 0.44, 0.08, 0.44, 0, y + 0.02, z, 0.03);
+        b.gbox('G', 2, 0.3, 0.04, 0.05, 0, y + 0.07, z + 0.2);
+        break;
+    }
+    return;
+  }
   b.flex(0.1);
   switch (k) {
-    case 'stack': for (let i = 0; i < 3; i++) b.cyl(i % 2 ? c2 : c1, 0.3 - i * 0.02, 0.32 - i * 0.02, 0.08, 12, 0, y + 0.02 + i * 0.09, z); b.rbox(c3, 0.14, 0.05, 0.14, 0, y + 0.3, z, 0.02, 0, 0.5, 0); break;
-    case 'scoop': b.ball(c1, 0.26, 1, 0, y + 0.1, z, 1, 0.8, 1); b.ball(c2, 0.18, 1, 0.04, y + 0.32, z, 1, 0.8, 1); if (c3) b.ball(c3, 0.07, 0, 0.04, y + 0.48, z); break;
-    case 'slab': b.rbox(c1, 0.5, 0.12, 0.44, 0, y + 0.04, z, 0.04); b.rbox(c2, 0.2, 0.05, 0.2, 0.06, y + 0.12, z, 0.02, 0, 0.4, 0); break;
-    case 'ring': b.torus(c1, 0.2, 0.09, 0, y + 0.06, z); b.torus(c2, 0.2, 0.06, 0, y + 0.1, z); break;
+    case 'stack': for (let i = 0; i < 3; i++) b.cyl(i % 2 ? c2 : c1, 0.34 - i * 0.02, 0.36 - i * 0.02, 0.095, 12, 0, y + 0.03 + i * 0.105, z); b.rbox(c3, 0.17, 0.065, 0.17, 0, y + 0.35, z, 0.02, 0, 0.5, 0); break;
+    case 'scoop': b.ball(c1, 0.3, 1, 0, y + 0.12, z, 1, 0.85, 1); b.ball(c2, 0.22, 1, 0.04, y + 0.38, z, 1, 0.85, 1); if (c3) b.ball(c3, 0.09, 0, 0.04, y + 0.56, z); break;
+    case 'slab': b.rbox(c1, 0.56, 0.14, 0.48, 0, y + 0.05, z, 0.04); b.rbox(c2, 0.24, 0.06, 0.24, 0.06, y + 0.15, z, 0.02, 0, 0.4, 0); break;
+    case 'ring': b.torus(c1, 0.24, 0.11, 0, y + 0.08, z); b.torus(c2, 0.24, 0.075, 0, y + 0.13, z); break;
     case 'chip':
-      /* Tucked rakishly on the outer side-brow so crests and worn flair hats sit flush on the hamster's main skull while the chips peek out beside the brim. */
-      b.cyl(c1, 0.24, 0.24, 0.045, 3, -0.27, y - 0.02, z + 0.06, H + 0.16, 0.32, 0.68);
-      b.cyl(c2, 0.18, 0.18, 0.045, 3, -0.21, y - 0.05, z + 0.18, H - 0.22, -0.28, 0.54);
-      if (c3) for (let i = 0; i < 4; i++) b.box(c3, 0.028, 0.028, 0.028, -0.29 - i * 0.022, y - 0.01 + (i % 2) * 0.06, z + 0.05 + i * 0.04);
+      b.cyl(c1, 0.28, 0.28, 0.05, 3, -0.29, y - 0.01, z + 0.06, H + 0.16, 0.32, 0.68);
+      b.cyl(c2, 0.22, 0.22, 0.05, 3, -0.22, y - 0.04, z + 0.2, H - 0.22, -0.28, 0.54);
+      if (c3) for (let i = 0; i < 4; i++) b.box(c3, 0.034, 0.034, 0.034, -0.31 - i * 0.024, y + (i % 2) * 0.06, z + 0.05 + i * 0.04);
       break;
     case 'bowl':
-      b.cyl(c1, 0.3, 0.2, 0.16, 12, 0, y + 0.06, z);
-      b.torus(c1, 0.29, 0.024, 0, y + 0.138, z, H, 0, 0, 12);
-      b.cyl(c2, 0.27, 0.27, 0.03, 12, 0, y + 0.135, z);
-      b.torus(CREAM, 0.075, 0.014, 0, y + 0.155, z, H, 0, 0, 8);
+      b.cyl(c1, 0.34, 0.22, 0.19, 12, 0, y + 0.08, z);
+      b.torus(c1, 0.33, 0.028, 0, y + 0.17, z, H, 0, 0, 12);
+      b.cyl(c2, 0.31, 0.31, 0.035, 12, 0, y + 0.165, z);
+      b.torus(CREAM, 0.085, 0.016, 0, y + 0.19, z, H, 0, 0, 8);
       if (c3) for (let i = 0; i < 3; i++) {
         const a = i * 2.09 + 0.45;
-        b.cyl(c3, 0.082, 0.082, 0.028, 6, Math.cos(a) * 0.22, y + 0.175, z + Math.sin(a) * 0.22, Math.sin(a) * -0.34, -a + H, Math.cos(a) * 0.34);
+        b.cyl(c3, 0.095, 0.095, 0.032, 6, Math.cos(a) * 0.24, y + 0.21, z + Math.sin(a) * 0.24, Math.sin(a) * -0.34, -a + H, Math.cos(a) * 0.34);
       }
-      b.box(CREAM, 0.11, 0.14, 0.02, -0.1, y + 0.185, z - 0.21, -0.32, 0.25, 0);
+      b.box(CREAM, 0.13, 0.17, 0.025, -0.12, y + 0.22, z - 0.23, -0.32, 0.25, 0);
       break;
-    case 'leaf': for (let i = 0; i < 3; i++) b.ball(i % 2 ? c2 : c1, 0.16, 0, Math.cos(i * 2.1) * 0.12, y + 0.05, z + Math.sin(i * 2.1) * 0.12, 1.5, 0.3, 0.9); b.cyl(c2, 0.02, 0.02, 0.2, 4, 0, y + 0.14, z); break;
-    case 'wrap': b.torus(c1, 0.3, 0.07, 0, y - 0.06, z, H, 0, 0.2, 12); b.ball(c2, 0.1, 0, 0.26, y + 0.0, z); break;
-    case 'jar': b.cyl(c1, 0.18, 0.18, 0.26, 10, 0, y + 0.12, z); b.cyl(c2, 0.2, 0.2, 0.06, 10, 0, y + 0.28, z); break;
-    case 'pop': for (let i = 0; i < 7; i++) b.ball(i % 2 ? c2 : c1, 0.1, 0, (pr(i) - 0.5) * 0.36, y + 0.04 + pr(i + 3) * 0.14, z + (pr(i + 6) - 0.5) * 0.36); break;
-    case 'slices': for (let i = 0; i < 3; i++) { b.cyl(c2, 0.16, 0.16, 0.04, 10, (i - 1) * 0.2, y + 0.03 + i * 0.02, z, 0, 0, 0.2); b.cyl(c1, 0.12, 0.12, 0.045, 10, (i - 1) * 0.2, y + 0.03 + i * 0.02, z, 0, 0, 0.2); } break;
-    case 'roll': b.ball(c1, 0.24, 1, 0, y + 0.06, z, 1.4, 0.6, 0.8); b.ball(c2, 0.12, 0, 0.3, y + 0.04, z, 1, 0.8, 0.8); b.ball(c2, 0.12, 0, -0.3, y + 0.04, z, 1, 0.8, 0.8); break;
+    case 'leaf': for (let i = 0; i < 3; i++) b.ball(i % 2 ? c2 : c1, 0.2, 0, Math.cos(i * 2.1) * 0.15, y + 0.06, z + Math.sin(i * 2.1) * 0.15, 1.6, 0.34, 0.95); b.cyl(c2, 0.028, 0.028, 0.24, 4, 0, y + 0.17, z); break;
+    case 'wrap': b.torus(c1, 0.34, 0.085, 0, y - 0.05, z, H, 0, 0.2, 12); b.ball(c2, 0.13, 0, 0.3, y + 0.01, z); break;
+    case 'jar': b.cyl(c1, 0.21, 0.21, 0.3, 10, 0, y + 0.14, z); b.cyl(c2, 0.24, 0.24, 0.07, 10, 0, y + 0.32, z); break;
+    case 'pop': for (let i = 0; i < 8; i++) b.ball(i % 2 ? c2 : c1, 0.125, 0, (pr(i) - 0.5) * 0.42, y + 0.05 + pr(i + 3) * 0.18, z + (pr(i + 6) - 0.5) * 0.42); break;
+    case 'slices': for (let i = 0; i < 3; i++) { b.cyl(c2, 0.19, 0.19, 0.045, 10, (i - 1) * 0.22, y + 0.04 + i * 0.025, z, 0, 0, 0.22); b.cyl(c1, 0.145, 0.145, 0.05, 10, (i - 1) * 0.22, y + 0.04 + i * 0.025, z, 0, 0, 0.22); } break;
+    case 'roll': b.ball(c1, 0.28, 1, 0, y + 0.08, z, 1.5, 0.65, 0.85); b.ball(c2, 0.15, 0, 0.35, y + 0.05, z, 1, 0.85, 0.85); b.ball(c2, 0.15, 0, -0.35, y + 0.05, z, 1, 0.85, 0.85); break;
   }
   b.flex(0);
 }
@@ -134,13 +206,24 @@ const SKULLS = {
   // small crown over enormous jowls and neck rolls
   walrus: (b, c) => {
     b.ball(c.sk, 0.5, 2, 0, c.cy + c.hh * 0.2, c.cz - 0.04, c.w * 0.9, c.hh * 0.7, c.len);
-    b.ball(c.sk, 0.5, 2, 0, c.cy - c.hh * 0.22, c.cz, c.w * 1.02, c.hh * 0.7, c.len);
-    b.rbox(c.skD, c.w * 0.7, 0.1, 0.24, 0, c.cy + c.hh * 0.36, c.zf - 0.16, 0.04);
+    b.ball(c.sk, 0.5, 2, 0, c.cy - c.hh * 0.22, c.cz, c.w * 1.08, c.hh * 0.74, c.len);
+    b.rbox(c.skD, c.w * 0.78, 0.12, 0.26, 0, c.cy + c.hh * 0.36, c.zf - 0.16, 0.04);
     b.deco(true);
-    for (let i = 0; i < 2; i++) b.torus(c.skD, c.w * (0.5 - i * 0.04), 0.1, 0, c.cy - c.hh * 0.5 - i * 0.1, c.cz - 0.2 - i * 0.1);
-    b.sym((s) => { b.ball(c.skL, 0.24, 1, s * 0.18, c.cy - c.hh * 0.3, c.zf + 0.14, 1.1, 0.9, 0.9); for (let i = 0; i < 6; i++) b.box('SD', 0.025, 0.025, 0.025, s * (0.08 + (i % 3) * 0.08), c.cy - c.hh * (0.24 + (i % 2) * 0.1), c.zf + 0.35); });
+    for (let i = 0; i < 2; i++) b.torus(c.skD, c.w * (0.52 - i * 0.04), 0.11, 0, c.cy - c.hh * 0.5 - i * 0.1, c.cz - 0.2 - i * 0.1);
+    b.sym((s) => { b.ball(c.skL, 0.27, 1, s * 0.2, c.cy - c.hh * 0.3, c.zf + 0.16, 1.15, 0.95, 0.95); for (let i = 0; i < 6; i++) b.box('SD', 0.03, 0.03, 0.03, s * (0.09 + (i % 3) * 0.08), c.cy - c.hh * (0.24 + (i % 2) * 0.1), c.zf + 0.38); });
+  },
+  // angular diamond-wedge serpent skull with flared supraorbital brow ridges
+  reptile: (b, c) => {
+    b.lathe(c.sk, [[0, 0], [c.w * 0.38, 0.06], [c.w * 0.56, c.hh * 0.48], [c.w * 0.42, c.hh * 0.88], [0, c.hh]], 8, 0, c.cy - c.hh * 0.48, c.cz, 0, 0, 0, 1, c.len / c.w);
+    b.sym((s) => b.rbox(c.skD, 0.16, 0.07, c.len * 0.58, s * c.w * 0.34, c.cy + c.hh * 0.36, c.cz + 0.06, 0.02, 0, s * 0.18, s * -0.18));
+  },
+  // wide armoured carapace dome with beveled front rim
+  carapace: (b, c) => {
+    b.lathe(c.sk, [[0, 0], [c.w * 0.54, 0.04], [c.w * 0.58, c.hh * 0.46], [c.w * 0.44, c.hh * 0.88], [0, c.hh * 0.96]], 10, 0, c.cy - c.hh * 0.46, c.cz, 0, 0, 0, 1.06, c.len / c.w);
+    b.rbox(c.skD, c.w * 0.96, 0.08, 0.18, 0, c.cy - c.hh * 0.12, c.zf - 0.08, 0.03);
   },
 };
+const SKULL_KIND = { cobra: 'reptile', viper: 'reptile', python: 'reptile', gecko: 'reptile', chameleon: 'reptile', crab: 'carapace', prawn: 'carapace', mantis: 'carapace' };
 
 function genHead(S, pal, mat) {
   const h = S.h, b = nb(pal), X = h.x || [], has = (k) => X.includes(k);
@@ -150,77 +233,73 @@ function genHead(S, pal, mat) {
   if (has('neckLong')) {
     setNeck(0.28, 0.16, 0.24);
     b.deco(true);
-    for (let i = 0; i < 3; i++) { b.flex(0.04 + i * 0.06); b.lathe(i % 2 ? 'SD' : 'S', [[0.17, 0], [0.19, 0.18], [0.16, 0.36], [0, 0.37]], 8, 0, -0.04 + i * 0.34, 0.06 + i * 0.1, 0.26); }
+    for (let i = 0; i < 3; i++) { b.flex(0.04 + i * 0.06); b.lathe(i % 2 ? 'SD' : 'S', [[0.18, 0], [0.21, 0.18], [0.17, 0.36], [0, 0.37]], 8, 0, -0.04 + i * 0.34, 0.06 + i * 0.1, 0.26); }
     b.flex(0); b.deco(false); oy = 0.92; oz = 0.3;
   } else neck(b, Math.min(0.3, w * 0.28), 0.4);
   b.at(0, oy, oz);
   const cy = 0.2 + hh * 0.5, cz = 0.42, zf = cz + len * 0.5;
+  const skFn = SKULLS[S.s] || (SKULL_KIND[S.s] && SKULLS[SKULL_KIND[S.s]]);
   if (has('shell')) {
-    b.lathe(sk, [[0, 0], [w * 0.5, 0.05], [w * 0.56, 0.2], [w * 0.5, 0.24], [0, 0.2]], 12, 0, cy - 0.26, cz, 0, 0, 0, 1, len / w);
-    b.flex(0.08); b.lathe(sk, [[0, 0], [w * 0.5, 0.05], [w * 0.56, 0.2], [w * 0.5, 0.24], [0, 0.2]], 12, 0, cy + 0.42, cz - 0.1, Math.PI - 0.34, 0, 0, 1, len / w); b.flex(0);
-    b.ball(skL, 0.3, 1, 0, cy + 0.02, cz, 1.2, 0.5, 1);
+    b.lathe(sk, [[0, 0], [w * 0.52, 0.05], [w * 0.58, 0.22], [w * 0.52, 0.26], [0, 0.22]], 12, 0, cy - 0.26, cz, 0, 0, 0, 1, len / w);
+    b.flex(0.08); b.lathe(sk, [[0, 0], [w * 0.52, 0.05], [w * 0.58, 0.22], [w * 0.52, 0.26], [0, 0.22]], 12, 0, cy + 0.44, cz - 0.1, Math.PI - 0.38, 0, 0, 1, len / w); b.flex(0);
+    b.ball(skL, 0.32, 1, 0, cy + 0.02, cz, 1.25, 0.52, 1);
     b.deco(true);
-    for (let i = 0; i < 5; i++) b.box(skD, 0.04, 0.03, len * 0.8, (i - 2) * w * 0.18, cy + 0.36, cz - 0.04, -0.34);
-  } else if (has('boxhead')) { b.rbox(sk, w, hh, len, 0, cy, cz, 0.08); b.rbox(skD, w * 1.04, 0.08, len * 1.04, 0, cy - hh * 0.5, cz, 0.03); }
-  else if (SKULLS[S.s]) SKULLS[S.s](b, { w, hh, len, cy, cz, zf, sk, skD, skL });
+    for (let i = 0; i < 5; i++) b.box(skD, 0.045, 0.035, len * 0.84, (i - 2) * w * 0.18, cy + 0.38, cz - 0.04, -0.38);
+  } else if (has('boxhead')) { b.rbox(sk, w * 1.04, hh * 1.04, len, 0, cy, cz, 0.08); b.rbox(skD, w * 1.1, 0.1, len * 1.08, 0, cy - hh * 0.5, cz, 0.03); }
+  else if (skFn) skFn(b, { w, hh, len, cy, cz, zf, sk, skD, skL });
   else skull(b, sk, w, hh, len, 0, cy, cz);
-  if (S.s === 'mammoth') b.ball(sk, w * 0.34, 1, 0, cy + hh * 0.5, cz - 0.1, 1, 0.8, 1);
-  if (has('wool')) for (let i = 0; i < 9; i++) b.ball(fc(CREAM, 'PL'), 0.15, 0, (pr(i) - 0.5) * w * 0.8, cy + hh * 0.38 + pr(i + 3) * 0.12, cz - 0.1 + (pr(i + 6) - 0.5) * len * 0.6);
-  /* Everything beyond the main skull cranium (snouts, beaks, ears, horns, stalks, trunks, rear segments & hats) is flourish geometry. */
+  if (S.s === 'mammoth') b.ball(sk, w * 0.38, 1, 0, cy + hh * 0.52, cz - 0.1, 1.05, 0.85, 1);
+  if (has('wool')) for (let i = 0; i < 10; i++) b.ball(fc(CREAM, 'PL'), 0.18, 0, (pr(i) - 0.5) * w * 0.88, cy + hh * 0.4 + pr(i + 3) * 0.14, cz - 0.1 + (pr(i + 6) - 0.5) * len * 0.65);
   b.deco(true);
-  if (has('bib')) b.lathe('SL', [[0, 0], [w * 0.3, 0.02], [w * 0.36, 0.08], [0, 0.1]], 10, 0, cy - 0.04, zf - 0.16, H, 0, 0, 1, 1.2);
+  if (has('bib')) b.lathe('SL', [[0, 0], [w * 0.34, 0.02], [w * 0.4, 0.09], [0, 0.11]], 10, 0, cy - 0.04, zf - 0.16, H, 0, 0, 1, 1.25);
   if (h.sn) {
-    const [r0, r1, l, fl] = h.sn;
-    snout(b, skL === 'SL' && !has('cheek') ? 'SL' : skL, r0, r1, l, 0, cy - hh * 0.14, zf - 0.14, fl);
-    b.rbox(skD, r1 * 1.1, r1 * 0.7, 0.06, 0, cy - hh * 0.1, zf - 0.14 + l, 0.02); mouth(b, 0, cy - hh * 0.34 + oy, zf - 0.06 + l * 0.5 + oz, r0 * 1.2);
+    const [r0, r1, l0, fl] = h.sn, l = l0 * 1.14;
+    snout(b, skL === 'SL' && !has('cheek') ? 'SL' : skL, r0 * 1.08, r1 * 1.08, l, 0, cy - hh * 0.14, zf - 0.14, fl);
+    b.rbox(skD, r1 * 1.22, r1 * 0.8, 0.07, 0, cy - hh * 0.1, zf - 0.14 + l, 0.02); mouth(b, 0, cy - hh * 0.34 + oy, zf - 0.06 + l * 0.5 + oz, r0 * 1.28);
   }
   if (h.beak) {
-    const [r, l, c] = h.beak;
-    b.cone(fc(c, 'L'), r, l, 5, 0, cy - hh * 0.08, zf - 0.04 + l * 0.5, H); b.cone(fc(c, 'PD'), r * 0.8, l * 0.6, 5, 0, cy - hh * 0.2, zf - 0.06 + l * 0.3, H + 0.2);
-    if (has('hook')) b.cone(fc(c, 'L'), r * 0.6, l * 0.4, 5, 0, cy - hh * 0.24, zf + l * 0.82, Math.PI - 0.3);
+    const [r0, l0, c] = h.beak, r = r0 * 1.24, l = l0 * 1.32;
+    b.cone(fc(c, 'L'), r, l, 5, 0, cy - hh * 0.07, zf - 0.04 + l * 0.5, H); b.cone(fc(c, 'PD'), r * 0.84, l * 0.65, 5, 0, cy - hh * 0.21, zf - 0.06 + l * 0.32, H + 0.22);
+    if (has('hook')) b.cone(fc(c, 'L'), r * 0.68, l * 0.46, 5, 0, cy - hh * 0.26, zf + l * 0.84, Math.PI - 0.32);
   }
-  // eyes
-  let ex = w * 0.27, ey = cy + hh * 0.14, ez = zf - 0.1, es = 1;
-  if (has('stalk')) { b.sym((s) => { b.cyl(skD, 0.035, 0.045, 0.36, 5, s * ex, cy + hh * 0.5 + 0.1, cz + 0.2, 0.2); b.flex(0.3); b.ball(sk, 0.12, 1, s * ex, cy + hh * 0.5 + 0.3, cz + 0.26); b.flex(0); }); ey = cy + hh * 0.5 + 0.3; ez = cz + 0.37; es = 0.85; }
-  else if (has('bulge')) { ex = w * 0.36; b.sym((s) => b.ball(sk, 0.22, 1, s * ex, cy + hh * 0.2, cz + len * 0.16)); ey = cy + hh * 0.22; ez = cz + len * 0.16 + 0.2; es = 1.25; }
-  else if (has('shell')) { ey = cy + 0.06; ez = zf - 0.06; es = 0.8; }
+  let ex = w * 0.28, ey = cy + hh * 0.15, ez = zf - 0.1, es = 1.08;
+  if (has('stalk')) { b.sym((s) => { b.cyl(skD, 0.048, 0.058, 0.46, 6, s * ex * 1.12, cy + hh * 0.5 + 0.14, cz + 0.2, 0.22, 0, s * -0.14); b.flex(0.3); b.ball(sk, 0.15, 1, s * ex * 1.2, cy + hh * 0.5 + 0.38, cz + 0.28); b.flex(0); }); ex *= 1.2; ey = cy + hh * 0.5 + 0.38; ez = cz + 0.41; es = 1.0; }
+  else if (has('bulge')) { ex = w * 0.4; b.sym((s) => b.ball(sk, 0.26, 1, s * ex, cy + hh * 0.22, cz + len * 0.18)); ey = cy + hh * 0.24; ez = cz + len * 0.18 + 0.23; es = 1.36; }
+  else if (has('shell')) { ey = cy + 0.06; ez = zf - 0.06; es = 0.88; }
   eye(b, ex, ey + oy, ez + oz, es); eye(b, -ex, ey + oy, ez + oz, es);
-  if (!h.sn && !h.beak && !has('shell') && !has('icing')) mouth(b, 0, cy - hh * 0.26 + oy, zf - len * 0.07 + 0.02 + oz, w * 0.3);
-  else if (h.beak) mouth(b, 0, cy - hh * 0.38 + oy, zf - 0.03 + oz, h.beak[0] * 1.5);
-  else if (has('shell')) mouth(b, 0, cy - 0.12 + oy, zf + oz, w * 0.3);
-  else if (has('icing')) mouth(b, 0, cy - hh * 0.32 + oy, zf + 0.02 + oz, w * 0.24);
-  // ears
+  if (!h.sn && !h.beak && !has('shell') && !has('icing')) mouth(b, 0, cy - hh * 0.26 + oy, zf - len * 0.07 + 0.02 + oz, w * 0.32);
+  else if (h.beak) mouth(b, 0, cy - hh * 0.38 + oy, zf - 0.03 + oz, h.beak[0] * 1.6);
+  else if (has('shell')) mouth(b, 0, cy - 0.12 + oy, zf + oz, w * 0.32);
+  else if (has('icing')) mouth(b, 0, cy - hh * 0.32 + oy, zf + 0.02 + oz, w * 0.26);
   if (h.ears) {
-    const [k, sz, tilt] = h.ears;
+    const [k, sz0, tilt] = h.ears, sz = sz0 * 1.28;
     b.sym((s) => {
-      if (k === 'round') { b.flex(0.2); b.ball(sk, sz * 0.5, 1, s * w * 0.42, cy + hh * 0.44, cz - 0.06, 1, 1, 0.5); b.ball(fc(PINK, 'PD'), sz * 0.3, 0, s * w * 0.42, cy + hh * 0.44, cz + 0.02, 1, 1, 0.4); b.flex(0); }
+      if (k === 'round') { b.flex(0.2); b.ball(sk, sz * 0.52, 1, s * w * 0.45, cy + hh * 0.46, cz - 0.06, 1.05, 1.05, 0.52); b.ball(fc(PINK, 'PD'), sz * 0.32, 0, s * w * 0.45, cy + hh * 0.46, cz + 0.03, 1, 1, 0.42); b.flex(0); }
       else {
-        ear(b, sk, fc(PINK, 'PD'), s * w * 0.34, cy + hh * 0.36, cz - 0.1, sz, s * tilt, s);
-        if (k === 'tuft') { b.flex(0.4, true); b.cone(skD, 0.04, 0.22, 4, s * w * 0.34 - Math.sin(s * tilt) * sz, cy + hh * 0.36 + Math.cos(tilt) * sz + 0.06, cz - 0.06); b.flex(0); }
+        ear(b, sk, fc(PINK, 'PD'), s * w * 0.35, cy + hh * 0.38, cz - 0.1, sz, s * tilt, s);
+        if (k === 'tuft') { b.flex(0.4, true); b.cone(skD, 0.055, 0.3, 4, s * w * 0.35 - Math.sin(s * tilt) * sz, cy + hh * 0.38 + Math.cos(tilt) * sz + 0.08, cz - 0.06); b.flex(0); }
       }
     });
   }
-  // horns and tusks
-  if (h.horns === 'tusk') b.sym((s) => b.cone('nail', 0.07, 0.56, 5, s * (h.sn ? h.sn[0] * 0.7 : w * 0.2), cy - hh * 0.46, zf + 0.04, Math.PI - 0.25, 0, s * 0.12));
-  if (h.horns === 'spike') b.sym((s) => b.cone('nail', 0.07, 0.36, 5, s * w * 0.24, cy + hh * 0.58, cz - 0.04, -0.3, 0, s * -0.3));
-  if (h.horns === 'curl') b.sym((s) => { b.torus(fc(0xe8dcc0, 'PL'), 0.2, 0.08, s * (w * 0.5 + 0.02), cy + hh * 0.2, cz - 0.1, 0, H, 0, 10); b.cone(fc(0xe8dcc0, 'PL'), 0.07, 0.2, 5, s * (w * 0.5 + 0.06), cy + hh * 0.02, cz + 0.12, H * 0.7); });
-  // features
-  if (has('ant')) b.sym((s) => b.cyl(skD, 0.018, 0.026, 0.8, 4, s * w * 0.16, cy + hh * 0.66, zf - 0.02, 0.8, 0, s * -0.3));
-  if (has('mand')) b.sym((s) => b.cone('nail', 0.05, 0.22, 4, s * w * 0.16, cy - hh * 0.36, zf + 0.02, Math.PI - 0.5, 0, s * 0.5));
-  if (has('fang')) b.sym((s) => b.cone('nail', 0.035, 0.18, 4, s * 0.09, cy - hh * 0.42, zf + (h.sn ? h.sn[2] * 0.6 : 0), Math.PI));
-  if (has('tongue')) { b.flex(0.35); b.box(fc(0xd8442f, 'G'), 0.05, 0.03, 0.4, 0, cy - hh * 0.3, zf + (h.sn ? h.sn[2] : 0) + 0.12); b.sym((s) => b.box(fc(0xd8442f, 'G'), 0.03, 0.03, 0.12, s * 0.04, cy - hh * 0.3, zf + (h.sn ? h.sn[2] : 0) + 0.36, 0, s * 0.5, 0)); b.flex(0); }
-  if (has('hood')) b.sym((s) => { b.flex(0.14); b.lathe(sk, [[0, 0], [0.36, 0.1], [0.5, 0.46], [0.4, 0.84], [0, 1.06]], 9, s * 0.26, cy - 0.5, cz - 0.3, 0.3, 0, s * -0.42, 1, 0.14); b.lathe(skL, [[0, 0], [0.24, 0.1], [0.34, 0.46], [0.26, 0.8], [0, 0.92]], 9, s * 0.26, cy - 0.44, cz - 0.23, 0.3, 0, s * -0.42, 1, 0.1); b.flex(0); });
-  if (has('quill')) { b.flex(0.25, true); for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++) b.cone(i % 2 ? skD : fc(CREAM, 'L'), 0.05, 0.44, 4, (i - 2) * w * 0.16, cy + hh * 0.34 - r * 0.14, cz - len * 0.2 - r * 0.12, -1.0 - r * 0.2, 0, (i - 2) * -0.16); b.flex(0); }
-  if (has('ruff')) { b.flex(0.25, true); for (let i = 0; i < 8; i++) { const a = -0.4 + (i / 7) * (Math.PI + 0.8); b.cone(skL, 0.09, 0.34, 4, Math.cos(a) * w * 0.5, cy - hh * 0.1 - Math.sin(a) * hh * 0.34, cz + 0.02, 0, 0, a + H + (Math.cos(a) > 0 ? Math.PI : 0)); } b.flex(0); }
-  if (has('whisk')) b.sym((s) => { b.flex(0.16); for (const yy of [-0.2, -0.26]) b.box('L', 0.3, 0.012, 0.012, s * (w * 0.3 + 0.1), cy + hh * yy, zf + (h.sn ? h.sn[2] * 0.5 : 0), 0, s * -0.3, 0); b.flex(0); });
-  if (has('cheek')) b.sym((s) => { b.ball(skL, 0.24, 1, s * w * 0.36, cy - hh * 0.18, zf - 0.22, 1, 0.9, 0.9); if (!hz()) b.box('cheek', 0.1, 0.06, 0.04, s * w * 0.42, cy - hh * 0.1, zf - 0.02); });
-  if (has('trunk')) { for (let i = 0; i < 5; i++) { b.flex(0.08 + i * 0.12); b.lathe(i % 2 ? skD : sk, [[0.17 - i * 0.022, 0], [0.18 - i * 0.022, 0.12], [0.15 - i * 0.022, 0.24], [0, 0.25]], 8, 0, cy - hh * 0.1 - i * 0.2, zf - 0.04 + i * 0.06, Math.PI - 0.3 + i * 0.1); } b.flex(0); }
-  if (has('plates')) for (let i = 0; i < 4; i++) b.rbox(skD, w * (0.9 - i * 0.08), 0.08, 0.16, 0, cy + hh * 0.44 - i * 0.03, cz + 0.16 - i * 0.18, 0.03);
-  if (has('crest')) { b.lathe(sk, [[0, 0], [0.2, 0.06], [0.14, 0.34], [0, 0.46]], 6, 0, cy + hh * 0.36, cz - len * 0.24, -0.5, 0, 0, 0.3, 1); for (let i = 0; i < 4; i++) b.cone(skD, 0.04, 0.12, 4, 0, cy + hh * 0.5, cz + 0.14 - i * 0.14); }
-  if (has('tent')) { b.flex(0.3, true); for (let i = 0; i < 5; i++) b.cone(i % 2 ? skL : sk, 0.09, 0.5, 5, (i - 2) * w * 0.18, cy - hh * 0.6, cz + 0.2 + Math.abs(i - 2) * -0.06, Math.PI - 0.2, 0, (i - 2) * 0.14); b.flex(0); }
-  if (has('icing')) { b.box(fc(CREAM, 'G'), w * 0.4, 0.04, 0.03, 0, cy - hh * 0.22, zf - 0.02); b.sym((s) => { b.box(fc(CREAM, 'G'), 0.04, 0.08, 0.03, s * w * 0.22, cy - hh * 0.18, zf - 0.02); b.ball(fc(0xff5a7a, 'R'), 0.06, 0, s * w * 0.34, cy - hh * 0.04, zf - 0.08); }); for (let i = 0; i < 6; i++) b.box(fc(CREAM, 'L'), 0.08, 0.04, 0.03, (i - 2.5) * w * 0.16, cy + hh * 0.4, zf - 0.1, 0, 0, i % 2 ? 0.5 : -0.5); }
-  if (has('beard')) { b.flex(0.35, true); b.cone(skL, 0.1, 0.4, 4, 0, cy - hh * 0.62, zf + 0.06, Math.PI); b.flex(0); }
-  if (has('pearl')) b.gball(fc(CREAM, 'G'), 1.6, 0.14, 1, 0, cy + 0.1, cz + 0.06);
+  if (h.horns === 'tusk') b.sym((s) => { b.cone('nail', 0.095, 0.72, 6, s * (h.sn ? h.sn[0] * 0.78 : w * 0.24), cy - hh * 0.48, zf + 0.08, Math.PI - 0.34, 0, s * 0.16); b.torus('SD', 0.085, 0.024, s * (h.sn ? h.sn[0] * 0.74 : w * 0.22), cy - hh * 0.22, zf + 0.02, 0.4, 0, 0, 6); });
+  if (h.horns === 'spike') b.sym((s) => b.cone('nail', 0.095, 0.52, 5, s * w * 0.26, cy + hh * 0.62, cz - 0.04, -0.34, 0, s * -0.34));
+  if (h.horns === 'curl') b.sym((s) => { b.torus(fc(0xe8dcc0, 'PL'), 0.26, 0.1, s * (w * 0.52 + 0.04), cy + hh * 0.22, cz - 0.1, 0, H, 0, 12); b.cone(fc(0xe8dcc0, 'PL'), 0.09, 0.28, 5, s * (w * 0.56 + 0.06), cy + hh * 0.02, cz + 0.16, H * 0.72); });
+  if (has('ant')) b.sym((s) => { b.cyl(skD, 0.026, 0.038, 1.02, 5, s * w * 0.18, cy + hh * 0.74, zf + 0.04, 0.78, 0, s * -0.34); b.gball(hz() ? 'G' : skL, hz() ? 2.2 : 0, 0.055, 0, s * (w * 0.18 + 0.17), cy + hh * 0.74 + 0.34, zf + 0.38); });
+  if (has('mand')) b.sym((s) => b.cone('nail', 0.072, 0.32, 4, s * w * 0.2, cy - hh * 0.38, zf + 0.06, Math.PI - 0.56, 0, s * 0.52));
+  if (has('fang')) b.sym((s) => b.cone('nail', 0.052, 0.26, 4, s * 0.11, cy - hh * 0.44, zf + (h.sn ? h.sn[2] * 0.65 : 0.02), Math.PI));
+  if (has('tongue')) { b.flex(0.35); b.box(fc(0xd8442f, 'G'), 0.065, 0.035, 0.48, 0, cy - hh * 0.3, zf + (h.sn ? h.sn[2] * 1.1 : 0) + 0.14); b.sym((s) => b.box(fc(0xd8442f, 'G'), 0.04, 0.035, 0.16, s * 0.05, cy - hh * 0.3, zf + (h.sn ? h.sn[2] * 1.1 : 0) + 0.42, 0, s * 0.52, 0)); b.flex(0); }
+  if (has('hood')) b.sym((s) => { b.flex(0.14); b.lathe(sk, [[0, 0], [0.46, 0.12], [0.64, 0.52], [0.52, 0.94], [0, 1.18]], 9, s * 0.32, cy - 0.54, cz - 0.3, 0.3, 0, s * -0.44, 1, 0.16); b.lathe(skL, [[0, 0], [0.3, 0.12], [0.44, 0.52], [0.34, 0.88], [0, 1.02]], 9, s * 0.32, cy - 0.46, cz - 0.22, 0.3, 0, s * -0.44, 1, 0.11); b.flex(0); });
+  if (has('quill')) { b.flex(0.25, true); for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++) b.cone(i % 2 ? skD : fc(CREAM, 'L'), 0.065, 0.58, 4, (i - 2) * w * 0.17, cy + hh * 0.36 - r * 0.14, cz - len * 0.2 - r * 0.14, -1.05 - r * 0.2, 0, (i - 2) * -0.18); b.flex(0); }
+  if (has('ruff')) { b.flex(0.25, true); for (let i = 0; i < 8; i++) { const a = -0.4 + (i / 7) * (Math.PI + 0.8); b.cone(skL, 0.11, 0.42, 4, Math.cos(a) * w * 0.52, cy - hh * 0.1 - Math.sin(a) * hh * 0.36, cz + 0.02, 0, 0, a + H + (Math.cos(a) > 0 ? Math.PI : 0)); } b.flex(0); }
+  if (has('whisk')) b.sym((s) => { b.flex(0.16); for (const yy of [-0.19, -0.27]) b.box('L', 0.38, 0.024, 0.024, s * (w * 0.32 + 0.13), cy + hh * yy, zf + (h.sn ? h.sn[2] * 0.55 : 0.02), 0, s * -0.28, 0); b.flex(0); });
+  if (has('cheek')) b.sym((s) => { b.ball(skL, 0.29, 1, s * w * 0.4, cy - hh * 0.18, zf - 0.22, 1.08, 0.94, 0.94); if (!hz()) b.box('cheek', 0.12, 0.07, 0.045, s * w * 0.46, cy - hh * 0.1, zf - 0.01); });
+  if (has('trunk')) { for (let i = 0; i < 5; i++) { b.flex(0.08 + i * 0.12); b.lathe(i % 2 ? skD : sk, [[0.21 - i * 0.024, 0], [0.22 - i * 0.024, 0.14], [0.18 - i * 0.024, 0.27], [0, 0.28]], 8, 0, cy - hh * 0.1 - i * 0.22, zf - 0.02 + i * 0.08, Math.PI - 0.34 + i * 0.12); } b.flex(0); }
+  if (has('plates')) for (let i = 0; i < 4; i++) b.rbox(skD, w * (0.96 - i * 0.08), 0.1, 0.19, 0, cy + hh * 0.46 - i * 0.03, cz + 0.16 - i * 0.19, 0.03);
+  if (has('crest')) { b.lathe(sk, [[0, 0], [0.26, 0.08], [0.19, 0.44], [0, 0.6]], 6, 0, cy + hh * 0.38, cz - len * 0.24, -0.52, 0, 0, 0.34, 1.1); for (let i = 0; i < 4; i++) b.cone(skD, 0.055, 0.18, 4, 0, cy + hh * 0.54, cz + 0.16 - i * 0.15); }
+  if (has('tent')) { b.flex(0.3, true); for (let i = 0; i < 5; i++) b.cone(i % 2 ? skL : sk, 0.11, 0.62, 5, (i - 2) * w * 0.19, cy - hh * 0.62, cz + 0.22 + Math.abs(i - 2) * -0.06, Math.PI - 0.22, 0, (i - 2) * 0.16); b.flex(0); }
+  if (has('icing')) { b.box(fc(CREAM, 'G'), w * 0.46, 0.05, 0.035, 0, cy - hh * 0.22, zf - 0.02); b.sym((s) => { b.box(fc(CREAM, 'G'), 0.05, 0.1, 0.035, s * w * 0.24, cy - hh * 0.18, zf - 0.02); b.ball(fc(0xff5a7a, 'R'), 0.075, 0, s * w * 0.35, cy - hh * 0.04, zf - 0.07); }); for (let i = 0; i < 6; i++) b.box(fc(CREAM, 'L'), 0.095, 0.05, 0.035, (i - 2.5) * w * 0.16, cy + hh * 0.42, zf - 0.09, 0, 0, i % 2 ? 0.5 : -0.5); }
+  if (has('beard')) { b.flex(0.35, true); b.cone(skL, 0.13, 0.52, 5, 0, cy - hh * 0.64, zf + 0.08, Math.PI - 0.12); b.flex(0); }
+  if (has('pearl')) b.gball(fc(CREAM, 'G'), 1.8, 0.18, 1, 0, cy + 0.12, cz + 0.08);
   if (SCULPT[S.s]) SCULPT[S.s](b, { w, hh, len, cy, cz, zf, sk, skD, skL });
   const hatB = h.hat && h.hat[0] !== 'none' ? nb(pal) : null; if (hatB) { hatB.deco(true); genHat(hatB, h.hat, 0, 0); }
   /** @type {[number, number, number]} */
@@ -239,9 +318,14 @@ function genCore(S, pal, mat) {
   const c = S.c, b = nb(pal), [c1, c2, c3] = c.c, w = c.w, h = c.h, d = c.d, k = d / w;
   waist(b, 0.4); belly(b, Math.min(1.1, w * 0.68), Math.min(1.0, d * 0.78), 0.42);
   const y0 = 0.72, yc = y0 + h * 0.5, sx = w * 0.5 + 0.22, sy = Math.min(1.2, y0 + h * 0.45);
+  const hy0 = c.shape === 'pan' || c.shape === 'slab' || c.shape === 'roll' ? y0 + h * 0.36
+    : c.shape === 'bowl' || c.shape === 'ring' ? y0 + h * 0.44
+    : c.shape === 'bottle' || c.shape === 'stack' || c.shape === 'dome' ? y0 + Math.min(0.64, h * 0.5)
+    : y0 + Math.min(0.56, h * 0.44);
+  const hz0 = d * 0.5 + (c.shape === 'slab' ? -d * 0.08 : 0.16);
   if (!hz()) {
     buildCozyCore(S, b, y0);
-    return { group: b.build(mat), shoulderX: sx, shoulderY: sy, head: [0, 0.82, d * 0.5 + 0.24], back: [0, 0.86, -(d * 0.5 + 0.1)] };
+    return { group: b.build(mat), shoulderX: sx, shoulderY: sy, head: [0, clamp(hy0, 0.76, 1.24), hz0], back: [0, 0.86, -(d * 0.5 + 0.1)] };
   }
   let top = y0 + h;
   switch (c.shape) {
@@ -265,7 +349,7 @@ function genCore(S, pal, mat) {
   { const t = speciesTint(S, true); b.box(t, w * 0.72, 0.12, 0.06, 0, y0 + h * 0.82, d * 0.5 + 0.035); b.sym((s) => { b.box(t, 0.06, h * 0.5, d * 0.46, s * (w * 0.5 + 0.012), yc, 0); b.box('W', 0.065, h * 0.1, d * 0.46, s * (w * 0.5 + 0.014), yc - h * 0.3, 0); }); b.rbox(t, w * 0.4, 0.06, d * 0.4, 0, top + 0.03, 0, 0.02); }
   { const n = 2 + Math.round((w * 7 + h * 5 + d * 3) % 4); for (let i = 0; i < n; i++) b.box(i % 2 ? 'B' : 'L', 0.09, 0.09, 0.05, -w * 0.3 + i * 0.16, y0 + h * 0.2, d * 0.5 + 0.035); }
   b.sym((s) => b.axle('L', 0.22, 0.08, 8, s * (sx - 0.14), sy, 0)); b.axle('K', 0.16, sx * 2 - 0.3, 8, 0, sy, 0);
-  return { group: b.build(mat), shoulderX: sx, shoulderY: sy, head: [0, 0.82, d * 0.5 + 0.24], back: [0, 0.86, -(d * 0.5 + 0.1)] };
+  return { group: b.build(mat), shoulderX: sx, shoulderY: sy, head: [0, clamp(hy0, 0.76, 1.24), hz0], back: [0, 0.86, -(d * 0.5 + 0.1)] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -563,7 +647,7 @@ for (const S of Object.values(SPEC)) {
 for (const a of ARMS) SPECIES_BUILDERS[a.id] = (pal, mat, s) => buildArm(a, pal, mat, s || 1);
 for (const l of LEGS) SPECIES_BUILDERS[l.id] = (pal, mat) => (NEW_LEGS[l.k] ? NEW_LEGS[l.k](l, pal, mat) : genLegs(l, pal, mat));
 for (const w of WEAPONS) SPECIES_BUILDERS[w.id] = (pal, mat) => genWeapon(w, pal, mat);
-BACKS.forEach((k, i) => { SPECIES_BUILDERS[k.id] = (pal, mat) => { const U = genBack(k, pal, mat); U.group.add(backMark(i, U.group, pal, mat)); return U; }; });
+BACKS.forEach((k, i) => { SPECIES_BUILDERS[k.id] = (pal, mat) => { const U = SPECIES_BACK_BUILDERS[k.id] ? SPECIES_BACK_BUILDERS[k.id](pal, mat) : genBack(k, pal, mat); U.group.add(backMark(i, U.group, pal, mat)); return U; }; });
 
 // ---------------------------------------------------------------------------------------------
 // Shoulder mounts (sit on top of the pauldron) and flair (carried on a pole behind the shoulders).
@@ -696,16 +780,16 @@ function backMark(i, g, pal, mat) {
 }
 
 // Where the face sits on a market body, per body: lift, push forward and scale so no face is buried by its food.
-const FACE_SHAPE = { roll: [0.14, 0.12, 1.1], pan: [0.2, 0.06, 1.06], box: [0.04, 0.08, 1.04], slab: [0.04, 0.08, 1.04], dome: [0.1, 0.04, 1.04], bowl: [0.12, 0.06, 1.04], ring: [0.02, 0.1, 1.06], stack: [0.08, 0.06, 1.04], coil: [0.06, 0.08, 1.04], ball: [0.06, 0.06, 1.04], drum: [0.06, 0.04, 1.02], bottle: [0.04, 0.04, 1.02] };
-const FACE_CORE = { core_seal: [0.2, 0.16, 1.14], core_taco: [0.12, 0.12, 1.08], core_burrito: [0.12, 0.12, 1.08], core_bento: [0.1, 0.1, 1.06], core_waffle: [0.08, 0.1, 1.06], core_heavy: [0.1, 0.08, 1.06], core_pie: [0.12, 0.06, 1.06], core_bagel: [0.04, 0.1, 1.06], core_dumpling: [0.1, 0.06, 1.04], core_bao: [0.1, 0.06, 1.04], core_avocado: [0.06, 0.08, 1.04], core_benedict: [0.1, 0.06, 1.04] };
-// -> [x, y, z, scale] for the head group. cb is the body's measured box, hk the base head scale.
+const FACE_SHAPE = { roll: [0.16, 0.12, 1.04], pan: [0.22, 0.08, 1.02], box: [0.06, 0.08, 1.0], slab: [0.06, 0.08, 1.0], dome: [0.12, 0.06, 1.0], bowl: [0.14, 0.08, 1.0], ring: [0.06, 0.1, 1.02], stack: [0.1, 0.06, 1.0], coil: [0.08, 0.08, 1.0], ball: [0.08, 0.06, 1.0], drum: [0.08, 0.05, 0.99], bottle: [0.06, 0.05, 0.98] };
+const FACE_CORE = { core_seal: [0.22, 0.16, 1.06], core_taco: [0.14, 0.12, 1.02], core_burrito: [0.2, 0.12, 1.03], core_bento: [0.14, 0.1, 1.02], core_waffle: [0.12, 0.1, 1.02], core_heavy: [0.12, 0.08, 1.03], core_pie: [0.14, 0.06, 1.02], core_bagel: [0.08, 0.1, 1.02], core_dumpling: [0.12, 0.06, 1.0], core_bao: [0.12, 0.06, 1.02], core_avocado: [0.1, 0.08, 1.0], core_benedict: [0.12, 0.06, 1.02] };
+// -> [x, y, z, scale] for the head group. cb is the body's measured box, hk the hull-proportional head scale.
 export function faceInset(coreId, C, cb, hk) {
-  const S = Object.values(SPEC).find((x) => 'core_' + x.s === coreId), o = FACE_CORE[coreId] || (S && FACE_SHAPE[S.c.shape]) || [0.04, 0.04, 1.02];
-  const k = hk * o[2];
-  let y = C.head[1] + 0.1 + o[0], z = C.head[2] - 0.34 + o[1];
-  z = Math.max(z, cb.max.z - 0.5 * k);                                   // the skull's middle never sits behind the food's front
-  y = Math.max(y, cb.min.y + (cb.max.y - cb.min.y) * 0.3 - 0.2 * k);     // nor tucked under its belly
-  return [C.head[0], y, Math.min(z, C.head[2] + 0.3), k];
+  const S = Object.values(SPEC).find((x) => 'core_' + x.s === coreId), o = FACE_CORE[coreId] || (S && FACE_SHAPE[S.c.shape]) || [0.06, 0.05, 1.0];
+  const k = clamp(hk * o[2], 1.24, 1.72);
+  let y = C.head[1] + 0.08 + o[0], z = C.head[2] - 0.3 + o[1];
+  z = Math.max(z, cb.max.z - 0.44 * k);
+  y = Math.max(y, cb.min.y + (cb.max.y - cb.min.y) * 0.34 - 0.16 * k);
+  return [C.head[0], y, Math.min(z, C.head[2] + 0.28), k];
 }
 
 // What each species grows as it evolves: [garnish, extra layer, crown], chosen to suit the food.

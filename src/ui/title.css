@@ -458,14 +458,6 @@ body.navkeys #title .menu .btn:focus .bchv {
   transform: translateX(3px);
   opacity: 1;
 }
-#title .menu .btn .bkbd {
-  font-family: var(--font-head);
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1.5px solid currentColor;
-  opacity: 0.78;
-}
 
 /* Market Cafe Menu entries */
 body[data-theme='cozy'] #title .menu .btn.t-primary {
@@ -559,7 +551,6 @@ body[data-theme='horror'] #title .menu .btn.t-reset:focus-visible {
   color: #ffd8d2;
 }
 body[data-theme='horror'] #title .menu .btn.t-reset:hover .bi { color: #ff6b5b; }
-body[data-theme='horror'] #title .menu .btn.t-layer { border-left-color: #ff78dc; }
 
 /* ---- 3-Slot Save Coaster / Tactical Slot Strip (.t-slots) ---- */
 #title .t-slots {

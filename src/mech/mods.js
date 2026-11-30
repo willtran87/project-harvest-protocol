@@ -67,8 +67,8 @@ export function applyMods(stats, pilotId, extIds = []) {
   const pilot = PILOTS[pilotId] || PILOTS[DEFAULT_PILOT];
   s.pilot = pilot; s.x = x;
   s.critMul = 2; s.rangeMul = 1; s.pickup = 8; s.scrapMul = 1; s.ventMul = 1;
-  s.backCdMul = 1; s.luck = 1; s.aoeMul = 1; s.splashMul = 1; s.chargeMul = 1; s.beamMul = 1;
-  const am = (m) => { if (!m) return; for (const [k, v] of Object.entries(m)) { if (k === 'dashCost') s.dash.cost *= v; else if (k.endsWith('Add')) s[k.slice(0, -3)] += v; else if (k === 'armor' || k === 'energy' || k === 'radar') s[k] = Math.round(s[k] * v); else s[k] *= v; } };
+  s.backCdMul = 1; s.backMul = 1; s.backChargeAdd = 0; s.luck = 1; s.aoeMul = 1; s.splashMul = 1; s.chargeMul = 1; s.beamMul = 1;
+  const am = (m) => { if (!m) return; for (const [k, v] of Object.entries(m)) { if (k === 'dashCost') s.dash.cost *= v; else if (k === 'backChargeAdd') s.backChargeAdd += v; else if (k.endsWith('Add')) s[k.slice(0, -3)] += v; else if (k === 'armor' || k === 'energy' || k === 'radar') s[k] = Math.round(s[k] * v); else s[k] *= v; } };
   for (const p of Object.values(s.parts || {})) am(p.mod); // shoulder mounts, tuning and knacks
   am(pilot.mod); for (const id of extIds) if (EXTS[id]) am(EXTS[id].mod);
   switch (pilot.id) {
@@ -84,5 +84,7 @@ export function applyMods(stats, pilotId, extIds = []) {
   if (x.energy) { s.energy += 40; s.dash.cost *= 0.75; }
   if (x.magnet) { s.pickup = 24; s.scrapMul = 1.2; }
   if (x.crit) { s.crit += 0.1; s.critMul = 2.5; }
+  const autoN = (s.parts && s.parts.bl?.bk === 'autoload' ? 1 : 0) + (s.parts && s.parts.br?.bk === 'autoload' ? 1 : 0);
+  if (autoN) s.chargeMul *= 1 + 0.15 * autoN;
   return s;
 }

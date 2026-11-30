@@ -85,7 +85,7 @@ Object.assign(ENEMY_DEFS, ARCH_DEFS); // the new kinds (archetypes.js)
 Object.assign(ENEMY_DEFS, HVEH_DEFS); // hostile vehicles: spawnable by id, built and driven by hvehicles.js, not by Enemy
 // Elite variants for the five that make sense as a bigger, tougher one; the rest (pairs, emplacements, drones, the unseen and the
 // Chorus support kinds) have none, so the elite roll in Enemy passes them by.
-for (const k of ['a_hook', 'a_jump', 'a_split', 'a_miner', 'a_conduct']) {
+for (const k of ['a_hook', 'a_jump', 'a_split', 'a_miner', 'a_conduct', 'a_brawl', 'a_trapper']) {
   const d = ENEMY_DEFS[k]; if (!d) continue;
   ENEMY_DEFS['x_' + k] = { ...d, name: ['Head ' + d.name[0], d.name[1].replace(' Frame', '') + ' PRIME'], hp: d.hp * 2.3, scrap: d.scrap * 2.6, cost: d.cost * 2.2, scale: (d.scale || 1) * 1.16, radius: d.radius * 1.12, elite: true, base: k };
 }
@@ -195,6 +195,14 @@ export class Enemy {
   /** @type {any} */ _entry;
   /** @type {number | undefined} */ _faults;
   /** @type {number | undefined} */ sporeAt;
+  /** @type {string | undefined} */ role;
+  /** @type {number} */ _rushT = 0;
+  /** @type {number | undefined} */ _rushSay;
+  /** @type {boolean | undefined} */ _mvBreak;
+  /** @type {boolean | undefined} */ isLead;
+  /** @type {boolean | undefined} */ braced;
+  /** @type {number | undefined} */ cmdUntil;
+  /** @type {number | undefined} */ _leadRate;
 
   /** @param {any} game @param {string} type @param {number} x @param {number} z @param {HP.EnemyOpts} [opts] */
   constructor(game, type, x, z, opts = {}) {
@@ -233,6 +241,7 @@ export class Enemy {
     /** @type {any} */ this.bk = undefined;
     /** @type {any} */ this.mod = null;
     /** @type {HP.Squad | null} */ this.squad = null;
+    /** @type {any} */ this.slot = null;
     /** @type {any} */ this.post = null;
     /** @type {any} */ this._rm = null;
     /** @type {any} */ this.beam = null;
@@ -250,7 +259,7 @@ export class Enemy {
       if (def.holo) { m.mat.dispose(); m.mat = /** @type {any} */ (new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false })); m.mat.color.multiplyScalar(1.4); m.build(); m.root.traverse((o) => { o.castShadow = false; }); }
       this.root = m.root;
       m.place(x, z, this.heading);
-      m.onStep = (pos) => { if (def.radius > 1.2) { game.fx.dust(pos.x, pos.z, 1, 0.3, 1); game.fx.footprint(pos.x, pos.z, this.heading, 0.36); } };
+      m.onStep = (pos) => { if (def.radius > 1.2 || this.isLead) { game.fx.dust(pos.x, pos.z, 1, 0.32, 1); game.fx.footprint(pos.x, pos.z, this.heading, this.isLead ? 0.42 : 0.36); } };
       this.species = (this.def.fxSpecies !== undefined ? this.def.fxSpecies : null) || speciesOf(m.stats && m.stats.parts); // fxSpecies: keep a kind's shot effects when its body is swapped
     } else {
       this.mat = toonMat();
@@ -335,19 +344,19 @@ export class Enemy {
     if (!active) return;
     const go = (kind, T) => { this.qKind = kind; this.qT = T; this._tell(T); };
     switch (this.def.ai) {
-      case 'grunt': { // ducks sideways when you draw a bead on it
-        if (this.qcd > 0 || !tgt.isPlayer || dist > 22) break;
-        if (Math.abs(angDiff(pl.aim, Math.atan2(-ux, -uz))) < 0.1) { this.qcd = rand(2.6, 4.2); this.kx += -uz * this.strafe * 10; this.kz += ux * this.strafe * 10; fx.dust(this.x, this.z, 4, 0.4, 2.5); if (this.mech) this.mech.sq = 0.14; }
+      case 'grunt': { // jukes diagonally inward when you draw a bead on it at range
+        if (this.qcd > 0 || !tgt.isPlayer || dist > 24) break;
+        if (Math.abs(angDiff(pl.aim, Math.atan2(-ux, -uz))) < 0.12) { this.qcd = rand(2.2, 3.6); const fwd = dist > 7 ? 7 : 0; this.kx += -uz * this.strafe * 9 + ux * fwd; this.kz += ux * this.strafe * 9 + uz * fwd; fx.dust(this.x, this.z, 4, 0.4, 2.5); if (this.mech) this.mech.sq = 0.14; }
         break;
       }
-      case 'flak': if (this.qcd <= 0 && dist < 4.5) { this.qcd = 3; this.kx -= ux * 12; this.kz -= uz * 12; fx.dust(this.x, this.z, 5, 0.4, 3); } break; // hops back to keep its spread
-      case 'heavy': if (this.qcd <= 0 && dist < 5.5) { this.qcd = 6; go('stomp', 0.8); fx.telegraph(this.x, this.z, 5, 0.8, c); } break; // stamps when crowded
-      case 'shield': if (this.qcd <= 0 && dist < 7 && dist > 2.5 && this.los) { this.qcd = 4.5; go('bash', 0.45); } break; // lowers the tray and charges
+      case 'flak': if (this.qcd <= 0 && dist > 8.5 && dist < 17 && this.los) { this.qcd = 3.2; this.kx += ux * 15; this.kz += uz * 15; fx.dust(this.x, this.z, 5, 0.4, 3); g.audio.play('dash', { vol: 0.35, pitch: 1.3 }); } break; // hops in to close the gap
+      case 'heavy': if (this.qcd <= 0 && dist < 6) { this.qcd = 5; go('stomp', 0.8); fx.telegraph(this.x, this.z, 5, 0.8, c); } break; // stamps when crowded
+      case 'shield': if (this.qcd <= 0 && dist < 9.5 && dist > 2.4 && this.los) { this.qcd = 4.0; go('bash', 0.55); } break; // lowers the tray and charges
       case 'medic': if (dist < 9) { this.kx -= ux * 26 * dt; this.kz -= uz * 26 * dt; } break; // keeps its distance
       case 'drone': if (this.qcd <= 0 && dist < 13 && dist > 5) { this.qcd = rand(4, 6); go('dive', 0.4); } break; // swoops through you
       case 'bomber': if (this.qcd <= 0 && dist < 8) { this.qcd = 3.5; this.kx -= ux * 11; this.kz -= uz * 11; fx.dust(this.x, this.z, 4, 0.4, 2.5); } break; // backs off to throwing range
       case 'sniper': if (this.qcd <= 0 && dist < 9) { this.qcd = 4; this.kx += (-uz * this.strafe - ux) * 9; this.kz += (ux * this.strafe - uz) * 9; fx.dust(this.x, this.z, 4, 0.4, 2.5); } break; // relocates when pressed
-      case 'rusher': if (dist < 9 && (this.beepT = (this.beepT || 0) - dt) <= 0) { this.beepT = 0.08 + dist * 0.05; this.tellT = Math.max(this.tellT, 0.06); g.audio.play('beep', { pitch: 2.4, vol: 0.12 }); } break; // ticks faster the closer it gets
+      case 'rusher': if (dist < 9 && (this.beepT = (this.beepT || 0) - dt) <= 0) { this.beepT = 0.08 + dist * 0.05; this.tellT = Math.max(this.tellT, 0.06); g.audio.playAt('lock', this.x, this.z, { pitch: 1.8 - dist * 0.08, vol: 0.16 }); } break; // ticks faster the closer it gets
       case 'carrier': if (!this._launched && this.hp < this.maxHp * 0.5) { this._launched = true; go('launch', 0.7); g.floatText(this.x, 4, this.z, war ? 'EMERGENCY LAUNCH' : 'Chicks, go!', 'warn'); } break;
     }
   }
@@ -384,7 +393,16 @@ export class Enemy {
     if (info.dx !== undefined && !this.isBoss) this.knock(info.dx * Math.min(6, d * 0.05), (info.dz || 0) * Math.min(6, d * 0.05));
     if (this.isBoss) bossPhase(this, this.game);
     this.shownT = 2.4; // its hull pips show while it is being worked on (hpbars.js)
-    if (this.hp > 0 && !this.isBoss && !this.def.swarm && !this.def.holo) this._worn(d, info);
+    if (this.hp > 0 && !this.isBoss && !this.def.swarm && !this.def.holo) {
+      this._worn(d, info);
+      // poked from afar: front-line and melee frames surge forward to close the gap instead of letting themselves be kited
+      const pl = this.game.player;
+      if (pl && pl.alive && this.def.speed > 0 && this.role !== 'ranged' && this.role !== 'support' && !(this.slot && this.squad && !this.squad.broken) && !/^(sniper|artillery|bomber|medic|carrier|turret)$/.test(this.def.ai) && Math.hypot(pl.x - this.x, pl.z - this.z) > 16.5) {
+        const was = this._rushT > 0; this._rushT = 2.8;
+        if (this.mcd !== undefined && this.mcd > 0.7) this.mcd *= 0.72;
+        if (!was && (this.game.time || 0) - (this._rushSay ?? -9) > 7) { this._rushSay = this.game.time || 0; this.game.floatText(this.x, 3.8, this.z, Theme.idx ? 'CLOSING IN' : 'Coming right over!', 'warn'); this.game.fx.dust(this.x, this.z, 4, 0.4, 2); }
+      }
+    }
     if (this.hp <= 0) this.die();
     return d;
   }
@@ -442,8 +460,8 @@ export class Enemy {
       const rp0 = g.remains && this.type !== 'swarm' ? g.remains.plan(this) : null;
       if (rp0) { fx.sparks(this.x, this.y + 1.2 + r * 0.5, this.z, 8, 0xffd27a, 9); fx.debris(this.x - rp0.sx * r * 0.6, this.y + 1.4 + r * 0.6, this.z - rp0.sz * r * 0.6, 5, [this.pal.A, this.pal.M, this.pal.B], 7); } // no fireball: the hull stands a moment, bulges and splits, and that is the show (see remains.js)
       else fx.explosion(this.x + Math.sin(this.aim) * fxo, this.y + 1.2, this.z + Math.cos(this.aim) * fxo, wk ? 0.7 + r * 0.55 : 1.3 + r * 1.3, { debris: [this.pal.A, this.pal.M, this.pal.B] });
-      g.audio.play('explode', { size: rp0 ? r * 0.5 : r, vol: silent ? 0.4 : rp0 ? 0.45 : 1 });
-      if (!silent) g.audio.play('death', { vol: 0.6, pitch: 1.3 - r * 0.25 });
+      g.audio.playAt('explode', this.x, this.z, { size: rp0 ? r * 0.5 : r, vol: silent ? 0.4 : rp0 ? 0.45 : 1 });
+      if (!silent) g.audio.playAt('death', this.x, this.z, { vol: 0.6, pitch: 1.3 - r * 0.25 });
       if (g.remains && this.type !== 'swarm') fx.decal(this.x + rand(-0.5, 0.5), this.z + rand(-0.5, 0.5), r * rand(0.9, 1.2), 0x160606); else fx.wreck(this.x, this.z, r); // what is left behind must not be hidden under a fire
       if (this.isBoss) { if (rp0) for (let i = 0; i < 4; i++) fx.explosion(this.x - rp0.sx * rand(1.5, 4) + rand(-3, 3), rand(3, 5), this.z - rp0.sz * rand(1.5, 4) + rand(-3, 3), rand(1.2, 2.2)); else for (let i = 0; i < 6; i++) fx.explosion(this.x + rand(-3, 3), rand(1, 3), this.z + rand(-3, 3), rand(2, 4)); g.hitstop(0.25); g.px.fx.flash = 0.5; if (!silent && this === g.boss) { g.flipAt = { x: this.x, z: this.z }; if (g.cine) g.cine.onBossDeath(this); } }
       else if (r > 1.2) g.hitstop(0.05);
@@ -482,14 +500,14 @@ export class Enemy {
     else { x += Math.sin(ang) * this.radius; z += Math.cos(ang) * this.radius; y = this.def.fly ? 1.7 : 1.5; }
     if (!this.def.fly) { const qx = x - this.x, qz = z - this.z, q = Math.hypot(qx, qz); if (q > 0.5) { const h = g.world.rayHit(this.x, this.z, qx / q, qz / q, q + 0.25); if (h < q + 0.25) { const k = Math.max(0.3, h - 0.3) / q; x = this.x + qx * k; z = this.z + qz * k; } } } // never fire from the far side of a wall
     if (this.species && (this.spN = (this.spN || 0) + 1) % 2 === 0) speciesFx(g.fx, this.species, x, y, z, Math.sin(ang), Math.cos(ang), 1);
-    g.proj.spawn({ team: 1, kind: 'bullet', x, y, z, ang, species: this.species, speed: 16, life: 2.2, color: this.shotColor, wid: 0.34, len: 0.5, r: 0.26, k: 2.2, ...o, dmg: (o.dmg ?? 8) * this.dmgMul * (this.weakT > 0 ? 0.6 : 1) });
+    g.proj.spawn({ team: 1, kind: 'bullet', x, y, z, ang, species: this.species, speed: 16, life: 2.2, color: this.shotColor, wid: 0.34, len: 0.5, r: 0.26, k: 2.2, ...o, dmg: (o.dmg ?? 8) * this.dmgMul * ((this.cmdUntil || 0) > g.time ? 1.16 : 1) * (this.weakT > 0 ? 0.6 : 1) });
     g.fx.muzzle(x, y, z, ang, this.shotColor, 0.7);
     g.audio.playAt('eshot', x, z, { pitch: o.pitch ?? 1, vol: 0.6 });
   }
 
   _move(dt, mx, mz, speedK = 1) {
     const def = this.def, g = this.game;
-    const sp = def.speed * speedK * (this.spdK || 1) * (this.slowT > 0 ? slowMul(this, 0.45) : 1);
+    const sp = def.speed * speedK * (this.spdK || 1) * ((this.cmdUntil || 0) > g.time && !this.braced ? 1.14 : 1) * (this._rushT > 0 ? 1.35 : 1) * (this.slowT > 0 ? slowMul(this, 0.45) : 1);
     const tvx = mx * sp, tvz = mz * sp;
     const k = 1 - Math.exp(-(def.fly ? 3 : 6) * dt);
     this.vx += (tvx - this.vx) * k; this.vz += (tvz - this.vz) * k;
@@ -554,13 +572,14 @@ export class Enemy {
       if (this.dropT <= 0) {
         this.y = 0; this.state = 'fight'; this.untargetable = false;
         impact(g, this.x, this.z, this.radius, { noScorch: true });
-        if (this.radius > 1.2) { fx.shake(0.2); g.audio.play('land', { vol: 0.6 }); }
+        if (this.radius > 1.2) { fx.shake(0.2); g.audio.playAt('land', this.x, this.z, { vol: 0.6 }); }
         if (this.mech && this.mech.walker) this.mech.walker.reset(this.mech.root);
       }
       this._pose(dt);
       return;
     }
     if (this.slowT > 0) this.slowT -= dt;
+    if (this._rushT > 0) this._rushT -= dt;
     if (!Theme.idx && this.mech && !this.def.holo && Math.random() < dt * 0.06) this.game.floatText(this.x, 3.5, this.z, ['Me first!', 'Is it ready?', 'So hungry!', 'Seconds!', 'Smells good!', 'One more!'][(Math.random() * 6) | 0], 'cozy');
     if (this.shredT > 0) this.shredT -= dt; if (this.weakT > 0) this.weakT -= dt; if (this.lockT > 0) this.lockT -= dt;
     if (this.shownT > 0) this.shownT -= dt; if (this._mark > 1) this._wornTick(dt);
@@ -590,7 +609,7 @@ export class Enemy {
     if (this.strafeT <= 0) { this.strafeT = rand(1.4, 3.6); this.strafe = -this.strafe; }
     // Guns are the lesser threat: gun cooldowns run slow, and only a few hostiles hold a fire turn at once.
     // The rest keep moving and wind up their marked moves (moves.js).
-    { const fr = GUNNER[this.def.ai] ? FIRE.rate : 1; this.cd -= dt * fr; this.cd2 -= dt * (this.isBoss ? fr : 1); this.cd3 -= dt; }
+    { const fr = (GUNNER[this.def.ai] ? FIRE.rate : 1) * (this.isLead && this._leadRate ? this._leadRate : 1); this.cd -= dt * fr; this.cd2 -= dt * (this.isBoss ? fr : 1); this.cd3 -= dt; }
     if (TURNS[this.def.ai] && !this.isBoss && this.cd <= 0 && !(this.fireT > g.time)) {
       const S = g._fireSlots || (g._fireSlots = []);
       for (let i = S.length - 1; i >= 0; i--) if (S[i] <= g.time) S.splice(i, 1);
@@ -609,20 +628,20 @@ export class Enemy {
 
     switch (this.def.ai) {
       case 'grunt': {
-        if (!this.los || dist > range * 0.8) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
-        else if (dist < range * 0.4) { mx = -dxp / dist * 0.8 + px_ * 0.5; mz = -dzp / dist * 0.8 + pz_ * 0.5; }
-        else { mx = px_ * 0.7; mz = pz_ * 0.7; }
+        if (!this.los || dist > 6.2) { this._approach(tgt.x, tgt.z, _d); const k = dist > 12 ? 1.18 : 1; mx = _d.x * k; mz = _d.z * k; }
+        else if (dist < 2.8) { mx = -dxp / dist * 0.5 + px_ * 0.6; mz = -dzp / dist * 0.5 + pz_ * 0.6; }
+        else { mx = dxp / dist * 0.35 + px_ * 0.7; mz = dzp / dist * 0.35 + pz_ * 0.7; }
         if (active && this.los && dist < range && this.cd <= 0 && this.burst <= 0) { this.burst = this.def.holo ? 1 : 2; this.burstT = this._tell(0.4); this.cd = rand(1.8, 2.6); }
         if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.22; this.burst--; this.shoot(this.aim + rand(-0.05, 0.05), { dmg: this.def.holo ? 6 : 11.8, wid: 0.42, len: 0.6, r: 0.3 }); } } // (gun figures here and for the breach, siege, bulwark, purifier and sentry kinds sit 1-2% under their old round numbers: that pays for the charge each now tosses over cover when it has no line, moves.js TOSS)
         break;
       }
       case 'flak': {
-        if (!this.los || dist > 7.5) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
-        else { mx = px_; mz = pz_; }
+        if (!this.los || dist > 5.0) { this._approach(tgt.x, tgt.z, _d); mx = _d.x * 1.16; mz = _d.z * 1.16; }
+        else { mx = dxp / dist * 0.3 + px_ * 0.85; mz = dzp / dist * 0.3 + pz_ * 0.85; }
         if (active && this.los && dist < range && this.cd <= 0) {
           this.cd = rand(1.7, 2.4);
           for (let i = 0; i < 3; i++) this.shoot(this.aim + (i - 1) * 0.24 + rand(-0.03, 0.03), { dmg: 10.9, speed: 14, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
-          g.audio.play('flak', { vol: 0.5 });
+          g.audio.playAt('flak', this.x, this.z, { vol: 0.5 });
         }
         break;
       }
@@ -652,7 +671,7 @@ export class Enemy {
             for (const t of res.hits) g.damage(t, 40 * this.dmgMul, { x: t.x, z: t.z, y: m.y, dx: Math.sin(this.aim), dz: Math.cos(this.aim) });
             fx.beam(m.x, m.y, m.z, ex, m.y, ez, 0xffffff, 0.3, 0.18, 3); fx.beam(m.x, m.y, m.z, ex, m.y, ez, 0xff3020, 0.6, 0.3, 2);
             fx.sparks(ex, m.y, ez, 8, 0xff8060, 10);
-            g.audio.play('rail', { vol: 0.6 });
+            g.audio.playAt('rail', m.x, m.z, { vol: 0.6 });
             this.mech.kick(1, 1.5); this.mech.kick(-1, 1.5);
             this.state = 'fight'; this.cd = rand(2.4, 3.4);
           }
@@ -661,18 +680,18 @@ export class Enemy {
           else if (dist < 15) { mx = -dxp / dist; mz = -dzp / dist; }
           else if (dist > 30) { mx = dxp / dist; mz = dzp / dist; }
           else { mx = px_ * 0.5; mz = pz_ * 0.5; }
-          if (active && this.los && dist < 40 && this.cd <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.3) { this.state = 'aim'; this.aimT = 1.0; g.audio.play('charge', { dur: 0.9, vol: 0.5 }); }
+          if (active && this.los && dist < 40 && this.cd <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.3) { this.state = 'aim'; this.aimT = 1.0; g.audio.playAt('charge', this.x, this.z, { dur: 0.9, vol: 0.5 }); }
         }
         break;
       }
       case 'heavy': {
-        aimRate = 2.2;
-        if (!this.los || dist > 15) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
+        aimRate = 2.4;
+        if (!this.los || dist > 9.5) { this._approach(tgt.x, tgt.z, _d); mx = _d.x * 1.12; mz = _d.z * 1.12; }
         if (active && this.los && dist < range) {
           if (this.cd <= 0 && Math.abs(angDiff(this.aim, toAng)) < 0.25) {
             this.cd = rand(2.6, 3.2);
             this.shoot(this.aim, { kind: 'shell', dmg: 29.5, aoe: 2.8, speed: 15, life: 2.2, wid: 0.5, len: 0.8, r: 0.4, side: 1 });
-            g.audio.play('cannon', { vol: 0.6 }); fx.shake(0.1);
+            g.audio.playAt('cannon', this.x, this.z, { vol: 0.6 }); fx.shake(0.1);
           }
           if (this.cd2 <= 0 && this.burst <= 0) { this.cd2 = rand(5.5, 7); this.burst = 4; this.burstT = this._tell(0.6); }
         }
@@ -689,7 +708,7 @@ export class Enemy {
           const p = this.mech.backPort(0, _v);
           const lead = tgt === pl ? 0.9 : 0;
           g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: tgt.x + (pl.vx || 0) * lead + rand(-1, 1), z1: tgt.z + (pl.vz || 0) * lead + rand(-1, 1), T: 1.5, dmg: 36 * this.dmgMul, aoe: 3.2 });
-          g.audio.play('mortar', { vol: 0.6 }); fx.smoke(p.x, p.y, p.z, 3, 0.5);
+          g.audio.playAt('mortar', p.x, p.z, { vol: 0.6 }); fx.smoke(p.x, p.y, p.z, 3, 0.5);
         }
         break;
       }
@@ -715,13 +734,13 @@ export class Enemy {
         break;
       }
       case 'shield': {
-        aimRate = 2.4;
-        if (!this.los || dist > 8) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
-        else { mx = px_ * 0.5; mz = pz_ * 0.5; }
+        aimRate = 2.6;
+        if (!this.los || dist > 4.6) { this._approach(tgt.x, tgt.z, _d); mx = _d.x * 1.15; mz = _d.z * 1.15; }
+        else { mx = dxp / dist * 0.35 + px_ * 0.45; mz = dzp / dist * 0.35 + pz_ * 0.45; }
         if (active && this.los && dist < range && this.cd <= 0) {
           this.cd = rand(1.7, 2.3);
           for (let i = 0; i < 2; i++) this.shoot(this.aim + (i - 0.5) * 0.3, { dmg: 12.9, speed: 15, life: 1.0, side: this.side, wid: 0.44, len: 0.5, r: 0.32 });
-          g.audio.play('flak', { vol: 0.4 });
+          g.audio.playAt('flak', this.x, this.z, { vol: 0.4 });
         }
         break;
       }
@@ -734,18 +753,18 @@ export class Enemy {
           this.cd = rand(2.6, 3.4);
           const m = this.mech.muzzle(1, _v);
           for (let i = 0; i < 2; i++) g.proj.lob({ team: 1, x0: m.x, y0: m.y, z0: m.z, x1: tgt.x + (pl.vx || 0) * 0.6 + rand(-2.2, 2.2), z1: tgt.z + (pl.vz || 0) * 0.6 + rand(-2.2, 2.2), T: 1.1 + i * 0.3, dmg: 24 * this.dmgMul, aoe: 2.6, height: 6 });
-          this.mech.kick(1, 1); g.audio.play('mortar', { vol: 0.5 });
+          this.mech.kick(1, 1); g.audio.playAt('mortar', m.x, m.z, { vol: 0.5 });
         }
         break;
       }
       case 'flamer': {
-        aimRate = 3.2;
-        if (!this.los || dist > 7) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; }
-        else { mx = px_ * 0.6; mz = pz_ * 0.6; }
+        aimRate = 3.5;
+        if (!this.los || dist > 5.4) { this._approach(tgt.x, tgt.z, _d); mx = _d.x * 1.15; mz = _d.z * 1.15; }
+        else { mx = dxp / dist * 0.3 + px_ * 0.6; mz = dzp / dist * 0.3 + pz_ * 0.6; }
         if (this.burst > 0) {
           this.burst -= dt; this.burstT -= dt;
           if (this.burstT <= 0) { this.burstT = 0.16; this.side = -this.side; const m = this.mech.muzzle(this.side, _v); g.proj.spawn({ team: 1, kind: 'flame', x: m.x, y: Math.max(1.3, m.y), z: m.z, ang: this.aim + rand(-0.16, 0.16), speed: 15, life: 0.7, dmg: 6.95 * this.dmgMul, color: Theme.idx ? 0xff7a2a : 0xffb04a, r: 0.55 }); }
-          g.audio.play('flame', { vol: 0.5 });
+          g.audio.playAt('flame', this.x, this.z, { vol: 0.5 });
         } else if (active && this.los && dist < 10.5 && this.cd <= 0) { if (!this.isBoss && g.tactics && g.tactics.quiet && g.tactics.quiet(this, this.aim, { dmg: 14 })) this.cd = 1.2; else { this.burst = 1.6; this.burstT = 0; this.cd = 3.2; this._tell(0.3); } } // (seam, cmb-squads bosscover.js: no unmarked jet during a boss fight)
         break;
       }
@@ -781,7 +800,7 @@ export class Enemy {
           const d2 = g.world.rayHit(this.x, this.z, sx, sz, 22);
           this.beam.set(this.x, 0.4, this.z, this.x + sx * d2, 0.4, this.z + sz * d2, 0.5);
           this.heading = this.aim = this.lockAng;
-          if (this.aimT <= 0) { this.beam.release(); this.beam = null; this.state = 'charge'; this.aimT = 1.1; this.hitP = false; g.audio.play('dash', { vol: 0.7 }); }
+          if (this.aimT <= 0) { this.beam.release(); this.beam = null; this.state = 'charge'; this.aimT = 1.1; this.hitP = false; g.audio.playAt('dash', this.x, this.z, { vol: 0.7 }); }
         } else if (this.state === 'charge') {
           this.aimT -= dt;
           const ox = this.x, oz = this.z;
@@ -793,14 +812,14 @@ export class Enemy {
           if (!this.hitP && pl.alive && !pl.untargetable && Math.hypot(pl.x - this.x, pl.z - this.z) < this.radius + pl.radius + 0.3) { this.hitP = true; g.damage(pl, 36 * this.dmgMul, { x: pl.x, z: pl.z }); pl.vx += sx * 16; pl.vz += sz * 16; fx.shake(0.3); }
           const stuck = hit && moved < 24 * dt * 0.5;
           if (stuck || this.aimT <= 0) {
-            if (stuck) { control(this, 'hold', 1.5); fx.dust(this.x, this.z, 10, 0.6, 4); fx.shake(0.2); g.audio.play('land', { vol: 0.5 }); }
+            if (stuck) { control(this, 'hold', 1.5); fx.dust(this.x, this.z, 10, 0.6, 4); fx.shake(0.2); g.audio.playAt('land', this.x, this.z, { vol: 0.5 }); }
             this.state = 'fight'; this.cd = 2.4; this.vx = 0; this.vz = 0;
           }
           this._pose(dt);
           return;
         } else {
-          if (!this.los || dist > 15) { this._approach(tgt.x, tgt.z, _d); mx = _d.x; mz = _d.z; } else { mx = px_ * 0.6; mz = pz_ * 0.6; }
-          if (active && this.los && dist < range && this.cd <= 0) { this.state = 'wind'; this.aimT = 0.8; this.lockAng = toAng; g.audio.play('charge', { dur: 0.7, vol: 0.5 }); }
+          if (!this.los || dist > 8.5) { this._approach(tgt.x, tgt.z, _d); mx = _d.x * 1.18; mz = _d.z * 1.18; } else { mx = dxp / dist * 0.35 + px_ * 0.6; mz = dzp / dist * 0.35 + pz_ * 0.6; }
+          if (active && this.los && dist < range && this.cd <= 0) { this.state = 'wind'; this.aimT = 0.8; this.lockAng = toAng; g.audio.playAt('charge', this.x, this.z, { dur: 0.7, vol: 0.5 }); }
         }
         break;
       }
@@ -815,7 +834,7 @@ export class Enemy {
           this.aim = Math.atan2(tgt.x - p.x, tgt.z - p.z); this.heading = this.aim;
           this.mech.place(p.x, p.z, this.heading); this.mech.aim = this.aim;
           fx.ring(p.x, p.z, 2.2, 0.4, 0.22, this.pal.G, 2); fx.sparks(p.x, 1.6, p.z, 10, this.pal.G, 8);
-          g.audio.play('glitch', { vol: 0.22 });
+          g.audio.playAt('glitch', p.x, p.z, { vol: 0.22 });
           this.burst = 2; this.burstT = this._tell(0.45); this.losT = 0;
         }
         if (this.burst > 0) { this.burstT -= dt; if (this.burstT <= 0) { this.burstT = 0.2; this.burst--; this.shoot(this.aim + rand(-0.04, 0.04), { dmg: 13, speed: 19, wid: 0.42, len: 0.6, r: 0.3 }); } }
@@ -843,15 +862,15 @@ export class Enemy {
         if (active && this.cd <= 0 && this.los) {
           this.cd = rage ? 1.1 : 1.6;
           for (let i = -1; i <= 1; i += 2) this.shoot(this.aim + i * 0.16, { kind: 'plasma', dmg: 28, aoe: 2.3, speed: 13, life: 2.6, wid: 0.6, len: 0.6, r: 0.45, color: Theme.idx ? 0xff5a2a : 0xff8ad0 });
-          g.audio.play('plasma', { vol: 0.6 });
+          g.audio.playAt('plasma', this.x, this.z, { vol: 0.6 });
         }
         if (active && this.cd2 <= 0 && !this.isBoss && g.tactics && g.tactics.quiet && g.tactics.quiet(this, this.aim, { dmg: 16 })) this.cd2 = 2; // seam (cmb-squads, bosscover.js): no unmarked missiles during a boss fight
         if (active && this.cd2 <= 0) {
           this.cd2 = rage ? 4.5 : 6.5;
           for (let i = 0; i < 4; i++) { const p = this.mech.backPort(i, _v); g.proj.spawn({ team: 1, kind: 'missile', x: p.x, y: 2.2, z: p.z, ang: this.aim + (i % 2 ? 1 : -1) * rand(0.6, 1.4), speed: 7, accel: 14, maxSpeed: 17, life: 4, dmg: 20 * this.dmgMul, aoe: 2.1, wid: 0.24, len: 0.7, r: 0.3, turn: 2.2, target: pl, color: 0xffffff, k: 1.4 }); }
-          g.audio.play('missile');
+          g.audio.playAt('missile', this.x, this.z);
         }
-        if (this.cd3 <= 0) { this.cd3 = rage ? 2.2 : 3.4; this.strafe = -this.strafe; this.kx = px_ * -18; this.kz = pz_ * -18; g.audio.play('dash', { vol: 0.5 }); fx.ring(this.x, this.z, 0.4, 2.4, 0.2, this.pal.G, 1.6); }
+        if (this.cd3 <= 0) { this.cd3 = rage ? 2.2 : 3.4; this.strafe = -this.strafe; this.kx = px_ * -18; this.kz = pz_ * -18; g.audio.playAt('dash', this.x, this.z, { vol: 0.5 }); fx.ring(this.x, this.z, 0.4, 2.4, 0.2, this.pal.G, 1.6); }
         break;
       }
       case 'warden': {
@@ -862,7 +881,7 @@ export class Enemy {
           if (this.cd <= 0 && this.los && Math.abs(angDiff(this.aim, toAng)) < 0.35) {
             this.cd = rage ? 2.0 : 2.8;
             for (let i = -1; i <= 1; i += 2) this.shoot(this.aim + i * 0.13, { kind: 'shell', dmg: 42, aoe: 3.3, speed: 14, life: 2.6, wid: 0.55, len: 0.9, r: 0.45, side: 1 });
-            g.audio.play('cannon'); fx.shake(0.18);
+            g.audio.playAt('cannon', this.x, this.z); fx.shake(0.18);
           }
           if (dist < 13 && this.los) { // flame cone
             this.burstT -= dt;
@@ -872,7 +891,7 @@ export class Enemy {
             this.cd2 = rage ? 3.6 : 5.5;
             const n = rage ? 7 : 5;
             for (let i = 0; i < n; i++) { const p = this.mech.backPort(0, _v); g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: pl.x + rand(-7, 7), z1: pl.z + rand(-7, 7), T: 1.3 + i * 0.12, dmg: 36 * this.dmgMul, aoe: 3.2 }); }
-            g.audio.play('mortar');
+            g.audio.playAt('mortar', this.x, this.z);
           }
           if (this.cd3 <= 0) { this.cd3 = rage ? 8 : 12; g.spawnGroup([['roller', rage ? 4 : 3]], { near: this }); }
         }

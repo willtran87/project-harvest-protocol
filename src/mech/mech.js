@@ -11,7 +11,7 @@ import { wearOn } from './wear.js';
 import { puffBody } from './soft.js';
 import { foodPal, takeEyes, takeLimb, buildEye, takeMouths, takeNeck, setSleepy } from './animal.js';
 import { tierCrest, tierTrim, warKit, localBox, faceInset, tierGrow, wearMarks, setTrim } from './species-build.js';
-import { profile, legMount, seatDrop, stance, tailSize, sockets, hipJoints, seatCollar, shoulderJoint, mountPoint, backAt, rearOf, surfaceDress, packPlate, topAt, at as sliceAt } from './sockets.js';
+import { profile, legMount, seatDrop, stance, tailSize, backSize, headSize, neckCollar, sockets, hipJoints, seatCollar, shoulderJoint, mountPoint, backAt, rearOf, surfaceDress, packPlate, topAt, at as sliceAt } from './sockets.js';
 import { tierOf } from './species-data.js';
 import { cozyPartPal } from './species-pal.js';
 import { Theme } from '../core/theme.js';
@@ -453,25 +453,66 @@ export class Mech {
     if (!Theme.idx && !mSock.length && eyeSock.length) { const e = eyeSock.reduce((a, q) => (q.x > a.x ? q : a)); mSock.push({ x: 0, y: e.y - 0.2 * (e.s || 1) - 0.03, z: e.z + 0.03, w: 0.2 }); }
     // a mouth that opens to cheer, yelp and puff (market only; heads register where it goes)
     this.mouths = mSock.map((mo) => { const mb = new Builder(headPal); mb.ao = 0; mb.box('eye', mo.w, 0.035, 0.05, 0, 0, 0); mb.box('cheek', mo.w * 0.5, 0.02, 0.052, 0, -0.008, 0); const mm = mb.build(mat); mm.position.set(mo.x, mo.y, mo.z); Hd.group.add(mm); return mm; });
+    const hs0 = headSize(BP, cb, C, sbox);
     Hd.group.position.set(...C.head);
-    const face = Theme.idx ? null : faceInset(lo.core, C, cb, 0.98); // a small face set into the food, placed per body so it is never buried
-    if (face) { const fs = sliceAt(BP, face[1] + seat); Hd.group.position.set(face[0], Math.min(face[1], cb.max.y - 0.1), fs.n === 0 ? face[2] : Math.min(face[2], fs.z1 + 0.36)); }
-    const hs = (this.headK = (face ? face[3] : 1.24) * (Theme.idx ? 1 : 1.08)); // bigger heads read better; bigger still in the market
+    const face = Theme.idx ? null : faceInset(lo.core, C, cb, hs0);
+    if (face) {
+      const fs = sliceAt(BP, face[1] + seat);
+      Hd.group.position.set(face[0], Math.min(face[1], cb.max.y - 0.06), fs.n === 0 ? face[2] : Math.min(face[2], fs.z1 + 0.34));
+    } else {
+      const ws = sliceAt(BP, C.head[1] + seat);
+      const wz = ws.n === 0 ? C.head[2] : clamp(C.head[2], ws.z1 - 0.16, ws.z1 + 0.26);
+      Hd.group.position.set(C.head[0], clamp(C.head[1], cb.min.y + (cb.max.y - cb.min.y) * 0.36, cb.max.y + 0.04), wz);
+    }
+    const hs = (this.headK = face ? face[3] : hs0);
     Hd.group.scale.setScalar(hs);
     Hd.group.rotation.order = 'YXZ';
-    yield; // (the head's sockets are collected above)
+    yield;
     this.sensor = null;
-    if (Theme.idx) { try { const se = sensorEye(headPal, mat, 0.1, this.hostile); se.position.set(hbox.max.x * 0.52, hbox.max.y + 0.04, (hbox.min.z + hbox.max.z) / 2 + 0.14); Hd.group.add(se); if (!this.hostile) this.sensor = se; } catch (e) { report('mech:sensorEye', e); /* decoration only */ } } // war frames carry a hooded sensor that watches the target
+    if (Theme.idx) {
+      try {
+        const sx0 = clamp(sbox.max.x * 0.56, 0.16, 0.36), sz0 = (sbox.min.z + sbox.max.z) * 0.5 + 0.12;
+        const sy0 = topAt(Hd.group, sx0, sz0, 0.18, sbox.max.y, true);
+        yield;
+        const se = sensorEye(headPal, mat, 0.1, this.hostile);
+        se.position.set(sx0, sy0 + 0.02, sz0);
+        Hd.group.add(se);
+        if (!this.hostile) this.sensor = se;
+      } catch (e) { report('mech:sensorEye', e); }
+    }
     // the body's real surface as points (torso frame): heads, crests, evolution pieces and wear are seated on it, not on estimates
     const bodyCloud = () => this._bc || (this._bc = bodyCloudOf(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso));
     yield;
-    try { // a neck that stops short of the body is pulled in until it meets it
-      torso.add(Hd.group); const hc = yield* sampleCloudSteps([Hd.group], torso, 0.11); yield;
-      if (!this._bc) this._bc = yield* bodyCloudSteps(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso); // (what bodyCloud() below returns)
-      const bc = bodyCloud(); yield; const HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
-      for (let i = 0, n = 0; i < HP.length; i += st) { if (++n % 48 === 0) yield; const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.5); if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]]; }
-      if (best && best[3] > 0.025) { const k = (best[3] + 0.03) / best[3]; Hd.group.position.x += best[0] * k; Hd.group.position.y += best[1] * k; Hd.group.position.z += best[2] * k; }
-    } catch (e) { report('mech:headPlace', e); /* placement stays as estimated */ }
+    try {
+      torso.add(Hd.group);
+      const hc = yield* sampleCloudSteps([Hd.group], torso, 0.11); yield;
+      if (!this._bc) this._bc = yield* bodyCloudSteps(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso);
+      const bc = bodyCloud(); yield;
+      const hp = Hd.group.position, nyCut = hp.y - 0.14 * hs, nzCut = hp.z - 0.16 * hs;
+      const HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
+      for (let i = 0, n = 0; i < HP.length; i += st) {
+        if (++n % 48 === 0) yield;
+        if (HP[i + 1] < nyCut || HP[i + 2] < nzCut) continue;
+        const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.65);
+        if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]];
+      }
+      if (best && best[3] > 0.025) {
+        const k = (best[3] + 0.03) / best[3];
+        hp.x += best[0] * k; hp.y += best[1] * k; hp.z += best[2] * k;
+      }
+      yield;
+      for (const e of eyeSock) {
+        const ex = hp.x + e.x * hs, ey = hp.y + e.y * hs, ez = hp.z + e.z * hs;
+        const fz = bc.front(ex, ey, 0.16);
+        if (fz !== undefined && ez < fz + 0.03) hp.z += fz + 0.04 - ez;
+      }
+      yield;
+      const nx = hp.x, ny = hp.y + 0.04 * hs, nz = hp.z + 0.06 * hs;
+      const nq = bc.nearest(nx, ny - 0.06 * hs, nz - 0.08 * hs, 0.85) || bc.nearest(nx, ny - 0.18 * hs, nz - 0.18 * hs, 1.35);
+      const nq2 = nq && Math.abs(nq[0] - nx) > 0.09 ? bc.nearest(nx - (nq[0] - nx), nq[1], nq[2], 0.32) : null;
+      torso.add(neckCollar(hp, nq, nq2, Hd.neck, hs, pal, mat));
+    } catch (e) { report('mech:headPlace', e); }
+    yield;
     const th = this.useTiers ? tierOf(lo.head) : 0, tc = this.useTiers ? tierOf(lo.core) : 0;
     if (th) { Hd.group.scale.setScalar(hs * (1 + th * 0.035)); const czc = (sbox.min.z + sbox.max.z) / 2, hcl = sampleCloud([Hd.group], Hd.group, 0.05), cy = hcl.topW(0, czc + 0.02, 0.15, Math.max(0.65, sbox.max.y - 0.06)), cyl = hcl.top(0, czc + 0.02, 0.05) ?? cy; // the crest stands on the skull's real top between the ears, its pin run down to the surface under it
       const cr = tierCrest(headPal, mat, th, cy - 0.02, czc - 0.24, Math.min(0.7, Math.max(0.3, (sbox.max.x - sbox.min.x) / 2 * 0.88)), Math.min(0.9, 0.34 + (cy - cyl))); cr.name = 'tierCrest'; Hd.group.add(cr); this._dang.push({ node: cr, k: 80, d: 6, gain: 0.3, amp: 0.1, idle: 0.008 }); }
@@ -546,31 +587,41 @@ export class Mech {
       const bPal = slotPal(id, pal);
       const U = (BUILDERS[id] || BUILDERS.b_none)(bPal, mat), side = i ? -1 : 1;
       yield;
-      const off = pair ? side * Math.min(0.66, C.shoulderX * 0.56) : 0, sc = pair ? 0.7 : 1, yaw = pair ? side * 0.2 : 0;
-      // the pack sits on the body's real back surface at its own offset from the centre line, its front face let into a mounting plate
+      // the pack scales up with the hull's 3D bulk and sits on the body's real back surface, its front face let into a mounting plate
       const fitted = id !== 'b_none' && U.group.children.length > 0, ubox = fitted ? localBox(U.group) : null;
-      const px = C.back[0] + off;
+      const bs = backSize(BP, cb, C, fk, pair, ubox);
+      const off = pair ? side * bs.off : 0, sc = bs.sc, plateSc = Math.min(sc, 1.35), yaw = pair ? side * 0.2 : 0;
+      const px = C.back[0] + off, by = C.back[1] + bs.dy;
       // measured on the real geometry (hull and the furry barrel under it): the rear-most point under the pack's footprint is where its front face rests,
       // and the surface at the mount centre is where the plate lies; struts bridge whatever is between
       let surf = C.back[2], bz = C.back[2], front = 0;
       if (fitted && ubox) {
         const fur = torso.children.find((o) => o.name === 'fur'), bodyObjs = [C.group, fur];
-        const cx = px + ((ubox.min.x + ubox.max.x) / 2) * sc, hw = Math.max(0.16, ((ubox.max.x - ubox.min.x) / 2) * sc * 0.85), y0 = C.back[1] + ubox.min.y * sc * 0.85, y1 = C.back[1] + ubox.max.y * sc * 0.85;
+        const cx = px + ((ubox.min.x + ubox.max.x) / 2) * sc, hw = Math.max(0.16, ((ubox.max.x - ubox.min.x) / 2) * sc * 0.85), y0 = by + ubox.min.y * sc * 0.85, y1 = by + ubox.max.y * sc * 0.85;
         let rear = Infinity; for (const k of [1, 2, 4, 9]) { rear = rearOf(torso, bodyObjs, cx - hw * k, cx + hw * k, y0 - (k - 1) * 0.3, y1 + (k - 1) * 0.3, true); if (rear < Infinity) break; }
         if (rear === Infinity) rear = backAt(BP, C.back[1] + seat, px);
-        let sc0 = rearOf(torso, bodyObjs, px - 0.14, px + 0.14, C.back[1] - 0.14, C.back[1] + 0.14, true); if (sc0 === Infinity) sc0 = rear;
-        front = ubox.max.z * sc; bz = rear - front + 0.1; surf = Math.max(sc0, rear) ;
+        let sc0 = rearOf(torso, bodyObjs, px - 0.16, px + 0.16, C.back[1] - 0.16, C.back[1] + 0.16, true); if (sc0 === Infinity) sc0 = rear;
+        front = ubox.max.z * sc; bz = rear - front + 0.1 * Math.min(1.3, sc); surf = Math.max(sc0, rear);
       }
-      U.group.position.set(px, C.back[1], bz); U.group.scale.setScalar(sc); U.group.rotation.y = yaw;
+      U.group.position.set(px, by, bz); U.group.scale.setScalar(sc); U.group.rotation.y = yaw;
       torso.add(U.group);
-      if (fitted) torso.add(packPlate(px, C.back[1], surf + 0.02, sc, bPal, mat, Math.max(0, surf - (bz + front))));
-      if (fitted && ubox) { // a carrying arm from the plate into the middle of the pack, so the two are always visibly joined
-        const zc = bz + ((ubox.min.z + ubox.max.z) / 2) * sc, z1 = surf + 0.1, len = z1 - zc; if (len > 0.12) { const ab = new Builder(bPal); ab.cyl(Theme.idx ? 'K' : 'wood', 0.085 * sc, 0.085 * sc, len, 6, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, (z1 + zc) / 2, Math.PI / 2); ab.torus(Theme.idx ? 'L' : 'SL', 0.11 * sc, 0.03, px, C.back[1] + ((ubox.min.y + ubox.max.y) / 2) * sc * 0.5, z1 - 0.12, 0, 0, 0, 8); const am = ab.build(mat); am.name = 'packPlate'; torso.add(am); }
+      if (fitted) torso.add(packPlate(px, C.back[1], surf + 0.02, plateSc, bPal, mat, Math.max(0, surf - (bz + Math.min(0.05 * sc, front)))));
+      if (fitted && ubox) { // a carrying arm and cradle from the plate right into the pack's mounting block, so the two are always visibly joined
+        const brkY = by + (ubox.min.y + Math.min(0.18, (ubox.max.y - ubox.min.y) * 0.25)) * sc;
+        const brkZ = bz + Math.min(-0.18 * sc, ((ubox.min.z + ubox.max.z) / 2) * sc);
+        const z1 = surf + 0.08, dy = brkY - C.back[1], dz = brkZ - z1, span = Math.hypot(dy, dz);
+        if (span > 0.06) {
+          const ab = new Builder(bPal), rx = Math.atan2(dz, dy);
+          ab.cyl(Theme.idx ? 'K' : 'wood', 0.09 * plateSc, 0.09 * plateSc, span + 0.06, 6, px, (C.back[1] + brkY) / 2, (z1 + brkZ) / 2, rx);
+          ab.torus(Theme.idx ? 'L' : 'SL', 0.115 * plateSc, 0.03 * Math.min(1.3, sc), px, C.back[1] + dy * 0.35, z1 + dz * 0.35, 0, 0, 0, 8);
+          if (span > 0.14) ab.cbox(Theme.idx ? 'PD' : 'wood', 0.52 * plateSc, 0.28 * plateSc, 0.12, px, brkY, bz - 0.06 * sc, 0.03);
+          const am = ab.build(mat); am.name = 'packPlate'; torso.add(am);
+        }
       }
       yield;
       const bp = PARTS[id], bk = bp?.kind === 'back' ? bp.bk : 'none';
       const movers = yield* backMotionSteps(U, id, bk, bPal, mat);
-      return { unit: U, group: U.group, pal: bPal, base: [px, C.back[1], bz], sc, yaw, kind: bk, k: 0, pop: 0, movers };
+      return { unit: U, group: U.group, pal: bPal, base: [px, by, bz], sc, yaw, kind: bk, k: 0, pop: 0, movers };
     };
     this.backs = []; for (let i = 0; i < bids.length; i++) { this.backs.push(yield* backOf(bids[i], i)); yield; } // (a pack in three steps, then a pause)
     this.back = this.backs[0].kind !== 'none' || this.backs[1].kind === 'none' ? this.backs[0].unit : this.backs[1].unit;
@@ -763,6 +814,13 @@ export class Mech {
         _c.set(0, -leg.L2 * 0.5, ls.zo * 0.8).applyQuaternion(leg.lower.quaternion).add(leg.lower.position);
         setStrut(ls.st, _a, _c);
       }
+      if (L.jaw) {
+        // hinged waffle-iron / bear-trap jaw: breathes idly, opens wide during a lunge-dash, and snaps shut on a clamped target
+        const J = L.jaw, open = s.jawClamp ? 0.02 : s.skate ? 1.0 : 0.34 + Math.sin(this.time * 2.4) * 0.08 + Math.min(0.16, speed * 0.02);
+        J.k = damp(J.k ?? open, open, s.jawClamp ? 26 : 12, dt);
+        J.upper.rotation.x = -0.58 * J.k;
+        J.lower.rotation.x = 0.24 * J.k;
+      }
     } else if (L.kind === 'tread') {
       const zk = L.group.scale.z || 1;
       for (const c of L.tread.cleats) {
@@ -845,6 +903,134 @@ export class Mech {
       // the skirt flutters harder the faster it goes, and the saucer banks through a turn
       { const fl = 1 + Math.sin(this.time * 17) * (0.012 + Math.min(0.03, speed * 0.003)); if (L._fs === undefined) L._fs = L.hover.float.scale.y; L.hover.float.scale.y = L._fs * fl; }
       this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.008, -0.16, 0.16), 5, dt);
+    } else if (L.kind === 'screw') {
+      // twin Archimedes augers: counter-rotate to drive forward/back, and spin together in the same sense to crab-slide sideways
+      const S = L.screw, fwd = vlz / S.r, lat = (vlx / S.r) * 1.35, turn = hr * 0.45;
+      S.left.rotation.z += (-fwd + lat + turn) * dt;
+      S.right.rotation.z += (fwd + lat + turn) * dt;
+      bob = Math.sin(this.time * 28) * 0.01 * Math.min(1, speed) - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.09, 0.09) + (s.skate ? 0.1 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(vlx * 0.012 + hr * 0.005 * Math.min(speed, 12), -0.12, 0.12), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'top') {
+      // whirling gyro-platter: hums at idle, spins up furiously with movement/spin, and tilts its platter into turns while the stator stays steady
+      const T2 = L.top, mom = Math.max(s.spin || 0, Math.min(1, speed / 9));
+      T2.spin.rotation.y += (2.4 + 21 * mom + (s.skate ? 8 : 0)) * dt;
+      bob = Math.sin(this.time * 4.2) * 0.025 + Math.sin(this.time * 22) * 0.008 * mom - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(vlz * 0.014, -0.16, 0.16), 6, dt);
+      this.vehR = damp(this.vehR || 0, clamp(-vlx * 0.014 + hr * Math.min(speed, 14) * 0.011, -0.22, 0.22), 6, dt);
+      T2.tilt.rotation.x = this.vehP; T2.tilt.rotation.z = this.vehR;
+      L.body.position.y = bob; L.body.rotation.z = this.vehR * 0.22;
+    } else if (L.kind === 'roller') {
+      // front-wide crusher / baker's roller drum + fast-spinning rear caster pair
+      const R2 = L.roller;
+      R2.drum.rotation.x += (vlz / R2.r) * dt;
+      for (const w of R2.rear) w.rotation.x += (vlz / R2.rr) * dt;
+      bob = (Math.sin(this.time * 25) * 0.011 + Math.sin(this.time * 11) * 0.01) * Math.min(1, speed) - crouch * 0.55;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.08, 0.08) + (s.skate ? 0.09 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 12) * 0.006, -0.1, 0.1), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'skillet') {
+      // cast-iron fajita airboat / hydroplane drift-sled: kicks its tail wide into slip-angle drifts while the stern prop-fan roars
+      const SK = L.skillet, slip = speed > 1.2 ? clamp(Math.atan2(vlx, Math.max(1.5, Math.abs(vlz))) * 0.75 - hr * 0.045, -0.62, 0.62) : 0;
+      SK.yaw = damp(SK.yaw || 0, slip + (s.skate ? clamp(-hr * 0.04, -0.35, 0.35) : 0), 8, dt);
+      SK.sled.rotation.y = SK.yaw;
+      SK.fan.rotation.z += (8 + speed * 3.4 + (s.skate ? 26 : 0)) * dt;
+      const rud = clamp(-hr * 0.08 - SK.yaw * 0.55, -0.58, 0.58);
+      for (const rn of SK.rudders) rn.rotation.y = rud;
+      bob = Math.sin(this.time * 24) * 0.009 * Math.min(1, speed) + Math.sin(this.time * 3.4) * 0.016 - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.08, 0.08) - (s.skate ? 0.06 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.009 - SK.yaw * 0.18, -0.2, 0.2), 6, dt);
+      SK.sled.rotation.x = this.vehP; SK.sled.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'orbit') {
+      // central hotpot burner / mag-lev pylon + 3 physical orbiting pots/pontoons synced to world interception angles
+      const OB = L.orbit, mask = s.podMask === undefined ? 7 : s.podMask;
+      if (s.orbitYaw !== undefined) OB.ring.rotation.y = s.orbitYaw - hd;
+      else OB.ring.rotation.y += (2.8 + (s.skate ? 3.4 : 0) + speed * 0.12) * dt;
+      const wantR = OB.r * (s.orbitOut ? 1.72 : 1);
+      OB.curR = damp(OB.curR ?? OB.r, wantR, 11, dt);
+      if (!OB.ps) OB.ps = [1, 1, 1];
+      for (let i = 0; i < OB.pods.length; i++) {
+        const pn = OB.pods[i], a = (i / 3) * Math.PI * 2, live = (mask >> i) & 1 ? 1 : 0.001;
+        OB.ps[i] = damp(OB.ps[i], live, live > 0.5 ? 14 : 22, dt);
+        pn.position.set(Math.sin(a) * OB.curR, Math.sin(this.time * 3.8 + i * 2.1) * 0.045, Math.cos(a) * OB.curR);
+        pn.scale.setScalar(OB.ps[i]);
+      }
+      bob = Math.sin(this.time * 3.1) * 0.025 - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(vlz * 0.008, -0.08, 0.08), 6, dt);
+      this.vehR = damp(this.vehR || 0, clamp(-vlx * 0.008 + hr * 0.005 * Math.min(speed, 12), -0.1, 0.1), 6, dt);
+      L.body.position.y = bob; L.body.rotation.x = this.vehP; L.body.rotation.z = this.vehR;
+    } else if (L.kind === 'zamboni') {
+      // gelato resurfacer / cryo-sled: bogie wheels roll, front shaver auger whirls, and the rear squeegee trails turns & presses down on slides
+      const Z = L.zamboni;
+      for (const w of Z.wheels) w.rotation.x += (vlz / Z.r) * dt;
+      Z.auger.rotation.x += (6 + speed * 3.8 + (s.skate ? 18 : 0)) * dt;
+      Z.sqY = damp(Z.sqY ?? 0.24, s.skate ? 0.19 : 0.24, 10, dt);
+      Z.sqYaw = damp(Z.sqYaw || 0, clamp(-hr * 0.065 - vlx * 0.025, -0.34, 0.34), 7, dt);
+      Z.squeegee.position.y = Z.sqY;
+      Z.squeegee.rotation.y = Z.sqYaw;
+      bob = Math.sin(this.time * 24) * 0.009 * Math.min(1, speed) - crouch * 0.55;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.07, 0.07) + (s.skate ? 0.05 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.007, -0.12, 0.12), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'tesla') {
+      // eggbeater dynamo / Tesla-coil skates: twin open-wire whisk cages whirl furiously with motion/charge, bank into strafes, and wind the dynamo gear
+      const TS = L.tesla, dyn = s.dynamo ?? Math.min(1, speed / 9);
+      const rollSpd = (speed * 3.2 + (s.dynamo || 0) * 6 + (s.skate ? 18 : 0)) / TS.r, lat = (vlx / TS.r) * 1.4;
+      TS.left.rotation.z += (-rollSpd + lat) * dt;
+      TS.right.rotation.z += (rollSpd + lat) * dt;
+      TS.gear.rotation.z += (2.5 + dyn * 18 + (s.skate ? 12 : 0)) * dt;
+      const gScale = 0.88 + 0.28 * dyn;
+      TS.gear.scale.setScalar(gScale);
+      bob = Math.sin(this.time * 28) * 0.01 * Math.min(1, speed) - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.08, 0.08), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(-vlx * 0.016 + hr * Math.min(speed, 14) * 0.008, -0.18, 0.18), 7, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'mortar') {
+      // granite mortar & pestle / pile-driver thumper: moves in rhythmic pneumatic micro-bounds as the pestle winds up and slams!
+      const M = L.mortar, mv = Math.min(1, speed * 0.22);
+      const beat = Math.sin(this.gait * 1.15);
+      const hopCock = airY > 0.06 || s.skate ? 0.28 : 0;
+      const targetRam = hopCock > 0 ? hopCock : (beat > 0 ? beat * 0.18 * mv : beat * 0.06 * mv);
+      M.ry = damp(M.ry || 0, targetRam, hopCock > 0 ? 14 : 18, dt);
+      M.ram.position.y = M.ry;
+      bob = Math.abs(beat) * 0.065 * mv - crouch * 0.55;
+      this.vehP = damp(this.vehP || 0, clamp(vlz * 0.01, -0.09, 0.09), 6, dt);
+      this.vehR = damp(this.vehR || 0, clamp(-vlx * 0.01 + hr * 0.005 * Math.min(speed, 12), -0.09, 0.09), 6, dt);
+      L.body.position.y = bob; L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR;
+    } else if (L.kind === 'paddleboat') {
+      // gravy sidewheeler / ironclad paddle-skiff: twin giant side paddle-wheels churn with headway and counter-spin on spot turns!
+      const PB = L.paddle, turnSpin = hr * 0.95, dashSpin = s.skate ? 10 : 0;
+      PB.left.rotation.x += ((vlz - turnSpin + dashSpin) / PB.r) * dt;
+      PB.right.rotation.x += ((vlz + turnSpin + dashSpin) / PB.r) * dt;
+      bob = (Math.sin(this.time * 3.1) * 0.018 + Math.sin(this.time * 22) * 0.008) * Math.min(1, speed * 0.25) - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.08, 0.08) - (s.skate ? 0.05 : 0), 6, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.008 - vlx * 0.01, -0.14, 0.14), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
+    } else if (L.kind === 'clockwork') {
+      // egg-timer windup / chrono escapement: giant rear wind-up key winds steadily, then spins backward as the hammer rings the twin bells!
+      const CK = L.clock, rush = !!s.clockRush;
+      const windRate = rush ? -24 : s.clockWind !== undefined ? (s.clockWind < 0.995 ? 2.6 : 0) : Math.min(1, speed * 0.22) * 2.4;
+      CK.key.rotation.z += windRate * dt;
+      CK.hammer.rotation.z = rush ? Math.sin(this.time * 58) * 0.44 : damp(CK.hammer.rotation.z || 0, 0, 14, dt);
+      bob = (Math.abs(Math.sin(this.gait * 1.6)) * 0.024 * Math.min(1, speed * 0.22)) + (rush ? Math.sin(this.time * 42) * 0.012 : 0) - crouch * 0.5;
+      this.vehP = damp(this.vehP || 0, clamp(vlz * 0.008, -0.08, 0.08), 7, dt);
+      this.vehR = damp(this.vehR || 0, clamp(-vlx * 0.008 + hr * 0.005 * Math.min(speed, 12), -0.09, 0.09), 7, dt);
+      L.body.position.y = bob; L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR;
+    } else if (L.kind === 'trolley') {
+      // dim-sum tea trolley / dispenser minelayer: 4 spoked casters roll while 3 physical steamer/mine slots pop off & restock on the rear chute!
+      const TR = L.trolley, mask = s.trapMask === undefined ? 7 : s.trapMask;
+      for (const w of TR.wheels) w.rotation.x += (vlz / TR.r) * dt;
+      if (!TR.rs) TR.rs = [1, 1, 1];
+      for (let i = 0; i < TR.rack.length; i++) {
+        const live = (mask >> i) & 1 ? 1 : 0.001;
+        TR.rs[i] = damp(TR.rs[i], live, live > 0.5 ? 14 : 24, dt);
+        TR.rack[i].scale.setScalar(TR.rs[i]);
+      }
+      bob = Math.sin(this.time * 26) * 0.009 * Math.min(1, speed) - crouch * 0.55;
+      this.vehP = damp(this.vehP || 0, clamp(-(vlz - (this._pvlz || 0)) / Math.max(dt, 1e-4) * 0.004, -0.07, 0.07) + (s.skate ? 0.05 : 0), 7, dt); this._pvlz = vlz;
+      this.vehR = damp(this.vehR || 0, clamp(hr * Math.min(speed, 14) * 0.007, -0.11, 0.11), 6, dt);
+      L.group.rotation.x = this.vehP; L.group.rotation.z = this.vehR; L.body.position.y = bob;
     }
     this._prevHeading = hd;
 
@@ -864,7 +1050,7 @@ export class Mech {
       this.swx += this.svx * h; this.swy += this.svy * h; this.swz += this.svz * h;
       const u = this.mat.userData.sway; if (u) u.value.set(this.swx * T.sway, this.swy * T.sway, this.swz * T.sway);
     }
-    this.lean = damp(this.lean, af + (s.skate ? 0.14 : 0), 9, dt);
+    this.lean = damp(this.lean, af + (s.skate ? 0.14 : s.sprint ? 0.095 : 0), 9, dt);
     this.roll = damp(this.roll, -ar, 9, dt);
     this.pitchKick = damp(this.pitchKick, 0, 12, dt);
     this.emoT -= dt; this.emo = damp(this.emo, this.emoT > 0 ? 1 : 0, 10, dt);
@@ -931,7 +1117,7 @@ export class Mech {
       const mEx = thrust ? melee * 0.48 - ck * 0.42 : slam ? melee * 0.25 - ck * 0.28 : 0;
       const mPz = thrust ? melee * 0.38 - wind * 0.2 - ck * 0.28 : slam ? melee * 0.14 : 0;
       if (l) {
-        const walk = Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * 0.42 * (1 - a.ready * 0.75) * T.armSwing;
+        const walk = Math.sin(this.gait + (a.side > 0 ? 0 : Math.PI)) * Math.min(1, speed * 0.14) * (s.sprint ? 0.54 : 0.42) * (1 - a.ready * 0.75) * T.armSwing;
         let ux = walk + a.kick * 0.3 * R + this.over * 0.12 + mUx - emo * 0.5 + off * 0.1 + sag * 0.12 + Math.max(0, this.dip) * 0.5 + a.vent * 0.16 + shake;
         let ex = -ux + (1 - a.ready) * 0.26 + a.pitch - a.kick * 0.34 * R + mEx + this.over * 0.75 + off * 0.85 + sag * 0.4 - emo * 0.35 + a.vent * 0.5 - cool * 0.32 * (1 - a.ready * 0.5);
         if (this.stw) { const fk = stowArmK(this, a.side > 0 ? 0 : 1); if (fk) { ux += (STOW.upper - ux) * fk; ex += (STOW.elbow - ex) * fk; } } // packed: the arm folds at the elbow (the strut below follows)
@@ -1009,7 +1195,9 @@ export class Mech {
       }
     }
     if (this.mouths && this.mouths.length) { const mo = Math.max(emo, Math.min(1, this.sq * 6), this.arms[0].kick > 0.3 || this.arms[1].kick > 0.3 ? 0.3 : 0); this.mouthK = damp(this.mouthK || 0, mo, 18, dt); for (const mm of this.mouths) mm.scale.y = 1 + this.mouthK * 4.5; }
-    if (this.head.spin) this.head.spin.rotation.y += dt * 2.2 * this.power;
+    if (this.head.spin) this.head.spin.rotation.y += dt * (2.2 + (alert ? 1.8 : 0)) * this.power;
+    if (this.head.visor) { const vt = alert ? -0.18 : 0.24 * (1 - this.power) + (this.over || 0) * -0.32 - emo * 0.26; this.head.visor.rotation.x = damp(this.head.visor.rotation.x || 0, vt, 12, dt); }
+    if (this.head.jaw) { const jt = (this.mouthK || 0) * 0.38 + (this.over || 0) * 0.28 + off * 0.2; this.head.jaw.rotation.x = damp(this.head.jaw.rotation.x || 0, jt, 16, dt); }
     if (this.flash > 0) {
       this.flash = Math.max(0, this.flash - dt * 7);
       if (this.mat.emissive) this.mat.emissive.setScalar(this.flash * 0.5);

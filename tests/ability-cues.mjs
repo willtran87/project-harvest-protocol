@@ -20,13 +20,17 @@ for (const k of Object.keys(SIG_DESC)) if (!SIG_DESC[k]) { console.log('no descr
 // every head has an optic and every core a reactor, and no two heads (or cores) pair the same job with the same signature.
 const { FRAME_CUE } = await import('../src/game/cues.js');
 const { OPTIC, REACTOR, DASH, WEIGHT_PERK, HEAD_OPTIC, CORE_REACTOR, opticOf, reactorOf, LEG_DASH } = await import('../src/mech/frame-data.js');
+const { HEAD_MECH } = await import('../src/mech/head-sigs.js');
 const { PART_LIST } = await import('../src/mech/parts.js');
 const OLD_DASH = ['boost', 'jump', 'ram', 'roll', 'glide', 'burrow']; // these keep the look they always had (thruster wash, a leap, a tunnel)
-const jobs = [...Object.keys(OPTIC), ...Object.keys(REACTOR), ...Object.keys(DASH).filter((k) => !OLD_DASH.includes(k)), ...Object.values(WEIGHT_PERK).map((w) => w.k), 'cover', 'mirror'];
+const headJobs = [...new Set(Object.values(HEAD_MECH).map((h) => h.k))];
+const jobs = [...Object.keys(OPTIC), ...Object.keys(REACTOR), ...Object.keys(DASH).filter((k) => !OLD_DASH.includes(k)), ...Object.values(WEIGHT_PERK).map((w) => w.k), 'cover', 'mirror', ...headJobs];
 const TAIL_OLD = ['sweep', 'kick', 'slam', 'veil', 'mend', 'gun']; // these already show a sweep, a blast, a cloud, a glow or a shot of their own
 for (const p of PART_LIST) if (p.kind === 'tail' && p.tl && !TAIL_OLD.includes(p.tl) && !jobs.includes(p.tl)) jobs.push(p.tl);
 for (const k of jobs) check('slot job ' + k, FRAME_CUE[k]);
 for (const [k, v] of Object.entries({ ...OPTIC, ...REACTOR, ...DASH })) if (!v.n || !v.n[0] || !v.n[1] || !v.d || !v.d[0] || !v.d[1]) { console.log('no text:', k); bad++; }
+for (const [id, v] of Object.entries(HEAD_MECH)) if (!v.n || !v.n[0] || !v.n[1] || !v.d || !v.d[0] || !v.d[1]) { console.log('no head sig text:', id); bad++; }
+for (const p of PART_LIST) if (p.kind === 'head' && !HEAD_MECH[p.id]) { console.log('head with no signature:', p.id); bad++; }
 const pairs = new Map();
 for (const p of PART_LIST) {
   if (p.kind !== 'head' && p.kind !== 'core') continue;

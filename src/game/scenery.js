@@ -239,6 +239,7 @@ export function buildScenery(scene, W, C) {
 
   // =================================================================================================
   // water: ripples from shots and feet, lights reflected, fish rising
+  let gameRef = /** @type {any} */ (null);
   const Rip = { i: 0, age: new Float32Array(8), max: new Float32Array(8), k: new Float32Array(8), fishT: 2, stepT: new Map() };
   function splash(x, z, size = 1) {
     if (!U || F.water === false) return;
@@ -246,6 +247,7 @@ export function buildScenery(scene, W, C) {
     if (!onWater && !(Wx.wet > 0.35 && s > 0.6)) return;
     const i = Rip.i; Rip.i = (Rip.i + 1) % 8; const v = U.uRip.value[i];
     v.set(x, z, 0.1, 1); Rip.age[i] = 0; Rip.max[i] = (onWater ? 2.2 : 1.1) * (0.6 + size * 0.7); Rip.k[i] = onWater ? 1 : 0.6;
+    if (gameRef && gameRef.audio && size >= 0.4) gameRef.audio.playAt('splash', x, z, { vol: Math.min(0.65, 0.22 + size * 0.18), pitch: Math.max(0.7, 1.25 - size * 0.18) });
   }
 
   // =================================================================================================
@@ -274,8 +276,20 @@ export function buildScenery(scene, W, C) {
           b.ball(horror ? 0x14181a : 0xe8d8a8, 2.6 + h0 * 2, 1, 0, 0.1, 0, 1.3, 0.22, 1); b.ball(horror ? 0x1a2420 : 0x7ab85a, 1.6 + h0, 1, 0, 0.5, 0, 1.2, 0.3, 1);
           if (horror) { b.box(wall[0], 0.5, 3 + h0 * 3, 0.5, 0.4, 2, 0, 0, 0, 0.12); b.gbox(win[0], 2, 0.2, 0.2, 0.2, 0.4, 3.6 + h0 * 3, 0); } else { b.cyl(0x8a6a4a, 0.14, 0.2, 2.4, 5, 0, 1.4, 0, 0, 0, 0.1); for (let i = 0; i < 5; i++) b.cone(0x4f9a3a, 0.5, 1.9, 4, Math.cos(i * 1.256) * 0.8, 2.6, Math.sin(i * 1.256) * 0.8, Math.sin(i * 1.256) * 1.2, 0, -Math.cos(i * 1.256) * 1.2); }
         } else if (h2 < 0.72) { // a boat at anchor
-          b.box(horror ? 0x1c1e24 : 0xfff4e4, 1.6, 0.7, 4.2, 0, 0.3, 0); b.box(horror ? 0x2a2228 : [0xc8583a, 0x3aa0c0, 0xffd84a][Math.floor(h0 * 3)], 1.7, 0.18, 4.3, 0, 0.7, 0); b.box(horror ? 0x14161c : 0xf0d8b8, 1.1, 0.9, 1.4, 0, 1.2, -0.8);
-          if (horror) b.gbox(win[Math.floor(h0 * 3)], 2, 0.5, 0.2, 0.06, 0, 1.3, -0.08); else { b.cyl(0x8a6a4a, 0.06, 0.06, 3.4, 4, 0, 2.4, 0.6); b.box(0xffffff, 0.05, 2.2, 1.5, 0, 2.6, 1.4, 0.2); }
+          const hc = horror ? 0x1c1e24 : 0xfff4e4, ac = horror ? 0x2a2228 : [0xc8583a, 0x3aa0c0, 0xffd84a][Math.floor(h0 * 3)];
+          b.cbox(hc, 1.6, 0.66, 3.4, 0, 0.28, -0.35, 0.06);
+          b.tbox(hc, 1.56, 1.25, 0.66, 0.18, 0.66, 0, 0.3, 1.96, 1.5708, 0, 0, 0, -0.14);
+          b.cbox(ac, 1.72, 0.14, 3.5, 0, 0.66, -0.34, 0.03);
+          b.tbox(horror ? 0x14161c : 0xf0d8b8, 1.12, 0.86, 1.38, 0.88, 0.84, 0, 1.14, -0.82);
+          b.cbox(ac, 1.24, 0.1, 1.5, 0, 1.6, -0.82, 0.03);
+          if (horror) {
+            b.gbox(win[Math.floor(h0 * 3)], 2, 0.76, 0.2, 0.06, 0, 1.26, -0.12);
+            b.cyl(0x14161c, 0.1, 0.13, 0.7, 6, 0, 1.9, -1.2);
+          } else {
+            b.box(0x8ec8e8, 0.86, 0.26, 0.06, 0, 1.26, -0.12);
+            b.cyl(0x8a6a4a, 0.06, 0.07, 3.5, 5, 0, 2.4, 0.55);
+            b.tbox(0xffffff, 0.05, 2.2, 1.45, 1, 0.25, 0, 2.55, 1.28, 0.14, 0, 0, 0, -0.25);
+          }
         } else { // channel mark / wreck
           b.cyl(horror ? 0x2a2228 : 0xff5a3a, 0.4, 0.6, 1.4, 6, 0, 0.5, 0); b.cyl(horror ? 0x14161c : 0xffffff, 0.3, 0.4, 0.5, 6, 0, 1.4, 0); b.gbox(horror ? 0xff3a2a : 0xffe8a0, 2.2, 0.22, 0.22, 0.22, 0, 1.85, 0);
         }
@@ -304,12 +318,34 @@ export function buildScenery(scene, W, C) {
     // indoors the town, its skyline and horizon are not seen at all (the skyline object stays: the far-edge building's upper storeys come from it)
     if (W.indoor) { g.visible = false; if (Sk) { for (const q of Sk.groups) if (q) q.visible = false; if (Sk.bays) Sk.bays.length = 0; } } // (and no facade falls in from a town that is not there)
     for (let i = 0; i < (isWater || W.indoor ? 0 : 2); i++) { // no distant trams out over open water
-      const tram = mk((b) => { for (let k = 0; k < 3; k++) { b.box(horror ? 0x1c1e24 : [0xff8a5a, 0x3ac8b8][i], 1.8, 1.6, 4.4, 0, 1.2, k * 4.8); b.box(horror ? 0x0e0f14 : 0xfff4e4, 1.9, 0.2, 4.5, 0, 2.1, k * 4.8); b.gbox(horror ? 0xff3a2a : 0xffe8a0, 1.8, 1.84, 0.5, 3.2, 0, 1.4, k * 4.8); } });
+      const tram = mk((b) => {
+        const bodyC = horror ? 0x22262e : [0xff8a5a, 0x3ac8b8][i], roofC = horror ? 0x101218 : 0xfff4e4, winC = horror ? 0xff3a2a : 0xffe8a0;
+        for (let k = 0; k < 3; k++) {
+          const zc = k * 4.9;
+          b.cbox(0x12141a, 1.62, 0.32, 4.2, 0, 0.26, zc, 0.04);
+          b.cbox(bodyC, 1.82, 1.56, 4.42, 0, 1.22, zc, 0.08);
+          b.box(horror ? 0xffd020 : 0xfff4e4, 1.88, 0.14, 4.46, 0, 0.92, zc);
+          b.tbox(roofC, 1.9, 0.24, 4.5, 0.88, 0.92, 0, 2.1, zc);
+          b.gbox(winC, 1.8, 1.86, 0.46, 3.4, 0, 1.48, zc);
+          if (k === 1) { b.box(0x7c8490, 0.08, 0.56, 0.08, 0, 2.48, zc, 0.45); b.box(0x7c8490, 1.1, 0.06, 0.08, 0, 2.72, zc + 0.22); }
+          if (k < 2) b.box(0x16181e, 1.1, 1.1, 0.52, 0, 1.15, zc + 2.45);
+        }
+        b.gball(0xffe9a8, 2.2, 0.16, 0, 0, 0.95, 2 * 4.9 + 2.26);
+        b.gball(0xff3a2a, 2.0, 0.14, 0, 0, 0.95, -2.26);
+      });
       Back.movers.push({ m: tram, kind: 'tram', axis: i, off: (half + 22 + i * 9) * (i ? -1 : 1), t: rng.range(0, 300), sp: 9 + i * 3, y: Sk ? Sk.viaductY : 0 });
     }
     if (!horror && !W.indoor) for (let i = 0; i < 5; i++) {
       const c = [0xff5a7a, 0x4ac8ff, 0xffd84a, 0x8dff6a, 0xc890ff][i];
-      const bal = mk((b) => { b.ball(c, 2.2, 1, 0, 4.2, 0, 1, 1.15, 1); b.ball(0xffffff, 2.24, 1, 0, 4.2, 0, 1, 0.3, 1); b.box(0x8a6a4a, 0.8, 0.6, 0.8, 0, 0.9, 0); for (const [sx, sz] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) b.cyl(0x5a4a3a, 0.02, 0.02, 2, 3, sx, 2.1, sz); });
+      const bal = mk((b) => {
+        b.ball(c, 2.2, 2, 0, 4.25, 0, 1, 1.16, 1);
+        b.torus(0xfffbe8, 2.16, 0.09, 0, 4.25, 0, 1.5708, 0, 0, 14);
+        b.torus(0xffd84a, 1.72, 0.07, 0, 5.45, 0, 1.5708, 0, 0, 12);
+        b.cbox(0x9a6c42, 0.88, 0.62, 0.88, 0, 0.9, 0, 0.06);
+        b.box(0x6a4426, 0.94, 0.1, 0.94, 0, 1.22, 0);
+        b.gball(0xffb84a, 2.0, 0.22, 0, 0, 1.95, 0);
+        for (const [sx, sz] of [[0.34, 0.34], [-0.34, 0.34], [0.34, -0.34], [-0.34, -0.34]]) b.cyl(0x5a4a3a, 0.025, 0.025, 1.95, 4, sx, 2.15, sz);
+      });
       const a = rng.range(0, 6.283); Back.movers.push({ m: bal, kind: 'balloon', a, r: half * rng.range(0.9, 1.3), y: rng.range(9, 15), sp: rng.range(0.008, 0.02) * (i % 2 ? 1 : -1), ph: rng.range(0, 6) });
     }
   }
@@ -352,6 +388,7 @@ export function buildScenery(scene, W, C) {
   let applied = false, plx = false, graded = false, q = 1, stepAcc = 0; const prevT = [];
   const actors = [];
   function update(dt, time, focus, fx, game) {
+    gameRef = game || gameRef;
     const fxx = focus ? focus.x : 0, fzz = focus ? focus.z : 0;
     const px = game && game.px;
     if (px && !applied) { applied = true; try { if (typeof px.addParallax === 'function' && G.backdrop && !plx) { plx = true; px.addParallax(G.backdrop, 0.06); } } catch (e) { report('scenery:parallax', e); /* optional */ } }
@@ -379,10 +416,10 @@ export function buildScenery(scene, W, C) {
       const rv = U.uRip.value;
       for (let i = 0; i < 8; i++) { const v = rv[i]; if (v.w <= 0) continue; Rip.age[i] += dt; const t = Rip.age[i] / 1.4; if (t >= 1) { v.w = 0; continue; } v.z = 0.15 + Rip.max[i] * t; v.w = (1 - t) * Rip.k[i]; }
       if (isWater) {
-        if ((Rip.fishT -= dt) <= 0) { Rip.fishT = 0.9 + Math.random() * 2.2; for (let k = 0; k < 6; k++) { const x = fxx + (Math.random() - 0.5) * 60, z = fzz + (Math.random() - 0.5) * 60; if (sdf(x, z) < -1.5) { splash(x, z, 0.5); break; } } }
+        if ((Rip.fishT -= dt) <= 0) { Rip.fishT = 0.9 + Math.random() * 2.2; for (let k = 0; k < 6; k++) { const x = fxx + (Math.random() - 0.5) * 60, z = fzz + (Math.random() - 0.5) * 60; if (sdf(x, z) < -1.5) { splash(x, z, 0.35); break; } } }
         stepAcc += dt;
         if (stepAcc > 0.33) { stepAcc = 0; for (const a of actors) { const s = sdf(a.x, a.z); if (s > 2.2) continue; const gx = sdf(a.x + 0.6, a.z) - sdf(a.x - 0.6, a.z), gz = sdf(a.x, a.z + 0.6) - sdf(a.x, a.z - 0.6), gl = Math.hypot(gx, gz) || 1; splash(a.x - (gx / gl) * (s + 0.9), a.z - (gz / gl) * (s + 0.9), 0.7); break; } }
-      } else if (Wx.wet > 0.35) { stepAcc += dt; if (stepAcc > 0.4) { stepAcc = 0; const a = actors[(Math.random() * actors.length) | 0]; if (a) splash(a.x, a.z, 0.5); } }
+      } else if (Wx.wet > 0.35) { stepAcc += dt; if (stepAcc > 0.4) { stepAcc = 0; const a = actors[(Math.random() * actors.length) | 0]; if (a) splash(a.x, a.z, 0.35); } }
     }
 
     // ---- weather ----
@@ -397,6 +434,12 @@ export function buildScenery(scene, W, C) {
       const wx = Wx.wind.x * Wx.gust, wz = Wx.wind.y * Wx.gust;
       if (Wx.wetMesh) { const u = Wx.wetMesh.material.uniforms; u.uWet.value = Wx.wet; u.time.value = time; Wx.wetMesh.visible = Wx.wet > 0.02; }
       const fk = (W.scenery && W.scenery.fightK) || 0;
+      if (game && game.audio && (Wx._audT = (Wx._audT || 0) - dt) <= 0) {
+        Wx._audT = 0.2;
+        const rOn = Wx.rain > 0.08 && game.state !== 'over';
+        game.audio.loop('rain', rOn);
+        if (rOn) game.audio.loopMod('rain', { gain: Math.min(1, Wx.rain * 1.15) * (1 - 0.35 * fk), filter: 0.8 + Wx.gust * 0.35 });
+      }
       // rain makes raised decks and bridges slick (unless the mission already has its own footing rule)
       if (game && game.env && game.player) { const up = (game.player.gy || 0) > 0.4 && Wx.rain > 0.25; if (up && !Wx.slick && (game.env.grip ?? 1) > 0.99) { Wx.slick = true; game.env.grip = 0.55; } else if (!up && Wx.slick) { Wx.slick = false; game.env.grip = 1; } }
       const rm = Wx.rainMesh;

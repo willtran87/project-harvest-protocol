@@ -16,6 +16,10 @@ W.w_blade_sticky = JSON.parse(JSON.stringify(modWeapon(PARTS.w_blade, PARTS.m_st
 W.w_slicer_ap = JSON.parse(JSON.stringify(modWeapon(PARTS.w_slicer, PARTS.m_pierce)));
 W.w_salsa_long = JSON.parse(JSON.stringify(modWeapon(PARTS.w_salsa, PARTS.m_long)));
 W.w_salsa_wide = JSON.parse(JSON.stringify(modWeapon(PARTS.w_salsa, PARTS.m_wide)));
+W.w_laser_sticky = JSON.parse(JSON.stringify(modWeapon(PARTS.w_laser, PARTS.m_sticky)));
+W.w_laser_ap = JSON.parse(JSON.stringify(modWeapon(PARTS.w_laser, PARTS.m_pierce)));
+W.w_plasma_blast = JSON.parse(JSON.stringify(modWeapon(PARTS.w_plasma, PARTS.m_blast)));
+W.w_flame_focus = JSON.parse(JSON.stringify(modWeapon(PARTS.w_flame, PARTS.m_focus)));
 const site = await serve(DIST);
 let bad = 0; const fail = (m) => { bad++; console.log('  FAIL ' + m); };
 
@@ -44,7 +48,7 @@ for (const theme of LAYERS) {
       };
       const run = (n, fire) => { for (let i = 0; i < n; i++) tick(fire); };
       const g0 = p.guns[0], g1 = p.guns[1]; g1.update = () => {}; g1.stop && g1.stop();
-      const equip = (id) => { g0.stop(); p.meleeRush = null; p._echo = null; g0.def = W[id]; g0.cd = 0; g0.charge = 0; g0.burstLeft = 0; g0.spinV = 0; g0.tick = 0; g0.mag = undefined; g0.reloadT = 0; g0.magK = 1; g0.press = 0; g0.ramp = 0; g0.rampE = null; g0.shotN = 0; g0.heldN = 0; g0.wmHeld = false; g0.cbN = 0; g0.cbAt = -9; g0.rdy = false; g0._mHeld = false; g0.sawHotT = 0; g0._lcOn = false; g0._lcFull = false; g0.lobChg = 0; g0.lobHold = 0; };
+      const equip = (id) => { g0.stop(); p.meleeRush = null; p._echo = null; p.fanDashT = 0; p._fanDashId = -1; g0.def = W[id]; g0.cd = 0; g0.charge = 0; g0.burstLeft = 0; g0.spinV = 0; g0.tick = 0; g0.mag = undefined; g0.reloadT = 0; g0.magK = 1; g0.press = 0; g0.ramp = 0; g0.rampE = null; g0.shotN = 0; g0.heldN = 0; g0.wmHeld = false; g0.cbN = 0; g0.cbAt = -9; g0.rdy = false; g0._mHeld = false; g0.sawHotT = 0; g0._lcOn = false; g0._lcFull = false; g0.lobChg = 0; g0.lobHold = 0; g0._scOn = false; g0._scFull = false; g0.sunChg = 0; g0.sunHold = 0; g0._slOn = false; g0.slT = 0; g0.slLocks = null; };
       const fresh = (id) => { inp.autoFire(false); clear(); held = []; aimAt = null; run(10, false); equip(id); };
       const log = []; const dmg0 = b.damage.bind(b);
       b.damage = (t, a, info = {}) => { const d = dmg0(t, a, info); log.push({ t, a, d, k: info.kind, time: b.time }); return d; };
@@ -180,6 +184,46 @@ for (const theme of LAYERS) {
         run(12, false);
         const pulled = +(PX + 3.4 - vx.x).toFixed(2);
         out.lobOverhaul = { snapLand, snapStun, fasterLong: longFlight < snapFlight * 0.88, widerChoke: wideAoe > W.w_salsa.aoe * 1.2, bomblets, carpetN, carpetSpan: +carpetSpan.toFixed(1), tapDmg: Math.round(tapDmg), fullDmg: Math.round(fullDmg), tapAoe: +tapAoe.toFixed(2), fullAoe: +fullAoe.toFixed(2), melonPlateOff, pulled }; }
+      // 28. ranged overhaul: laser mods, swarm-crush, canister rupture, bunker drill, taro nova, custard sun, pocky salvo, wire torpedo, prism refract, pinball bank, boomer catch, magnum fan, cutter grind
+      { fresh('w_laser_sticky'); const ls1 = mk('grunt', 0, 10); aimAt = ls1; run(14, true); const lsSlow = +(ls1.slowT || 0).toFixed(2);
+        fresh('w_laser_ap'); const lp1 = mk('grunt', 0, 8), lp2 = mk('grunt', 0, 13); aimAt = lp1; log.length = 0; run(14, true); const lsPierce = hitsOn(lp2, 'laser').length;
+        const modStats = W.w_plasma_blast.aoe > W.w_plasma.aoe * 1.2 && W.w_flame_focus.range > W.w_flame.range * 1.12;
+        fresh('w_grater'); const sw = mk('roller', 0, 6), sh = mk('shield', 0, 11, { loose: true }); sh.stunT = 3; aimAt = sh; run(4, false); log.length = 0; tick(true); inp.autoFire(false);
+        for (let k = 0; k < 30; k++) { sh.stunT = 3; tick(false); }
+        const crushSwarm = hitsOn(sw).length > 0 && sh.plateOffT > now() - 0.5;
+        fresh('w_canister'); const cn = mk('grunt', 0, 22); aimAt = cn; tick(true); inp.autoFire(false); run(19, false);
+        const canPellets = b.proj.list.filter((q) => q.team === 0).length;
+        fresh('w_bunker'); const bk = mk('shield', 0, 11); aimAt = bk; log.length = 0; tick(true); inp.autoFire(false); run(21, false);
+        const bunkStuck = b.proj.lobs.filter((q) => q.team === 0 && q.stuck).length;
+        run(26, false); const bunkBlast = hitsOn(bk, 'blast').length;
+        fresh('w_taro'); const tr = mk('grunt', 0, 10); aimAt = tr; log.length = 0; tick(true); inp.autoFire(false); run(22, false);
+        tick(true); inp.autoFire(false); run(4, false);
+        const taroNova = !!(tr._st && tr._st.shockT > now()) && hitsOn(tr, 'blast').length >= 1;
+        fresh('w_custard'); const cs = mk('grunt', 0, 16); aimAt = cs; tick(true); tick(false);
+        const tapSunAoe = (b.proj.list.find((q) => q.team === 0) || {}).aoe || 0;
+        b.proj.clear(); g0.cd = 0;
+        run(Math.ceil(W.w_custard.sunCharge.t * 60) + 4, true); tick(false);
+        const fullSun = b.proj.list.find((q) => q.team === 0); const fullSunAoe = fullSun ? fullSun.aoe : 0;
+        const eq = b.proj.spawn({ team: 1, kind: 'bullet', x: PX, y: 1.5, z: PZ + 6, ang: Math.PI, speed: 12, life: 2, dmg: 10, color: 0xff0000 });
+        run(20, false); const sunMelted = !!eq.dead;
+        fresh('w_pocky'); const pk1 = mk('grunt', -3, 14), pk2 = mk('grunt', 0, 15), pk3 = mk('grunt', 3, 14); aimAt = pk2;
+        run(Math.ceil(W.w_pocky.salvoLock.t * 60) + 4, true); tick(false);
+        const salvoN = b.proj.list.filter((q) => q.team === 0 && !pk1.dead && !pk3.dead).length;
+        fresh('w_torpedo'); const tp = mk('grunt', 7, 15); aimAt = { x: PX, z: PZ + 15 }; tick(true); inp.autoFire(false); aimAt = tp; run(22, false);
+        const torpQ = b.proj.list.find((q) => q.team === 0); const torpSteer = torpQ ? +(torpQ.x - PX).toFixed(2) : 0;
+        fresh('w_prism'); const pr0 = mk('grunt', 0, 9), pr1 = mk('grunt', 0, 15), prL = mk('grunt', -2.2, 15); aimAt = pr0; log.length = 0; run(16, true);
+        const prismRefract = hitsOn(pr1, 'laser').length + hitsOn(prL, 'laser').length;
+        fresh('w_pinball'); const pb0 = mk('shield', 0, 10), pb1 = mk('grunt', 4.5, 11); aimAt = pb0; log.length = 0; tick(true); inp.autoFire(false);
+        const pinBank = hitsOn(pb1, 'rail').length;
+        fresh('w_boomer'); const bm = mk('grunt', 0, 24); aimAt = bm; tick(true); inp.autoFire(false); g0.cd = 1.2;
+        let caughtBoomer = false;
+        for (let k = 0; k < 70; k++) { p.x = PX + 3.6; p.z = PZ; p.vx = p.vz = 0; p.hp = p.maxHp; p.alive = true; p.invulnT = 1; hp.step(1 / 60, 1, false); if (g0.cd < 0.2) { caughtBoomer = true; break; } }
+        p.x = PX; p.z = PZ;
+        fresh('w_magnum'); const mg = mk('grunt', 0, 10); aimAt = mg; p.fanDashT = 1.4; log.length = 0; run(52, true);
+        const fanShots = hitsOn(mg, 'bullet').length;
+        fresh('w_cutter'); const ct1 = mk('grunt', 0, 8), ct2 = mk('grunt', 0, 14); aimAt = ct1; log.length = 0; tick(true); inp.autoFire(false); run(48, false);
+        const cutGrind = hitsOn(ct1, 'bullet').length, cutPierce = hitsOn(ct2, 'bullet').length;
+        out.rangedOverhaul = { lsSlow, lsPierce, modStats, crushSwarm, canPellets, bunkStuck, bunkBlast, taroNova, sunScale: +(fullSunAoe / Math.max(0.1, tapSunAoe)).toFixed(2), sunMelted, salvoN, torpSteer, prismRefract, pinBank, caughtBoomer, fanShots, cutGrind, cutPierce }; }
       b.damage = dmg0; clear();
       return out;
     }, { th: theme, W });
@@ -212,6 +256,7 @@ for (const theme of LAYERS) {
     if (!(r.meleeMods.dashHit > r.meleeMods.plain * 1.4 && r.meleeMods.cdLeft < 0.5 && r.meleeMods.slow > 1.5 && r.meleeMods.apDrain > r.meleeMods.plainDrain * 1.7)) fail(L + 'dash-jab refund or blade mods failed ' + JSON.stringify(r.meleeMods));
     if (!(r.rushAndWide.wideL >= 2 && r.rushAndWide.wideR >= 2 && r.rushAndWide.teleLane && r.rushAndWide.moved > 5 && r.rushAndWide.hitNear >= 1 && r.rushAndWide.hitMid >= 1 && r.rushAndWide.projs === 0)) fail(L + 'skewer lane rush or wide blade slash failed ' + JSON.stringify(r.rushAndWide));
     if (!(r.lobOverhaul.snapLand < 0.45 && r.lobOverhaul.snapStun > 0.15 && r.lobOverhaul.fasterLong && r.lobOverhaul.widerChoke && r.lobOverhaul.bomblets === 6 && r.lobOverhaul.carpetN === 4 && r.lobOverhaul.carpetSpan > 7 && r.lobOverhaul.fullDmg > r.lobOverhaul.tapDmg * 1.85 && r.lobOverhaul.fullAoe > r.lobOverhaul.tapAoe * 1.38 && r.lobOverhaul.melonPlateOff > 1.5 && r.lobOverhaul.pulled > 0.8)) fail(L + 'lob overhaul mechanics failed ' + JSON.stringify(r.lobOverhaul));
+    if (!(r.rangedOverhaul.lsSlow > 1.5 && r.rangedOverhaul.lsPierce >= 1 && r.rangedOverhaul.modStats && r.rangedOverhaul.crushSwarm && r.rangedOverhaul.canPellets >= 8 && r.rangedOverhaul.bunkStuck >= 1 && r.rangedOverhaul.bunkBlast >= 1 && r.rangedOverhaul.taroNova && r.rangedOverhaul.sunScale > 1.65 && r.rangedOverhaul.sunMelted && r.rangedOverhaul.salvoN === 6 && r.rangedOverhaul.torpSteer > 1.2 && r.rangedOverhaul.prismRefract >= 2 && r.rangedOverhaul.pinBank >= 1 && r.rangedOverhaul.caughtBoomer && r.rangedOverhaul.fanShots >= 4 && r.rangedOverhaul.cutGrind === 3 && r.rangedOverhaul.cutPierce >= 1)) fail(L + 'ranged overhaul mechanics failed ' + JSON.stringify(r.rangedOverhaul));
     const errs = [...new Set(errors)].filter((e) => !/favicon|ResizeObserver/.test(e)); if (errs.length) fail(`${theme}: page errors: ${errs.slice(0, 3).join(' | ')}`);
   } finally { await close(); }
 }

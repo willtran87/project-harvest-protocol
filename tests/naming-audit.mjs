@@ -4,6 +4,7 @@
 import { PART_LIST } from '../src/mech/parts.js';
 import { PILOT_LIST, EXT_LIST } from '../src/mech/mods.js';
 import { TRAITS } from '../src/mech/species-data.js';
+import { HEAD_MECH } from '../src/mech/head-sigs.js';
 
 // words that belong to one layer only
 const WAR = /\b(hull|hostiles?|scrap|salvage|kills?|armou?r|energy|heat|overheat|frame|sortie|radar|mission|weapons?|projectiles?|detonat\w*|explosi\w*|incendiary|ignite\w*)\b/i;
@@ -16,6 +17,7 @@ const check = (where, id, pair) => {
 };
 let n = 0;
 for (const p of PART_LIST) { check('part.name', p.id, p.name); check('part.desc', p.id, p.desc); n++; }
+for (const [id, h] of Object.entries(HEAD_MECH)) { check('headSig.name', id, h.n); check('headSig.desc', id, h.d); n++; }
 for (const p of PILOT_LIST) { check('pilot.name', p.id, p.name); check('pilot.special', p.id, p.special); check('pilot.desc', p.id, p.desc); check('pilot.passive', p.id, p.passive); n++; }
 for (const p of EXT_LIST) { check('ext.name', p.id, p.name); check('ext.desc', p.id, p.desc); n++; }
 for (const [k, t] of Object.entries(TRAITS)) check('trait.name', k, t.n);

@@ -44,9 +44,47 @@ for (const f of files) {
   });
 }
 // debug globals: every `window.__hp… =` in src must sit behind DEBUG (core/report.js)
+// WebGL contexts & PointLights: extra WebGLRenderers or mismatched scene PointLight counts trigger multi-second D3D11 shader recompiles
+const RENDERER_CAP = { 'src/core/pixel.js': 1, 'src/ui/thumbs.js': 1 };
+const POINT_LIGHT_CAP = {
+  'src/gfx/lights.js': 2,
+  'src/gfx/fx.js': 2,
+  'src/game/hangar.js': 2,
+  'src/game/title-diorama.js': 2,
+  'src/game/vignette.js': 2,
+  'src/game/world.js': 1,
+};
+/** @type {Record<string, number>} */
+const plCounts = {};
 for (const f of walk('src')) {
+  const norm = f.replace(/\\/g, '/');
   const lines = readFileSync(f, 'utf8').split('\n');
-  lines.forEach((line, i) => { if (/window\.__hp\w*\s*=[^=]/.test(line) && !/DEBUG/.test(line) && !/__hpFaultsOn/.test(line)) { bad++; console.log(`UNGATED DEBUG GLOBAL ${f}:${i + 1}  ${line.trim().slice(0, 100)}`); } });
+  let rCount = 0, plCount = 0;
+  lines.forEach((line, i) => {
+    if (/window\.__hp\w*\s*=[^=]/.test(line) && !/DEBUG/.test(line) && !/__hpFaultsOn/.test(line)) {
+      bad++; console.log(`UNGATED DEBUG GLOBAL ${f}:${i + 1}  ${line.trim().slice(0, 100)}`);
+    }
+    const sp = splitLineComment(line), code = sp ? sp[0] : line;
+    const rc = (code.match(/new\s+THREE\.WebGLRenderer\b/g) || []).length;
+    if (rc) {
+      rCount += rc;
+      if (rCount > (RENDERER_CAP[norm] || 0)) {
+        bad++; console.log(`EXTRA WEBGLRENDERER ${f}:${i + 1}  (use PixelRenderer or shared thumbs.js R)`);
+      }
+    }
+    const pc = (code.match(/new\s+THREE\.PointLight\b/g) || []).length;
+    if (pc) {
+      plCount += pc;
+      if (plCount > (POINT_LIGHT_CAP[norm] || 0)) {
+        bad++; console.log(`UNBUDGETED POINTLIGHT ${f}:${i + 1}  (route accent lights through px.lights LightRig to avoid NUM_POINT_LIGHTS shader recompiles)`);
+      }
+    }
+  });
+  plCounts[norm] = plCount;
 }
-console.log(bad ? bad + ' problem(s)' : files.length + ' files: syntax clean, comments safe, debug globals gated');
+if ((plCounts['src/game/hangar.js'] || 0) !== (plCounts['src/game/title-diorama.js'] || 0)) {
+  bad++;
+  console.log(`POINTLIGHT MISMATCH hangar.js (${plCounts['src/game/hangar.js'] || 0}) vs title-diorama.js (${plCounts['src/game/title-diorama.js'] || 0}): causes multi-second Hub shader recompiles`);
+}
+console.log(bad ? bad + ' problem(s)' : files.length + ' files: syntax clean, comments safe, debug globals & WebGL/light budgets clean');
 process.exit(bad ? 1 : 0);

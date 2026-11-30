@@ -238,11 +238,16 @@ for (const idx of LAYERS) {
     for (const j of joints) { const g = fit([body], points(j)); if (g.gap > FLOAT) fault('arms', what + ' joint', g.gap, 'shoulder joint off the body'); }
     m.arms.forEach((a) => { const pts = points(a.pivot, (o) => o === a.hand), f = fit([body, ...jf], pts), s = fit([body], pts); if (f.gap > FLOAT) fault('arms', what + (a.side > 0 ? ' L' : ' R'), f.gap, 'arm not joined at the shoulder'); else if (s.sunk > 0.6) fault('arms', what + (a.side > 0 ? ' L' : ' R'), s.sunk, 'arm buried in the body'); });
   }
-  // heads on every body
+  // heads on every body: the neck collar seats on the body, the head's neck socket seats into the body/collar, and no eyes are buried
   if (want('head')) for (const hd of heads) for (const c of cores) {
     const what = `${LN[idx]} ${hd.id} on ${c.id}`, m = tryFrame('head', what, { head: hd.id, core: c.id }, idx); rec('head'); if (!m) continue;
-    const body = bodyField(m, c.id + idx), f = fit([body], points(m.head.group));
-    if (f.gap > FLOAT) fault('head', what, f.gap, 'head floats off the body'); else if (f.sunk > 0.8) fault('head', what, f.sunk, 'head buried in the body');
+    const body = bodyField(m, c.id + idx), collars = m.torso.children.filter((o) => o.name === 'neckCollar'), cf = collars.map((o) => field(o));
+    for (const col of collars) { const g = fit([body], points(col)); if (g.gap > FLOAT) fault('head', what + ' collar', g.gap, 'neck collar floats off the body'); }
+    const pts = points(m.head.group), f = fit([body, ...cf], pts), fb = fit([body], pts);
+    if (f.gap > FLOAT) fault('head', what, f.gap, 'head floats off the body'); else if (fb.sunk > 0.8) fault('head', what, fb.sunk, 'head buried in the body');
+    const hp = m.head.group.position, hs = m.headK || 1, nk = [hp.x, hp.y + 0.04 * hs, hp.z + 0.06 * hs];
+    const nf = fit([body, ...cf], nk);
+    if (nf.gap > FLOAT) fault('head', what + ' neck', nf.gap, 'neck stem floats off body and collar');
     const p = new THREE.Vector3(); let buried = 0; for (const e of m.eyes) { e.n.getWorldPosition(p).applyMatrix4(inv); if (body.inside(p.x, p.y, p.z)) buried++; }
     if (buried) fault('head', what, buried, 'eyes inside the body');
   }

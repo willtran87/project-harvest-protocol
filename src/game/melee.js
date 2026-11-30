@@ -576,44 +576,90 @@ export function runMelee(P, gun, dmg, crit) {
     }
   }
 
-  // Broad area VFX: ground slam shockwaves, rectangular column rails, or crisp wide crescent arcs + floor dust.
+  // Broad area VFX: ground slam shockwaves, rectangular column cleaves, lances, whips, and curved crescent blade smears.
   const SW = SWING[d.id], mk = SW && food;
   const col = fin ? 0xffe89a : mk ? SW.c : d.color;
+  const dir = (gun.swDir || 1) * (gun.side || 1);
   if (d.slam) {
-    fx.ring(slamX, slamZ, 0.5, slamR, 0.3, food ? 0xffe08a : d.color, 2.1, 0.2);
-    fx.ring(slamX, slamZ, slamR * 0.4, slamR * 1.12, 0.34, 0xffffff, 1.5, 0.45);
+    fx.ring(slamX, slamZ, 0.5, slamR, 0.3, food ? 0xffe08a : d.color, 2.2, 0.2);
+    fx.ring(slamX, slamZ, slamR * 0.4, slamR * 1.15, 0.36, 0xffffff, 1.6, 0.45);
+    if (fx.shockDome) fx.shockDome(slamX, 0.08 + (P.gy || 0), slamZ, slamR * 1.04, 0.28, food ? 0xffe08a : d.color, food ? 1.55 : 2.2, false);
+    if (fx.crown) fx.crown(slamX, 0.08 + (P.gy || 0), slamZ, slamR * 0.72, 0.85, 0.3, 0xffffff, col, food ? 1.6 : 2.4);
+    if (fx.hitFrame) fx.hitFrame(slamX, 0.8 + (P.gy || 0), slamZ, 1.05 + slamR * 0.32, 0xffffff, 'starburst', 0.09);
+    for (let k = 0; k < 6; k++) {
+      const ka = P.aim + (k / 6) * Math.PI * 2 + 0.26;
+      fx.beam(slamX, 0.14 + (P.gy || 0), slamZ, slamX + Math.sin(ka) * slamR * 0.95, 0.14 + (P.gy || 0), slamZ + Math.cos(ka) * slamR * 0.95, k % 2 ? 0xffffff : col, 0.09, 0.2, food ? 1.55 : 2.3);
+    }
+    if (fx.slashArc) fx.slashArc(P.x, 0.55, P.z, P.aim, slamR * 0.95, { wide: 1.08, reach: 0.98, spin: 0, tilt: 0, T: 0.18, color: col, k: food ? 1.55 : 2.4 });
+    if (fx.burst) fx.burst(food ? 'crumb' : 'shard', slamX, 0.4, slamZ, 10, food ? [0xf5c86a, 0xfff8ec] : [d.color, 0xffffff], { speed: 7, up: 6, life: 0.68, size: 0.24, grav: 15, bounce: 1 });
     impact(g, slamX, slamZ, slamR * 0.6, { heavy: true });
-    fx.dust(slamX, slamZ, 8, 0.45, slamR * 0.75);
+    fx.dust(slamX, slamZ, 10, 0.48, slamR * 0.8);
     g.audio.play('land', { vol: 0.55, pitch: 0.85 });
     g.audio.play('thump', { vol: 0.5, pitch: 0.9 });
   } else if (d.line) {
     const rx = ca * halfLane * 0.82, rz = -sa * halfLane * 0.82;
     const ex = P.x + sa * R, ez = P.z + ca * R;
-    fx.beam(P.x + sa * 0.9, 1.4, P.z + ca * 0.9, ex, 1.4, ez, col, laneWid * 0.16, 0.16, mk ? SW.k : 1.7);
-    fx.beam(P.x + rx, 1.32, P.z + rz, ex + rx, 1.32, ez + rz, 0xffffff, 0.1, 0.14, 1.6);
-    fx.beam(P.x - rx, 1.32, P.z - rz, ex - rx, 1.32, ez - rz, 0xffffff, 0.1, 0.14, 1.6);
+    if (fx.slashArc) {
+      fx.slashArc(P.x + sa * (R * 0.35), 1.4, P.z + ca * (R * 0.35), P.aim, R * 0.68, { wide: (laneWid / Math.max(1, R)) * 1.28, reach: 1.02, spin: 0, tilt: 0, T: 0.16, color: col, k: mk ? SW.k * 1.2 : 2.3 });
+      fx.slashArc(P.x + sa * (R * 0.25), 1.55, P.z + ca * (R * 0.25), P.aim, R * 0.78, { wide: 0.55, reach: 1.05, spin: 0.35, tilt: 1.48, T: 0.15, c0: 0xffffff, color: col, k: mk ? 1.65 : 2.5 });
+    }
+    fx.beam(P.x + sa * 0.9, 1.4, P.z + ca * 0.9, ex, 1.4, ez, col, laneWid * 0.16, 0.16, mk ? SW.k : 1.8);
+    fx.beam(P.x + rx, 1.32, P.z + rz, ex + rx, 1.32, ez + rz, 0xffffff, 0.11, 0.14, 1.7);
+    fx.beam(P.x - rx, 1.32, P.z - rz, ex - rx, 1.32, ez - rz, 0xffffff, 0.11, 0.14, 1.7);
+    if (fx.hitFrame) fx.hitFrame(ex, 1.4, ez, 0.85, 0xffffff, 'nova', 0.07);
+    if (fx.burst) fx.burst(food ? 'seed' : 'sliver', P.x + sa * (R * 0.6), 1.4, P.z + ca * (R * 0.6), 7, food ? [0xd8442f, 0x8fd05a, 0xffe08a] : [0xffffff, d.color], { speed: 6, up: 3.2, life: 0.48, size: 0.2, grav: 11, dirx: sa, dirz: ca, along: food ? 0 : 1 });
     for (let u = 2.2; u < R; u += 2.6) fx.dust(P.x + sa * u, P.z + ca * u, 2, 0.35, halfLane * 0.65);
+  } else if (d.id === 'w_lash') {
+    const segN = 7, px = -ca, pz = sa;
+    let ax = P.x + sa * 0.9, az = P.z + ca * 0.9;
+    for (let i = 1; i <= segN; i++) {
+      const u = i / segN, wv = Math.sin(u * Math.PI * 2.4) * (1 - u * 0.5) * 0.82 * dir;
+      const bx = P.x + sa * (0.9 + (R - 0.9) * u) + px * wv, bz = P.z + ca * (0.9 + (R - 0.9) * u) + pz * wv;
+      fx.beam(ax, 1.42, az, bx, 1.42, bz, i === segN ? 0xffffff : col, 0.19 * (1.18 - u * 0.55), 0.16, g.horror ? 2.6 : 1.65);
+      ax = bx; az = bz;
+    }
+    if (fx.slashArc) fx.slashArc(P.x + sa * (R * 0.38), 1.42, P.z + ca * (R * 0.38), P.aim, R * 0.64, { wide: 0.52, reach: 1.05, spin: dir * 1.25, tilt: 0.18 * dir, T: 0.15, color: col });
+    const tx = P.x + sa * R, tz = P.z + ca * R;
+    if (fx.hitFrame) fx.hitFrame(tx, 1.42, tz, anyTip ? 1.15 : 0.78, anyTip ? 0xffe08a : 0xffffff, anyTip ? 'starburst' : 'nova', 0.08);
+    fx.ring(tx, tz, 0.18, anyTip ? 1.65 : 1.05, 0.16, anyTip ? 0xffe08a : 0xffffff, 2.2, 1.42);
+  } else if (d.id === 'w_poke' || d.id === 'w_lance') {
+    const isLance = d.id === 'w_lance', px = -ca, pz = sa;
+    for (const sgn of isLance ? [0] : [-0.28, 0.28]) {
+      const ox = P.x + px * sgn, oz = P.z + pz * sgn;
+      if (fx.streak) fx.streak(ox + sa * R * 0.96, 1.45, oz + ca * R * 0.96, P.aim + Math.PI, R * 0.95, isLance ? 0.52 : 0.26, col, g.horror ? 2.5 : 1.65);
+    }
+    for (const mu of isLance ? [0.42, 0.76] : [0.62]) {
+      fx.ring(P.x + sa * R * mu, P.z + ca * R * mu, 0.15, isLance ? 1.2 : 0.85, 0.14, 0xffffff, 1.85, 1.45);
+    }
+    if (fx.hitFrame) fx.hitFrame(P.x + sa * R, 1.45, P.z + ca * R, isLance ? 0.9 : 0.68, 0xffffff, 'nova', 0.07);
+    if (fx.slashArc) fx.slashArc(P.x, 1.44, P.z, P.aim, R * 0.96, { wide: isLance ? 0.54 : 0.4, reach: 1.06, spin: 0, tilt: 0, T: 0.12, color: col });
+  } else if (HA > 2) {
+    // 360° cyclone spin (w_whisk)
+    if (fx.slashArc) {
+      fx.slashArc(P.x, 0.82, P.z, P.aim - 1.1, R * 0.76, { wide: 0.92, reach: 0.92, spin: dir * 3.1, tilt: 0.12, T: 0.2, color: col, k: mk ? 1.45 : 2.3 });
+      fx.slashArc(P.x, 1.42, P.z, P.aim, R * 0.98, { wide: 1.04, reach: 1.04, spin: dir * 2.9, tilt: 0.08, T: 0.19, color: col, k: mk ? 1.6 : 2.6 });
+      fx.slashArc(P.x, 1.92, P.z, P.aim + Math.PI, R * 0.88, { wide: 1.0, reach: 1.0, spin: dir * 2.9, tilt: -0.1, T: 0.19, color: 0xffffff, k: mk ? 1.4 : 2.2 });
+    }
+    if (fx.shockDome) fx.shockDome(P.x, 0.12 + (P.gy || 0), P.z, R * 0.92, 0.2, col, mk ? 1.35 : 1.95, false);
+    if (fx.burst) fx.burst(g.horror ? 'sliver' : 'spiral', P.x, 1.45, P.z, 9, g.horror ? [0xffffff, d.color] : [0xffffff, col], { speed: 7, up: 2.2, life: 0.4, size: 0.24, grav: g.horror ? 12 : 1, along: g.horror ? 1 : 0, keep: 1 });
   } else {
-    const segs = HA > 2 ? 12 : 9, dir = gun.swDir * gun.side;
-    const bands = [0.97, 0.68];
-    for (let b = 0; b < bands.length; b++) {
-      const rb = R * bands[b], w = (b === 0 ? 0.26 : 0.11) * (fin ? 1.35 : 1);
-      let px = 0, pz = 0;
-      for (let i = 0; i <= segs; i++) {
-        const a = P.aim + (i / segs - 0.5) * 2 * HA * dir;
-        const x = P.x + Math.sin(a) * rb, z = P.z + Math.cos(a) * rb;
-        if (i > 0) {
-          if (b === 0 && SW && g.horror && SW.warSparks) fx.sparks(x, 1.45, z, 2, d.color, 8);
-          else fx.beam(px, 1.42 - b * 0.1, pz, x, 1.42 - b * 0.1, z, b === 0 ? col : 0xffffff, w, 0.15, b === 0 ? (mk ? SW.k : 1.6) : 1.4);
-        }
-        px = x; pz = z;
+    // Sweeping curved crescent blade smears (w_blade, w_slicer, etc.) with triple-wave finisher & echo
+    const isSlicer = d.id === 'w_slicer';
+    const tilt = isSlicer ? dir * 0.38 : dir * 0.14;
+    if (fx.slashArc) {
+      fx.slashArc(P.x, 1.44, P.z, P.aim, R * (fin ? 1.1 : 1.0), { wide: clamp(HA * 0.96, 0.58, 1.32) * (fin ? 1.22 : 1), reach: fin ? 1.1 : 1.0, spin: dir * (isSlicer ? 1.7 : 1.4), tilt, T: fin ? 0.21 : 0.15, color: col, k: mk ? SW.k * 1.22 : 2.6 });
+      fx.slashArc(P.x, 1.4, P.z, P.aim - dir * 0.16, R * 0.82, { wide: clamp(HA * 0.84, 0.48, 1.12), reach: 0.85, spin: dir * 1.25, tilt: isSlicer ? -tilt : tilt * 0.5, T: 0.13, color: 0xffffff, k: 1.65 });
+      if (fx.later) {
+        const px0 = P.x, pz0 = P.z, a0 = P.aim;
+        fx.later(0.042, () => fx.slashArc(px0, 1.48, pz0, a0 + dir * 0.22, R * (fin ? 1.14 : 0.92), { wide: clamp(HA * 0.9, 0.5, 1.2), reach: 0.95, spin: dir * 1.1, tilt, T: 0.12, c0: col, color: col, k: mk ? 1.25 : 1.9 }));
       }
     }
-    if (HA < 2.8) {
-      for (const sgn of [-1, 1]) {
-        const ea = P.aim + sgn * HA, esx = Math.sin(ea), esz = Math.cos(ea);
-        fx.beam(P.x + esx * 1.1, 1.36, P.z + esz * 1.1, P.x + esx * R * 0.97, 1.36, P.z + esz * R * 0.97, col, 0.09, 0.13, 1.35);
-      }
+    if (fin) {
+      if (fx.shockDome) fx.shockDome(P.x + sa * (R * 0.35), 0.12 + (P.gy || 0), P.z + ca * (R * 0.35), R * 0.82, 0.22, col, food ? 1.45 : 2.1, false);
+      if (fx.hitFrame) fx.hitFrame(P.x + sa * (R * 0.65), 1.45, P.z + ca * (R * 0.65), 1.05, 0xffffff, 'starburst', 0.09);
+      if (fx.burst) fx.burst(food ? 'honey_drip' : 'flame_lick', P.x + sa * (R * 0.65), 1.42, P.z + ca * (R * 0.65), 9, [0xffffff, col], { speed: 7.5, up: 3.8, life: 0.52, size: 0.24, grav: 11, dirx: sa, dirz: ca, along: 1, bounce: 1 });
+    } else if (isSlicer && fx.burst) {
+      fx.burst('crescent', P.x + sa * (R * 0.65), 1.42, P.z + ca * (R * 0.65), 5, [0xffffff, col], { speed: 6, up: 2.4, life: 0.4, size: 0.22, grav: 6, dirx: sa, dirz: ca, keep: 1 });
     }
     if (d.rate <= 2.4 || fin) {
       for (let i = 0; i < 3; i++) {

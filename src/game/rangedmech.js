@@ -15,7 +15,6 @@ const war = () => Theme.idx === 1;
 const say = (g, x, y, z, cozy, horror, cls = 'crit') => {
   if (g.floatText) g.floatText(x, y, z, Theme.idx ? horror : cozy, Theme.idx ? cls : 'cozy');
 };
-const beep = (g, pitch, vol = 0.28) => g.audio.play('beep', { pitch, vol });
 
 const PRISM_WAR = [0xff6a8a, 0xffd84a, 0x6ff2ff];
 const PRISM_COZY = [0xff8ab8, 0xffe07a, 0x7ae8ff];
@@ -24,15 +23,12 @@ const PRISM_COZY = [0xff8ab8, 0xffe07a, 0x7ae8ff];
  * @param {any} P @param {any} gun @param {number} dt @param {boolean} held @param {boolean} can @param {boolean} fresh */
 export function rmTick(P, gun, dt, held, can, fresh) {
   const d = gun.def, g = P.game, S = P.stats, chgMul = S.chargeMul || 1;
-  if (d.fanDash && (P.fanDashT > 0 || P.dashT > 0)) {
-    gun.fxR = (gun.fxR || 1) * d.fanDash;
-    if (held && can && !(gun._fanSay > g.time)) {
-      gun._fanSay = g.time + 2.5;
-      say(g, P.x, 3.8 + (P.gy || 0), P.z, 'Double-pull rush!', 'FAN THE HAMMER');
-    }
+  if (d.fanDash && (P.fanDashT > 0 || P.afterDashT > 0 || P.dashT > 0) && held && can && !(gun._fanSay > g.time)) {
+    gun._fanSay = g.time + 2.5;
+    say(g, P.x, 3.8 + (P.gy || 0), P.z, 'Double-pull rush!', 'FAN THE HAMMER');
   }
   if (fresh && d.rider && d.rider.novaCore && detonateNova(g, d.id)) {
-    beep(g, 2.4, 0.34);
+    g.audio.play('lock', { pitch: 1.45, vol: 0.36 });
     return true;
   }
   if (d.sunCharge) {
@@ -46,7 +42,7 @@ export function rmTick(P, gun, dt, held, can, fresh) {
         g.fx.glow.spawn(m.x + rand(-0.25, 0.25), m.y + rand(-0.25, 0.25), m.z + rand(-0.25, 0.25), 0, rand(0.1, 0.7), 0, 0.12, r, 0.04, 0xffffff, d.color, 0, 0, 0, 2.2);
       }
       if (k >= 1) {
-        if (!gun._scFull) { gun._scFull = true; beep(g, 2.0, 0.32); g.fx.ring(m.x, m.z, 1.1, 0.3, 0.16, d.color, 2, m.y); }
+        if (!gun._scFull) { gun._scFull = true; g.audio.play('lock', { pitch: 1.35, vol: 0.34 }); g.fx.ring(m.x, m.z, 1.1, 0.3, 0.16, d.color, 2, m.y); }
         gun.sunHold = (gun.sunHold || 0) + dt;
         if (gun.sunHold >= 0.36 && gun.aimed()) releaseSun(P, gun, 1);
       }
@@ -63,7 +59,7 @@ export function rmTick(P, gun, dt, held, can, fresh) {
     const SL = d.salvoLock, locks = gun.slLocks || (gun.slLocks = []);
     if (held && can && gun.cd <= 0) {
       if (!gun._slOn) { gun._slOn = true; gun.slT = 0; gun.slHold = 0; locks.length = 0; }
-      gun.slT = Math.min(SL.t, (gun.slT || 0) + dt * chgMul);
+      gun.slT = Math.min(SL.t, (gun.slT || 0) + dt * chgMul * clamp(S.lock || 1, 0.75, 2.4));
       const k = clamp(gun.slT / SL.t, 0, 1), want = SL.min + Math.floor(k * (SL.max - SL.min));
       if (locks.length < want) {
         const near = g.enemiesNear(P.aimPoint.x, P.aimPoint.z, SL.r * (S.rangeMul || 1), SL.max);
@@ -71,7 +67,7 @@ export function rmTick(P, gun, dt, held, can, fresh) {
           const tg = near.length ? near[locks.length % near.length] : g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, SL.r);
           locks.push(tg || null);
           if (tg) g.fx.ring(tg.x, tg.z, (tg.radius || 1) + 0.85, (tg.radius || 1) + 0.35, 0.28, teleColor('own'), 1.9, 1.5);
-          beep(g, 1.55 + locks.length * 0.16, 0.22);
+          g.audio.play('lock', { pitch: 0.92 + locks.length * 0.11, vol: 0.3 });
         }
       }
       if (k >= 1) {
@@ -152,10 +148,88 @@ export function rmLaser(P, gun, dt, held, can) {
     const wMul = (d.wideBeam || 1) * (d.ramp ? 1 + (gun.ramp || 0) * 0.65 : 1);
     const res = g.hitscan(m.x, m.z, ang, rng, 0, { pierce, width: 0.3 * wMul });
     const ex = m.x + Math.sin(ang) * res.dist, ez = m.z + Math.cos(ang) * res.dist;
+    const sx0 = Math.sin(ang), sz0 = Math.cos(ang), tNow = g.time || 0;
     const BL = !g.horror && BEAM[d.id];
     if (!gun.beam) gun.beam = fx.holdBeam(BL ? BL.c : d.color, BL ? BL.k : 2.6);
-    const bw = (BL ? BL.w * (1 + Math.sin(g.time * 23 + gun.side) * BL.wob) : 0.13 + Math.random() * 0.06) * wMul;
-    gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
+    const bw = (BL ? BL.w * (1 + Math.sin(tNow * 23 + gun.side) * BL.wob) : 0.13 + Math.random() * 0.06) * wMul;
+    // Distinct per-weapon continuous beam geometry & flow
+    if (d.id === 'w_tesla') {
+      gun.beam.mesh.visible = false;
+      const tc = g.horror ? 0x9dff5a : 0x52c428, segN = 5, px = -sz0, pz = sx0;
+      for (let b = 0; b < 2; b++) {
+        let ax = m.x, ay = m.y, az = m.z;
+        for (let s = 1; s <= segN; s++) {
+          const u = s / segN, jit = s < segN ? (Math.sin(tNow * 44 + s * 3.7 + b * 2.1) * 0.48 + rand(-0.34, 0.34)) * wMul : 0;
+          const bx = m.x + (ex - m.x) * u + px * jit, bz = m.z + (ez - m.z) * u + pz * jit;
+          const by = m.y + (s < segN ? rand(-0.24, 0.28) : 0);
+          fx.beam(ax, ay, az, bx, by, bz, b === 0 ? tc : 0xffffff, (b === 0 ? 0.095 : 0.042) * wMul, 0.034, g.horror ? 2.9 : 2.0);
+          if (b === 0 && s < segN && fx.sp && fx.sp.pix) fx.sp.still('diamond', bx, by, bz, 0.16, 0xffffff, 1, 0.08);
+          if (b === 0 && s === 3 && Math.random() < dt * 28) {
+            const side = Math.random() < 0.5 ? 1 : -1;
+            fx.beam(bx, by, bz, bx + px * side * rand(0.9, 1.9), 0.18, bz + pz * side * rand(0.9, 1.9), tc, 0.05, 0.05, 2.4);
+          }
+          ax = bx; ay = by; az = bz;
+        }
+      }
+    } else if (d.id === 'w_honey') {
+      if (!g.horror) {
+        gun.beam.mesh.visible = false;
+        const segN = 6, px = -sz0, pz = sx0;
+        let ax = m.x, ay = m.y, az = m.z, ax2 = m.x, ay2 = m.y, az2 = m.z;
+        for (let s = 1; s <= segN; s++) {
+          const u = s / segN, sag = Math.sin(u * Math.PI) * 0.3, ph = u * 9 - tNow * 16 + gun.side;
+          const wob = Math.sin(ph) * 0.11, wob2 = -Math.sin(ph) * 0.08;
+          const bx = m.x + (ex - m.x) * u + px * wob, bz = m.z + (ez - m.z) * u + pz * wob, by = m.y - sag + Math.cos(ph) * 0.05;
+          const bx2 = m.x + (ex - m.x) * u + px * wob2, bz2 = m.z + (ez - m.z) * u + pz * wob2, by2 = m.y - sag - Math.cos(ph) * 0.05;
+          fx.beam(ax, ay, az, bx, by, bz, s % 2 ? 0xf5a81c : 0xffcf48, bw * (1.08 - u * 0.2), 0.036, 1.5);
+          fx.beam(ax2, ay2, az2, bx2, by2, bz2, 0xfff4b8, bw * 0.42, 0.034, 1.65);
+          ax = bx; ay = by; az = bz; ax2 = bx2; ay2 = by2; az2 = bz2;
+        }
+        const ub = (tNow * 2.8 + gun.side * 0.35) % 1;
+        fx.ball(m.x + (ex - m.x) * ub, m.y - Math.sin(ub * Math.PI) * 0.3, m.z + (ez - m.z) * ub, 0.18 * wMul, 0.036, 0xfff2a8, 0xf2a010, 1.45);
+      } else {
+        gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
+      }
+      if (fx.crown && ((gun._hnCr = (gun._hnCr || 0) - dt) <= 0)) {
+        gun._hnCr = 0.14;
+        fx.crown(ex, Math.max(0.1, m.y - 0.35), ez, 0.58 * wMul, 0.48, 0.18, 0xffffff, g.horror ? d.color : 0xf5a81c, g.horror ? 2.3 : 1.55);
+      }
+    } else if (d.id === 'w_snow') {
+      gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw * 0.55);
+      if (fx.spr && Math.random() < dt * 65) {
+        const u = Math.random(), cone = (0.14 + u * 0.92) * wMul, th = u * 14 - tNow * 18;
+        const px = -sz0 * Math.cos(th) * cone, pz = sx0 * Math.cos(th) * cone, py = Math.sin(th) * cone * 0.45;
+        fx.spr(Math.random() < 0.45 ? 'flake' : Math.random() < 0.5 ? 'diamond' : 'puff', m.x + (ex - m.x) * u + px, m.y + py, m.z + (ez - m.z) * u + pz, sx0 * rand(6, 12), rand(-0.6, 0.6), sz0 * rand(6, 12), 0.28, 0.17 + u * 0.15, 0.06, 0xffffff, 0xbfefff, 1, 2, { keep: 1, k: g.horror ? 2.2 : 1.55 });
+      }
+    } else if (d.id === 'w_straw') {
+      gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw * 0.72);
+      if (fx.sp && fx.sp.pix) fx.sp.still('spiral', ex, m.y, ez, 0.34 * wMul, g.horror ? 0x8dff6a : 0xff8ab8, (Math.floor(tNow * 16) & 1) + 1, 0.12);
+      if (fx.spr && Math.random() < dt * 55) {
+        const u = Math.random(), pearl = !g.horror && Math.random() < 0.38;
+        const sc = g.horror ? 0x8dff6a : (pearl ? 0x382438 : 0xff6a9a);
+        fx.spr(g.horror ? 'sliver' : (pearl ? 'drop' : 'bubble'), m.x + (ex - m.x) * u, m.y + Math.sin(u * 12 + tNow * 18) * 0.1, m.z + (ez - m.z) * u, (m.x - ex) * 2.8, rand(-0.2, 0.3), (m.z - ez) * 2.8, 0.22, pearl ? 0.18 : 0.16, pearl ? 0.14 : 0.07, pearl ? 0x5c3c58 : 0xffffff, sc, 0, 0.5, { spin: 0, keep: 1, along: g.horror ? 1 : 0, k: g.horror ? 2.4 : (pearl ? 1.05 : 1.55) });
+      }
+    } else if (d.id === 'w_brule') {
+      gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
+      const nl = Math.min(res.dist, 2.1);
+      fx.beam(m.x, m.y, m.z, m.x + sx0 * nl, m.y, m.z + sz0 * nl, 0x6fe8ff, bw * 1.22, 0.034, g.horror ? 2.9 : 1.95);
+      if (fx.sp && fx.sp.pix) {
+        for (const md of [0.45, 0.95, 1.45]) {
+          if (md < res.dist) fx.sp.still('diamond', m.x + sx0 * md, m.y, m.z + sz0 * md, (0.24 - md * 0.07) * wMul, 0xdffaff, 1, 0.08);
+        }
+      }
+      if (fx.spr && Math.random() < dt * 45) fx.spr('flame_lick', ex + rand(-0.22, 0.22), m.y, ez + rand(-0.22, 0.22), rand(-2, 2), rand(1.5, 4), rand(-2, 2), 0.24, 0.2, 0.06, 0xffffff, g.horror ? 0xff7a2a : 0xffb838, -1, 1.2, { keep: 1, k: g.horror ? 2.4 : 1.55 });
+    } else if (d.id === 'w_prism') {
+      const pCols = g.horror ? PRISM_WAR : PRISM_COZY, pc = pCols[(Math.floor(tNow * 14) + gun.side) % pCols.length];
+      gun.beam.mesh.material.color.set(pc).multiplyScalar(BL ? BL.k : 2.5);
+      gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
+      if (fx.sp && fx.sp.pix) {
+        fx.sp.still('diamond', m.x + sx0 * 0.2, m.y, m.z + sz0 * 0.2, 0.26 * wMul, 0xffffff, 1, 0.1);
+        fx.sp.still('diamond', ex, m.y, ez, 0.3 * wMul, pc, 2, 0.12);
+      }
+    } else {
+      gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
+    }
     gun.tick += dt;
     if (gun.tick >= 0.1) {
       gun.tick -= 0.1;
@@ -178,7 +252,7 @@ export function rmLaser(P, gun, dt, held, can) {
           if (d.sweepSear.burn) inflict(g, t, 'burn', d.sweepSear.burn);
           fx.ring(t.x, t.z, 0.25, 1.5, 0.18, war() ? 0xff9a3a : 0xffe08a, 2, m.y);
           fx.sparks(t.x, m.y, t.z, 5, d.color, 9);
-          beep(g, 2.1, 0.18);
+          g.audio.playAt('sizzle', t.x, t.z, { pitch: 1.25, vol: 0.35 });
         }
         P.onHit(t, crit, false);
       }
@@ -195,6 +269,8 @@ export function rmLaser(P, gun, dt, held, can) {
         const RF = d.refract, cols = war() ? PRISM_WAR : PRISM_COZY;
         const baseD = d.dmg * 0.1 * RF.k * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1);
         const rx0 = t0.x + sx * 0.35, rz0 = t0.z + sz * 0.35;
+        fx.ring(rx0, rz0, 0.18, 0.88, 0.12, 0xffffff, 1.9, m.y);
+        if (fx.burst) fx.burst(war() ? 'shard' : 'star', rx0, m.y, rz0, 3, cols, { speed: 4, up: 2, life: 0.25, size: 0.16, grav: 2, keep: 1, k: war() ? 2.3 : 1.5 });
         for (let j = 0; j < RF.n; j++) {
           const ra = ang + (j - (RF.n - 1) / 2) * RF.ang, rsx = Math.sin(ra), rsz = Math.cos(ra);
           const rr = g.hitscan(rx0, rz0, ra, RF.r * S.rangeMul, 0, { pierce: true, width: 0.28 });
@@ -236,8 +312,12 @@ export function rmLaser(P, gun, dt, held, can) {
         P.hp = Math.min(P.maxHp, P.hp + used);
         if (over > 0.05) {
           const cap = Math.max(P.barrierMax || 0, 85);
-          if ((P.barrier || 0) < cap) { P.barrier = Math.min(cap, Math.max(0, P.barrier || 0) + over * 0.55); P.jellyT = Math.max(P.jellyT || 0, 4); }
+          if ((P.barrier || 0) < cap) {
+            P.barrier = Math.min(cap, Math.max(0, P.barrier || 0) + over * 0.55); P.jellyT = Math.max(P.jellyT || 0, 4);
+            fx.ring(P.x, P.z, 0.9, 1.35, 0.14, g.horror ? 0x8dff6a : 0xff9ec4, 1.6, 1.4);
+          }
         }
+        fx.ring(ex, ez, 0.85, 0.18, 0.14, g.horror ? 0x8dff6a : 0xff8ab0, 1.8, m.y);
         for (let i = 0; i < 2; i++) {
           const k = Math.random();
           fx.glow.spawn(ex + (m.x - ex) * k, m.y + rand(-0.2, 0.2), ez + (m.z - ez) * k, (m.x - ex) * 2.5, rand(-0.5, 0.5), (m.z - ez) * 2.5, 0.3, 0.14, 0.03, 0xffffff, g.horror ? 0x8dff6a : 0xff6a8a, 0, 0, 0, 2);
@@ -288,10 +368,12 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
   }
   if (execKilled && d.execReset) {
     gun._cdMul = 1 - d.execReset;
+    g.audio.play('reloadOk', { pitch: 1.25, vol: 0.45 });
     say(g, P.x, 3.8 + (P.gy || 0), P.z, 'Another slice!', 'COUP RESET');
   }
   if (d.lineCool && res.hits.length >= 2 && P.heat > 0) {
     P.heat = Math.max(0, P.heat - d.heat * d.lineCool);
+    g.audio.play('vent', { pitch: 1.5, vol: 0.35 });
     if (!(gun._lcCue > g.time)) { gun._lcCue = g.time + 2; say(g, P.x, 3.7 + (P.gy || 0), P.z, 'Crisp fizz!', 'LINE VENT'); }
   }
   if (d.pull && res.hits[0]) g.proj.reel(res.hits[0], sx, sz, d.pull, d.color);
@@ -322,9 +404,13 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
       }
       if (best) bang = Math.atan2(best.x - bx, best.z - bz);
       else if (!d.ricochet) break;
+      const uArr = [...used];
+      for (const u of uArr) { u._un0 = u.untargetable; u.untargetable = true; }
       const br = g.hitscan(bx, bz, bang, searchR, 0, { pierce: !d.single, width: 0.48 });
+      for (const u of uArr) u.untargetable = u._un0;
       const bsx = Math.sin(bang), bsz = Math.cos(bang), bex = bx + bsx * br.dist, bez = bz + bsz * br.dist;
       fx.ring(bx, bz, 0.15, 1.15, 0.18, war() ? d.color : 0xffffff, 2, m.y);
+      g.audio.playAt('ricochet', bx, bz, { pitch: 1 + b * 0.18, vol: 0.65 });
       drawRailTrace(g, d, bx, bz, bex, bez, m.y, bang, br.dist, wMul * 0.85, false);
       for (let k = 0; k < br.hits.length; k++) {
         const ht = br.hits[k];
@@ -345,17 +431,28 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
     }
   }
 
-  // Delayed conductive stake arc (w_gauss)
+  // Delayed conductive stake arc (w_gauss): impaled rods visibly protrude and crackle until detonation
   if (staked && staked.length > 0 && fx.later) {
     if (staked.length === 1) staked.push({ e: null, x: ex, z: ez });
-    const SA = d.stakeArc, arcD = dmg * SA.k * (1 + Math.min(3, staked.length - 1) * 0.2);
-    for (const s of staked) fx.ring(s.x, s.z, 0.7, 0.25, SA.delay, d.color, 1.8, m.y);
+    const SA = d.stakeArc, arcD = dmg * SA.k * (1 + Math.min(3, staked.length - 1) * 0.2), rodCol = war() ? d.color : 0xc87838;
+    for (const s of staked) {
+      fx.ring(s.x, s.z, 0.7, 0.25, SA.delay, d.color, 1.8, m.y);
+      fx.beam(s.x + sx * 0.25, m.y - 0.15, s.z + sz * 0.25, s.x - sx * 1.1, m.y + 0.55, s.z - sz * 1.1, rodCol, 0.11, SA.delay, war() ? 2.4 : 1.5);
+    }
+    fx.later(SA.delay * 0.5, () => {
+      for (const s of staked) {
+        const ax = s.e && s.e.alive ? s.e.x : s.x, az = s.e && s.e.alive ? s.e.z : s.z;
+        if (fx.spr) fx.spr('zap', ax + rand(-0.2, 0.2), m.y + 0.25, az + rand(-0.2, 0.2), rand(-1, 1), rand(0.5, 2), rand(-1, 1), 0.22, 0.2, 0.05, 0xffffff, d.color, 0, 1, { keep: 1, k: 2.2 });
+      }
+    });
     fx.later(SA.delay, () => {
       for (let i = 0; i < staked.length; i++) {
         const a = staked[i], ax = a.e && a.e.alive ? a.e.x : a.x, az = a.e && a.e.alive ? a.e.z : a.z;
         if (i + 1 < staked.length) {
           const b = staked[i + 1], bx2 = b.e && b.e.alive ? b.e.x : b.x, bz2 = b.e && b.e.alive ? b.e.z : b.z;
-          fx.beam(ax, m.y, az, bx2, m.y, bz2, d.color, 0.16, 0.22, 2.6);
+          const mx = (ax + bx2) * 0.5 + rand(-0.6, 0.6), mz = (az + bz2) * 0.5 + rand(-0.6, 0.6);
+          fx.beam(ax, m.y, az, mx, m.y + 0.35, mz, d.color, 0.16, 0.22, 2.7);
+          fx.beam(mx, m.y + 0.35, mz, bx2, m.y, bz2, d.color, 0.16, 0.22, 2.7);
         }
         if (a.e && a.e.alive) {
           inflict(g, a.e, 'shock', 3);
@@ -363,7 +460,7 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
           fx.sparks(ax, m.y, az, 6, d.color, 9);
         }
       }
-      beep(g, 2.3, 0.22);
+      g.audio.playAt('tether', staked[0].x, staked[0].z, { pitch: 1.15, vol: 0.55 });
     });
   }
 
@@ -386,12 +483,28 @@ function drawRailTrace(g, d, x0, z0, x1, z1, y, ang, dist, wMul, sonic) {
   const fx = g.fx, RL = RAIL[d.id] || RAIL.w_rail, food = !g.horror, rc = food ? RL.fc : d.color;
   g.proj.ghost(d, { x: x0, y, z: z0 }, ang, dist);
   if (!food) fx.beam(x0, y, z0, x1, y, z1, 0xffffff, RL.core[0] * wMul, RL.core[1], 3);
-  fx.beam(x0, y, z0, x1, y, z1, rc, RL.body[0] * wMul, RL.body[1], food ? 1.3 : 2);
-  fx.ring(x0, z0, 0.3, RL.ring, 0.25, food ? 0xffffff : d.color, 2, y);
-  if (sonic) {
-    for (const u of [0.3, 0.65, 1.0]) fx.ring(x0 + (x1 - x0) * u, z0 + (z1 - z0) * u, 0.3, 2.4, 0.26, food ? 0xffffff : d.color, 2, y);
+  fx.beam(x0, y, z0, x1, y, z1, rc, RL.body[0] * wMul, RL.body[1], food ? 1.45 : 2.2);
+  // Corkscrewing 3D slipstream helix wrapping around the rail trace
+  const segs = Math.min(8, Math.max(4, Math.round(dist * 0.35))), px = -Math.cos(ang), pz = Math.sin(ang);
+  const hr = (0.16 + RL.body[0] * 0.55) * wMul, ph0 = (g.time || 0) * 19;
+  let ax = x0, ay = y, az = z0;
+  for (let i = 1; i <= segs; i++) {
+    const u = i / segs, env = Math.sin(u * Math.PI), th = ph0 + u * 11;
+    const bx = x0 + (x1 - x0) * u + px * Math.cos(th) * hr * env, bz = z0 + (z1 - z0) * u + pz * Math.cos(th) * hr * env;
+    const by = y + Math.sin(th) * hr * env * 0.85;
+    fx.beam(ax, ay, az, bx, by, bz, i % 2 ? 0xffffff : rc, 0.055 * wMul, RL.body[1] * 1.15, food ? 1.65 : 2.6);
+    ax = bx; ay = by; az = bz;
   }
-  fx.sparks(x1, y, z1, Math.round(6 + RL.shake * 20), rc, 12);
+  fx.ring(x0, z0, 0.3, RL.ring, 0.25, food ? 0xffffff : d.color, 2.2, y);
+  if (fx.hitFrame) {
+    fx.hitFrame(x0 + Math.sin(ang) * 0.35, y, z0 + Math.cos(ang) * 0.35, 0.65 * wMul, 0xffffff, 'nova', 0.07);
+    fx.hitFrame(x1, y, z1, 0.85 * wMul, food ? 0xffffff : rc, sonic ? 'starburst' : 'nova', 0.09);
+  }
+  if (sonic || RL.shake >= 0.16) {
+    const steps = sonic ? [0.24, 0.52, 0.78, 1.0] : [0.45, 0.95];
+    for (const u of steps) fx.ring(x0 + (x1 - x0) * u, z0 + (z1 - z0) * u, 0.25, sonic ? 2.5 : 1.55, 0.26, food ? 0xffffff : d.color, 2.1, y);
+  }
+  fx.sparks(x1, y, z1, Math.round(8 + RL.shake * 24), rc, 13, -Math.sin(ang), -Math.cos(ang));
   wfx(d.id, 'scar', g, x0, z0, x1, z1, y);
 }
 
@@ -436,7 +549,7 @@ export function triggerNova(g, p) {
       g.fx.beam(p.x, p.y, p.z, e.x, 1.5, e.z, p.color, 0.14, 0.22, 2.6);
     }
   }
-  g.explode(p.x, p.z, r, dmg, 0, { y: p.y, color: p.color, big: true, heavy: true, wc: 'heavy', crit: p.crit });
+  g.explode(p.x, p.z, r, dmg, 0, { y: p.y, color: p.color, profile: 'void', big: true, heavy: true, wc: 'heavy', crit: p.crit });
   g.fx.ring(p.x, p.z, 0.4, r * 1.25, 0.34, 0xffffff, 2.4, 0.3, false);
   g.fx.shake(0.26);
   say(g, p.x, p.y + 1.6, p.z, 'Boba pop!', 'SUPERCRITICAL');
@@ -450,6 +563,10 @@ export function rmProjStep(g, p, dt) {
     p.grindWait -= dt;
     p.vx = Math.sin(p.ang) * p.speed * 0.22;
     p.vz = Math.cos(p.ang) * p.speed * 0.22;
+    if (fx.spr && Math.random() < dt * 48) {
+      const gx = -Math.cos(p.ang) * (Math.random() < 0.5 ? 1 : -1), gz = Math.sin(p.ang) * (Math.random() < 0.5 ? 1 : -1);
+      fx.spr(war() ? 'sliver' : (Math.random() < 0.4 ? 'honey_drip' : 'crumb'), p.x, p.y, p.z, gx * rand(3.5, 8), rand(2, 5.5), gz * rand(3.5, 8), 0.38, 0.18, 0.06, war() ? 0xffffff : 0xffe08a, war() ? 0xff6a3a : 0xd8442f, 14, 1, { bounce: 1, along: war() ? 1 : 0, k: war() ? 2.5 : 1.4 });
+    }
   } else if (p._fullSpd && Math.hypot(p.vx, p.vz) < p._fullSpd * 0.5) {
     p.vx = Math.sin(p.ang) * p._fullSpd;
     p.vz = Math.cos(p.ang) * p._fullSpd;
@@ -464,18 +581,22 @@ export function rmProjStep(g, p, dt) {
       for (const gun of P.guns) if (gun.def && gun.def.id === p.style && gun.cd > 0) gun.cd *= 0.65;
       P.heat = Math.max(0, P.heat - 2);
       fx.ring(P.x, P.z, 1.3, 0.35, 0.18, war() ? 0x7ae8ff : 0xffe08a, 1.9, 1.5);
-      beep(g, 1.9, 0.18);
+      g.audio.play('reloadOk', { pitch: 1.15, vol: 0.38 });
       if (!(P._catchSay > g.time)) { P._catchSay = g.time + 4; say(g, P.x, 3.7 + (P.gy || 0), P.z, 'Fresh catch!', 'GLAIVE CAUGHT'); }
       p.dead = true; p.life = -1;
       return true;
     }
   }
-  // Live cursor wire-guidance (w_torpedo)
+  // Live cursor wire-guidance (w_torpedo): glinting control thread trailing behind warhead
   if (p.wireGuide && P && P.aimPoint) {
     const want = Math.atan2(P.aimPoint.x - p.x, P.aimPoint.z - p.z);
     p.ang += clamp(angDiff(p.ang, want), -p.wireGuide * dt, p.wireGuide * dt);
     if (p.accel) p.speed = Math.min(p.maxSpeed || 36, p.speed + p.accel * dt);
     p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
+    if (Math.hypot(P.x - p.x, P.z - p.z) < 28 && ((p._wgN = (p._wgN || 0) + 1) & 1) === 0) {
+      const tx = p.x - Math.sin(p.ang) * 2.2, tz = p.z - Math.cos(p.ang) * 2.2;
+      fx.beam(p.x, p.y, p.z, tx, p.y, tz, war() ? 0x9ae8ff : 0xfff4d0, 0.032, 0.04, 1.5);
+    }
   }
   // Corkscrew blossom on micro-missiles before tight lock
   if (p.corkscrew && p.age < 0.36) {
@@ -491,23 +612,40 @@ export function rmProjStep(g, p, dt) {
   // Bullet-melting plasma sun (w_custard) & plasma cutter torch (w_torch)
   if ((p.absorbR > 0 || p.meltShots) && p.team === 0) {
     const mr = p.absorbR || 1.08;
+    if (p.absorbR > 0 && ((p._corT = (p._corT || 0) - dt) <= 0)) {
+      p._corT = 0.095;
+      fx.ring(p.x, p.z, mr * 0.65, mr * 1.12, 0.14, war() ? 0xffb84a : 0xffe880, 1.95, p.y);
+      if (fx.spr) {
+        const fa = rand(6.28), fr = mr * 0.6;
+        fx.spr(war() ? 'flame_lick' : 'petal', p.x + Math.cos(fa) * fr, p.y + rand(-0.15, 0.15), p.z + Math.sin(fa) * fr, Math.cos(fa) * 2.2, rand(0.8, 2.2), Math.sin(fa) * 2.2, 0.28, 0.22, 0.06, 0xffffff, war() ? 0xff8a2a : 0xffd24a, -0.5, 1.5, { keep: 1, k: war() ? 2.4 : 1.6 });
+      }
+    }
     for (const q of g.proj.list) {
       if (q.team !== 1 || q.dead) continue;
       if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 <= (mr + (q.r || 0.25)) ** 2) {
         q.dead = true; q.life = -1;
-        fx.sparks(q.x, q.y, q.z, 3, p.color, 6);
+        fx.sparks(q.x, q.y, q.z, 4, p.color, 7);
+        if (fx.hitFrame) fx.hitFrame(q.x, q.y, q.z, 0.48, 0xffffff, 'nova', 0.06);
+        if (fx.spr) fx.spr('puff', q.x, q.y, q.z, 0, rand(1, 2.4), 0, 0.35, 0.18, 0.38, 0xffffff, 0xffe08a, -0.3, 2, { k: 1.35 });
+        g.audio.playAt('sizzle', q.x, q.z, { pitch: 1.3, vol: 0.38 });
       }
     }
   }
-  // Shoot-to-detonate Nova Core (w_taro)
+  // Shoot-to-detonate Nova Core (w_taro): pulsing shoot-me target ring & boba/singularity motes
   if (p.novaCore && p.team === 0) {
     p._zapT = (p._zapT || 0) - dt;
     if (p._zapT <= 0) {
-      p._zapT = 0.26;
+      p._zapT = 0.22;
+      fx.ring(p.x, p.z, 1.25, 0.45, 0.22, 0xffffff, 1.95, p.y);
+      if (fx.spr) {
+        const va = rand(6.28);
+        fx.spr('spiral', p.x + Math.cos(va) * 0.75, p.y + rand(-0.2, 0.2), p.z + Math.sin(va) * 0.75, -Math.cos(va) * 2.4, rand(0.1, 0.7), -Math.sin(va) * 2.4, 0.32, 0.22, 0.06, 0xffffff, p.color, 0, 1.2, { spin: 9, keep: 1, k: war() ? 2.4 : 1.6 });
+      }
       const ne = g.nearestEnemy(p.x, p.z, p.novaCore.zapR);
       if (ne) {
-        fx.beam(p.x, p.y, p.z, ne.x, 1.5, ne.z, p.color, 0.08, 0.12, 2.4);
+        fx.beam(p.x, p.y, p.z, ne.x, 1.5, ne.z, p.color, 0.09, 0.12, 2.5);
         g.damage(ne, p.dmg * p.novaCore.zapD, { x: ne.x, z: ne.z, y: 1.5, crit: p.crit, kind: 'plasma' });
+        g.audio.playAt('tether', p.x, p.z, { pitch: 1.35, vol: 0.3 });
       }
     }
     for (const q of g.proj.list) {
@@ -519,14 +657,20 @@ export function rmProjStep(g, p, dt) {
       }
     }
   }
-  // Twin tethered bolas orbs (w_taffy)
+  // Twin tethered bolas orbs (w_taffy): braided twin-strand taffy ribbon / jagged arc cord
   if (p.tetherSide) {
     const u = clamp(p.age / (p.life0 || 1), 0, 1);
     const curve = p.tetherSide * (u < 0.42 ? 1.5 : -2.2) * dt;
     p.ang += curve; p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
     const mate = p.tetherMate;
     if (p.tetherSide > 0 && mate && !mate.dead && mate.life > 0) {
-      fx.beam(p.x, p.y, p.z, mate.x, mate.y, mate.z, war() ? p.color : 0xff8ab8, 0.14, 0.04, war() ? 2.4 : 1.5);
+      const mx = (p.x + mate.x) * 0.5, mz = (p.z + mate.z) * 0.5, my = (p.y + mate.y) * 0.5;
+      const tw = Math.sin(p.age * 24) * 0.24;
+      fx.beam(p.x, p.y, p.z, mx, my + tw, mz, war() ? p.color : 0xff8ab8, 0.11, 0.04, war() ? 2.4 : 1.55);
+      fx.beam(mx, my + tw, mz, mate.x, mate.y, mate.z, war() ? 0xffffff : 0x7ae8ff, 0.11, 0.04, war() ? 2.4 : 1.55);
+      fx.beam(p.x, p.y, p.z, mx, my - tw, mz, war() ? 0xffffff : 0x7ae8ff, 0.08, 0.04, war() ? 2.1 : 1.45);
+      fx.beam(mx, my - tw, mz, mate.x, mate.y, mate.z, war() ? p.color : 0xff8ab8, 0.08, 0.04, war() ? 2.1 : 1.45);
+      if (fx.sp && fx.sp.pix) fx.sp.still('star', mx, my, mz, 0.22, 0xffffff, 1, 0.08);
       p._tethT = (p._tethT || 0) - dt;
       if (p._tethT <= 0) {
         p._tethT = 0.12;
@@ -540,6 +684,7 @@ export function rmProjStep(g, p, dt) {
               inflict(g, e, 'shock', 2.5);
               g.damage(e, p.dmg * p.tetherK, { x: e.x, z: e.z, y: p.y, crit: p.crit, kind: 'plasma' });
               fx.sparks(e.x, p.y, e.z, 3, p.color, 7);
+              g.audio.playAt('tether', e.x, e.z, { vol: 0.36 });
             }
           }
         }
@@ -551,6 +696,9 @@ export function rmProjStep(g, p, dt) {
             if (d < 4.4) e.knock((dx / d) * 8.5, (dz / d) * 8.5);
           }
           fx.ring(mx, mz, 2.8, 0.35, 0.24, p.color, 2.2, p.y);
+          if (fx.shockDome) fx.shockDome(mx, 0.2, mz, 2.5, 0.22, war() ? p.color : 0xff8ab8, war() ? 2.2 : 1.55, true);
+          if (fx.hitFrame) fx.hitFrame(mx, p.y, mz, 1.1, 0xffffff, 'starburst', 0.09);
+          g.audio.playAt('tether', mx, mz, { pitch: 0.8, vol: 0.65 });
           mate.dead = true; mate.life = -1;
         }
       }
@@ -573,7 +721,7 @@ export function ruptureCanister(g, p, skipTarget) {
   }
   g.fx.ring(p.x, p.z, 0.25, 2.1, 0.18, war() ? p.color : 0xffffff, 1.9, p.y);
   g.fx.sparks(p.x, p.y, p.z, 8, p.color, 11, Math.sin(p.ang), Math.cos(p.ang));
-  if (g.audio) g.audio.play('flak', { wid: p.style, vol: 0.55 });
+  if (g.audio) g.audio.playAt('flak', p.x, p.z, { wid: p.style, vol: 0.6 });
 }
 
 /** Embed delayed-fuse bunker-buster drill charge onto target or past cover. */
@@ -593,7 +741,7 @@ export function embedBunker(g, p, target) {
     L.mark = tele(g).circle(L.x1, L.z1, L.aoe, B.delay, 'own');
   }
   g.fx.sparks(p.x, p.y, p.z, 7, p.color, 9);
-  beep(g, 1.4, 0.24);
+  g.audio.playAt('lock', p.x, p.z, { pitch: 0.85, vol: 0.42 });
 }
 
 /** Smart wall-bounce assist (w_gumball and x_bounce). */
@@ -614,4 +762,5 @@ export function applySmartBounce(g, p, hitOb) {
   p.life += 0.28; p.turn = 0;
   if (p.bounceMul) { p.dmg *= 1 + p.bounceMul; p.dmg0 = undefined; }
   g.fx.sparks(p.x, p.y, p.z, 4, p.color, 7);
+  if (p.team === 0 && g.audio) g.audio.playAt('ricochet', p.x, p.z, { pitch: 1.15, vol: 0.42 });
 }

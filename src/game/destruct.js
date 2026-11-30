@@ -227,7 +227,7 @@ export class Destruct {
     const g = this.game, fx = g.fx, s = this._sides(p), ang = Math.min(0.09, (p.sagAng || 0.045) * p.sagN);
     if (p.sagPose !== false && (s.fx || s.fz)) this._pose(p, s.fz, -s.fx, ang, p.x, p.y0, p.z, Math.min(0.12, 0.04 * p.sagN));
     fx.dust(p.x + s.fx * p.hx, p.z + s.fz * p.hz, 4, 0.4, 2); fx.debris(p.x + s.fx * p.hx * 0.8, Math.max(0.4, p.y0 - 0.2), p.z + s.fz * p.hz * 0.8, 5, p.colors, 4);
-    if (!p.quiet) { g.floatText(p.x, Math.min(5, p.y1 + 1), p.z, this.horror ? 'UNSTABLE' : 'Wobbly!', this.horror ? 'grim' : 'cozy'); g.audio.play('break', { vol: 0.3 }); }
+    if (!p.quiet) { g.floatText(p.x, Math.min(5, p.y1 + 1), p.z, this.horror ? 'UNSTABLE' : 'Wobbly!', this.horror ? 'grim' : 'cozy'); g.audio.playAt('break', p.x, p.z, { vol: 0.3 }); }
     if (p.onSag) p.onSag(p, p.lost);
   }
   _drop(p) {
@@ -242,7 +242,7 @@ export class Destruct {
     p.riders = new Set(); for (const e of [g.player, ...g.enemies]) if (e && e.alive !== false && (e.gy || 0) > p.y0 - 0.9 && Math.abs(e.x - p.x) < p.hx + 0.5 && Math.abs(e.z - p.z) < p.hz + 0.5) p.riders.add(e);
     p.wait = p.wait ?? 0.3; p.T = clamp(Math.sqrt((2 * Math.max(0.5, p.y0)) / 20), 0.4, 0.95);
     try { p.mark = tele(g).lane(p.x, p.z - p.hz - 0.3, 0, p.hz * 2 + 0.6, p.hx * 2 + 0.6, p.wait + p.T, 'blast'); } catch (e) { report('destruct:hangMark', e); }
-    fx.dust(p.x, p.z, 4, 0.5, Math.max(p.hx, p.hz)); fx.debris(p.x, Math.max(0.4, p.y0 - 0.2), p.z, 6, p.colors, 5); g.audio.play('break', { vol: 0.5 });
+    fx.dust(p.x, p.z, 4, 0.5, Math.max(p.hx, p.hz)); fx.debris(p.x, Math.max(0.4, p.y0 - 0.2), p.z, 6, p.colors, 5); g.audio.playAt('break', p.x, p.z, { vol: 0.5 });
     if (fx.cableFall && p.y0 > 2.5) fx.cableFall(p.x, p.y0, p.z);
     if (p.onFall) p.onFall(p);
   }
@@ -256,7 +256,7 @@ export class Destruct {
       this.level._bit(x + rand(-0.6, 0.6), z + rand(-0.6, 0.6), rand(0.14, 0.3), (p.colors || [0x8a8a8a])[i % (p.colors || [0]).length]);
     }
     if (fx.dustCurtain) { if (alongX) fx.dustCurtain(p.x - p.hx, p.z, 1, 0, p.hx * 2, 2); else fx.dustCurtain(p.x, p.z - p.hz, 0, 1, p.hz * 2, 2); fx.shatter(p.x, 0.8, p.z, 8, 7); fx._shock(p.x, 0.4, p.z, horror ? 0.6 : 0.35, 4 + size); }
-    fx.shake(clamp(0.16 + size * 0.03, 0.16, 0.5)); g.audio.play('land'); g.audio.play('break', { vol: 0.6 });
+    fx.shake(clamp(0.16 + size * 0.03, 0.16, 0.5)); g.audio.playAt('land', p.x, p.z); g.audio.playAt('break', p.x, p.z, { vol: 0.6 });
     // what was under it: the same knocks an in-place collapse gives its surroundings
     let hit = 0;
     const rid = p.riders || new Set();
@@ -327,7 +327,7 @@ export class Destruct {
     for (let i = 1; i < c.pts.length; i += 2) { const p = c.pts[i]; if (this.horror) fx.sparks(p.x, 2.4, p.z, 4, 0x9ae8ff, 7); else if (fx._confetti) fx._confetti(p.x, 2.4, p.z, 4, 4); this.level._bit(p.x + rand(-0.4, 0.4), p.z + rand(-0.4, 0.4), rand(0.12, 0.2), this.horror ? 0x3a3a40 : [0xff8ab0, 0xfff0a0, 0x9ae8ff][i % 3]); }
     const mid = c.pts[c.pts.length >> 1];
     g.floatText(mid.x, 3, mid.z, this.horror ? 'LINE DOWN' : 'Bunting down!', this.horror ? 'grim' : 'cozy');
-    g.audio.play('break', { vol: 0.5 });
+    g.audio.playAt('break', mid.x, mid.z, { vol: 0.5 });
     if (g.wrecks) g.wrecks.add(c.mesh, { vx: rand(-0.6, 0.6), vy: 0.5, vz: rand(-0.6, 0.6), floor: 0.1, life: 4, smoke: false });
     else g.scene.remove(c.mesh);
     const w = c.wreck = g.wrecks && g.wrecks.list[g.wrecks.list.length - 1]; if (w) { w.wx = rand(-0.4, 0.4); w.wy = 0; w.wz = rand(-0.4, 0.4); }
@@ -423,7 +423,7 @@ export class Destruct {
       if (o.hp0 >= 100) g.dropScrap(o.x, o.z, 2);
       if (this._tall(o) && this.tippers.indexOf(o) < 0) this.tippers.push(o);
       if (size >= 1.2) { g.floatText(o.x, Math.min(4, (o.h || 1) + 1.2), o.z, horror ? 'UNSTABLE' : 'Wobbly!', horror ? 'grim' : 'cozy'); if (horror) fx.sparks(o.x, o.h * 0.7, o.z, 8, 0xffb060, 7); else fx.splat && fx.splat(o.x + rand(-1, 1), o.z + rand(-1, 1), 0.8, [0xff8ab0, 0xfffbe8, 0xf2b632][(Math.random() * 3) | 0]); }
-      g.audio.play('break', { vol: 0.35 });
+      g.audio.playAt('break', o.x, o.z, { vol: 0.35 });
     }
   }
 
@@ -436,7 +436,7 @@ export class Destruct {
     if (w.navDirty) w.navDirty();
     const hh = clamp(o.top || o.h || 2, 1.5, 9);
     this.falling.push({ o, m, tall, t: 0, T: tall ? 0.8 + hh * 0.1 : 0.7, hh, fx: o._fx ?? 0, fz: o._fz ?? 1, y0: m.position.y, px: m.position.x, wid: Math.max(o.hx, o.hz) * 2 + 0.7 });
-    fx.dust(o.x, o.z, 8, 0.6, 2 + Math.max(o.hx, o.hz)); g.audio.play('break'); fx.shake(tall ? 0.12 : 0.2);
+    fx.dust(o.x, o.z, 8, 0.6, 2 + Math.max(o.hx, o.hz)); g.audio.playAt('break', o.x, o.z); fx.shake(tall ? 0.12 : 0.2);
     if (fx.shatter) { fx.shatter(o.x, Math.min(4, hh * 0.7), o.z, 8, 7); if (this.horror) fx.sparks(o.x, hh * 0.6, o.z, 8, 0xffb060, 8); if (fx.cableFall && tall) fx.cableFall(o.x, hh, o.z); }
     g.stats.broken = (g.stats.broken || 0) + 1;
     if (g.goalFlow && g.convoy && g.obj && g.obj.type !== 'escort') w.computeFlow(g.goalFlow, 0, 3.6);
@@ -462,7 +462,7 @@ export class Destruct {
     this._src = null;
     if (fx.dustCurtain) { fx.dustCurtain(o.x, o.z, f.fx, f.fz, len, 2.5); fx._shock(o.x + f.fx * len * 0.6, 0.4, o.z + f.fz * len * 0.6, this.horror ? 0.6 : 0.35, 4 + len); fx.shatter(o.x + f.fx * len * 0.8, 0.6, o.z + f.fz * len * 0.8, 10, 8); fx.later(0.25, () => fx.dustCurtain(o.x, o.z, f.fx, f.fz, len, 1.2)); }
     for (let u = 0.2; u <= 1; u += 0.2) { fx.dust(o.x + f.fx * len * u, o.z + f.fz * len * u, 5, 0.6, 2.4); if (horror) fx.sparks(o.x + f.fx * len * u, 0.5, o.z + f.fz * len * u, 4, 0xffb060, 7); }
-    fx.shake(0.3 + f.hh * 0.03); fx.ring(cx, cz, 0.4, 1.6 + len * 0.35, 0.3, 0xffffff, 2); g.audio.play('land'); g.audio.play('explode', { size: 0.8, vol: 0.45 });
+    fx.shake(0.3 + f.hh * 0.03); fx.ring(cx, cz, 0.4, 1.6 + len * 0.35, 0.3, 0xffffff, 2); g.audio.playAt('land', cx, cz); g.audio.playAt('explode', cx, cz, { size: 0.8, vol: 0.45 });
     g.floatText(cx, 2.4, cz, horror ? (n ? 'CRUSHED x' + n : 'DOWN') : n ? 'Timber! ' + n + ' squashed' : 'Timber!', horror ? 'grim' : 'cozy');
     // it lies where it fell for a while, as a low heap across the way
     this._finish(o, cx, cz, Math.abs(f.fx) > 0.7 ? len * 0.4 : hw, Math.abs(f.fx) > 0.7 ? hw : len * 0.4);
@@ -470,7 +470,7 @@ export class Destruct {
   }
   _collapsed(f) {
     const g = this.game, fx = g.fx, o = f.o, reach = Math.max(o.hx, o.hz) + 2.2;
-    fx.dust(o.x, o.z, 14, 0.8, 2 + Math.max(o.hx, o.hz) * 1.5); fx.shake(0.25); g.audio.play('land');
+    fx.dust(o.x, o.z, 14, 0.8, 2 + Math.max(o.hx, o.hz) * 1.5); fx.shake(0.25); g.audio.playAt('land', o.x, o.z);
     if (fx.dustCurtain) { const hx = o.hx || 1, hz2 = o.hz || 1; fx.dustCurtain(o.x - hx, o.z - hz2, 1, 0, hx * 2, 3); fx.dustCurtain(o.x - hx, o.z + hz2, 1, 0, hx * 2, 3); fx.dustCurtain(o.x - hx, o.z - hz2, 0, 1, hz2 * 2, 3); fx.dustCurtain(o.x + hx, o.z - hz2, 0, 1, hz2 * 2, 3); fx._shock(o.x, 0.5, o.z, this.horror ? 0.7 : 0.4, 5 + Math.max(hx, hz2) * 2); fx.shatter(o.x, 1.2, o.z, 12, 9); }
     // the shock runs into its neighbours
     for (const q of this.world.obstacles) if (q.alive && q !== o && q.hp !== undefined && q.hp < 1e8 && Math.abs(q.x - o.x) < q.hx + reach && Math.abs(q.z - o.z) < q.hz + reach) this.queue.push({ o: q, d: 30 + Math.min(60, o.hp0 * 0.12), t: rand(0.12, 0.3), sx: o.x, sz: o.z });

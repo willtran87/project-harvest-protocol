@@ -531,7 +531,7 @@ export class Drops {
   }
   supply(x, z, onOpen) {
     const it = { kind: 'supply', tone: 'supply', x, z, gy: this.gy(x, z), shell: this._shell(0.8, 1.1, 'supply', 4), t: 0, T: this.short ? 0.5 : 0.9, onOpen, landed: false };
-    this.g.fx.telegraph(x, z, 1.3, it.T, this.war ? 0xffd84a : 0xffe9a0); if (this.g.pings) this.g.pings.push({ x, z, t: 0, T: 3, big: false });
+    this.g.fx.telegraph(x, z, 1.3, it.T, this.war ? 0x4affc8 : 0x5ec8e8); if (this.g.pings) this.g.pings.push({ x, z, t: 0, T: 3, big: false });
     this.g.audio.play('podFall', { vol: 0.5, pitch: 1.3 });
     this.items.push(it); return it;
   }

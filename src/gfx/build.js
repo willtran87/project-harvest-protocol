@@ -451,8 +451,13 @@ export class Builder {
   cone(c, r, h, seg = 8, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     return this._push(new THREE.ConeGeometry(r, h, seg), c, 0, x, y, z, rx, ry, rz, 0.45);
   }
-  torus(c, r, tube, x = 0, y = 0, z = 0, rx = Math.PI / 2, ry = 0, rz = 0, seg = 14) {
-    return this._push(new THREE.TorusGeometry(r, tube, 5, seg), c, 0, x, y, z, rx, ry, rz);
+  torus(c, r, tube, x = 0, y = 0, z = 0, rx = Math.PI / 2, ry = 0, rz = 0, seg = 14, sx = 1, sy = 1) {
+    const g = new THREE.TorusGeometry(r, tube, 5, seg);
+    if (sx !== 1 || sy !== 1) { g.scale(sx, sy, 1); g.computeVertexNormals(); }
+    return this._push(g, c, 0, x, y, z, rx, ry, rz);
+  }
+  gtorus(c, k, r, tube, x = 0, y = 0, z = 0, rx = Math.PI / 2, ry = 0, rz = 0, seg = 14) {
+    return this._push(new THREE.TorusGeometry(r, tube, 5, seg), c, k, x, y, z, rx, ry, rz);
   }
   // Run fn for both sides (+1 / -1).
   // Mirror a piece to both sides. In single-side mode (back units that used to be a mirrored pair) it is built once, on the centre line.

@@ -374,17 +374,21 @@ body[data-theme='cozy'] .prow.eq { border-width: 2px; border-color: var(--accent
 /* distinct selected vs hovered vs equipped row states */
 .prow:hover { border-color: var(--accent2); }
 .prow.sel:not(.eq) { border-color: var(--gold); border-style: solid; background: color-mix(in srgb, var(--gold) 12%, var(--bg2)); }
-/* zero-reflow inline hover/focus action pill inside the row badge cell */
-.bcell { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; min-height: 1.25em; }
+/* zero-reflow inline hover/focus action pill inside the row badge cell, with full-row-height hit slop */
+.bcell { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; min-height: 1.35em; }
 .pact {
   display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 2;
-  align-items: center; gap: 0.22em; white-space: nowrap;
-  font-family: var(--font-body); font-weight: 700; font-size: 0.88em; line-height: 1.15;
-  padding: 0.06em 0.52em; border-radius: 999px;
+  align-items: center; gap: 0.24em; white-space: nowrap;
+  font-family: var(--font-body); font-weight: 700; font-size: 0.9em; line-height: 1.2;
+  padding: 0.14em 0.62em; border-radius: 999px;
   background: var(--accent); color: #fff; border: 1.5px solid var(--accent);
   box-shadow: -0.45em 0 0.35em var(--bg2), 0 1px 3px rgba(0, 0, 0, 0.2);
   cursor: pointer;
 }
+.pact::before { content: ''; position: absolute; inset: -0.36em -0.24em; }
+.bleft .fbtn, .bhint .fbtn, .bgo .fbtn, #brange .fbtn { min-height: 1.78em; display: inline-flex; align-items: center; justify-content: center; gap: 0.22em; }
+.bhint .fbtn { padding: 0.12em 0.7em; }
+.bsec { min-height: 1.55em; align-items: center; padding: 0.12em 0.24em 0.06em; }
 .pact.buy { background: var(--gold); color: #26170c; border-color: var(--line); font-variant-numeric: tabular-nums; }
 .pact.alt { background: var(--bg); color: var(--ink); border-color: var(--dim); }
 body[data-theme='horror'] .pact { border-radius: 0; background: var(--accent2); color: #06100b; border-color: var(--accent2); box-shadow: -0.45em 0 0.35em #121a17; }

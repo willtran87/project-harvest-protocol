@@ -51,6 +51,7 @@ import { EscortTrain } from './convoy.js';
 import { Parked } from './parked.js';
 import { guard, report } from '../core/report.js';
 import { statusHit, statusTick } from './status.js';
+import { tmHit, tmProp } from './tailfx.js';
 import { setTheme, LOOKS } from '../core/theme.js';
 // Tabs keeps the market cheerful. The later the mission, the harder Tabs has to try.
 const TABS = [
@@ -403,7 +404,12 @@ export class Battle {
       O.items = []; O.got = 0; O.carry = null;
       for (let i = 0; i < cfg.count; i++) { const a = (i / cfg.count) * Math.PI * 2 + 0.8, ds = W.districts && W.districts.length >= 2 ? W.districts.filter((q) => Math.hypot(q.x - c[0], q.z - c[1]) > 12) : [], dd = ds.length >= 2 ? ds[(i + this.replayShift) % ds.length] : null, lap = dd ? (i / ds.length) | 0 : 0, p = dd ? W.freePoint(dd.x, dd.z, lap * 5, 5 + lap * 5) : W.freePoint(Math.cos(a) * 36, Math.sin(a) * 36, 0, 5); if (W.plan) { const q = W.plan.place('OBJ', p.x, p.z, 2.4, { tag: 'parcel', anyStage: true, maxD: 40 }); p.x = q.x; p.z = q.z; } if (dd) (O.where = O.where || []).push(dd); const m = L.parcel(i); m.position.set(p.x, 0, p.z); this.scene.add(m); O.items.push({ x: p.x, z: p.z, m, state: 0, bc: Object.assign(L.beacon(p.x, p.z, ink('goal'), 1.8), { label: MARK_LABEL.parcel }) }); }
       O.drop = L.beacon(c[0], c[1], ink('goal'), 11.5); O.drop.label = MARK_LABEL.drop; O.drop.grp.visible = false; // ground marks in one scheme (marks.js)
+      const potAt = W.freePoint ? W.freePoint(c[0], c[1], 1.8, 4.8) : { x: c[0], z: c[1] };
+      const potGy = this.levelAt ? this.levelAt(potAt.x, potAt.z) : 0;
+      O.pot = L.dropPot ? L.dropPot() : null;
+      if (O.pot) O.pot.grp.position.set(potAt.x, potGy, potAt.z);
       O.update = (dt) => {
+        if (O.pot) O.pot.stir.rotation.y += dt * (O.carry ? 3.4 : 0.9);
         if (O.carry) {
           const it = O.carry; it.m.position.set(pl.x, 3.5 + Math.sin(g.time * 5) * 0.12, pl.z); it.m.rotation.y += dt * 2;
           if (Math.hypot(pl.x - c[0], pl.z - c[1]) < 11.5) {
@@ -428,20 +434,37 @@ export class Battle {
       { const hi = (W.holdSpots && W.holdSpots.length ? W.holdSpots : W.decks && W.decks.length ? W.decks : []).filter((q) => q && q.x !== undefined), ds = W.districts && W.districts.length >= 2 ? W.districts : [];
         for (let i = 0; i < cfg.points; i++) { const a = (i / cfg.points) * Math.PI * 2 + 2.2, hs = hi.length ? hi[(i + this.replayShift) % hi.length] : null, dd = !hs && ds.length ? ds[(i + 1 + this.replayShift) % ds.length] : null; const p = hs ? { x: hs.x, z: hs.z } : dd ? W.freePoint(dd.x, dd.z, 0, 4) : W.freePoint(Math.cos(a) * 25, Math.sin(a) * 25, 0, 4); if (!hs && W.plan) { const q = W.plan.place('OBJ', p.x, p.z, 4.5, { tag: 'hold point', anyStage: true, maxD: 40 }); p.x = q.x; p.z = q.z; } p.name = hs ? hs.name || (dd && dd.name) : dd && dd.name; p.nameWar = hs ? hs.nameWar || hs.name : dd && (dd.nameWar || dd.name); O.pts.push(p); } }
       O.progress = 0;
+      O.post = L.holdPost ? L.holdPost() : null;
+      if (O.post && O.pts[0]) O.post.grp.position.set(O.pts[0].x, this.levelAt ? this.levelAt(O.pts[0].x, O.pts[0].z) : 0, O.pts[0].z);
       O.update = (dt) => {
         const pt = O.pts[O.i], R = 6.5;
-        if (!O.bc) { O.bc = L.beacon(pt.x, pt.z, ink('goal'), R); O.bc.label = MARK_LABEL.hold; g.banner(pt.name ? [`Mind the stall at ${pt.name}! (${O.i + 1} of ${cfg.points})`, `HOLD ${pt.nameWar || pt.name} // ${O.i + 1}/${cfg.points}`] : [`Mind stall ${O.i + 1} of ${cfg.points}!`, `HOLD POINT ${O.i + 1}/${cfg.points}`], 'info', 1.8, 'obj:hold'); O.been = false; }
+        if (!O.bc) {
+          O.bc = L.beacon(pt.x, pt.z, ink('goal'), R);
+          O.bc.label = [MARK_LABEL.hold[0], MARK_LABEL.hold[1]];
+          if (O.post) { O.post.grp.visible = true; O.post.grp.position.set(pt.x, this.levelAt ? this.levelAt(pt.x, pt.z) : 0, pt.z); }
+          g.banner(pt.name ? [`Mind the stall at ${pt.name}! (${O.i + 1} of ${cfg.points})`, `HOLD ${pt.nameWar || pt.name} // ${O.i + 1}/${cfg.points}`] : [`Mind stall ${O.i + 1} of ${cfg.points}!`, `HOLD POINT ${O.i + 1}/${cfg.points}`], 'info', 1.8, 'obj:hold');
+          O.been = false;
+        }
         const inside = pl.alive && Math.hypot(pl.x - pt.x, pl.z - pt.z) < R;
         let foes = 0; for (const e of g.enemies) if (e.alive && !(e.def && e.def.swarm) && Math.hypot(e.x - pt.x, e.z - pt.z) < R) foes++;
         if (inside && !foes) O.p += dt; else if (!inside) O.p = Math.max(0, O.p - dt * 0.35);
-        O.bc.fill.material.opacity = 0.1 + 0.3 * (O.p / cfg.need); O.bc.ring.material.color.set(foes ? ink('threat') : ink('goal'));
+        const hk = Math.min(1, O.p / cfg.need), hpct = Math.round(hk * 100);
+        O.bc.fill.material.opacity = 0.1 + 0.3 * hk; O.bc.ring.material.color.set(foes ? ink('threat') : ink('goal'));
+        if (O.bc.label) {
+          O.bc.label[0] = foes ? 'Shoo them off the stall!' : hk > 0.02 ? `Minding the stall · ${hpct}%` : MARK_LABEL.hold[0];
+          O.bc.label[1] = foes ? 'POINT CONTESTED' : hk > 0.02 ? `HOLDING POINT · ${hpct}%` : MARK_LABEL.hold[1];
+        }
+        if (O.post) {
+          O.post.flag.position.y = O.post.y0 + (O.post.y1 - O.post.y0) * hk;
+          O.post.flag.rotation.y += dt * (inside && !foes ? 2.2 : 0.4);
+        }
         if (inside) O.been = true; // ("get back" only once the player has been there: guide-fix)
         O.text = tx(inside ? (foes ? ['Shoo them off the stall!', 'POINT CONTESTED'] : ['Minding the stall...', 'HOLDING']) : O.been ? ['Get back to the stall', 'RETURN TO POINT'] : ['Go to the stall', 'MOVE TO POINT']);
         O.sub = `${O.i + 1}/${cfg.points}`; O.progress = (O.i + O.p / cfg.need) / cfg.points;
         if (O.p >= cfg.need) {
           L.dropBeacon(O.bc); O.bc = null; O.p = 0; O.i++;
           g.fx.ring(pt.x, pt.z, 0.5, R, 0.5, 0xffffff, 2.4); g.audio.play('buy'); g.dropScrap(pt.x, pt.z, 24); g.zones.orb(pt.x, pt.z);
-          if (O.i >= cfg.points) { O.done = true; return; }
+          if (O.i >= cfg.points) { if (O.post) O.post.grp.visible = false; O.done = true; return; }
         }
         runDirector(dt, O.progress);
       };
@@ -564,8 +587,23 @@ export class Battle {
   damage(target, amt, info = {}) {
     if (!target || !target.alive) return 0;
     if (target.team === 1 && target.markT > 0) amt *= 1.3;
-    if (target.team === 1 && this.player && /** @type {any} */ (this.player).fx && /** @type {any} */ (this.player).fx.arm === 'infuse' && (target.burnT > 0 || target.markT > 0 || (target._st && (target._st.chillT > this.time || target._st.frozenT > this.time || target._st.shockT > this.time || target._st.stickyT > this.time)))) amt *= 1.2;
+    if (target.team === 1 && this.player) {
+      const pf = /** @type {any} */ (this.player).fx, hs = pf && pf.hs;
+      const hasSt = target.burnT > 0 || target.slowT > 0 || target.markT > 0 || !!(target._st && (target._st.chillT > this.time || target._st.frozenT > this.time || target._st.shockT > this.time || target._st.stickyT > this.time));
+      if (pf && pf.arm === 'infuse' && hasSt) amt *= 1.2;
+      if (hs) {
+        if (hs.k === 'firstbite' && !target._fbHit && target.hp >= target.maxHp - 0.5) { target._fbHit = true; amt *= 1 + hs.v; }
+        else if (hs.k === 'statusfocus' && hasSt) amt *= 1 + hs.v;
+        else if (hs.k === 'nightwatch' && (target.markT > 0 || pf.ping > 0)) amt *= 1 + hs.v;
+        else if (hs.k === 'paintbeam' && target._paintT > this.time && (info.kind === 'laser' || info.kind === 'flame' || info.kind === 'missile')) amt *= 1 + hs.v;
+        else if (hs.k === 'farlead' && info.kind && info.kind !== 'blade' && info.kind !== 'burn' && Math.hypot(target.x - this.player.x, target.z - this.player.z) > 16) amt *= 1 + hs.v;
+      }
+    }
+    if (target.team === 1 && this.player && /** @type {any} */ (this.player).bk && /** @type {any} */ (this.player).bk.ampT > 0 && (info.kind === 'arc' || info.kind === 'burn') && Math.hypot(target.x - this.player.x, target.z - this.player.z) <= /** @type {any} */ (this.player).bk.ampR) amt *= 1.3;
+    const hadGd = !!(target.gd && target.gd.v > 0);
     const dealt = target.takeDamage(amt, info);
+    if (hadGd && target.gd && target.gd.v <= 0 && this.player && this.player.tm) tmProp(this.player);
+    if (dealt > 0 && target.team === 1 && (target.isBoss || (target.def && target.def.boss)) && this.player && this.player.tm) tmHit(this.player, target, false, false, dealt);
     if (this.fx.feedback) { if (dealt <= 0) { if (amt > 0 && target.team === 1 && !target.untargetable && !target.shielded && info.kind !== 'burn' && info.kind !== 'thorn') this.fx.feedback('block', target, info, this); } else if (target.team === 1) { if (!target.alive) this.fx.feedback('kill', target, info, this); } else if (!target.isPlayer) this.fx.feedback('ally', target, info, this); }
     if (dealt > 0 && target.team === 1 && this.player.ext.burn && info.kind && info.kind !== 'burn' && info.kind !== 'bit' && info.kind !== 'sonar') {
       target.burnT = 3; target.burnDps = Math.min(70, (target.burnDps || 0) * 0.6 + dealt * 0.25);
@@ -630,6 +668,7 @@ export class Battle {
       if (cloud) for (let i = 0; i < 26; i++) this.fx.lit.spawn(o.x + rand(-1.5, 1.5), rand(0.3, 2.4), o.z + rand(-1.5, 1.5), rand(-2, 2), rand(0.5, 2.5), rand(-2, 2), rand(1.2, 2.4), 0.5, 1.4, 0xffffff, 0xf4ece0, -0.2, 1.2);
     }
     this.world.removeObstacle(o);
+    if (this.player && this.player.tm) tmProp(this.player);
     if (!o.explosive) this.level.onBreak(o); else { this.level.broken++; this.level._addMess(2); }
     if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this.world.computeFlow(this.goalFlow, 0, 3.6);
     const fx = this.fx;
@@ -651,7 +690,14 @@ export class Battle {
     if (!opts.noFx) {
       const c = opts.color;
       if (this.px.addLight) { this.px.addLight(x, gy + 1.6, z, c ?? (this.horror ? 0xff7a2a : 0xffd9a0), 1 + r * 0.3, 6 + r * 2.2, 0.4); this.px.shock(x, gy + 0.5, z, Math.min(1, r / 5), r * 2.4); }
-      this.fx.explosion(x, opts.y ?? 0.7 + gy, z, r * 0.85, c && team === 0 ? { colors: [0xffffff, c, c] } : {});
+      this.fx.explosion(x, opts.y ?? 0.7 + gy, z, r * 0.85, {
+        profile: opts.profile,
+        colors: opts.colors || (c ? [0xffffff, c, c] : undefined),
+        debris: opts.debris,
+        noDebris: opts.noDebris,
+        noSmoke: opts.noSmoke,
+        noDecal: opts.noDecal,
+      });
       if (!opts.silent) this.audio.playAt('explode', x, z, { size: r / 2.6 });
       if (this.horror && r >= 3.2) this.px.fx.glitch = Math.max(this.px.fx.glitch, 0.22);
       if (r >= 2.2) this.lightPulse = Math.min(1, (this.lightPulse || 0) + r * 0.1);
@@ -807,7 +853,9 @@ export class Battle {
   }
   _endDecoy() {
     const d = this.decoy; if (!d) return;
-    d.alive = false; this.fx.sparks(d.x, 1.6, d.z, 16, 0x2ee6ff, 9); this.fx.ring(d.x, d.z, 0.4, 2.6, 0.25, 0x2ee6ff, 2);
+    d.alive = false;
+    if (d.onEnd) d.onEnd(d);
+    this.fx.sparks(d.x, 1.6, d.z, 16, 0x2ee6ff, 9); this.fx.ring(d.x, d.z, 0.4, 2.6, 0.25, 0x2ee6ff, 2);
     d.mech.dispose(); this.decoy = null;
   }
   onRunnerDeath(r) {
@@ -1060,6 +1108,7 @@ export class Battle {
     while (this._chain.length) { const o = this._chain.pop(); if (o.alive) { o.hp = 0; this.damageObstacle(o, 1); } }
     this.pickups.update(dt);
     this.wrecks.update(dt); if (this.remains) this.remains.update(dt);
+    if (this.tactics && this.tactics.lateDraw) this.tactics.lateDraw();
     if (this.hpbars) guard('hpbars', () => this.hpbars && this.hpbars.update());
     this.zones.update(dt);
     this.structs.update(dt); // ground heights, roofs, zip lines, tram ride, camera

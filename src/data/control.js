@@ -12,7 +12,8 @@ export const CONTROL = {
     //       hard: duration share from the start; immune: seconds after a hard effect ends in which hard control does nothing;
     //       slowCap: the most a slow can take off its speed while immune; shove: share of knock-back displacement kept;
     //       flinch: the longest a damage-stage break (or a heavy-hit flinch) may hold it
-    elite: { hard: 1, immune: 3, slowCap: 0.3, shove: 0.5, flinch: 0.12 },
+    ordinary: { hard: 1, immune: 1.8, slowCap: 0.45, shove: 0.85, flinch: 0.2 },
+    elite: { hard: 0.85, immune: 3.4, slowCap: 0.3, shove: 0.45, flinch: 0.12 },
     mini: { hard: 0.6, immune: 4, slowCap: 0.3, shove: 0.25, flinch: 0.1 },
     boss: { hard: 0.4, immune: 5, slowCap: 0.3, shove: 0.15, flinch: 0.08 },
   },

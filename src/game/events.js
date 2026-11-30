@@ -14,20 +14,106 @@ const H = Math.PI / 2, TAU = Math.PI * 2;
 // ---------------------------------------------------------------------
 // A parade float from the vehicle kit: a low bed, one big centrepiece that turns, and a skirt. Large, slow, breakable.
 function floatBuilt(P, war, i) {
+  const dark = war ? 0x16181c : 0x2c2623, chr = war ? 0x7c8490 : 0xdadce2;
   const B = buildVehicle({ ...SPECS.float(war), len: 4.8, wid: 3.0, hgt: 1.0, dress: (b, S, w, d) => {
-    if (war) { b.cbox(P.metal, d.W * 0.7, 0.5, d.L * 0.5, 0, d.floor + 0.6, -0.2, 0.08); b.gbox(P.glow2, 2, d.W * 0.8, 0.14, 0.05, 0, d.floor + 0.3, d.L / 2 + 0.02); }
-    else { const c = [P.cloth1, P.cloth2, P.cloth3, 0xffd84a, 0xff8ab0][i % 5]; for (let k = 0; k < 8; k++) for (const s of [-1, 1]) b.ball(k % 2 ? c : 0xfff6dc, 0.26, 0, s * d.W / 2, d.floor + 0.12, -d.L / 2 + 0.3 + (k * (d.L - 0.6)) / 7, 0.3, 1.1, 1); for (let k = 0; k < 7; k++) b.cone([P.cloth1, P.cloth3, 0xffd84a][k % 3], 0.14, 0.3, 3, -d.W * 0.42 + k * d.W * 0.14, d.floor + 0.5, d.L / 2 + 0.02, Math.PI); } } }, P, war);
+    if (war) {
+      b.tbox(P.metal, d.W * 0.94, 0.92, 0.56, 0.62, 0.85, 0, d.floor + 0.3, d.L / 2 + 0.34, H, 0, 0, 0, -0.1);
+      for (let k = 0; k < 6; k++) b.box(k % 2 ? dark : 0xffd020, d.W * 0.14, 0.16, 0.05, -d.W * 0.35 + k * d.W * 0.14, d.floor + 0.14, d.L / 2 + 0.78);
+      b.cbox(P.metal, d.W * 0.74, 0.48, d.L * 0.56, 0, d.floor + 0.56, -0.15, 0.08);
+      b.gbox(P.glow2, 2.0, d.W * 0.76, 0.12, 0.06, 0, d.floor + 0.34, d.L / 2 + 0.04);
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 3; k++) b.cbox(P.metalD, 0.12, 0.44, 1.18, s * (d.W / 2 + 0.06), d.floor + 0.22, -d.L * 0.32 + k * d.L * 0.32, 0.03);
+        b.cyl(P.metalD, 0.1, 0.13, 1.15, 7, s * d.W * 0.36, d.floor + 0.88, -d.L * 0.36);
+        b.gcyl(0xff6a20, 1.8, 0.08, 0.08, 0.07, 7, s * d.W * 0.36, d.floor + 1.48, -d.L * 0.36);
+      }
+    } else {
+      const c = [P.cloth1, P.cloth2, P.cloth3, 0xffd84a, 0xff8ab0][i % 5];
+      for (let k = 0; k < 8; k++) for (const s of [-1, 1]) b.ball(k % 2 ? c : 0xfff6dc, 0.26, 0, s * d.W / 2, d.floor + 0.14, -d.L / 2 + 0.3 + (k * (d.L - 0.6)) / 7, 0.32, 1.08, 1);
+      for (let k = 0; k < 7; k++) b.cone([P.cloth1, P.cloth3, 0xffd84a][k % 3], 0.15, 0.32, 4, -d.W * 0.42 + k * d.W * 0.14, d.floor + 0.48, d.L / 2 + 0.03, Math.PI);
+      for (const sx of [-1, 1]) {
+        b.box(0xffd84a, 0.06, 0.06, d.L * 0.86, sx * d.W * 0.44, d.floor + 0.72, 0);
+        for (const sz of [-1, 1]) {
+          b.cyl(0xffd84a, 0.045, 0.055, 0.96, 6, sx * d.W * 0.44, d.floor + 0.78, sz * d.L * 0.42);
+          b.gball(0xffe9a0, 2.0, 0.11, 0, sx * d.W * 0.44, d.floor + 1.32, sz * d.L * 0.42);
+        }
+      }
+    }
+  } }, P, war);
   const sb = new Builder(P);
-  if (war) { sb.cyl(P.metalD, 0.5, 0.6, 0.5, 8, 0, 0.25, 0); sb.cyl(P.metalD, 0.12, 0.16, 2.4, 6, 0, 0.7, 1.0, H * 0.9); sb.gbox(P.glow, 2, 0.5, 0.2, 0.2, 0, 0.6, -0.5); }
-  else { for (let k = 0; k < 3; k++) sb.cyl(k % 2 ? 0xfff2c8 : 0xffffff, 1.1 - k * 0.3, 1.16 - k * 0.3, 0.62, 12, 0, 0.31 + k * 0.62, 0); sb.ball([P.food1, P.food2, P.food3][i % 3], 0.36, 1, 0, 2.2, 0); for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU; sb.ball(0xff8ab0, 0.14, 0, Math.cos(a) * 1.0, 0.68, Math.sin(a) * 1.0); } }
+  if (war) {
+    sb.cyl(P.metalD, 0.68, 0.78, 0.28, 12, 0, 0.14, 0);
+    sb.tbox(P.metal, 1.24, 0.56, 1.38, 0.82, 0.86, 0, 0.54, -0.05);
+    sb.cbox(P.accent, 0.96, 0.42, 0.12, 0, 0.58, 0.68, 0.03, -0.2);
+    for (const s of [-0.22, 0.22]) {
+      sb.cyl(dark, 0.09, 0.11, 2.05, 8, s, 0.58, 1.48, H);
+      sb.cyl(chr, 0.13, 0.13, 0.62, 8, s, 0.58, 1.02, H);
+      sb.cyl(0xffd020, 0.13, 0.12, 0.2, 8, s, 0.58, 2.46, H);
+    }
+    sb.cyl(P.metal, 0.42, 0.16, 0.18, 10, 0, 1.02, -0.24, -0.35);
+    sb.gbox(P.glow, 2.2, 0.52, 0.16, 0.1, 0, 0.88, 0.58);
+    sb.gbox(P.glow2, 1.8, 0.56, 0.14, 0.08, 0, 0.56, -0.76);
+  } else {
+    sb.cyl(0xffd84a, 1.24, 1.3, 0.12, 14, 0, 0.06, 0);
+    for (let k = 0; k < 3; k++) {
+      sb.cyl(k % 2 ? 0xfff2c8 : 0xffffff, 1.08 - k * 0.28, 1.14 - k * 0.28, 0.58, 14, 0, 0.4 + k * 0.58, 0);
+      sb.torus(k % 2 ? P.cloth1 : 0xff8ab0, 1.09 - k * 0.28, 0.048, 0, 0.68 + k * 0.58, 0, H, 0, 0, 14);
+    }
+    sb.ball([P.food1, P.food2, P.food3][i % 3], 0.34, 1, 0, 2.18, 0);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * TAU;
+      sb.cyl(0xffd84a, 0.028, 0.028, 0.62, 5, Math.cos(a) * 0.98, 0.98, Math.sin(a) * 0.98);
+      sb.ball(k % 2 ? 0xff8ab0 : 0x9ad8ff, 0.14, 0, Math.cos(a) * 0.98, 0.68, Math.sin(a) * 0.98);
+    }
+  }
   const spin = sb.build(); spin.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); spin.position.set(0, B.dims.floor + B.dims.H * 0.32, -0.2); B.body.add(spin); B.parts.spin = spin;
   B.group.userData.built = B; return B.group;
 }
 function carMesh(P, war) {
-  const b = new Builder(P);
-  if (war) { b.cbox(P.metalD, 2.4, 2.0, 5.4, 0, 1.5, 0, 0.1); b.gbox(P.glow, 1.8, 0.1, 0.5, 4.6, 1.22, 1.9, 0); b.gbox(P.glow, 1.8, 0.1, 0.5, 4.6, -1.22, 1.9, 0); b.box(P.accent, 2.44, 0.2, 5.4, 0, 0.7, 0); }
-  else { b.cbox(P.cloth1, 2.4, 2.0, 5.4, 0, 1.5, 0, 0.16); b.box(0xfff6dc, 2.44, 0.7, 4.8, 0, 1.9, 0); b.box(0x9ad8ff, 2.46, 0.5, 4.2, 0, 1.94, 0); b.box(P.cloth3, 2.5, 0.16, 5.5, 0, 2.56, 0); }
-  for (const x of [-1.0, 1.0]) for (const z of [-1.9, 1.9]) b.axle(0x1a1a1e, 0.4, 0.22, 10, x, 0.4, z);
+  // Derailed tram car: clerestory roof, bent pantograph, bogie frames with flanged wheels, doors, mullioned windows & cowcatcher
+  const b = new Builder(P), dark = war ? 0x121418 : 0x282422, chr = war ? 0x7c8490 : 0xdadce2;
+  const bodyC = war ? P.metalD : (P.cloth1 ?? 0xd8442f), cream = war ? P.metal : 0xfff6dc, trimC = war ? P.accent : (P.cloth3 ?? 0xffd84a);
+  b.cbox(dark, 2.26, 0.24, 5.48, 0, 0.52, 0, 0.04);
+  b.cbox(bodyC, 2.4, 1.08, 5.4, 0, 1.12, 0, 0.1);
+  b.cbox(cream, 2.38, 0.94, 5.32, 0, 2.08, 0, 0.08);
+  b.box(trimC, 2.46, 0.14, 5.44, 0, 1.62, 0);
+  b.tbox(war ? 0x262a32 : bodyC, 2.48, 0.22, 5.5, 0.9, 0.94, 0, 2.62, 0);
+  b.cbox(war ? P.metal : 0xfffbe8, 1.56, 0.2, 4.1, 0, 2.8, 0, 0.05);
+  // Bent/collapsed pantograph + roof resistor boxes
+  b.cbox(dark, 0.88, 0.16, 0.92, 0, 2.94, -1.25, 0.03);
+  b.box(chr, 0.06, 0.78, 0.06, 0, 3.16, 0.85, 0.62, 0, 0.18);
+  b.box(chr, 0.96, 0.05, 0.06, 0, 3.44, 1.28, 0, 0, 0.14);
+  // Side windows with mullions & recessed double folding doors
+  for (const s of [-1, 1]) {
+    for (let w = 0; w < 4; w++) {
+      const wz = -1.35 + w * 0.9;
+      b.box(dark, 0.05, 0.56, 0.68, s * 1.18, 2.08, wz);
+      if (war) b.gbox(P.glow, 1.7, 0.06, 0.26, 0.56, s * 1.19, 2.08, wz);
+      else b.box(0x9ad8ff, 0.06, 0.48, 0.58, s * 1.19, 2.08, wz);
+    }
+    for (const dz of [-2.18, 2.18]) {
+      b.cbox(war ? dark : 0xc88a48, 0.06, 1.56, 0.68, s * 1.18, 1.48, dz, 0.02);
+      b.box(war ? P.glow2 : 0x9ad8ff, 0.07, 0.46, 0.48, s * 1.19, 1.88, dz);
+    }
+  }
+  // Front & rear windscreens, destination board, headlamps, cowcatcher & couplers
+  for (const ez of [-1, 1]) {
+    b.box(war ? P.glow : 0x9ad8ff, 1.66, 0.52, 0.06, 0, 2.08, ez * 2.66);
+    b.cbox(dark, 1.18, 0.2, 0.08, 0, 2.46, ez * 2.68, 0.02);
+    b.gbox(war ? 0xff4a3a : 0xffe9a8, 2.0, 0.96, 0.11, 0.09, 0, 2.46, ez * 2.69);
+    b.gball(ez > 0 ? 0xffe9a8 : 0xff3a2a, 2.2, 0.13, 0, 0, 1.18, ez * 2.72);
+    b.cbox(dark, 0.32, 0.22, 0.34, 0, 0.48, ez * 2.86, 0.04);
+    for (let k = -2; k <= 2; k++) b.box(war ? 0xffd020 : chr, 0.07, 0.34, 0.18, k * 0.42, 0.32, ez * 2.76, ez * 0.35, 0, 0);
+  }
+  // Twin bogie sideframes + 4 flanged wheels
+  for (const bz of [-1.75, 1.75]) {
+    for (const sx of [-1, 1]) {
+      b.cbox(dark, 0.14, 0.28, 1.48, sx * 1.06, 0.4, bz, 0.03);
+      for (const oz of [-0.46, 0.46]) {
+        b.axle(0x1e2026, 0.36, 0.18, 10, sx * 0.98, 0.36, bz + oz);
+        b.axle(chr, 0.2, 0.21, 8, sx * 0.98, 0.36, bz + oz);
+      }
+    }
+  }
   const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; }); return m;
 }
 
@@ -338,12 +424,48 @@ export const MECHANICS = {
   },
   // m5: stage spotlights drift around. Fight inside one and you fire faster.
   spotlights(C) {
-    const g = C.g, b = C.bounds(), list = [];
-    for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.CircleGeometry(4, 32).rotateX(-H), C.unlit(C.war ? 0xff4030 : 0xfff2b0, 0.2, true)); m.layers.set(1); g.scene.add(m); list.push({ m, ph: i * 2.1, R: 14 + i * 5 }); }
+    const g = C.g, b = C.bounds(), list = [], col = C.war ? 0x4ad8ff : 0xffe690;
+    for (let i = 0; i < 3; i++) {
+      const grp = new THREE.Group();
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 32).rotateX(-H), C.unlit(col, 0.16, true)); disc.position.y = 0.07; disc.layers.set(1);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(3.8, 4.0, 32).rotateX(-H), C.unlit(col, 0.55)); rim.position.y = 0.075; rim.layers.set(1);
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 3.85, 11, 20, 1, true), C.unlit(col, 0.09, true)); cone.position.y = 5.55; cone.layers.set(1);
+      const sb = new Builder(C.P);
+      if (C.war) {
+        sb.cyl(0x28303a, 0.65, 0.72, 0.08, 6, 0, 0.04, 0);
+        for (let k = 0; k < 4; k++) { const a = k * H; sb.gbox(col, 2.0, 0.14, 0.04, 0.95, Math.sin(a) * 1.15, 0.05, Math.cos(a) * 1.15, 0, a, 0); }
+        sb.gball(col, 2.4, 0.16, 0, 0, 0.14, 0);
+      } else {
+        sb.cyl(0xfffbe8, 0.78, 0.84, 0.06, 12, 0, 0.03, 0);
+        for (let k = 0; k < 5; k++) { const a = k * 1.2566; sb.box(0xffd84a, 0.34, 0.05, 1.15, Math.sin(a) * 0.45, 0.06, Math.cos(a) * 0.45, 0, a, 0); }
+        sb.gball(0xffe9a0, 2.2, 0.16, 0, 0, 0.14, 0);
+      }
+      const star = sb.build(undefined, { shadow: false });
+      grp.add(disc, rim, cone, star);
+      g.scene.add(grp);
+      const tag = C.addLabel ? C.addLabel(b.cx, b.cz, 4, 2.6, ['Spotlight · faster service', 'TARGETING BEAM · OVERCLOCK'], col) : null;
+      list.push({ grp, star, tag, wasIn: false, ph: i * 2.1, R: 14 + i * 5 });
+    }
     let t = 0;
     return { name: ['Spotlights', 'Targeting Beams'], tip: ['Stand in a spotlight and you serve faster.', 'Hold inside a targeting beam for faster fire.'],
-      update(dt) { t += dt; const pl = g.player; for (const s of list) { const x = b.cx + Math.sin(t * 0.21 + s.ph) * s.R, z = b.cz + Math.cos(t * 0.17 + s.ph * 1.7) * s.R * 0.8; s.m.position.set(x, 0.07, z); if (pl.alive && Math.hypot(pl.x - x, pl.z - z) < 4) pl.overT = Math.max(pl.overT || 0, 0.3); } return true; },
-      dispose() { for (const s of list) { g.scene.remove(s.m); C.drop(s.m); } } };
+      update(dt) {
+        t += dt; const pl = g.player;
+        for (const s of list) {
+          const x = b.cx + Math.sin(t * 0.21 + s.ph) * s.R, z = b.cz + Math.cos(t * 0.17 + s.ph * 1.7) * s.R * 0.8;
+          const gy = g.levelAt ? g.levelAt(x, z) : 0;
+          s.grp.position.set(x, gy, z);
+          if (s.tag) { s.tag.x = x; s.tag.z = z; }
+          const inside = pl.alive && Math.hypot(pl.x - x, pl.z - z) < 4;
+          s.star.rotation.y += dt * (inside ? 4.5 : 1.1);
+          if (inside) {
+            pl.overT = Math.max(pl.overT || 0, 0.3);
+            if (!s.wasIn) g.floatText(pl.x, 3.8, pl.z, C.tx(['In the spotlight! Faster service', 'BEAM LOCK // OVERCLOCK']), 'good');
+          }
+          s.wasIn = inside;
+        }
+        return true;
+      },
+      dispose() { for (const s of list) { g.scene.remove(s.grp); C.drop(s.grp); if (s.tag) s.tag.live = false; } } };
   },
   // m6: updraft. Everything is light on its feet, and gusts shove the whole level about.
   updraft(C) {
@@ -372,9 +494,36 @@ export const MECHANICS = {
   },
   // m8: hot kitchen. Heat creeps up on its own; three cold lockers let you dump it.
   ovens(C) {
-    const g = C.g, spots = [0, 1, 2].map(() => C.spot(10, 28, g.player)); let t = 0.5;
+    const g = C.g, spots = [0, 1, 2].map(() => C.spot(10, 28, g.player)), props = [], col = C.war ? 0x4ad8ff : 0x8fdcff;
+    for (const p of spots) {
+      const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0, b = new Builder(C.P);
+      if (C.war) {
+        b.cyl(0x262c34, 1.35, 1.45, 0.1, 12, 0, 0.05, 0);
+        b.cbox(0x2e3540, 1.35, 2.05, 0.9, 0, 1.08, -1.75, 0.06);
+        for (const sx of [-0.36, 0.36]) {
+          b.cyl(0x4a5564, 0.24, 0.24, 1.65, 10, sx, 1.08, -1.22);
+          b.gcyl(col, 2.2, 0.25, 0.25, 0.32, 10, sx, 1.15, -1.22);
+        }
+        b.gbox(col, 2.0, 0.92, 0.14, 0.06, 0, 1.88, -1.28);
+      } else {
+        b.cyl(0xdff6ff, 1.35, 1.45, 0.08, 14, 0, 0.04, 0);
+        b.cbox(0xfffbe8, 1.42, 2.15, 0.96, 0, 1.12, -1.75, 0.08);
+        b.cbox(0x9adcf0, 1.22, 1.78, 0.08, 0, 1.08, -1.25, 0.04);
+        b.box(0xc8ccd4, 0.08, 0.36, 0.1, 0.44, 1.1, -1.18);
+        for (const hy of [0.55, 1.62]) b.box(0xc8ccd4, 0.18, 0.06, 0.08, -0.54, hy, -1.2);
+        b.cyl(0x3a4a58, 0.16, 0.16, 0.08, 10, 0, 1.82, -1.2, H);
+        b.gbox(0xbfefff, 1.9, 0.88, 0.22, 0.22, 0, 0.22, -1.02);
+      }
+      const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      m.position.set(p.x, gy, p.z); g.scene.add(m);
+      const ring = C.marker(p.x, p.z, 3.2, col, 0.38); ring.position.y = gy + 0.06;
+      const tag = C.addLabel ? C.addLabel(p.x, p.z, 3.2, 2.75, ['Cold locker · step in to cool off', 'COOLANT BAY · VENT HEAT'], col) : null;
+      props.push({ m, ring, tag });
+    }
+    let t = 0.5;
     return { name: ['Hot Kitchen', 'Reactor Hall'], tip: ['It is hot in here: spice builds on its own. Cold lockers cool you off.', 'Ambient heat rises on its own. Coolant bays shed it.'],
-      update(dt) { const pl = g.player; if (pl.alive && pl.heat < pl.heatCap * 0.85) pl.heat += 2.4 * dt; t -= dt; if (t <= 0) { t = 5.6; for (const p of spots) g.zones.add({ x: p.x, z: p.z, r: 3.2, t: 6, type: 'cool' }); } return true; } };
+      update(dt) { const pl = g.player; if (pl.alive && pl.heat < pl.heatCap * 0.85) pl.heat += 2.4 * dt; t -= dt; if (t <= 0) { t = 5.6; for (const p of spots) g.zones.add({ x: p.x, z: p.z, r: 3.2, t: 6, type: 'cool' }); } return true; },
+      dispose() { for (const q of props) { g.scene.remove(q.m); g.scene.remove(q.ring); C.drop(q.m); C.drop(q.ring); if (q.tag) q.tag.live = false; } } };
   },
   // m9: last orders. Every so often the bell goes: you fire faster, and a few more turn up for it.
   lastorders(C) {

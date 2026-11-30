@@ -199,8 +199,65 @@ const SIG = {
     return { hx: 1.4, hz: 1.4, h: 9.4 };
   },
   wagon(b, P, r, w, c) { // a tall caravan wagon with a chimney and a hoop roof (war: a motor-pool hoist)
-    b.cbox(w ? P.metalD : c, 3.8, 2.4, 2.0, 0, 2.1, 0, 0.08); b.cyl(w ? P.metal : P.cloth1, 1.0, 1.0, 3.8, 10, 0, 3.3, 0, 0, 0, H); b.sym((s) => { b.cyl(w ? P.metal : P.woodD, 0.75, 0.75, 0.2, 10, s * 1.3, 0.75, 1.1, H, 0, 0); b.cyl(w ? P.metal : P.woodD, 0.75, 0.75, 0.2, 10, s * 1.3, 0.75, -1.1, H, 0, 0); });
-    b.cyl(w ? P.metal : 0x55555e, 0.16, 0.16, 3.0, 6, 1.2, 5.6, 0); b.gbox(w ? c : 0xffe6a0, w ? 2.4 : 1.6, 0.8, 0.8, 0.06, -0.8, 2.3, 1.02);
+    const dark = w ? 0x14161c : 0x3a2618, chr = w ? 0x7c8490 : 0xd8a84a;
+    if (w) {
+      // War Motor-Pool Recovery Rig & Gantry Hoist: armored flatbed truck, outriggers, A-frame I-beam hoist, chain block & floodlights
+      b.cbox(dark, 3.76, 0.34, 1.96, 0, 0.78, 0, 0.05);
+      b.cbox(P.metalD, 2.56, 1.84, 2.0, -0.58, 1.88, 0, 0.08);
+      b.tbox(P.metal, 1.18, 1.56, 1.92, 0.82, 0.86, 1.28, 1.74, 0, 0, 0, 0, -0.12, 0);
+      b.gbox(c, 2.2, 0.08, 0.34, 1.48, 1.86, 1.98, 0);
+      b.sym((s) => {
+        for (const x of [-1.25, 1.25]) {
+          b.cyl(dark, 0.68, 0.68, 0.28, 12, x, 0.68, s * 1.06, H, 0, 0);
+          b.cyl(P.metal, 0.36, 0.36, 0.32, 8, x, 0.68, s * 1.06, H, 0, 0);
+          b.cyl(chr, 0.16, 0.16, 0.36, 6, x, 0.68, s * 1.06, H, 0, 0);
+        }
+        // A-frame hoist legs + outrigger jack + side louvres
+        b.box(P.metal, 0.18, 4.15, 0.18, -1.48, 4.78, s * 0.86, 0, 0, -0.14);
+        b.box(P.metal, 0.18, 4.15, 0.18, 0.42, 4.78, s * 0.86, 0, 0, 0.14);
+        b.box(P.accent, 0.34, 0.16, 0.48, -0.55, 0.68, s * 1.22);
+        b.cyl(chr, 0.2, 0.24, 0.12, 8, -0.55, 0.06, s * 1.36);
+        for (let k = 0; k < 4; k++) b.box(k % 2 ? P.accent : dark, 0.42, 0.16, 0.04, -1.56 + k * 0.46, 1.12, s * 1.02);
+      });
+      b.cbox(P.accent, 2.9, 0.28, 0.36, -0.52, 6.82, 0, 0.04);
+      b.cbox(P.metalD, 0.48, 0.42, 0.48, -0.52, 6.46, 0, 0.04);
+      b.cyl(chr, 0.04, 0.04, 1.95, 6, -0.52, 5.32, 0);
+      b.torus(P.accent, 0.24, 0.06, -0.52, 4.22, 0, 0, 0, 0, 8);
+      b.cyl(P.metalD, 0.14, 0.16, 1.4, 7, -1.68, 3.35, 0.72);
+      b.gball(c, 2.4, 0.16, 0, -0.52, 7.05, 0);
+    } else {
+      // Festival Caravan Vardo Wagon: spoked brass-rimmed wheels, carved bolsters, rear steps, hooped canvas roof, flowerbox & chimney
+      b.cbox(P.woodD, 3.68, 0.28, 1.76, 0, 1.02, 0, 0.04);
+      b.cbox(c, 3.64, 2.18, 2.02, 0, 2.24, 0, 0.08);
+      b.box(0xffd84a, 3.72, 0.12, 2.08, 0, 1.28, 0);
+      b.box(0xffd84a, 3.72, 0.12, 2.08, 0, 3.18, 0);
+      // Barrel-vault hooped canvas roof + wooden ribs + front/rear eaves
+      b.cyl(P.cloth1, 1.06, 1.06, 3.92, 14, 0, 3.32, 0, 0, 0, H);
+      for (let i = -2; i <= 2; i++) b.torus(P.woodD, 1.08, 0.038, i * 0.86, 3.32, 0, 0, H, 0, 14);
+      b.sym((s) => {
+        for (const x of [-1.28, 1.28]) {
+          const rW = x < 0 ? 0.78 : 0.66;
+          b.torus(P.woodD, rW - 0.06, 0.08, x, rW, s * 1.06, 0, 0, 0, 14);
+          b.torus(chr, rW - 0.02, 0.028, x, rW, s * 1.06, 0, 0, 0, 14);
+          b.cyl(chr, 0.15, 0.15, 0.24, 8, x, rW, s * 1.06, H, 0, 0);
+          for (let k = 0; k < 4; k++) b.box(P.wood, 0.055, (rW - 0.08) * 1.9, 0.055, x, rW, s * 1.06, 0, 0, k * 0.785);
+        }
+        // Mullioned side window, shutters, flowerbox & blossoms
+        b.box(P.woodD, 0.96, 0.88, 0.06, -0.45, 2.34, s * 1.02);
+        b.gbox(0xffe6a0, 1.7, 0.8, 0.74, 0.07, -0.45, 2.34, s * 1.03);
+        b.box(P.woodD, 0.84, 0.05, 0.09, -0.45, 2.34, s * 1.04);
+        b.box(P.woodD, 0.05, 0.78, 0.09, -0.45, 2.34, s * 1.04);
+        b.cbox(P.wood, 0.98, 0.2, 0.24, -0.45, 1.82, s * 1.14, 0.03);
+        for (let f = -1; f <= 1; f++) b.ball([P.food1, P.cloth2, 0xffd84a][f + 1], 0.11, 0, -0.45 + f * 0.28, 1.98, s * 1.16);
+      });
+      // Front driver bench & lantern (+x), rear carved door & boarding steps (-x), and tall stovepipe chimney
+      b.cbox(P.wood, 0.46, 0.14, 1.56, 2.02, 1.42, 0, 0.03);
+      b.gball(0xffe6a0, 2.1, 0.15, 0, 1.98, 2.78, 0.72);
+      b.cbox(P.woodD, 0.08, 1.56, 0.88, -1.84, 2.08, 0, 0.02);
+      for (let st = 0; st < 3; st++) b.box(P.wood, 0.26, 0.08, 0.92, -2.02 - st * 0.22, 0.98 - st * 0.34, 0);
+      b.cyl(0x4a4a54, 0.15, 0.17, 2.75, 8, 1.15, 5.5, -0.32);
+      b.cone(0x34343c, 0.32, 0.24, 8, 1.15, 6.98, -0.32);
+    }
     return { hx: 1.9, hz: 1.1, h: 7.1 };
   },
 };

@@ -313,20 +313,14 @@ export function* wireSteps(m, pal, mat) {
   const Hd = m.head.group, head = part('head', Hd, (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o));
   yield;
   if (head) {
-    const S = head.S, hh = head.h[1], cx = (S.min[0] + S.max[0]) / 2;
+    const S = head.S, hh = head.h[1], cx = (S.min[0] + S.max[0]) / 2, hk = m.headK || 1;
     const xs = [-0.1, 0.1];
-    xs.forEach((dx, i) => safe(() => { const type = 'power', r = girth(type); // neutral: the neck is not a place for the accent
+    xs.forEach((dx) => safe(() => {
+      const type = 'power', r = girth(type);
       const a = at(head, V(cx + dx, S.min[1] + hh * 0.16, S.min[2] - 0.25), r); if (!a) return;
-      const b2 = near(body, V(a.p.x, a.p.y - 0.38 * (m.headK || 1), a.p.z - 0.06), r, 0.9); if (!b2) return;
-      H.link(b2, a, type, { fixed: true, rise: 0.2, sag: 0, sway: 0.08 }); }));
-    // the neck itself: an armoured gorget seated on the hull under the skull, ribbed bellows rising from it into the head, so no bare stem shows
-    if (!WIRES.dry) safe(() => { const w = toW(head, V(cx, S.min[1] + hh * 0.06, S.min[2] + head.h[2] * 0.42)), l = toL(body, w), s = snap(body.S, l, 0.7 / body.k); if (!s) return;
-      const kk = head.k / body.k, r = clamp(head.h[0] * kk * 0.3, 0.13, 0.3), b = body.b, base = s.p, gap = clamp(l.y - base.y, 0, 0.5), nR = (full ? 2 : 1) + Math.round(gap / 0.07);
-      b.cyl(STEEL, r * 1.18, r * 1.34, 0.07, full ? 10 : 6, base.x, base.y + 0.02, base.z);                        // the gorget ring
-      b.cyl(DARK, r * 1.24, r * 1.24, 0.025, full ? 10 : 6, base.x, base.y + 0.062, base.z);
-      for (let i = 0; i < nR; i++) b.cyl(i % 2 ? BLACK : DARK, r * (i % 2 ? 0.92 : 1.06), r * (i % 2 ? 0.92 : 1.06), 0.05, full ? 8 : 6, base.x, base.y + 0.09 + i * 0.05, base.z); // bellows
-      if (full) for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; b.box(i % 3 ? BLACK : WARN, 0.04, 0.035, 0.04, base.x + Math.cos(a) * r * 1.26, base.y + 0.07, base.z + Math.sin(a) * r * 1.26, 0, -a, 0); }
-      if (full) for (const sd of [-1, 1]) b.cbox(STEEL, 0.06, 0.16, r * 1.5, base.x + sd * r * 1.2, base.y + 0.1, base.z - r * 0.15, 0.015, 0, 0, sd * -0.25); }); // cheek guards either side
+      const b2 = near(body, V(a.p.x, a.p.y - 0.38 * hk, a.p.z - 0.08), r, Math.max(0.95, 0.72 * hk)); if (!b2) return;
+      H.link(b2, a, type, { fixed: true, rise: 0.2, sag: 0, sway: 0.08 });
+    }));
     if (false) safe(() => ringRun(head, 2, S.min[2] + /** @type {any} */ (head).h[2] * 0.08, S.min[2] + /** @type {any} */ (head).h[2] * (full ? 0.62 : 0.5), HP + (R() < 0.5 ? 0.62 : -0.62), 'bundle', { k: 3 })); // a signal bundle over the crown
     // a whip aerial at the back of the skull, and on the player's frame a sensor mast beside it
     if (!WIRES.dry) safe(() => { const b = head.b, s0 = R() < 0.5 ? 1 : -1, hw = head.h[0] / 2;

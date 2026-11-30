@@ -32,7 +32,7 @@ export function tracked(mech) {
 
 // a part build tags its group with its own solid/glow meshes; nothing on a frame reads those tags
 const bare = (ud) => { for (const k in ud) if (k !== 'solid' && k !== 'glow') return false; return true; };
-const plain = (o) => !o.name && bare(o.userData) && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && o.onAfterRender === THREE.Object3D.prototype.onAfterRender;
+const plain = (o) => (!o.name || o.name === 'neckCollar') && bare(o.userData) && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender && o.onAfterRender === THREE.Object3D.prototype.onAfterRender;
 const sig = (m) => { const g = m.geometry, a = Object.keys(g.attributes).sort().map((k) => k + g.attributes[k].itemSize).join(','); return m.material.uuid + '|' + (m.castShadow ? 1 : 0) + (m.receiveShadow ? 1 : 0) + '|' + m.layers.mask + '|' + m.renderOrder + '|' + (m.frustumCulled ? 1 : 0) + '|' + a; };
 
 // Run a generator below straight through (a frame built whole, on the spot) and hand back what it returns.
