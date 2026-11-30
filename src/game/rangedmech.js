@@ -657,54 +657,228 @@ export function rmProjStep(g, p, dt) {
       }
     }
   }
-  // Twin tethered bolas orbs (w_taffy): braided twin-strand taffy ribbon / jagged arc cord
+  // Twin tethered bolas orbs (w_taffy): ribbon catch -> tightening 360° wrap -> twin-ball explosion + stun/slow CC
   if (p.tetherSide) {
-    const u = clamp(p.age / (p.life0 || 1), 0, 1);
-    const curve = p.tetherSide * (u < 0.42 ? 1.5 : -2.2) * dt;
-    p.ang += curve; p.vx = Math.sin(p.ang) * p.speed; p.vz = Math.cos(p.ang) * p.speed;
-    const mate = p.tetherMate;
-    if (p.tetherSide > 0 && mate && !mate.dead && mate.life > 0) {
-      const mx = (p.x + mate.x) * 0.5, mz = (p.z + mate.z) * 0.5, my = (p.y + mate.y) * 0.5;
-      const tw = Math.sin(p.age * 24) * 0.24;
-      fx.beam(p.x, p.y, p.z, mx, my + tw, mz, war() ? p.color : 0xff8ab8, 0.11, 0.04, war() ? 2.4 : 1.55);
-      fx.beam(mx, my + tw, mz, mate.x, mate.y, mate.z, war() ? 0xffffff : 0x7ae8ff, 0.11, 0.04, war() ? 2.4 : 1.55);
-      fx.beam(p.x, p.y, p.z, mx, my - tw, mz, war() ? 0xffffff : 0x7ae8ff, 0.08, 0.04, war() ? 2.1 : 1.45);
-      fx.beam(mx, my - tw, mz, mate.x, mate.y, mate.z, war() ? p.color : 0xff8ab8, 0.08, 0.04, war() ? 2.1 : 1.45);
-      if (fx.sp && fx.sp.pix) fx.sp.still('star', mx, my, mz, 0.22, 0xffffff, 1, 0.08);
-      p._tethT = (p._tethT || 0) - dt;
-      if (p._tethT <= 0) {
-        p._tethT = 0.12;
-        const bx = mate.x - p.x, bz = mate.z - p.z, bl2 = bx * bx + bz * bz;
-        if (bl2 > 0.04 && bl2 < 64) {
-          for (const e of g.enemyTargets) {
-            if (!e.alive || e.untargetable) continue;
-            const t = clamp(((e.x - p.x) * bx + (e.z - p.z) * bz) / bl2, 0, 1);
-            const cx = p.x + bx * t - e.x, cz = p.z + bz * t - e.z, rr = (e.radius || 0.9) + 0.75;
-            if (cx * cx + cz * cz <= rr * rr) {
-              inflict(g, e, 'shock', 2.5);
-              g.damage(e, p.dmg * p.tetherK, { x: e.x, z: e.z, y: p.y, crit: p.crit, kind: 'plasma' });
-              fx.sparks(e.x, p.y, e.z, 3, p.color, 7);
-              g.audio.playAt('tether', e.x, e.z, { vol: 0.36 });
-            }
-          }
+    const lead = p.tetherSide > 0 ? p : p.tetherMate;
+    const mate = lead && lead.tetherMate;
+    if (p.wrapState) {
+      const ws = p.wrapState;
+      if (!lead || !mate || lead.dead || mate.dead) { p.dead = true; p.life = -1; return true; }
+      if (ws.stepAt !== g.time) {
+        ws.stepAt = g.time;
+        ws.t += dt;
+        const k = clamp(ws.t / ws.T, 0, 1);
+        if (ws.target && ws.target.alive) {
+          ws.x = ws.target.x; ws.z = ws.target.z;
+          control(ws.target, 'slow', 0.4);
         }
-        if (u > 0.82 && Math.hypot(mate.x - p.x, mate.z - p.z) < 1.5) {
-          const mx = (p.x + mate.x) * 0.5, mz = (p.z + mate.z) * 0.5;
-          for (const e of g.enemyTargets) {
-            if (!e.alive || e.untargetable || !e.knock || e.static) continue;
-            const dx = mx - e.x, dz = mz - e.z, d = Math.hypot(dx, dz) || 1;
-            if (d < 4.4) e.knock((dx / d) * 8.5, (dz / d) * 8.5);
-          }
-          fx.ring(mx, mz, 2.8, 0.35, 0.24, p.color, 2.2, p.y);
-          if (fx.shockDome) fx.shockDome(mx, 0.2, mz, 2.5, 0.22, war() ? p.color : 0xff8ab8, war() ? 2.2 : 1.55, true);
-          if (fx.hitFrame) fx.hitFrame(mx, p.y, mz, 1.1, 0xffffff, 'starburst', 0.09);
-          g.audio.playAt('tether', mx, mz, { pitch: 0.8, vol: 0.65 });
-          mate.dead = true; mate.life = -1;
+        const tr = (ws.target && ws.target.radius) || 0.85;
+        ws.ang += dt * (20 + k * 14);
+        const rad = ws.r0 + (Math.max(0.18, tr * 0.25) - ws.r0) * (k * k);
+        const s = Math.sin(ws.ang), c = Math.cos(ws.ang), wy = 1.35 + Math.sin(k * Math.PI) * 0.22;
+        lead.x = ws.x + s * rad; lead.z = ws.z + c * rad; lead.y = wy;
+        mate.x = ws.x - s * rad; mate.z = ws.z - c * rad; mate.y = wy;
+        lead.ang = ws.ang + Math.PI * 0.5; mate.ang = ws.ang - Math.PI * 0.5;
+        const orbSpd = Math.max(14, rad * 24);
+        lead.vx = Math.sin(lead.ang) * orbSpd; lead.vz = Math.cos(lead.ang) * orbSpd;
+        mate.vx = Math.sin(mate.ang) * orbSpd; mate.vz = Math.cos(mate.ang) * orbSpd;
+        lead.life = mate.life = 1.5;
+
+        // Draw tightening taffy / plasma wrap coils around the caught target
+        const coilR = Math.max(rad, tr * (0.95 - k * 0.18)), c1 = war() ? lead.color : 0xff8ab8, c2 = war() ? 0xffffff : 0x7ae8ff;
+        const segN = 6;
+        let ax = ws.x + Math.sin(ws.ang) * coilR, az = ws.z + Math.cos(ws.ang) * coilR;
+        for (let i = 1; i <= segN; i++) {
+          const a = ws.ang + (i / segN) * Math.PI * 2, bx = ws.x + Math.sin(a) * coilR, bz = ws.z + Math.cos(a) * coilR;
+          const by = wy + Math.sin(a * 2 + ws.t * 24) * 0.14;
+          fx.beam(ax, by, az, bx, by, bz, i % 2 ? c1 : c2, 0.095, 0.04, war() ? 2.4 : 1.6);
+          ax = bx; az = bz;
         }
+        fx.beam(lead.x, wy, lead.z, mate.x, wy, mate.z, c2, 0.08, 0.036, war() ? 2.3 : 1.55);
+        if (fx.slashArc && ((ws.arcN = (ws.arcN || 0) + 1) & 1) === 0) {
+          fx.slashArc(ws.x, wy, ws.z, ws.ang, coilR * 1.15, { spin: 2.8, tilt: 0.14, c0: 0xffffff, color: c1, T: 0.08, k: war() ? 2.2 : 1.5 });
+        }
+
+        // Pull nearby packmates inward into the tightening wrap
+        for (const e of g.enemyTargets) {
+          if (!e.alive || e.untargetable || e === ws.target || e.static || !e.knock) continue;
+          const dx = ws.x - e.x, dz = ws.z - e.z, d = Math.hypot(dx, dz) || 1;
+          if (d < ws.r0 + 1.15) e.knock((dx / d) * 16 * dt, (dz / d) * 16 * dt);
+        }
+
+        if (k >= 1) {
+          detonateBolasPair(g, lead, mate, ws.x, ws.z, wy, 1.0, true);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // In-flight spinning bolas carrier: travels full true range along aim line while whirling both orbs across a wide catch span
+    const bs = p.bolas;
+    if (!bs || !lead || !mate || lead.dead || mate.dead) { p.dead = true; p.life = -1; return true; }
+    if (bs.stepAt !== g.time) {
+      bs.stepAt = g.time;
+      if (bs.turn > 0) {
+        if (!bs.target || !bs.target.alive) bs.target = g.nearestEnemy(bs.x + Math.sin(bs.ang) * 5, bs.z + Math.cos(bs.ang) * 5, 14);
+        if (bs.target && bs.target.alive) bs.ang += clamp(angDiff(bs.ang, Math.atan2(bs.target.x - bs.x, bs.target.z - bs.z)), -bs.turn * dt, bs.turn * dt);
+      }
+      const ox = bs.x, oz = bs.z, sx = Math.sin(bs.ang), sz = Math.cos(bs.ang), step = bs.speed * dt;
+      // Check centerline obstacle collision so outer spinning weights never snag side crates/stalls prematurely
+      const od = lead.gy > 2.2 ? step : g.world.rayHit(ox, oz, sx, sz, step);
+      let hitWall = false;
+      if (od < step) {
+        const ob = g.world.ray.ob;
+        if (bs.bounce > 0 && ob) {
+          bs.bounce--;
+          if (Math.abs(ox + sx * od - ob.x) / (ob.hx || 1) > Math.abs(oz + sz * od - ob.z) / (ob.hz || 1)) bs.ang = Math.atan2(-sx, sz);
+          else bs.ang = Math.atan2(sx, -sz);
+          bs.x = ox + Math.sin(bs.ang) * 0.2; bs.z = oz + Math.cos(bs.ang) * 0.2;
+          if (g.audio) g.audio.playAt('ricochet', bs.x, bs.z, { pitch: 1.15, vol: 0.4 });
+        } else {
+          bs.x = ox + sx * od; bs.z = oz + sz * od;
+          if (ob && ob.hp !== undefined) g.damageObstacle(ob, (lead.dmg || 45) + (mate.dmg || 45));
+          hitWall = true;
+        }
+      } else {
+        bs.x = ox + sx * step; bs.z = oz + sz * step;
+      }
+      bs.dist += step;
+      bs.spin += dt * 11.5;
+      const span = bs.span * Math.min(1, 0.34 + bs.dist * 0.24);
+      const rx = Math.cos(bs.spin) * span, rz = -Math.sin(bs.spin) * span, bob = Math.sin(bs.spin * 2) * 0.09;
+      lead.x = bs.x + rx; lead.z = bs.z + rz; lead.y = bs.y + bob;
+      mate.x = bs.x - rx; mate.z = bs.z - rz; mate.y = bs.y - bob;
+      const tvx = sx * bs.speed - Math.sin(bs.spin) * span * 11.5, tvz = sz * bs.speed - Math.cos(bs.spin) * span * 11.5;
+      const mvx = sx * bs.speed + Math.sin(bs.spin) * span * 11.5, mvz = sz * bs.speed + Math.cos(bs.spin) * span * 11.5;
+      lead.vx = tvx; lead.vz = tvz; lead.ang = Math.atan2(tvx, tvz);
+      mate.vx = mvx; mate.vz = mvz; mate.ang = Math.atan2(mvx, mvz);
+      lead.life = mate.life = 1.2;
+
+      // Braided stretchy taffy / plasma cord linking the whirling orbs
+      const tw = Math.sin(bs.spin * 2.2) * 0.22;
+      fx.beam(lead.x, lead.y, lead.z, bs.x, bs.y + tw, bs.z, war() ? lead.color : 0xff8ab8, 0.11, 0.04, war() ? 2.4 : 1.55);
+      fx.beam(bs.x, bs.y + tw, bs.z, mate.x, mate.y, mate.z, war() ? 0xffffff : 0x7ae8ff, 0.11, 0.04, war() ? 2.4 : 1.55);
+      fx.beam(lead.x, lead.y, lead.z, bs.x, bs.y - tw, bs.z, war() ? 0xffffff : 0x7ae8ff, 0.08, 0.04, war() ? 2.1 : 1.45);
+      fx.beam(bs.x, bs.y - tw, bs.z, mate.x, mate.y, mate.z, war() ? lead.color : 0xff8ab8, 0.08, 0.04, war() ? 2.1 : 1.45);
+      if (fx.sp && fx.sp.pix) fx.sp.still('star', bs.x, bs.y, bs.z, 0.22, 0xffffff, 1, 0.08);
+
+      // Swept-corridor + live-cord catch check: works reliably at close, medium, and full 30 m range!
+      const dxSeg = bs.x - ox, dzSeg = bs.z - oz, segL2 = dxSeg * dxSeg + dzSeg * dzSeg;
+      const bx = mate.x - lead.x, bz = mate.z - lead.z, bl2 = bx * bx + bz * bz;
+      let caught = null, bestD = 1e9;
+      for (const e of g.enemyTargets) {
+        if (!e.alive || e.untargetable) continue;
+        if (e.covered && lead.gy > 2.2) continue;
+        const er = e.radius || 0.9;
+        // 1) Swept spinning bolas disc along (ox,oz)->(bs.x,bs.z)
+        const uS = segL2 > 1e-5 ? clamp(((e.x - ox) * dxSeg + (e.z - oz) * dzSeg) / segL2, 0, 1) : 1;
+        const sxE = ox + dxSeg * uS - e.x, szE = oz + dzSeg * uS - e.z;
+        let d2 = sxE * sxE + szE * szE, hitR = span + er * 0.85;
+        let hit = d2 <= hitR * hitR;
+        // 2) Instantaneous cord segment [lead -> mate]
+        if (!hit && bl2 > 0.04) {
+          const uC = clamp(((e.x - lead.x) * bx + (e.z - lead.z) * bz) / bl2, 0, 1);
+          const cx = lead.x + bx * uC - e.x, cz = lead.z + bz * uC - e.z, cr = er + 0.65;
+          const cd2 = cx * cx + cz * cz;
+          if (cd2 <= cr * cr) { hit = true; d2 = cd2; }
+        }
+        if (hit && d2 < bestD) { bestD = d2; caught = e; }
+      }
+      if (caught) {
+        startBolasWrap(g, lead, caught);
+        return false;
+      }
+      if (hitWall || bs.dist >= bs.maxD || Math.abs(bs.x) > g.world.half + 1 || Math.abs(bs.z) > g.world.half + 1) {
+        detonateBolasPair(g, lead, mate, bs.x, bs.z, bs.y, 0.9, false);
+        return true;
       }
     }
   }
   return false;
+}
+
+/** Latch a Taffy Bolas / Tether Projector pair onto `anchor`: deals initial wrap damage, then coils both orbs around them. */
+export function startBolasWrap(g, p, anchor) {
+  const lead = p.tetherSide > 0 ? p : p.tetherMate;
+  const mate = lead && lead.tetherMate;
+  if (!lead || !mate || lead.dead || mate.dead || lead.wrapState || !anchor || !anchor.alive) return false;
+  const fx = g.fx, pairDmg = (lead.dmg || 45) + (mate.dmg || 45), initDmg = pairDmg * (lead.tetherK || 0.55);
+  lead.noHit = mate.noHit = true;
+  lead.life = mate.life = 1.6;
+
+  // 1. Initial ribbon-wrap damage + shock + slow on the caught target (and any adjacent enemy along the cord)
+  inflict(g, anchor, 'shock', 2.5);
+  control(anchor, 'slow', 0.95);
+  g.damage(anchor, initDmg, { x: anchor.x, z: anchor.z, y: lead.y, crit: lead.crit, kind: 'plasma' });
+  if (g.player && g.player.onHit) g.player.onHit(anchor, lead.crit, false);
+
+  const bx = mate.x - lead.x, bz = mate.z - lead.z, bl2 = bx * bx + bz * bz;
+  if (bl2 > 0.04) {
+    for (const e of g.enemyTargets) {
+      if (!e.alive || e.untargetable || e === anchor) continue;
+      const t = clamp(((e.x - lead.x) * bx + (e.z - lead.z) * bz) / bl2, 0, 1);
+      const cx = lead.x + bx * t - e.x, cz = lead.z + bz * t - e.z, rr = (e.radius || 0.9) + 0.75;
+      if (cx * cx + cz * cz <= rr * rr) {
+        inflict(g, e, 'shock', 2.5);
+        g.damage(e, initDmg * 0.75, { x: e.x, z: e.z, y: lead.y, crit: lead.crit, kind: 'plasma' });
+        if (e.knock && !e.static) {
+          const dx = anchor.x - e.x, dz = anchor.z - e.z, d = Math.hypot(dx, dz) || 1;
+          e.knock((dx / d) * 6.5, (dz / d) * 6.5);
+        }
+      }
+    }
+  }
+
+  const r0 = clamp(Math.max(Math.hypot(lead.x - anchor.x, lead.z - anchor.z), (anchor.radius || 0.9) + 0.9), 1.35, 2.45);
+  const ang0 = Math.atan2(lead.x - anchor.x, lead.z - anchor.z);
+  const ws = { target: anchor, x: anchor.x, z: anchor.z, t: 0, T: 0.34, ang: ang0, r0, stepAt: -1, arcN: 0 };
+  lead.wrapState = ws;
+  mate.wrapState = ws;
+
+  fx.ring(anchor.x, anchor.z, r0, (anchor.radius || 0.9) * 0.7, 0.26, war() ? lead.color : 0xff8ab8, 2.1, lead.y);
+  if (fx.slashArc) fx.slashArc(anchor.x, lead.y, anchor.z, ang0, r0 * 0.9, { spin: 2.6, tilt: 0.16, c0: 0xffffff, color: lead.color, T: 0.18 });
+  fx.sparks(anchor.x, lead.y, anchor.z, 6, lead.color, 8);
+  g.audio.playAt('tether', anchor.x, anchor.z, { pitch: 1.22, vol: 0.52 });
+  return true;
+}
+
+/** Slam both bolas orbs together: deals additional twin-ball explosion damage and applies stun + slow crowd control. */
+function detonateBolasPair(g, lead, mate, x, z, y, dmgScale, wrapped) {
+  const fx = g.fx, S = g.player && g.player.stats;
+  lead.dead = mate.dead = true;
+  lead.life = mate.life = -1;
+  const blastR = Math.max(2.5, (lead.aoe || 2.2) * (wrapped ? 1.28 : 1.05));
+  const blastDmg = ((lead.dmg || 45) + (mate.dmg || 45)) * dmgScale * ((S && S.splashMul) || 1);
+
+  // Pull nearby enemies inward & apply post-explosion crowd control (stun + lingering leg-tangle slow + shock)
+  for (const e of g.enemyTargets) {
+    if (!e.alive || e.untargetable) continue;
+    const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz) || 1, reach = blastR + (e.radius || 0.9);
+    if (d <= reach + 1.1 && e.knock && !e.static && d > 0.3) e.knock((dx / d) * 8, (dz / d) * 8);
+    if (d <= reach) {
+      inflict(g, e, 'shock', 3.0);
+      if (e.def && !e.static) control(e, 'stun', wrapped ? 1.25 : 0.85);
+      control(e, 'slow', 2.8);
+      if (g.tactics && g.tactics.breach && (e.arm === 'shield' || e.arm === 'plate')) g.tactics.breach(e, 2.4);
+    }
+  }
+
+  g.explode(x, z, blastR, blastDmg, 0, {
+    y,
+    color: lead.color,
+    profile: war() ? undefined : 'festive',
+    colors: war() ? [0xffffff, lead.color, 0x7ae8ff] : undefined,
+    big: wrapped,
+    heavy: true,
+    wc: 'heavy',
+    crit: lead.crit,
+  });
+  fx.ring(x, z, blastR * 1.15, 0.35, 0.24, lead.color, 2.3, y);
+  if (fx.shockDome) fx.shockDome(x, 0.15, z, blastR * 0.96, 0.24, war() ? lead.color : 0xff8ab8, war() ? 2.3 : 1.65, true);
+  if (fx.hitFrame) fx.hitFrame(x, y, z, wrapped ? 1.35 : 1.05, 0xffffff, 'starburst', 0.1);
+  g.audio.playAt('tether', x, z, { pitch: 0.78, vol: 0.68 });
+  if (wrapped) say(g, x, y + 1.6, z, 'Wrapped up!', 'ENTANGLED');
 }
 
 /** Rupture canister shell into forward cone of high-velocity pellets. */

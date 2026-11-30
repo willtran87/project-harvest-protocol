@@ -412,8 +412,14 @@ export class Tactics {
   // market: the sleeper is awake. Half the time it stops to help; otherwise it wanders off home, waving.
   onWake(e, st) {
     const g = this.g; if (Theme.idx || !g.player || g.state !== 'play') return;
-    const pl = g.player, b = new Builder(); villager(b, false, (Math.random() * 7) | 0, 0.8 + e.radius * 0.25);
-    const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.position.set(st.x, st.y || 0, st.z); g.scene.add(m);
+    const pl = g.player, kind = (Math.random() * 7) | 0, pool = this._villPool || (this._villPool = new Map());
+    let list = pool.get(kind), m = list && list.length ? list.pop() : null;
+    if (!m) {
+      const b = new Builder(); villager(b, false, kind, 1);
+      m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } });
+    }
+    const sc = 0.8 + e.radius * 0.25;
+    m.scale.setScalar(sc); m.rotation.set(0, 0, 0); m.position.set(st.x, st.y || 0, st.z); g.scene.add(m);
     const help = Math.random() < TACTICS.wake.help, dx = st.x - pl.x, dz = st.z - pl.z, d = hyp(dx, dz) || 1;
     this.woke = (this.woke || 0) + 1; this.helped = (this.helped || 0) + (help ? 1 : 0);
     if (help) {
@@ -422,7 +428,7 @@ export class Tactics {
       if (g.fx._hearts) g.fx._hearts(st.x, 2, st.z, 3); if (pl.mech && pl.mech.emote) pl.mech.emote('cheer', 0.6);
     } else g.floatText(st.x, 2.6, st.z, ['Thank you!', 'Bye-bye!', 'Home time!', 'What a nap!'][(Math.random() * 4) | 0], 'cozy');
     const away = fleeDir(g, st.x, st.z); // home the way that keeps clear of whoever is still awake (bystanders.js)
-    this.acts.push({ m, t: 0, T: TACTICS.wake.walk + (help ? 0.8 : 0), wait: help ? 0.8 : 0.2, ux: away ? away.x : dx / d, uz: away ? away.z : dz / d, y: st.y || 0 });
+    this.acts.push({ m, kind, sc, t: 0, T: TACTICS.wake.walk + (help ? 0.8 : 0), wait: help ? 0.8 : 0.2, ux: away ? away.x : dx / d, uz: away ? away.z : dz / d, y: st.y || 0 });
   }
   _acts(dt) {
     for (let i = this.acts.length - 1; i >= 0; i--) {
@@ -430,10 +436,17 @@ export class Tactics {
       if (w > 0) { m.position.x += a.ux * 3.4 * dt; m.position.z += a.uz * 3.4 * dt; m.rotation.y = Math.atan2(a.ux, a.uz) + Math.sin(a.t * 3) * 0.5; }
       else m.rotation.y = Math.atan2(-a.ux, -a.uz);
       m.position.y = a.y + Math.abs(Math.sin(a.t * 9)) * 0.22; m.rotation.z = Math.sin(a.t * 11) * 0.12; // a hop and a wave
-      if (a.t > a.T) { const k = Math.max(0, 1 - (a.t - a.T) / 0.3); m.scale.setScalar(k); if (k <= 0) { this._dropAct(a); this.acts.splice(i, 1); } }
+      if (a.t > a.T) { const k = Math.max(0, 1 - (a.t - a.T) / 0.3); m.scale.setScalar(k * (a.sc || 1)); if (k <= 0) { this._dropAct(a); this.acts.splice(i, 1); } }
     }
   }
-  _dropAct(a) { if (a.m.parent) a.m.parent.remove(a.m); a.m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); }
+  _dropAct(a) {
+    if (a.m.parent) a.m.parent.remove(a.m);
+    if (this._villPool && a.kind !== undefined) {
+      let list = this._villPool.get(a.kind);
+      if (!list) this._villPool.set(a.kind, (list = []));
+      list.push(a.m);
+    } else a.m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); });
+  }
 
   // war: the wingmate picks out what matters and stands over a pilot who has just woken
   _wing(dt) {
@@ -491,6 +504,7 @@ export class Tactics {
   dispose() {
     for (const e of this.minis) { if (e.alive && e.mini.state !== 'fight') { e.alive = false; try { e.dispose(); } catch (err) { report('tactics:miniDispose', err); /* already gone */ } } }
     this.minis.length = 0; this.mods.dispose(); this.forms.dispose(); for (const a of this.acts) this._dropAct(a); this.acts.length = 0;
+    if (this._villPool) { for (const list of this._villPool.values()) for (const m of list) m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); this._villPool.clear(); }
     this.all.length = 0; this.keyed.clear(); this.mat.dispose(); if (this.g.miniBoss) this.g.miniBoss = null;
   }
 }

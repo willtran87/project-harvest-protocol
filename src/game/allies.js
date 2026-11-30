@@ -185,7 +185,11 @@ export class Allies {
   stock(pool) {
     const g = this.game, pl = g.player; if (!pl || !pl.mech) return;
     if (wingStanding(g)) pool.stock('wing', WING.loadout, pl.mech.pal, { scale: WING.scale });
-    if ((pl.mech.backs || []).some((u) => u.kind === 'wing')) for (let i = 0; i < LOADOUTS.length; i++) pool.stock('ally' + i, LOADOUTS[i], pl.mech.pal, { scale: 0.7 });
+    const wings = (pl.mech.backs || []).filter((u) => u.kind === 'wing').length;
+    if (wings > 0) {
+      const nEach = wings > 1 || (pl.sg && pl.sg.formation_captain) ? 2 : 1;
+      for (let i = 0; i < LOADOUTS.length; i++) pool.stock('ally' + i, LOADOUTS[i], pl.mech.pal, { scale: 0.7 }, nEach);
+    }
   }
   // the standing wingmate comes in beside the player (its pod or sled is chosen in the Ally constructor)
   join() {

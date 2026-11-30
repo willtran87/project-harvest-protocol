@@ -45,7 +45,7 @@ level setup still running during the opening fly-over. Each rule below is enforc
 
 - **Loading** (`src/main.js` `_loadBattle`, `Battle._build` in `src/game/battle.js`): mission set-up is a generator that
   yields a step name before each stage (`world`, `effects`, `player`, `level`, `objective`, `dressing`, `vehicles`, `crowd`,
-  `frames`, `reveal`, `warm`). The loader runs one step a frame behind the loading bar, runs the warm-up at `warm`, and only
+  `frames`, `reveal`, `flats`, `warm`). The loader runs one step a frame behind the loading bar, runs the warm-up at `warm`, and only
   then makes the opening (`Cine`). `app.battle` is set, and `app.state` becomes `'battle'`, when all of it is done;
   `app.loadTimes` holds the time each step took. New set-up work goes before the `yield 'warm'` line. Tests and scripts
   never wait a fixed time after starting a mission: `await __hp.start(id)` resolves (true) once the mission is running, or
@@ -74,12 +74,19 @@ level setup still running during the opening fly-over. Each rule below is enforc
   rows while the pointer is active (deferring offscreen rows until `>= 650 ms` idle) and never mutates DOM while a button press
   is held (`_pressing`); and non-visual / handheld weapon previews use `applyLoadoutFast`. Enforced by
   `tests/perf/hub-budget.browser.mjs` and `tests/ui/hangar-clicks.browser.mjs`.
+- **Vignettes & Chronicle Reels** (`src/game/vignette.js`, `src/gfx/lights.js`, `src/gfx/still-life-*.js`): both `scene` and
+  `altScene` register `LightRig.twin()` (`LightRig.bind()` swaps `fxTwin` placeholders out when `fxPool` binds so both scenes
+  keep identical `PointLight` counts across temporary and permanent layer swaps), `VignetteStage` pre-warms all acts across both
+  scenes via `warmDraw()` before `t = 0`, off-screen models are culled from `update()`, and deformable still-life meshes use
+  zero-allocation analytical splines and normals (enforced statically by `tests/lint.mjs` and at runtime across all 5 reels by
+  `tests/perf/vignette-budget.browser.mjs`).
 - **Tests** (`npm run test:perf`, `tests/perf/`): `no-late-compile.browser.mjs` plays a scripted mission in both layers and
   fails on any program made, any material `needsUpdate` from game code, or any change to the set of lights after loading
   closes, naming the material, the object and the parameter that was new. `freeze-budget.browser.mjs` plays the same script
   and reports, per phase, the median, 95th, 99th and worst frame and the frames over 34, 50 and 100 ms, with load and
   fly-over times; it fails on the budget above. `hub-budget.browser.mjs` checks Hub shader parity, fast-path weapon/mod swap
-  latency, offscreen thumbnail deferral, and Kitchen steady frame times in both layers. `HP_PERF_FRAME_MS`, `HP_PERF_MEDIAN_MS`
+  latency, offscreen thumbnail deferral, and Kitchen steady frame times in both layers; `vignette-budget.browser.mjs` checks
+  zero mid-reel shader compiles and act-transition / eclipse-sweep frame times across all 5 campaign reels. `HP_PERF_FRAME_MS`, `HP_PERF_MEDIAN_MS`
   and `HP_PERF_ALLOW` loosen it for a busy machine (the report then says the documented budget was not the one applied).
   `HP_DIST=<folder>` tests a build made outside `./dist`. The script itself is `tests/perf/lib/scenario.mjs`: a new kind of
   thing that can appear in a mission should be made to appear there.

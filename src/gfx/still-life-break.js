@@ -442,19 +442,54 @@ function createSeamlessGiraffeSkin(mat) {
   const cols = radialSegs + 1;
   const vCount = (axialSegs + 1) * cols;
   const pos = new Float32Array(vCount * 3);
+  const nrm = new Float32Array(vCount * 3);
   const col = new Float32Array(vCount * 3);
   const fx = new Float32Array(vCount * 4);
+  const cosLut = new Float32Array(cols);
+  const sinLut = new Float32Array(cols);
+  for (let j = 0; j <= radialSegs; j++) {
+    const ang = (j / radialSegs) * TAU;
+    cosLut[j] = Math.cos(ang);
+    sinLut[j] = Math.sin(ang);
+  }
+  const rxTab = new Float32Array(axialSegs + 1);
+  const ryTopTab = new Float32Array(axialSegs + 1);
+  const ryBotTab = new Float32Array(axialSegs + 1);
+  const brisketTab = new Float32Array(axialSegs + 1);
   const indices = [];
   const tid = 0 + 32 * 6;
 
   for (let i = 0; i <= axialSegs; i++) {
     const u = i / axialSegs;
+    let rx = 0.06, ryTop = 0.07, ryBot = 0.07, bK = 0;
+    if (u < 0.05) {
+      const k = smoother(u / 0.05);
+      rx = 0.008 + k * 0.175;
+      ryTop = 0.008 + k * 0.165;
+      ryBot = 0.008 + k * 0.155;
+    } else if (u < 0.36) {
+      const bu = (u - 0.05) / 0.31;
+      const withers = Math.exp(-(((bu - 0.74) / 0.32) ** 2));
+      bK = Math.exp(-(((bu - 0.68) / 0.30) ** 2));
+      const flankTuck = Math.exp(-(((bu - 0.22) / 0.22) ** 2));
+      rx = lerp(0.182, 0.148, bu) + bK * 0.044;
+      ryTop = lerp(0.168, 0.172, bu) + withers * 0.095;
+      ryBot = lerp(0.158, 0.152, bu) + bK * 0.132 - flankTuck * 0.036;
+    } else {
+      const nu = (u - 0.36) / 0.64;
+      const ease = Math.pow(nu, 0.74);
+      rx = lerp(0.148, 0.055, ease);
+      ryTop = lerp(0.178, 0.068, ease);
+      ryBot = lerp(0.155, 0.062, ease);
+    }
+    if (i === axialSegs) { rx *= 0.22; ryTop *= 0.22; ryBot *= 0.22; bK *= 0.22; }
+    rxTab[i] = rx; ryTopTab[i] = ryTop; ryBotTab[i] = ryBot; brisketTab[i] = bK;
+
     // Patch scale shrinks naturally as we climb from the shoulders (`u=0.25`) up to the poll (`u=1.0`)
     const uCoord = u < 0.34 ? u * 9.5 : 3.23 + Math.pow((u - 0.34) / 0.66, 1.18) * 9.2;
     for (let j = 0; j <= radialSegs; j++) {
-      const ang = (j / radialSegs) * TAU;
-      const sa = Math.sin(ang);
-      const ca = Math.cos(ang);
+      const sa = sinLut[j];
+      const ca = cosLut[j];
       const idx = i * cols + j;
 
       const creamBase = lerpHex(0xfbe5b2, 0xfff7e4, clamp((-sa + 0.6) * 0.65, 0, 1));
@@ -484,7 +519,9 @@ function createSeamlessGiraffeSkin(mat) {
   const geo = new THREE.BufferGeometry();
   geo.setIndex(indices);
   const posAttr = new THREE.BufferAttribute(pos, 3);
+  const nrmAttr = new THREE.BufferAttribute(nrm, 3);
   geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', nrmAttr);
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aFx', new THREE.BufferAttribute(fx, 4));
 
@@ -497,6 +534,45 @@ function createSeamlessGiraffeSkin(mat) {
   /** @type {THREE.Vector3[]} */
   const spinePts = Array.from({ length: 7 }, () => new THREE.Vector3());
   const cTmp = new THREE.Vector3(), tTmp = new THREE.Vector3(), nTmp = new THREE.Vector3(), bTmp = new THREE.Vector3(), upV = new THREE.Vector3();
+
+  /**
+   * Zero-allocation cubic Catmull-Rom sampler on `spinePts` (`length = 7`).
+   * @param {number} u
+   */
+  const sampleSpine = (u) => {
+    const nSeg = 6;
+    const f = clamp(u, 0, 1) * nSeg;
+    const seg = Math.min(nSeg - 1, Math.floor(f));
+    const t = f - seg;
+    const t2 = t * t, t3 = t2 * t;
+    const p1 = spinePts[seg], p2 = spinePts[seg + 1];
+    const p0x = seg > 0 ? spinePts[seg - 1].x : 2 * p1.x - p2.x;
+    const p0y = seg > 0 ? spinePts[seg - 1].y : 2 * p1.y - p2.y;
+    const p0z = seg > 0 ? spinePts[seg - 1].z : 2 * p1.z - p2.z;
+    const p3x = seg + 2 < 7 ? spinePts[seg + 2].x : 2 * p2.x - p1.x;
+    const p3y = seg + 2 < 7 ? spinePts[seg + 2].y : 2 * p2.y - p1.y;
+    const p3z = seg + 2 < 7 ? spinePts[seg + 2].z : 2 * p2.z - p1.z;
+
+    const c0 = -0.5 * t3 + t2 - 0.5 * t;
+    const c1 = 1.5 * t3 - 2.5 * t2 + 1.0;
+    const c2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
+    const c3 = 0.5 * t3 - 0.5 * t2;
+    cTmp.set(
+      c0 * p0x + c1 * p1.x + c2 * p2.x + c3 * p3x,
+      c0 * p0y + c1 * p1.y + c2 * p2.y + c3 * p3y,
+      c0 * p0z + c1 * p1.z + c2 * p2.z + c3 * p3z
+    );
+
+    const d0 = -1.5 * t2 + 2.0 * t - 0.5;
+    const d1 = 4.5 * t2 - 5.0 * t;
+    const d2 = -4.5 * t2 + 4.0 * t + 0.5;
+    const d3 = 1.5 * t2 - t;
+    tTmp.set(
+      d0 * p0x + d1 * p1.x + d2 * p2.x + d3 * p3x,
+      d0 * p0y + d1 * p1.y + d2 * p2.y + d3 * p3y,
+      d0 * p0z + d1 * p1.z + d2 * p2.z + d3 * p3z
+    ).normalize();
+  };
 
   /**
    * @param {number} kneelK
@@ -515,63 +591,53 @@ function createSeamlessGiraffeSkin(mat) {
     spinePts[5].set(swayX * 0.84, lerp(1.44, 1.18, kneelK) + strideNod * 0.70, lerp(0.47, 0.78, kneelK));
     spinePts[6].set(swayX, lerp(1.75, 1.38, kneelK) + strideNod, lerp(0.54, 0.96, kneelK));
 
-    const curve = new THREE.CatmullRomCurve3(spinePts, false, 'centripetal', 0.5);
     upV.set(1, 0, 0);
 
     for (let i = 0; i <= axialSegs; i++) {
       const u = i / axialSegs;
-      curve.getPointAt(u, cTmp);
-      curve.getTangentAt(u, tTmp).normalize();
+      sampleSpine(u);
       nTmp.crossVectors(tTmp, upV).normalize();
       bTmp.crossVectors(nTmp, tTmp).normalize();
 
-      // Asymmetric anatomical cross-section:
-      //   - Sculpted croup/haunches (`u < 0.14`), tucked flank, deep pectoral brisket & prominent thoracic withers (`u ~ 0.28`)
-      //   - Flowing seamlessly into a laterally-compressed, graceful oval giraffe neck!
-      let rx = 0.06, ryTop = 0.07, ryBot = 0.07;
-      if (u < 0.05) {
-        const k = smoother(u / 0.05);
-        rx = 0.008 + k * 0.175;
-        ryTop = 0.008 + k * 0.165;
-        ryBot = 0.008 + k * 0.155;
-      } else if (u < 0.36) {
-        const bu = (u - 0.05) / 0.31;
-        const withers = Math.exp(-(((bu - 0.74) / 0.32) ** 2));
-        const brisket = Math.exp(-(((bu - 0.68) / 0.30) ** 2));
-        const flankTuck = Math.exp(-(((bu - 0.22) / 0.22) ** 2));
-        rx = lerp(0.182, 0.148, bu) + brisket * 0.044 + breath * 0.010 * brisket;
-        ryTop = lerp(0.168, 0.172, bu) + withers * 0.095;
-        ryBot = lerp(0.158, 0.152, bu) + brisket * 0.132 - flankTuck * 0.036 + breath * 0.012 * brisket;
-      } else {
-        const nu = (u - 0.36) / 0.64;
-        const ease = Math.pow(nu, 0.74);
-        rx = lerp(0.148, 0.055, ease);
-        ryTop = lerp(0.178, 0.068, ease);
-        ryBot = lerp(0.155, 0.062, ease);
-      }
-      if (i === axialSegs) { rx *= 0.22; ryTop *= 0.22; ryBot *= 0.22; }
+      const bK = brisketTab[i];
+      const rx = rxTab[i] + breath * 0.010 * bK;
+      const ryTop = ryTopTab[i];
+      const ryBot = ryBotTab[i] + breath * 0.012 * bK;
+      const invRx = 1 / Math.max(0.004, rx);
+      const invRyTop = 1 / Math.max(0.004, ryTop);
+      const invRyBot = 1 / Math.max(0.004, ryBot);
 
       for (let j = 0; j <= radialSegs; j++) {
-        const ang = (j / radialSegs) * TAU;
-        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const ca = cosLut[j], sa = sinLut[j];
         const ry = sa >= 0 ? ryTop : ryBot;
+        const invRy = sa >= 0 ? invRyTop : invRyBot;
         const lx = ca * rx;
         const ly = sa * ry;
         const idx3 = (i * cols + j) * 3;
         pos[idx3] = cTmp.x + bTmp.x * lx + nTmp.x * ly;
         pos[idx3 + 1] = cTmp.y + bTmp.y * lx + nTmp.y * ly;
         pos[idx3 + 2] = cTmp.z + bTmp.z * lx + nTmp.z * ly;
+
+        if (i === 0) {
+          nrm[idx3] = -tTmp.x; nrm[idx3 + 1] = -tTmp.y; nrm[idx3 + 2] = -tTmp.z;
+        } else {
+          const rbx = ca * invRx, rny = sa * invRy;
+          const nx = bTmp.x * rbx + nTmp.x * rny;
+          const ny = bTmp.y * rbx + nTmp.y * rny;
+          const nz = bTmp.z * rbx + nTmp.z * rny;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nrm[idx3] = nx / nl; nrm[idx3 + 1] = ny / nl; nrm[idx3 + 2] = nz / nl;
+        }
       }
     }
     posAttr.needsUpdate = true;
-    geo.computeVertexNormals();
+    nrmAttr.needsUpdate = true;
 
     if (maneNodes && maneNodes.length === mTufts) {
       for (let m = 0; m < mTufts; m++) {
         const mu = m / (mTufts - 1);
         const u = lerp(0.28, 0.97, mu);
-        curve.getPointAt(u, cTmp);
-        curve.getTangentAt(u, tTmp).normalize();
+        sampleSpine(u);
         nTmp.crossVectors(tTmp, upV).normalize();
         const nu = clamp((u - 0.36) / 0.64, 0, 1);
         const backR = u < 0.36 ? 0.21 : lerp(0.168, 0.062, Math.pow(nu, 0.74));
@@ -1176,58 +1242,67 @@ export function buildSugarGiraffePiece(layerOverride) {
       slot.x0 = x; slot.z0 = z; slot.born = tNow; slot.active = true; slot.grp.visible = true;
     };
 
+    /** @type {Array<[number, number, number]>} */
+    const neckPts = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    /** @type {Array<[number, number, number]>} */
+    const tailPts = [[0, 0.11, -0.41], [0, 0, 0], [0, 0, 0]];
+    const railOffsets = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    /** @type {Array<Array<[number, number, number]>>} */
+    const railPts = Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => /** @type {[number, number, number]} */ ([0, 0, 0])));
+    /** @type {Array<Array<[number, number, number]>>} */
+    const tetherPts = Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => /** @type {[number, number, number]} */ ([0, 0, 0])));
+
     const applyWalkAndKneel = (t) => {
-      const kneelK = smoother(clamp((t - 5.4) / 4.2, 0, 1));
-      const walkEnv = 1 - smoother(clamp((t - 4.6) / 3.4, 0, 1));
+      // Smooth, lingering kneel (`t = 5.4..11.2`, i.e. vignette `12.2..18.0s`) so the revealed giraffe continues folding
+      // gracefully to rest after the `16.4s` wipe, followed by tranquil resting breath & gentle head sway!
+      const kneelK = smoother(clamp((t - 5.4) / 5.8, 0, 1));
+      const walkEnv = 1 - smoother(clamp((t - 4.6) / 3.6, 0, 1));
+      const restEnv = smoother(clamp((t - 9.2) / 2.4, 0, 1));
       const phase = (t < 5.0 ? t * 1.48 : 5.0 * 1.48 + (1 - Math.exp(-(t - 5.0) * 0.9)) * 1.48);
       const breath = Math.sin(t * 1.65);
 
       // Calibrated kneel drop (`-0.48`) & forward bow (`+0.38 rad`): front knees rest on `y = -1.04`, rear legs flex in a true ungulate backward-hock Z-stance!
-      bodyGrp.position.y = lerp(0.0, -0.48, kneelK) + Math.sin(phase * 2) * 0.024 * walkEnv;
+      bodyGrp.position.y = lerp(0.0, -0.48, kneelK) + Math.sin(phase * 2) * 0.024 * walkEnv + breath * 0.004 * restEnv;
       bodyGrp.rotation.x = lerp(0, 0.38, kneelK) + Math.cos(phase * 2) * 0.015 * walkEnv;
       bodyGrp.rotation.z = Math.sin(phase) * 0.022 * walkEnv;
 
-      const strideNod = Math.sin(phase * 2 - 0.6) * 0.055 * walkEnv;
-      const swayX = Math.sin(phase - 0.4) * 0.038 * walkEnv;
+      const strideNod = Math.sin(phase * 2 - 0.6) * 0.055 * walkEnv + Math.sin(t * 1.15 - 0.5) * 0.018 * restEnv;
+      const swayX = Math.sin(phase - 0.4) * 0.038 * walkEnv + Math.sin(t * 0.78) * 0.022 * restEnv;
 
-      /** @type {Array<[number, number, number]>} */
-      const neckPts = [
-        [swayX * 0.22, 0.36, 0.16],
-        [swayX * 0.38, lerp(0.64, 0.58, kneelK), lerp(0.28, 0.36, kneelK)],
-        [swayX * 0.62, lerp(1.04, 0.90, kneelK) + strideNod * 0.35, lerp(0.39, 0.58, kneelK)],
-        [swayX * 0.84, lerp(1.44, 1.18, kneelK) + strideNod * 0.70, lerp(0.47, 0.78, kneelK)],
-        [swayX, lerp(1.75, 1.38, kneelK) + strideNod, lerp(0.54, 0.96, kneelK)],
-      ];
+      neckPts[0][0] = swayX * 0.22; neckPts[0][1] = 0.36; neckPts[0][2] = 0.16;
+      neckPts[1][0] = swayX * 0.38; neckPts[1][1] = lerp(0.64, 0.58, kneelK); neckPts[1][2] = lerp(0.28, 0.36, kneelK);
+      neckPts[2][0] = swayX * 0.62; neckPts[2][1] = lerp(1.04, 0.90, kneelK) + strideNod * 0.35; neckPts[2][2] = lerp(0.39, 0.58, kneelK);
+      neckPts[3][0] = swayX * 0.84; neckPts[3][1] = lerp(1.44, 1.18, kneelK) + strideNod * 0.70; neckPts[3][2] = lerp(0.47, 0.78, kneelK);
+      neckPts[4][0] = swayX; neckPts[4][1] = lerp(1.75, 1.38, kneelK) + strideNod; neckPts[4][2] = lerp(0.54, 0.96, kneelK);
 
       if (giraffeSkin) {
         giraffeSkin.updatePose(kneelK, strideNod, swayX, breath, maneNodes);
       }
       if (tailTube && tailTuft) {
         const tw = Math.sin(phase - 1.2) * 0.11 * walkEnv + Math.sin(t * 1.35) * 0.035;
-        const tEnd = [tw, -0.34, -0.52];
-        tailTube.updatePoints([
-          [0, 0.11, -0.41],
-          [tw * 0.45, -0.10, -0.49],
-          [tEnd[0], tEnd[1], tEnd[2]],
-        ]);
-        tailTuft.position.set(tEnd[0], tEnd[1], tEnd[2]);
+        tailPts[1][0] = tw * 0.45; tailPts[1][1] = -0.10; tailPts[1][2] = -0.49;
+        tailPts[2][0] = tw; tailPts[2][1] = -0.34; tailPts[2][2] = -0.52;
+        tailTube.updatePoints(tailPts);
+        tailTuft.position.set(tw, -0.34, -0.52);
         tailTuft.rotation.z = tw * 0.8;
       }
       if (warCoreTube) {
         warCoreTube.updatePoints(neckPts);
       }
       if (warNeckRails.length === 4) {
-        const railOffsets = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
         for (let r = 0; r < 4; r++) {
-          const [sx, sz] = railOffsets[r];
-          /** @type {Array<[number, number, number]>} */
-          const rPts = neckPts.map((p, idx) => {
-            const u = idx / (neckPts.length - 1);
-            const hw = lerp(0.082, 0.038, Math.pow(u, 0.74));
-            const hd = lerp(0.098, 0.046, Math.pow(u, 0.74));
-            return [p[0] + sx * hw, p[1], p[2] + sz * hd];
-          });
-          warNeckRails[r].updatePoints(rPts);
+          const sx = railOffsets[r][0], sz = railOffsets[r][1];
+          const rp = railPts[r];
+          for (let idx = 0; idx < 5; idx++) {
+            const u = idx * 0.25;
+            const e = Math.pow(u, 0.74);
+            const hw = lerp(0.082, 0.038, e);
+            const hd = lerp(0.098, 0.046, e);
+            rp[idx][0] = neckPts[idx][0] + sx * hw;
+            rp[idx][1] = neckPts[idx][1];
+            rp[idx][2] = neckPts[idx][2] + sz * hd;
+          }
+          warNeckRails[r].updatePoints(rp);
         }
       }
 
@@ -1251,7 +1326,7 @@ export function buildSugarGiraffePiece(layerOverride) {
         ears[i].rotation.z = s * Math.pow(Math.max(0, Math.sin(t * 2.1 + i * 1.8)), 4) * 0.22;
       }
 
-      const closeShutters = smoother(clamp((t - 6.0) / 3.2, 0, 1));
+      const closeShutters = smoother(clamp((t - 6.0) / 3.8, 0, 1));
       lampGrp.scale.setScalar(Math.max(0.05, 1 - closeShutters * 0.92));
       for (let k = 0; k < shutters.length; k++) {
         const a = (k / shutters.length) * TAU;
@@ -1266,12 +1341,12 @@ export function buildSugarGiraffePiece(layerOverride) {
         const zAttach = front ? 0.18 : -0.22;
         const yAttach = bodyGrp.position.y + 0.10;
         const whip = Math.sin(t * 3.8 + ti * 1.7) * 0.14 * Math.sin(looseK * Math.PI);
-        tethers[ti].updatePoints([
-          [s * 0.20, yAttach, zAttach],
-          [s * (0.44 + whip), lerp(yAttach - 0.42, -0.88, looseK), zAttach + (front ? 0.14 : -0.20)],
-          [s * (0.68 - whip * 0.6), -1.01, lerp(zAttach + (front ? 0.38 : -0.52), zAttach - 0.65, looseK)],
-          [s * 0.86, -1.02, zAttach - lerp(0.45, 1.18, looseK)],
-        ]);
+        const tp = tetherPts[ti];
+        tp[0][0] = s * 0.20; tp[0][1] = yAttach; tp[0][2] = zAttach;
+        tp[1][0] = s * (0.44 + whip); tp[1][1] = lerp(yAttach - 0.42, -0.88, looseK); tp[1][2] = zAttach + (front ? 0.14 : -0.20);
+        tp[2][0] = s * (0.68 - whip * 0.6); tp[2][1] = -1.01; tp[2][2] = lerp(zAttach + (front ? 0.38 : -0.52), zAttach - 0.65, looseK);
+        tp[3][0] = s * 0.86; tp[3][1] = -1.02; tp[3][2] = zAttach - lerp(0.45, 1.18, looseK);
+        tethers[ti].updatePoints(tp);
       }
 
       for (const L of legs) {

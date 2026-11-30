@@ -239,8 +239,8 @@ export class AudioSys {
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
   /** @param {OscillatorType} type @param {number} f0 @param {number} f1 @param {number} dur @param {number} gain
-   *  @param {{ t?: number, dest?: AudioNode | null, attack?: number, lp?: number }} [opts] */
-  tone(type, f0, f1, dur, gain, { t = 0, dest, attack = 0.004, lp } = {}) {
+   *  @param {{ t?: number, dest?: AudioNode | null, attack?: number, lp?: number, wet?: number }} [opts] */
+  tone(type, f0, f1, dur, gain, { t = 0, dest, attack = 0.004, lp, wet = 0 } = {}) {
     const ctx = this.ctx; if (!ctx) return;
     const isSfx = !dest;
     if (isSfx) {
@@ -264,11 +264,15 @@ export class AudioSys {
     } else {
       g.connect(dest || this.sfx);
     }
+    if (wet > 0 && this.delay) {
+      const wg = ctx.createGain(); wg.gain.value = wet;
+      g.connect(wg); wg.connect(this.delay);
+    }
     o.start(at); o.stop(at + dur + attack + 0.05);
   }
   /** @param {number} dur @param {number} gain
-   *  @param {{ t?: number, type?: BiquadFilterType, f0?: number, f1?: number, q?: number, dest?: AudioNode | null, attack?: number }} [opts] */
-  noise(dur, gain, { t = 0, type = 'lowpass', f0 = 2000, f1, q = 0.8, dest, attack = 0.002 } = {}) {
+   *  @param {{ t?: number, type?: BiquadFilterType, f0?: number, f1?: number, q?: number, dest?: AudioNode | null, attack?: number, wet?: number }} [opts] */
+  noise(dur, gain, { t = 0, type = 'lowpass', f0 = 2000, f1, q = 0.8, dest, attack = 0.002, wet = 0 } = {}) {
     const ctx = this.ctx; if (!ctx) return;
     const isSfx = !dest;
     if (isSfx) {
@@ -295,6 +299,10 @@ export class AudioSys {
       g.connect(pn); pn.connect(dest || this.sfx);
     } else {
       g.connect(dest || this.sfx);
+    }
+    if (wet > 0 && this.delay) {
+      const wg = ctx.createGain(); wg.gain.value = wet;
+      g.connect(wg); wg.connect(this.delay);
     }
     s.start(at, Math.random() * 1.5); s.stop(at + dur + 0.08);
   }

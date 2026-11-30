@@ -11,9 +11,19 @@ import { hipJoints } from '../mech/sockets.js';
 import { Theme } from '../core/theme.js';
 import { Walker, Mech } from '../mech/mech.js';
 
-const SIZE = 72;
-let R = null, scene, cam, holder, thumbMat = null, RReady = false, RWarming = false;
+const SIZE = 72, MAX_SIZE = 256;
+let R = null, scene, cam, holder, thumbMat = null, RReady = false, RWarming = false, cropCv = null, cropCx = null;
 const cache = new Map(), _p = new THREE.Vector3(), _c = new THREE.Vector3(), _s = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _box = new THREE.Box3();
+
+function snapCrop(sz) {
+  if (!R) return '';
+  if (sz === MAX_SIZE) return R.domElement.toDataURL('image/png');
+  if (!cropCv) { cropCv = document.createElement('canvas'); cropCx = cropCv.getContext('2d'); }
+  if (cropCv.width !== sz || cropCv.height !== sz) { cropCv.width = sz; cropCv.height = sz; }
+  cropCx.clearRect(0, 0, sz, sz);
+  cropCx.drawImage(R.domElement, 0, 0, sz, sz, 0, 0, sz, sz);
+  return cropCv.toDataURL('image/png');
+}
 
 function buildPartGroup(id, fn, paint = {}) {
   const war = !!Theme.idx, wp = war ? warPaint(paint, false) : {};
@@ -36,7 +46,7 @@ function buildPartGroup(id, fn, paint = {}) {
 
 function init(syncCompile = true) {
   R = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
-  R.setSize(SIZE, SIZE, false);
+  R.setSize(MAX_SIZE, MAX_SIZE, false);
   R.setClearColor(0x000000, 0);
   scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a6a, 2.4));
@@ -44,8 +54,12 @@ function init(syncCompile = true) {
   cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 60);
   holder = new THREE.Group(); scene.add(holder);
   const mat = thumbMat || (thumbMat = toonMat());
-  const pin = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), mat);
+  const pinGeo = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+  pinGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(pinGeo.attributes.position.count * 3).fill(1), 3));
+  const pin = new THREE.Mesh(pinGeo, mat);
   pin.position.set(0, 0, 200); pin.frustumCulled = false; scene.add(pin);
+  const pinGlow = new THREE.Mesh(pinGeo, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+  pinGlow.position.set(0, 0, 200); pinGlow.frustumCulled = false; scene.add(pinGlow);
   if (syncCompile) { R.compile(scene, cam); RReady = true; }
 }
 
@@ -98,8 +112,12 @@ export function thumb(id, paint = {}) {
     for (let i = 0; i < 8; i++) { _p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse); x0 = Math.min(x0, _p.x); x1 = Math.max(x1, _p.x); y0 = Math.min(y0, _p.y); y1 = Math.max(y1, _p.y); }
     const r = Math.max(x1 - x0, y1 - y0) * 0.53 + 0.03, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
     cam.left = mx - r; cam.right = mx + r; cam.top = my + r; cam.bottom = my - r; cam.updateProjectionMatrix();
+    R.setViewport(0, MAX_SIZE - SIZE, SIZE, SIZE);
+    R.setScissor(0, MAX_SIZE - SIZE, SIZE, SIZE);
+    R.setScissorTest(true);
     R.render(scene, cam);
-    url = R.domElement.toDataURL('image/png');
+    R.setScissorTest(false);
+    url = snapCrop(SIZE);
     holder.remove(g);
     g.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); });
   } catch (e) { url = ''; }
@@ -110,21 +128,65 @@ export function thumb(id, paint = {}) {
 // ---- review renders: any part or a whole frame, at any size and angle (used by the model gallery and audits) ----
 function shoot(g, size, yaw, pitch, bg) {
   if (!R) init();
-  R.setSize(size, size, false);
+  const sz = Math.min(MAX_SIZE, Math.max(16, size | 0));
   R.setClearColor(bg ?? 0x000000, bg === undefined ? 0 : 1);
   holder.add(g); g.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const box = _box.setFromObject(g), c = box.getCenter(_c), s = box.getSize(_s);
   const r = Math.max(s.x, s.y, s.z) * 0.6 + 0.08;
   cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = 80; cam.updateProjectionMatrix();
   const d = 12, cp = Math.cos(pitch);
   cam.position.set(c.x + Math.sin(yaw) * cp * d, c.y + Math.sin(pitch) * d, c.z + Math.cos(yaw) * cp * d); cam.lookAt(c);
   try {
+    R.setViewport(0, MAX_SIZE - sz, sz, sz);
+    R.setScissor(0, MAX_SIZE - sz, sz, sz);
+    R.setScissorTest(true);
     R.render(scene, cam);
-    return R.domElement.toDataURL('image/png');
+    return snapCrop(sz);
   } finally {
+    R.setScissorTest(false);
     holder.remove(g);
-    R.setSize(SIZE, SIZE, false);
     R.setClearColor(0x000000, 0);
+    cam.far = 60;
+  }
+}
+
+/**
+ * Render `count` turntable angles of a single already-built model onto one horizontal strip data URL (avoids rebuilding the model `count` times).
+ * @param {THREE.Object3D} group
+ * @param {number} count
+ * @param {number} cellPx
+ * @param {number} [yaw0=0.78]
+ * @param {number} [pitch=0.45]
+ */
+export function shootSpinStrip(group, count, cellPx, yaw0 = 0.78, pitch = 0.45) {
+  if (!R) init();
+  const sz = Math.min(MAX_SIZE, Math.max(16, cellPx | 0));
+  const cv = document.createElement('canvas');
+  cv.width = sz * count; cv.height = sz;
+  const cx = cv.getContext('2d');
+  if (!cx) return '';
+  const g = new THREE.Group(); g.add(group);
+  R.setClearColor(0x000000, 0);
+  holder.add(g); g.updateMatrixWorld(true);
+  const box = _box.setFromObject(g), c = box.getCenter(_c), s = box.getSize(_s);
+  const r = Math.max(s.x, s.y, s.z) * 0.6 + 0.08;
+  cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = 80; cam.updateProjectionMatrix();
+  const d = 12, cp = Math.cos(pitch);
+  try {
+    R.setViewport(0, MAX_SIZE - sz, sz, sz);
+    R.setScissor(0, MAX_SIZE - sz, sz, sz);
+    R.setScissorTest(true);
+    for (let i = 0; i < count; i++) {
+      const yaw = yaw0 + (i / count) * Math.PI * 2;
+      cam.position.set(c.x + Math.sin(yaw) * cp * d, c.y + Math.sin(pitch) * d, c.z + Math.cos(yaw) * cp * d);
+      cam.lookAt(c);
+      R.render(scene, cam);
+      cx.drawImage(R.domElement, 0, 0, sz, sz, i * sz, 0, sz, sz);
+    }
+    return cv.toDataURL('image/png');
+  } finally {
+    R.setScissorTest(false);
+    holder.remove(g);
     cam.far = 60;
   }
 }

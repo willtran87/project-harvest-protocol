@@ -38,7 +38,7 @@ export const RAIL = {
 // Blade swings (player.melee's slash arc): market c = colour, w = width, k = brightness, core = keep the white core; war
 // warSparks = the arc is a ring of sparks instead of a streak (the saw).
 export const SWING = {
-  w_whisk: { c: 0xf0c060, w: 0.42, k: 1.25, core: false, warSparks: true }, // a swirl of cream / a ring of sparks
+  w_whisk: { c: 0xffc830, w: 0.44, k: 1.3, core: false, warSparks: true }, // golden outward whip slashes / saw arcs
   w_blade: { c: 0xffd84a, w: 0.55, k: 1.4, core: false },                   // a smear of butter
   w_lance: { c: 0xffd27a, w: 0.3, k: 1.5, core: false },
   w_poke: { c: 0xff7a5a, w: 0.35, k: 1.5, core: false },
@@ -176,7 +176,7 @@ export const WFX = {
     impact(g, p) { if (hz()) { g.fx.burn(p.x, 0.3, p.z, 1.2, 2.2); for (let i = 0; i < 6; i++) g.fx.lit.spawn(p.x, p.y, p.z, rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.8, 1.4), 0.3, 0.9, 0x2a282e, 0x121114, -0.3, 1.4); } else { bits(g.fx, p, 10, [0xd8442f, 0x7fc24a, 0xff6a3a], 6, 1.4, 0.1); puffs(g.fx, p, 4, 0.9, 0xffffff, 0xffe0d0); } },
   },
   // Melee
-  w_whisk: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 2.4, y, z: z + Math.cos(ang) * 2.4 }; if (hz()) g.fx.sparks(p.x, p.y, p.z, 6, 0xffffff, 10); else bits(g.fx, p, 3, [0xf6e2b8, 0xfff6e0], 4, 1.0, 0.1); } },
+  w_whisk: { swing(g, x, y, z, ang) { for (let i = 0; i < 4; i++) { const a = ang + i * 1.57 + rand(-0.24, 0.24), sx = Math.sin(a), cz = Math.cos(a); if (hz()) g.fx.sparks(x + sx * 1.3, y, z + cz * 1.3, 2, 0xffd84a, 11, sx, cz); else bits(g.fx, { x: x + sx * 1.6, y, z: z + cz * 1.6 }, 1, [0xffd84a, 0xfff0a0], 5, 0.65, 0.09); } } },
   w_lance: { swing(g, x, y, z, ang) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; const tx = x + Math.sin(ang) * 4.2, tz = z + Math.cos(ang) * 4.2; g.fx.beam(x, y, z, tx, y, tz, hz() ? 0xffb060 : 0xe8c890, 0.34, 0.16, hz() ? 2.4 : 1.4); g.fx.beam(x, y, z, tx, y, tz, 0xffffff, 0.1, 0.1, hz() ? 3 : 1.6); g.fx.ring(p.x, p.z, 0.2, 1.8, 0.18, hz() ? 0xffb060 : 0xffd27a, 2, y); g.fx.shake(0.12); tone(g, 'square', 120, 50, 0.1, 0.2); } },
   w_blade: { swing(g, x, y, z, ang) { if (!hz()) { const p = { x: x + Math.sin(ang) * 3, y, z: z + Math.cos(ang) * 3 }; bits(g.fx, p, 3, 0xffe37a, 4, 1.0, 0.1); } } },
   w_poke: {
@@ -362,7 +362,7 @@ export const SIG = {
   w_chili: ['flame_lick', 'leaf', 'flame_lick', 'scorch', [0xd8442f, 0x7fc24a], 0xb0ff4a],
   w_rocket: ['puff', 'ember', 'star', 'pool', [0xffa060, 0xffe37a, 0xff9ad0], 0xffa060],
   w_pea: ['seed', 'leaf', 'seed', 'splat', [0x8fd05a, 0x6fb04a], 0xb8ff7a],
-  w_whisk: ['swirl', 'swirl', 'puff', 'none', [0xffffff, 0xfff6e0], 0xffffff],
+  w_whisk: ['crescent', 'sliver', 'spark', 'none', [0xffe04a, 0xffb81c], 0xffd84a],
   w_hive: ['star', 'drop', 'drip', 'pips', [0xffc0e0, 0xffd84a], 0xffc0e0],
   w_egg: ['drop', 'bubble', 'drip', 'pool', [0xfffdf4, 0xffc21a], 0xfff2c8],
   w_honey: ['honey_drip', 'honey_drip', 'hex', 'pool', [0xffc84a, 0xf2a81e], 0xffc84a],

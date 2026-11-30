@@ -185,7 +185,10 @@ export class UI {
       this._refreshSettings();
     }, true);
     this.t = 0;
-    window.addEventListener('mousemove', (e) => { this.cursor.style.left = e.clientX + 'px'; this.cursor.style.top = e.clientY + 'px'; });
+    window.addEventListener('mousemove', (e) => {
+      if (this.cursor.classList.contains('hidden')) return;
+      this.cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    });
     window.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     this.root.addEventListener('click', (e) => this._click(e));
     this.root.addEventListener('mouseover', (e) => this._hover(e, true));
@@ -1060,7 +1063,7 @@ export class UI {
     ];
     if (T.id) {
       const st = steps.find((x) => x[0] === T.id);
-      if (st && st[2]()) { save.tut[T.id] = true; this.app.saveNow(); node.classList.add('done'); T.doneT = 0.7; this.app.audio.play('beep', { pitch: 1.6 }); }
+      if (st && st[2]()) { save.tut[T.id] = true; if (this.app.saveSoon) this.app.saveSoon(); else this.app.saveNow(); node.classList.add('done'); T.doneT = 0.7; this.app.audio.play('beep', { pitch: 1.6 }); }
       return;
     }
     T.wait -= dt; if (T.wait > 0) return;
@@ -1147,10 +1150,27 @@ export class UI {
       g.save(); g.imageSmoothingEnabled = false;
       g.setTransform(A * cs, C * cs, B * cs, D * cs, c + A * (bake.x0 - p.x) + B * (bake.z0 - p.z), c + C * (bake.x0 - p.x) + D * (bake.z0 - p.z));
       g.drawImage(bake.cv, 0, 0); g.restore(); }
-    const quad = (x, z, hx, hz) => { g.beginPath(); [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].forEach(([ox, oz], i) => { const [qa, qb] = P(x + ox, z + oz); if (i) g.lineTo(qa, qb); else g.moveTo(qa, qb); }); g.closePath(); };
+    const quad = (x, z, hx, hz) => {
+      g.beginPath();
+      let [qa, qb] = P(x - hx, z - hz); g.moveTo(qa, qb);
+      [qa, qb] = P(x + hx, z - hz); g.lineTo(qa, qb);
+      [qa, qb] = P(x + hx, z + hz); g.lineTo(qa, qb);
+      [qa, qb] = P(x - hx, z + hz); g.lineTo(qa, qb);
+      g.closePath();
+    };
     if (st) {
       for (const B of st.buildings) { quad(B.x, B.z, B.hx, B.hz); g.fillStyle = ti ? '#16261f' : '#d6c4a4'; g.fill(); g.strokeStyle = ti ? '#4a9a70' : '#8a5a3a'; g.lineWidth = 1; g.stroke(); }
-      for (const d of (W.steps || []).concat(W.decks || [])) { if (d.dead) continue; quad(d.x, d.z, d.hx, d.hz); g.fillStyle = d.bridge ? (ti ? '#3c5a66' : '#c98a4a') : (ti ? '#2c4438' : '#f0dcae'); g.fill(); for (const r of d.ramps) { quad(r.x, r.z, r.hx, r.hz); g.globalAlpha = 0.55; g.fill(); g.globalAlpha = 1; } }
+      const drawDeckList = (/** @type {any[]} */ list) => {
+        for (const d of list) {
+          if (d.dead) continue;
+          quad(d.x, d.z, d.hx, d.hz);
+          g.fillStyle = d.bridge ? (ti ? '#3c5a66' : '#c98a4a') : (ti ? '#2c4438' : '#f0dcae');
+          g.fill();
+          for (const r of d.ramps) { quad(r.x, r.z, r.hx, r.hz); g.globalAlpha = 0.55; g.fill(); g.globalAlpha = 1; }
+        }
+      };
+      if (W.steps) drawDeckList(W.steps);
+      if (W.decks) drawDeckList(W.decks);
       g.strokeStyle = ti ? '#4affc8' : '#d8442f'; g.lineWidth = 1; g.setLineDash([2, 2]);
       for (const z of st.zips) { const [a0, b0] = P(z.a.x, z.a.z), [a1, b1] = P(z.b.x, z.b.z); g.beginPath(); g.moveTo(a0, b0); g.lineTo(a1, b1); g.stroke(); }
       g.setLineDash([]);

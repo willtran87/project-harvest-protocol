@@ -39,15 +39,29 @@ const GINGHAM = (() => { try { const d = new Uint8Array(4 * 4 * 4); for (let y =
 const RECT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
 const RECT_E = new THREE.EdgesGeometry(RECT);
 const coneGeo = (half) => new THREE.CircleGeometry(1, 18, -Math.PI / 2 - half, half * 2).rotateX(-Math.PI / 2);
+/** @type {Map<number, { cone: THREE.BufferGeometry, coneE: THREE.EdgesGeometry }>} */
+const CONE_CACHE = new Map();
+function getConePair(half) {
+  const key = Math.max(1, Math.round(half * 200));
+  let hit = CONE_CACHE.get(key);
+  if (!hit) {
+    const cone = coneGeo(key / 200);
+    hit = { cone, coneE: new THREE.EdgesGeometry(cone) };
+    CONE_CACHE.set(key, hit);
+  }
+  return hit;
+}
 
 class Shape {
   constructor(scene, war) {
     const g = (this.group = new THREE.Group());
+    this.matWar = mat(0.18);
+    this.matCozy = mat(0.18);
+    if (GINGHAM) this.matCozy.map = GINGHAM;
     /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
-    this.base = new THREE.Mesh(DISC, mat(0.18));
+    this.base = new THREE.Mesh(DISC, war ? this.matWar : this.matCozy);
     /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
     this.fill = new THREE.Mesh(DISC, mat(0.42));
-    if (!war && GINGHAM) this.base.material.map = GINGHAM; // set before it is ever drawn: a map added later is a different shader program, compiled at that moment (docs/PERFORMANCE.md, rule 3)
     /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
     this.edge = new THREE.Mesh(RING, mat(0.9));
     /** @type {THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>} */
@@ -58,15 +72,17 @@ class Shape {
     /** @type {any} */ this.h = null; this.half = 0; /** @type {THREE.BufferGeometry | null} */ this.cone = null; /** @type {THREE.EdgesGeometry | null} */ this.coneE = null;
   }
   shape(kind, half, war) {
-    { const map = war ? null : GINGHAM; if (this.base.material.map !== map) { this.base.material.map = map; this.base.material.needsUpdate = true; } }
+    const wantMat = war ? this.matWar : this.matCozy;
+    if (this.base.material !== wantMat) this.base.material = wantMat;
     if (kind === 'c') { this.base.geometry = DISC; this.fill.geometry = DISC; this.edge.geometry = war ? RING : DOILY; this.edge.visible = true; this.line.visible = false; }
     else if (kind === 'r') { this.base.geometry = RECT; this.fill.geometry = RECT; this.line.geometry = RECT_E; this.edge.visible = false; this.line.visible = true; }
     else {
-      if (!this.cone || !this.coneE || Math.abs(this.half - half) > 0.005) { if (this.cone) this.cone.dispose(); if (this.coneE) this.coneE.dispose(); this.cone = coneGeo(half); this.coneE = new THREE.EdgesGeometry(this.cone); this.half = half; }
+      const pair = getConePair(half);
+      this.cone = pair.cone; this.coneE = pair.coneE; this.half = half;
       this.base.geometry = this.cone; this.fill.geometry = this.cone; this.line.geometry = this.coneE; this.edge.visible = false; this.line.visible = true;
     }
   }
-  dispose(scene) { scene.remove(this.group); for (const m of [this.base, this.fill, this.edge, this.line]) m.material.dispose(); if (this.cone) this.cone.dispose(); if (this.coneE) this.coneE.dispose(); }
+  dispose(scene) { scene.remove(this.group); this.matWar.dispose(); this.matCozy.dispose(); for (const m of [this.fill, this.edge, this.line]) m.material.dispose(); }
 }
 
 export class Telegraphs {
@@ -75,7 +91,7 @@ export class Telegraphs {
   // compiles their programs and uploads their geometry and the first mark of a mission costs nothing.
   prewarm(n = 9) {
     const war = Theme.idx === 1;
-    while (this.pool.length < Math.min(n, MAX)) { const s = new Shape(this.game.scene, war), i = this.pool.length % 3; s.shape(i === 0 ? 'c' : i === 1 ? 'r' : 'k', 0.6, war ? 1 : 0); this.pool.push(s); }
+    while (this.pool.length < Math.min(n, MAX)) { const s = new Shape(this.game.scene, war), i = this.pool.length % 3; s.shape(i === 0 ? 'c' : i === 1 ? 'r' : 'k', 0.6, (this.pool.length === 1 ? !war : war) ? 1 : 0); this.pool.push(s); }
   }
   _add(h) {
     let s = this.pool.find((q) => !q.h);

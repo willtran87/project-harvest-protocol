@@ -103,10 +103,7 @@ export class VignetteScore {
   _musNoise(dur, gain, opts = {}) {
     const a = this.a;
     const dly = opts.t || 0, wet = opts.wet ?? 0.35;
-    a.noise(dur, gain, { t: dly, dest: a.mus, type: opts.type, f0: opts.f0, f1: opts.f1, q: opts.q, attack: opts.attack });
-    if (a.delay && wet > 0) {
-      a.noise(dur, gain * wet, { t: dly, dest: a.delay, type: opts.type, f0: opts.f0, f1: opts.f1, q: opts.q, attack: opts.attack });
-    }
+    a.noise(dur, gain, { t: dly, dest: a.mus, type: opts.type, f0: opts.f0, f1: opts.f1, q: opts.q, attack: opts.attack, wet });
   }
 
   /**
@@ -122,10 +119,7 @@ export class VignetteScore {
     const dly = opts.t || 0;
     const attack = opts.attack ?? 0.05;
     const wet = opts.wet ?? 0.55;
-    a.tone(type, f0, f1, dur, gain, { t: dly, dest: a.mus, attack, lp: opts.lp });
-    if (a.delay && wet > 0) {
-      a.tone(type, f0, f1, dur, gain * wet, { t: dly, dest: a.delay, attack, lp: opts.lp });
-    }
+    a.tone(type, f0, f1, dur, gain, { t: dly, dest: a.mus, attack, lp: opts.lp, wet });
   }
 
   /**

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDps, extSlots } from '../mech/parts.js';
 import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
-import { TRAITS, tierOf, tierCost, modText, SIG_DESC } from '../mech/species-data.js';
+import { TRAITS, tierOf, tierCost, SIG_DESC } from '../mech/species-data.js';
 import { limbText, limbSig } from '../mech/limb-sigs.js';
 import { headSigText, headSig } from '../mech/head-sigs.js';
 import { frameText, dashName, OPTIC, REACTOR, WEIGHT_PERK } from '../mech/frame-data.js';
@@ -20,7 +20,8 @@ import { clamp } from '../core/util.js';
 import { DEFAULT_BINDS, ECON } from '../core/save.js';
 import { MISSIONS } from '../data/missions.js';
 import { GROUPS, groupOf, groupSlots, roleOf, sheetStats, voc } from './ui.js';
-import { partChips, renderChip, againstTags, PAIRED_SLOT, isDefaultSlotPart, otherSideLabel } from './hangar-chips.js';
+import { partChips, pickRowChips, renderChip, againstTags, PAIRED_SLOT, isDefaultSlotPart, otherSideLabel } from './hangar-chips.js';
+import { previewBuildStats, formatSetLine, summarizeTradeoffs } from './hangar-tradeoffs.js';
 
 // The test range's level: flagged `bare`, so content, tram boarders and the rest leave it alone. It is not in MISSIONS and saves nothing.
 const RANGE = { id: 'range', bare: true, arena: 'patio', seed: 7, reward: 0, par: 0, layout: 'open', shape: 'arena', sets: ['statue', 'gazebo'], name: ['Test kitchen', 'Test range'], brief: ['', ''],
@@ -78,7 +79,6 @@ const CAPS = [
   { n: ['Appetite', 'Power'], used: 'power', max: 'powerOut', tip: 'What every part draws against what the core puts out. Over the limit, the frame cannot go out.' }];
 const SORTS = [['price', ['Price', 'Price']], ['stat', ['Best', 'Best']], ['weight', ['Portion', 'Load']], ['role', ['Kind', 'Role']], ['new', ['Newest', 'Newest']]];
 const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle']; // slots you can point at on the frame (tail and mantle only when the frame has one)
-const CARD_FIT = ['fa', 'f1', 'f2', 'f3', 'f4']; // the card's trims, mildest first (see _fitCard)
 // what "best" sorts by, for each kind of part
 const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99), dash: (p) => (p.dash ? -(p.dash.cd || 99) : -99), tail: (p) => (p.tv && p.tv.dmg) || 0, mantle: (p) => -(p.mv && p.mv.cd ? p.mv.cd : 99) };
 const ROLE_SCORE = { tough: (S) => S.armor + S.energy, fast: (S) => S.speed * 160 + S.regen * 4 + S.armor * 0.1, hitter: (S) => (S.dpsL + S.dpsR) * 4 + S.armor * 0.1 };
@@ -193,7 +193,20 @@ export class BuildScreen {
   }
   chips(/** @type {any} */ p) { return partChips(p, this.hs().slot, this.app.save.loadout, Theme.idx); }
   against(p) { return againstTags(p, Theme.idx); }
-  chipHtml(c) { return renderChip(c); }
+  chipHtml(c, detailed = false) { return renderChip(c, detailed); }
+  _isEquipped(slot, id) {
+    if (!id) return false;
+    const s = this.app.save;
+    if (slot === 'pilot') return s.pilot === id;
+    if (slot === 'ext') return s.exts.includes(id);
+    return s.loadout[slot] === id;
+  }
+  activePreviewId() {
+    const hs = this.hs(), B = hs.b;
+    if (B.hov) return B.hov;
+    if (B.sel && !this._isEquipped(hs.slot, B.sel)) return B.sel;
+    return null;
+  }
   // owned / in use / can buy / cannot: one badge, plus an optional hover/focus action pill on list rows
   badge(it, srt = false, withAct = false) {
     const s = this.app.save, ti = Theme.idx, mk = srt ? '<u class="srtm">⇅</u>' : '';
@@ -235,7 +248,10 @@ export class BuildScreen {
     if (B._lastSlot !== hs.slot) {
       B._lastSlot = hs.slot;
       clearTimeout(this._hiT); clearTimeout(this._lvT); this._hiT = 0; this._lvT = 0;
-      if (B.hov || this.trying) { B.hov = null; this.trying = ''; clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0; if (!B.prop) this.app.previewPart(null); }
+      const hadPv = !!(B.hov || B.sel || this.trying || this._growHov);
+      B.hov = null; B.sel = null; this.trying = ''; this._growHov = '';
+      clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0;
+      if (hadPv && !B.prop) this.app.previewPart(null);
     }
     const G = GROUPS.find((g) => g.id === hs.group) || GROUPS[0], gSlots = groupSlots(G);
     const slotName = (k) => (k === 'pilot' ? L('Driver', 'Pilot') : k === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : k === 'paint' ? w('paint') : SLOT_LABEL[k][ti]);
@@ -274,7 +290,7 @@ export class BuildScreen {
       }
       const note = hs.slot === 'ext' ? `<div class="bnote">${ti ? `Fit up to ${extSlots(s.loadout)} extensions. Bigger bodies have more sockets.` : `Pack up to ${EXT_SLOTS} extras. Pick one to put it in or take it out.`}</div>` : '';
       const lkey = [hs.slot, B.sort, B.q, JSON.stringify(hs.filt), JSON.stringify(B.fold || {})].join('|'), fresh = B.lkey !== undefined && B.lkey !== lkey; B.lkey = lkey;
-      body = `<div class="parts blist ${fresh ? 'fresh' : ''}" id="blist">${note}${this.listHtml(list)}</div><div class="bpos" id="bpos" aria-hidden="true"></div><div class="bdetail" id="bdetail"></div>`;
+      body = `<div class="parts blist ${fresh ? 'fresh' : ''}" id="blist">${note}${this.listHtml(list)}</div><div class="bpos" id="bpos" aria-hidden="true"></div>`;
     }
     return { rail, mainHtml: `<div class="bhead ${nS > 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}` };
   }
@@ -317,7 +333,7 @@ export class BuildScreen {
     const { rail, mainHtml } = this._leftParts();
     hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain">${mainHtml}</div></div>`));
     if (B.drawer) hub.append(el(this.drawerHtml()));
-    hub.append(el(`<div class="panel bright sheet ${B.hide ? 'away' : ''}" id="sheet"></div>`));
+    hub.append(el(`<div class="bright ${B.hide ? 'away' : ''}" id="bright"><div class="panel bdetail" id="bdetail"></div><div class="panel bsheet sheet" id="sheet"></div></div>`));
     hub.append(el(`<div class="bhint ${B.drawer ? 'under' : ''}" id="bhint">${this._hintInner()}</div>`));
     hub.append(el(`<div class="bmark hidden" id="bmark"><i></i><span></span></div>`));
     hub.append(el(`<div class="btabs panel hidden" id="btabs"></div>`));
@@ -340,7 +356,7 @@ export class BuildScreen {
     const rEl = bleft.querySelector('.brail'), mEl = bleft.querySelector('.bmain');
     if (rEl) rEl.innerHTML = rail;
     if (mEl) mEl.innerHTML = mainHtml;
-    const sheetEl = document.getElementById('sheet'); if (sheetEl) sheetEl.classList.toggle('away', !!B.hide);
+    const brEl = document.getElementById('bright'); if (brEl) brEl.classList.toggle('away', !!B.hide);
     const oldDr = document.getElementById('bdrawer'); if (oldDr) oldDr.remove();
     if (B.drawer) hub.append(el(this.drawerHtml()));
     const hintEl = document.getElementById('bhint') || hub.querySelector('.bhint');
@@ -352,7 +368,7 @@ export class BuildScreen {
     if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
     const tipEl = document.getElementById('btip'); if (tipEl) tipEl.classList.add('hidden');
     this.fitT = 0;
-    this.sheet(B.hov);
+    this.sheet();
     const newBl = document.getElementById('blist');
     if (newBl && prevScroll !== null) newBl.scrollTop = prevScroll;
     this._kickThumbs();
@@ -370,7 +386,8 @@ export class BuildScreen {
   }
   _placeTour() {
     const c = document.getElementById('bcoach'); if (!c || !c.dataset.at) return; const a = document.querySelector(c.dataset.at); if (!a) return;
-    const bl = document.getElementById('bleft'), hostR = (c.dataset.at === '.bslots' || c.dataset.at === '#blist') && bl ? bl.getBoundingClientRect() : a.getBoundingClientRect();
+    const bl = document.getElementById('bleft'), br = document.getElementById('bright');
+    const hostR = (c.dataset.at === '.bslots' || c.dataset.at === '#blist') && bl ? bl.getBoundingClientRect() : br ? br.getBoundingClientRect() : a.getBoundingClientRect();
     const r = a.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, cw = c.offsetWidth, ch = c.offsetHeight;
     const right = hostR.right + 12 + cw < W;
     c.style.left = clamp(right ? hostR.right + 12 : hostR.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
@@ -427,7 +444,8 @@ export class BuildScreen {
   _visThumbQueue() {
     const bleft = document.getElementById('bleft');
     if (!bleft) return null;
-    const hi = [...bleft.querySelectorAll('.bslots img[data-th], .bslots img[data-pth], #bdetail img[data-th], #bdetail img[data-pth], #bdetail img[data-needsw]')];
+    const hub = document.getElementById('hub') || bleft;
+    const hi = [...hub.querySelectorAll('#bleft .bslots img[data-th], #bleft .bslots img[data-pth], #bdetail img[data-th], #bdetail img[data-pth], #bdetail img[data-needsw]')];
     const bl = document.getElementById('blist');
     const lo = bl ? [...bl.querySelectorAll('img[data-th], img[data-pth], img[data-needsw]')] : [];
     const inView = [], outView = [];
@@ -439,7 +457,7 @@ export class BuildScreen {
         if (y >= top && y <= bot) inView.push(img); else outView.push(img);
       }
     }
-    return { bleft, hi, inView, outView };
+    return { bleft: hub, hi, inView, outView };
   }
   _renderThumbEl(/** @type {HTMLElement} */ bleft, /** @type {HTMLImageElement} */ img, paint) {
     const thId = img.dataset.th, pId = img.dataset.pth, swId = img.dataset.needsw;
@@ -492,7 +510,7 @@ export class BuildScreen {
     const renderImg = (/** @type {HTMLImageElement} */ img) => this._renderThumbEl(bleft, img, paint);
     const queue = [...hi, ...inView];
     if (queue.length) {
-      if (this._pressing) { this._kickThumbs(); return; }
+      if (this._pressing || this._hiT) { this._kickThumbs(); return; }
       const budget = Theme.idx ? 2.6 : 0.1;
       let first = true;
       for (const n of queue) {
@@ -504,7 +522,7 @@ export class BuildScreen {
       return;
     }
     if (this._bestWork) {
-      if (this._pressing) { this._kickThumbs(); return; }
+      if (this._pressing || this._hiT) { this._kickThumbs(); return; }
       const bw = this._bestWork;
       while (bw.i < bw.parts.length) {
         const p = bw.parts[bw.i++];
@@ -560,15 +578,16 @@ export class BuildScreen {
   }
   rowHtml(it, i) {
     const s = this.app.save, B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
-    if (it.type === 'part' && this.all && this.all.length > 6) { const sk = this.sortNow(it.p.kind, this.all);
+    if (it.type === 'part' && this.all && this.all.length > 6) {
+      const sk = this.sortNow(it.p.kind, this.all);
       if (sk === 'stat' || sk === 'weight') { lead = c.find((x) => x.id === (sk === 'stat' ? 'main' : 'weight')) || (sk === 'weight' ? { k: L('Portion', 'Load'), v: it.p.weight || 0 } : { k: L('Ready every', 'Cooldown'), v: '–' }); c = c.filter((x) => x !== lead); }
       else if (sk === 'role') { const r = roleOf(it.p); lead = { k: L('Kind', 'Role'), v: r ? r[Theme.idx] : '–' }; }
       else if (it.owned) lead = { k: 'Price', v: it.price.toLocaleString() };
       else priceLed = true;
-      if (lead) c = [{ ...lead, srt: true }, ...c]; }
-    c = c.slice(0, 3);
-    const desc = `<span class="bc one">${esc(it.desc)}</span>`, chips = c.map((x) => this.chipHtml(x)).join('');
-    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((s.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips;
+    }
+    c = lead ? [{ ...lead, srt: true }, ...pickRowChips(c, 2)] : pickRowChips(c, 3);
+    const desc = `<span class="bc one">${esc(it.desc)}</span>`, chips = c.map((x) => this.chipHtml(x, false)).join('');
+    const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((s.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s · ${esc(it.p.passive[Theme.idx])}</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips;
     const eager = i < 12 || !!it.eq;
     const thImg = it.type === 'pilot' ? this._imgHtml('pilot', it.id, 'th', eager) : it.type === 'part' ? this._imgHtml(it.p.kind === 'pattern' ? 'pattern' : 'part', it.id, 'th', eager) : '<span class="th"></span>';
     const t = it.type === 'part' && it.owned && it.p.forms ? tierOf(it.id) : 0;
@@ -578,101 +597,170 @@ export class BuildScreen {
   }
   detail() {
     const box = document.getElementById('bdetail'); if (!box) return;
-    const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, list = this.list || [];
+    const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, list = this.list || [], styleSlot = groupOf(hs.slot) === 'style';
     const it = list.find((x) => x.id === B.hov) || list.find((x) => x.id === B.sel) || list.find((x) => x.eq) || list[0];
-    if (!it) { box.innerHTML = ''; return; }
+    if (!it) { box.className = 'panel bdetail empty'; box.innerHTML = ''; return; }
     const p = it.p, extra = [], other = PAIRED_SLOT[hs.slot];
-    let chips = '', act = '';
+    let chips = '', act = '', purse = '';
     if (it.type === 'part') {
-      const pChips = this.chips(p);
-      chips = pChips.map((x) => this.chipHtml(x)).join('');
+      const pChips = styleSlot ? [] : this.chips(p);
+      chips = pChips.map((x) => this.chipHtml(x, true)).join('');
       const r = roleOf(p); if (r) extra.push(`<span class="tg role">${L('Kind', 'Role')}: ${esc(r[ti])}${p.def ? ` · ${esc(DEF_TEXT[p.def].n[ti])} +${p.defPts}` : ''}</span>`);
       else if (p.def) extra.push(`<span class="tg role">${esc(DEF_TEXT[p.def].n[ti])} +${p.defPts}</span>`);
       if (p.res) extra.push(`<span class="tg hi">${L('Shrugs off', 'Resists')} ${esc(Object.keys(p.res).map((k) => `${RES_TEXT[k].d[ti]} −${Math.round(p.res[k] * 100)}%`).join(', '))}</span>`);
       for (const a of this.against(p)) extra.push(`<span class="tg ${a.weak ? '' : 'hi'}">${esc(a.k)}: ${esc(a.v)}</span>`);
-      if (p.kind === 'wmod' && pChips.length) extra.push(`<span class="tg">${esc(pChips.map((x) => `${x.k} ${x.v}`).join(', '))}</span>`);
-      if (p.kind !== 'head' && p.kind !== 'core' && p.mod) extra.push(`<span class="tg">${esc(voc(modText(p.mod)))}</span>`);
       if (limbText(p.id)) extra.push(`<span class="tg hi">${esc(limbText(p.id, ti))}</span>`);
       if (headSigText(p.id, ti)) extra.push(`<span class="tg hi">${esc(headSigText(p.id, ti))}</span>`);
       if (frameText(p, ti)) extra.push(`<span class="tg hi">${esc(frameText(p, ti))}</span>`);
-      if (p.sig && p.mod) extra.push(`<span class="tg hi">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))} ${esc(voc(modText(p.mod)))}</span>`);
+      if (p.sig && p.sigKey) extra.push(`<span class="tg hi">${esc(voc(p.sig))}: ${esc(voc(SIG_DESC[p.sigKey] || ''))}</span>`);
       if (p.forms) { const t = tierOf(p.id); extra.push(`<span class="tg">${esc(p.forms[t] || '')} ${'★'.repeat(t)}${'☆'.repeat(3 - t)}</span>`); }
-      if (p.traits || p.kind === 'head' || p.kind === 'core') { const now = this._baseStats(), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
-        for (const t of p.traits || []) { if (!TRAITS[t]) continue; const a = (now.sets.find((x) => x.t === t) || { n: 0 }).n, b = then.sets.find((x) => x.t === t) || { n: 0, k: 0 }; extra.push(`<span class="tg set ${b.k ? 'hi' : ''}">${esc(TRAITS[t].n[ti])} ${L('set', 'set')}: ${b.n} ${L('of', 'of')} 4${b.n > a ? ' ▲' : ''} — ${b.k ? esc(voc(TRAITS[t].t[b.k - 1])) : L('wear two for a bonus', 'fit two for a bonus')}</span>`); }
-        if (then.kit && !now.kit) extra.push(`<span class="tg hi">${L('Matching set! +5% health', 'FULL KIT +5% hull')}</span>`); }
+      if (p.traits || p.kind === 'head' || p.kind === 'core') {
+        const now = this._baseStats(), then = it.eq ? now : sheetStats({ ...s.loadout, [hs.slot]: it.id }, s.pilot, s.exts);
+        for (const t of p.traits || []) {
+          if (!TRAITS[t]) continue;
+          const a = (now.sets.find((x) => x.t === t) || { n: 0 }).n;
+          const b = then.sets.find((x) => x.t === t) || { n: 0, k: 0 };
+          const line = formatSetLine(t, b.n, b.k, a, ti, voc);
+          if (line) extra.push(`<span class="tg set ${b.k ? 'hi' : ''}">${esc(line)}</span>`);
+        }
+        if (then.kit && !now.kit) extra.push(`<span class="tg hi">${L('Matching set! +5% health, +10% refill', 'FULL KIT +5% hull, +10% regen')}</span>`);
+      }
       const t = p.forms ? tierOf(p.id) : 3;
-      if (it.eq && p.forms && t < 3) { const cost = tierCost(p, t); act += `<button class="fbtn act ${s.scrap >= cost ? 'on' : 'no'}" data-b="grow" data-v="${it.id}" data-tip="${L('Grows it into its next form: better numbers, same part.', 'Upgrades it to the next tier: better numbers, same part.')}">${L('Grow into', 'Upgrade to')} ${esc(p.forms[t + 1] || '')} · <i class="coin"></i>${cost}</button>`; }
+      if (it.eq && p.forms && t < 3) {
+        const cost = tierCost(p, t);
+        act += `<button class="fbtn act ${s.scrap >= cost ? 'on' : 'no'}" data-b="grow" data-v="${it.id}" data-tip="${L('Point here to preview the next form on the sheet. Click to grow it.', 'Hover to preview next tier stats on the right. Click to upgrade.')}">${L('Grow into', 'Upgrade to')} ${esc(p.forms[t + 1] || '')} · <i class="coin"></i>${cost}</button>`;
+        if (s.scrap >= cost) purse = `<span class="dpurse">${L('Leaves', 'Leaves')} <i class="coin"></i>${(s.scrap - cost).toLocaleString()}</span>`;
+      }
       if (other && it.owned && s.loadout[other] !== it.id) act += `<button class="fbtn" data-b="takeother" data-v="${it.id}" data-tip="${esc(`${L('Put on', 'Fit to')} ${otherSideLabel(hs.slot, ti)}`)}">${/l$/.test(other) ? L('Wear L', 'Equip L') : L('Wear R', 'Equip R')}</button>`;
       if (other && it.eq && s.loadout[hs.slot] !== s.loadout[other]) act += `<button class="fbtn" data-b="swappair" data-tip="${L('Swap left and right hands', 'Swap left and right mounts')}">⇄ ${L('Swap L/R', 'Swap L/R')}</button>`;
-    } else if (it.type === 'pilot') { chips = `<span class="bc">${L('Always', 'Passive')} <b>${esc(p.passive[ti])}</b></span><span class="bc">${L('Ready every', 'Cooldown')} <b>${p.cd}s</b></span>`; }
-    if (!it.eq) act = `<button class="fbtn act ${it.owned || s.scrap >= it.price ? 'on' : 'no'}" data-b="take" data-v="${it.id}">${it.owned ? (it.type === 'ext' ? L('Pack it', 'Fit it') : L('Wear it', 'Equip')) : `${L('Buy and wear', 'Buy and equip')} · <i class="coin"></i>${it.price.toLocaleString()}`}</button>` + act;
-    else if (it.type === 'ext') act = `<button class="fbtn act" data-b="take" data-v="${it.id}">${L('Take it out', 'Remove')}</button>` + act;
-    if (it.type === 'part' && groupOf(hs.slot) !== 'style') act += `<button class="fbtn cmpb ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" aria-label="${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}" data-tip="${B.pin === it.id ? L('Put it down again (C)', 'Unpin (C)') : L('Compare: hold this one up beside another (C)', 'Compare: pin this against another (C)')}">⇄<span> ${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</span></button>`;
+    } else if (it.type === 'pilot') {
+      chips = `<span class="bc row"><span class="ck">[${esc(keyName((s.settings.binds || DEFAULT_BINDS).special))}] ${L('Special', 'Special')}</span><span class="cv"><b>${esc(p.special[ti])}</b> <i class="dl">${p.cd}s</i></span></span><span class="bc row"><span class="ck">${L('Always', 'Passive')}</span><span class="cv"><b>${esc(p.passive[ti])}</b></span></span>`;
+    } else if (it.type === 'ext') {
+      const cap = extSlots(s.loadout);
+      chips = `<span class="bc row"><span class="ck">${L('Pockets used', 'Sockets used')}</span><span class="cv"><b>${s.exts.length}/${cap}</b></span></span>`;
+    }
+    if (!it.eq) {
+      act = `<button class="fbtn act ${it.owned || s.scrap >= it.price ? 'on' : 'no'}" data-b="take" data-v="${it.id}">${it.owned ? (it.type === 'ext' ? L('Pack it', 'Fit it') : L('Wear it', 'Equip')) : `${L('Buy and wear', 'Buy and equip')} · <i class="coin"></i>${it.price.toLocaleString()}`}</button>` + act;
+      if (!it.owned && s.scrap >= it.price) {
+        purse = `<span class="dpurse" tabindex="0" data-tip="${esc(L('What remains in your jar after buying. Anything bought on this visit can be handed back for full price before you leave.', 'Scrap left after purchase. Refundable at full price until you leave the bay.'))}">${L('Leaves', 'Leaves')} <i class="coin"></i>${(s.scrap - it.price).toLocaleString()} · ${L('free return', 'refundable')}</span>`;
+      }
+    } else if (it.type === 'ext') {
+      act = `<button class="fbtn act" data-b="take" data-v="${it.id}">${L('Take it out', 'Remove')}</button>` + act;
+    }
+    if (it.type === 'part' && !styleSlot) act += `<button class="fbtn cmpb ${B.pin === it.id ? 'on' : ''}" data-b="pin" data-v="${it.id}" aria-label="${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}" data-tip="${B.pin === it.id ? L('Put it down again (C)', 'Unpin (C)') : L('Compare: hold this one up beside another (C)', 'Compare: pin this against another (C)')}">⇄<span> ${B.pin === it.id ? L('Unpin', 'Unpin') : L('Compare', 'Compare')}</span></button>`;
     const bt = (B.bought || []).find((x) => x.id === it.id);
     if (bt) act += `<button class="fbtn" data-b="sell" data-v="${it.id}" data-tip="${L('Bought on this visit, so the shop takes it back for what you paid. Once you leave the kitchen it is yours for good.', 'Bought this visit: returnable at full price until you leave the bay.')}">${L('Hand it back', 'Return')} · +<i class="coin"></i>${bt.price.toLocaleString()}</button>`;
     const why = this.reason(it).map((x) => `<div class="why" tabindex="0" data-tip="${esc(x)}">⚠ ${esc(x)}</div>`).join('');
     const pinned = it.type === 'part' && B.pin && PARTS[B.pin] && PARTS[B.pin].kind === p.kind ? PARTS[B.pin] : null;
     const pin = pinned && B.pin !== it.id ? this.compare(pinned, p) : '';
     const pinBar = pinned ? `<div class="bpin">📌 <span><b>${esc(pinned.name[ti])}</b> ${B.pin === it.id ? L('is held up. Point at another.', 'pinned. Pick another.') : '→'}</span><button class="fbtn" data-b="pin" data-v="${B.pin}">${L('Unpin', 'Unpin')}</button></div>` : '';
-    const previewing = it.type === 'part' && !it.eq && B.hov === it.id;
+    const activePv = this.activePreviewId();
+    const previewing = it.type === 'part' && !it.eq && activePv === it.id;
     const big = it.type === 'pilot' ? this._imgHtml('pilot', it.id, 'bigth') : it.type === 'part' ? this._imgHtml(it.p.kind === 'pattern' ? 'pattern' : 'part', it.id, 'bigth') : '';
     this.trying = previewing ? it.name : '';
-    const tagTips = extra.map((x) => x.replace(/<[^>]*>/g, ''));
-    for (let i = 0; i < extra.length; i++) { const m = /^<span class="([^"]*)">([\s\S]*)<\/span>$/.exec(extra[i]); if (!m || m[2].length < 58) continue; const cut = m[2].search(/ — | – |\. /); const short = cut > 3 ? m[2].slice(0, cut) : m[2].slice(0, 48).replace(/\s+\S*$/, ''); extra[i] = `<span class="${m[1]} more" tabindex="0" data-tip="${m[2].replace(/<[^>]*>/g, '')}">${short} …</span>`; }
-    if (extra.length > 3) { const rest = extra.splice(3); extra.push(`<span class="tg more" tabindex="0" data-tip="${rest.map((x) => { const t = / data-tip="([^"]*)"/.exec(x); return t ? t[1] : x.replace(/<[^>]*>/g, ''); }).join(' · ')}">+${rest.length} ${L('more', 'more')}</span>`); }
-    const allTags = tagTips.join(' · ');
-    box.className = 'bdetail' + (pin ? ' cmpmode' : '');
-    box.innerHTML = `${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}" tabindex="0" data-tip="${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}</div>${pin || (it.type === 'pilot' ? `<div class="dchips">${chips}</div>` : '')}${pin ? '' : `<div class="dtags">${extra.join('')}</div>`}`;
-    this._fitCard(box, allTags, tagTips.length);
+
+    const slLabel = hs.slot === 'pilot' ? L('Driver', 'Pilot') : hs.slot === 'ext' ? `${L('Extras', 'Extensions')} ${s.exts.length}/${extSlots(s.loadout)}` : SLOT_LABEL[hs.slot] ? SLOT_LABEL[hs.slot][ti] : '';
+    const stPill = !it.eq && activePv === it.id ? `<span class="pv">${B.hov ? L('Trying', 'PREVIEW') : L('Held', 'SELECTED')}</span>` : '';
+    const slotHead = slLabel ? `<div class="dslot"><span>${esc(slLabel)}</span>${stPill}</div>` : '';
+
+    let impactHtml = '';
+    if (!styleSlot && !pin) {
+      const growMode = !!(it.type === 'part' && it.eq && p.forms && tierOf(it.id) < 3);
+      const pv = previewBuildStats(s, hs.slot, it, sheetStats, ti, growMode);
+      const imp = summarizeTradeoffs(s, hs.slot, it, pv.base, pv.cur, pv.droppedExts, ti, voc);
+      if (imp.gains.length || imp.costs.length) {
+        const gFull = imp.gains.join(' · '), cFull = imp.costs.join(' · ');
+        const gShort = imp.gains.slice(0, 6).join(' · ') + (imp.gains.length > 6 ? ` (+${imp.gains.length - 6})` : '');
+        const cShort = imp.costs.slice(0, 6).join(' · ') + (imp.costs.length > 6 ? ` (+${imp.costs.length - 6})` : '');
+        const rows = [];
+        if (imp.gains.length) rows.push(`<div class="imp up"${imp.gains.length > 6 ? ` tabindex="0" data-tip="${esc(gFull)}"` : ''}><b>▲ ${growMode ? L('Next form', 'Next tier') : L('Gains', 'Gains')}:</b> <span>${esc(gShort)}</span></div>`);
+        if (imp.costs.length) rows.push(`<div class="imp dn"${imp.costs.length > 6 ? ` tabindex="0" data-tip="${esc(cFull)}"` : ''}><b>▼ ${it.type === 'ext' && it.eq ? L('If removed', 'If removed') : L('Trade-offs', 'Tradeoffs')}:</b> <span>${esc(cShort)}</span></div>`);
+        else if (!growMode && !(it.type === 'ext' && it.eq)) rows.push(`<div class="imp ok"><b>✓ ${L('No downsides', 'No penalties')}</b> <span>${L('pure step up on this frame', 'clean upgrade on current build')}</span></div>`);
+        impactHtml = `<div class="dsec"><h4>${growMode ? L('Next form', 'Next tier') : L('On your frame', 'Frame impact')}</h4><div class="dimpact">${rows.join('')}</div></div>`;
+      }
+    }
+    const statsLbl = it.type === 'pilot' ? L('Driver traits', 'Pilot traits') : it.type === 'ext' ? L('Socket space', 'Socket usage') : L('Part numbers', 'Part stats');
+    const statsBlk = !pin && chips ? `<div class="dsec dstats"><h4>${statsLbl}</h4><div class="dchips">${chips}</div></div>` : '';
+    const tagsBlk = !pin && extra.length ? `<div class="dsec dtraits"><h4>${L('Traits & sets', 'Passives & sets')}</h4><div class="dtags">${extra.join('')}</div></div>` : '';
+    const cmpBlk = pin ? `<div class="dsec"><h4>${L('Side by side', 'Comparison')}</h4>${pin}</div>` : '';
+
+    box.className = 'panel bdetail' + (pin ? ' cmpmode' : '');
+    box.innerHTML = `${slotHead}${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}" tabindex="0" data-tip="${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}${purse}</div>${cmpBlk || impactHtml}${statsBlk}${tagsBlk}`;
+    this._fitCard(box);
     this._kickThumbs();
   }
-  // The card has a fixed height (one that grew on hover made the list flicker), so its content is made to fit it, mildest trim
-  // first, measured rather than guessed: the Compare button keeps only its sign; the description goes from three lines to two, then one; the tags fold
-  // into one; each warning goes to one line; and last the picture and description step aside. Whatever is trimmed is whole in its tip.
-  _fitCard(box, allTags, nTags) {
-    const over = () => box.scrollHeight > box.clientHeight;
+  _fitCard(box) {
     const da = box.querySelector('.dact'), b0 = da && da.firstElementChild;
-    if (da && b0 && da.offsetHeight > b0.offsetHeight * 1.6) box.classList.add('f0'); // the buttons ran onto a second line
-    if (!over()) return;
-    box.classList.add('f0');
-    for (const c of CARD_FIT) { if (!over()) return; box.classList.add(c);
-      if (c === 'f2') { const t = box.querySelector('.dtags'); if (t && nTags > 1) t.innerHTML = `<span class="tg more" tabindex="0" data-tip="${allTags}">${nTags} ${L('notes', 'notes')} …</span>`; } }
-    if (over()) box.classList.add('scrolls'); // (a long comparison: the last resort is a card that scrolls, never one that cuts)
+    if (da && b0 && da.offsetHeight > b0.offsetHeight * 1.6) box.classList.add('f0');
   }
   compare(a, b) {
     const slot = this.hs().slot, save = this.app.save.loadout[slot];
-    const of = (p) => { const q = this.app.save.loadout; q[slot] = '__none'; const c = this.chips(p); q[slot] = save; return c; }; // raw numbers, no arrows
+    const of = (p) => { const q = this.app.save.loadout; q[slot] = '__none'; const c = this.chips(p); q[slot] = save; return c; };
     const A = of(a), Bc = of(b), keys = [...new Set([...A, ...Bc].map((x) => x.k))];
-    const rows = keys.map((k) => { const x = A.find((q) => q.k === k), y = Bc.find((q) => q.k === k); let d = ''; if (x && y && typeof x.a === 'number' && typeof y.a === 'number' && Math.abs(x.a - y.a) > 1e-6) { const up = (y.a > x.a) !== !!y.low; d = `<i class="${up ? 'up' : 'dn'}">${y.a > x.a ? '▲' : '▼'}</i>`; } return `<span class="cc"><span class="k">${esc(k)}</span> ${esc(x ? x.v : '–')} → <b>${esc(y ? y.v : '–')}</b>${d}</span>`; }).join(''); // pinned → this one, a number a cell
+    const rows = keys.map((k) => {
+      const x = A.find((q) => q.k === k), y = Bc.find((q) => q.k === k);
+      let d = '';
+      if (x && y && typeof x.a === 'number' && typeof y.a === 'number' && Math.abs(x.a - y.a) > 1e-6) {
+        const diff = y.a - x.a, abs = Math.abs(diff), up = (diff > 0) !== !!y.low;
+        const num = abs >= 10 || Number.isInteger(abs) ? String(Math.round(abs)) : abs.toFixed(1).replace(/\.0$/, '');
+        d = `<i class="${up ? 'up' : 'dn'}">${diff > 0 ? '+' : '−'}${num}</i>`;
+      }
+      return `<span class="cc"><span class="k">${esc(k)}</span><span class="cv">${esc(x ? x.v : '–')} → <b>${esc(y ? y.v : '–')}</b>${d}</span></span>`;
+    }).join('');
     return `<div class="cmp">${rows}</div>`;
   }
-  // the stat sheet; previewId shows what would change with that part fitted
-  sheet(previewId) {
+  /* Stat sheet: previews whole-frame changes for hovered/selected parts, pilots, extensions, quick-picks, and tier upgrades. */
+  sheet(previewId, skipDetail = false) {
     const sheet = document.getElementById('sheet'); if (!sheet) return;
     const app = this.app, s = app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, slot = hs.slot;
+    if (previewId === undefined) previewId = this.activePreviewId();
     const lo0 = s.loadout, prop = B.prop && B.prop.lo;
     const base = this._baseStats();
-    const cur = prop ? sheetStats(prop, s.pilot, s.exts) : previewId && SLOT_KIND[slot] && PARTS[previewId] ? sheetStats({ ...lo0, [slot]: previewId }, s.pilot, s.exts) : base;
+    let pv = null, pvItem = null, cur = base;
+    if (prop) {
+      cur = sheetStats(prop, s.pilot, s.exts);
+    } else if (this._growHov && PARTS[this._growHov]) {
+      pvItem = (this.list || []).find((x) => x.id === this._growHov) || { id: this._growHov, type: 'part', p: PARTS[this._growHov], name: PARTS[this._growHov].name[ti], eq: true };
+      pv = previewBuildStats(s, slot, pvItem, sheetStats, ti, true);
+      if (pv.cur !== pv.base) cur = pv.cur;
+    } else if (previewId) {
+      pvItem = (this.list || []).find((x) => x.id === previewId)
+        || (PARTS[previewId] ? { id: previewId, type: 'part', p: PARTS[previewId], name: PARTS[previewId].name[ti] }
+          : PILOTS[previewId] ? { id: previewId, type: 'pilot', p: PILOTS[previewId], name: PILOTS[previewId].name[ti] }
+            : EXTS[previewId] ? { id: previewId, type: 'ext', p: EXTS[previewId], name: EXTS[previewId].name[ti] } : null);
+      if (pvItem) {
+        pv = previewBuildStats(s, slot, pvItem, sheetStats, ti, false);
+        if (pv.cur !== pv.base) cur = pv.cur;
+      }
+    }
     const changed = cur !== base;
-    // The first time the build as worn passes 100% of what the legs carry: one note beside the meters saying that this is allowed,
-    // and what it costs. Shown once per save (save.tut.overHint), until it is acknowledged or the screen is left.
-    { const tut = s.tut || (s.tut = {});
+    {
+      const tut = s.tut || (s.tut = {});
       if (base.wstate === 'overloaded' && !tut.overHint) { tut.overHint = true; B.overNote = true; app.saveNow(); }
       let note = document.getElementById('bover'); const hub = document.getElementById('hub');
       if (B.overNote && !B.hide && hub && !document.getElementById('bcoach')) {
-        if (!note) { const lim = Math.round((base.loadMax / Math.max(1, base.load)) * 100);
+        if (!note) {
+          const lim = Math.round((base.loadMax / Math.max(1, base.load)) * 100);
           note = el(`<div class="panel bcoach bover lft" id="bover" role="status"><b>${L('Over the mark, and that is allowed', 'OVER 100% LOAD // PERMITTED')}</b><p>${ti ? `A frame may deploy carrying up to ${lim}% of its load. Above 100% it is slower, turns wide and its dash falls short; the further over, the worse. Past ${lim}% it cannot deploy.` : `A frame may go out carrying up to ${lim}% of its portion. Above 100% it is slower, turns wide and its dash falls short; the further over, the worse. Past ${lim}% it cannot go out.`}</p><span class="brw"><button class="fbtn on" data-b="overok">${L('Got it', 'OK')}</button></span></div>`);
-          note.addEventListener('click', (e) => this._click(e)); hub.append(note); }
-        const r = sheet.getBoundingClientRect(); note.style.left = Math.max(8, r.left - note.offsetWidth - 12) + 'px'; note.style.top = clamp(r.top + r.height * 0.14, 8, window.innerHeight - note.offsetHeight - 8) + 'px';
-      } else if (note) note.remove(); }
+          note.addEventListener('click', (e) => this._click(e)); hub.append(note);
+        }
+        const rHost = document.getElementById('bright') || sheet;
+        const r = rHost.getBoundingClientRect(); note.style.left = Math.max(8, r.left - note.offsetWidth - 12) + 'px'; note.style.top = clamp(r.top + r.height * 0.14, 8, window.innerHeight - note.offsetHeight - 8) + 'px';
+      } else if (note) note.remove();
+    }
     const tip = (r) => `data-tip="${esc(voc(r.tip))} ${ti ? `(Market: ${esc(r.n[0])})` : `(Other layer: ${esc(r.n[1])})`}" tabindex="0"`;
-    const row = (r) => { const a = base[r.k], b = cur[r.k]; let v = esc(r.f(b, cur)), cls = '';
-      if (Math.abs(b - a) > 1e-6) { const up = (b > a) !== !!r.low, bare = (x, S) => esc(r.f(x, S)).replace(/\s*[▲▼]+\s*$/, ''); cls = up ? 'up' : 'dn'; v = `<s>${bare(a, base)}</s> → <b>${bare(b, cur)}</b> ${b > a ? '▲' : '▼'}`; } // one arrow a row: a value's own marker is dropped while it is being compared
+    const row = (r) => {
+      const a = base[r.k], b = cur[r.k]; let v = esc(r.f(b, cur)), cls = '';
+      if (Math.abs(b - a) > 1e-6) {
+        const up = (b > a) !== !!r.low, bare = (x, S) => esc(r.f(x, S)).replace(/\s*[▲▼✓]+\s*$/, '');
+        cls = up ? 'up' : 'dn';
+        v = `<s>${bare(a, base)}</s> → <b>${bare(b, cur)}</b> ${b > a ? '▲' : '▼'}`;
+      }
       const bv = best && best[r.k], mk = Number.isFinite(bv) && Math.abs(bv - a) > 1e-6 ? `<u class="mk" style="left:${clamp((bv / r.max) * 100, 0, 100)}%" title="${esc(L('Best this spot can do with what is on the list', 'Best this slot can reach with any listed part'))}: ${esc(r.f(bv, cur))}"></u>` : '';
       const pn = plain && r.n[1] !== r.n[0] ? `<small>${esc(r.n[1])}</small>` : '';
-      return `<div class="srow ${cls}"><span class="k" ${tip(r)}>${esc(r.n[ti])}${pn}</span><div class="meter" data-rk="${r.k}"><i class="ghost" style="width:${clamp((Math.max(a, b) / r.max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / r.max) * 100, 0, 100)}%"></i>${mk}</div><span class="v">${v}</span></div>`; };
-    const plain = !ti && !!s.settings.plain; // plain names under the market's own, for anyone who would rather not learn them
-    // scale reference: the best each number can reach by changing only this slot (cached per slot for the build, sliced over frames when cold)
+      return `<div class="srow ${cls}"><span class="k" ${tip(r)}>${esc(r.n[ti])}${pn}</span><div class="meter" data-rk="${r.k}"><i class="ghost" style="width:${clamp((Math.max(a, b) / r.max) * 100, 0, 100)}%"></i><i style="width:${clamp((Math.min(a, b) / r.max) * 100, 0, 100)}%"></i>${mk}</div><span class="v">${v}</span></div>`;
+    };
+    const plain = !ti && !!s.settings.plain;
     let best = null;
     if (SLOT_KIND[slot] && groupOf(slot) !== 'style') {
       const buildK = JSON.stringify(lo0) + '|' + s.pilot + '|' + s.exts.join();
@@ -690,43 +778,85 @@ export class BuildScreen {
         this._kickThumbs();
       }
     }
-    // Portion / Load has a paid-for zone past its mark: the meter runs to the hard limit, with the 100% mark drawn on it.
-    const WST = { light: [L('Light', 'LIGHT'), L('a touch quicker on its feet', 'speed and turning up')], balanced: [L('Balanced', 'BALANCED'), L('moves as the legs intend', 'nominal mobility')], heavy: [L('Heavy', 'HEAVY'), L('slower to get going, dash comes back later', 'speed down, dash recovery slower')],
-      overloaded: [L('Over-full', 'OVERLOADED'), L('much slower, wide turns, short dashes', 'speed, turning and dash cut hard')], illegal: [L('Too much', 'OVER LIMIT'), L('it cannot go out like this', 'cannot deploy')] };
-    const cap = (c) => { const u = cur[c.used], m = cur[c.max], u0 = base[c.used], hard = c.hard ? cur[c.hard] : m, over = u > hard, soft = !over && u > m, mark = c.hard ? (m / hard) * 100 : 0;
-      const row = `<div class="srow cap ${over ? 'over' : soft ? 'soft' : ''}"><span class="k" ${tip(c)}>${over || soft ? '⚠ ' : ''}${esc(c.n[ti])}</span><div class="meter ${over ? 'over' : soft ? 'soft' : ''}${c.hard ? ' zoned' : ''}"><i style="width:${clamp((u / hard) * 100, 0, 100)}%"></i>${c.hard ? `<u class="softz" style="left:${mark}%"></u><u class="mark" style="left:${mark}%"></u>` : ''}</div><span class="v">${u !== u0 ? `<s>${u0}</s> → ` : ''}<b>${u}</b>/${m}${over ? ` <em>${L('over by', 'over by')} ${u - hard}</em>` : ''}</span></div>`;
-      if (!c.hard) return row;
+    const WST = {
+      light: [L('Light', 'LIGHT'), L('a touch quicker on its feet', 'speed and turning up')],
+      balanced: [L('Balanced', 'BALANCED'), L('moves as the legs intend', 'nominal mobility')],
+      heavy: [L('Heavy', 'HEAVY'), L('slower to get going, dash comes back later', 'speed down, dash recovery slower')],
+      overloaded: [L('Over-full', 'OVERLOADED'), L('much slower, wide turns, short dashes', 'speed, turning and dash cut hard')],
+      illegal: [L('Too much', 'OVER LIMIT'), L('it cannot go out like this', 'cannot deploy')],
+    };
+    const cap = (c) => {
+      const u = cur[c.used], m = cur[c.max], u0 = base[c.used], hard = c.hard ? cur[c.hard] : m, over = u > hard, soft = !over && u > m, mark = c.hard ? (m / hard) * 100 : 0;
+      const rowHtml = `<div class="srow cap ${over ? 'over' : soft ? 'soft' : ''}"><span class="k" ${tip(c)}>${over || soft ? '⚠ ' : ''}${esc(c.n[ti])}</span><div class="meter ${over ? 'over' : soft ? 'soft' : ''}${c.hard ? ' zoned' : ''}"><i style="width:${clamp((u / hard) * 100, 0, 100)}%"></i>${c.hard ? `<u class="softz" style="left:${mark}%"></u><u class="mark" style="left:${mark}%"></u>` : ''}</div><span class="v">${u !== u0 ? `<s>${u0}</s> → ` : ''}<b>${u}</b>/${m}${over ? ` <em>${L('over by', 'over by')} ${u - hard}</em>` : ''}</span></div>`;
+      if (!c.hard) return rowHtml;
       const st = cur.wstate || 'balanced', st0 = base.wstate || st, W = WST[st], pct = Math.round((cur.mob || 1) * 100), pct0 = Math.round((base.mob || 1) * 100);
-      // one word and one number; the sentence is in the tip
-      return row + `<div class="wstate ws-${st}" aria-live="polite" tabindex="0" data-tip="${esc(W[0])}: ${esc(W[1])}. ${L('How quick it is on its feet next to an empty frame.', 'Mobility against an unladen frame.')}"><b>${st !== st0 ? `<s>${esc(WST[st0][0])}</s> → ` : ''}${esc(W[0])}</b>${st === 'illegal' ? '' : ` <span>${pct !== pct0 ? `${pct0}% → ` : ''}${pct}%</span>`}</div>`; };
-    const binds = { ...DEFAULT_BINDS, ...(s.settings.binds || {}) }, P = cur.parts, pilot = PILOTS[s.pilot];
+      return rowHtml + `<div class="wstate ws-${st}" aria-live="polite" tabindex="0" data-tip="${esc(W[0])}: ${esc(W[1])}. ${L('How quick it is on its feet next to an empty frame.', 'Mobility against an unladen frame.')}"><b>${st !== st0 ? `<s>${esc(WST[st0][0])}</s> → ` : ''}${esc(W[0])}</b>${st === 'illegal' ? '' : ` <span>${pct !== pct0 ? `${pct0}% → ` : ''}${pct}%</span>`}</div>`;
+    };
+    const binds = { ...DEFAULT_BINDS, ...(s.settings.binds || {}) }, P = cur.parts;
+    const curPilotId = pvItem && pvItem.type === 'pilot' && PILOTS[pvItem.id] ? pvItem.id : s.pilot;
+    const pilot = PILOTS[curPilotId] || PILOTS[s.pilot];
+    const curExts = pv ? pv.nextExts : s.exts;
     const key = (k, what, sub) => `<span class="bkey" data-tip="${esc(k)}: ${esc(what)}${sub ? ' · ' + esc(sub) : ''}" tabindex="0"><kbd>${esc(k)}</kbd><span>${esc(what)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></span>`;
     const dashN = dashName(cur.dash.type, ti);
     const keys = [key(L('Left click', 'LMB'), P.wl.name[ti]), key(L('Right click', 'RMB'), P.wr.name[ti]), key(keyName(binds.sprint), L('Hustle', 'Sprint'), '14/s'), key(keyName(binds.dash), dashN, cur.dash.cd.toFixed(1) + 's · ' + Math.round(cur.dash.cost)), key(keyName(binds.special), pilot.special[ti], pilot.cd + 's')];
     if (P.bl && P.bl.bk !== 'none') keys.push(key(keyName(binds.packL), P.bl.name[ti], P.bl.cd ? P.bl.cd + 's' : ''));
     if (P.br && P.br.bk !== 'none') keys.push(key(keyName(binds.packR), P.br.name[ti], P.br.cd ? P.br.cd + 's' : ''));
-    // talents and sets, each with what it does in a line: nothing to hover for
+
     const tal = [], sets = [], tr = (n, d, hi) => `<div class="trait ${hi ? 'hi' : ''}"><b>${esc(n)}</b> <span>${esc(d)}</span></div>`;
-    for (const id of s.exts) tal.push(tr(EXTS[id].name[ti], EXTS[id].desc[ti]));
+    for (const id of curExts) if (EXTS[id]) tal.push(tr(EXTS[id].name[ti], EXTS[id].desc[ti], !s.exts.includes(id)));
     for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
     { const hs0 = P.head && headSig(P.head.id); if (hs0) tal.push(tr(hs0.n[ti], hs0.d[ti], true)); }
     for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
-    for (const q of [cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true)); // the head's optic, the core's reactor, the weight perk
-    for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) sets.push(tr(`${TRAITS[x.t].n[ti]} ${x.n}/4`, x.k ? voc(TRAITS[x.t].t[x.k - 1]) : L('One more for a bonus.', 'One more for a bonus.'), !!x.k));
-    if (cur.kit) sets.push(tr(L('Matching set', 'Full kit'), L('+5% health · driver special −20% wait', '+5% hull · pilot special −20% cooldown'), true));
+    for (const q of [cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true));
+    const bSetMap = new Map((base.sets || []).map((q) => [q.t, q.n]));
+    for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) {
+      const prevN = bSetMap.get(x.t) ?? x.n;
+      const target = x.n >= 4 ? 6 : 4, need = Math.max(0, (x.k === 0 ? 4 : 6) - x.n);
+      const dMark = x.n > prevN ? ' ▲' : x.n < prevN ? ' ▼' : '';
+      const effect = x.k >= 2 ? voc(TRAITS[x.t].t[1]) : x.k === 1 ? `${voc(TRAITS[x.t].t[0])} · ${need} more for 6pc` : `${need} more for 4pc: ${voc(TRAITS[x.t].t[0])}`;
+      sets.push(tr(`${TRAITS[x.t].n[ti]} ${x.n}/${target}${dMark}`, effect, !!x.k));
+    }
+    if (cur.kit) sets.push(tr(L('Matching set', 'Full kit'), L('+5% health · +10% refill', '+5% hull · +10% regen'), true));
     if (Math.abs((cur.scrapMul || 1) - 1) > 1e-6) tal.push(tr(w('scrap'), `×${cur.scrapMul.toFixed(2)} ${L('from every order', 'from every mission')}`));
     if (Math.abs((cur.backCdMul || 1) - 1) > 1e-6) tal.push(tr(L('Pack wait', 'Back unit cooldown'), `×${cur.backCdMul.toFixed(2)}`));
-    // one line for the whole build
+
     const word = (v, lo, hi, a, b, c) => (v < lo ? a : v > hi ? c : b);
     const read = [word(cur.armor, 1000, 1500, L('Light', 'Light'), L('Solid', 'Solid'), L('Sturdy', 'Tough')), word(cur.speed, 7.5, 10, L('slow', 'slow'), L('steady', 'steady'), L('nippy', 'fast')),
       word(cur.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(cur.dpsL + cur.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower')), ...(cur.def && cur.def.type ? [DEF_TEXT[cur.def.type].build[ti].toLowerCase()] : [])].join(', ');
-    if (cur.def && cur.def.type) tal.push(tr(DEF_TEXT[cur.def.type].build[ti], DEF_TEXT[cur.def.type].d[ti], true)); // the defence the build leans to, and what it is for
+    if (cur.def && cur.def.type) tal.push(tr(DEF_TEXT[cur.def.type].build[ti], DEF_TEXT[cur.def.type].d[ti], true));
     if (resLine(cur, ti)) tal.push(tr(L('Shrugs off', 'Resists'), resLine(cur, ti).replace(/^[^:]*: /, '')));
     const grp = groupOf(slot || 'head');
     const warn = [];
-    if (cur.overweight) warn.push(L('Too heavy! Those legs cannot carry all that.', 'OVERWEIGHT — legs cannot carry this load.'));    if (cur.overpower) warn.push(L('Too hungry! The body cannot feed all that.', 'POWER DEFICIT — core output exceeded.'));
+    if (cur.overweight) warn.push(L('Too heavy! Those legs cannot carry all that.', 'OVERWEIGHT — legs cannot carry this load.'));
+    if (cur.overpower) warn.push(L('Too hungry! The body cannot feed all that.', 'POWER DEFICIT — core output exceeded.'));
+    if (pv && pv.droppedExts.length && slot === 'core') {
+      warn.push(`${L('Fewer pockets: drops', 'Fewer sockets: unfits')} ${pv.droppedExts.map((id) => EXTS[id]?.name[ti] || id).join(', ')}.`);
+    }
     const say = this.say && this.say.t > 0 ? tx(this.say.pair) : this.ui._tabsLine(base);
-    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>`;
+
+    let cmpBar = '', diffBlk = '';
+    if (changed && pv && pvItem) {
+      const held = !B.hov && !!B.sel && !this._growHov;
+      const clr = held ? `<button class="fbtn" data-b="clearsel" data-tip="${L('Put back what you are wearing (Esc)', 'Clear preview (Esc)')}" aria-label="Clear preview">×</button>` : '';
+      if (pv.mode === 'grow') {
+        const nxt = pvItem.p && pvItem.p.forms ? pvItem.p.forms[tierOf(pvItem.id) + 1] || pvItem.name : pvItem.name;
+        cmpBar = `<div class="scmp"><span class="pv">${L('Next form', 'NEXT TIER')}</span><span><s>${esc(pv.replacedName)}</s> → <b>${esc(nxt)}</b></span></div>`;
+      } else if (pv.mode === 'remove') {
+        cmpBar = `<div class="scmp"><span class="pv">${L('If removed', 'IF REMOVED')}</span><span>− <b>${esc(pvItem.name)}</b></span></div>`;
+      } else if (pv.mode === 'add') {
+        const rep = pv.droppedExts.length ? ` <em>(${L('replaces', 'replaces')} ${esc(EXTS[pv.droppedExts[0]]?.name[ti] || '')})</em>` : '';
+        cmpBar = `<div class="scmp"><span class="pv">${held ? L('Held', 'SELECTED') : L('Trying', 'PREVIEW')}</span><span>+ <b>${esc(pvItem.name)}</b>${rep}</span>${clr}</div>`;
+      } else {
+        cmpBar = `<div class="scmp"><span class="pv">${held ? L('Held', 'SELECTED') : L('Trying', 'PREVIEW')}</span><span>${pv.replacedName ? `<s>${esc(pv.replacedName)}</s> → ` : '+ '}<b>${esc(pvItem.name)}</b></span>${clr}</div>`;
+      }
+      const imp = summarizeTradeoffs(s, slot, pvItem, base, cur, pv.droppedExts, ti, voc);
+      if (imp.abilityDiff.length) {
+        const dRows = imp.abilityDiff.slice(0, 4).map((d) => `<div class="trait ${d.dir}"><b>${d.dir === 'up' ? '+' : '−'} ${esc(d.title)}</b> <span>${esc(d.detail)}</span></div>`).join('');
+        diffBlk = `<div class="sblk sdiff"><h4>${L('Passives & sets', 'Passives & sets')}</h4>${dRows}</div>`;
+      }
+    }
+
+    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>${cmpBar}`;
     const setsBlk = sets.length ? `<div class="sblk ssets"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : '';
     const traits = tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : '';
     const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>${grp === 'style' ? '' : setsBlk}`;
@@ -742,8 +872,9 @@ export class BuildScreen {
           : `<div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
       mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Flair')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Nothing here changes how the outfit serves. Point at a coat or a flair to see it on.', 'Cosmetic only: no stat changes. Hover a finish or flair to preview it.')}</div></div>${paintBlk}`;
     } else {
-      const tune = grp === 'tuning' ? `<div class="sblk"><h4>${L('What this spot changes', 'What this slot changes')}</h4>${slot === 'pilot' ? tr(pilot.special[ti], `${keyName(binds.special)} · ${pilot.cd}s`, true) + tr(L('Always', 'Passive'), pilot.passive[ti]) : slot === 'dash' ? tr(dashN, `${keyName(binds.dash)} · ${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}`, true) : tr(SLOT_LABEL[slot] ? SLOT_LABEL[slot][ti] : '', PARTS[lo0[slot]] ? PARTS[lo0[slot]].desc[ti] : '', true)}</div>` : '';
-      mid = tune + BLOCKS.map((b, bi) => {
+      const tunePart = SLOT_KIND[slot] && PARTS[previewId && PARTS[previewId] ? previewId : lo0[slot]];
+      const tune = grp === 'tuning' ? `<div class="sblk"><h4>${L('What this spot changes', 'What this slot changes')}</h4>${slot === 'pilot' ? tr(pilot.special[ti], `${keyName(binds.special)} · ${pilot.cd}s`, true) + tr(L('Always', 'Passive'), pilot.passive[ti]) : slot === 'dash' ? tr(dashN, `${keyName(binds.dash)} · ${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}`, true) : slot === 'ext' && pvItem && EXTS[pvItem.id] ? tr(pvItem.name, EXTS[pvItem.id].desc[ti], true) : tr(SLOT_LABEL[slot] ? SLOT_LABEL[slot][ti] : '', tunePart ? tunePart.desc[ti] : '', true)}</div>` : '';
+      mid = diffBlk + tune + BLOCKS.map((b, bi) => {
         const tg = b.tag ? b.tag(cur, ti) : '', ft = b.foot ? b.foot(cur, ti) : '';
         const visRows = bi === 1 ? b.rows.filter((r) => (base[r.k] || 0) > 1e-6 || (cur[r.k] || 0) > 1e-6) : b.rows;
         const bodyRows = visRows.length ? visRows.map(row).join('') : `<div class="bnote dres">${L('No special guard fitted.', 'No active defence bonus.')}</div>`;
@@ -760,7 +891,7 @@ export class BuildScreen {
     const bl = /** @type {any} */ (document.getElementById('blist'));
     if (bl && B.at !== slot) { B.at = slot; bl.scrollTop = B.scroll[slot] || 0; B.kb = -1; }
     if (bl && !bl._sc) { bl._sc = 1; bl.addEventListener('scroll', () => { B.scroll[this.hs().slot] = bl.scrollTop; this._pulsePos(); this._kickThumbs(); }); }
-    this.detail();
+    if (!skipDetail) this.detail();
     if (B.pop) setTimeout(() => { B.pop = null; }, 0);
   }
   _applyBestMarks(best) {
@@ -793,9 +924,21 @@ export class BuildScreen {
   }
   _fillThumbs() {
     const s = this.app.save;
-    for (const n of document.querySelectorAll('[data-oth]')) { const elN = /** @type {HTMLElement} */ (n), b = s.builds && s.builds[+(elN.dataset.oth || 0)]; if (!b) continue; const k = Theme.idx + JSON.stringify([b.loadout, b.paint]); let u = this.thumbs.get(k);
-      if (!u) { try { u = frameThumb(b.loadout, { paint: b.paint, size: 96 }); } catch (e) { u = ''; } this.thumbs.set(k, u); }
-      if (u) n.innerHTML = `<img src="${u}" alt="">`; }
+    for (const n of document.querySelectorAll('[data-oth]')) {
+      const elN = /** @type {HTMLElement} */ (n), b = s.builds && s.builds[+(elN.dataset.oth || 0)];
+      if (!b) continue;
+      const k = Theme.idx + JSON.stringify([b.loadout, b.paint]);
+      let u = this.thumbs.get(k);
+      if (u !== undefined) {
+        if (u && !n.firstChild) n.innerHTML = `<img src="${u}" alt="">`;
+        continue;
+      }
+      try { u = frameThumb(b.loadout, { paint: b.paint, size: 96 }); } catch (e) { u = ''; }
+      this.thumbs.set(k, u);
+      if (u) n.innerHTML = `<img src="${u}" alt="">`;
+      requestAnimationFrame(() => { if (document.getElementById('bdrawer')) this._fillThumbs(); });
+      return;
+    }
   }
   snapshot() { const s = this.app.save, B = this.hs().b; return JSON.stringify({ loadout: s.loadout, paint: s.paint, pilot: s.pilot, exts: s.exts, bought: (B.bought || []).map((x) => x.id) }); }
   // Hand back something bought on this visit, for what was paid. Whatever it replaced goes back on.
@@ -849,8 +992,9 @@ export class BuildScreen {
   // ---------------- actions ----------------
   take(id) {
     const app = this.app, s = app.save, hs = this.hs(), B = hs.b, it = (this.list || []).find((x) => x.id === id); if (!it) return;
-    if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(['A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.']); this.shake(id); this.sheet(null); return; }
-    this.push(); const bought = !it.owned; B.sel = id; B.selLock = 0; B.pop = id; B.hov = null; B.ask = false;
+    if (!it.owned && s.scrap < it.price) { app.audio.play('error'); B.sel = id; this.tabs(['A few more coins and it is yours. I will keep it on the shelf.', 'Insufficient funds. Item held in stock.']); this.shake(id); this.sheet(id); return; }
+    this.push(); const bought = !it.owned, removingExt = it.type === 'ext' && !!it.eq;
+    B.sel = removingExt ? null : id; B.selLock = 0; B.pop = id; B.hov = null; B.ask = false; this._growHov = '';
     clearTimeout(this._pvT); clearTimeout(this._dmT); clearTimeout(this._hiT); clearTimeout(this._lvT);
     this._pvT = 0; this._hiT = 0; this._lvT = 0;
     if (it.type === 'part') this.fitted = { t: 1.1, name: it.name, slot: hs.slot };
@@ -864,27 +1008,31 @@ export class BuildScreen {
   _closeMenu() { const B = this.hs().b; B.menu = false; const m = document.getElementById('bmenu'); if (m) m.remove(); const b = document.querySelector('.bmore'); if (b) { b.classList.toggle('on', !!B.drawer); b.setAttribute('aria-expanded', 'false'); } }
   shake(id) { const n = /** @type {HTMLElement | null} */ (document.querySelector(`.prow[data-v="${id}"]`)); if (n) { n.classList.remove('shake'); void n.offsetWidth; n.classList.add('shake'); } }
   _click(e) {
-    const iT = e.target.closest('input, select'); if (iT) return;
-    const t = e.target.closest('[data-b]'); if (!t || t.disabled) return;
-    const a = t.dataset.b, v = t.dataset.v, app = this.app, ui = this.ui, hs = this.hs(), B = hs.b, s = app.save;
+    const et = e.target instanceof Element ? e.target : null; if (!et) return;
+    const iT = et.closest('input, select'); if (iT) return;
+    const t = /** @type {HTMLElement | null} */ (et.closest('[data-b]')); if (!t || /** @type {any} */ (t).disabled) return;
+    const a = t.dataset.b || '', v = t.dataset.v || '', app = this.app, ui = this.ui, hs = this.hs(), B = hs.b, s = app.save;
     app.audio.init(); app.audio.play('click');
     if (B.menu && a !== 'menu') this._closeMenu();
     switch (a) {
-      case 'row': { const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +t.dataset.i;
+      case 'row': {
+        const it = (this.list || []).find((x) => x.id === v); if (!it) break; B.kb = +(t.dataset.i || 0);
         const now = performance.now(), dbl = this._rcId === v && now - (this._rcAt || 0) < 420; this._rcId = v; this._rcAt = now;
         if (it.type === 'ext' && it.owned) { this.take(v); break; }
         if (it.owned && !it.eq) { this.take(v); break; }
         if (!it.owned && (dbl || B.sel === v) && s.scrap >= it.price) { this.take(v); break; }
         clearTimeout(this._hiT); clearTimeout(this._lvT); this._hiT = 0; this._lvT = 0;
-        B.sel = v; B.selLock = now + 900; B.hov = v;
+        B.sel = v; B.selLock = now + 900; B.hov = v; this._growHov = '';
         this.seen(v); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); t.classList.add('sel');
-        this.sheet(it.type === 'part' ? v : null);
-        if (it.type === 'part') app.previewPart(hs.slot, v);
-        break; }
+        this.sheet(v);
+        if (it.type === 'part') app.previewPart(hs.slot, !it.eq ? v : null);
+        break;
+      }
+      case 'clearsel': B.sel = null; B.hov = null; this._growHov = ''; app.previewPart(null); for (const n of document.querySelectorAll('.prow.sel')) n.classList.remove('sel'); this.sheet(null); break;
       case 'take': this.take(v); break;
       case 'takeother': { const other = PAIRED_SLOT[hs.slot]; if (other && PARTS[v] && s.owned.includes(v)) { this.push(); this.fitted = { t: 1.1, name: PARTS[v].name[Theme.idx], slot: other }; app.pickPart(other, v); } break; }
       case 'swappair': { const other = PAIRED_SLOT[hs.slot]; if (other && s.loadout[hs.slot] !== s.loadout[other]) { this.push(); const tmp = s.loadout[hs.slot]; s.loadout[hs.slot] = s.loadout[other]; s.loadout[other] = tmp; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.3; app.audio.play('equip'); app.saveNow(); ui.renderHub(); } break; }
-      case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); if (s.scrap < cost) { app.audio.play('error'); this.tabs([`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`]); this.sheet(null); break; } this.tabs(['Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.']); B.pop = v; app.pickPart(hs.slot, v); break; }
+      case 'grow': { const p = PARTS[v], cost = tierCost(p, tierOf(v)); this._growHov = ''; if (s.scrap < cost) { app.audio.play('error'); this.tabs([`Growing costs ${cost} coins. Not yet.`, `Upgrade cost ${cost}. Insufficient.`]); this.sheet(null); break; } this.tabs(['Look at it grow. It will need a bigger shelf.', 'Tier raised. Recalibrating.']); B.pop = v; app.pickPart(hs.slot, v); break; }
       case 'pin': B.pin = B.pin === v ? null : v; this.detail(); break;
       case 'toeq': this.toEquipped(); break;
       case 'sort': { const kind = SLOT_KIND[hs.slot], ok = this.sortsFor(kind, this.all); B.sort = ok[(ok.indexOf(this.sortNow(kind, this.all)) + 1) % ok.length]; ui.renderHub(); break; }
@@ -902,9 +1050,9 @@ export class BuildScreen {
       case 'hintok': (s.tut || (s.tut = {})).hangarHint = true; app.saveNow(); ui.renderHub(); break;
       case 'tournext': if ((B.tour || 0) >= 2) { (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); } else B.tour = (B.tour || 0) + 1; ui.renderHub(); break;
       case 'tourskip': (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); ui.renderHub(); break;
-      case 'spage': B.spage = v; this.sheet(B.hov); break;
-      case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(B.hov); break;
-      case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
+      case 'spage': B.spage = v; this.sheet(); break;
+      case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(); break;
+      case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k || ''; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
       case 'undo': if (B.undo.length) this.restore(B.undo.pop()); break;
       case 'reset': if (B.base && B.base !== this.snapshot()) { this.push(); this.restore(B.base); } break;
       case 'hide': B.hide = !B.hide; ui.renderHub(); break;
@@ -931,22 +1079,33 @@ export class BuildScreen {
   leave() { const hs = this.hs(); hs.b.base = null; hs.b.undo = []; hs.b.bought = []; hs.b.drawer = ''; hs.tab = 'missions'; this.ui.renderHub(); }
   activate(n) { if (!n) return false; const B = this.hs().b, it = (this.list || []).find((x) => x.id === n.dataset.v); if (it && !it.owned && B.sel === it.id) { const b = /** @type {HTMLElement | null} */ (document.querySelector('#bdetail [data-b="take"]')); if (b) { b.click(); return true; } } n.click(); return true; }
   _over(e, on) {
-    if (e.target.closest && e.target.closest('.topbar')) return;
-    const B = this.hs().b, tp = e.target.closest('[data-tip]'), tipEl = document.getElementById('btip');
-    if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { tipEl.textContent = tp.dataset.tip; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && !tp.contains(e.relatedTarget)) tipEl.classList.add('hidden'); }
-    const st = e.target.closest('.bslots .slot'); if (st) { this.tabHov = on ? st.dataset.v : null; }
+    const et = e.target instanceof Element ? e.target : null;
+    if (!et || et.closest('.topbar')) return;
+    const B = this.hs().b, tp = /** @type {HTMLElement | null} */ (et.closest('[data-tip]')), tipEl = document.getElementById('btip');
+    const rel = e.relatedTarget instanceof Element ? /** @type {HTMLElement} */ (e.relatedTarget) : null;
+    if (tipEl) { if (on && tp && !(B.menu && tp.classList.contains('bmore'))) { tipEl.textContent = tp.dataset.tip || ''; tipEl.classList.remove('hidden'); const r = tp.getBoundingClientRect(), W = window.innerWidth, tw = Math.min(300, W * 0.3); tipEl.style.maxWidth = tw + 'px'; tipEl.style.left = clamp(r.left + r.width / 2 - tw / 2, 8, W - tw - 8) + 'px'; const below = r.bottom + 8; tipEl.style.top = (below + 80 > window.innerHeight ? r.top - tipEl.offsetHeight - 8 : below) + 'px'; } else if (!on && tp && (!rel || !tp.contains(rel))) tipEl.classList.add('hidden'); }
+    const st = /** @type {HTMLElement | null} */ (et.closest('.bslots .slot')); if (st) { this.tabHov = on ? st.dataset.v : null; }
     if (this._pressing && !this.app.hold) return;
-    const rel = /** @type {HTMLElement | null} */ (e.relatedTarget);
-    if (e.target.closest && e.target.closest('#bdetail')) {
+    if (et.closest('#bright')) {
+      const gr = /** @type {HTMLElement | null} */ (et.closest('[data-b="grow"]'));
+      if (gr) {
+        const nextGrow = on ? (gr.dataset.v || '') : (rel && gr.contains(rel) ? this._growHov : '');
+        if (this._growHov !== nextGrow) { this._growHov = nextGrow; this.sheet(undefined, true); }
+      } else if (on && this._growHov) {
+        this._growHov = ''; this.sheet(undefined, true);
+      }
       if (on) { clearTimeout(this._lvT); clearTimeout(this._hiT); this._lvT = 0; this._hiT = 0; return; }
-      const bd = document.getElementById('bdetail');
-      if (B.hov && bd && (!rel || (!bd.contains(rel) && !(rel.closest && rel.closest('[data-b="row"]'))))) {
-        if (this.app.hold) this.hover(null);
-        else { clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, 130); }
+      const br = document.getElementById('bright');
+      if (br && (!rel || !br.contains(rel))) {
+        if (this._growHov) { this._growHov = ''; this.sheet(undefined, true); }
+        if (B.hov && (!rel || !rel.closest('[data-b="row"]'))) {
+          if (this.app.hold) this.hover(null);
+          else { clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, 130); }
+        }
       }
       return;
     }
-    const t = e.target.closest('[data-b="row"]'); if (!t) return;
+    const t = /** @type {HTMLElement | null} */ (et.closest('[data-b="row"]')); if (!t) return;
     if (on) {
       clearTimeout(this._lvT); this._lvT = 0;
       const v = t.dataset.v;
@@ -954,23 +1113,27 @@ export class BuildScreen {
       if (this.app.hold) { this.hover(v); return; }
       clearTimeout(this._hiT);
       const now = performance.now();
-      const aimingDetail = (B.hov || now < (B.selLock || 0)) && this._dy > 1.2 && this._dy > Math.abs(this._dx) * 0.85;
-      const delay = aimingDetail || now < (B.selLock || 0) ? 175 : 50;
+      const aimingRight = (B.hov || now < (B.selLock || 0)) && this._dx > 1.2 && this._dx > Math.abs(this._dy) * 0.55;
+      const delay = aimingRight || now < (B.selLock || 0) ? 175 : 35;
       this._hiT = setTimeout(() => { this._hiT = 0; if (!this._pressing) this.hover(v); }, delay);
-    } else if (e.type === 'mouseout' && !t.contains(rel)) {
+    } else if (e.type === 'mouseout' && (!rel || !t.contains(rel))) {
       clearTimeout(this._hiT); this._hiT = 0;
-      if (rel && rel.closest && rel.closest('#bdetail')) return;
+      if (rel && rel.closest('#bright')) return;
       if (this.app.hold) this.hover(null);
-      else { clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, 130); }
+      else {
+        const lvMs = this._dx > 0.4 ? 280 : 130;
+        clearTimeout(this._lvT); this._lvT = setTimeout(() => { this._lvT = 0; if (!this._pressing) this.hover(null); }, lvMs);
+      }
     }
   }
   hover(id) {
     const app = this.app, hs = this.hs(), B = hs.b; if (B.prop) return;
     clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0;
     if (B.hov === id && id !== null) return;
-    B.hov = id; const it = id && (this.list || []).find((x) => x.id === id);
-    this.trying = it && it.type === 'part' && !it.eq ? it.name : '';
+    B.hov = id; this._growHov = '';
+    const it = id && (this.list || []).find((x) => x.id === id);
     if (it && it.type === 'part') {
+      this.trying = !it.eq ? it.name : '';
       this.seen(id); this.sheet(id);
       if (app.hold) { app.previewPart(hs.slot, id); if (!it.eq) this.demo(hs.slot); }
       else {
@@ -978,10 +1141,21 @@ export class BuildScreen {
         this._pvT = setTimeout(() => { this._pvT = 0; if (this.hs().b.hov === id && !this._pressing) app.previewPart(sl, id); }, 125);
         if (!it.eq) this._dmT = setTimeout(() => { if (this.hs().b.hov === id && !this._pressing) this.demo(sl); }, 260);
       }
+    } else if (it && (it.type === 'pilot' || it.type === 'ext')) {
+      this.trying = '';
+      this.sheet(id);
     } else {
-      this.sheet(null);
-      if (app.hold) app.previewPart(null);
-      else this._pvT = setTimeout(() => { this._pvT = 0; if (!this.hs().b.hov && !this._pressing) app.previewPart(null); }, 140);
+      const keep = this.activePreviewId();
+      const keepIt = keep && (this.list || []).find((x) => x.id === keep);
+      this.trying = keepIt && keepIt.type === 'part' && !keepIt.eq ? keepIt.name : '';
+      this.sheet(keep);
+      if (keepIt && keepIt.type === 'part') {
+        if (app.hold) app.previewPart(hs.slot, keep);
+        else { const sl = hs.slot; this._pvT = setTimeout(() => { this._pvT = 0; if (!this.hs().b.hov && !this._pressing) app.previewPart(sl, keep); }, 125); }
+      } else {
+        if (app.hold) app.previewPart(null);
+        else this._pvT = setTimeout(() => { this._pvT = 0; if (!this.hs().b.hov && !this._pressing) app.previewPart(null); }, 140);
+      }
     }
   }
   // the part shows what it does: a kick from the utensil, a nod from the lid, a shuffle from the feet
@@ -1040,7 +1214,7 @@ export class BuildScreen {
       case 'KeyZ': if (B.undo.length) this.restore(B.undo.pop()); return true;
       case 'KeyO': B.menu = false; B.drawer = B.drawer === 'outfits' ? '' : 'outfits'; ui.renderHub(); return true;
       case 'Slash': { const q = /** @type {HTMLInputElement | null} */ (document.querySelector('.bq')); if (q) { q.focus(); q.select(); } return true; }
-      case 'Escape': if (B.menu) B.menu = false; else if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) B.sel = null; else return false; ui.renderHub(); return true;
+      case 'Escape': if (B.menu) B.menu = false; else if (B.hide) B.hide = false; else if (B.ask) B.ask = false; else if (B.prop) { B.prop = null; this.app.previewPart(null); } else if (B.drawer) B.drawer = ''; else if (B.pin) B.pin = null; else if (B.sel) { B.sel = null; this._growHov = ''; this.app.previewPart(null); } else return false; ui.renderHub(); return true;
     }
     return false;
   }
@@ -1115,7 +1289,7 @@ export class BuildScreen {
     const mag = px.inspect > 1; if (hub) hub.classList.toggle('mag', mag); // magnified: the panels step aside so the bigger picture is not behind them
     this.fitT = (this.fitT || 0) - dt;
     if (this.fitT <= 0 || !this.fitR) { this.fitT = 0.25;
-      const l = document.getElementById('bleft'), r = document.getElementById('sheet'), tb = document.getElementById('btabs'), go = document.querySelector('.bgo'), top = document.querySelector('.topbar');
+      const l = document.getElementById('bleft'), r = document.getElementById('bright') || document.getElementById('sheet'), tb = document.getElementById('btabs'), go = document.querySelector('.bgo'), top = document.querySelector('.topbar');
       const away = B.hide || mag, dr = !away ? document.getElementById('bdrawer') : null, x1 = !away && r ? r.getBoundingClientRect().left : W;
       let x0 = !away && l ? l.getBoundingClientRect().right : 0;
       if (dr) { const q = dr.getBoundingClientRect(); if (x1 - q.right > 150) x0 = Math.max(x0, q.right); } // a pop-over beside the panel (outfits, Pick for me): the frame stands clear of it, so a suggested build is seen whole

@@ -3,6 +3,8 @@
 A mission-based isometric mech combat game. Everything on screen is a 3D model
 rendered through a pixel-art pipeline, so it reads as high-resolution pixel art.
 
+Play in the browser: https://willtran87.github.io/project-harvest-protocol/
+
 A sequel to `project-food-animals`. The Neural Overmind is gone and the Ark is
 open, but Tabs (honest now) has found a second hivemind in the sealed half of
 the Ark: the Chorus, which keeps hundreds of food-animal pilots asleep in a
@@ -23,12 +25,12 @@ wakes, including some who had chosen to stay.
 npm install
 npm run dev        # http://127.0.0.1:5199
 npm run build      # static build in dist/
-npm run lint       # syntax, swallowed-comment, debug-global, and WebGL/PointLight budget checks
-npm run typecheck  # TypeScript checkJs pass over all 268 JS/MJS files and data contracts
+npm run lint       # syntax, swallowed-comment, debug-global, hot-loop, and WebGL/PointLight budget checks
+npm run typecheck  # TypeScript checkJs pass over all 269 JS/MJS files and data contracts
 npm run test:quick # fast Node checks without Playwright (~2 min)
 npm test           # the fast suite (build first; set HP_DIST=<dir> to test another build folder)
 npm run test:long  # the nightly set: full attachment audit, seeded layouts, full browser suite
-npm run test:perf  # mission & Hub frame-budget, fast-swap, and no-late-shader-compile checks (needs a real GPU)
+npm run test:perf  # mission, Hub & vignette frame-budget, fast-swap, and no-late-shader-compile checks (needs a real GPU)
 ```
 
 Node 20 or newer. The browser tests use Playwright; run `npx playwright install chromium` once.
@@ -46,9 +48,10 @@ Third-party pieces keep their own licences: three.js (MIT), Pixelify Sans and Si
 | WASD | Move (legs turn independently of the torso) |
 | Mouse | Aim the torso |
 | LMB / RMB | Left / right arm weapon |
+| Shift | Sprint / Hustle (1.38× speed while pep holds, full aim) |
 | Space | Dash (boost, jump, or ram depending on legs) |
 | F | Pilot special |
-| Q / Shift / MMB | Left back unit |
+| Q / MMB | Left back unit |
 | E | Right back unit |
 | R | Vent heat |
 | G | Use / call: machines, the tram, rides (ferry, cable car, gun truck, scooter), the convoy turret, and the supply drop |
@@ -57,8 +60,8 @@ Third-party pieces keep their own licences: three.js (MIT), Pixelify Sans and Si
 | F9 | Switch between the market layer and the war layer (in the kitchen / frame bay only) |
 | ` (backquote) | Tuning panel: motion and feedback sliders, frame-rate readout |
 
-Every action, including the two fire buttons, interact and pause, can be rebound in Settings (title screen or pause
-menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, A (or a left-stick click) dash, B vent, X use / call,
+Every action, including the two fire buttons, sprint, interact and pause, can be rebound in Settings (title screen or pause
+menu). A gamepad also works: left stick move, right stick aim, LT / RT weapons, L3 sprint, A (or R3 right-stick click) dash, B vent, X use / call,
 Y special, LB / RB back units, Start pause; pad buttons can be remapped in Settings, with dead zone, sensitivity, invert and stick swap.
 
 Settings also hold: difficulty (Gentle / Standard / Spicy — scales hostile numbers as well as damage), how graphic the
@@ -83,9 +86,10 @@ briefings and debriefs, and evolving cast dossiers.
   cryo-resurfacer, Tesla skates, mortar pile-driver, sidewheeler, wind-up escapement, minelayer trolley), a snug wide
   monowheel, flyers, coils and species legs. Weight is a slope, not a wall: up to 115% of what the legs carry, with
   handling cut hard past 100%. Before a mission you pick up to three toppings, drinks or sides.
-- Hostiles: about 20 frame types plus elite versions, 13 archetypes with a signature move each (burrower, tether, hook,
-  cloaked stalker, splitter…), three swarm kinds that arrive in dozens, eight vehicles (troop carrier, siege crawler,
-  relay truck, harvester, outriders, gunship, ram truck, dispenser van), a named mini-boss per mission, and the bosses.
+- Hostiles: about 20 frame types plus elite versions, 19 specialist archetypes with a signature move each (brawler, prism
+  laser, custard lobber, snare trapper, splitter, burrower, tether, hook, cloaked stalker, conductor…), three swarm kinds
+  that arrive in dozens, eight vehicles (troop carrier, siege crawler, relay truck, harvester, outriders, gunship, ram
+  truck, dispenser van), eight named squad formations, a named mini-boss per mission, and the bosses.
   Hostiles shoot little; their big moves are marked on the ground first, and stepping out of the mark is the game.
 - A director paces each mission (quiet, skirmish, peak), keeps squads asleep at their posts until you find them, and
   brings reinforcements in through gates, docks, tunnels, the tram, pods from above or a troop carrier.
@@ -194,8 +198,8 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 
 | Script | What it checks | Time |
 |---|---|---|
-| `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, WebGLRenderer & `PointLight` caps | ~5 s |
-| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 268 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~15 s |
+| `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, still-life hot loops, WebGLRenderer & `PointLight` caps | ~5 s |
+| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 269 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~18 s |
 | `save-migration.test.mjs`, `input-binds.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules | < 1 s |
 | `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
 | `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |
@@ -212,7 +216,7 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | `armour.browser.mjs`, `weapons.browser.mjs`, `backs.browser.mjs`, `projectile-fx.browser.mjs`, `squads.browser.mjs`, `control-chain.browser.mjs` | directional armour, guard meters, weapon mechanics/statuses, all 46 back units & dual-mount stacking, 3D munitions & beams, shield walls, formations, stun caps | ~1–6 min |
 | `entries.browser.mjs`, `entry-ways.browser.mjs`, `arrivals.browser.mjs` | every sky, vehicle, level, and layer entrance; pod unfolds leave finite, visible frames | minutes |
 | `bystanders.browser.mjs`, `outro.browser.mjs` | bystanders flee and return; victory coin stream matches results total and skips cleanly (key, mouse, or pad) | minutes |
-| `perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs`, `perf/hub-budget.browser.mjs` | `npm run test:perf`: zero late shader compiles, mission frame budgets, Hub `PointLight` parity, fast swaps & steady Kitchen frame times | minutes |
+| `perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs`, `perf/hub-budget.browser.mjs`, `perf/vignette-budget.browser.mjs` | `npm run test:perf`: zero late shader compiles, mission frame budgets, Hub `PointLight` parity, fast swaps, Kitchen & 5-reel vignette frame budgets | minutes |
 | `soak.browser.mjs` | memory and step time over many start-and-leave cycles | ~5 min |
 | `bot/run.mjs`, `bot/boss.mjs`, `bot/mini.mjs` | scripted players (`BOT=smart LOS=1`, `PROFILE=typical`, `FULL=1`, `KIT=k4\|k7\|k10`, `DIFF=`); `ui/*.mjs` walk menus by key/pad | minutes |
 | `layout-seeds.browser.js`, `threat-measure.browser.js`, `gallery-sink.mjs` | dev-server seed/DPS probes and `gallery.html` regression capture | manual |
@@ -232,7 +236,7 @@ expose them otherwise.
 - `window.__hp`: `grant(n)`, `unlockAll()`, `await start(id, { cine, warm })` (or `whenReady()` / `ready`),
   `theme('cozy' | 'horror')`, `win()`, `layout()`, `topDown(size)`, `squads(show)`, `warm`, `slices`, `app.atBoss`, and
   the deterministic clock: `hold(on)` stops the frame loop, `step(dt, n, draw)` advances `n` fixed steps (`draw = false`
-  skips intermediate renders on software GL), `advance(ms)` steps by milliseconds.
+  updates camera matrices only without rendering unless `n > 1`, which draws only the final step), `advance(ms)` steps by milliseconds.
 - `window.__hpFaults`: what `report()` has counted this session, with the first stack for each tag.
 - `window.render_game_to_text()` returns a JSON snapshot of the current state.
 - F8 shows the level plan (routes, reserved ground, faults). `gallery.html` (development server only) shows every
@@ -250,13 +254,13 @@ Positioning matters: shots into a hostile frame's back deal 30% more. Overheatin
 
 Species roster: every species from the reference roster has its own head and body, with signature limbs, weapons and back units for many. Parts carry flavour tags (Breakfast, Bakery, Ocean, Sweet, Spicy, Street, Snack, Fresh): three or five parts of one flavour give a set bonus, and a matching head and body give a kit bonus. Click a head or body you are already wearing to grow it into its next form (three upgrades each). There is one pilot per species.
 
-Movement: hold Space to keep dashing (it drains pep) and steer with the movement keys. Dashing spoils your aim, but the first shot after a dash hits 35% harder, and near misses while dashing give pep back. In the market layer defeated frames pop into a dish you can collect; in the war layer they break apart. Arenas have far more to smash, some of which leaves fire, a spill or a flour cloud behind, plus a per-arena hazard and an optional hot table to hold for a reward.
+Movement: hold Shift to sprint ("Hustle" in the market) at 1.38× speed with full aim, or hold Space to keep dashing (both drain pep) and steer with the movement keys. Dashing spoils your aim, but the first shot after a dash hits 35% harder, and near misses while dashing give pep back. In the market layer defeated frames pop into a dish you can collect; in the war layer they break apart. Arenas have far more to smash, some of which leaves fire, a spill or a flour cloud behind, plus a per-arena hazard and an optional hot table to hold for a reward.
 
 Market layer: a crowd watches from the edges and jumps when you do well, bounce pads on the avenues throw you forward, five ingredients are hidden in each arena (find them all for a bonus), and a finished order ends in fireworks. From the third mission the war layer flickers through for an instant; late in the war the market flickers back.
 
 Market-layer effects are rounded and drift gently; nothing burns or sparks there. Hits read as servings, guests swell as they fill up, a tram crosses on the rails now and then, and Tabs comments throughout, a little more insistently each mission.
 
-Back units: there are two back hardpoints, left and right. Q (or Shift, or middle mouse) triggers the left pack and E the right; each has its own cooldown and charges. A single unit sits centred at full size, a pair sits side by side.
+Back units: there are two back hardpoints, left and right. Q (or middle mouse) triggers the left pack and E the right; each has its own cooldown and charges. A single unit sits centred at full size, a pair sits side by side.
 
 More ways to build: a mount on each shoulder, a mod for each weapon, a dash drive you can pick separately from the legs, tuning presets, a knack, a coat pattern and flair carried behind the shoulders. Bigger bodies have more extension sockets (two to four). Four outfits can be kept and swapped in the hangar.
 

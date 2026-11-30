@@ -166,6 +166,7 @@ export class Bystanders {
     if (a.kind !== 'cat') for (const d of this.doors) { if (Math.abs(d.x - a.x) > RUN.far || Math.abs(d.z - a.z) > RUN.far) continue; if (!this._standing(d.B)) continue; consider(d.x, d.z, d.ix, d.iz, 'in', a.kind === 'dog' ? 2 : 8); }
     if (a.kind !== 'cat') for (const q of this.gates) { if (Math.abs(q.x - a.x) > RUN.far || Math.abs(q.z - a.z) > RUN.far) continue; consider(q.x, q.z, q.ix, q.iz, 'off', a.kind === 'dog' ? 6 : 2); }
     for (const o of this.cover) {
+      if (this._busy()) break;
       if (!o.alive || Math.abs(o.x - a.x) > RUN.coverR || Math.abs(o.z - a.z) > RUN.coverR) continue;
       if (a.kind !== 'cat' && o.h < 1.1) continue; // people hide behind something they can crouch behind; the cat squeezes under anything
       const ux = o.x - DXa, uz = o.z - DZa, l = Math.hypot(ux, uz) || 1, e = Math.max(o.hx, o.hz) + 0.8, x = o.x + (ux / l) * e, z = o.z + (uz / l) * e;
@@ -175,6 +176,7 @@ export class Bystanders {
     for (const q of top) if (this._clear(a.x, a.z, q.x, q.z, false)) return { x: q.x, z: q.z, ix: q.ix, iz: q.iz, hide: q.hide };
     const u = this._away(a); // nowhere good: straight away from it, a little to either side, as far as the line is clear
     for (const lane of [true, false]) for (const D of [16, 8]) for (const off of [0, 0.8, -0.8, 1.5, -1.5]) { // (first only where the fight is not headed)
+      if (this._busy()) return { x: a.x, z: a.z, ix: 0, iz: 0, hide: 'cower' };
       const c = Math.cos(off), s = Math.sin(off), vx = u.x * c - u.z * s, vz = u.x * s + u.z * c, x = a.x + vx * D, z = a.z + vz * D;
       if (lane ? this._lane(x, z) : Math.abs(off) > 1) continue; if (this._clear(a.x, a.z, x, z, false)) return { x, z, ix: 0, iz: 0, hide: 'cower' };
     }

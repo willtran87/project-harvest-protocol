@@ -253,7 +253,7 @@ export class Drops {
     // and not on the frame the first pod appears (that compile was a hitch of several hundred milliseconds).
     try {
       const X = proxy(this.war); this.warm = new THREE.Group();
-      for (const [geo, mat] of /** @type {const} */ ([[X.geo, X.mat], [JACK_GEO, JACK_MAT], [COLLAR_GEO, WARM_BASIC], [X.geo, WARM_PACKED], [SHADOW_GEO, SHADOW_MAT], [STREAK_GEO, STREAK_MAT[0]], [STREAK_GEO, STREAK_MAT[1] || STREAK_MAT[0]], [COLLAR_GEO, CABLE_MAT]])) { const m = new THREE.Mesh(geo, mat); m.scale.setScalar(0.002); m.frustumCulled = false; m.castShadow = false; this.warm.add(m); }
+      for (const [geo, mat] of /** @type {const} */ ([[X.geo, X.mat], [JACK_GEO, JACK_MAT], [COLLAR_GEO, WARM_BASIC], [X.geo, WARM_PACKED], [SHADOW_GEO, SHADOW_MAT], [STREAK_GEO, STREAK_MAT[0]], [STREAK_GEO, STREAK_MAT[1] || STREAK_MAT[0]], [CABLE_GEO, CABLE_MAT], [SEAT_GEO, WARM_BASIC]])) { const m = new THREE.Mesh(geo, mat); m.scale.setScalar(0.002); m.frustumCulled = false; m.castShadow = false; this.warm.add(m); }
       const pl = game.player; if (pl) this.warm.position.set(pl.x || 0, 0.05, pl.z || 0);
       game.scene.add(this.warm);
     } catch (e) { this.warm = null; }
@@ -517,9 +517,9 @@ export class Drops {
   }
   // the Chorus's hold: control cables trail up from a hostile pod, slack as it falls, taut and pulsing as the frame wakes
   _cables(it) {
-    const geo = new THREE.CylinderGeometry(0.035, 0.035, 1, 5, 6).translate(0, 0.5, 0), grp = new THREE.Group();
-    for (const s of [-1, 1]) { const m = new THREE.Mesh(geo, CABLE_MAT); m.position.set(s * it.R * 0.45, it.h + 0.3, 0); m.scale.y = 34; m.frustumCulled = false; grp.add(m); }
-    grp.position.set(it.x, it.gy, it.z); this.g.scene.add(grp); it.cables = grp; it.cableGeo = geo; it.slack = 1; it.pulse = 0;
+    const grp = new THREE.Group();
+    for (const s of [-1, 1]) { const m = new THREE.Mesh(CABLE_GEO, CABLE_MAT); m.position.set(s * it.R * 0.45, it.h + 0.3, 0); m.scale.y = 34; m.frustumCulled = false; grp.add(m); }
+    grp.position.set(it.x, it.gy, it.z); this.g.scene.add(grp); it.cables = grp; it.slack = 1; it.pulse = 0;
   }
 
   // ---- the wingmate (allies.js already brings it down from height) and supply drops ----
@@ -671,7 +671,7 @@ export class Drops {
       }
     }
   }
-  _uncable(it) { if (it.cables) { this.g.scene.remove(it.cables); it.cableGeo.dispose(); it.cables = null; } }
+  _uncable(it) { if (it.cables) { this.g.scene.remove(it.cables); it.cables = null; } }
   _forget(shell) { const k = this.shells.indexOf(shell); if (k >= 0) this.shells.splice(k, 1); }
   _drop(it, i) { this._untrail(it); this._uncable(it); if (it.mech && it.mech.stw) stowClear(it.mech); if (it.shell) { it.shell.dispose(); this._forget(it.shell); } this.items.splice(i, 1); }
   dispose() {
@@ -684,3 +684,4 @@ export class Drops {
 }
 const _v = new THREE.Vector3();
 const SEAT_GEO = new THREE.BoxGeometry(0.5, 0.7, 0.5);
+const CABLE_GEO = new THREE.CylinderGeometry(0.035, 0.035, 1, 5, 6).translate(0, 0.5, 0);

@@ -54,7 +54,14 @@ function marker(k, r, war, mat) {
 }
 
 export class Modifiers {
-  constructor(game, mat) { this.g = game; this.mat = mat; this.live = []; this.fuses = []; this.bubbleGeo = null; }
+  constructor(game, mat) { this.g = game; this.mat = mat; this.live = []; this.fuses = []; this.bubbleGeo = null; /** @type {Map<string, any[]>} */ this._mPool = new Map(); }
+
+  _takeMarker(k, r, war) {
+    const rq = Math.round(r * 16) / 16, key = `${k}|${war ? 1 : 0}|${rq}`;
+    const list = this._mPool.get(key);
+    if (list && list.length) { const m = list.pop(); m.visible = true; m.scale.setScalar(1); return { m, key }; }
+    return { m: marker(k, rq, war, this.mat), key };
+  }
 
   // roll for a new hostile (or force one with `kind`). Returns the modifier key or null.
   roll(e, kind) {
@@ -78,13 +85,26 @@ export class Modifiers {
       M.mat = new THREE.MeshBasicMaterial({ color: war ? 0x2ee6ff : 0xffb0d0, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false, blending: war ? THREE.AdditiveBlending : THREE.NormalBlending });
       M.m = new THREE.Mesh(this.bubbleGeo, M.mat); M.m.scale.setScalar(r * 1.75 + 0.5); M.m.renderOrder = 4;
       M.pool = M.sh = e.maxHp * D.pool; M.downT = 0;
-    } else M.m = marker(k, r, war, this.mat);
+    } else {
+      const tk = this._takeMarker(k, r, war);
+      M.m = tk.m; M._poolKey = tk.key;
+    }
     if (k === 'armoured') M.plate = D.plate;
     if (k === 'fast') { e.spdK = D.speed; e.maxHp *= D.hpMul; e.hp = e.maxHp; }
     this.g.scene.add(M.m); this.live.push(e); this.place(e, 0);
     return k;
   }
-  drop(e) { const M = e.mod; if (!M || !M.m) return; if (M.m.parent) M.m.parent.remove(M.m); if (M.mat) M.mat.dispose(); else M.m.traverse((o) => o.geometry && o.geometry.dispose()); M.m = null; }
+  drop(e) {
+    const M = e.mod; if (!M || !M.m) return;
+    if (M.m.parent) M.m.parent.remove(M.m);
+    if (M.mat) M.mat.dispose();
+    else if (M._poolKey) {
+      let list = this._mPool.get(M._poolKey);
+      if (!list) this._mPool.set(M._poolKey, (list = []));
+      list.push(M.m);
+    } else M.m.traverse((o) => o.geometry && o.geometry.dispose());
+    M.m = null;
+  }
 
   // what a hit does to a modified hostile (called from Enemy.takeDamage before the hull is touched)
   damage(e, d, info) {
@@ -139,5 +159,9 @@ export class Modifiers {
     if (M.k === 'volatile') { const D = MODS.volatile, g = this.g; tele(g).circle(e.x, e.z, D.r + 0.6, D.fuse + 0.2, 'blast', null); /* (cmb-squads: the mark outlasts the blast and covers the edge of its reach, so the blast never lands after its mark has gone) */ this.fuses.push({ t: D.fuse, x: e.x, z: e.z, r: D.r, dmg: D.dmg * (e.dmgMul || 1) }); g.audio.play('charge', { dur: D.fuse, vol: 0.4 }); say(g, e, ['Mind the splash!', 'COOK-OFF']); }
     this.drop(e);
   }
-  dispose() { for (const e of this.live) this.drop(e); this.live.length = 0; this.fuses.length = 0; if (this.bubbleGeo) this.bubbleGeo.dispose(); }
+  dispose() {
+    for (const e of this.live) this.drop(e);
+    for (const list of this._mPool.values()) for (const m of list) m.traverse((o) => o.geometry && o.geometry.dispose());
+    this._mPool.clear(); this.live.length = 0; this.fuses.length = 0; if (this.bubbleGeo) this.bubbleGeo.dispose();
+  }
 }

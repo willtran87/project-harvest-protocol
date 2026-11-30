@@ -111,7 +111,7 @@ const WING_FROM = 6, WING_K = 0.65;
 //   boss's attacks change.
 const BOSS_FIT = {
   m4: { t: 195, eff: 24000, lost: 0.37 },  // Lancer Prime, listed 22,000
-  m5: { t: 180, eff: 23000, lost: 0.35 },  // the Giraffe, listed 32,000
+  m5: { t: 250, eff: 24500, lost: 0.56, at: 0 }, // the Giraffe + holo/crowd stream (hold: false, arrives at 0), listed 16,000
   m8: { t: 160, eff: 22800, lost: 0.51 },  // Furnace Hull, listed 33,000
   m9: { t: 170, eff: 25100, lost: 0.2, at: 110 }, // the siege crawler, listed 35,000 (vehmissions.js VEHM.crawler.at 105 + its roll-in)
   m10: { t: 170, eff: 25900, lost: 0.34 }, // the Chorus, listed 38,000 (its nodes screen it too)
@@ -250,10 +250,10 @@ export function missionReport(rows) {
     const wing = (parseInt(m.id.slice(1), 10) || 0) >= WING_FROM ? WING_K : 1;
     let taken = pressure * clear * UPTIME * wing; // not every second is at peak, and travel between fights is quiet
     let bossEff = 0, bossPart = 0;
-    if (FIT) { // the boss part, as measured: its length on top of the rounds before it (a rush's clock already runs under the crawler), its cost in hull, and the hull it amounts to at this purse's guns
-      const pre = O.type === 'rush' ? Math.min(clear, FIT.at || clear) : clear; if (!(waveHull + dirHull)) { clear = 0; taken = 0; }
+    if (FIT) { // the boss part, as measured: its length on top of the rounds before it (a rush's clock already runs under the crawler, and m5's surges run inside the Giraffe fight from t=0), its cost in hull, and the hull it amounts to at this purse's guns
+      const pre = FIT.at !== undefined ? Math.min(clear, FIT.at) : clear; if (!(waveHull + dirHull) || FIT.at === 0) { clear = 0; taken = 0; }
       bossEff = FIT.eff; const tB = FIT.eff / dps; // this purse's guns are not the starter's: the fight shortens with them, and costs hull in step with its length
-      clear = Math.max(clear, (O.type === 'rush' ? pre : clear) + tB); bossPart = FIT.lost * (tB / FIT.t) * BASE.armor * (1 + tier * 0.06); taken += bossPart;
+      clear = Math.max(clear, (FIT.at !== undefined ? pre : clear) + tB); bossPart = FIT.lost * (tB / FIT.t) * BASE.armor * (1 + tier * 0.06); taken += bossPart;
     }
     out.push({ id: m.id, type: O.type, tier, hull: totalHull + bossEff, eff: effHullTotal + bossEff, effK, mix, dps, clear, pressure, taken, takenPct: taken / (BASE.armor * (1 + tier * 0.06)), modPct: FIT ? (taken - bossPart) / (BASE.armor * (1 + tier * 0.06)) : null, reward: m.reward });
   });

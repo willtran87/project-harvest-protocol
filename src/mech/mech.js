@@ -257,7 +257,9 @@ export class Mech {
     if (this.loadout.back !== undefined) { if (!loadout.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; }
     this.paint = { ...paint, ...(opts.pal || {}) };
     this.pal = { ...BASE_PAL, ...foodPal(this.paint), ...this.paint };
-    this.mat = toonMat();
+    this.mat = opts.mat || toonMat();
+    this.noWires = !!opts.noWires;
+    this.noShadow = !!opts.noShadow;
     this.root = new THREE.Group(); this.root.userData.mech = true; // marks a frame for whole-scene passes that leave frames alone (overlaybias.js)
     this.scale = opts.scale || 1;
     this._hostile = !!opts.sleeper;
@@ -700,8 +702,10 @@ export class Mech {
     // of a build: there the swap shows at once and the harness follows two frames later.
     yield;
     this._wirePend = null;
-    if (this.deferWires && this._wiredOnce && Theme.idx) { try { if (this.wires) this.wires.release(); } catch (e) { report('mech:wiresRelease', e); /* already gone */ } this.wires = null; this.chorusWires = null; this._wirePend = { pal, mat, n: 2 }; }
+    if (this.noWires) { this.wires = null; this.chorusWires = null; }
+    else if (this.deferWires && this._wiredOnce && Theme.idx) { try { if (this.wires) this.wires.release(); } catch (e) { report('mech:wiresRelease', e); /* already gone */ } this.wires = null; this.chorusWires = null; this._wirePend = { pal, mat, n: 2 }; }
     else { try { yield* wireSteps(this, pal, mat); } catch (e) { report('mech:wires', e); } this._wiredOnce = true; }
+    if (this.noShadow) root.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = false; });
     yield;
     this.anim = new MechAnim(this);
   }
@@ -714,7 +718,7 @@ export class Mech {
     this.pvx = 0; this.pvz = 0; this._ly = 0; this._gy = y; this._prevHeading = heading;
   }
 
-  _smallShadows() { this.root.traverse((/** @type {any} */ o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); }
+  _smallShadows() { if (this.noShadow) { this.root.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = false; }); return; } this.root.traverse((/** @type {any} */ o) => { if (o.isMesh && o.castShadow) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.55) o.castShadow = false; } }); }
   // For a frame made a stage at a time (game/framepool.js): the merge and the skinned copy that the next update() would make
   // at its very start are made here first, a mesh at a time, exactly as update() would make them (it then finds them done).
   // Call it, step it to the end, then call update(); nothing may pose the frame in between.

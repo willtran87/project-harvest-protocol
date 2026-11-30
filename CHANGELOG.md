@@ -2,18 +2,19 @@
 
 Newest first. Version numbers follow `package.json`; the build id on the title screen adds the commit and date.
 
-## 0.2.0 — unreleased (working tree, November 2026)
+## 0.2.0 — November 2026
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
 
-### Exotic parts, ranged & back overhauls, chapters, journal, audio score and Hub perf (after `9400db8`)
+### Exotic parts, ranged & back overhauls, chapters, journal, audio score and Hub/reel perf (after `9400db8`)
 - **Exotic chassis, heads, tails, and snug monowheel:** twelve bespoke non-walking chassis across four waves — Archimedes
   screws, whirling Lazy Susan / gyro-top, steamroller drum, fajita airboat sled, conveyor hotpot / orbital pontoon,
   waffle-iron jaw-trap, gelato resurfacer / cryo-sled, eggbeater / Tesla-coil skates, mortar & pestle pile-driver, gravy
   sidewheeler, wind-up escapement, and dim-sum minelayer trolley (`mech/legs-exotic*.js`, `game/exoticlegs*.js`) — plus a
   resized snug wide monowheel (`legs_hotwheel`), twelve standalone appliance/creature heads (`mech/heads-exotic.js`) with
-  per-head signature mechanics across all 61 heads (`mech/head-sigs.js`), and twenty expansion tail rigs across eight
-  non-spine kinematic archetypes (`mech/tails-exotic.js`, `game/tailfx-exotic.js`).
+  per-head signature mechanics across all 61 heads (`mech/head-sigs.js`), twenty expansion tail rigs across eight
+  non-spine kinematic archetypes (`mech/tails-exotic.js`, `game/tailfx-exotic.js`), and a bound **Sprint / Hustle** tier
+  (`Shift` / `L3`, `1.38×` speed with full aim).
 - **Expanded ranged arsenal, 3D munitions, and back-unit overhaul:** sixteen new ranged weapons with Cozy/War models and
   trigger/beam/projectile mechanics (`mech/weapons-new.js`, `game/rangedmech.js`); ten pooled 3D direct & lobbed munition
   archetypes, curved melee slash arcs, continuous beams, and material blast/zone profiles (`gfx/proj-shapes.js`,
@@ -28,11 +29,13 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
 - **Generative audio score and weapon voices:** continuous stereo room/Chorus beds, tempo-synced damped stereo delay,
   16-bar B-sections, and boss harmonic tension (`core/audio-score.js`), plus distinct Market & War continuous weapon
   loops and fire voices (`core/audio-voices.js`) isolated from SFX voice stealing.
-- **War-layer Frame Bay, fast swaps, Hub budgets, and 100% `checkJs`:** bespoke War-layer Frame Bay rig with armoured
-  turntable, gantry arms, racks, telemetry desk, and T.A.B.S. on watch (`game/hangar-war.js`); fast-path Hangar preview
-  swaps (`mech/quick-swap.js`), shared thumbnail renderer with idle offscreen deferral, and `PointLight` scene parity
-  enforced by `tests/lint.mjs`, `perf/hub-budget.browser.mjs`, and `ui/hangar-clicks.browser.mjs`; 100% JSDoc
-  `// @ts-check` + `checkJs: true` across all 268 `.js`/`.mjs` files (`tsconfig.json`, `docs/TYPES.md`).
+- **War-layer Frame Bay, fast swaps, Hub & vignette budgets, software-GL CI, and 100% `checkJs`:** bespoke War-layer
+  Frame Bay rig with armoured turntable, gantry arms, racks, telemetry desk, and T.A.B.S. on watch (`game/hangar-war.js`);
+  fast-path Hangar preview swaps (`mech/quick-swap.js`), shared thumbnail renderer with idle offscreen deferral, and
+  `PointLight` scene parity across Hub and dual-scene vignettes (`LightRig.twin`, `VignetteStage` act pre-warm, analytical
+  deformable splines/normals) enforced by `tests/lint.mjs`, `perf/hub-budget.browser.mjs`, `perf/vignette-budget.browser.mjs`,
+  and `ui/hangar-clicks.browser.mjs`; camera-only `step(dt, 1, false)` fast path cutting software-GL CI + Pages deploys to
+  ~10 minutes; 100% JSDoc `// @ts-check` + `checkJs: true` across all 269 `.js`/`.mjs` files (`tsconfig.json`, `docs/TYPES.md`).
 
 ### Performance, formations, bosses, entrances and closing (after `e82238b`)
 - **Stepped loading and zero-late-compile warm-up:** missions build one step per frame behind a plain-DOM mission card
@@ -55,8 +58,9 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
   (`rapid`, `heavy`, `beam`, `area`), breakable guard meters, diminishing stun/stagger caps (`game/control.js`), and
   parry/stagger reward caps (`game/armour.js`, `game/defencefx.js`, `data/tough.js`); distinct weapon triggers (charge,
   spin-up, burst, volley, reload, tether, blades) and elemental status combos (`chill`, `shock`, `sticky` in
-  `game/weaponmech.js`, `game/status.js`); seven squad templates (`wall`, `hammer`, `screen`, `pack`, `column`, `nest`,
-  `lance` in `game/formations.js`, `game/roles.js`, `data/squads.js`, `ui/squadmark.js`) taught one per mission.
+  `game/weaponmech.js`, `game/status.js`); eight squad templates (`line`, `hunters`, `pack`, `wall`, `nest`, `battery`,
+  `cell`, `crossfire` in `game/formations.js`, `game/roles.js`, `data/squads.js`, `ui/squadmark.js`) taught across the
+  eight non-boss missions, plus expanded specialist archetypes (`19` in `game/archetypes.js`).
 - **Boss kit, mini-bosses, and finales:** shared boss state machine with multi-phase movesets, breakable parts, weak
   arcs, interruptible channels, feints, punish windows, arena cover (`game/bosskit.js`, `game/bossstage.js`,
   `game/bosscover.js`, `data/bosses.js`), a segmented boss/part HUD bar (`ui/bossbar.js`), **Retry at boss**, and staged

@@ -58,8 +58,8 @@ Each fixed step (`1/60 s`, clamped in `App.frame`):
 1. **Time scaling:** applies hitstop (`hitstopT`), boss-death slow-mo, `cine.scale`, `outro.scale`, and time-brake
    (`slowT` → `wdt` for world/hostiles while the player runs on `dt`).
 2. **World & player:** `world.update` (animated props, water, weather), periodic player flow-field refresh (`0.35 s`),
-   `refreshTargets()`, and `player.update(dt, input, px)` (movement, torso aim, weapons in `weaponmech.js`, dashes,
-   back units, heat, parry).
+   `refreshTargets()`, and `player.update(dt, input, px)` (movement, sprint/hustle, torso aim, weapons in `weaponmech.js`,
+   dashes, back units, heat, parry).
 3. **Frame pool & arrivals (`battle.pending`):** `frames.tick()` advances background frame recycling; falling pods
    pre-build their `Enemy` while still airborne; due entries spawn at most one full `Enemy` per tick (`_builtF`), stamp
    their arrival via `entries.arrived(e, s)`, and hand pod/way animations to `drops` or `ways`. During an active boss
@@ -97,9 +97,9 @@ Each fixed step (`1/60 s`, clamped in `App.frame`):
   (`scoreCards`), and first-clear topping (`nextTopping`), then writes `save` (`src/core/save.js`).
 - **Cut-scenes (`VignetteStage` in `src/game/vignette.js`):** five 3-act chiaroscuro 3D still-life chapters (`intro`,
   `break` on `m5`, `nursery` on `m7`, `guardian` on `m8`, and `epilogue` on `m10`; `src/gfx/still-life.js`,
-  `src/gfx/still-life-*.js`, `src/data/vignettes.js`) play at cold boot and campaign milestones, and can be replayed from
-  the Hub's **Recipe Book / Chronicle** journal (`src/ui/journal.js`, `src/data/journal-data.js`) without touching battle
-  state.
+  `src/gfx/still-life-*.js`, `src/data/vignettes.js`) pre-warm all acts across paired `LightRig.twin` scenes before `t = 0`,
+  play at cold boot and campaign milestones, and can be replayed from the Hub's **Recipe Book / Chronicle** journal
+  (`src/ui/journal.js`, `src/data/journal-data.js`) without touching battle state.
 
 ---
 
@@ -150,10 +150,10 @@ and `dispose()` when `App._endBattle()` tears the mission down.
 
 | File | Owns | Key interface |
 |---|---|---|
-| `player.js`, `weaponmech.js`, `rangedmech.js`, `backmech.js`, `exoticlegs*.js`, `tailfx.js`, `tailfx-exotic.js`, `melee.js`, `combat.js`, `weaponfx.js`, `munitions.js`, `status.js` | Player movement, exotic-chassis dashes/passives, heat, parry, weapon triggers/beams/projectiles, all 46 active/tactical back units & dual-mount stacking, tail rigs, melee strikes, elemental statuses (`chill`, `shock`, `sticky`) | `Player`, `Projectiles`, `Pickups`, `statusHit`, `statusTick` |
-| `enemies.js`, `archetypes.js`, `swarm.js`, `framepool.js`, `framefx.js`, `remains.js` | Hostile `Enemy` state/brains (`ENEMY_DEFS`), 13 specialist archetypes (`ARCH_DEFS`), instanced/grouped swarms (`HORDES`), pooled hostile `Mech` frames, 75/50/25% damage states, war-layer frame splits & pilot recovery | `Enemy`, `Swarm`, `FramePool` (`take`, `give`, `want`, `prebuildSteps`), `Remains` |
-| `armour.js`, `defencefx.js`, `control.js`, `data/tough.js`, `data/control.js` | Directional front/flank/back armour multipliers, weapon-class matchups (`rapid`, `heavy`, `beam`, `area`), breakable guard meters, stagger/parry reward caps, diminishing stun/slow control rules | `Armour` (`hit`, `weaponClass`, `priorityTarget`), `control`, `TOUGH`, `ARMOUR` | |
-| `tactics.js`, `formations.js`, `roles.js`, `modifiers.js`, `data/squads.js` | Squad templates (`wall`, `hammer`, `screen`, `pack`, `column`, `nest`, `lance`), slot keeping, linked shield walls, role coordination, elite modifiers | `Tactics` (`plan`, `waveOpts`, `keepForm`, `wallHit`, `priority`, `readout`) |
+| `player.js`, `weaponmech.js`, `rangedmech.js`, `backmech.js`, `exoticlegs*.js`, `tailfx.js`, `tailfx-exotic.js`, `melee.js`, `combat.js`, `weaponfx.js`, `munitions.js`, `status.js` | Player movement, sprint/hustle (`Shift` / `L3`), exotic-chassis dashes/passives, heat, parry, weapon triggers/beams/projectiles, all 46 active/tactical back units & dual-mount stacking, tail rigs, melee strikes, elemental statuses (`chill`, `shock`, `sticky`) | `Player`, `Projectiles`, `Pickups`, `statusHit`, `statusTick` |
+| `enemies.js`, `archetypes.js`, `swarm.js`, `framepool.js`, `framefx.js`, `remains.js` | Hostile `Enemy` state/brains (`ENEMY_DEFS`), 19 specialist archetypes (`ARCH_TABLE` / `ARCH_DEFS`), instanced/grouped swarms (`HORDES`), pooled hostile `Mech` frames, 75/50/25% damage states, war-layer frame splits & pilot recovery | `Enemy`, `Swarm`, `FramePool` (`take`, `give`, `want`, `prebuildSteps`), `Remains` |
+| `armour.js`, `defencefx.js`, `control.js`, `data/tough.js`, `data/control.js` | Directional front/flank/back armour multipliers, weapon-class matchups (`rapid`, `heavy`, `beam`, `area`), breakable guard meters, stagger/parry reward caps, diminishing stun/slow control rules | `Armour` (`hit`, `weaponClass`, `priorityTarget`), `control`, `TOUGH`, `ARMOUR` |
+| `tactics.js`, `formations.js`, `roles.js`, `modifiers.js`, `data/squads.js` | Squad templates (`line`, `hunters`, `pack`, `wall`, `nest`, `battery`, `cell`, `crossfire`), slot keeping, linked shield walls, role coordination, elite modifiers | `Tactics` (`plan`, `waveOpts`, `keepForm`, `wallHit`, `priority`, `readout`) |
 | `director.js`, `arrival.js` | Mission pacing (`quiet`, `skirmish`, `peak`), sleeping garrisons, patrols, awake frame-equivalent cap, unfold protection (`ARRIVE`) | `Director` (`setup`, `reinforce`, `busy`, `load`, `groupsLeft`) |
 | `entries.js`, `entries-kit.js`, `entries-sky.js`, `entries-veh.js`, `entries-level.js`, `entries-story.js`, `entries-ways.js`, `drops.js`, `data/entries.js`, `data/entryways.js` | Entrance registry ("nothing just appears"): pods, gliders, carriers, doors, lifts, hatches, breaches, tram/ferry landings, burrows, market cakes/war taps | `Entries` (`launch`, `arrived`, `standDown`, `flush`), `Drops` (`incoming`, `playerStart`, `extract`) |
 | `moves.js`, `telegraph.js` | Ground-marked hostile and boss attacks (lanes, cones, circles, rings, chases, lobbed charges) and strike resolution | `sigTick(battle, dt)`, `battle.tele` |

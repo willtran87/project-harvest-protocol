@@ -154,18 +154,56 @@ for (const theme of LAYERS) {
         tick(false);
       }
 
-      // 6. Verify specialized ranged mechanics (w_gauss stakes, w_custard sunCharge, w_taffy bolas, w_taro nova, w_bunker drill)
+      // 6. Verify specialized ranged mechanics + 3-stage Taffy Bolas wrap (initial hit -> spiral wrap -> blast + stun/slow CC)
       clear();
+      let taffyWrapped = false, taffyInitDmg = 0, taffyTotalDmg = 0, taffyStun = 0, taffySlow = 0;
       {
         const e1 = mk('grunt', 0, 9), e2 = mk('grunt', 0, 14); aimAt = e2;
         equip('w_gauss');
         for (let i = 0; i < 45; i++) tick(i < 20);
         equip('w_custard');
         for (let i = 0; i < 65; i++) tick(i < 55);
-        equip('w_taffy');
-        for (let i = 0; i < 30; i++) tick(i < 6);
         equip('w_bunker');
         for (let i = 0; i < 55; i++) tick(i < 6);
+
+        clear();
+        const te = mk('grunt', 0, 8.5, 1e6); te.unfoldMul = 0; aimAt = te;
+        const hp0 = te.hp;
+        equip('w_taffy');
+        for (let i = 0; i < 55; i++) {
+          tick(i < 3);
+          const inWrap = b.proj.list.some((q) => q.style === 'w_taffy' && q.wrapState);
+          if (inWrap && !taffyWrapped) {
+            taffyWrapped = true;
+            taffyInitDmg = Math.round(hp0 - te.hp);
+          }
+          if ((te.stunT || 0) > taffyStun) taffyStun = +te.stunT.toFixed(2);
+          if ((te.slowT || 0) > taffySlow) taffySlow = +te.slowT.toFixed(2);
+        }
+        taffyTotalDmg = Math.round(hp0 - te.hp);
+      }
+
+      // 6b. Verify long-range (24.5 m) + off-center (1.25 m lateral) Taffy Bolas catch, wrap, blast, and stun
+      let taffyFarWrapped = false, taffyFarTotalDmg = 0, taffyFarStun = 0;
+      {
+        clear();
+        let bestA = 0;
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2;
+          if (b.world.rayHit(PX, PZ, Math.sin(a), Math.cos(a), 27) >= 26.5) { bestA = a; break; }
+        }
+        const sa = Math.sin(bestA), ca = Math.cos(bestA), rx = ca * 1.25, rz = -sa * 1.25;
+        const fe = mk('grunt', sa * 24.5 + rx, ca * 24.5 + rz, 1e6); fe.unfoldMul = 0;
+        // Aim straight down bestA (1.25 m off-center from fe at 24.5 m!) so the spinning ribbon catches fe at long range
+        aimAt = { x: PX + sa * 26, z: PZ + ca * 26 };
+        const hp0 = fe.hp;
+        equip('w_taffy');
+        for (let i = 0; i < 95; i++) {
+          tick(i < 3);
+          if (b.proj.list.some((q) => q.style === 'w_taffy' && q.wrapState)) taffyFarWrapped = true;
+          if ((fe.stunT || 0) > taffyFarStun) taffyFarStun = +fe.stunT.toFixed(2);
+        }
+        taffyFarTotalDmg = Math.round(hp0 - fe.hp);
       }
 
       // 7. Verify back-weapon ordnance salvos (b_missile, b_mortar, b_cryobomb, b_ion, b_income)
@@ -199,6 +237,14 @@ for (const theme of LAYERS) {
         domeSeen: domeSeen || !!(b.fx.domes && b.fx.domes.i > 0),
         atlasW: b.fx.sp && b.fx.sp.atlas && b.fx.sp.atlas.image ? b.fx.sp.atlas.image.width : 0,
         hfKinds: Object.keys(b.fx.hf || {}),
+        taffyWrapped,
+        taffyInitDmg,
+        taffyTotalDmg,
+        taffyStun,
+        taffySlow,
+        taffyFarWrapped,
+        taffyFarTotalDmg,
+        taffyFarStun,
         backStyled,
         shapedAtlasKinds: b.fx.sp && b.fx.sp.ok && b.fx.sp.pix,
       };
@@ -221,6 +267,13 @@ for (const theme of LAYERS) {
     if (!r.domeSeen) fail(`${theme}: 3D shockwave dome pool never activated`);
     if (r.atlasW !== 64) fail(`${theme}: expected 16x16x4 (64px wide) sprite atlas, got ${r.atlasW}`);
     if (!r.hfKinds.includes('starburst') || !r.hfKinds.includes('nova')) fail(`${theme}: missing starburst/nova hitFrames`);
+    if (!r.taffyWrapped) fail(`${theme}: w_taffy ribbon did not catch and wrap target`);
+    if (!(r.taffyInitDmg > 0)) fail(`${theme}: w_taffy wrap did not deal initial damage (${r.taffyInitDmg})`);
+    if (!(r.taffyTotalDmg > r.taffyInitDmg + 40)) fail(`${theme}: w_taffy twin-ball blast did not deal additional damage (${r.taffyInitDmg} -> ${r.taffyTotalDmg})`);
+    if (!(r.taffyStun > 0 && r.taffySlow > 1)) fail(`${theme}: w_taffy did not apply stun/slow crowd control (stun=${r.taffyStun}, slow=${r.taffySlow})`);
+    if (!r.taffyFarWrapped || !(r.taffyFarTotalDmg > 100) || !(r.taffyFarStun > 0)) {
+      fail(`${theme}: w_taffy failed at 24.5m range (wrap=${r.taffyFarWrapped}, dmg=${r.taffyFarTotalDmg}, stun=${r.taffyFarStun})`);
+    }
     if (!(r.backStyled >= 4)) fail(`${theme}: back salvos missing bespoke style tags (${r.backStyled}/5)`);
     if (!r.shapedAtlasKinds) fail(`${theme}: shaped pixel sprite atlas failed to build`);
   } finally {

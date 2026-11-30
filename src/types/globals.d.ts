@@ -25,7 +25,7 @@ declare namespace HP {
   interface TestHooks {
     /** Stop (or restart) the frame loop. */
     hold(on?: boolean): void;
-    /** Advance exactly n fixed steps; draw = false draws only the last. */
+    /** Advance exactly n fixed steps; draw = false skips rendering (or draws only the final step when n > 1). */
     step(dt?: number, n?: number, draw?: boolean): void;
     /** The level's own layout check: a list of faults, empty when clean. */
     layout(): string[];

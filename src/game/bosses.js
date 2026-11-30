@@ -212,6 +212,17 @@ export class Giraffe {
   /** @type {number} */ tick = 0;
   /** @type {number} */ losT = 0;
   /** @type {boolean} */ los = false;
+  /** @type {number} */ _px = 0;
+  /** @type {number} */ _pz = 0;
+  /** @type {boolean} */ _hasPrev = false;
+  /** @type {number} */ sweepT = 0;
+  /** @type {number} */ sweepT0 = 0;
+  /** @type {number} */ sweepA0 = 0;
+  /** @type {number} */ sweepA1 = 0;
+  /** @type {number} */ sweepLen = 32;
+  /** @type {number} */ callT = 8.5;
+  /** @type {number} */ callIdx = 0;
+  /** @type {number} */ fxT = 0;
 
   constructor(game, x, z) {
     this.game = game; this.team = 1; this.isBoss = true;
@@ -222,7 +233,7 @@ export class Giraffe {
     this.alive = true; this.untargetable = false;
     this.heading = Math.PI; this.aim = Math.PI;
     this.state = 'intro'; this.t = 0; this.st = 2.2; this.next = 0; this.phase = 0;
-    this.def = { fly: false, speed: 3.2 };
+    this.def = { ai: 'Giraffe', fly: false, speed: 3.2 };
     const horror = Theme.idx === 1;
     const pal = (this.pal = /** @type {any} */ (horror
       ? { A: 0x3c4148, B: 0xe9b22a, M: 0x23262b, L: 0x6a707a, K: 0x121316, G: 0x4affc8, S: 0x8a2f25 }
@@ -358,7 +369,50 @@ export class Giraffe {
   }
   headPos(out) { return this.head.localToWorld(out.set(0, -0.05, 2.1)); }
   // what a landed attack looks like coming out of the head (called from its data, data/bosses.js): rays across a sector
-  rays(a, half, len, n = 5) { const g = this.game, h = this.headPos(_v), hx = h.x, hy = h.y, hz = h.z; for (let i = 0; i < n; i++) { const q = a + (n > 1 ? (i / (n - 1) - 0.5) * 2 * half : 0), sx = Math.sin(q), sz = Math.cos(q), d = Math.min(len, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, len) + 3); g.fx.beam(hx, hy, hz, this.x + sx * d, 0.8, this.z + sz * d, this.shotColor, 0.5, 0.3, 2.6); } g.fx.light(hx, hy, hz, this.shotColor, 12, 0.3); }
+  rays(a, half, len, n = 5) { const g = this.game, h = this.headPos(_v), hx = h.x, hy = h.y, hz = h.z; for (let i = 0; i < n; i++) { const q = a + (n > 1 ? (i / (n - 1) - 0.5) * 2 * half : 0), sx = Math.sin(q), sz = Math.cos(q), d = Math.min(len, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, len) + 3); g.fx.beam(hx, hy, hz, this.x + sx * d, 0.8, this.z + sz * d, this.shotColor, 0.52, 0.32, 2.6); g.fx.sparks(this.x + sx * d, 0.9, this.z + sz * d, 4, this.shotColor, 7); } g.fx.light(hx, hy, hz, this.shotColor, 14, 0.35); }
+  stompFx() {
+    const g = this.game, fx = g.fx;
+    fx.ring(this.x, this.z, 1.1, 9.6, 0.38, 0xffffff, 2.4);
+    fx.ring(this.x, this.z, 0.8, 9.6, 0.52, this.shotColor, 2.0);
+    if (fx.shockDome) fx.shockDome(this.x, 0.14, this.z, 6.4, 0.28, this.shotColor, 1.9, false);
+    fx.dust(this.x, this.z, 26, 0.85, 8.8);
+    fx.sparks(this.x, 1.0, this.z, 14, this.shotColor, 10);
+  }
+  slamFx(o) {
+    const g = this.game, fx = g.fx, h = this.headPos(_v), hx = h.x, hy = Math.max(0.6, h.y), hz = h.z;
+    const sx = Math.sin(o.a), sz = Math.cos(o.a);
+    fx.explosion(hx, hy, hz, 3.8, Theme.idx ? {} : { profile: 'festive' });
+    fx.ring(hx, hz, 0.7, 6.4, 0.36, 0xffffff, 2.4);
+    fx.beam(hx, 0.9, hz, o.x + sx * o.len, 0.85, o.z + sz * o.len, this.shotColor, 0.9, 0.34, 2.7);
+    for (const u of [11, 17.5]) if (u < o.len) fx.explosion(o.x + sx * u, 0.7, o.z + sz * u, 2.4, Theme.idx ? {} : { profile: 'festive' });
+  }
+  sweepBeam(a, half, len) {
+    this.rays(a, half, len, 9);
+    const dir = (this.bk && this.bk.cur && this.bk.cur.held) ? -1 : 1;
+    this.sweepA0 = a - dir * half; this.sweepA1 = a + dir * half;
+    this.sweepLen = len; this.sweepT = this.sweepT0 = 0.52;
+    this.game.audio.loop('laserBoss', true);
+  }
+  spokeRay(a, len) {
+    const g = this.game, fx = g.fx;
+    this.aim = a;
+    const h = this.headPos(_v), hx = h.x, hy = h.y, hz = h.z, sx = Math.sin(a), sz = Math.cos(a);
+    const d = Math.min(len, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, len) + 3);
+    const ex = this.x + sx * d, ez = this.z + sz * d;
+    fx.ball(hx, hy, hz, 0.65, 0.18, 0xffffff, this.shotColor, 2.6);
+    fx.beam(hx, hy, hz, ex, 0.85, ez, this.shotColor, 0.78, 0.34, 2.9);
+    fx.sparks(ex, 0.9, ez, 8, this.shotColor, 9);
+    for (let u = 9; u < d; u += 10) fx.ring(this.x + sx * u, this.z + sz * u, 0.4, 2.6, 0.28, this.shotColor, 1.9);
+    fx.light(hx, hy, hz, this.shotColor, 12, 0.25);
+  }
+  mirageFx(rx, rz, fakes) {
+    const g = this.game, fx = g.fx, h = this.headPos(_v), hx = h.x, hy = h.y + 0.7, hz = h.z;
+    const hc = Theme.idx ? 0x2ee6ff : 0xff7ab0;
+    fx.ring(this.x, this.z, 0.8, 8.5, 0.45, hc, 2.2);
+    fx.ball(hx, hy, hz, 0.75, 0.24, 0xffffff, hc, 2.5);
+    fx.beam(hx, hy, hz, rx, 0.5, rz, this.shotColor, 0.36, 0.35, 2.4);
+    for (const f of fakes || []) fx.beam(hx, hy, hz, f.x, 0.5, f.z, hc, 0.22, 0.35, 1.9);
+  }
 
   // The entrance. It comes down packed: legs folded under a hull that sits on the floor, the neck telescoped, the head bowed onto
   // the hull. Under its name card it unpacks: the legs kick out one after another, the hull is pushed up to its full height, the
@@ -391,12 +445,19 @@ export class Giraffe {
     root.updateMatrixWorld(true);
     _inv.copy(root.matrixWorld).invert();
     const sh = Math.sin(this.heading), ch = Math.cos(this.heading);
-    const vlx = this.vx * ch - this.vz * sh, vlz = this.vx * sh + this.vz * ch;
+    let mvx = this.vx, mvz = this.vz;
+    if (dt > 1e-4 && this._hasPrev) {
+      const dx = (this.x - this._px) / dt, dz = (this.z - this._pz) / dt;
+      if (dx * dx + dz * dz > mvx * mvx + mvz * mvz + 0.25) { mvx = dx; mvz = dz; }
+    }
+    this._px = this.x; this._pz = this.z; this._hasPrev = true;
+    const vlx = mvx * ch - mvz * sh, vlz = mvx * sh + mvz * ch, rawSp = Math.hypot(vlx, vlz), wsp = Math.min(16, rawSp), wsc = rawSp > 0.01 ? wsp / rawSp : 0;
     const g = this.game;
-    const bob = this.walker.update(dt, root, _inv, vlx, vlz, Math.hypot(vlx, vlz), this.y > 0.1, (pos) => { g.fx.dust(pos.x, pos.z, 5, 0.6, 3); g.fx.shake(0.12); g.audio.play('step', { pitch: 0.5, vol: 1 }); });
+    const bob = this.walker.update(dt, root, _inv, vlx * wsc, vlz * wsc, wsp, this.y > 0.1, (pos) => { g.fx.dust(pos.x, pos.z, 5, 0.6, 3); g.fx.shake(0.12); g.audio.play('step', { pitch: 0.5, vol: 1 }); });
     this.body.position.y = bob + Math.sin(this.t * 1.7) * 0.06 + (this.lift || 0);
-    this.neck.rotation.y = clamp(angDiff(this.heading, this.aim), -1.2, 1.2);
-    { const sp = Math.hypot(vlx, vlz); this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
+    this.neck.rotation.y = clamp(angDiff(this.heading, this.aim), -1.55, 1.55);
+    if (this.dish && this.bk) { const ap = this.bk.parts.find((p) => p.id === 'array'); if (ap && !ap.alive) this.dish.visible = false; }
+    { const sp = wsp; this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish && this.dish.visible) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
     if (this.packK > 0 && this.pk) { // packed, or part of the way up: each neck section sits as far out of the one below as it has run
@@ -498,27 +559,118 @@ export class Giraffe {
       }
     }
 
-    let lift = 0;
+    let lift = 0, liftDamp = 6, neckDamp = 5, holdLaser = false;
     if ((this.losT = (this.losT || 0) - dt) <= 0) { this.losT = 0.3; this.los = g.world.los(this.x, this.z, pl.x, pl.z); } // the kit reads it: a player sitting in cover gets what comes over cover
-    if (this.bk) { // on the kit: this is only how the body shows what the kit is doing
-      const K = this.bk, id = K.cur && K.cur.id, w = K.state === 'wind';
+    if (this.bk) { // on the kit: how the body, head and projector lens show every attack, plus the ongoing crowd and holo stream
+      const K = this.bk, U = K.cur, id = U && U.id, w = K.state === 'wind';
       if (kit) aimRate = 0; // the kit turns it while it winds up; otherwise it holds its line
-      if (K.down > 0) { neckPitch = 1.2; lift = -1.0; }                       // staggered: it kneels and the head is on the floor
-      else if (id === 'cherry') neckPitch = w ? -0.3 : 1.3;                   // rears back, then the head comes down and stays down
-      else if (id === 'pour') neckPitch = 0.72;
-      else if (id === 'stomp' || id === 'stride') lift = w ? 0.7 : -0.25;
-      else if (id === 'broadcast') { neckPitch = -0.4; lift = w ? 0.5 : 0; if (this.dish) this.dish.rotation.y += dt * 14; }
+      this.fxT -= dt; const pulse = this.fxT <= 0; if (pulse) this.fxT = 0.04;
+      if (K.down > 0) { neckPitch = 1.48; lift = -1.45; liftDamp = 10; neckDamp = 9; } // staggered: it kneels and the head is on the floor
+      else if (id === 'cherry') {
+        const slam = !w || (U && K.t >= U.wind - 0.26);
+        neckPitch = slam ? 1.58 : -0.52; lift = slam ? -1.55 : 0.65; liftDamp = slam ? 20 : 6; neckDamp = slam ? 20 : 6;
+        if (pulse) { const h = this.headPos(_v); fx.glow.spawn(h.x, h.y, h.z, rand(-1, 1), w ? 1.2 : 1.8, rand(-1, 1), 0.16, w ? 0.34 : 0.22, 0.04, 0xffffff, this.shotColor, 0, 0, 0, 2.2); }
+      } else if (id === 'stomp') {
+        const drop = !w || (U && K.t >= U.wind - 0.22);
+        lift = drop ? (w ? -0.95 : -0.5) : 1.45; neckPitch = drop ? 0.55 : -0.36; liftDamp = drop ? 22 : 7; neckDamp = 9;
+      } else if (id === 'sundae') {
+        neckPitch = w ? -0.52 + Math.sin(K.t * 15) * 0.16 : 0.2; lift = w ? 0.32 : 0; neckDamp = 10;
+        if (U && U.strikes) {
+          const h = this.headPos(_v), cols = Theme.idx ? [0x4affc8, 0xffb030, 0x6fd0ff] : [0xff7ab0, 0xffe88a, 0x8ae8d0];
+          for (let i = 0; i < U.strikes.length; i++) {
+            const o = U.strikes[i]; if (!(o.t > 0 && o.T > 0.1)) continue;
+            const u = clamp(1 - o.t / o.T, 0, 1), big = o.r > 4.5, col = big ? (Theme.idx ? 0xff5a3a : 0xff4466) : cols[i % 3];
+            if (!o._launched && u > 0.02) { o._launched = true; if (i === 0 || big) fx.ball(h.x, h.y, h.z, big ? 0.6 : 0.42, 0.14, 0xffffff, col, 2.2); }
+            if (pulse && u > 0.02 && u < 0.99) {
+              const sx = h.x + (o.x - h.x) * u, sz = h.z + (o.z - h.z) * u, sy = h.y + (0.45 - h.y) * u + Math.sin(Math.PI * u) * (big ? 9.5 : 6.5);
+              fx.glow.spawn(sx, sy, sz, 0, 0, 0, 0.09, big ? 0.64 : 0.42, 0.2, 0xffffff, col, 0, 0, 0, 2.3);
+            }
+          }
+        }
+      } else if (id === 'pour') {
+        neckPitch = 0.72; neckDamp = 9;
+        const o = U && U.strikes && U.strikes[0];
+        if (w && o) {
+          holdLaser = true;
+          const h = this.headPos(_v), sx = Math.sin(o.a), sz = Math.cos(o.a), d2 = Math.min(o.r, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, o.r) + 3);
+          if (!this.beam) this.beam = fx.holdBeam(this.shotColor, 2.4);
+          this.beam.set(h.x, h.y, h.z, this.x + sx * d2, 0.9, this.z + sz * d2, 0.08 + 0.16 * clamp(K.t / (U.wind || 2), 0, 1));
+          if (pulse) fx.glow.spawn(h.x, h.y, h.z, rand(-1.2, 1.2), rand(-0.6, 1.2), rand(-1.2, 1.2), 0.14, 0.3, 0.04, 0xffffff, this.shotColor, 0, 0, 0, 2.2);
+        }
+      } else if (id === 'clock') {
+        neckPitch = 0.58; neckDamp = 10; if (this.dish) this.dish.rotation.y += dt * 16;
+        if (U && U.strikes) {
+          let next = null; for (const o of U.strikes) if (o.t > 0 && (!next || o.t < next.t)) next = o;
+          if (next) this.aim += clamp(angDiff(this.aim, next.a), -7 * dt, 7 * dt);
+          if (pulse) { const h = this.headPos(_v); fx.glow.spawn(h.x, h.y, h.z, 0, 0.8, 0, 0.12, 0.34, 0.05, 0xffffff, this.shotColor, 0, 0, 0, 2.2); }
+        }
+      } else if (id === 'mirage') {
+        neckPitch = -0.25; if (this.dish) this.dish.rotation.y += dt * 20;
+      } else if (id === 'stride') {
+        lift = w ? (K.mv ? 0.12 : 0.75) : -0.22; neckPitch = 0.35; liftDamp = 9;
+      } else if (id === 'broadcast') {
+        neckPitch = -0.45; lift = w ? 0.65 : -0.15; if (this.dish) this.dish.rotation.y += dt * 22;
+        if (w && Math.random() < dt * 7) { const h = this.headPos(_v); fx.ring(h.x, h.z, 0.5, 4.2, 0.38, this.shotColor, 2.2); fx.light(h.x, h.y, h.z, this.shotColor, 16, 0.22); }
+      }
+      if (this.sweepT > 0) {
+        this.sweepT -= dt; holdLaser = true;
+        const u = clamp(1 - this.sweepT / (this.sweepT0 || 0.5), 0, 1), a = this.sweepA0 + (this.sweepA1 - this.sweepA0) * u;
+        this.aim = a; neckPitch = 0.72;
+        const h = this.headPos(_v), sx = Math.sin(a), sz = Math.cos(a), d2 = Math.min(this.sweepLen, g.world.rayHit(this.x + sx * 3, this.z + sz * 3, sx, sz, this.sweepLen) + 3);
+        const ex = this.x + sx * d2, ez = this.z + sz * d2;
+        if (!this.beam) this.beam = fx.holdBeam(this.shotColor, 2.8);
+        this.beam.set(h.x, h.y, h.z, ex, 0.9, ez, 0.85 + Math.random() * 0.25);
+        if (pulse) { fx.sparks(ex, 0.95, ez, 4, this.shotColor, 8); fx.fire(this.x + sx * rand(4, d2), 0.3, this.z + sz * rand(4, d2), 1, 0.55); }
+      }
+      if (!holdLaser && this.beam) { this.beam.release(); this.beam = null; g.audio.loop('laserBoss', false); }
+      // Continuous stream of holo decoys, frame ads, and small mobs throughout the fight (stands down only under HOLD=1 solo boss tests)
+      const soloHold = !!(g.swarm && Array.isArray(g.swarm.plan) && g.swarm.plan.length === 0);
+      if (active && !(g.cine && g.cine.boss) && K.fightT > 0 && !K.trans && !soloHold && g.spawnGroup) {
+        if (this.callIdx === 0 && K.fightT >= 2.0) this.callT = 0;
+        this.callT -= dt;
+        if (this.callT <= 0) {
+          const ph = Math.min(2, K.phase || 0);
+          this.callT = [15.5, 13.0, 11.0][ph];
+          let holos = 0, frames = 0;
+          for (const e of g.enemies) {
+            if (!e.alive || e === this || e.isBoss || (e.def && e.def.swarm)) continue;
+            if (e.def && e.def.holo) holos++; else frames++;
+          }
+          frames += g.pending ? g.pending.length : 0;
+          const swN = g.swarm && g.swarm.count ? g.swarm.count() : 0;
+          const ap = K.parts.find((p) => p.id === 'array'), arrayUp = !ap || ap.alive;
+          const kIdx = this.callIdx++;
+          if ((arrayUp || kIdx % 2 === 0) && holos < 6) {
+            const nH = Math.min(ph >= 1 ? 4 : 3, 6 - holos);
+            const hList = /** @type {[string, number][]} */ ([['holo', nH]]);
+            if (kIdx % 2 === 1 && frames < 8) hList.push([ph >= 1 ? 'a_decoy' : 'drone', 1]);
+            g.spawnGroup(hList, { near: this, delay: 0.45, soft: true });
+            fx.ring(this.x, this.z, 0.8, 6.5, 0.38, Theme.idx ? 0x2ee6ff : 0xff7ab0, 1.9);
+          }
+          if (frames < 8) {
+            const squads = /** @type {[string, number][][]} */ ([
+              [['grunt', 1], ['a_lobber', 1], ['scuttler', 6]],
+              [['a_brawl', 1], ['drone', 2], ['swarm', 6]],
+              [['a_laser', 1], ['a_jump', 1], ['hopper', 5]],
+              [['grunt', 1], ['a_lobber', 1], ['a_decoy', 1], ['scuttler', 6]],
+            ]);
+            g.spawnGroup(squads[kIdx % squads.length], { delay: 1.0, soft: true });
+          } else if (swN < 34) {
+            g.spawnGroup([['swarm', 5], ['scuttler', 6]], { delay: 0.9, soft: true });
+          }
+        }
+      }
     }
-    this.lift = damp(this.lift || 0, lift, 5, dt);
+    this.lift = damp(this.lift || 0, lift, liftDamp, dt);
     const sp = this.def.speed * (rage ? 1.3 : 1);
     const k = 1 - Math.exp(-3 * dt);
     this.vx += (mx * sp - this.vx) * k; this.vz += (mz * sp - this.vz) * k;
     this.x += this.vx * dt; this.z += this.vz * dt;
     const lim = g.world.half - 3; this.x = clamp(this.x, -lim, lim); this.z = clamp(this.z, -lim, lim);
-    if (Math.hypot(mx, mz) > 0.1) this.heading += clamp(angDiff(this.heading, Math.atan2(mx, mz)), -1.2 * dt, 1.2 * dt);
-    else this.heading += clamp(angDiff(this.heading, this.aim), -0.7 * dt, 0.7 * dt);
+    if (Math.hypot(mx, mz) > 0.1) this.heading += clamp(angDiff(this.heading, Math.atan2(mx, mz)), -1.4 * dt, 1.4 * dt);
+    else { const tr = this.bk && this.bk.state === 'wind' ? 2.2 : 0.95; this.heading += clamp(angDiff(this.heading, this.aim), -tr * dt, tr * dt); }
     if (aimRate) this.aim += clamp(angDiff(this.aim, toAng), -aimRate * dt, aimRate * dt);
-    this.neck.rotation.x = damp(this.neck.rotation.x, neckPitch, 4, dt);
+    this.neck.rotation.x = damp(this.neck.rotation.x, neckPitch, neckDamp, dt);
     // crush obstacles underfoot
     for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && Math.hypot(o.x - this.x, o.z - this.z) < 3) g.damageObstacle(o, 999);
     this._pose(dt);
@@ -553,7 +705,7 @@ export class Overmind {
     this.x = 0; this.z = 0; this.y = 0; this.radius = 4.9; // the drawn table / plinth is 4.8-4.9 across: frames stop at its edge and shots land on it
     this.maxHp = this.hp = 5600; // 9000 at first, then 6400: the dodging bot still lost one run in three and spent 163-261% of its hull on the wins
     this.alive = true; this.untargetable = false;
-    this.def = { fly: false, speed: 0 };
+    this.def = { ai: 'Overmind', fly: false, speed: 0 };
     this.shielded = true; this.nodes = []; this.links = [];
     this.t = 0; this.spiral = 0; this.spT = 0; this.st = 4; this.state = 'idle'; this.sub = 0; this.subT = 0; this.cycle = 0;
     this.summonT = 8; this.regrown = false; this.beams = []; this.beamAng = 0;

@@ -145,24 +145,26 @@ export class Fx {
       const max = 520, m = new THREE.InstancedMesh(g, mat, max); m.layers.set(1); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
       scene.add(m); this.st = { m, n: 0, max, u: new THREE.Vector3(), r: new THREE.Vector3(), f: new THREE.Vector3() };
     }
+    const addBlend = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+    const slashBlend = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
     { // curved blade smears: tapered crescent ribbon in XZ facing +Z, whipped & tilted per swing
       const segs = 16, pos = [], col = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const u = (i / segs) * 2 - 1, th = u * 1.12, sn = Math.sin(th), cs = Math.cos(th), w = Math.max(0.015, (1 - u * u) * 0.36);
         const rOut = 1 + w * 0.34, rIn = Math.max(0.16, 1 - w * 0.82);
         pos.push(sn * rOut, 0, cs * rOut, sn * rIn, 0, cs * rIn);
-        const edge = 0.82 + 0.38 * (1 - Math.abs(u));
-        col.push(edge, edge, edge, edge * 0.36, edge * 0.36, edge * 0.36);
+        const edge = 0.96 + 0.24 * (1 - Math.abs(u));
+        col.push(edge, edge, edge, edge * 0.86, edge * 0.86, edge * 0.86);
         if (i < segs) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
       }
       const sg = new THREE.BufferGeometry();
       sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       sg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       sg.setIndex(idx);
-      const smat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.94 : 0.88 });
-      const smax = 40, sm = new THREE.InstancedMesh(sg, smat, smax);
+      const smat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.94 : 0.9, ...slashBlend });
+      const smax = 64, sm = new THREE.InstancedMesh(sg, smat, smax);
       sm.layers.set(1); sm.frustumCulled = false; sm.count = smax; sm.renderOrder = 6; sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (sm.instanceColor).setUsage(THREE.DynamicDrawUsage);
-      const sit = []; for (let i = 0; i < smax; i++) { sit.push({ x: 0, y: 0, z: 0, rx: 1, rz: 1, ang: 0, spin: 0, tilt: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); sm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      const sit = []; for (let i = 0; i < smax; i++) { sit.push({ x: 0, y: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 1, r0: -1, ang: 0, spin: 0, tilt: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); sm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
       scene.add(sm); this.sl = { m: sm, it: sit, i: 0, max: smax, live: false, e: new THREE.Euler(0, 0, 0, 'YXZ'), q: new THREE.Quaternion(), s: new THREE.Vector3(), mat: new THREE.Matrix4() };
     }
     { // 3D scalloped splash coronets (liquid/honey/sauce/acid eruptions) & 3D shockwave shells (blast domes & void implosions)
@@ -173,14 +175,14 @@ export class Fx {
         const r0 = 0.42, r1 = 0.96 + spire * 0.24, h1 = 0.56 + spire * 0.44;
         cPos.push(sn * r0, 0, cs * r0, sn * r1, h1, cs * r1);
         const top = 0.85 + spire * 0.55;
-        cCol.push(0.45, 0.45, 0.45, top, top, top);
+        cCol.push(0.28, 0.28, 0.28, top, top, top);
         if (i < cSeg) { const b = i * 2; cIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
       }
       const cg = new THREE.BufferGeometry();
       cg.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
       cg.setAttribute('color', new THREE.Float32BufferAttribute(cCol, 3));
       cg.setIndex(cIdx);
-      const cmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.9 : 0.84 });
+      const cmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.84 : 0.74, ...addBlend });
       const cmax = 22, cm = new THREE.InstancedMesh(cg, cmat, cmax);
       cm.layers.set(1); cm.frustumCulled = false; cm.count = cmax; cm.renderOrder = 5; cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); cm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (cm.instanceColor).setUsage(THREE.DynamicDrawUsage);
       const cit = []; for (let i = 0; i < cmax; i++) { cit.push({ x: 0, y: 0, z: 0, r: 1, h: 1, ang: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); cm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
@@ -189,7 +191,7 @@ export class Fx {
       const dRing = 5, dSeg = 20, dPos = [], dCol = [], dIdx = [];
       for (let r = 0; r <= dRing; r++) {
         const v = r / dRing, ph = v * Math.PI * 0.48, y = Math.sin(ph) * 0.78, rad = Math.cos(ph);
-        const rim = Math.pow(1 - v, 1.35) * 1.15 + 0.12;
+        const rim = Math.pow(1 - v, 1.65) * 1.1 + 0.04;
         for (let s = 0; s <= dSeg; s++) {
           const th = (s / dSeg) * Math.PI * 2;
           dPos.push(Math.sin(th) * rad, y, Math.cos(th) * rad);
@@ -201,7 +203,7 @@ export class Fx {
       dg.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
       dg.setAttribute('color', new THREE.Float32BufferAttribute(dCol, 3));
       dg.setIndex(dIdx);
-      const dmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.62 : 0.5 });
+      const dmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.5 : 0.38, ...addBlend });
       const dmax = 20, dm = new THREE.InstancedMesh(dg, dmat, dmax);
       dm.layers.set(1); dm.frustumCulled = false; dm.count = dmax; dm.renderOrder = 5; dm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); dm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (dm.instanceColor).setUsage(THREE.DynamicDrawUsage);
       const dit = []; for (let i = 0; i < dmax; i++) { dit.push({ x: 0, y: 0, z: 0, r: 1, t: 1, T: 0, col: new THREE.Color(1, 1, 1), k: 1, imp: false }); dm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
@@ -787,11 +789,13 @@ export class Fx {
     o.col.set(color); o.k = k ?? (this.horror ? 2.1 : 1.45); D.live = true;
   }
 
-  // Curved crescent blade smear: whips across `spin` radians and tilts by `tilt` radians over `T` seconds.
+  // Curved crescent blade smear: whips across `spin` radians, tilts by `tilt`, and optionally flies outward via `vx, vz, r0`.
+  /** @param {number} x @param {number} y @param {number} z @param {number} ang @param {number} r @param {any} [opts] */
   slashArc(x, y, z, ang, r, opts = {}) {
     const S = this.sl; if (!S) return;
     const i = S.i++ % S.max, o = S.it[i];
     o.x = x; o.y = y; o.z = z;
+    o.vx = opts.vx ?? 0; o.vz = opts.vz ?? 0; o.r0 = opts.r0 ?? -1;
     o.rx = r * (opts.wide ?? 1); o.rz = r * (opts.reach ?? 1);
     o.ang = ang; o.spin = opts.spin ?? 0.9; o.tilt = opts.tilt ?? 0;
     o.t = 0; o.T = opts.T ?? 0.14;
@@ -945,10 +949,14 @@ export class Fx {
     { const S = this.sl; if (S && S.live) { let any = false;
       for (let i = 0; i < S.max; i++) { const o = S.it[i];
         if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
-          if (u < 1) { any = true; const sc = u < 0.25 ? 0.65 + u * 1.4 : Math.max(0.01, 1 - (u - 0.25) * 0.58);
-            S.e.set(0, o.ang + o.spin * (u - 0.4), o.tilt); S.q.setFromEuler(S.e);
-            S.mat.compose(_v.set(o.x, o.y, o.z), S.q, S.s.set(o.rx * sc, 1, o.rz * sc)); S.m.setMatrixAt(i, S.mat);
-            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.4)).multiplyScalar(o.k * (1 - u * 0.72)); S.m.setColorAt(i, _c);
+          if (u < 1) { any = true;
+            const out = o.r0 >= 0, e = 1 - (1 - u) * (1 - u);
+            const pop = u > 0.74 ? Math.max(0.02, (1 - u) / 0.26) : 1;
+            const sc = (out ? o.r0 + (1 - o.r0) * e : u < 0.25 ? 0.65 + u * 1.4 : Math.max(0.02, 1 - (u - 0.25) * 0.52)) * pop;
+            const sz = sc * (out && u > 0.6 ? 0.55 + 0.45 * pop : 1);
+            S.e.set(0, o.ang + o.spin * (out ? u * 0.45 : u - 0.4), o.tilt); S.q.setFromEuler(S.e);
+            S.mat.compose(_v.set(o.x + o.vx * o.t, o.y, o.z + o.vz * o.t), S.q, S.s.set(o.rx * sc, 1, o.rz * sz)); S.m.setMatrixAt(i, S.mat);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u * 0.16)); S.m.setColorAt(i, _c);
             continue; } }
         S.mat.makeScale(0, 0, 0); S.m.setMatrixAt(i, S.mat); }
       S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; S.live = any; } }
@@ -959,7 +967,7 @@ export class Fx {
             const sr = o.r * (0.36 + u * 0.88), sh = o.h * (u < 0.34 ? 0.32 + u * 2.0 : Math.max(0.02, 1 - (u - 0.34) * 0.72));
             C.q.setFromAxisAngle(C.yAxis, o.ang + u * 0.45);
             C.mat.compose(_v.set(o.x, o.y, o.z), C.q, C.s.set(sr, sh, sr)); C.m.setMatrixAt(i, C.mat);
-            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u * 0.78)); C.m.setColorAt(i, _c);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u)); C.m.setColorAt(i, _c);
             continue; } }
         C.mat.makeScale(0, 0, 0); C.m.setMatrixAt(i, C.mat); }
       C.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (C.m.instanceColor).needsUpdate = true; C.live = any; } }
@@ -969,7 +977,7 @@ export class Fx {
           if (u < 1) { any = true;
             const e = 1 - (1 - u) * (1 - u), sc = o.r * (o.imp ? 1.28 - e * 1.18 : 0.22 + e * 0.96);
             D.mat.makeScale(sc, sc * (o.imp ? 0.92 : 0.72 + u * 0.28), sc).setPosition(o.x, o.y, o.z); D.m.setMatrixAt(i, D.mat);
-            _c.copy(o.col).multiplyScalar(o.k * (o.imp ? 0.4 + u * 1.1 : 1 - u * 0.82)); D.m.setColorAt(i, _c);
+            _c.copy(o.col).multiplyScalar(o.k * (o.imp ? (0.35 + u * 1.05) * (1 - u * 0.35) : 1 - u)); D.m.setColorAt(i, _c);
             continue; } }
         D.mat.makeScale(0, 0, 0); D.m.setMatrixAt(i, D.mat); }
       D.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (D.m.instanceColor).needsUpdate = true; D.live = any; } }

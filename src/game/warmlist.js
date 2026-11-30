@@ -8,7 +8,7 @@
 // Found by tests/perf/no-late-compile.browser.mjs: when it names a material that compiled late, the fix belongs here.
 import { warm } from '../core/warm.js';
 import { report } from '../core/report.js';
-import { ENEMY_DEFS } from './enemies.js';
+import { ENEMY_DEFS, holoMat } from './enemies.js';
 import { tele } from './telegraph.js';
 
 import * as THREE from 'three';
@@ -47,3 +47,20 @@ warm.add('swarm', (ctx) => {
   const sw = ctx.battle.swarm; if (!sw || !sw._set) return;
   for (const t of ctx.roster) { const d = ENEMY_DEFS[t]; if (d && d.swarm) safe('swarm:' + t, () => sw._set(d.kind || (typeof d.swarm === 'object' && d.swarm.kind) || t)); }
 });
+
+// holo/decoy wireframe (plain + skinned) and modifier shield bubbles (normal + additive) so neither compiles mid-fight
+warm.add('holo-and-shields', () => {
+  const out = [], geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+  const add = (m) => { m.frustumCulled = false; m.scale.setScalar(0.002); out.push(m); return m; };
+  const hm = holoMat(1.4);
+  add(new THREE.Mesh(geo, hm));
+  const bone = new THREE.Bone(), sk = add(new THREE.SkinnedMesh(geo, hm)); sk.add(bone); sk.bind(new THREE.Skeleton([bone]));
+  for (const bl of [THREE.NormalBlending, THREE.AdditiveBlending]) {
+    add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x2ee6ff, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false, blending: bl })));
+  }
+  return out;
+}, { dispose: true });

@@ -290,10 +290,13 @@ export class Trunks {
       if (PL && PL.findSpot) p = PL.findSpot({ near: { x: b.x + Math.cos(a) * 12, z: b.z + Math.sin(a) * 12 }, minD: 0, maxD: 5, r: 1.2, pad: 1.2, tries: 50, mask: SOFT }) || PL.findSpot({ near: { x: b.x, z: b.z }, minD: 9, maxD: 18, r: 1.2, pad: 1.2, tries: 90, mask: SOFT });
       if (!p) continue;
       if (this.bossT.some((q) => !q.done && q.ob && Math.hypot(q.ob.x - p.x, q.ob.z - p.z) < 4)) continue;
-      const bb = new Builder(P);
-      bb.cbox(0x23262b, 1.2, 0.4, 1.2, 0, 0.2, 0, 0.07); bb.cyl(0x3c4148, 0.42, 0.5, 0.8, 8, 0, 0.8, 0); bb.cyl(0x6a707a, 0.5, 0.5, 0.14, 8, 0, 0.5, 0); bb.cyl(0x6a707a, 0.46, 0.46, 0.12, 8, 0, 1.1, 0);
-      bb.gcyl(CHORUS, 2.2, 0.3, 0.3, 0.16, 8, 0, 1.26, 0); for (let k = 0; k < 4; k++) bb.box(0xe9b22a, 0.1, 0.3, 0.26, Math.cos(k * 1.571) * 0.58, 0.32, Math.sin(k * 1.571) * 0.58, 0, -k * 1.571, 0);
-      const mesh = bb.build(); mesh.position.set(p.x, this._h(p.x, p.z) - 0.02, p.z); mesh.userData.dyn = true; g.scene.add(mesh);
+      if (!this._coupTpl) {
+        const bb = new Builder(P);
+        bb.cbox(0x23262b, 1.2, 0.4, 1.2, 0, 0.2, 0, 0.07); bb.cyl(0x3c4148, 0.42, 0.5, 0.8, 8, 0, 0.8, 0); bb.cyl(0x6a707a, 0.5, 0.5, 0.14, 8, 0, 0.5, 0); bb.cyl(0x6a707a, 0.46, 0.46, 0.12, 8, 0, 1.1, 0);
+        bb.gcyl(CHORUS, 2.2, 0.3, 0.3, 0.16, 8, 0, 1.26, 0); for (let k = 0; k < 4; k++) bb.box(0xe9b22a, 0.1, 0.3, 0.26, Math.cos(k * 1.571) * 0.58, 0.32, Math.sin(k * 1.571) * 0.58, 0, -k * 1.571, 0);
+        this._coupTpl = bb.build();
+      }
+      const mesh = this._coupTpl.clone(); mesh.position.set(p.x, this._h(p.x, p.z) - 0.02, p.z); mesh.userData.dyn = true; g.scene.add(mesh);
       const ob = W.addObstacle({ x: p.x, z: p.z, hx: 0.6, hz: 0.6, h: 1.3, alive: true, hp: 150, kind: 'trunkcoupling', mesh, colors: [0x3c4148, 0x7fe8ff], sparks: true });
       const hy = still ? 1.0 : tall ? 3.0 : 1.5, rr = (b.radius || 1.5) * (still ? 0.66 : 0.5);
       const slot = this._open(p.x, p.z, (o) => { const dx = p.x - b.x, dz = p.z - b.z, l = Math.hypot(dx, dz) || 1; o.x = b.x + (dx / l) * rr; o.z = b.z + (dz / l) * rr; o.y = (b.y || 0) + hy; }, 0.44, 0.34, 1.3);
@@ -370,6 +373,7 @@ export class Trunks {
     const sc = this.g.scene;
     for (const m of [this.net, this.dynMesh]) if (m) { if (m.parent) sc.remove(m); m.geometry.dispose(); }
     this.net = this.dynMesh = null; this.dyn = null;
+    if (this._coupTpl) { this._coupTpl.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); this._coupTpl = null; }
     if (this.mat) this.mat.dispose();
     this.slots.length = 0; this.links.length = 0; this.bossT.length = 0; this.risers.length = 0; this.taps.length = 0;
   }

@@ -364,6 +364,7 @@ export function runMelee(P, gun, dmg, crit) {
   const style = d.slam ? 'slam' : d.style || 'slash';
   gun.swDir = style === 'slash' ? (fin ? 1 : -(gun.swDir || -1)) : 1;
   P.mech.swing(gun.side, style, gun.swDir);
+  if (d.deflect && P.mech.spin) P.mech.spin(gun.side, 32 * gun.swDir);
 
   const splitK = X.split ? 1.25 : 1;
   const rangeK = P.stats.rangeMul * (gun.fxRng || 1) * (fin && C && C.range ? C.range : 1) * splitK;
@@ -482,8 +483,7 @@ export function runMelee(P, gun, dmg, crit) {
     const h = tele(g).circle(slamX, slamZ, slamR, 0.2, 'own', P);
     h.full = true;
   } else if (d.deflect || HA >= 2.9) {
-    const h = tele(g).circle(P.x, P.z, R, 0.13, 'own', P);
-    h.full = true;
+    fx.ring(P.x, P.z, 0.55, R * 0.42, 0.14, food ? 0xffe058 : 0xffd84a, food ? 1.25 : 1.7, 1.15);
   } else if (d.line) {
     const h = tele(g).lane(P.x, P.z, P.aim, R, laneWid, 0.17, 'own', P);
     h.full = true;
@@ -634,14 +634,22 @@ export function runMelee(P, gun, dmg, crit) {
     if (fx.hitFrame) fx.hitFrame(P.x + sa * R, 1.45, P.z + ca * R, isLance ? 0.9 : 0.68, 0xffffff, 'nova', 0.07);
     if (fx.slashArc) fx.slashArc(P.x, 1.44, P.z, P.aim, R * 0.96, { wide: isLance ? 0.54 : 0.4, reach: 1.06, spin: 0, tilt: 0, T: 0.12, color: col });
   } else if (HA > 2) {
-    // 360° cyclone spin (w_whisk)
-    if (fx.slashArc) {
-      fx.slashArc(P.x, 0.82, P.z, P.aim - 1.1, R * 0.76, { wide: 0.92, reach: 0.92, spin: dir * 3.1, tilt: 0.12, T: 0.2, color: col, k: mk ? 1.45 : 2.3 });
-      fx.slashArc(P.x, 1.42, P.z, P.aim, R * 0.98, { wide: 1.04, reach: 1.04, spin: dir * 2.9, tilt: 0.08, T: 0.19, color: col, k: mk ? 1.6 : 2.6 });
-      fx.slashArc(P.x, 1.92, P.z, P.aim + Math.PI, R * 0.88, { wide: 1.0, reach: 1.0, spin: dir * 2.9, tilt: -0.1, T: 0.19, color: 0xffffff, k: mk ? 1.4 : 2.2 });
+    // 360° outward yellow slash fan (w_whisk)
+    const nS = 6, stepA = (Math.PI * 2) / nS;
+    gun._whkA = ((gun._whkA || 0) + 0.52) % 6.283;
+    const c0 = food ? 0xfff066 : 0xfff48a, c1 = food ? 0xffb818 : 0xffc824;
+    for (let i = 0; i < nS; i++) {
+      const a = P.aim + i * stepA + (i ? gun._whkA * 0.45 : 0), sx = Math.sin(a), cz = Math.cos(a);
+      const y = 1.18 + (i % 2) * 0.16;
+      if (fx.slashArc) {
+        fx.slashArc(P.x + sx * 0.5, y, P.z + cz * 0.5, a, R * 0.42, { wide: 0.44, reach: 0.86, r0: 0.48, vx: sx * R * 2.95, vz: cz * R * 2.95, spin: dir * 0.28, tilt: dir * 0.08 * (i % 2 ? 1 : -1), T: 0.22, c0, color: c1, k: food ? 1.18 : 1.75 });
+      }
+      if (fx.spr) {
+        fx.spr('crescent', P.x + sx * 1.1, y + 0.05, P.z + cz * 1.1, sx * R * 3.35, 0.2, cz * R * 3.35, 0.22, 0.44, 0.26, 0xfff066, 0xffb418, 0, 0.9, { along: 1, keep: 1, k: food ? 1.28 : 1.95 });
+        const a2 = a + stepA * 0.5, s2 = Math.sin(a2), c2 = Math.cos(a2);
+        fx.spr('sliver', P.x + s2 * 1.0, y, P.z + c2 * 1.0, s2 * R * 3.5, rand(-0.15, 0.5), c2 * R * 3.5, 0.2, 0.38, 0.16, 0xfff48a, 0xffbe1e, 0, 1.0, { along: 1, keep: 1, k: food ? 1.32 : 2.1 });
+      }
     }
-    if (fx.shockDome) fx.shockDome(P.x, 0.12 + (P.gy || 0), P.z, R * 0.92, 0.2, col, mk ? 1.35 : 1.95, false);
-    if (fx.burst) fx.burst(g.horror ? 'sliver' : 'spiral', P.x, 1.45, P.z, 9, g.horror ? [0xffffff, d.color] : [0xffffff, col], { speed: 7, up: 2.2, life: 0.4, size: 0.24, grav: g.horror ? 12 : 1, along: g.horror ? 1 : 0, keep: 1 });
   } else {
     // Sweeping curved crescent blade smears (w_blade, w_slicer, etc.) with triple-wave finisher & echo
     const isSlicer = d.id === 'w_slicer';

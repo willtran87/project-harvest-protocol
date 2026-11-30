@@ -218,37 +218,53 @@ const MOVES = {
       return M.wave >= 0.55;
     },
   },
-  // Mortar frame: a walking cross-bracket barrage that marches along your line and flanks both sides.
+  // Mortar frame: elites walk a line through you; non-elites bracket twin flanking corridors around you.
   artillery: {
     cd: [7.5, 10], expose: 1.2, can: (e, t, d) => d > 9,
     start(e, g, t, M) {
       const a = aimAt(e, t), d = Math.hypot(t.x - e.x, t.z - e.z), sx = Math.sin(a), sz = Math.cos(a), rx = sz, rz = -sx;
-      for (let i = 0; i < 6; i++) { const u = d - 9 + i * 4.2; sched(g, { shape: 'c', x: e.x + sx * u, z: e.z + sz * u, r: 3.4, t: 0.92 + i * 0.2, dmg: 31, boom: true, wreck: 200, src: e, keep: true }); }
-      for (const s of [-1, 1]) sched(g, { shape: 'c', x: t.x + (t.vx || 0) * 0.5 + rx * s * 4.2, z: t.z + (t.vz || 0) * 0.5 + rz * s * 4.2, r: 3.1, t: 1.15, dmg: 28, boom: true, wreck: 160, src: e, keep: true });
+      if (e.def.elite) {
+        for (let i = 0; i < 6; i++) { const u = d - 9 + i * 4.2; sched(g, { shape: 'c', x: e.x + sx * u, z: e.z + sz * u, r: 3.4, t: 0.92 + i * 0.2, dmg: 31, boom: true, wreck: 200, src: e, keep: true }); }
+        for (const s of [-1, 1]) sched(g, { shape: 'c', x: t.x + (t.vx || 0) * 0.5 + rx * s * 4.2, z: t.z + (t.vz || 0) * 0.5 + rz * s * 4.2, r: 3.1, t: 1.15, dmg: 28, boom: true, wreck: 160, src: e, keep: true });
+      } else {
+        for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+          const u = d - 4.2 + i * 4.3;
+          sched(g, { shape: 'c', x: e.x + sx * u + rx * s * 4.6, z: e.z + sz * u + rz * s * 4.6, r: 3.1, t: 0.94 + i * 0.18 + (s > 0 ? 0.06 : 0), dmg: 29, boom: true, wreck: 180, src: e, keep: true });
+        }
+        sched(g, { shape: 'c', x: e.x + sx * (d + 5.2), z: e.z + sz * (d + 5.2), r: 3.2, t: 1.32, dmg: 30, boom: true, wreck: 180, src: e, keep: true });
+      }
       g.audio.play('mortar'); if (e.mech) e.mech.backFire(1.2);
     },
     run(e, g, dt, t, M) { hold(e, dt); if (M.t < 0.5) wind(e); return M.t > 1.2; },
   },
-  // Grenadier: alternates a velocity-leading walking carpet and a ring-cage around you.
+  // Grenadier: elites punish your track and ring-centre; non-elites herd your flanks or encircle around you with an open middle.
   bomber: {
     cd: [6.5, 9], expose: 1.15, can: (e, t, d) => d < 26,
     start(e, g, t, M) {
       e._bMode = !e._bMode;
-      const sp = Math.hypot(t.vx || 0, t.vz || 0), zed = e.def.elite ? { type: 'slow', t: 4.5 } : null;
+      const sp = Math.hypot(t.vx || 0, t.vz || 0), el = !!e.def.elite, zed = el ? { type: 'slow', t: 4.5 } : null;
       if (e._bMode && sp > 1.2) {
-        const ux = (t.vx || 0) / sp, uz = (t.vz || 0) / sp, rx = -uz, rz = ux, n = e.def.elite ? 7 : 5;
-        for (let i = 0; i < n; i++) {
-          const lat = (i % 2 ? 1 : -1) * 1.4, u = -1.5 + i * 3.3;
-          sched(g, { shape: 'c', x: t.x + ux * u + rx * lat, z: t.z + uz * u + rz * lat, r: 3.0, t: 0.92 + i * 0.13, dmg: 27, boom: true, wreck: 160, src: e, keep: true, zone: zed });
+        const ux = (t.vx || 0) / sp, uz = (t.vz || 0) / sp, rx = -uz, rz = ux;
+        if (el) {
+          for (let i = 0; i < 7; i++) {
+            const lat = (i % 2 ? 1 : -1) * 1.4, u = -1.5 + i * 3.3;
+            sched(g, { shape: 'c', x: t.x + ux * u + rx * lat, z: t.z + uz * u + rz * lat, r: 3.0, t: 0.92 + i * 0.13, dmg: 27, boom: true, wreck: 160, src: e, keep: true, zone: zed });
+          }
+        } else {
+          for (let i = 0; i < 4; i++) {
+            const lat = (i % 2 ? 1 : -1) * 4.1, u = 0.6 + (i >> 1) * 4.4;
+            sched(g, { shape: 'c', x: t.x + ux * u + rx * lat, z: t.z + uz * u + rz * lat, r: 2.8, t: 0.94 + i * 0.11, dmg: 26, boom: true, wreck: 150, src: e, keep: true });
+          }
+          sched(g, { shape: 'c', x: t.x + ux * 8.6, z: t.z + uz * 8.6, r: 2.9, t: 1.28, dmg: 27, boom: true, wreck: 150, src: e, keep: true });
         }
       } else {
-        const cx = t.x + (t.vx || 0) * 0.45, cz = t.z + (t.vz || 0) * 0.45, n = e.def.elite ? 8 : 6, gap = (Math.random() * n) | 0;
+        const cx = el ? t.x + (t.vx || 0) * 0.45 : t.x, cz = el ? t.z + (t.vz || 0) * 0.45 : t.z, n = el ? 8 : 6, gap = (Math.random() * n) | 0, r0 = el ? 4.5 : 4.6;
         for (let i = 0; i < n; i++) {
           if (i === gap) continue;
           const a = (i / n) * 6.283;
-          sched(g, { shape: 'c', x: cx + Math.cos(a) * 4.5, z: cz + Math.sin(a) * 4.5, r: 2.9, t: 0.95 + i * 0.06, dmg: 26, boom: true, wreck: 150, src: e, keep: true, zone: zed });
+          sched(g, { shape: 'c', x: cx + Math.cos(a) * r0, z: cz + Math.sin(a) * r0, r: 2.9, t: 0.95 + i * 0.06, dmg: 26, boom: true, wreck: 150, src: e, keep: true, zone: zed });
         }
-        sched(g, { shape: 'c', x: cx, z: cz, r: 3.2, t: 1.28, dmg: 29, boom: true, wreck: 180, src: e, keep: true, zone: zed });
+        if (el) sched(g, { shape: 'c', x: cx, z: cz, r: 3.2, t: 1.28, dmg: 29, boom: true, wreck: 180, src: e, keep: true, zone: zed });
       }
       g.audio.play('mortar', { pitch: 1.3 }); if (e.mech) { e.mech.swing(1); e.mech.swing(-1); }
     },
@@ -424,9 +440,26 @@ MOVES.toss = {
   start(e, g, t, M) {
     const TS = (M.ts = TOSS[e.def.ai]), el = !!e.def.elite, n = TS.n + (el ? 1 : 0), r = TS.r * (el ? 1.15 : 1), gap = TS.gap || r * 1.7;
     M.a = aimAt(e, t); M.pts = [];
-    const px = Math.cos(M.a), pz = -Math.sin(M.a), s0 = Math.random() < 0.5 ? 1 : -1;
-    for (let i = 0; i < n; i++) { // the first on where you stand, the rest stepping out to either side across the thrower's line
-      const off = (n % 2 ? Math.ceil(i / 2) * (i % 2 ? 1 : -1) : i - (n - 1) / 2) * gap * s0, x = t.x + px * off, z = t.z + pz * off, T = TS.T + i * 0.12;
+    const sx = Math.sin(M.a), sz = Math.cos(M.a), px = Math.cos(M.a), pz = -Math.sin(M.a), s0 = Math.random() < 0.5 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      let x, z;
+      if (el) {
+        const off = (n % 2 ? Math.ceil(i / 2) * (i % 2 ? 1 : -1) : i - (n - 1) / 2) * gap * s0;
+        x = t.x + px * off; z = t.z + pz * off;
+      } else if (n === 1) {
+        const fl = r + 1.55;
+        let cx = t.x + px * s0 * fl, cz = t.z + pz * s0 * fl;
+        if (!g.world.inside(cx, cz) || !g.proj.lobClear(e.x, e.z, cx, cz, TS.over)) { cx = t.x - px * s0 * fl; cz = t.z - pz * s0 * fl; }
+        if (!g.world.inside(cx, cz)) { cx = t.x + sx * fl; cz = t.z + sz * fl; }
+        x = cx; z = cz;
+      } else {
+        const side = i === 0 ? -1 : i === 1 ? 1 : 0, fl = r + 1.55;
+        let cx = t.x + px * side * fl * s0 + (side === 0 ? sx * (r + 1.7) : 0);
+        let cz = t.z + pz * side * fl * s0 + (side === 0 ? sz * (r + 1.7) : 0);
+        if (!g.world.inside(cx, cz)) { cx = t.x - sx * fl; cz = t.z - sz * fl; }
+        x = cx; z = cz;
+      }
+      const T = TS.T + i * 0.12;
       M.pts.push({ x, z, r, T, h: tele(g).circle(x, z, r, TS.wind + T, 'blast', e) });
     }
     g.audio.playAt('charge', e.x, e.z, { dur: TS.wind, vol: 0.3 });

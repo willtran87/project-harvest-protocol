@@ -203,7 +203,7 @@ body[data-theme='horror'] .bn { font-size: 16px; }
 .ft.crit { color: #ffd84a; font-size: 24px; }
 .ft.cozy { color: #fff; font-size: 22px; font-family: 'Pixelify Sans', sans-serif; text-shadow: 2px 2px 0 #d8553a, -1px -1px 0 #d8553a, 1px -1px 0 #d8553a, -1px 1px 0 #d8553a, 3px 4px 0 rgba(74, 47, 42, 0.5); letter-spacing: 0.02em; }
 .ft.grim { color: #ff3b2a; font-size: 11px; font-family: 'Silkscreen', monospace; letter-spacing: 0.12em; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 2px 0 0 rgba(46, 230, 255, 0.5); } .ft.hurt { color: #ff5a4a; font-size: 18px; } .ft.warn { color: #6fe8ff; font-size: 15px; } .ft.gain { color: #ffd84a; }
-#cursor { position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; z-index: 20; }
+#cursor { position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; z-index: 20; will-change: transform; }
 #cursor::before, #cursor::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.75); }
 #cursor::before { left: 15px; top: 0; width: 4px; height: 10px; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.75), 0 24px 0 0 #fff, 0 24px 0 2px rgba(0, 0, 0, 0.75); }
 #cursor::after { top: 15px; left: 0; height: 4px; width: 10px; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.75), 24px 0 0 0 #fff, 24px 0 0 2px rgba(0, 0, 0, 0.75); }

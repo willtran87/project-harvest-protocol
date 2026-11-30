@@ -93,6 +93,56 @@ try {
     `${warmInfo.afterPrograms - warmInfo.basePrograms} late Hub shader program(s) compiled (${warmInfo.basePrograms} -> ${warmInfo.afterPrograms})`
   );
 
+  // Check Title dioAlt reality-slip pre-warm (0 late shader compiles) and cold Journal tab open (< 25 ms sync click).
+  const titleAndJournal = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const app = __hp.app;
+    const s = app.save;
+    s.broke = true;
+    s.finished = true;
+    for (let i = 1; i <= 10; i++) {
+      s.missions['m' + i] = { cleared: true, best: 90, side: true, diff: 1 };
+    }
+    app.gotoTitle({ returning: true });
+    await sleep(120);
+    const progsBeforeSlip = app.px.renderer.info.programs.length;
+    app.slip = 0.08;
+    app.slipLen = 0.5;
+    await sleep(140);
+    const progsAfterSlip = app.px.renderer.info.programs.length;
+
+    app.startGame();
+    await sleep(520);
+    app.ui.hubState.tab = 'journal';
+    app.ui.hubState.jsec = 'films';
+    const t0 = performance.now();
+    app.ui.renderHub();
+    const journalFilmsClickMs = +(performance.now() - t0).toFixed(2);
+    app.ui.hubState.jsec = 'courses';
+    app.ui.hubState.jcur = 'm1';
+    const t1 = performance.now();
+    app.ui.renderHub();
+    const journalCourseClickMs = +(performance.now() - t1).toFixed(2);
+    await sleep(260);
+    return {
+      progsBeforeSlip,
+      progsAfterSlip,
+      journalFilmsClickMs,
+      journalCourseClickMs,
+    };
+  });
+
+  check(
+    titleAndJournal.progsAfterSlip === titleAndJournal.progsBeforeSlip,
+    `0 late Title reality-slip shader programs (${titleAndJournal.progsBeforeSlip} -> ${titleAndJournal.progsAfterSlip})`,
+    `${titleAndJournal.progsAfterSlip - titleAndJournal.progsBeforeSlip} late Title reality-slip shader program(s) (${titleAndJournal.progsBeforeSlip} -> ${titleAndJournal.progsAfterSlip})`
+  );
+  check(
+    titleAndJournal.journalFilmsClickMs <= 25 && titleAndJournal.journalCourseClickMs <= 25,
+    `cold Journal tab open stays instant: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms (<= 25 ms)`,
+    `cold Journal tab open stalled: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms (budget <= 25 ms)`
+  );
+
   // Check offscreen thumbnail deferral during active pointer input.
   const thumbGuard = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

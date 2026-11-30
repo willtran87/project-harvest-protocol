@@ -118,6 +118,16 @@ function keep(e, tgt, dist, lo, hi, k = 0.7) {
 const allies = (g, e, r, fn) => { for (const o of g.enemies) if (o !== e && o.alive && !o.isBoss && o.def.ai !== 'a_mine' && hyp(o.x - e.x, o.z - e.z) < r) fn(o); };
 const push = (g, type, x, z, opts) => g.pending.push({ t: 0.05, type, x, z, entry: 'made', opts: { noDrop: true, plain: true, ...opts } });
 const hide = (e, on) => { if (e.root) e.root.visible = !on; };
+// Picks a spot on the ring of radius `r` around (tx, tz) near angle `a0` without snapping inward across R.BIG plazas.
+function around(W, tx, tz, a0, r, clearRay = false) {
+  for (const k of [0, 0.48, -0.48, 0.96, -0.96, 1.5, -1.5, 2.2]) {
+    const sx = Math.sin(a0 + k), sz = Math.cos(a0 + k), x = tx + sx * r, z = tz + sz * r;
+    if (!W.inside(x, z)) continue;
+    if (clearRay && W.rayHit(tx, tz, sx, sz, r + 0.6) < r + 0.4) continue;
+    return { x, z };
+  }
+  return { x: tx + Math.sin(a0) * r, z: tz + Math.cos(a0) * r };
+}
 
 // ---- leash and pull: things done to the player over several frames ----
 function endLeash(g, cut) {
@@ -174,13 +184,23 @@ const MOVES = {
       return true;
     },
   },
-  // Leash: a lane is marked, then the line is thrown down it. Caught, you are held within reach of it.
+  // Leash: elites track onto you; non-elites throw a cutoff line across your escape flank.
   a_tether: {
     cd: [7, 9.5], expose: 0.6, can: (e, t, d, g) => e.los && d > 4.5 && d < 17 && t.isPlayer && !g._leash && !(e.leashCd > 0),
-    start(e, g, t, M) { M.a = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z); M.h = tele(g).lane(e.x, e.z, M.a, 17.5, 2.3, 0.8, 'wall', e); g.audio.play('charge', { dur: 0.7, vol: 0.3 }); },
+    start(e, g, t, M) {
+      if (e.def.elite) M.a = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z);
+      else {
+        e._ccSide = -(e._ccSide || e.strafe || 1);
+        const sp = hyp(t.vx || 0, t.vz || 0), ba = K.aimAt(e, t);
+        const tx = sp > 1.2 ? t.x + ((t.vx || 0) / sp) * 3.6 : t.x + Math.cos(ba) * e._ccSide * 3.0;
+        const tz = sp > 1.2 ? t.z + ((t.vz || 0) / sp) * 3.6 : t.z - Math.sin(ba) * e._ccSide * 3.0;
+        M.a = Math.atan2(tx - e.x, tz - e.z);
+      }
+      M.h = tele(g).lane(e.x, e.z, M.a, 17.5, 2.3, 0.8, 'wall', e); g.audio.play('charge', { dur: 0.7, vol: 0.3 });
+    },
     run(e, g, dt, t, M) {
       K.hold(e, dt);
-      if (M.t < 0.55) { const la = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z); M.a += clamp(angDiff(M.a, la), -2.8 * dt, 2.8 * dt); M.h.a = M.a; }
+      if (e.def.elite && M.t < 0.55) { const la = Math.atan2(t.x + (t.vx || 0) * 0.32 - e.x, t.z + (t.vz || 0) * 0.32 - e.z); M.a += clamp(angDiff(M.a, la), -2.8 * dt, 2.8 * dt); M.h.a = M.a; }
       K.face(e, M.a); M.h.x = e.x; M.h.z = e.z;
       if (M.t < 0.8) { K.wind(e); return false; }
       const sx = Math.sin(M.a), sz = Math.cos(M.a);
@@ -192,15 +212,26 @@ const MOVES = {
       return true;
     },
   },
-  // Sapper: sets three timed charges ahead of your path. Each is a thing on the ground you can pop before it goes.
+  // Sapper: elites plant a close charge plus flanks; non-elites cordon three escape angles around you.
   a_miner: {
     cd: [7, 9.5], expose: 1.0, can: (e, t, d) => d < 22 && d > 4 && t.isPlayer,
     start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.6, 0.7, 'rush', e); g.audio.play('charge', { dur: 0.6, vol: 0.25 }); },
     run(e, g, dt, t, M) {
       K.hold(e, dt); K.face(e, K.aimAt(e, t));
       if (M.t < 0.7) { K.wind(e); return false; }
-      const sp = hyp(t.vx || 0, t.vz || 0), a0 = sp > 1 ? Math.atan2(t.vx, t.vz) : rand(6.28), lx = t.x + (t.vx || 0) * 0.5, lz = t.z + (t.vz || 0) * 0.5;
-      for (let i = 0; i < 3; i++) { const a = a0 + (i === 1 ? 0.68 : i === 2 ? -0.68 : 0), d = i ? 5.2 : 1.5, p = g.world.freePoint(lx + Math.sin(a) * d, lz + Math.cos(a) * d, 0, 1.2); push(g, 'a_mine', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) }); g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xffd020 : 0xffd84a, 0.07, 0.25, 2); }
+      const sp = hyp(t.vx || 0, t.vz || 0);
+      if (e.def.elite) {
+        const a0 = sp > 1 ? Math.atan2(t.vx, t.vz) : rand(6.28), lx = t.x + (t.vx || 0) * 0.5, lz = t.z + (t.vz || 0) * 0.5;
+        for (let i = 0; i < 3; i++) { const a = a0 + (i === 1 ? 0.68 : i === 2 ? -0.68 : 0), d = i ? 5.2 : 1.5, p = g.world.freePoint(lx + Math.sin(a) * d, lz + Math.cos(a) * d, 0, 1.2); push(g, 'a_mine', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) }); g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xffd020 : 0xffd84a, 0.07, 0.25, 2); }
+      } else {
+        e._ccSide = -(e._ccSide || e.strafe || 1);
+        const a0 = (sp > 1 ? Math.atan2(t.vx, t.vz) : Math.atan2(t.x - e.x, t.z - e.z)) + e._ccSide * 0.35;
+        for (let i = 0; i < 3; i++) {
+          const a = a0 + (i - 1) * 1.25, d = 4.7 + (i === 1 ? 0.4 : 0), p = around(g.world, t.x, t.z, a, d, true);
+          push(g, 'a_mine', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) });
+          g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xffd020 : 0xffd84a, 0.07, 0.25, 2);
+        }
+      }
       g.audio.play('mortar', { vol: 0.5 }); K.say(g, e, 'Mind the crumbs!', 'CHARGES SET');
       return true;
     },
@@ -239,14 +270,24 @@ const MOVES = {
     },
   },
   a_wallp: { cd: [8, 11], expose: 1.4, can: () => false, start() {}, run(e, g, dt, t, M) { K.face(e, M.a); if (M.t < 0.85) { K.hold(e, dt); K.wind(e); return false; } return drive(e, g, dt, M); } },
-  // Grapnel: a lane, then the hook. Caught, you are dragged in front of it and it sweeps.
+  // Grapnel: elites track onto you; non-elites cast a cutoff hook lane across your flank or ahead of your path.
   a_hook: {
     cd: [8, 11], expose: 1.3, can: (e, t, d) => e.los && d > 6 && d < 18 && t.isPlayer,
-    start(e, g, t, M) { M.a = K.aimAt(e, t); M.ph = 0; M.h = tele(g).lane(e.x, e.z, M.a, 19, 2.2, 0.85, 'rush', e); g.audio.play('charge', { dur: 0.8, vol: 0.3 }); },
+    start(e, g, t, M) {
+      if (e.def.elite) M.a = K.aimAt(e, t);
+      else {
+        e._ccSide = -(e._ccSide || e.strafe || 1);
+        const sp = hyp(t.vx || 0, t.vz || 0), ba = K.aimAt(e, t);
+        const tx = sp > 1.2 ? t.x + ((t.vx || 0) / sp) * 3.5 : t.x + Math.cos(ba) * e._ccSide * 2.9;
+        const tz = sp > 1.2 ? t.z + ((t.vz || 0) / sp) * 3.5 : t.z - Math.sin(ba) * e._ccSide * 2.9;
+        M.a = Math.atan2(tx - e.x, tz - e.z);
+      }
+      M.ph = 0; M.h = tele(g).lane(e.x, e.z, M.a, 19, 2.2, 0.85, 'rush', e); g.audio.play('charge', { dur: 0.8, vol: 0.3 });
+    },
     run(e, g, dt, t, M) {
       K.hold(e, dt);
       if (M.ph === 0) {
-        if (M.t < 0.55) { M.a += clamp(angDiff(M.a, K.aimAt(e, t)), -2.2 * dt, 2.2 * dt); M.h.a = M.a; }
+        if (e.def.elite && M.t < 0.55) { M.a += clamp(angDiff(M.a, K.aimAt(e, t)), -2.2 * dt, 2.2 * dt); M.h.a = M.a; }
         K.face(e, M.a); M.h.x = e.x; M.h.z = e.z;
         if (M.t < 0.85) { K.wind(e); return false; }
         const sx = Math.sin(M.a), sz = Math.cos(M.a), pl = g.player;
@@ -299,13 +340,22 @@ const MOVES = {
       return true;
     },
   },
-  // Saboteur: picks the nearest breakable thing to you, or the ground you stand on, and makes it a hazard.
+  // Saboteur: rigs nearby breakable cover, or lays a snare patch around your flanks (elites drop it on your track).
   a_hazard: {
     cd: [6.5, 9], expose: 1.0, can: (e, t, d) => d < 24 && t.isPlayer,
     start(e, g, t, M) {
-      let best = null, bd = 7.5; const obs = g.world.obstacles || [];
-      for (const o of obs) { if (!o.alive || o.hp === undefined || o.gate || o.sturdy) continue; const d = hyp(o.x - t.x, o.z - t.z); if (d < bd && hyp(o.x - e.x, o.z - e.z) < 26) { bd = d; best = o; } }
-      M.x = best ? best.x : t.x + (t.vx || 0) * 0.55; M.z = best ? best.z : t.z + (t.vz || 0) * 0.55; M.prop = !!best; M.r = best ? 4.4 : 3.8;
+      const el = !!e.def.elite;
+      let best = null, bd = el ? 7.5 : 8.5; const obs = g.world.obstacles || [];
+      for (const o of obs) { if (!o.alive || o.hp === undefined || o.gate || o.sturdy) continue; const d = hyp(o.x - t.x, o.z - t.z); if ((el || d > 2.6) && d < bd && hyp(o.x - e.x, o.z - e.z) < 26) { bd = d; best = o; } }
+      if (best) { M.x = best.x; M.z = best.z; }
+      else if (el) { M.x = t.x + (t.vx || 0) * 0.55; M.z = t.z + (t.vz || 0) * 0.55; }
+      else {
+        e._ccSide = -(e._ccSide || e.strafe || 1);
+        const sp = hyp(t.vx || 0, t.vz || 0), a = (sp > 1.2 ? Math.atan2(t.vx, t.vz) : Math.atan2(t.x - e.x, t.z - e.z)) + e._ccSide * 1.15;
+        const p0 = around(g.world, t.x, t.z, a, 4.9, true);
+        M.x = p0.x; M.z = p0.z;
+      }
+      M.prop = !!best; M.r = best ? 4.4 : el ? 3.8 : 3.6;
       M.h = tele(g).circle(M.x, M.z, M.r, 1.0, 'blast', e); g.audio.play('charge', { dur: 0.9, vol: 0.3 }); K.say(g, e, best ? 'Oops!' : 'Slippery!', best ? 'RIGGING COVER' : 'DENYING GROUND');
     },
     run(e, g, dt, t, M) {
@@ -353,7 +403,7 @@ const MOVES = {
       return true;
     },
   },
-  // Snare frame: flings three predictive jaw snares ahead of your movement path to pin you and lock out your dash.
+  // Snare frame: non-elites cordon three escape lanes around you; elites include a tight path-blocker ahead of you.
   a_trapper: {
     cd: [6.5, 9], expose: 0.95, can: (e, t, d) => d < 23 && d > 3.5 && t.isPlayer,
     start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.7, 0.7, 'wall', e); g.audio.play('charge', { dur: 0.6, vol: 0.3, pitch: 1.3 }); },
@@ -361,15 +411,28 @@ const MOVES = {
       K.hold(e, dt); K.face(e, K.aimAt(e, t)); M.h.x = e.x; M.h.z = e.z;
       if (M.t < 0.7) { K.wind(e); return false; }
       let live = 0; for (const o of g.enemies) if (o.alive && o.def.arch === 'snare') live++;
-      const room = Math.max(1, Math.min(e.def.elite ? 4 : 3, 7 - live));
-      const sp = hyp(t.vx || 0, t.vz || 0), a0 = sp > 0.8 ? Math.atan2(t.vx, t.vz) : Math.atan2(e.x - t.x, e.z - t.z);
-      const cx = t.x + (t.vx || 0) * 1.1, cz = t.z + (t.vz || 0) * 1.1;
-      for (let i = 0; i < room; i++) {
-        const a = a0 + (i === 0 ? 0 : i === 1 ? 0.62 : i === 2 ? -0.62 : 1.15), r = i === 0 ? 2.6 : 4.8;
-        const p = g.world.freePoint(cx + Math.sin(a) * r, cz + Math.cos(a) * r, 0, 1.4);
-        push(g, 'a_snare', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) });
-        g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xe050ff : 0xf09020, 0.08, 0.25, 2.1);
-        g.fx.ring(p.x, p.z, 0.3, 2.2, 0.35, war() ? 0xe050ff : 0xf09020, 1.8, 0.1);
+      const el = !!e.def.elite, room = Math.max(1, Math.min(el ? 4 : 3, 7 - live));
+      const sp = hyp(t.vx || 0, t.vz || 0);
+      if (el) {
+        const a0 = sp > 0.8 ? Math.atan2(t.vx, t.vz) : Math.atan2(e.x - t.x, e.z - t.z);
+        const cx = t.x + (t.vx || 0) * 1.1, cz = t.z + (t.vz || 0) * 1.1;
+        for (let i = 0; i < room; i++) {
+          const a = a0 + (i === 0 ? 0 : i === 1 ? 0.62 : i === 2 ? -0.62 : 1.15), r = i === 0 ? 2.6 : 4.8;
+          const p = g.world.freePoint(cx + Math.sin(a) * r, cz + Math.cos(a) * r, 0, 1.4);
+          push(g, 'a_snare', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) });
+          g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xe050ff : 0xf09020, 0.08, 0.25, 2.1);
+          g.fx.ring(p.x, p.z, 0.3, 2.2, 0.35, war() ? 0xe050ff : 0xf09020, 1.8, 0.1);
+        }
+      } else {
+        e._ccSide = -(e._ccSide || e.strafe || 1);
+        const a0 = (sp > 0.8 ? Math.atan2(t.vx, t.vz) : Math.atan2(t.x - e.x, t.z - e.z)) + e._ccSide * 0.35;
+        for (let i = 0; i < room; i++) {
+          const a = a0 + (i - 1) * 1.22, r = 4.75 + (i === 1 ? 0.35 : 0);
+          const p = around(g.world, t.x, t.z, a, r, true);
+          push(g, 'a_snare', p.x, p.z, { dmgMul: e.dmgMul / (1 + g.tier * 0.06) });
+          g.fx.beam(e.x, 2.2, e.z, p.x, 0.4, p.z, war() ? 0xe050ff : 0xf09020, 0.08, 0.25, 2.1);
+          g.fx.ring(p.x, p.z, 0.3, 2.2, 0.35, war() ? 0xe050ff : 0xf09020, 1.8, 0.1);
+        }
       }
       g.audio.play('mortar', { vol: 0.5, pitch: 1.35 }); K.say(g, e, 'Sticky treats!', 'SNARES DEPLOYED');
       return true;
@@ -423,21 +486,22 @@ const MOVES = {
       return false;
     },
   },
-  // Saturation lobber: rings your position with telegraphed mortar circles (one gap out) plus a delayed centre shell.
+  // Saturation lobber: rings your position with telegraphed mortar circles (one gap out); elites also drop a delayed centre shell.
   a_lobber: {
     cd: [7, 9.5], expose: 1.15, can: (e, t, d) => d > 6.5 && d < 28 && !!gLob(e),
     start(e, g, t, M) { M.h = tele(g).circle(e.x, e.z, 1.8, 0.72, 'blast', e); g.audio.playAt('charge', e.x, e.z, { dur: 0.68, vol: 0.35, pitch: 0.9 }); K.say(g, e, 'Fresh custard!', 'RING BARRAGE'); },
     run(e, g, dt, t, M) {
       K.hold(e, dt); K.face(e, K.aimAt(e, t)); M.h.x = e.x; M.h.z = e.z;
       if (M.t < 0.72) { K.wind(e, 1.2); return false; }
-      const cx = t.x + (t.vx || 0) * 0.55, cz = t.z + (t.vz || 0) * 0.55, n = e.def.elite ? 7 : 6, gap = (Math.random() * n) | 0, r0 = 4.6;
+      const el = !!e.def.elite, cx = el ? t.x + (t.vx || 0) * 0.55 : t.x, cz = el ? t.z + (t.vz || 0) * 0.55 : t.z, n = el ? 7 : 6, gap = (Math.random() * n) | 0, r0 = el ? 4.6 : 4.8;
       for (let i = 0; i < n; i++) {
         if (i === gap) continue;
-        const a = (i / n) * Math.PI * 2, p = g.world.freePoint(cx + Math.cos(a) * r0, cz + Math.sin(a) * r0, 0, 1.2);
+        const a = (i / n) * Math.PI * 2, p = around(g.world, cx, cz, a, r0, false);
         lobTele(g, e, p.x, p.z, 0.95 + i * 0.05, 2.6, 25, i % 2 === 0 ? 'slow' : null);
       }
-      const cp = g.world.freePoint(cx, cz, 0, 0.8);
-      lobTele(g, e, cp.x, cp.z, 1.28, 3.1, 30, e.def.elite ? 'burn' : 'slow');
+      if (el) {
+        lobTele(g, e, cx, cz, 1.28, 3.1, 30, 'burn');
+      }
       g.audio.playAt('mortar', e.x, e.z, { vol: 0.6, pitch: 1.05 }); if (e.mech) e.mech.backFire(1.1);
       return true;
     },
@@ -566,10 +630,20 @@ export function archTick(e, dt, tgt, dist, active) {
       e.lobCd = (e.lobCd ?? 1.5) - dt;
       if (active && !e.mv && !(e.exposeT > 0) && e.lobCd <= 0 && dist > 6 && dist < 28 && !(g.tactics && g.tactics.mayAct && !g.tactics.mayAct(e))) {
         e.lobCd = rand(2.6, 3.6) / (e._leadRate || 1);
-        const lx = tgt.x + (tgt.vx || 0) * 0.55, lz = tgt.z + (tgt.vz || 0) * 0.55, ba = Math.atan2(lx - e.x, lz - e.z), rx = Math.cos(ba), rz = -Math.sin(ba);
-        for (let i = -1; i <= 1; i++) {
-          const p = g.world.freePoint(lx + rx * i * 3.1, lz + rz * i * 3.1 + (i ? 0 : 0.4), 0, 0.9);
-          lobTele(g, e, p.x, p.z, 0.95 + Math.abs(i) * 0.08, 2.4, 21, i === 0 ? 'slow' : null);
+        if (e.def.elite) {
+          const lx = tgt.x + (tgt.vx || 0) * 0.55, lz = tgt.z + (tgt.vz || 0) * 0.55, ba = Math.atan2(lx - e.x, lz - e.z), rx = Math.cos(ba), rz = -Math.sin(ba);
+          for (let i = -1; i <= 1; i++) {
+            const p = g.world.freePoint(lx + rx * i * 3.1, lz + rz * i * 3.1 + (i ? 0 : 0.4), 0, 0.9);
+            lobTele(g, e, p.x, p.z, 0.95 + Math.abs(i) * 0.08, 2.4, 21, i === 0 ? 'slow' : null);
+          }
+        } else {
+          e._lobTurn = -(e._lobTurn || e.strafe || 1);
+          const ba = Math.atan2(tgt.x - e.x, tgt.z - e.z) + e._lobTurn * 0.45;
+          for (let i = 0; i < 3; i++) {
+            const a = ba + (i - 1) * 1.55, rOff = 4.35 + (i === 1 ? 0.35 : 0);
+            const p = around(g.world, tgt.x, tgt.z, a, rOff, false);
+            lobTele(g, e, p.x, p.z, 0.95 + i * 0.07, 2.4, 21, i === 1 ? 'slow' : null);
+          }
         }
         e.tellT = Math.max(e.tellT || 0, 0.35);
         g.audio.playAt('mortar', e.x, e.z, { vol: 0.5, pitch: 1.15 }); if (e.mech) e.mech.backFire(0.9);

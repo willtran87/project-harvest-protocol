@@ -17,7 +17,8 @@ import { ECON, DIFFICULTY } from '../core/save.js';
 import { ECONOMY, SLOT_NAME, diffFor, rewardsFor, cardsFor, goalsOf, secondOpen, secondOn, setSecond } from '../data/economy.js';
 import { MODS } from '../mech/mods.js';
 import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
-import { thumb, frameThumb, objThumb } from './thumbs.js';
+import { thumb, frameThumb, objThumb, shootSpinStrip } from './thumbs.js';
+import { Mech } from '../mech/mech.js';
 import { enemyPal } from '../game/enemies.js';
 import { buildHostile } from '../game/hvehicles.js';
 import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
@@ -215,6 +216,41 @@ const canShoot = (id) => { const D = ENEMY_DEFS[id]; return !!(D && (D.lo || D.v
 const skin = () => (Theme.idx ? 1 : 0);
 const SPIN = 8, SPIN_PX = 104; // the newcomer's turntable: eight turns of the same picture, stepped through by the style sheet
 const spinParts = new Map();
+function shootHostileSpin(id) {
+  const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
+  const mat = hostMat || (hostMat = toonMat());
+  if (D.swarm && D.kind) {
+    const g = swarmModels(D.kind, war)[0].build(mat);
+    const u = shootSpinStrip(g, SPIN, SPIN_PX, 0.78, 0.4);
+    g.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
+    return u;
+  }
+  if (D.lo) {
+    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite) });
+    for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+    if (m.blob) m.blob.visible = false;
+    if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
+    if (m.mat.userData.char) m.mat.userData.char.value = 1;
+    const u = shootSpinStrip(m.root, SPIN, SPIN_PX, 0.78, 0.45);
+    if (m.dispose) m.dispose();
+    return u;
+  }
+  if (D.vehicle) {
+    const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
+    const u = shootSpinStrip(b.group, SPIN, SPIN_PX, 0.90, 0.45);
+    b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
+    return u;
+  }
+  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') {
+    const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal };
+    const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat);
+    const u = shootSpinStrip(b.group, SPIN, SPIN_PX, 0.78, 0.5);
+    b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
+    return u;
+  }
+  return '';
+}
+
 function pumpIcons(ui) {
   if (iconBusy || !iconQueue.length) return; iconBusy = true;
   const run = () => {
@@ -235,13 +271,17 @@ function pumpIcons(ui) {
         const url = iconCache.get(key);
         if (url) for (const n of document.querySelectorAll(`.meet [data-pic="${job.id}"] .pic`)) n.innerHTML = `<img src="${url}" alt="">`;
       } else if (job.k === 'spin') {
-        const key = 'spin:' + job.id + '|' + skin(), parts = spinParts.get(key) || [];
+        const key = 'spin:' + job.id + '|' + skin();
         if (!iconCache.has(key)) {
-          parts.push(shootHostile(job.id, SPIN_PX, 0.78 + (parts.length / SPIN) * Math.PI * 2)); spinParts.set(key, parts);
-          if (parts.length < SPIN) iconQueue.unshift(job);
-          else { // lay the eight side by side
-            const cv = document.createElement('canvas'); cv.width = SPIN_PX * SPIN; cv.height = SPIN_PX; const cx = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')); let left = SPIN;
-            parts.forEach((u, i) => { const im = new Image(); im.onload = im.onerror = () => { try { cx.drawImage(im, i * SPIN_PX, 0, SPIN_PX, SPIN_PX); } catch (e) { /* a blank turn */ } if (--left === 0) { const url = cv.toDataURL(); iconCache.set(key, url); spinParts.delete(key); for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); } } }; im.src = u || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='; });
+          let url = '';
+          try { url = shootHostileSpin(job.id); } catch (e) { url = ''; }
+          iconCache.set(key, url);
+        }
+        const url = iconCache.get(key);
+        if (url) {
+          for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) {
+            n.style.backgroundImage = `url(${url})`;
+            n.classList.add('on');
           }
         }
       } else if (job.k === 'me') {

@@ -195,7 +195,9 @@ const SMALL = {
 export function dressArch(e, war) {
   const kind = e.def.arch;
   if (e.mech) {
+    if (e.mech._archDressed) return;
     const fn = FRAME[kind]; if (!fn) return;
+    e.mech._archDressed = true;
     const m = e.mech, D = dims(m), h = new Builder(m.pal), t = new Builder(m.pal);
     fn(D, h, t, war);
     if (h.solid.length || h.glow.length) D.hg.add(h.build(m.mat));

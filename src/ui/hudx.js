@@ -276,7 +276,7 @@ export class HudX {
       if (S && V3) { if (!txt) { if (!S.classList.contains('hidden')) S.classList.add('hidden'); } else { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); S.classList.remove('hidden'); if (S.textContent !== txt) S.textContent = txt; S.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`; } }
     }
     // the minimap grows while Tab is held, or stays large with M
-    if (inp.hit('KeyM')) { st.bigMap = st.bigMap ? 0 : 1; document.body.classList.toggle('bigmap', !!st.bigMap); this.app.saveNow && this.app.saveNow(); }
+    if (inp.hit('KeyM')) { st.bigMap = st.bigMap ? 0 : 1; document.body.classList.toggle('bigmap', !!st.bigMap); if (this.app.saveSoon) this.app.saveSoon(); else if (this.app.saveNow) this.app.saveNow(); }
     const big = !!st.bigMap || inp.down('Tab');
     if (big !== this.mapBig) { this.mapBig = big; const cv = ui.hudEl.querySelector('#h-map'); if (cv) { cv.width = cv.height = big ? 132 : 75; cv.parentNode.classList.toggle('big', big); ui.mapT = 0; } }
   }
@@ -355,7 +355,7 @@ export class HudX {
     if (T.id) {
       const s = steps.find((x) => x[0] === T.id); T.t += dt;
       const done = s && s[3](), late = T.t > (s && s[1] ? HUDX.promptT : HUDX.momentT);
-      if (done || late || !s) { save.tut[T.id] = true; this.app.saveNow && this.app.saveNow(); node.classList.add('done'); T.doneT = done ? 0.7 : 0.4; T.gap = s && s[1] ? 1.5 : HUDX.momentGap; if (done) this.app.audio.play('beep', { pitch: 1.6 }); }
+      if (done || late || !s) { save.tut[T.id] = true; if (this.app.saveSoon) this.app.saveSoon(); else if (this.app.saveNow) this.app.saveNow(); node.classList.add('done'); T.doneT = done ? 0.7 : 0.4; T.gap = s && s[1] ? 1.5 : HUDX.momentGap; if (done) this.app.audio.play('beep', { pitch: 1.6 }); }
       return;
     }
     T.wait -= dt; if (T.wait > 0) return;

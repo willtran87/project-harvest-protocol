@@ -184,22 +184,28 @@ export function loadSave(slot = currentSlot()) {
   }
 }
 
+/** @type {HP.SlotInfo[] | null} */
+let _slotCache = null;
+
 // Returns false when the browser would not store it (private mode, quota). The first failure is flagged for the menu to report.
 /** @param {HP.Save} s */
 export function writeSave(s, slot = currentSlot()) {
+  _slotCache = null;
   try { const ls = store(); if (!ls) throw new Error('no storage'); ls.setItem(keyOf(slot), JSON.stringify(s)); return true; } catch { SAVE_STATUS.writeFailed = true; return false; }
 }
 
 // Start over in this slot. The small things kept beside the save go with it (the mission list's last pick, the tuning panel).
 export function wipeSave(slot = currentSlot()) {
+  _slotCache = null;
   const ls = store(); if (!ls) return;
   for (const k of [keyOf(slot), 'hp.ui.mission', 'harvest-protocol-tune-v1']) { try { ls.removeItem(k); } catch { /* ignore */ } }
 }
 
 // ---- slots, export, import ----
-export function setSlot(n) { try { if (Number.isInteger(n) && n >= 0 && n < SLOTS) store()?.setItem(SLOT_KEY + NS, String(n)); } catch { /* ignore */ } }
+export function setSlot(n) { _slotCache = null; try { if (Number.isInteger(n) && n >= 0 && n < SLOTS) store()?.setItem(SLOT_KEY + NS, String(n)); } catch { /* ignore */ } }
 // A one-line summary of each slot for the menu: null when empty.
 export function slotInfo() {
+  if (_slotCache) return _slotCache;
   /** @type {HP.SlotInfo[]} */
   const out = [];
   for (let i = 0; i < SLOTS; i++) {
@@ -207,6 +213,7 @@ export function slotInfo() {
     try { const raw = store()?.getItem(keyOf(i)); if (raw) { const s = migrate(JSON.parse(raw)); info = { cleared: Object.values(s.missions).filter((m) => m.cleared).length, scrap: s.scrap, owned: s.owned.length, finished: !!s.finished }; } } catch { info = { broken: true }; }
     out.push(info);
   }
+  _slotCache = out;
   return out;
 }
 const B64 = { enc: (t) => (typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(t))) : Buffer.from(t, 'utf8').toString('base64')), dec: (t) => (typeof atob === 'function' ? decodeURIComponent(escape(atob(t))) : Buffer.from(t, 'base64').toString('utf8')) };

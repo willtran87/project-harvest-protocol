@@ -19,7 +19,7 @@ import { followBattle } from './core/music.js';
 import { buildHangar, buildDiorama } from './game/hangar.js';
 import { Battle } from './game/battle.js';
 import { Mech } from './mech/mech.js';
-import { applyLoadoutFast } from './mech/quick-swap.js';
+import { applyLoadoutFast, canLoadoutFast } from './mech/quick-swap.js';
 import { Unfold, stowClear, boltOn } from './mech/stow.js';
 import { PARTS, PART_LIST, computeStats } from './mech/parts.js';
 import { MODS, PILOT_LIST, EXT_LIST, EXT_SLOTS, PILOTS, EXTS } from './mech/mods.js';
@@ -37,6 +37,7 @@ import { ENEMY_DEFS } from './game/enemies.js';
 import { HORDES, NESTS } from './data/hordes.js';
 import { MINI_CALLS } from './data/minicalls.js';
 import { MINIBOSSES } from './game/miniboss.js';
+import { BOSSES } from './data/bosses.js';
 import './ui/loading.css';
 import './ui/vignette.css';
 import { VignetteStage } from './game/vignette.js';
@@ -129,11 +130,16 @@ class App {
   /** @type {any} */ viewTarget = null;
   /** @type {any} */ hFit = null;
   /** @type {any} */ _eqA = null;
+  /** @type {any} */ _saveTimer = 0;
+  /** @type {string} */ _lastTs = '';
+  /** @type {boolean} */ _reduceMotion = false;
+  /** @type {number} */ _tRaf = 0;
   constructor() {
     const q = (this.query = new URLSearchParams(location.search));
     this.save = loadSave();
     if (q.get('theme')) this.save.theme = q.get('theme') === 'horror' ? 'horror' : 'cozy';
     setTheme(this.save.theme);
+    setTiers(this.save.tiers);
     this.canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('game'));
     this.px = new PixelRenderer(this.canvas);
     this.px.setQuality(this.save.settings.rows);
@@ -150,13 +156,22 @@ class App {
     this.canvas.addEventListener('pointerdown', (e) => { if (this.state !== 'hub' && this.state !== 'title') return; this.dragging = true; this.dragX = e.clientX; this.dragY = e.clientY; this._dragDist = 0; this.canvas.setPointerCapture(e.pointerId); });
     this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - this.dragX, dy = e.clientY - this.dragY; this._dragDist += Math.hypot(dx, dy); if (this._dragDist > 4) { this.turn += dx * 0.011; this.userSpin = true; this.spinIdle = 0; } this.dragX = e.clientX;
       if (this.photo) { this.photo.elev = clamp(this.photo.elev + dy * 0.006, 0.16, 1.2); this.px.setAngles(this.px.yaw, this.photo.elev); } this.dragY = e.clientY; });
+    const rmMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    this._reduceMotion = !!(rmMq && rmMq.matches);
+    if (rmMq && rmMq.addEventListener) rmMq.addEventListener('change', (ev) => { this._reduceMotion = ev.matches; });
     window.addEventListener('pointermove', (e) => {
-      if (this.state !== 'title' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-      const nx = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
-      const ny = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
-      this._tmx = nx; this._tmy = ny;
-      const bd = !this.ui.settingsOpen ? document.querySelector('#title .t-board') : null;
-      if (bd instanceof HTMLElement) { bd.style.setProperty('--tmx', nx.toFixed(3)); bd.style.setProperty('--tmy', ny.toFixed(3)); }
+      if (this.state !== 'title' || this._reduceMotion) return;
+      this._tmx = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      this._tmy = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+      if (this._tRaf || this.ui.settingsOpen) return;
+      this._tRaf = requestAnimationFrame(() => {
+        this._tRaf = 0;
+        const bd = !this.ui.settingsOpen ? document.querySelector('#title .t-board') : null;
+        if (bd instanceof HTMLElement) {
+          bd.style.setProperty('--tmx', this._tmx.toFixed(3));
+          bd.style.setProperty('--tmy', this._tmy.toFixed(3));
+        }
+      });
     });
     this.canvas.addEventListener('wheel', (e) => { if (!this.photo) return; e.preventDefault(); this.photo.vh = clamp(this.photo.vh * (e.deltaY > 0 ? 1.1 : 0.9), 3.2, 17); }, { passive: false });
     this.canvas.addEventListener('pointerup', (e) => { const click = this.dragging && this._dragDist <= 5 && this.state === 'title'; this.dragging = false; if (click) this._titleClick(e); });
@@ -181,7 +196,8 @@ class App {
     import('./ui/hudx.js').then((H) => { if (H.captions) this.audio.caption = (text, name) => H.captions.show(name, text || undefined); }).catch(() => {});
     const wake = () => this.audio.init();
     window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'battle' && !this.paused && this.battle && this.battle.state === 'play') this.togglePause(true); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this._saveTimer) this.saveNow(); if (document.hidden && this.state === 'battle' && !this.paused && this.battle && this.battle.state === 'play') this.togglePause(true); });
+    window.addEventListener('pagehide', () => { if (this._saveTimer) this.saveNow(); });
     document.addEventListener('visibilitychange', () => this.audio.suspend(document.hidden || (this.paused && this.state === 'battle'))); // a hidden tab is silent; coming back resumes unless the game is paused
     // faults: anything uncaught is counted and logged once; a subsystem switched off after repeated throws tells the player
     installHandlers();
@@ -205,9 +221,14 @@ class App {
   }
 
   saveNow() {
+    if (this._saveTimer) { clearTimeout(this._saveTimer); this._saveTimer = 0; }
     if (writeSave(this.save) || SAVE_STATUS.told) return;
-    SAVE_STATUS.told = true; // say it once: private windows and full storage both end up here
+    SAVE_STATUS.told = true;
     toast(w('Your progress cannot be saved in this browser. You can keep playing, but it will be gone when you close the page. (Private windows do this.)', 'PROGRESS CANNOT BE SAVED IN THIS BROWSER. PLAY CONTINUES; NOTHING WILL PERSIST. (PRIVATE WINDOWS CAUSE THIS.)'), 14000);
+  }
+  saveSoon() {
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(() => { this._saveTimer = 0; this.saveNow(); }, 200);
   }
   // what loading found (core/save.js): a save that could not be read, or one from a newer build. Both were kept aside.
   _saveNotices() {
@@ -267,9 +288,13 @@ class App {
     if (this.px.targetRows !== s.rows) this.px.setQuality(s.rows);
     document.body.classList.toggle('noshake', (s.shake ?? 1) <= 0 || !!(this.px.reduce && this.px.reduce.shake));
     if (this.px.applySettings) this.px.applySettings(s);
-    document.documentElement.style.setProperty('--ts', String(s.text || 1)); // text size (comfort setting)
-    if (this.ui && this.ui.hudx) this.ui.hudx.applySettings(); // pad feel and buttons, latching, captions, colour-blind palette, fringing
-    if (!silent) this.saveNow();
+    const ts = String(s.text || 1);
+    if (this._lastTs !== ts) {
+      this._lastTs = ts;
+      document.documentElement.style.setProperty('--ts', ts);
+    }
+    if (this.ui && this.ui.hudx) this.ui.hudx.applySettings();
+    if (!silent) this.saveSoon();
   }
 
   _buildHangar() {
@@ -294,7 +319,7 @@ class App {
       this.hangarProg = prog;
       this.hangarRec = rec;
       if (this.hangar.setProgress) this.hangar.setProgress(prog, rec);
-      this.px._shScene = null;
+      this.px._shSeen.delete(this.hangar.scene);
       this.px.renderer.shadowMap.needsUpdate = true;
     }
     if (this.showMech.root.parent !== this.hangar.anchor) { this.hangar.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0); }
@@ -311,10 +336,13 @@ class App {
     this.px.applyLook(this.hangar.look ? { ...LOOKS[Theme.name], ...this.hangar.look } : LOOKS[Theme.name]);
     this.px.fx.hurt = 0;
     if (this.px.renderer) warm.pin(this.px.renderer);
-    if (this.hangar && !this.hangar._compiled && this.px.renderer && this.px.renderer.compileAsync) {
+    if (this.hangar && !this.hangar._compiled && this.px.renderer) {
       this.hangar._compiled = true;
+      for (let k = 0; k < 5; k++) {
+        this.showMech.update(0, { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+      }
       this.hangar.scene.updateMatrixWorld(true);
-      this.px.renderer.compileAsync(this.hangar.scene, this.px.camera).catch(() => {});
+      if (this.px.warmDraw) this.px.warmDraw(this.hangar.scene, -1, false, false);
     }
   }
 
@@ -412,14 +440,26 @@ class App {
         this.altMech = new Mech(this.save.loadout, this.save.paint);
         this.dioAlt.anchor.add(this.altMech.root);
         this.altMech.place(0, 0, 0);
+        for (let k = 0; k < 5; k++) {
+          this.altMech.update(0, { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+        }
         this.dioAltLook = this.dioAlt.look ? { ...LOOKS[Theme.name], ...this.dioAlt.look } : LOOKS[Theme.name];
       } catch (e) { report('title:altMech', e); this.altMech = null; }
       finally { Theme.name = kn; Theme.idx = ki; setTiers(this.save.tiers); }
     }
-    if (this.px.lights) this.px.lights.clear();
+    if (this.px.lights) {
+      this.px.lights.clear();
+      if (this.px.lights.twin) this.px.lights.twin(this.diorama.scene);
+    }
     this.px.applyLook(this.diorama.look ? { ...LOOKS[Theme.name], ...this.diorama.look } : LOOKS[Theme.name]);
     this.diorama.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0);
-    this.px._shScene = null;
+    for (let k = 0; k < 5; k++) {
+      this.showMech.update(0, { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+    }
+    if (this.px.warmDraw) {
+      this.px.warmDraw(this.diorama.scene, -1, false, false);
+      if (this.dioAlt) this.px.warmDraw(this.dioAlt.scene, -1, false, true);
+    }
     this.px.renderer.shadowMap.needsUpdate = true;
     this.slipT = rand(6.5, 11); this.slip = 0; this.slipLen = 1;
   }
@@ -513,7 +553,7 @@ class App {
     Object.assign(s.paint, b.paint || {});
     if (PILOTS[b.pilot] && s.owned.includes(b.pilot)) s.pilot = b.pilot;
     s.exts = (b.exts || []).filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
-    this.previewKey = ''; this.showMech.setPaint(s.paint); this.showMech.setLoadout(s.loadout); this.showMech.flash = 0.4;
+    this.previewKey = ''; slices.clear('preview'); this.showMech.setPaint(s.paint); this.showMech.setLoadout(s.loadout); this.showMech.flash = 0.4;
     this.audio.play('equip'); this.saveNow(); this.ui.toast(tx(['Outfit ' + (i + 1) + ' on.', 'BUILD ' + (i + 1) + ' LOADED'])); this.ui.renderHub();
   }
 
@@ -542,6 +582,7 @@ class App {
     this.audio.play('equip');
     this.saveNow();
     this.previewKey = '';
+    slices.clear('preview');
     if (grew) this.showMech.setLoadout(s.loadout);
     else applyLoadoutFast(this.showMech, s.loadout);
     this.showMech.flash = 0.4;
@@ -591,7 +632,31 @@ class App {
     const key = JSON.stringify(lo);
     if (key === this.previewKey) return;
     this.previewKey = key;
-    applyLoadoutFast(this.showMech, lo);
+    slices.clear('preview');
+    if (this.hold || canLoadoutFast(this.showMech, lo)) {
+      applyLoadoutFast(this.showMech, lo);
+      return;
+    }
+    const paint = { ...this.save.paint };
+    const app = this;
+    slices.add(function* () {
+      const m = new Mech(lo, paint, { defer: true });
+      yield* m.buildSteps();
+      if (app.previewKey !== key || app.state !== 'hub') { m.dispose(); return; }
+      for (let i = 0; i < 5; i++) {
+        m.update(0, { x: 0, z: 0, y: 0, heading: app.turn || 0, aim: app.turn || 0, vx: 0, vz: 0 });
+        yield;
+        if (app.previewKey !== key || app.state !== 'hub') { m.dispose(); return; }
+      }
+      const old = app.showMech;
+      const par = old && old.root ? old.root.parent : (app.hangar ? app.hangar.anchor : null);
+      if (par) {
+        if (old && old.root) par.remove(old.root);
+        par.add(m.root);
+      }
+      if (old) old.dispose();
+      app.showMech = m;
+    }, { label: 'preview', owner: 'preview', priority: 2 });
   }
   setPaint(k, c) {
     this.save.paint[k] = c;
@@ -662,7 +727,8 @@ class App {
     await paint();
     const b = new Battle(this, m, { stepped: true });
     this._loading = b;
-    b.roster = warm.rosterOf(m, ENEMY_DEFS, [HORDES[m.id], NESTS[m.id], MINI_CALLS[m.id], MINIBOSSES[m.id] && MINIBOSSES[m.id].base]);
+    const bossData = BOSSES[m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : ''))];
+    b.roster = warm.rosterOf(m, ENEMY_DEFS, [m.threats, HORDES[m.id], NESTS[m.id], MINI_CALLS[m.id], MINIBOSSES[m.id] && MINIBOSSES[m.id].base, bossData]);
     let key = 'start';
     for (;;) {
       const ts = performance.now(), r = b.steps.next();
@@ -916,13 +982,14 @@ class App {
       if (!this.save.seen.vig_break && this._canAutoVignette()) {
         this.save.seen.vig_break = true;
         this.save.theme = 'horror'; this.save.broke = true; setTheme('horror'); this.saveNow();
+        this._endBattle();
         this.playVignette('break', () => enterBrokenHub(), { layer: 0 });
         return;
       }
       enterBrokenHub();
     });
   }
-  resetSave() { wipeSave(); this.save = freshSave(); setTheme('cozy'); this.showMech.setLoadout(this.save.loadout); this.showMech.setPaint(this.save.paint); this.applySettings(true); this.gotoTitle(); }
+  resetSave() { wipeSave(); this.save = freshSave(); setTheme('cozy'); setTiers(this.save.tiers); this.showMech.setLoadout(this.save.loadout); this.showMech.setPaint(this.save.paint); this.applySettings(true); this.gotoTitle(); }
 
   // Tabs reacts to how the fight is going and to what you brought. One remark at a time, never back to back.
   _tabsWatch(b, dt) {
@@ -998,6 +1065,7 @@ class App {
       if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); } // the results postcard
     } else {
       const title = this.state === 'title', dio = title && this.diorama && this.showMech.root.parent === this.diorama.anchor ? this.diorama : null;
+      slices.run();
       if (dio) dio.update(dt, { dragging: this.dragging, turn: this.turn, audio: this.audio });
       else {
         this.hangar.update(dt);

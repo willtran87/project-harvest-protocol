@@ -1,6 +1,6 @@
 // @ts-check
 // Real-mouse Kitchen / Frame Bay interaction regression test (with live rAF rendering enabled, __hp.hold(false)):
-//   1. Moving downward from a hovered part row across lower rows into #bdetail must not hijack #bdetail's target part.
+//   1. Moving rightward from a hovered part row across the center gap into #bdetail must not drop or hijack #bdetail's target part.
 //   2. Clicking a row's inline .pact pill (including its ::before hit-slop) buys/equips on the first click.
 //   3. Clicking an already-selected affordable row anywhere on the row buys/equips on a single click.
 //   4. Moving off a hovered row to click slot tabs, rail categories, #sheet / #bdetail controls, or the top 2px edge of
@@ -74,7 +74,7 @@ try {
     ok(cand.length >= 3, `${skin}: expected >= 3 visible unequipped weapon rows near top of #blist (got ${cand.length})`);
     if (cand.length < 3) continue;
 
-    // 1. Downward #bdetail corridor: hover cand[0], sweep straight down across lower rows onto #bdetail [data-b="take"], click once.
+    // 1. Rightward #bdetail corridor: hover cand[0], sweep across the frame gap onto #bdetail [data-b="take"], click once.
     await page.mouse.move(cand[0].x, cand[0].y);
     if (LITE) {
       await page.waitForFunction((want) => {

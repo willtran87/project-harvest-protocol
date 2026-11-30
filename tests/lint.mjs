@@ -81,6 +81,26 @@ for (const f of walk('src')) {
     }
   });
   plCounts[norm] = plCount;
+
+  // Still-life per-frame hot-loop guard: forbid THREE object/curve/geometry construction or computeVertexNormals() inside runtime update callbacks
+  if (/^src\/gfx\/still-life-(?:kit|break|nursery|guardian|epilogue)\.js$/.test(norm)) {
+    let hotDepth = 0, inHot = false;
+    lines.forEach((line, i) => {
+      const sp = splitLineComment(line), code = sp ? sp[0] : line;
+      if (!inHot && /\b(?:const\s+(?:update|updatePoints|updatePose|applyWalkAndKneel|setBreath)\s*=|update\s*\(\s*t\b)/.test(code)) {
+        inHot = true;
+        hotDepth = 0;
+      }
+      if (inHot) {
+        if (/\bnew\s+THREE\.(?:CatmullRomCurve3|Vector[234]|Quaternion|Matrix[34]|Color|BufferGeometry|SphereGeometry|BoxGeometry|CylinderGeometry|LatheGeometry|TubeGeometry)\b|\.computeVertexNormals\s*\(/.test(code)) {
+          bad++;
+          console.log(`HOT-LOOP ALLOC/NORMALS ${f}:${i + 1}  ${code.trim().slice(0, 100)}`);
+        }
+        hotDepth += (code.match(/\{/g) || []).length - (code.match(/\}/g) || []).length;
+        if (hotDepth <= 0 && code.includes('}')) inHot = false;
+      }
+    });
+  }
 }
 if ((plCounts['src/game/hangar.js'] || 0) !== (plCounts['src/game/title-diorama.js'] || 0)) {
   bad++;

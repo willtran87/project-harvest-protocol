@@ -536,9 +536,14 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   }
 
-  // centerpiece on its plaza
+  // centerpiece on its plaza (PointLight is always present so NUM_POINT_LIGHTS stays constant across all missions)
   const cpos = opts.center === undefined ? [0, 0] : opts.center;
   let centerpiece = null;
+  {
+    const pl = new THREE.PointLight(horror ? P.glow : 0xffe6b0, cpos ? (horror ? 22 : 14) : 0, 26, 1.5);
+    if (cpos) pl.position.set(cpos[0], 6, cpos[1]);
+    scene.add(pl);
+  }
   if (cpos) {
     centerpiece = PLACE && PLACE.center && PLACE_CENTER[PLACE.center] ? PLACE_CENTER[PLACE.center](P, horror) : buildCenterpiece(arenaId, P, horror);
     centerpiece.group.position.set(cpos[0], 0, cpos[1]);
@@ -548,7 +553,6 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     placed.push({ x: cpos[0], z: cpos[1], r: 5.5 });
     keep.push({ x: cpos[0], z: cpos[1], r: 8.5 });
     lightPool(cpos[0], cpos[1], 15, horror ? P.glow : 0xfff0c8, horror ? 0.3 : 0.26);
-    { const pl = new THREE.PointLight(horror ? P.glow : 0xffe6b0, horror ? 22 : 14, 26, 1.5); pl.position.set(cpos[0], 6, cpos[1]); scene.add(pl); }
     b.cyl(pave, 9.2, 9.2, 0.02, 28, cpos[0], 0.011, cpos[1]);
     for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; b.box(i % 2 ? mk : (horror ? P.metalD : P.cloth3), 1.3, 0.03, 0.36, cpos[0] + Math.cos(a) * 8.6, 0.022, cpos[1] + Math.sin(a) * 8.6, 0, -a + HP2, 0); }
   }
@@ -1322,8 +1326,40 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     return true;
   };
 
-  // ---------- collision ----------
+  // ---------- spatial obstacle grid + collision ----------
+  const GCELL = 8, GSIDE = Math.ceil((half * 2 + 16) / GCELL), GOFF = half + 8;
+  /** @type {any[][]} */
+  const obGrid = Array.from({ length: GSIDE * GSIDE }, () => []);
+  /** @type {any[]} */
+  const dynObs = [];
+  let obIndexed = 0, obStamp = 1;
+  const gClamp = (v) => (v < 0 ? 0 : v >= GSIDE ? GSIDE - 1 : v);
+  const indexOb = (o) => {
+    if (o._indexed) return;
+    o._indexed = true;
+    if (o.moving) { o._dynOb = true; dynObs.push(o); return; }
+    o._gx = o.x; o._gz = o.z; o._ghx = o.hx; o._ghz = o.hz;
+    const x0 = gClamp(Math.floor((o.x - o.hx + GOFF) / GCELL)), x1 = gClamp(Math.floor((o.x + o.hx + GOFF) / GCELL));
+    const z0 = gClamp(Math.floor((o.z - o.hz + GOFF) / GCELL)), z1 = gClamp(Math.floor((o.z + o.hz + GOFF) / GCELL));
+    for (let gz = z0; gz <= z1; gz++) {
+      const row = gz * GSIDE;
+      for (let gx = x0; gx <= x1; gx++) obGrid[row + gx].push(o);
+    }
+  };
+  const syncObGrid = () => {
+    while (obIndexed < obstacles.length) indexOb(obstacles[obIndexed++]);
+  };
+  const checkMovedObs = () => {
+    syncObGrid();
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (!o.alive || o._dynOb) continue;
+      if (o.x !== o._gx || o.z !== o._gz || o.hx !== o._ghx || o.hz !== o._ghz) { o._dynOb = true; dynObs.push(o); }
+    }
+  };
+
   const collide = (e, r = e.radius) => {
+    if (obIndexed < obstacles.length) syncObGrid();
     const lim = half - r;
     if (e.x > lim) e.x = lim; else if (e.x < -lim) e.x = -lim;
     if (e.z > lim) e.z = lim; else if (e.z < -lim) e.z = -lim;
@@ -1333,12 +1369,14 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (overWater) { const fl = half - 12; if (e.x > fl) e.x = fl; else if (e.x < -fl) e.x = -fl; if (e.z > fl) e.z = fl; else if (e.z < -fl) e.z = -fl; }
     if (!overWater) { const m = Math.min(1.6, r * 0.55) + 0.3; let s = sdf(e.x, e.z);
       for (let it = 0; it < 3 && s < m; it++) { let gx = sdf(e.x + 0.4, e.z) - sdf(e.x - 0.4, e.z), gz = sdf(e.x, e.z + 0.4) - sdf(e.x, e.z - 0.4); const gl = Math.hypot(gx, gz) || 1, push = Math.min(m - s, 3) + 0.01; e.x += (gx / gl) * push; e.z += (gz / gl) * push; s = sdf(e.x, e.z); hit = true; } }
-    for (const o of obstacles) {
-      if (!o.alive || o.obb) continue; // obb: a vehicle's obstacle. Its turned hull is collided with by vehkit.js (Solid), which wraps this function
+    const st = ++obStamp;
+    const testCol = (o) => {
+      if (!o.alive || o.obb || o._st === st) return;
+      o._st = st;
       const dx = e.x - o.x, dz = e.z - o.z;
       const ax = Math.abs(dx) - o.hx, az = Math.abs(dz) - o.hz;
-      if (ax > r || az > r) continue;
-      if (ax <= 0 && az <= 0) { // centre inside
+      if (ax > r || az > r) return;
+      if (ax <= 0 && az <= 0) {
         if (ax > az) e.x = o.x + Math.sign(dx || 1) * (o.hx + r); else e.z = o.z + Math.sign(dz || 1) * (o.hz + r);
         hit = true;
       } else if (ax > 0 && az > 0) {
@@ -1346,23 +1384,47 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         if (d < r) { const k = (r - d) / d; e.x += Math.sign(dx) * ax * k; e.z += Math.sign(dz) * az * k; hit = true; }
       } else if (ax > 0) { e.x = o.x + Math.sign(dx) * (o.hx + r); hit = true; }
       else { e.z = o.z + Math.sign(dz) * (o.hz + r); hit = true; }
+    };
+    const x0 = gClamp(Math.floor((e.x - r + GOFF) / GCELL)), x1 = gClamp(Math.floor((e.x + r + GOFF) / GCELL));
+    const z0 = gClamp(Math.floor((e.z - r + GOFF) / GCELL)), z1 = gClamp(Math.floor((e.z + r + GOFF) / GCELL));
+    for (let gz = z0; gz <= z1; gz++) {
+      const row = gz * GSIDE;
+      for (let gx = x0; gx <= x1; gx++) {
+        const cell = obGrid[row + gx];
+        for (let k = 0; k < cell.length; k++) { const o = cell[k]; if (!o._dynOb) testCol(o); }
+      }
     }
+    for (let k = 0; k < dynObs.length; k++) testCol(dynObs[k]);
     return hit;
   };
   // Ray vs. shot-blocking obstacles. Returns distance (or maxT) and sets ray.ob.
   /** @type {{ ob: any }} */ const ray = { ob: null }, edgeOb = { x: 0, z: 0, hx: 0.6, hz: 0.6, h: 9, alive: true, edge: true, sturdy: true };
   const rayHit = (x, z, dx, dz, maxT) => {
+    if (obIndexed < obstacles.length) syncObGrid();
     let best = maxT; ray.ob = null;
-    for (const o of obstacles) {
-      if (!o.alive || o.h < 1.2) continue;
-      if (o.roofSkip && Math.abs(x - o.x) <= o.hx + 0.4 && Math.abs(z - o.z) <= o.hz + 0.4) continue;
+    const st = ++obStamp;
+    const testRay = (o) => {
+      if (!o.alive || o.h < 1.2 || o._st === st) return;
+      o._st = st;
+      if (o.roofSkip && Math.abs(x - o.x) <= o.hx + 0.4 && Math.abs(z - o.z) <= o.hz + 0.4) return;
       let t0 = 0, t1 = best;
-      if (Math.abs(dx) < 1e-8) { if (Math.abs(x - o.x) > o.hx) continue; }
-      else { let a = (o.x - o.hx - x) / dx, c = (o.x + o.hx - x) / dx; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
-      if (Math.abs(dz) < 1e-8) { if (Math.abs(z - o.z) > o.hz) continue; }
-      else { let a = (o.z - o.hz - z) / dz, c = (o.z + o.hz - z) / dz; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
+      if (Math.abs(dx) < 1e-8) { if (Math.abs(x - o.x) > o.hx) return; }
+      else { let a = (o.x - o.hx - x) / dx, c = (o.x + o.hx - x) / dx; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return; }
+      if (Math.abs(dz) < 1e-8) { if (Math.abs(z - o.z) > o.hz) return; }
+      else { let a = (o.z - o.hz - z) / dz, c = (o.z + o.hz - z) / dz; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return; }
       if (t0 < best) { best = t0; ray.ob = o; }
+    };
+    const ex = x + dx * maxT, ez = z + dz * maxT;
+    const x0 = gClamp(Math.floor((Math.min(x, ex) + GOFF) / GCELL)), x1 = gClamp(Math.floor((Math.max(x, ex) + GOFF) / GCELL));
+    const z0 = gClamp(Math.floor((Math.min(z, ez) + GOFF) / GCELL)), z1 = gClamp(Math.floor((Math.max(z, ez) + GOFF) / GCELL));
+    for (let gz = z0; gz <= z1; gz++) {
+      const row = gz * GSIDE;
+      for (let gx = x0; gx <= x1; gx++) {
+        const cell = obGrid[row + gx];
+        for (let k = 0; k < cell.length; k++) { const o = cell[k]; if (!o._dynOb) testRay(o); }
+      }
     }
+    for (let k = 0; k < dynObs.length; k++) testRay(dynObs[k]);
     if (SHP.edge !== 'water') for (let t = 0.5; t < best; t += 1) { const px = x + dx * t, pz = z + dz * t; if (sdf(px, pz) < -0.9) { best = t; edgeOb.x = px + dx * 0.6; edgeOb.z = pz + dz * 0.6; ray.ob = edgeOb; break; } }
     return best;
   };
@@ -1426,12 +1488,17 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   };
   // Route finding for anyone who is not chasing the player: a few cached flow fields, keyed by where they lead.
   const navCache = new Map();
+  let navFrame = 0, flowRefreshedAt = -1;
   const navDir = (fx, fz, tx, tz, out) => {
     const key = Math.floor(tx / 3) + ',' + Math.floor(tz / 3);
     let e = navCache.get(key);
-    if (!e || e.ver !== navVer) {
-      if (!e) { if (navCache.size >= 8) { let old = null; for (const [k, v] of navCache) if (!old || v.used < navCache.get(old).used) old = k; e = navCache.get(old); navCache.delete(old); } else e = { flow: makeFlow() }; navCache.set(key, e); }
-      const g = snap(tx, tz, 0.8); computeFlow(e.flow, g.x, g.z); e.ver = navVer;
+    if (!e) {
+      if (navCache.size >= 8) { let old = null; for (const [k, v] of navCache) if (!old || v.used < navCache.get(old).used) old = k; e = navCache.get(old); navCache.delete(old); }
+      else e = { flow: makeFlow(), ver: -1, used: 0 };
+      navCache.set(key, e);
+      const g = snap(tx, tz, 0.8); computeFlow(e.flow, g.x, g.z); e.ver = navVer; flowRefreshedAt = navFrame;
+    } else if (e.ver !== navVer && flowRefreshedAt !== navFrame) {
+      const g = snap(tx, tz, 0.8); computeFlow(e.flow, g.x, g.z); e.ver = navVer; flowRefreshedAt = navFrame;
     }
     e.used = time;
     if (flowDir(e.flow, fx, fz, out)) return true;
@@ -1484,8 +1551,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // still being built, before the first frame, it is done at once)
   let navWant = false, navGap = 0;
   const update = (dt, focus, fx, hot, game) => {
-    time += dt;
-    navGap -= dt; if (navWant && navGap <= 0) { navWant = false; navGap = 0.15; rebuildNav(); navCache.clear(); }
+    time += dt; navFrame++;
+    checkMovedObs();
+    navGap -= dt; if (navWant && navGap <= 0) { navWant = false; navGap = 0.15; rebuildNav(); }
     if (W.scenery) W.scenery.update(dt, time, focus, fx, game);
     if (water) water.material.uniforms.time.value = time;
     for (const wm of waterMats) wm.uniforms.time.value = time;

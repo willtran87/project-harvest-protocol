@@ -29,6 +29,7 @@ export class Destruct {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color(); this._ax = new THREE.Vector3();
     // cracks, dents, drips: one pooled instanced mesh for the whole level
     this.cracks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), CRACKS);
+    this.cracks.setColorAt(0, this._c.setHex(0xffffff));
     this.cracks.count = 0; this.crN = 0; this.crOwner = new Array(CRACKS).fill(null); this.cracks.frustumCulled = false; this.cracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.cracks.userData.dyn = true;
     scene.add(this.cracks);
     // where a tall thing is about to land

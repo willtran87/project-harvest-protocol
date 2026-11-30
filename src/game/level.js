@@ -101,6 +101,8 @@ export class Level {
     scene.add(this.craters);
     this.rubble = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
+    this.bits.setColorAt(0, this._c.setHex(0xffffff));
+    this.craters.setColorAt(0, this._c.setHex(0xffffff));
     // ---- vendors behind their counters, and passers-by on the roads ----
     this.vendors = [];
     const vs = w.spots.vendors.slice().sort((a, b) => (a.x * 13 + a.z) % 7 - (b.x * 13 + b.z) % 7).slice(0, 30);
@@ -389,21 +391,10 @@ export class Runner {
     this.game = game; this.team = 1; this.isRunner = true; this.radius = 1.3; this.y = 0;
     this.maxHp = this.hp = hp; this.alive = true; this.untargetable = false;
     this.name = [['Runaway Dessert Trolley', 'Signal Courier'], ['Runaway Tea Trolley', 'Signal Courier II'], ['Runaway Wedding Cake', 'Key Courier']][idx % 3];
-    const w = game.world, P = w.pal, horror = game.horror, b = new Builder(P);
+    const w = game.world, P = w.pal, horror = game.horror;
     this.R = w.hasRing ? w.RING : w.half - 6; this.loop = game.chasePath ? game.chaseLen : this.R * 8;
     this.speed = speed; this.dir = 1; this.dirT = 0; this.slowT = 0; this.stunT = 0; this.stag = 0; this.callT = 9; this.dropT = 3; this.t = 0; this.kx = 0; this.kz = 0;
-    if (horror) {
-      b.cbox(P.metalD, 1.6, 0.7, 2.4, 0, 0.8, 0, 0.08); b.cbox(P.metal, 1.2, 0.6, 1.2, 0, 1.4, -0.3, 0.08); b.gbox(P.glow, 2.2, 1.0, 0.3, 0.06, 0, 1.4, 0.32);
-      for (const x of [-0.86, 0.86]) for (const z of [-0.8, 0.8]) b.axle(0x121316, 0.46, 0.3, 10, x, 0.46, z);
-      b.cyl(P.metalD, 0.04, 0.04, 2.2, 4, 0.4, 2.7, -0.6); b.gball(P.glow2, 2.6, 0.16, 0, 0.4, 3.8, -0.6); b.cbox(P.accent, 0.9, 0.5, 0.7, 0, 1.3, -1.3, 0.05); b.gbox(P.glow2, 2, 0.5, 0.12, 0.05, 0, 0.8, 1.22);
-    } else {
-      b.cbox(P.wood, 1.6, 0.2, 2.4, 0, 0.8, 0, 0.05); b.cbox(P.cloth2, 1.7, 0.5, 2.5, 0, 0.56, 0, 0.05); for (let i = 0; i < 5; i++) b.box(P.cloth1, 1.72, 0.1, 0.2, 0, 0.5, -1.0 + i * 0.5);
-      for (const x of [-0.8, 0.8]) for (const z of [-0.8, 0.8]) b.axle(P.woodD, 0.36, 0.14, 10, x, 0.36, z);
-      const tiers = idx % 3 === 2 ? 4 : 3;
-      for (let i = 0; i < tiers; i++) { b.cyl(i % 2 ? 0xfff2c8 : 0xffffff, 0.8 - i * 0.18, 0.84 - i * 0.18, 0.5, 12, 0, 1.16 + i * 0.5, 0); b.cyl([P.food1, 0xff8ab0, P.cloth3, 0xffd84a][i], 0.82 - i * 0.18, 0.82 - i * 0.18, 0.08, 12, 0, 1.42 + i * 0.5, 0); }
-      b.ball(0xd8442f, 0.2, 0, 0, 1.2 + tiers * 0.5, 0); b.box(P.woodD, 0.08, 0.9, 0.08, 0.6, 1.3, -1.3); b.box(P.woodD, 0.08, 0.9, 0.08, -0.6, 1.3, -1.3); b.box(P.woodD, 1.3, 0.08, 0.08, 0, 1.76, -1.3);
-    }
-    this.mat = toonMat(); this.kit = buildCourier(P, horror, idx, this.mat); this.root = this.kit.group; // a scooter, a three-wheeler or a hover-pod from the vehicle kit (the old trolley model above is no longer built)
+    this.mat = toonMat(); this.kit = buildCourier(P, horror, idx, this.mat); this.root = this.kit.group; // a scooter, a three-wheeler or a hover-pod from the vehicle kit
     this.name = [['Runaway Delivery Scooter', 'Signal Courier'], ['Runaway Parcel Trike', 'Signal Courier II'], ['Runaway Floating Tray', 'Key Courier']][idx % 3];
     game.scene.add(this.root);
     // start on the far side of the loop from the player

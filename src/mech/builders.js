@@ -447,11 +447,11 @@ function w_whisk(pal, mat) {
   if (hz()) {
     sb.cyl('L', 0.52, 0.52, 0.04, 16, 0, 0, 0, H); sb.cyl('K', 0.14, 0.14, 0.1, 8, 0, 0, 0, H);
     for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; sb.box('L', 0.14, 0.14, 0.04, Math.cos(a) * 0.54, Math.sin(a) * 0.54, 0, 0, 0, a + 0.6); }
-    sb.gcyl('G', 1.6, 0.3, 0.3, 0.05, 12, 0, 0, 0, H);
+    sb.gcyl('A', 1.7, 0.32, 0.32, 0.05, 12, 0, 0, 0, H);
   } else {
-    for (const a of [0, 0.78, 1.57, 2.36]) { sb.torus('L', 0.26, 0.018, Math.sin(a) * 0.0, 0, 0.3, 0, H, 0, 12); }
-    sb.torus('L', 0.26, 0.018, 0, 0, 0.3, H, 0, 0, 12); sb.torus('L', 0.2, 0.018, 0, 0, 0.3, H, 0, 0.78, 12); sb.torus('L', 0.2, 0.018, 0, 0, 0.3, 0, H, 0.78, 12);
-    sb.tube('L', 0.03, 0.2, 5, 0, 0, 0.04); sb.ball('cream', 0.08, 0, 0, 0, 0.5);
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI; sb.torus('L', 0.26, 0.022, 0, 0, 0.3, H, 0, a, 12); }
+    sb.torus('L', 0.2, 0.02, 0, 0, 0.32, 0, H, 0.4, 12); sb.torus('L', 0.2, 0.02, 0, 0, 0.32, 0, H, 1.97, 12);
+    sb.tube('L', 0.035, 0.22, 5, 0, 0, 0.05); sb.ball('butter', 0.11, 0, 0, 0, 0.46);
   }
   const spin = sb.build(mat);
   holder.add(spin);

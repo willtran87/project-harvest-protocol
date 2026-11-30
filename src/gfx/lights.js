@@ -38,9 +38,16 @@ export class LightRig {
   // Move the pool into the scene being drawn and find its sun.
   bind(scene) {
     if (scene === this.scene) { if (this.pool[0].parent !== scene) for (const l of this.pool) scene.add(l); return; }
+    const prev = this.scene;
     this._restoreSun();
+    if (scene.userData.hpTwinLights) {
+      for (const tl of scene.userData.hpTwinLights) scene.remove(tl);
+    }
     this.scene = scene; this.sun = null; this.hemi = null;
     for (const l of this.pool) { l.intensity = 0; scene.add(l); }
+    if (prev && prev !== scene && prev.userData.hpTwinLights) {
+      for (const tl of prev.userData.hpTwinLights) prev.add(tl);
+    }
     for (const o of scene.children) {
       if (o.isDirectionalLight && (!this.sun || o.castShadow)) this.sun = o;
       else if (o.isHemisphereLight && !this.hemi) this.hemi = o;
@@ -57,7 +64,15 @@ export class LightRig {
   twin(scene) {
     if (scene.userData.hpTwin) return;
     scene.userData.hpTwin = true;
-    for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight(0xffffff, 0, 10, 1.4); l.castShadow = false; l.userData.fxTwin = true; scene.add(l); }
+    const twins = [];
+    for (let i = 0; i < POOL; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 10, 1.4);
+      l.castShadow = false;
+      l.userData.fxTwin = true;
+      twins.push(l);
+      if (scene !== this.scene) scene.add(l);
+    }
+    scene.userData.hpTwinLights = twins;
   }
 
   _restoreSun() {

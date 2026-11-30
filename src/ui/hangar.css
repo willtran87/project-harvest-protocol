@@ -413,18 +413,161 @@ body[data-theme='horror'] .pchip { border-radius: 0; }
 /* list position pill fades in only while scrolling; bottom hint wraps inside the centre gap and steps out from under drawers and tour */
 .bpos { opacity: 0; transition: opacity 0.18s ease; }
 .bleft.scrolling .bpos { opacity: 0.95; }
-.bhint { flex-wrap: wrap; max-width: calc(100vw - 32px - min(27.5em, 36vw) - min(21.5em, 25vw) - 1.6em); gap: 0.3em 0.55em; }
+img[data-th], img[data-pth], img[data-needsw] { background: color-mix(in srgb, var(--dim) 28%, transparent); border-radius: 0.25em; }
+/* sets block and right-side dual inspection dock (#bdetail + #sheet) */
+.ssets .trait { margin-top: 0.08em; line-height: 1.15; }
+
+/* ---- round six: right-side part inspector + frame sheet dock, signed deltas, whole-frame tradeoffs, persistent preview ---- */
+#hub {
+  --bleft-fs: calc(clamp(12.8px, 0.52vw + 0.62vh, 18px) * var(--ts, 1));
+  --bleft-w: min(calc(26.2 * var(--bleft-fs)), 29.2vw);
+  --bright-fs: calc(clamp(12.4px, 0.45vw + 0.55vh, 16.2px) * var(--ts, 1));
+}
+.bleft {
+  font-size: var(--bleft-fs);
+  width: var(--bleft-w);
+}
+.bleft .brail { width: 4.9em; padding: 0.35em 0.22em; }
+.bleft .btools > .trow:first-child .fbtn { padding: 0.04em 0.44em; }
+.bpos { bottom: 0.45em; right: 0.75em; }
+.btabs {
+  left: calc(16px + var(--bleft-w) + 12px);
+  right: calc(16px + min(43vw, calc(43 * var(--bright-fs))) + 12px);
+  font-size: calc(clamp(12.6px, 0.5vw + 0.58vh, 17.5px) * var(--ts, 1));
+}
+.bhint {
+  left: calc(16px + var(--bleft-w) + 12px);
+  flex-wrap: wrap;
+  max-width: calc(100vw - 32px - var(--bleft-w) - min(43vw, calc(43 * var(--bright-fs))) - 24px);
+  gap: 0.28em 0.48em;
+  font-size: calc(clamp(12.2px, 0.46vw + 0.54vh, 16.5px) * var(--ts, 1));
+}
 .bhint .coach { margin-right: 99vw; }
 .bhint.under { opacity: 0; pointer-events: none; }
 body:has(#bcoach) .bhint .coach { display: none; }
-/* progressive thumbnail placeholders keep exact dimensions with zero layout shift */
-img[data-th], img[data-pth], img[data-needsw] { background: color-mix(in srgb, var(--dim) 28%, transparent); border-radius: 0.25em; }
-/* sets block and 1080p single-page sheet fit */
-.ssets .trait { margin-top: 0.08em; line-height: 1.15; }
-@media (min-height: 940px) {
-  .bright { font-size: calc(clamp(12.2px, 0.36vw + 0.45vh, 17.5px) * var(--ts, 1)); width: min(23.5em, 25.5vw); padding: 0.45em 0.75em 0.5em; }
-  .bright .sblk h4 { margin-top: 0.16em; }
-  .bright .srow { line-height: 1.1; }
-  .bright .trait { margin-top: 0.06em; line-height: 1.12; }
-  .bright .bkeys { gap: 0.12em 0.5em; margin-top: 0.12em; }
+.bdrawer { left: calc(16px + var(--bleft-w) + 10px); }
+
+/* Right-side inspection dock: [ #bdetail (Part Stats & Tradeoffs) | #sheet (Frame Sheet) ] */
+.bright {
+  position: absolute;
+  right: 16px;
+  top: calc(66px * var(--uis, 1) + 12px);
+  bottom: calc(16px + 62px * var(--uis, 1) + 10px);
+  width: auto;
+  max-height: none;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  overflow: visible;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+  font-size: var(--bright-fs);
 }
+.bright > .bdetail,
+.bright > .bsheet {
+  pointer-events: auto;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+body[data-theme='cozy'] #bdetail.panel { outline: none; }
+.bright > .bdetail {
+  height: auto;
+  width: clamp(18.2em, 19.8vw, 21.2em);
+  border-top: var(--border) solid var(--line);
+  padding: 0.5em 0.7em 0.55em;
+}
+.bright > .bdetail.empty { display: none; }
+.bright > .bsheet {
+  width: clamp(20.2em, 21.8vw, 23.2em);
+  padding: 0.5em 0.75em 0.55em;
+}
+.sheet.trying .srow:not(.up):not(.dn):not(.cap) { opacity: 0.48; }
+.sheet.split .spages { display: flex; flex-wrap: wrap; }
+.sheet.split.pnum .sv.kit, .sheet.split.pkit .sv.num { display: none; }
+.sheet.nopages .spages { display: none; }
+
+@media (max-width: 1150px) {
+  .bright { flex-direction: column; width: min(22em, 29vw); gap: 0.45em; }
+  .bright > .bdetail { width: 100%; max-height: 46%; flex: none; }
+  .bright > .bsheet { width: 100%; flex: 1 1 0; min-height: 0; }
+}
+
+/* Part Inspector (#bdetail) structured sections, stat ledger, and full traits */
+.dslot {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.4em;
+  margin-bottom: 0.22em; padding-bottom: 0.14em; border-bottom: 1px dashed var(--dim);
+  font-size: 0.86em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink2);
+}
+.dslot .pv { font-size: 0.9em; padding: 0 0.45em; }
+.bdetail .bigth { width: 3.2em; height: 3.2em; }
+.bdetail .bflav { -webkit-line-clamp: 4; margin: 0.08em 0 0.1em; line-height: 1.24; }
+.bdetail.cmpmode .bigth, .bdetail.cmpmode .bflav { display: block; }
+.bdetail .dact { margin-top: 0.28em; gap: 0.26em 0.35em; align-items: center; }
+.dpurse {
+  display: inline-flex; align-items: center; gap: 0.2em; white-space: nowrap;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 0.86em; color: var(--ink2);
+}
+.dpurse .coin { width: 0.7em; height: 0.7em; border-width: 1.5px; }
+.dsec { margin-top: 0.32em; }
+.dsec h4 {
+  margin: 0 0 0.14em; font-size: 0.88em; font-family: var(--font-body); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink2); border-bottom: 1px dashed var(--dim);
+}
+.dimpact {
+  padding: 0.22em 0.44em;
+  background: var(--bg2); border: 1px solid color-mix(in srgb, var(--dim) 78%, transparent);
+  border-radius: calc(var(--panel-radius) * 0.45);
+  display: flex; flex-direction: column; gap: 0.12em; font-size: 0.92em; line-height: 1.25;
+}
+body[data-theme='horror'] .dimpact { border-radius: 0; }
+.dimpact .imp b { font-weight: 700; margin-right: 0.18em; }
+.dimpact .imp.up b, .dimpact .imp.ok b { color: var(--good); }
+.dimpact .imp.dn b { color: var(--bad); }
+.dimpact .imp span { color: var(--ink); }
+.dimpact .imp.ok span { color: var(--ink2); }
+.bdetail .dchips {
+  display: flex; flex-direction: column; gap: 0.08em; margin-top: 0.08em;
+}
+.bdetail .dchips .bc.row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em;
+  padding: 0.08em 0.36em; border-radius: 0.28em; background: var(--bg2);
+  font-size: 0.94em; line-height: 1.24; white-space: nowrap;
+}
+body[data-theme='horror'] .bdetail .dchips .bc.row { border-radius: 0; }
+.bdetail .dchips .bc.row .ck { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.bdetail .dchips .bc.row .cv { flex: none; text-align: right; }
+.bc i.dl, .cmp i {
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-style: normal; font-weight: 700; font-size: 0.92em; margin-left: 0.26em;
+}
+.bc i.dl:not(.up):not(.dn) { color: var(--ink2); }
+.bdetail .cmp { display: flex; flex-direction: column; gap: 0.08em; margin-top: 0.08em; }
+.bdetail .cmp .cc {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em;
+  padding: 0.08em 0.36em; border-radius: 0.28em; background: var(--bg2); font-size: 0.94em; line-height: 1.24;
+}
+body[data-theme='horror'] .bdetail .cmp .cc { border-radius: 0; }
+.bdetail .cmp .cc .cv { font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bdetail .dtags { display: flex; flex-direction: column; gap: 0.18em; margin-top: 0.12em; }
+.bdetail .dtags .tg { font-size: 0.91em; line-height: 1.26; padding: 0.1em 0.42em; }
+.scmp {
+  display: flex; align-items: center; gap: 0.35em; margin: 0.14em 0 0.12em; padding: 0.14em 0.38em;
+  background: var(--bg2); border: 1.5px solid var(--gold); border-radius: calc(var(--panel-radius) * 0.45);
+  font-size: 0.92em; line-height: 1.2;
+}
+body[data-theme='horror'] .scmp { border-radius: 0; }
+.scmp .pv { font-size: 0.8em; padding: 0 0.42em; flex: none; }
+.scmp > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scmp s { color: var(--ink2); text-decoration: none; }
+.scmp em { font-style: normal; color: var(--bad); font-size: 0.92em; }
+.scmp .fbtn { padding: 0 0.42em; min-height: 1.4em; line-height: 1.1; margin-left: auto; }
+.sdiff .trait.up b { color: var(--good); }
+.sdiff .trait.dn b { color: var(--bad); }
+.sdiff .trait.dn span { opacity: 0.82; }

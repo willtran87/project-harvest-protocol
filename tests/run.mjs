@@ -37,7 +37,7 @@ const LONG = [
 ];
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and
 // its whole report is printed, pass or fail, because the numbers are the point.
-const PERF = [['perf/no-late-compile.browser.mjs'], ['perf/freeze-budget.browser.mjs'], ['perf/hub-budget.browser.mjs']];
+const PERF = [['perf/no-late-compile.browser.mjs'], ['perf/freeze-budget.browser.mjs'], ['perf/hub-budget.browser.mjs'], ['perf/vignette-budget.browser.mjs']];
 const list = mode === 'perf' ? PERF : mode === 'long' ? LONG : mode === 'all' ? [...FAST, ...LONG] : FAST;
 let failed = 0; const t0 = Date.now(); const rows = [];
 for (const [file, ...args] of list) {

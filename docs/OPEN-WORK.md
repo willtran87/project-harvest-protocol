@@ -1,11 +1,12 @@
 # Open work
 
-The pre-`0.2.0` workstreams and post-`9400db8` expansions have been completed (toughness/pacing & mission pars, squad
+The `0.2.0` workstreams and expansions have been completed and published (toughness/pacing & mission pars, squad
 guard-break & wall checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-pod bystanders, HUD
 guidance & `1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED` seeding,
-swallowed-comment & WebGL/`PointLight` lint guards, exotic chassis/heads/tails, expanded ranged arsenal & 3D munitions,
-back-unit overhaul, chiaroscuro campaign chapters & Hub Journal, stereo score/voices, War Frame Bay & Hub perf budgets,
-and 100% `checkJs` across all 268 `.js`/`.mjs` files).
+swallowed-comment, hot-loop, & WebGL/`PointLight` lint guards, exotic chassis/heads/tails, sprint/hustle movement tier,
+expanded ranged arsenal & 3D munitions, back-unit overhaul, chiaroscuro campaign chapters & Hub Journal, stereo score/voices,
+War Frame Bay, Hub & vignette perf budgets, fast software-GL CI + GitHub Pages deploy, and 100% `checkJs` across all 269
+`.js`/`.mjs` files).
 
 ## Known gaps accepted for now
 
@@ -16,7 +17,7 @@ and 100% `checkJs` across all 268 `.js`/`.mjs` files).
 - Boss missions (`m5`, `m10`) are easier than the regular missions around them because bosses were left untouched by the
   ordinary-hostile toughness pass (documented in `tests/balance-sim.mjs`).
 
-## Queued after the commit
+## Future roadmap (post-0.2.0)
 
 - Builds and progression (parts review items 18–19, 21, 23–33).
 - Type checking stage 3: convert `.js` → `.ts` folder by folder and enable `noImplicitAny` (`docs/TYPES.md`; stage 2 JSDoc `checkJs` is 100% complete).

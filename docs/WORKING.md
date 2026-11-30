@@ -14,8 +14,8 @@ day of many agents editing the same tree at once. Read it with `CLAUDE.md`, `doc
   comment inserted mid-line swallows the rest of the line and breaks the build. Use `/* */` or put the comment on its own
   line.
 - Keep the tree buildable and lint-clean after every edit. Create a file before importing it. Run `node tests/lint.mjs`
-  after a set of edits; it checks syntax, mid-line swallowed comments, gated debug globals, and WebGLRenderer /
-  `PointLight` caps.
+  after a set of edits; it checks syntax, mid-line swallowed comments, gated debug globals, still-life hot-loop
+  allocations/`computeVertexNormals`, and WebGLRenderer / `PointLight` caps.
 - Edit files with an editor or edit tool, not with `sed` or scripts that rewrite files.
 - Part ids are stable: saves refer to them. Removing or merging an id needs a migration in `src/core/save.js` and a case
   in `tests/save-migration.test.mjs`.
@@ -48,9 +48,11 @@ Every visible thing exists in the market layer (theme `'cozy'`) and the war laye
 ## Driving the game from a test
 
 On localhost (or with `?debug`) the page exposes `window.__hp`:
-- `theme('cozy' | 'horror')`; `await start(id, { cine })` resolves when the mission is ready (wait on it, never on a
-  fixed delay); `unlockAll()`, `grant(n)`, `win()`, `layout()`; `hold(on)` and `step(dt, n, draw)` for a deterministic
-  clock; `app` (`.battle`, `.input`, `.save`).
+- `theme('cozy' | 'horror')`; `await start(id, { cine, warm })` resolves when the mission is ready (wait on it, never on
+  a fixed delay; pass `{ warm: false }` in stepped mechanics tests that do not test rendering so CPU software-GL CI stays
+  fast); `unlockAll()`, `grant(n)`, `win()`, `layout()`; `hold(on)` and `step(dt, n, draw)` for a deterministic clock
+  (`step(dt, 1, false)` updates camera matrices without WebGL passes; guard `step(0, 1, true)` behind `--shots` unless a
+  test reads pixels); `app` (`.battle`, `.input`, `.save`).
 - In a battle, `b = __hp.app.battle`: `b.player`, `b.enemies`, `b.director`, `b.tactics`, `b.tele.live` (live
   telegraphs), `b.goalPoint()`. Spawn test hostiles with `b.spawnGroup([[type, n]], {})` and always pass an options
   object (a `near` without a radius once produced invalid positions and false results).

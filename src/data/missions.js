@@ -97,7 +97,7 @@ export const MISSIONS = [
     name: ['Course 5 // Dessert Service', 'Wave 5 // Dream Broadcaster'],
     brief: ['The Banana Split Giraffe is the pride of the peak, and the reason any of this looks like a market. Bring it down and the lights come up.', 'The broadcaster that carries the Long Table to every sleeper walks on four legs. Destroy it.'],
     goal: ['Bring down the Banana Split Giraffe', 'Destroy the Dream Broadcaster Giraffe'],
-    threats: ['giraffe', 'holo', 'drone'],
+    threats: ['giraffe', 'holo', 'drone', 'grunt', 'a_lobber', 'a_laser', 'a_brawl', 'a_jump', 'a_decoy', 'swarm', 'scuttler', 'hopper'],
     obj: { type: 'giraffe' },
   },
   {

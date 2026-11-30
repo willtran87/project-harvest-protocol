@@ -423,6 +423,7 @@ export class PixelRenderer {
     this.targetRows = 720; // internal resolution (rows of art pixels)
     this.inspect = 1; this.inspectAt = new THREE.Vector2(0.5, 0.5); // hangar inspection zoom (1, 2 or 4) and its centre in screen uv
     this._snapSeen = new WeakMap(); this._snapped = []; this._suns = new WeakMap();
+    this._shSeen = new WeakMap(); this._sweepDone = new WeakSet(); this._frameN = 0;
     this.camDist = 160;
     this.depthRange = 399;
     this.frac = new THREE.Vector2();
@@ -490,7 +491,10 @@ export class PixelRenderer {
     this.W = 0; this.H = 0; this.scale = 1; this.iw = 0; this.ih = 0; this.rowsK = 1; this.bloomTexel = new THREE.Vector2(); // all set by resize() just below
     this.noFringe = false; // the comfort setting (ui/hudx.js applies it)
     this.resize();
+    const dropRect = () => { this._rect = null; };
     window.addEventListener('resize', () => { this._rect = null; this.resize(); });
+    window.addEventListener('scroll', dropRect, { passive: true });
+    document.addEventListener('fullscreenchange', dropRect);
   }
 
   setAngles(yaw, elev) {
@@ -595,10 +599,14 @@ export class PixelRenderer {
   }
 
   // Run the scene through colour, normal, (bloom) and composite passes into `comp`.
-  _scenePasses(scene, comp, bloom) {
+  _scenePasses(scene, comp, bloom, shSlot = 0) {
     const r = this.renderer, cam = this.camera;
-    // shadows refresh every other frame (and always for a scene that has not been drawn yet): a third of the draw calls, unnoticed at this pixel size
-    this._shN = (this._shN || 0) + 1; if (this._shScene !== scene || (this._shN & 1) === 0 || this.fxFlags.shadowEvery) { r.shadowMap.needsUpdate = true; this._shScene = scene; }
+    // shadows refresh every other frame per scene (staggered between main and alt so wipes never draw two 2048² shadow maps on one frame)
+    const firstSh = !this._shSeen.has(scene);
+    if (firstSh || (this._frameN & 1) === shSlot || this.fxFlags.shadowEvery) {
+      r.shadowMap.needsUpdate = true;
+      this._shSeen.set(scene, this._frameN);
+    }
     const cu = this.composeMat.uniforms;
     cu.camOff.value.set(cam.position.dot(this.right), cam.position.dot(this.up));
     { // anchor every dither pattern to the world: it scrolls with the ground instead of crawling over it.
@@ -650,10 +658,11 @@ export class PixelRenderer {
   // alt = { scene, look, cx, cy, r, aspect }: a second scene revealed inside a spreading circle.
   /** @param {any} [alt] */
   render(scene, dt = 0.016, alt = null) {
+    this._frameN = (this._frameN || 0) + 1;
     this.fx.time += dt;
     FX_TIME.value = this.fx.time;
-    if (((this._rectN = (this._rectN || 0) + 1) & 31) === 0) this._rect = null; // the canvas rectangle is read again twice a second (and on a resize): reading it every frame forced a layout of the whole HUD each time
-    if (((this._swN = (this._swN || 0) + 1) & 15) === 1) { this._sweep(scene); if (alt && alt.scene) this._sweep(alt.scene); }
+    this._sweep(scene);
+    if (alt && alt.r > 0 && alt.scene) this._sweep(alt.scene);
     { // camera zoom and lift ease toward their targets
       if (this.zoomHold > 0) this.zoomHold -= dt;
       const zt = this.zoomHold > 0 ? Math.max(this.zoomTo, this.zoomBase) : this.zoomBase, k = Math.min(1, dt * (zt > this.zoom ? 3.2 : 1.6));
@@ -667,12 +676,12 @@ export class PixelRenderer {
     if (alt && alt.r > 0) {
       const keep = this._look;
       this.applyLook(alt.look);
-      this._scenePasses(alt.scene, this.rtCompB, false);
+      this._scenePasses(alt.scene, this.rtCompB, false, 1);
       if (keep) this.applyLook(keep);
       fu.wipe.value.set(alt.cx, alt.cy, alt.r, alt.aspect);
       fu.wipeFx.value.set(alt.tiles || 0, alt.stray || 0, alt.drain || 0, alt.calm || 0);
     } else fu.wipe.value.set(0, 0, 0, 1);
-    this._scenePasses(scene, this.rtComp, true);
+    this._scenePasses(scene, this.rtComp, true, 0);
 
     fu.tComp.value = this.rtComp.texture;
     fu.tCompB.value = this.rtCompB.texture;
@@ -693,14 +702,25 @@ export class PixelRenderer {
 
   // Flat see-through decals (rings, discs, lane markers) are double-sided, and three draws every double-sided
   // transparent mesh twice, recompiling its program key both times. A flat shape has no back to sort, so one pass is exact.
+  // Only newly added top-level objects (or dynamic containers whose child count changed) are walked, avoiding whole-scene traversals.
   _sweep(scene) {
-    scene.traverse((o) => {
-      const m = o.material;
-      if (!o.isMesh || !m || m.forceSinglePass || !m.transparent || m.side !== THREE.DoubleSide || m.userData.hpTwoPass) return;
-      const g = o.geometry; let flat = g.userData.hpFlat;
-      if (flat === undefined) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z; flat = g.userData.hpFlat = Math.min(x, y, z) <= Math.max(x, y, z) * 0.002; }
-      if (flat) m.forceSinglePass = true; else m.userData.hpTwoPass = true;
-    });
+    const done = this._sweepDone, kids = scene.children;
+    for (let i = 0; i < kids.length; i++) {
+      const top = kids[i];
+      if (top.isLight) continue;
+      const dyn = !!(top.userData && top.userData.dyn);
+      const kc = top.children ? top.children.length : 0;
+      if (done.has(top) && (!dyn || top.userData._swKc === kc)) continue;
+      done.add(top);
+      if (dyn) top.userData._swKc = kc;
+      top.traverse((o) => {
+        const m = o.material;
+        if (!o.isMesh || !m || m.forceSinglePass || !m.transparent || m.side !== THREE.DoubleSide || m.userData.hpTwoPass) return;
+        const g = o.geometry; let flat = g.userData.hpFlat;
+        if (flat === undefined) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z; flat = g.userData.hpFlat = Math.min(x, y, z) <= Math.max(x, y, z) * 0.002; }
+        if (flat) m.forceSinglePass = true; else m.userData.hpTwoPass = true;
+      });
+    }
   }
 
   // Behind the loading screen (core/warm.js): draw `scene` into the colour target and the shadow map without putting anything
@@ -709,8 +729,9 @@ export class PixelRenderer {
   warmDraw(scene, layer = -1, post = true, second = false) {
     const r = this.renderer, cam = this.camera;
     this._updateCamera(); if (!second) this._preFrame(scene, 0);
+    this._sweep(scene);
     try {
-      if (layer < 0) { this._shScene = null; this._scenePasses(scene, this.rtComp, post); return; }
+      if (layer < 0) { this._shSeen.delete(scene); this._scenePasses(scene, this.rtComp, post); return; }
       r.shadowMap.needsUpdate = true;
       cam.layers.set(layer);
       r.setRenderTarget(this.rtColor);
@@ -725,12 +746,19 @@ export class PixelRenderer {
     const ppu = this.ppu, R = this.right, U = this.up, seen = this._snapSeen, out = this._snapped, kids = scene.children;
     for (let i = 0; i < kids.length; i++) {
       const o = kids[i]; if (!o.visible || o.isLight) continue;
+      const kc = o.children ? o.children.length : 0;
       let s = seen.get(o);
       if (!s) { // is this a frame? (its material carries the character mask)
         let ch = false; if (o.isGroup || o.isMesh) o.traverse((c) => { if (!ch && c.isMesh && c.material && c.material.userData && c.material.userData.char && c.material.userData.char.value < 0.75) ch = true; });
-        s = { ch, x: o.position.x, y: o.position.y, z: o.position.z, n: 0 }; seen.set(o, s);
+        s = { ch, x: o.position.x, y: o.position.y, z: o.position.z, n: (i * 19) % 90, kc }; seen.set(o, s);
       }
-      if (!s.ch) { if (++s.n > 90) { s.n = 0; seen.delete(o); } continue; } // look again now and then: props can become frames' homes later
+      if (!s.ch) {
+        if (++s.n > 90) {
+          s.n = 0;
+          if (kc !== s.kc) seen.delete(o);
+        }
+        continue;
+      }
       const p = o.position, sp = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) / Math.max(dt, 0.001); s.x = p.x; s.y = p.y; s.z = p.z;
       if (sp > 3.2) continue; // quick movement reads better smooth
       const a = p.x * R.x + p.y * R.y + p.z * R.z, b = p.x * U.x + p.y * U.y + p.z * U.z;
@@ -766,7 +794,7 @@ export class PixelRenderer {
   setTimeOfDay(t, war = false) { this._tod = t; this._todWar = !!war; this._todFresh = 2; }
   // A backdrop object that slides against the camera: factor 0 = fixed to the world, 1 = fixed to the screen.
   // a finished battle's backdrop stays parented to its dead scene, so the list must be emptied by hand or every old scene is kept alive
-  clearParallax() { this._plx.length = 0; this._shScene = null; }
+  clearParallax() { this._plx.length = 0; this._shSeen = new WeakMap(); }
   addParallax(obj, factor = 0.5) { this._plx.push({ obj, k: factor, bx: obj.position.x, bz: obj.position.z }); return obj; }
   get quality() { return this._quality; }
   set quality(q) {

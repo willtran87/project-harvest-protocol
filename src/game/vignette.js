@@ -268,6 +268,7 @@ export class VignetteStage {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x050409);
     this.lights = addStudioLights(this.scene, startWar, this.id);
+    if (this.px.lights && this.px.lights.twin) this.px.lights.twin(this.scene);
     /** @type {ReturnType<typeof buildAtmosphereField> | null} */
     this.stars = buildAtmosphereField(startWar);
     this.scene.add(this.stars.group);
@@ -311,6 +312,23 @@ export class VignetteStage {
     this.px.fx.glitch = 0;
     this.px.fx.flash = 0;
     this.px.fx.hurt = 0;
+
+    // Pre-warm all acts across both scenes before playback begins so zero WebGL shaders compile mid-reel!
+    if (this.px.warmDraw) {
+      const initOpts = { assemble: false, spread: 0, emerge: 1, eyeOpen: 0.92, zoom: 0 };
+      for (const a of this.acts) {
+        a.pivot.visible = true;
+        a.altPivot.visible = true;
+        a.model.update(0, initOpts);
+        a.altModel.update(0, initOpts);
+      }
+      this.px.warmDraw(this.scene, -1, false, false);
+      this.px.warmDraw(this.altScene, -1, false, true);
+      for (let i = 0; i < this.acts.length; i++) {
+        this.acts[i].pivot.visible = i === 0;
+        this.acts[i].altPivot.visible = false;
+      }
+    }
 
     this._isHeadless = typeof navigator !== 'undefined' && !!navigator.webdriver;
     if (this.audio) {
@@ -397,17 +415,37 @@ export class VignetteStage {
     for (let i = 0; i < this.acts.length; i++) {
       if (t < this.acts[i].def.t1) { actIdx = i; break; }
     }
-    for (let i = 0; i < this.acts.length; i++) {
-      const on = i === actIdx;
-      this.acts[i].pivot.visible = on;
-      this.acts[i].altPivot.visible = on;
-    }
-
     const cur = this.acts[actIdx];
     const A = cur.def;
     const S = A.slip;
-    const permDone = !!(S && S.permanent && !this.pureLayer && t >= S.peak);
+    const isPermSweep = !!(S && S.permanent);
+    const permDone = !!(isPermSweep && !this.pureLayer && t >= S.peak);
     const useAlt = !!((A.forceAlt && !this.pureLayer) || permDone);
+
+    // Diagonal 8x8 Bayer-dithered eclipse reveal per act (computed early so off-screen models are culled!)
+    let slipK = 0;
+    let sweepU = 0.5;
+    if (S && !this.pureLayer && !permDone && t >= S.start && t <= S.end) {
+      if (isPermSweep) {
+        sweepU = clamp((t - S.start) / Math.max(0.01, S.peak - S.start), 0, 1);
+        slipK = smooth(sweepU);
+      } else {
+        sweepU = clamp((t - S.start) / (S.end - S.start), 0, 1);
+        slipK = t < S.peak
+          ? smooth(clamp((t - S.start) / (S.peak - S.start), 0, 1))
+          : smooth(clamp((S.end - t) / (S.end - S.peak), 0, 1));
+      }
+    }
+    const needBoth = slipK > 0.002;
+    const drawPrimary = !useAlt || needBoth;
+    const drawAlt = useAlt || needBoth;
+
+    for (let i = 0; i < this.acts.length; i++) {
+      const on = i === actIdx;
+      this.acts[i].pivot.visible = on && drawPrimary;
+      this.acts[i].altPivot.visible = on && drawAlt;
+    }
+
     const localT = Math.max(0, t - A.t0);
     const actSpan = Math.max(0.01, A.t1 - A.t0);
     const ak = clamp(localT / actSpan, 0, 1);
@@ -438,7 +476,7 @@ export class VignetteStage {
       || A.piece === 'hatchling_cradle' || A.piece === 'steadfast_tortoise' || A.piece === 'dutch_oven_tortoise_rest'
       || A.piece === 'sugar_giraffe' || A.piece === 'morning_toast';
 
-    // 1. Update model & pivot transforms FIRST so eyeFocus world coordinates are exact for this frame!
+    // 1. Update ONLY visible model & pivot transforms so off-screen scenes spend zero CPU or VBO uploads!
     let yaw = (isFinale || isReverseFinale) ? A.yaw0 : (A.yaw0 + objT * A.spin);
     let rx = (isFinale || isReverseFinale) ? 0 : (A.tiltX + Math.sin(objT * 0.24) * 0.020 * (1 - zoomK * 0.90));
     let rz = (isFinale || isReverseFinale) ? 0 : (A.tiltZ + Math.cos(objT * 0.20) * 0.014 * (1 - zoomK * 0.90));
@@ -449,11 +487,6 @@ export class VignetteStage {
     }
     const bobY = groundedPiece ? 0 : Math.sin(objT * 0.38) * 0.022;
 
-    cur.pivot.position.set(0, bobY, 0);
-    cur.pivot.rotation.set(rx, yaw, rz);
-    cur.altPivot.position.copy(cur.pivot.position);
-    cur.altPivot.rotation.copy(cur.pivot.rotation);
-
     const poseOpts = {
       assemble: A.piece === 'ramen_bowl',
       spread: A.piece === 'ramen_bowl' ? 1 - smoother(clamp(objT / 7.8, 0, 1)) : 0,
@@ -461,8 +494,16 @@ export class VignetteStage {
       eyeOpen: eyeOpenK,
       zoom: zoomK,
     };
-    cur.model.update(objT, poseOpts);
-    cur.altModel.update(objT, poseOpts);
+    if (drawPrimary) {
+      cur.pivot.position.set(0, bobY, 0);
+      cur.pivot.rotation.set(rx, yaw, rz);
+      cur.model.update(objT, poseOpts);
+    }
+    if (drawAlt) {
+      cur.altPivot.position.set(0, bobY, 0);
+      cur.altPivot.rotation.set(rx, yaw, rz);
+      cur.altModel.update(objT, poseOpts);
+    }
 
     // Velvet cross-dissolve envelope between acts
     const fadeIn = smoother(clamp(t / 2.6, 0, 1));
@@ -506,7 +547,7 @@ export class VignetteStage {
     const sunY = clamp(lerp(baseSunY, 0.52, zoomK) - this._my * 0.10 * parScale, 0.28, 1.2);
     const shHalf = Math.max(0.55, vh * 0.95);
 
-    for (const rig of [this.lights, this.altLights]) {
+    const updateRig = (rig) => {
       rig.sun.userData.dir.set(Math.cos(sunAz), sunY, Math.sin(sunAz)).normalize();
       rig.sun.target.position.copy(this.px.target);
       rig.sun.target.updateMatrixWorld();
@@ -552,13 +593,15 @@ export class VignetteStage {
         L.distance = 5.4;
         L.intensity = 0.38 + Math.sin(t * 1.65) * 0.06;
       }
-    }
-    this.px.renderer.shadowMap.needsUpdate = true;
+    };
+    if (drawPrimary) updateRig(this.lights);
+    if (drawAlt) updateRig(this.altLights);
+    if (this.id === 'intro') this.px.renderer.shadowMap.needsUpdate = true;
 
     this.px.fx.fade = fadeIn * fadeOut * cutDip;
 
-    for (const st of [this.stars, this.altStars]) {
-      if (!st) continue;
+    const updateStars = (st) => {
+      if (!st) return;
       st.far.rotation.y = -t * 0.012 + this._mx * 0.035;
       st.far.position.y = this._my * 0.10;
       st.near.rotation.y = t * 0.022 - this._mx * 0.095;
@@ -577,23 +620,9 @@ export class VignetteStage {
           em.node.scale.setScalar(Math.max(0.01, Math.sin(p * Math.PI) * (0.75 + 0.25 * Math.sin(t * 1.8 + em.phase))));
         }
       }
-    }
-
-    // Diagonal 8x8 Bayer-dithered eclipse reveal per act (supports permanent full-scene layer swaps!)
-    let slipK = 0;
-    let sweepU = 0.5;
-    const isPermSweep = !!(S && S.permanent);
-    if (S && !this.pureLayer && !permDone && t >= S.start && t <= S.end) {
-      if (isPermSweep) {
-        sweepU = clamp((t - S.start) / Math.max(0.01, S.peak - S.start), 0, 1);
-        slipK = smooth(sweepU);
-      } else {
-        sweepU = clamp((t - S.start) / (S.end - S.start), 0, 1);
-        slipK = t < S.peak
-          ? smooth(clamp((t - S.start) / (S.peak - S.start), 0, 1))
-          : smooth(clamp((S.end - t) / (S.end - S.peak), 0, 1));
-      }
-    }
+    };
+    if (drawPrimary) updateStars(this.stars);
+    if (drawAlt) updateStars(this.altStars);
 
     const baseScene = useAlt ? this.altScene : this.scene;
     const baseLook = useAlt ? this.altLook : this.primaryLook;
@@ -605,17 +634,23 @@ export class VignetteStage {
     }
 
     const activeWar = useAlt ? !this.startWar : this.startWar;
-    const activeModel = useAlt ? cur.altModel : cur.model;
-    if (!activeWar && activeModel && activeModel.mat && activeModel.mat.userData.rimColor) {
-      this._rimCol.copy(this._warmRim).lerp(this._chorusRim, slipK * 0.88);
-      activeModel.mat.userData.rimColor.value.copy(this._rimCol);
-      activeModel.mat.userData.rim.value = lerp(0.18, 0.28, slipK) * (1 - zoomK * 0.35);
-      SHADE.cool.value.setRGB(lerp(0.76, 0.68, slipK * 0.6), lerp(0.70, 0.82, slipK * 0.6), lerp(0.98, 1.12, slipK * 0.6));
+    const marketModel = this.startWar ? cur.altModel : cur.model;
+    const marketVisible = this.startWar ? drawAlt : drawPrimary;
+    if (marketVisible && marketModel && marketModel.mat && marketModel.mat.userData.rimColor) {
+      const mSlip = isPermSweep ? Math.sin(sweepU * Math.PI) * (permDone ? 0 : 1) : slipK;
+      this._rimCol.copy(this._warmRim).lerp(this._chorusRim, mSlip * 0.88);
+      marketModel.mat.userData.rimColor.value.copy(this._rimCol);
+      const baseRim = this.id === 'intro' ? 0.18 : 0.24;
+      marketModel.mat.userData.rim.value = lerp(baseRim, 0.28, mSlip) * (1 - zoomK * 0.35);
+      if (!activeWar) {
+        const c0 = this.id === 'intro' ? [0.76, 0.70, 0.98] : LOOK_STILL_MARKET.rampCool;
+        SHADE.cool.value.setRGB(lerp(c0[0], 0.68, mSlip * 0.6), lerp(c0[1], 0.82, mSlip * 0.6), lerp(c0[2], 1.12, mSlip * 0.6));
+      }
     }
 
     const calm = !!(this.px.reduce && (this.px.reduce.flash || this.px.reduce.distortion));
     let alt = null;
-    if (slipK > 0.002) {
+    if (needBoth) {
       const cx = lerp(0.24, 0.76, sweepU);
       const cy = lerp(0.66, 0.34, sweepU);
       alt = {
@@ -630,6 +665,12 @@ export class VignetteStage {
         drain: isPermSweep ? 1 : 0,
         calm: 1,
       };
+    }
+
+    // Smoothly ramp bloom back in over 0.45s right as a permanent full-frame wipe settles so there is zero single-frame pop
+    const savedLookBloom = baseLook.bloom;
+    if (permDone && S && t - S.peak < 0.45) {
+      baseLook.bloom = savedLookBloom * lerp(0.25, 1.0, smoother(clamp((t - S.peak) / 0.45, 0, 1)));
     }
 
     const capWar = activeWar;
@@ -662,6 +703,7 @@ export class VignetteStage {
     }
 
     this.px.render(baseScene, dt, alt);
+    baseLook.bloom = savedLookBloom;
   }
 
   finish() {

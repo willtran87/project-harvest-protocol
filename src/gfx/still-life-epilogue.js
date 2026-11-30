@@ -711,14 +711,22 @@ function createBreathingNewtTorso(war, mat) {
     }
   }
 
+  const basePos = new Float32Array(pos);
+  // Bake the static spine curve into `pos` once before computing base normals so `setBreath` needs zero normal rebuilds!
+  for (let i = 0; i <= axialSegs; i++) {
+    const curveX = Math.pow(i / axialSegs, 1.5) * 0.24;
+    for (let j = 0; j <= radialSegs; j++) {
+      pos[(i * cols + j) * 3] += curveX;
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setIndex(indices);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aFx', new THREE.BufferAttribute(fx, 4));
   geo.computeVertexNormals();
+  const baseNrm = new Float32Array(geo.attributes.normal.array);
 
-  const basePos = new Float32Array(pos);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -726,21 +734,28 @@ function createBreathingNewtTorso(war, mat) {
   /** @param {number} breath */
   const setBreath = (breath) => {
     const pa = geo.attributes.position.array;
+    const na = geo.attributes.normal.array;
     for (let i = 0; i <= axialSegs; i++) {
       const u = i / axialSegs;
       const ribEnv = Math.sin(u * Math.PI);
       const curveX = Math.pow(u, 1.5) * 0.24;
+      const sideExpand = 1 + breath * 0.044 * ribEnv;
+      const invSide = 1 / sideExpand;
       for (let j = 0; j <= radialSegs; j++) {
         const idx3 = (i * cols + j) * 3;
         const bx = basePos[idx3], by = basePos[idx3 + 1], bz = basePos[idx3 + 2];
-        const sideExpand = 1 + breath * 0.044 * ribEnv;
         pa[idx3] = bx * sideExpand + curveX;
         pa[idx3 + 1] = by + (by < 0.15 ? breath * 0.016 * ribEnv : 0);
         pa[idx3 + 2] = bz;
+        const nx = baseNrm[idx3] * invSide, ny = baseNrm[idx3 + 1], nz = baseNrm[idx3 + 2];
+        const invL = 1 / (Math.hypot(nx, ny, nz) || 1);
+        na[idx3] = nx * invL;
+        na[idx3 + 1] = ny * invL;
+        na[idx3 + 2] = nz * invL;
       }
     }
     geo.attributes.position.needsUpdate = true;
-    geo.computeVertexNormals();
+    geo.attributes.normal.needsUpdate = true;
   };
 
   return { mesh, geo, setBreath };

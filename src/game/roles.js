@@ -104,23 +104,31 @@ function siege(e, g, dt, tgt, dist, active) {
     S.t += dt; if (S.rig) S.rig.k = Math.min(1, S.t / C.deploy);
     e.aim += clamp(angDiff(e.aim, K.aimAt(e, tgt)), -3 * dt, 3 * dt); e.heading = e.aim;
     if (pull || dist < C.close) { S.st = SG_PACK; S.t = 0; return true; }
-    if (S.t >= C.deploy) { S.st = SG_FIRE; S.n = 0; S.t = 0.35; S.x = tgt.x; S.z = tgt.z; S.ring = fxOf(g).ring(e); g.audio.playAt('beep', e.x, e.z, { pitch: 0.9, vol: 0.3 }); if (g.tactics && g.tactics.onSiege) g.tactics.onSiege(e, S.x, S.z, C.area); } // (seam, cmb-squads: a squad-mate may lay a slow field under the marked area)
+    if (S.t >= C.deploy) { S.st = SG_FIRE; S.n = 0; S.t = 0.35; S.x = tgt.x; S.z = tgt.z; S.a0 = Math.atan2(tgt.x - e.x, tgt.z - e.z) + (e.strafe || 1) * 1.15; S.ring = fxOf(g).ring(e); g.audio.playAt('beep', e.x, e.z, { pitch: 0.9, vol: 0.3 }); if (g.tactics && g.tactics.onSiege) g.tactics.onSiege(e, S.x, S.z, C.area); }
     return true;
   }
   if (S.st === SG_FIRE) {
+    const direct = !!(e.def.elite || painted), ringR = direct ? C.area : Math.max(C.area, C.r + 2.3);
     e.aim += clamp(angDiff(e.aim, Math.atan2(S.x - e.x, S.z - e.z)), -3 * dt, 3 * dt); e.heading = e.aim;
-    if (S.ring) { const R = S.ring, c = teleColor('blast'), y = groundY(g, S.x, S.z, tgt.gy) + 0.09; R.grp.position.set(S.x, y, S.z); R.grp.rotation.y += dt * 0.5; R.ring.scale.setScalar(C.area + C.r * 0.6); R.disc.scale.setScalar(0.6); R.ring.material.color.set(c); R.disc.material.color.set(c); R.ring.material.opacity = 0.55 + 0.25 * Math.sin(g.time * 5); }
+    if (S.ring) { const R = S.ring, c = teleColor('blast'), y = groundY(g, S.x, S.z, tgt.gy) + 0.09; R.grp.position.set(S.x, y, S.z); R.grp.rotation.y += dt * 0.5; R.ring.scale.setScalar(ringR + C.r * 0.6); R.disc.scale.setScalar(0.6); R.ring.material.color.set(c); R.disc.material.color.set(c); R.ring.material.opacity = 0.55 + 0.25 * Math.sin(g.time * 5); }
     if (pull || dist < C.close) { S.st = SG_PACK; S.t = 0; say(g, e, ['Packing up!', 'RELOCATING']); return true; }
     if ((S.t -= dt) > 0) return true;
-    if (S.n >= C.n) { // the salvo is out: move on, or mark the area afresh where the target is now
+    if (S.n >= C.n) {
       if (!C.stay || dist > C.range || !g.proj.lobClear(e.x, e.z, tgt.x, tgt.z, C.over)) { S.st = SG_PACK; S.t = 0; return true; }
-      S.n = 0; S.t = C.rest * (painted ? ROLE.spot.beat : 1); S.x = tgt.x; S.z = tgt.z; return true;
+      S.n = 0; S.t = C.rest * (painted ? ROLE.spot.beat : 1); S.x = tgt.x; S.z = tgt.z; S.a0 = (S.a0 || 0) + (e.strafe || 1) * 1.1; return true;
     }
-    // one shell: its own circle, filling for `warn`, and the shell in the air for exactly that long
-    const acc = painted ? ROLE.spot.acc : 1, first = S.n === 0 || painted;
+    const acc = painted ? ROLE.spot.acc : 1;
     let x = S.x, z = S.z;
-    if (first) { x = tgt.x + (tgt.vx || 0) * C.lead * (painted ? 1 : 0.5); z = tgt.z + (tgt.vz || 0) * C.lead * (painted ? 1 : 0.5); const dx = x - S.x, dz = z - S.z, d = hyp(dx, dz); if (d > C.area) { x = S.x + (dx / d) * C.area; z = S.z + (dz / d) * C.area; } } // never outside the ring it has marked
-    if (S.n > 0) { const a = rand(6.283), r = Math.sqrt(Math.random()) * C.area * acc; x += Math.sin(a) * r * (first ? 0.4 : 1); z += Math.cos(a) * r * (first ? 0.4 : 1); }
+    if (direct) {
+      const first = S.n === 0 || painted;
+      if (first) { x = tgt.x + (tgt.vx || 0) * C.lead * (painted ? 1 : 0.5); z = tgt.z + (tgt.vz || 0) * C.lead * (painted ? 1 : 0.5); const dx = x - S.x, dz = z - S.z, d = hyp(dx, dz); if (d > C.area) { x = S.x + (dx / d) * C.area; z = S.z + (dz / d) * C.area; } }
+      if (S.n > 0) { const a = rand(6.283), r = Math.sqrt(Math.random()) * C.area * acc; x += Math.sin(a) * r * (first ? 0.4 : 1); z += Math.cos(a) * r * (first ? 0.4 : 1); }
+    } else {
+      /* non-elite siege brackets escape lanes around the target rather than shelling dead-centre */
+      const a0 = (S.a0 || 0) + S.n * (e.strafe || 1) * 1.95 + rand(-0.22, 0.22), r = C.r + 1.7 + rand(0, 0.8);
+      x = tgt.x + Math.sin(a0) * r; z = tgt.z + Math.cos(a0) * r;
+      for (const k of [0, 0.6, -0.6, 1.2, -1.2, 2.2]) { const cx = tgt.x + Math.sin(a0 + k) * r, cz = tgt.z + Math.cos(a0 + k) * r; if (g.world.inside(cx, cz)) { x = cx; z = cz; break; } }
+    }
     const p = e.mech ? e.mech.backPort(0, _v) : _v.set(e.x, 2, e.z), h = tele(g).circle(x, z, C.r, C.warn, 'blast', null);
     const L = g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: x, z1: z, T: C.warn, dmg: C.dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1), aoe: C.r, hitR: Math.max(0.9, C.r - 1.1), height: C.h, over: C.over, mark: h });
     if (!L) h.cancel();

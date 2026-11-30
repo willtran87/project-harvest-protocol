@@ -209,7 +209,7 @@ export class Cozy {
     if (w) return;
     const sm = (this.steam = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.14, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }), 36)); sm.frustumCulled = false; sm.layers.set(1); sm.count = 0; sm.userData.dyn = true; this.scene.add(sm);
     this.puffs = []; this.kettles = this.items.filter((it) => it.s.kind === 'tea' || it.s.kind === 'seat' || it.s.kind === 'card');
-    const fm = (this.fruit = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), 90)); fm.frustumCulled = false; fm.count = 0; fm.castShadow = true; fm.userData.dyn = true; this.scene.add(fm);
+    const fm = (this.fruit = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), 90)); fm.setColorAt(0, new THREE.Color(0xffffff)); fm.frustumCulled = false; fm.count = 0; fm.castShadow = true; fm.userData.dyn = true; this.scene.add(fm);
     this.rolls = []; this.seen = new WeakSet(); if (this.world) for (const ob of this.world.obstacles) if (ob.alive) this.seen.add(ob);
   }
   // window boxes, a glowing window and a dish cooling on the sill of every building (war: vents and a dead window)

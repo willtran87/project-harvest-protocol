@@ -184,8 +184,8 @@ export function bossRun(b, dt, key) {
   const U = K.cur, A = U.def; K.t += dt;
   if (K.state === 'wind') {
     if (U.feint && K.t >= U.feint.at) { const into = U.feint.into; cancel(K, false); K.G.stats.feints++; g.floatText(b.x, 5 + (b.radius || 1), b.z, war() ? 'FEINT' : 'Fooled you!', 'warn'); g.audio.play('beep', { pitch: 1.9, vol: 0.4 }); start(K, into, { noFeint: true }); return true; }
-    if (K.t < U.wind) { windPose(b); if (A.face !== false) { const o = U.strikes[0], a = o && o.track ? o.a : Math.atan2(pl.x - b.x, pl.z - b.z); turn(b, a, 5 * dt); } }
-    if (A.moves) for (const m of A.moves) { const at = m.at === 'land' ? U.wind : m.at; if (K.t >= at && !U.moved.has(m)) { U.moved.add(m); const p = m.to(ctx(K), U, api(K, U)); if (p) K.mv = { x0: b.x, z0: b.z, x1: p.x, z1: p.z, t: 0, T: m.T || 0.3, h: m.h || 0 }; } }
+    if (K.t < U.wind) { windPose(b); if (A.face !== false) { const o = U.strikes[0], a = o && o.a !== undefined ? o.a : Math.atan2(pl.x - b.x, pl.z - b.z); turn(b, a, 5 * dt); } }
+    if (A.moves) for (const m of A.moves) { const at = Math.max(0.15, (m.at === 'land' ? U.wind : m.at) - (m.lead || 0)); if (K.t >= at && !U.moved.has(m)) { U.moved.add(m); const p = m.to(ctx(K), U, api(K, U)); if (p) K.mv = { x0: b.x, z0: b.z, x1: p.x, z1: p.z, t: 0, T: m.T || 0.3, h: m.h || 0 }; } }
     if (A.tick) A.tick(ctx(K), api(K, U), dt);
     if (K.t >= U.end && !K.mv) {
       if (A.end) A.end(ctx(K), api(K, U));
@@ -355,6 +355,7 @@ function land(g, G, o) {
   if (o.zone) g.zones.add({ x: o.x, z: o.z, r: o.zr || (o.r || 4) * 0.75, team: 1, ...o.zone });
   if (o.shake) fx.shake(o.shake);
   if (o.sound) g.audio.play(o.sound, { vol: 0.65 });
+  if (o.onLand) { try { o.onLand(ctx(K), o, api(K, o.use)); } catch (e) { /* dressing */ } }
   if (o.use.def.land && !o.use.landed) { o.use.landed = true; try { o.use.def.land(ctx(K), api(K, o.use)); } catch (e) { /* dressing */ } }
 }
 

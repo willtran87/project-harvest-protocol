@@ -402,7 +402,10 @@ export function createLiveLiquidSurface(mat, opts) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aFx', new THREE.BufferAttribute(fx, 4));
-  geo.computeVertexNormals();
+  const nrmArr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) nrmArr[i * 3 + 1] = 1;
+  const nrmAttr = new THREE.BufferAttribute(nrmArr, 3);
+  geo.setAttribute('normal', nrmAttr);
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -423,11 +426,33 @@ export function createLiveLiquidSurface(mat, opts) {
       const x = pa[i3], z = pa[i3 + 2];
       const rc = Math.hypot(x, z);
       const wall = Math.sin(clamp((1 - rc / rMax) * 3.2, 0, 1) * Math.PI * 0.5);
-      const dStir = Math.hypot(x - stirX, z - stirZ);
-      const ringWave = stirStrength * Math.cos(dStir * 26 - t * 6.8) * Math.exp(-dStir * 3.2);
-      const simmer = Math.sin(rc * 14 - t * 3.2) * amp + Math.cos(x * 9 + z * 8 + t * 2.4) * amp * 0.55;
+      const dxS = x - stirX, dzS = z - stirZ;
+      const dStir = Math.hypot(dxS, dzS);
+      const expStir = stirStrength !== 0 ? stirStrength * Math.exp(-dStir * 3.2) : 0;
+      const phStir = dStir * 26 - t * 6.8;
+      const ringWave = expStir * Math.cos(phStir);
+      const phRad = rc * 14 - t * 3.2;
+      const phDiag = x * 9 + z * 8 + t * 2.4;
+      const simmer = Math.sin(phRad) * amp + Math.cos(phDiag) * amp * 0.55;
       const dy = (simmer + ringWave * amp * 2.2) * wall;
       pa[i3 + 1] = baseY + dy;
+
+      // Analytical heightfield gradient -> smooth surface normal with zero triangle pass
+      const invRc = rc > 1e-5 ? 1 / rc : 0;
+      const dRad = 14 * Math.cos(phRad) * amp * invRc;
+      const dDiag = -Math.sin(phDiag) * amp * 0.55;
+      let dhx = dRad * x + dDiag * 9;
+      let dhz = dRad * z + dDiag * 8;
+      if (expStir !== 0 && dStir > 1e-5) {
+        const dRw = -expStir * (26 * Math.sin(phStir) + 3.2 * Math.cos(phStir)) * amp * 2.2 / dStir;
+        dhx += dRw * dxS;
+        dhz += dRw * dzS;
+      }
+      const nx = -dhx * wall, nz = -dhz * wall;
+      const invL = 1 / Math.hypot(nx, 1, nz);
+      nrmArr[i3] = nx * invL;
+      nrmArr[i3 + 1] = invL;
+      nrmArr[i3 + 2] = nz * invL;
 
       const k = clamp(dy / (amp * 2.4), 0, 0.72);
       ca[i3] = baseCol[i3] + (crR - baseCol[i3]) * k;
@@ -435,8 +460,8 @@ export function createLiveLiquidSurface(mat, opts) {
       ca[i3 + 2] = baseCol[i3 + 2] + (crB - baseCol[i3 + 2]) * k;
     }
     pos.needsUpdate = true;
+    nrmAttr.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
-    geo.computeVertexNormals();
   };
 
   return { mesh, geo, update };
@@ -479,8 +504,16 @@ export function createDeformableTube(mat, opts) {
   const vCount = rings * cols;
 
   const posArr = new Float32Array(vCount * 3);
+  const nrmArr = new Float32Array(vCount * 3);
   const colArr = new Float32Array(vCount * 3);
   const fxArr = new Float32Array(vCount * 4);
+  const cosLut = new Float32Array(cols);
+  const sinLut = new Float32Array(cols);
+  for (let j = 0; j < cols; j++) {
+    const ang = (j / rSeg) * TAU;
+    cosLut[j] = Math.cos(ang);
+    sinLut[j] = Math.sin(ang);
+  }
   const indices = [];
 
   for (let i = 0; i < rings; i++) {
@@ -490,7 +523,7 @@ export function createDeformableTube(mat, opts) {
       const ang = (j / rSeg) * TAU;
       const idx = i * cols + j;
       _c.setHex(opts.colorFn(u, ang));
-      const sh = glow ? glow : (0.92 + 0.08 * Math.sin(ang));
+      const sh = glow ? glow : (0.92 + 0.08 * sinLut[j]);
       colArr[idx * 3] = _c.r * sh;
       colArr[idx * 3 + 1] = _c.g * sh;
       colArr[idx * 3 + 2] = _c.b * sh;
@@ -510,7 +543,9 @@ export function createDeformableTube(mat, opts) {
   const geo = new THREE.BufferGeometry();
   geo.setIndex(indices);
   const posAttr = new THREE.BufferAttribute(posArr, 3);
+  const nrmAttr = new THREE.BufferAttribute(nrmArr, 3);
   geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', nrmAttr);
   geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
   geo.setAttribute('aFx', new THREE.BufferAttribute(fxArr, 4));
 
@@ -519,8 +554,6 @@ export function createDeformableTube(mat, opts) {
   mesh.receiveShadow = !glow;
 
   /** @type {THREE.Vector3[]} */
-  const cVecs = [];
-  /** @type {THREE.Vector3[]} */
   const normals = Array.from({ length: rings }, () => new THREE.Vector3());
   /** @type {THREE.Vector3[]} */
   const binormals = Array.from({ length: rings }, () => new THREE.Vector3());
@@ -528,19 +561,81 @@ export function createDeformableTube(mat, opts) {
   const tangents = Array.from({ length: rings }, () => new THREE.Vector3());
   /** @type {THREE.Vector3[]} */
   const centers = Array.from({ length: rings }, () => new THREE.Vector3());
+  /** @type {Float32Array | null} */
+  let prevPts = null;
+
+  /**
+   * Zero-allocation Catmull-Rom spline position & analytical tangent evaluator.
+   * @param {Array<[number, number, number]>} pts
+   * @param {number} u
+   * @param {THREE.Vector3} outP
+   * @param {THREE.Vector3} outT
+   */
+  const sampleSpline = (pts, u, outP, outT) => {
+    const nSeg = pts.length - 1;
+    const f = clamp(u, 0, 1) * nSeg;
+    const seg = Math.min(nSeg - 1, Math.floor(f));
+    const t = f - seg;
+    const t2 = t * t, t3 = t2 * t;
+    const p1 = pts[seg], p2 = pts[seg + 1];
+    const p0x = seg > 0 ? pts[seg - 1][0] : 2 * p1[0] - p2[0];
+    const p0y = seg > 0 ? pts[seg - 1][1] : 2 * p1[1] - p2[1];
+    const p0z = seg > 0 ? pts[seg - 1][2] : 2 * p1[2] - p2[2];
+    const p3x = seg + 2 < pts.length ? pts[seg + 2][0] : 2 * p2[0] - p1[0];
+    const p3y = seg + 2 < pts.length ? pts[seg + 2][1] : 2 * p2[1] - p1[1];
+    const p3z = seg + 2 < pts.length ? pts[seg + 2][2] : 2 * p2[2] - p1[2];
+
+    const c0 = -0.5 * t3 + t2 - 0.5 * t;
+    const c1 = 1.5 * t3 - 2.5 * t2 + 1.0;
+    const c2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
+    const c3 = 0.5 * t3 - 0.5 * t2;
+    outP.set(
+      c0 * p0x + c1 * p1[0] + c2 * p2[0] + c3 * p3x,
+      c0 * p0y + c1 * p1[1] + c2 * p2[1] + c3 * p3y,
+      c0 * p0z + c1 * p1[2] + c2 * p2[2] + c3 * p3z
+    );
+
+    const d0 = -1.5 * t2 + 2.0 * t - 0.5;
+    const d1 = 4.5 * t2 - 5.0 * t;
+    const d2 = -4.5 * t2 + 4.0 * t + 0.5;
+    const d3 = 1.5 * t2 - t;
+    outT.set(
+      d0 * p0x + d1 * p1[0] + d2 * p2[0] + d3 * p3x,
+      d0 * p0y + d1 * p1[1] + d2 * p2[1] + d3 * p3y,
+      d0 * p0z + d1 * p1[2] + d2 * p2[2] + d3 * p3z
+    );
+    if (outT.lengthSq() < 1e-10) outT.set(0, 1, 0);
+    else outT.normalize();
+  };
 
   /** @param {Array<[number, number, number]>} pts */
   const updatePoints = (pts) => {
-    while (cVecs.length < pts.length) cVecs.push(new THREE.Vector3());
-    cVecs.length = pts.length;
-    for (let k = 0; k < pts.length; k++) cVecs[k].set(pts[k][0], pts[k][1], pts[k][2]);
-    const curve = new THREE.CatmullRomCurve3(cVecs, false, 'centripetal', 0.5);
+    const needLen = pts.length * 3;
+    if (!prevPts || prevPts.length !== needLen) {
+      prevPts = new Float32Array(needLen);
+      prevPts.fill(NaN);
+    } else {
+      let maxDiff = 0;
+      for (let k = 0; k < pts.length; k++) {
+        const b3 = k * 3;
+        const dx = Math.abs(pts[k][0] - prevPts[b3]);
+        const dy = Math.abs(pts[k][1] - prevPts[b3 + 1]);
+        const dz = Math.abs(pts[k][2] - prevPts[b3 + 2]);
+        if (dx > maxDiff) maxDiff = dx;
+        if (dy > maxDiff) maxDiff = dy;
+        if (dz > maxDiff) maxDiff = dz;
+      }
+      if (maxDiff < 1e-5) return;
+    }
+    for (let k = 0; k < pts.length; k++) {
+      prevPts[k * 3] = pts[k][0];
+      prevPts[k * 3 + 1] = pts[k][1];
+      prevPts[k * 3 + 2] = pts[k][2];
+    }
 
     _up.set(upHint[0], upHint[1], upHint[2]).normalize();
     for (let i = 0; i < rings; i++) {
-      const u = clamp(us[i], 0, 1);
-      curve.getPointAt(u, centers[i]);
-      curve.getTangentAt(u, tangents[i]).normalize();
+      sampleSpline(pts, us[i], centers[i], tangents[i]);
       const t = tangents[i];
       if (i === 0) {
         if (Math.abs(t.dot(_up)) > 0.92) _up.set(1, 0, 0);
@@ -560,30 +655,48 @@ export function createDeformableTube(mat, opts) {
       binormals[i].copy(_bin);
     }
 
+    const invSx = 1 / Math.max(0.05, sx);
+    const invSy = 1 / Math.max(0.05, sy);
     for (let i = 0; i < rings; i++) {
       const uRaw = us[i];
       let capScale = 1;
       let u = clamp((uRaw - 0.04) / 0.92, 0, 1);
       let capPush = 0;
-      if (i === 0) { capScale = 0.002; u = 0; capPush = -opts.radiusFn(0) * 0.45; }
+      let capNrm = 0;
+      if (i === 0) { capScale = 0.002; u = 0; capPush = -opts.radiusFn(0) * 0.45; capNrm = -1; }
       else if (i === 1) { capScale = 0.68; u = 0; }
       else if (i === rings - 2) { capScale = 0.68; u = 1; }
-      else if (i === rings - 1) { capScale = 0.002; u = 1; capPush = opts.radiusFn(1) * 0.45; }
+      else if (i === rings - 1) { capScale = 0.002; u = 1; capPush = opts.radiusFn(1) * 0.45; capNrm = 1; }
 
       const rBase = Math.max(0.0005, opts.radiusFn(u) * capScale);
       const C = centers[i], N = normals[i], B = binormals[i], T = tangents[i];
       for (let j = 0; j < cols; j++) {
-        const ang = (j / rSeg) * TAU;
-        const lx = Math.cos(ang) * rBase * sx;
-        const ly = Math.sin(ang) * rBase * sy;
+        const ca = cosLut[j], sa = sinLut[j];
+        const lx = ca * rBase * sx;
+        const ly = sa * rBase * sy;
         const idx3 = (i * cols + j) * 3;
         posArr[idx3] = C.x + N.x * lx + B.x * ly + T.x * capPush;
         posArr[idx3 + 1] = C.y + N.y * lx + B.y * ly + T.y * capPush;
         posArr[idx3 + 2] = C.z + N.z * lx + B.z * ly + T.z * capPush;
+
+        if (capNrm !== 0) {
+          nrmArr[idx3] = T.x * capNrm;
+          nrmArr[idx3 + 1] = T.y * capNrm;
+          nrmArr[idx3 + 2] = T.z * capNrm;
+        } else {
+          const rnx = ca * invSx, rny = sa * invSy;
+          let nx = N.x * rnx + B.x * rny;
+          let ny = N.y * rnx + B.y * rny;
+          let nz = N.z * rnx + B.z * rny;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nrmArr[idx3] = nx / nl;
+          nrmArr[idx3 + 1] = ny / nl;
+          nrmArr[idx3 + 2] = nz / nl;
+        }
       }
     }
     posAttr.needsUpdate = true;
-    geo.computeVertexNormals();
+    nrmAttr.needsUpdate = true;
   };
 
   return { mesh, geo, updatePoints };

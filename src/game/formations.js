@@ -978,30 +978,35 @@ export class Formations {
       }
       g.audio.play('beep', { pitch: 1.35, vol: 0.35 });
     } else if (vIdx === 2) {
-      const cx = tg.x + (tg.vx || 0) * 0.75, cz = tg.z + (tg.vz || 0) * 0.75;
+      const el = !!L.def.elite, cx = el ? tg.x + (tg.vx || 0) * 0.75 : tg.x, cz = el ? tg.z + (tg.vz || 0) * 0.75 : tg.z;
       let live = 0; for (const o of g.enemies) if (o.alive && o.def.arch === 'snare') live++;
       if (enrage) {
         const n = 7, gap = (Math.random() * n) | 0;
         for (let i = 0; i < n; i++) {
           if (i === gap) continue;
-          const a = (i / n) * 6.283, p = g.world.freePoint(cx + Math.cos(a) * 5.6, cz + Math.sin(a) * 5.6, 0, 1.2);
-          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, p.x, 0.4, p.z, col, 0.1, 0.3, 2.2);
-          g.fx.ring(p.x, p.z, 0.4, 2.4, 0.4, col, 1.9, 0.12);
-          if (!testArena && live < 10) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: p.x, z: p.z, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
-          else if (g.zones) g.zones.add({ x: p.x, z: p.z, r: 2.5, t: 4.0, type: 'snare', team: 1 });
+          const a = (i / n) * 6.283;
+          let px = cx + Math.sin(a) * 5.6, pz = cz + Math.cos(a) * 5.6;
+          for (const k of [0, 0.45, -0.45, 0.9, -0.9]) { const sx = Math.sin(a + k), sz = Math.cos(a + k); if (g.world.inside(cx + sx * 5.6, cz + sz * 5.6) && g.world.rayHit(cx, cz, sx, sz, 6.2) >= 5.9) { px = cx + sx * 5.6; pz = cz + sz * 5.6; break; } }
+          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, px, 0.4, pz, col, 0.1, 0.3, 2.2);
+          g.fx.ring(px, pz, 0.4, 2.4, 0.4, col, 1.9, 0.12);
+          if (!testArena && live < 10) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: px, z: pz, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
+          else if (g.zones) g.zones.add({ x: px, z: pz, r: 2.5, t: 4.0, type: 'snare', team: 1 });
         }
-        if (g.zones) g.zones.add({ x: cx, z: cz, r: 3.0, t: 3.6, type: 'slow', team: 1 });
+        if (el && g.zones) g.zones.add({ x: cx, z: cz, r: 3.0, t: 3.6, type: 'slow', team: 1 });
       } else {
+        const rSn = el ? 2.8 : 4.7, span = el ? 0.48 : 1.15;
         for (let i = -1; i <= 1; i++) {
-          const a = Math.atan2(cx - L.x, cz - L.z) + i * 0.48, p = g.world.freePoint(cx + Math.sin(a) * 2.8, cz + Math.cos(a) * 2.8, 0, 1.2);
-          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, p.x, 0.4, p.z, col, 0.09, 0.28, 2.1);
-          if (!testArena && live < 8) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: p.x, z: p.z, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
-          else if (g.zones && i === 0) g.zones.add({ x: p.x, z: p.z, r: 2.8, t: 3.4, type: 'snare', team: 1 });
+          const a = Math.atan2(cx - L.x, cz - L.z) + i * span;
+          let px = cx + Math.sin(a) * rSn, pz = cz + Math.cos(a) * rSn;
+          for (const k of [0, 0.5, -0.5, 1.0, -1.0]) { const sx = Math.sin(a + k), sz = Math.cos(a + k); if (g.world.inside(cx + sx * rSn, cz + sz * rSn) && g.world.rayHit(cx, cz, sx, sz, rSn + 0.6) >= rSn + 0.3) { px = cx + sx * rSn; pz = cz + sz * rSn; break; } }
+          g.fx.beam(L.x, (L.gy || 0) + 3.2, L.z, px, 0.4, pz, col, 0.09, 0.28, 2.1);
+          if (!testArena && live < 8) { live++; g.pending.push({ t: 0.08, type: 'a_snare', x: px, z: pz, entry: 'made', opts: { noDrop: true, plain: true, called: true, dmgMul: L.dmgMul / (1 + g.tier * 0.06) } }); }
+          else if (g.zones && i === 0) g.zones.add({ x: px, z: pz, r: 2.8, t: 3.4, type: 'snare', team: 1 });
         }
       }
       g.audio.play('mortar', { vol: 0.5, pitch: 1.35 });
     } else if (vIdx === 3) {
-      const cx = tg.x + (tg.vx || 0) * 0.5, cz = tg.z + (tg.vz || 0) * 0.5, baseA = Math.atan2(cx - L.x, cz - L.z);
+      const el = !!L.def.elite, cx = el ? tg.x + (tg.vx || 0) * 0.5 : tg.x, cz = el ? tg.z + (tg.vz || 0) * 0.5 : tg.z, baseA = Math.atan2(cx - L.x, cz - L.z);
       if (enrage) {
         for (const off of [-0.62, 0.62]) {
           const a = baseA + off, sx = Math.sin(a), sz = Math.cos(a);
@@ -1011,12 +1016,18 @@ export class Formations {
           const a = baseA + i * 1.5708, x = cx + Math.sin(a) * 6.2, z = cz + Math.cos(a) * 6.2;
           mvKit.sched(g, { shape: 'c', x, z, r: 3.3, t: 1.42, dmg: 29, boom: true, wreck: 160, src: L, keep: true });
         }
-      } else {
+      } else if (el) {
         const sx = Math.sin(baseA), sz = Math.cos(baseA);
         for (let i = 0; i < 4; i++) {
           const u = -3.5 + i * 3.8, x = cx + sx * u, z = cz + sz * u;
           g.fx.beam(x, 22, z, x, 0.4, z, col, 0.08, 0.3, 2);
           mvKit.sched(g, { shape: 'c', x, z, r: 3.2, t: 0.95 + i * 0.16, dmg: 27, boom: true, wreck: 150, src: L, keep: true });
+        }
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const a = baseA + 0.78 + i * 1.5708, x = cx + Math.sin(a) * 4.8, z = cz + Math.cos(a) * 4.8;
+          g.fx.beam(x, 22, z, x, 0.4, z, col, 0.08, 0.3, 2);
+          mvKit.sched(g, { shape: 'c', x, z, r: 3.1, t: 0.95 + i * 0.14, dmg: 27, boom: true, wreck: 150, src: L, keep: true });
         }
       }
       g.audio.play('mortar', { vol: 0.6, pitch: 0.95 });
@@ -1161,8 +1172,14 @@ export class Formations {
     let h = null; for (const m of sq.members) if (m !== e && up(m) && m.slot && (m.slot.role === 'support' || m.slot.role === 'guard' || m.slot.role === 'wall')) { h = m; if (m.slot.role === 'support') break; }
     if (!h) return false;
     sq.comboAt = now + C.every; this.stats.combo++;
-    g.zones.add({ x, z, r: Math.min(C.slowR, (r || C.slowR) + 0.6), t: T > 0 ? Math.max(C.slowT, T + 1) : C.slowT, type: 'slow', team: 1 });
-    g.fx.beam(h.x, 2.2, h.z, x, 0.3, z, Theme.idx ? 0x2ee6ff : 0xffc83a, 0.1, 0.35, 2); this._say(sq, x, z, ['Sticky floor!', 'SLOW FIELD'], 'combo', 4);
+    let zx = x, zz = z; const pl = g.player;
+    if (!h.def.elite && pl && pl.alive && hyp(zx - pl.x, zz - pl.z) < 2.4) {
+      const a0 = Math.atan2(pl.x - h.x, pl.z - h.z) + (h.strafe || 1) * 1.25;
+      zx = pl.x + Math.sin(a0) * 4.5; zz = pl.z + Math.cos(a0) * 4.5;
+      for (const k of [0, 0.6, -0.6, 1.2, -1.2]) { const cx = pl.x + Math.sin(a0 + k) * 4.5, cz = pl.z + Math.cos(a0 + k) * 4.5; if (g.world.inside(cx, cz)) { zx = cx; zz = cz; break; } }
+    }
+    g.zones.add({ x: zx, z: zz, r: Math.min(C.slowR, (r || C.slowR) + 0.6), t: T > 0 ? Math.max(C.slowT, T + 1) : C.slowT, type: 'slow', team: 1 });
+    g.fx.beam(h.x, 2.2, h.z, zx, 0.3, zz, Theme.idx ? 0x2ee6ff : 0xffc83a, 0.1, 0.35, 2); this._say(sq, zx, zz, ['Sticky floor!', 'SLOW FIELD'], 'combo', 4);
     return true;
   }
   _combo(sq) { const L = this.g._strikes; if (!L || !L.length) return; for (const o of L) if (o.shape === 'c' && !o._sq && o.t > 0.6 && o.src && o.src.squad === sq) { o._sq = 1; this.onSiege(o.src, o.x, o.z, o.r); } }

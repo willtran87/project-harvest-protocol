@@ -68,7 +68,7 @@ export class VehMissions {
   constructor(game) {
     this.g = game; this.id = game.mission && game.mission.id; this.t = 0;
     this.centre = null; this.centreDone = false; this.amb = null; this.ambDone = false; this.run = null; this.runDone = false;
-    this.brg = null; this.brgDone = false; this._bargePool = [];
+    this.brg = null; this.brgDone = false; this._bargePool = []; this._ambPool = [];
   }
 
   // behind the loading screen (battle.js, once hveh exists): the centrepiece crawler's hull is made now and kept hidden, so
@@ -76,7 +76,16 @@ export class VehMissions {
   prepare() {
     const H = this.g.hveh; if (!H || !H.prebuild) return;
     if (this.id === VEHM.crawler.mission) { H.prebuild('v_crawler', null, 1); H.prebuild('v_bike', null, 4); }
-    if ((VEHM.ambush.missions || [VEHM.ambush.mission]).includes(this.id)) H.prebuild('v_bike', null, 2);
+    if ((VEHM.ambush.missions || [VEHM.ambush.mission]).includes(this.id)) {
+      H.prebuild('v_bike', null, 2);
+      const w = war(), P = this.g.world.pal;
+      for (const [kind] of VEHM.ambush.cars) {
+        const built = buildVehicle(SPECS[kind](w), P, w);
+        built.group.visible = false;
+        this.g.scene.add(built.group);
+        this._ambPool.push(built);
+      }
+    }
     if (VEHM.chase.missions.includes(this.id)) { H.prebuild('v_bike', null, VEHM.chase.bikes); H.prebuild('v_gunship', null, 1); }
     if (VEHM.barge.missions.includes(this.id) && this.g.world && this.g.world.waterY != null) {
       const w = war(), P = this.g.world.pal;
@@ -162,7 +171,8 @@ export class VehMissions {
     S.nextT -= dt;
     if (S.next < A.cars.length && S.nextT <= 0) {
       const [kind, hp] = A.cars[S.next++]; S.nextT = A.gap;
-      const a = S.pts[0], b = S.pts[1] || a, built = buildVehicle(SPECS[kind](war()), g.world.pal, war());
+      const pre = this._ambPool.shift(); if (pre) pre.group.visible = true;
+      const a = S.pts[0], b = S.pts[1] || a, built = pre || buildVehicle(SPECS[kind](war()), g.world.pal, war());
       const car = new Vehicle(g, built, { x: a.x, z: a.z, yaw: Math.atan2(b.x - a.x, b.z - a.z), hp: hp * (1 + (g.tier || 0) * 0.06), speed: A.speed, team: 1, crush: false, cost: 0.5, kind: 'chorus-' + kind,
         onWreck: (v) => { S.stopped++; const q = g.world.freePoint(v.x, v.z, 2.5, 5); g.dropScrap(q.x, q.z, A.each); g.floatText(v.x, 4, v.z, tx(['Cart stopped!', 'VEHICLE STOPPED']), 'good'); },
         onArrive: (v) => { if (!v.alive || v._gone) return; v._gone = true; S.away++; g.floatText(g.player.x, 4.6, g.player.z, tx(['One got through', 'ONE VEHICLE ESCAPED']), 'warn'); } });
@@ -297,6 +307,7 @@ export class VehMissions {
     if (this.amb) for (const c of this.amb.cars) { try { c.dispose(); } catch (e) { report('vehmissions:dispose', e); } }
     if (this.brg) for (const c of this.brg.cars) { try { c.dispose(); } catch (e) { report('vehmissions:disposeBarge', e); } }
     for (const b of this._bargePool) { b.group.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (b.group.parent) b.group.parent.remove(b.group); }
-    this._bargePool.length = 0; this.amb = null; this.brg = null; this.centre = null; this.run = null;
+    for (const b of this._ambPool) { b.group.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (b.group.parent) b.group.parent.remove(b.group); }
+    this._bargePool.length = 0; this._ambPool.length = 0; this.amb = null; this.brg = null; this.centre = null; this.run = null;
   }
 }

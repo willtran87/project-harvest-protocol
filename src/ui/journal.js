@@ -20,18 +20,34 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** @type {Map<string, string>} */
 const stillThumbCache = new Map();
 /** @type {Map<string, string>} */
+const mapThumbCache = new Map();
+/** @type {Map<string, string>} */
 const portraitUrlCache = new Map();
 /** @type {HTMLCanvasElement | null} */
 let portCanvas = null;
+/** @type {Array<() => boolean>} */
+const jThumbQueue = [];
+let jThumbRaf = 0;
+
+function pumpJournalThumbs() {
+  if (jThumbRaf || !jThumbQueue.length) return;
+  jThumbRaf = requestAnimationFrame(() => {
+    jThumbRaf = 0;
+    while (jThumbQueue.length) {
+      const job = jThumbQueue.shift();
+      if (job && job()) break;
+    }
+    if (jThumbQueue.length) pumpJournalThumbs();
+  });
+}
 
 /**
- * Render and cache a crisp 3D still-life thumbnail for a piece + layer.
+ * Render and cache a crisp 3D still-life thumbnail for a piece + layer (rendered once at 156px so all list/triptych sizes share one cache entry).
  * @param {string} pieceKey
  * @param {0 | 1} layer
- * @param {number} [size]
  */
-function getStillThumb(pieceKey, layer, size = 128) {
-  const k = `${pieceKey}|${layer}|${size}`;
+function buildStillThumbNow(pieceKey, layer) {
+  const k = `${pieceKey}|${layer}`;
   const hit = stillThumbCache.get(k);
   if (hit !== undefined) return hit;
   let url = '';
@@ -43,7 +59,6 @@ function getStillThumb(pieceKey, layer, size = 128) {
         built.mat.userData.char.value = 1;
       }
       built.update(3.4);
-      // Strip invisible pools, distant ambient bokeh motes, and 48x48 abyssal planes so `objThumb` frames the hero sculpture tightly!
       /** @type {any[]} */
       const prune = [];
       built.root.traverse((/** @type {any} */ o) => {
@@ -57,7 +72,7 @@ function getStillThumb(pieceKey, layer, size = 128) {
         }
       });
       for (const o of prune) { if (o.parent) o.parent.remove(o); }
-      url = objThumb(built.root, { size, yaw: 0.58, pitch: 0.36, bg: '#06040b' });
+      url = objThumb(built.root, { size: 156, yaw: 0.58, pitch: 0.36, bg: '#06040b' });
       built.dispose();
     }
   } catch {
@@ -65,6 +80,81 @@ function getStillThumb(pieceKey, layer, size = 128) {
   }
   stillThumbCache.set(k, url);
   return url;
+}
+
+/**
+ * Return `<img ...>` immediately if cached, or a placeholder slot filled asynchronously 1 per rAF so Journal tab clicks never stall.
+ * @param {string} pieceKey
+ * @param {0 | 1} layer
+ * @param {boolean} [priority=false]
+ */
+function stillThumbHtml(pieceKey, layer, priority = false) {
+  const k = `${pieceKey}|${layer}`;
+  const hit = stillThumbCache.get(k);
+  if (hit !== undefined) return hit ? `<img src="${hit}" alt="">` : '';
+  const idx = jThumbQueue.findIndex((/** @type {any} */ f) => f._k === k);
+  if (idx >= 0) {
+    if (priority && idx > 0) {
+      const [fn] = jThumbQueue.splice(idx, 1);
+      jThumbQueue.unshift(fn);
+    }
+  } else {
+    const fn = () => {
+      if (typeof document === 'undefined') return false;
+      const targets = document.querySelectorAll(`[data-jstill="${k}"]`);
+      if (!targets.length) return false;
+      const u = buildStillThumbNow(pieceKey, layer);
+      if (u) {
+        for (const el of targets) el.innerHTML = `<img src="${u}" alt="">`;
+      }
+      return true;
+    };
+    /** @type {any} */ (fn)._k = k;
+    if (priority) jThumbQueue.unshift(fn);
+    else jThumbQueue.push(fn);
+    pumpJournalThumbs();
+  }
+  return `<span data-jstill="${esc(k)}" style="display:contents"></span>`;
+}
+
+/**
+ * Cached / progressive 2D mission survey map preview for Sortie/Course Log rows.
+ * @param {any} m
+ * @param {any} sv
+ * @param {any} rec
+ * @param {boolean} [priority=false]
+ */
+function mapPreviewHtml(m, sv, rec, priority = false) {
+  const ti = Theme.idx ? 1 : 0;
+  const k = `${m.id}|${ti}|${rec?.cleared ? 1 : 0}|${rec?.side ? 1 : 0}|${sv ? Object.keys(sv).length : 0}`;
+  const hit = mapThumbCache.get(k);
+  if (hit !== undefined) return hit ? `<img src="${hit}" alt="">` : '';
+  const qk = 'm:' + k;
+  const idx = jThumbQueue.findIndex((/** @type {any} */ f) => f._k === qk);
+  if (idx >= 0) {
+    if (priority && idx > 0) {
+      const [fn] = jThumbQueue.splice(idx, 1);
+      jThumbQueue.unshift(fn);
+    }
+  } else {
+    const fn = () => {
+      if (typeof document === 'undefined') return false;
+      const targets = document.querySelectorAll(`[data-jmap="${CSS.escape ? CSS.escape(k) : k}"]`);
+      if (!targets.length) return false;
+      const pv = levelPreview(m, sv, rec);
+      const u = (pv && pv.url) || '';
+      mapThumbCache.set(k, u);
+      if (u) {
+        for (const el of targets) el.innerHTML = `<img src="${u}" alt="">`;
+      }
+      return true;
+    };
+    /** @type {any} */ (fn)._k = qk;
+    if (priority) jThumbQueue.unshift(fn);
+    else jThumbQueue.push(fn);
+    pumpJournalThumbs();
+  }
+  return `<span data-jmap="${esc(k)}" style="display:contents"></span>`;
 }
 
 /**
@@ -148,9 +238,9 @@ export function journalScreen(ui) {
       const open = f.unlocked(s);
       const on = f.id === curFilm.id;
       const thLayer = /** @type {0 | 1} */ (f.id === 'epilogue' ? 0 : ti);
-      const thUrl = open ? getStillThumb(f.thumb, thLayer, 96) : '';
+      const thImg = open ? stillThumbHtml(f.thumb, thLayer) : '';
       return `<button class="jrow ${on ? 'on' : ''} ${open ? '' : 'locked'}" data-a="jitem" data-v="${f.id}">
-        <div class="jth">${open && thUrl ? `<img src="${thUrl}" alt="">` : `<span class="jlock">🔒</span>`}</div>
+        <div class="jth">${open ? thImg : `<span class="jlock">🔒</span>`}</div>
         <div class="jmeta">
           <span class="jk">${ti ? 'REEL ' : 'Chapter '}${esc(f.num)} · ${esc(f.dur)}</span>
           <span class="jn">${esc(open ? tx(f.title).split(' // ').pop() || tx(f.title) : (ti ? 'SEALED RECORD' : 'Unwritten Page'))}</span>
@@ -165,13 +255,13 @@ export function journalScreen(ui) {
     } else {
       const canDual = !!(s.broke || s.finished || s.theme === 'horror');
       const tripLayer = /** @type {0 | 1} */ (curFilm.id === 'epilogue' ? 0 : thumbLayer);
-      const triptych = curFilm.acts.map((a, idx) => {
+      const triptych = [...curFilm.acts].reverse().map((a, rIdx) => {
+        const idx = curFilm.acts.length - 1 - rIdx;
         const actLayer = /** @type {0 | 1} */ (
           curFilm.id === 'epilogue' && idx === 0 ? 1 : tripLayer
         );
-        const u = getStillThumb(a.piece, actLayer, 156);
-        return `<div class="jact">${u ? `<img src="${u}" alt="">` : ''}<span>${esc(tx(a.label))}</span></div>`;
-      }).join('');
+        return { idx, html: `<div class="jact">${stillThumbHtml(a.piece, actLayer, true)}<span>${esc(tx(a.label))}</span></div>` };
+      }).reverse().map((x) => x.html).join('');
       detailHtml = `
         <div class="jhead">
           <div>
@@ -209,11 +299,9 @@ export function journalScreen(ui) {
       const rec = e.m ? s.missions[e.m.id] : null;
       let thHtml = `<span class="jlock">${e.isIntro ? '❦' : '🔒'}</span>`;
       if (e.unlocked && e.m) {
-        const pv = levelPreview(e.m, s.survey?.[e.m.id], rec);
-        if (pv && pv.url) thHtml = `<img src="${pv.url}" alt="">`;
+        thHtml = mapPreviewHtml(e.m, s.survey?.[e.m.id], rec);
       } else if (e.isIntro) {
-        const u = getStillThumb('ramen_bowl', ti, 88);
-        if (u) thHtml = `<img src="${u}" alt="">`;
+        thHtml = stillThumbHtml('ramen_bowl', ti);
       }
       const shortTitle = e.unlocked
         ? (tx(e.name).split(' // ').pop() || tx(e.name))
@@ -240,7 +328,7 @@ export function journalScreen(ui) {
       detailHtml = `<div class="jlocked-card"><div class="biglock">🔒</div><h3 class="h">${esc(ti ? 'SECTOR NOT YET LOGGED' : 'Course Not Yet Served')}</h3><p>${esc(ti ? 'Complete earlier operations to unlock this chronicle entry.' : 'Serve the earlier courses first to write this page.')}</p></div>`;
     } else if (cur.isIntro) {
       const cn = COURSE_NOTES.intro;
-      const u = getStillThumb('ramen_bowl', ti, 160);
+      const uHtml = stillThumbHtml('ramen_bowl', ti, true);
       detailHtml = `
         <div class="jhead">
           <div>
@@ -250,7 +338,7 @@ export function journalScreen(ui) {
           </div>
         </div>
         <div class="jcourse-grid">
-          <div class="jcmap" style="background:#06040b">${u ? `<img src="${u}" alt="">` : ''}</div>
+          <div class="jcmap" style="background:#06040b">${uHtml}</div>
           <div class="jbody">
             <div class="jstage"><div class="jsk">${ti ? 'INITIAL BRIEF' : 'Morning Note'}</div>${esc(tx(cn.pre))}</div>
             <div class="jstage"><div class="jsk">${ti ? 'LOGGED OUTCOME' : 'In the Margin'}</div>${esc(tx(cn.post))}</div>
@@ -263,7 +351,7 @@ export function journalScreen(ui) {
     } else if (cur.m) {
       const m = cur.m;
       const rec = s.missions[m.id];
-      const pv = levelPreview(m, s.survey?.[m.id], rec);
+      const mapHtml = mapPreviewHtml(m, s.survey?.[m.id], rec, true);
       const cn = COURSE_NOTES[m.id] || COURSE_NOTES.m1;
       const postId = m.id + '_post';
       const hasPre = !!STORY[m.id] && !!(s.seen[m.id] || rec?.cleared);
@@ -283,7 +371,7 @@ export function journalScreen(ui) {
           </div>
         </div>
         <div class="jcourse-grid">
-          <div class="jcmap">${pv && pv.url ? `<img src="${pv.url}" alt="">` : ''}</div>
+          <div class="jcmap">${mapHtml}</div>
           <div class="jbody">
             <div class="jstats">
               <div class="jstat"><span>${ti ? 'Status' : 'Service'}</span><b>${rec?.cleared ? (ti ? 'CLEARED' : 'Served ★') : (ti ? 'OPEN' : 'In Progress')}</b></div>

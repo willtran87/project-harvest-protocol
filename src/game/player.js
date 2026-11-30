@@ -191,10 +191,16 @@ class Gun {
         const plAoe = (d.aoe || 0) * aoeM * (d.sunCharge ? 1 + (d.sunCharge.aoe - 1) * sunK : 1) * (X.pierce ? 1.1 : 1);
         const plHome = X.homing || twist ? { turn: 1.8, target: g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 9) } : {};
         if (base.tetherPair) {
-          const TP = base.tetherPair;
-          const pA = g.proj.spawn({ ...base, kind: 'plasma', ang: ang0 - 0.18, speed: d.speed, life: (d.range * R) / d.speed, dmg: dmg * 0.55, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: -1, tetherK: TP.dmgK });
-          const pB = g.proj.spawn({ ...base, kind: 'plasma', ang: ang0 + 0.18, speed: d.speed, life: (d.range * R) / d.speed, dmg: dmg * 0.55, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: 1, tetherK: TP.dmgK, tetherMate: pA });
-          if (pA && pB) pA.tetherMate = pB;
+          const TP = base.tetherPair, maxD = d.range * R;
+          const spawnBolas = (a, dm) => {
+            const bs = { x: m.x, z: m.z, y: m.y, ang: a, speed: d.speed, dist: 0, maxD, span: (TP.sep || 3.2) * 0.5 * aoeM, spin: a, turn: X.homing || twist ? 2.2 : 0, target: X.homing || twist ? g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 12) : null, bounce: X.bounce ? 1 : 0, stepAt: -1 };
+            const life = maxD / d.speed + 0.6;
+            const pA = g.proj.spawn({ ...base, kind: 'plasma', noHit: true, bolas: bs, ang: a, speed: d.speed, life, dmg: dmg * 0.55 * dm, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: -1, tetherK: TP.dmgK });
+            const pB = g.proj.spawn({ ...base, kind: 'plasma', noHit: true, bolas: bs, ang: a, speed: d.speed, life, dmg: dmg * 0.55 * dm, aoe: plAoe, wid: 0.52, len: 0.52, r: 0.42, k: 2.6, tetherSide: 1, tetherK: TP.dmgK, tetherMate: pA });
+            if (pA && pB) pA.tetherMate = pB;
+          };
+          spawnBolas(ang0, 1);
+          if (split) { split = false; spawnBolas(ang0 + 0.18, 0.55); }
         } else {
           spawn({ ...base, ...plHome, sunK, pierceLeft: (base.pierceLeft || 0) + (X.pierce ? 1 : 0) + (carry ? 1 : 0), ap: !!(base.ap || X.pierce), bounce: X.bounce ? 1 : 0, chain: X.bounce ? 1 : 0, absorbR: sunK >= 0.5 ? 0.65 + sunK * 0.65 : 0, kind: 'plasma', ang: ang0 + (Math.random() - 0.5) * 2 * spread, speed: d.speed * (1 - 0.18 * sunK), life: d.range / (d.speed * (1 - 0.18 * sunK)), dmg: dmg * (plAoe ? splM : 1), aoe: plAoe, wid: 0.6 * sunS, len: 0.6 * sunS, r: 0.45 * sunS, k: 2.6 });
         }

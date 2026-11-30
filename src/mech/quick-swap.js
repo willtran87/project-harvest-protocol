@@ -53,6 +53,25 @@ function disposeObj(obj) {
  * @param {Record<string, any>} lo
  * @returns {boolean} true if the fast path handled the swap, false if a full rebuild ran
  */
+export function canLoadoutFast(mech, lo) {
+  if (!mech || !mech.loadout || !mech.arms || mech.arms.length !== 2 || mech._skin) return false;
+  const prev = mech.loadout, next = normLoadout(lo);
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  /** @type {string[]} */
+  const changed = [];
+  for (const k of keys) if (prev[k] !== next[k]) changed.push(k);
+  if (!changed.length || changed.every((k) => NON_VISUAL.has(k))) return true;
+  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k))) return false;
+  if (setSig(prev) !== setSig(next)) return false;
+  for (const slot of changed) {
+    if (!WEAPON_SLOTS.has(slot)) continue;
+    const side = slot === 'wl' ? 1 : -1;
+    const arm = mech.arms.find((/** @type {any} */ a) => a.side === side);
+    if (!arm || !next[slot] || !PARTS[next[slot]]) return false;
+  }
+  return true;
+}
+
 export function applyLoadoutFast(mech, lo) {
   if (!mech || !mech.loadout || !mech.arms || mech.arms.length !== 2 || mech._skin) {
     mech.setLoadout(lo);

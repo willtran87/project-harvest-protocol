@@ -1207,7 +1207,7 @@ export class Remains {
     }
     rem.T = T; rem.wait = { kind: 'simple', root, mat, o, f0: this.frame };
     if (!T.ready) { T.rush++; rem.rushing = true; }
-    this.queue.push(rem); this._serve();
+    this.queue.push(rem); this._serve(); if (rem.rushing) this._kick();
     return rem;
   }
   *_onceJob(T, boss, tall) { const S = yield* simpleGen(T.cap, T.r, boss, tall); T.cap = null; if (this.gone || !this.tpls.has(T.key)) { scrapStage(S); return; } T.stages[0] = S; T.ready = true; }
@@ -1295,10 +1295,11 @@ export class Remains {
     rem.pileY = shared && g0 !== null ? g0 : 0;
     const V = shared ? this._pickPile(T, D) : null;
     if (shared && !V && T.spills[gore].length) shared = false; // (its kind has spills, but none to this one's measure: it gets its own)
+    let added = false;
     if (shared) {
       if (V) { this._hangPile(rem, V); this.stat.shared++; }
-      else { rem.pileWait = T; T.rush++; if (T.asked[gore] < 1) this._job(T, 2, this._spillJob(T, 0), T.key + ':spill'); } // (the setting was changed, or it fell before its kind's first spill was done)
-    } else { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, D, gnd), 'pile'); }
+      else { rem.pileWait = T; T.rush++; if (T.asked[gore] < 1) { this._job(T, 2, this._spillJob(T, 0), T.key + ':spill'); added = true; } } // (the setting was changed, or it fell before its kind's first spill was done)
+    } else { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, D, gnd), 'pile'); added = true; }
     // survivors: they live in the world, not in the remains, so they outlast it
     const alive = o.heads ? heads.length : o.alive ? 1 : 0;
     for (let i = 0; i < alive; i++) {
@@ -1306,8 +1307,9 @@ export class Remains {
       const len = o.Rm * (many ? 2.0 + (i % 2) * 0.5 : rand(2.0, 2.6)) + 0.6, hd = yaw + side * (many ? 0.5 : 0.7);
       const P = { g: null, hg: null, C: null, T, head: heads[i], rem, sc, st: 0, t: 0, wake: (o.delay || 0) + (many ? 4.5 + i * 1.6 : rand(4.5, 6.5)), x0: rem.x + px - plan.sx * r * 0.35, z0: rem.z + pz - plan.sz * r * 0.35, hd, len, p: 0, mk: 0, side: Math.random() < 0.5 ? 1 : -1, ph: rand(6.28), auto: !!o.heads };
       this.pilots.push(P);
-      const have = T.crit[P.head]; if (have && have.length) this._seat(P, have.pop()); else this._job(T, 1, this._critJob(T, P.head), T.key + ':crit'); // (it has several seconds before it stirs: whoever it is is made in that time)
+      const have = T.crit[P.head]; if (have && have.length) this._seat(P, have.pop()); else { this._job(T, 1, this._critJob(T, P.head), T.key + ':crit'); added = true; } // (it has several seconds before it stirs: whoever it is is made in that time)
     }
+    if (added) this._kick();
   }
   _pickPile(T, D) {
     let best = null, bs = 1e9;
@@ -1504,7 +1506,7 @@ export class Remains {
     for (let i = list.length - 1; i >= 0; i--) {
       const rem = list[i];
       if (rem.wait) { if (rem.sink) { this._free(rem); list.splice(i, 1); } continue; } // not raised yet: what was defeated stands as it is, and its clock has not started
-      if (rem.pileWait) { const Tp = rem.pileWait, V = Tp.failed ? null : this._pickPile(Tp, rem.D); if (V || Tp.failed || Tp.spills[rem.D.gore].length) { Tp.rush = Math.max(0, Tp.rush - 1); rem.pileWait = null; if (V) { this._hangPile(rem, V); this.stat.shared++; } else if (!Tp.failed) { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, rem.D, null), 'pile'); } } } // its kind's spill has just been finished
+      if (rem.pileWait) { const Tp = rem.pileWait, V = Tp.failed ? null : this._pickPile(Tp, rem.D); if (V || Tp.failed || Tp.spills[rem.D.gore].length) { Tp.rush = Math.max(0, Tp.rush - 1); rem.pileWait = null; if (V) { this._hangPile(rem, V); this.stat.shared++; } else if (!Tp.failed) { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, rem.D, null), 'pile'); this._kick(); } } } // its kind's spill has just been finished
       rem.t += dt; const t = rem.t, an = rem.an, R0 = rem.rupt;
       if (rem.asleep && !rem.sink) {
         // gone quiet for good: nothing about it moves any more but the ember inside it, and shots still chew at it

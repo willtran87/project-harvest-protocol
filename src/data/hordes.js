@@ -42,7 +42,12 @@ export const HORDES = {
   m3: [{ at: 45, waves: [{ list: [['scuttler', 12], ['swarm', 8]], entries: 2 }] }],
   m4: [{ at: 40, waves: [{ list: [['scuttler', 16], ['hopper', 8]], entries: 2, with: [['grunt', 1]] }] },
     { at: 120, waves: [{ list: [['swarm', 12], ['hopper', 10], ['scuttler', 6]], entries: 3, with: [['flak', 1], ['grunt', 2]] }] }],
-  m5: [{ at: 70, waves: [{ list: [['swarm', 14], ['scuttler', 12]], entries: 3 }] }],
+  m5: [
+    { at: 20, waves: [{ list: [['scuttler', 12], ['swarm', 8]], entries: 2, with: [['holo', 2], ['grunt', 1]] }] },
+    { at: 62, waves: [{ list: [['swarm', 12], ['scuttler', 10], ['hopper', 6]], entries: 3, with: [['a_lobber', 1], ['holo', 2]] }] },
+    { at: 110, waves: [{ list: [['hopper', 10], ['scuttler', 12], ['swarm', 10]], entries: 3, with: [['a_laser', 1], ['a_brawl', 1], ['holo', 3]] }] },
+    { at: 160, waves: [{ list: [['swarm', 14], ['hopper', 10], ['scuttler', 12]], entries: 3, with: [['a_lobber', 1], ['a_laser', 1], ['holo', 3]] }] },
+  ],
   m6: [{ at: 45, waves: [{ list: [['scuttler', 18], ['hopper', 8]], entries: 2, with: [['grunt', 2]] }] },
     { at: 130, waves: [{ list: [['swarm', 12], ['scuttler', 16]], entries: 3, with: [['charger', 2]] }] }],
   m7: [{ at: 60, waves: [{ list: [['hopper', 12], ['scuttler', 14]], entries: 2, with: [['grunt', 2]] }, { list: [['swarm', 14], ['scuttler', 14]], entries: 3, with: [['flak', 1]] }] }],

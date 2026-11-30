@@ -355,7 +355,7 @@ export class Content {
   buildBleeds(n, at) {
     const g = this.g;
     for (let i = 0; i < n; i++) {
-      const p = at || this.spot(12, 34, g.player), col = this.war ? 0xffc870 : 0xe84a78;
+      const p = at || this.spot(12, 34, g.player), col = this.war ? 0xffc870 : 0xe87438;
       const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0;
       const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 28).rotateX(-H), UNLIT(col, 0.12, true)); disc.position.set(p.x, gy + 0.065, p.z); disc.layers.set(1); g.scene.add(disc);
       const ring = this.marker(p.x, p.z, 4, col, 0.55); ring.position.y = gy + 0.06;
@@ -374,19 +374,72 @@ export class Content {
         pb.box(0x7a5234, 0.62, 0.06, 0.06, 0.28, 2.32, -0.45);
         pb.gball(0xffe69a, 2.4, 0.24, 1, 0.02, 2.02, -0.45, 0.9, 1.18, 0.9);
       } else {
-        for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.4; pb.tbox(0x262a32, 0.95, 0.14, 0.85, 0.7, 0.7, Math.cos(a) * 0.65, 0.07, Math.sin(a) * 0.65, 0.08, a, -0.06); }
-        pb.tbox(0x1c1e24, 0.62, 1.85, 0.56, 0.55, 0.6, -0.15, 0.92, -0.1, 0.14, 0.3, -0.18);
-        for (let k = 0; k < 4; k++) pb.box(k % 2 ? 0x16181c : 0xffd020, 0.16, 0.2, 0.6, -0.38 + k * 0.15, 0.32, -0.1, 0.14, 0.3, -0.18);
-        pb.gbox(0xff50a8, 2.2, 0.12, 1.45, 0.12, -0.02, 1.05, 0.18, 0.14, 0.3, -0.18);
-        pb.cyl(0x3a3f48, 0.09, 0.12, 1.35, 6, 0.52, 0.68, 0.35, -0.22, 0, 0.24);
-        pb.gball(0xff4068, 2.6, 0.2, 1, 0.36, 1.36, 0.2);
+        // Cozy Market Spice Kettle & Chili Hearth: tiled terracotta rug, glowing brick brazier, bubbling copper-enamel chili pot, spice table & lantern post
+        const wood = 0x7a4a28, oak = 0xb87c48, cream = 0xfff4de, chili = 0xd94436, copper = 0xd88246, gold = 0xf2be4e, leaf = 0x62b456;
+        pb.cyl(0xd9a66b, 1.48, 1.54, 0.05, 16, 0, 0.025, -0.08);
+        pb.torus(0xc4884c, 1.48, 0.055, 0, 0.055, -0.08, H, 0, 0, 16);
+        for (let k = 0; k < 6; k++) {
+          const a = k * 1.047 + 0.25, d = 0.72 + (k % 2) * 0.28;
+          pb.cbox(k % 2 ? cream : 0xe49266, 0.62, 0.06, 0.62, Math.cos(a) * d, 0.055, -0.08 + Math.sin(a) * d, 0.02, 0, a * 0.5, 0);
+        }
+        // Warm kiln-brick charcoal brazier with glowing hearth embers
+        const kx = -0.28, kz = -0.2;
+        pb.cyl(0x9e4832, 0.64, 0.72, 0.34, 12, kx, 0.2, kz);
+        pb.torus(copper, 0.65, 0.045, kx, 0.35, kz, H, 0, 0, 12);
+        pb.gcyl(0xff9436, 2.2, 0.5, 0.54, 0.14, 10, kx, 0.34, kz);
+        for (let k = 0; k < 4; k++) {
+          const a = k * H + 0.4;
+          pb.gbox(0xff9e3d, 2.1, 0.18, 0.13, 0.12, kx + Math.cos(a) * 0.63, 0.2, kz + Math.sin(a) * 0.63, 0, -a + H, 0);
+        }
+        // Plump berry-red & copper spice cauldron brimming with simmering chili broth, floating chilies, herbs, wooden ladle & steam
+        pb.ball(chili, 0.62, 2, kx, 0.72, kz, 1.06, 0.84, 1.06);
+        pb.cyl(chili, 0.58, 0.62, 0.36, 12, kx, 0.86, kz);
+        pb.torus(copper, 0.59, 0.055, kx, 1.04, kz, H, 0, 0, 12);
+        for (const s of [-1, 1]) pb.torus(gold, 0.13, 0.032, kx + s * 0.62, 0.88, kz, 0, H, 0, 8);
+        pb.cyl(0xf0782c, 0.54, 0.54, 0.06, 12, kx, 1.02, kz);
+        pb.gball(0xffae42, 1.9, 0.18, 1, kx - 0.08, 1.04, kz + 0.06, 1.4, 0.35, 1.4);
+        pb.cyl(chili, 0.045, 0.02, 0.26, 6, kx - 0.18, 1.07, kz + 0.14, 1.35, 0.4, 0.5);
+        pb.cyl(chili, 0.045, 0.02, 0.24, 6, kx + 0.16, 1.07, kz - 0.12, 1.4, -0.6, -0.4);
+        pb.ball(gold, 0.085, 0, kx + 0.05, 1.06, kz + 0.18, 1.2, 0.45, 1.2);
+        pb.ball(leaf, 0.075, 0, kx - 0.06, 1.07, kz - 0.16, 1.3, 0.4, 0.9);
+        // Resting wooden soup ladle + cozy rising steam puffs
+        pb.cyl(wood, 0.032, 0.038, 0.86, 6, kx - 0.34, 1.28, kz + 0.12, 0.18, 0, 0.58);
+        pb.ball(0xfffaf2, 0.13, 1, kx + 0.04, 1.34, kz - 0.02);
+        pb.ball(0xfffaf2, 0.105, 1, kx - 0.1, 1.58, kz + 0.06);
+        pb.ball(0xfffaf2, 0.085, 1, kx + 0.08, 1.8, kz - 0.04);
+        // Honey-oak spice rack table with gingham cloth & 3 colorful spice jars
+        const tx0 = 0.66, tz0 = 0.26;
+        pb.cbox(oak, 0.66, 0.44, 0.46, tx0, 0.24, tz0, 0.04);
+        pb.cbox(cream, 0.7, 0.07, 0.5, tx0, 0.47, tz0, 0.03);
+        pb.cbox(chili, 0.72, 0.04, 0.2, tx0, 0.48, tz0, 0.02);
+        pb.cyl(0xffe8a6, 0.095, 0.095, 0.22, 8, tx0 - 0.18, 0.61, tz0 - 0.04);
+        pb.cyl(chili, 0.105, 0.105, 0.05, 8, tx0 - 0.18, 0.74, tz0 - 0.04);
+        pb.cyl(0xe85a3c, 0.09, 0.09, 0.2, 8, tx0 + 0.02, 0.6, tz0 + 0.06);
+        pb.cyl(oak, 0.075, 0.085, 0.06, 8, tx0 + 0.02, 0.72, tz0 + 0.06);
+        pb.cyl(copper, 0.07, 0.085, 0.26, 8, tx0 + 0.2, 0.63, tz0 - 0.05);
+        pb.ball(gold, 0.045, 0, tx0 + 0.2, 0.78, tz0 - 0.05);
+        // Turned oak festival post with hanging chili ristra, braided garlic & warm spice paper lantern
+        const px0 = 0.56, pz0 = -0.56;
+        pb.cyl(wood, 0.06, 0.08, 2.28, 8, px0, 1.16, pz0);
+        pb.axle(wood, 0.045, 0.78, 6, px0 - 0.3, 2.24, pz0);
+        pb.ball(gold, 0.07, 0, px0, 2.34, pz0);
+        for (let k = 0; k < 4; k++) {
+          pb.cone(chili, 0.065, 0.2, 6, px0 - 0.14 + (k % 2) * 0.05, 1.92 - k * 0.16, pz0 + 0.04, Math.PI, 0, (k % 2 ? 1 : -1) * 0.28);
+          pb.ball(cream, 0.068, 0, px0 + 0.12, 1.96 - k * 0.14, pz0 + 0.05);
+        }
+        pb.ball(leaf, 0.07, 0, px0 - 0.12, 2.04, pz0 + 0.04);
+        pb.cyl(wood, 0.02, 0.02, 0.18, 5, px0 - 0.6, 2.14, pz0);
+        pb.cyl(chili, 0.13, 0.15, 0.06, 10, px0 - 0.6, 2.04, pz0);
+        pb.gball(0xffd878, 2.3, 0.22, 1, px0 - 0.6, 1.84, pz0, 0.92, 1.15, 0.92);
+        pb.cyl(chili, 0.14, 0.11, 0.06, 10, px0 - 0.6, 1.64, pz0);
+        pb.cone(gold, 0.045, 0.14, 6, px0 - 0.6, 1.54, pz0, Math.PI);
       }
       const prop = pb.build();
       prop.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
       prop.position.set(p.x, gy, p.z);
       g.scene.add(prop); this.meshes.push(prop);
-      const lbl = this.war ? ['Market bleed · mends & cools', 'MARKET BLEED · REPAIRS & COOLS'] : ['Strange crack · quickens hands, builds spice', 'ARK BLEED · OVERCLOCKS, +HEAT'];
-      const tag = this.addLabel(p.x, p.z, 4, 2.75, lbl, col);
+      const lbl = this.war ? ['Market bleed · mends & cools', 'MARKET BLEED · REPAIRS & COOLS'] : ['Spice kettle · quickens hands, builds spice', 'ARK BLEED · OVERCLOCKS, +HEAT'];
+      const tag = this.addLabel(p.x, p.z, 4, 3.05, lbl, col);
       this.bleeds.push({ x: p.x, z: p.z, gy, disc, ring, prop, tag, col, in: false });
     }
   }
@@ -397,9 +450,9 @@ export class Content {
       b.ring.material.opacity = (0.3 + 0.3 * Math.abs(Math.sin(g.time * 3 + b.x))) * jit;
       b.disc.material.opacity = 0.08 + 0.06 * Math.random();
       if (b.prop) {
-        const gl = jit < 0.5 ? rand(-0.06, 0.06) : 0;
+        const gl = this.war && jit < 0.5 ? rand(-0.06, 0.06) : 0;
         b.prop.position.x = b.x + gl;
-        b.prop.scale.y = 1 + Math.sin(g.time * 2.6 + b.z) * 0.02;
+        b.prop.scale.y = 1 + Math.sin(g.time * 2.6 + b.z) * 0.022;
       }
       const now = pl.alive && Math.hypot(pl.x - b.x, pl.z - b.z) < 4;
       if (now && !b.in) {
@@ -491,11 +544,11 @@ export class Content {
     safe(() => this.updateSecret(dt));
     safe(() => this.updateBleeds(dt, rawDt));
     this.updateStages();
-    // sight: fog and blackouts hide what is far away, and hostiles lose you at range too
+    // sight: fog and blackouts shorten hostile sight range without popping on-screen units invisible or clobbering burrowed states
     const sight = Math.min(env.sight || 1e9, env.fog || 1e9);
     if (sight < 1e8 || this.hid) {
       this.hid = sight < 1e8;
-      for (const e of g.enemies) { if (!e.alive || !e.mech || !e.mech.root) continue; const far = this.hid && !e.isBoss && Math.hypot(e.x - pl.x, e.z - pl.z) > sight; e.mech.root.visible = !far; e.blindT = far ? 0.3 : 0; }
+      for (const e of g.enemies) { if (!e.alive) continue; const far = this.hid && !e.isBoss && Math.hypot(e.x - pl.x, e.z - pl.z) > sight; e.blindT = far ? 0.3 : 0; }
     }
     env.gripNow = (env.grip ?? 1) * (env.tideGrip ?? 1);
     this.sideText = lines.join('   ·   ');

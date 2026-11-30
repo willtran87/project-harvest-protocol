@@ -10,7 +10,7 @@ import { MUN } from './munitions.js';
 import { tele, teleColor } from './telegraph.js';
 import { control, shoveK } from './control.js';
 import { inflict } from './status.js';
-import { rmProjStep, ruptureCanister, embedBunker, applySmartBounce } from './rangedmech.js';
+import { rmProjStep, startBolasWrap, ruptureCanister, embedBunker, applySmartBounce } from './rangedmech.js';
 
 // riders a blast hands to everything inside it (combat._aoeStatus)
 const aoeRider = (p) => p.weak || p.slow || p.shred || p.spread || p.status || p.stun || p.lock;
@@ -410,6 +410,11 @@ export class Projectiles {
         list[i] = list[list.length - 1]; list.pop();
         continue;
       }
+      if (p.noHit) {
+        const sn = Math.hypot(p.vx, p.vz) || 1;
+        this._trail(p, p.vx / sn, p.vz / sn, dt);
+        continue;
+      }
       if (p.turn) {
         if (!p.target || !p.target.alive) p.target = p.team === 0 ? g.nearestEnemy(p.x + p.vx * 0.3, p.z + p.vz * 0.3, 16) : g.player;
         const t = p.target;
@@ -452,6 +457,10 @@ export class Projectiles {
       if (wallE && !hitTarget) { hitTarget = wallE; p.pierceLeft = 0; p.hitSet = null; p.chain = 0; } // (nothing pierces or chains through the wall)
       p.x += dx * hitT; p.z += dz * hitT;
       if (hitTarget) {
+        if (p.tetherSide && p.tetherMate && !p.tetherMate.dead && !p.wrapState && startBolasWrap(g, p, hitTarget)) {
+          this._trail(p, dx, dz, dt);
+          continue;
+        }
         if (p.crushSwarm && (hitTarget.type === 'swarm' || hitTarget.type === 'roller' || hitTarget.arm === 'swarm' || (hitTarget.def && hitTarget.def.swarm))) {
           (p.crushSet || (p.crushSet = new Set())).add(hitTarget);
           g.damage(hitTarget, p.dmg * 0.85, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: 'ram' });

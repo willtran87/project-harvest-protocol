@@ -17,12 +17,13 @@
 //   mech.dispose()                 on a pooled frame hands it back instead of freeing it; the pool frees it when the mission ends
 import * as THREE from 'three';
 import { Mech } from '../mech/mech.js';
-import { ENEMY_DEFS, enemyPal, frameSteps, eliteRoll } from './enemies.js';
+import { ENEMY_DEFS, enemyPal, frameSteps, eliteRoll, holoMat } from './enemies.js';
 import { Theme } from '../core/theme.js';
 import { report, DEBUG } from '../core/report.js';
 import { slices } from '../core/slices.js';
 import { toonMat } from '../gfx/build.js';
 import { skinSteps, unskinMech, planAhead, unstrip } from '../mech/bake.js';
+import { dressArch } from './archetype-models.js';
 import { wireFrame, wireTick } from '../mech/wires.js';
 import { dressMiniFrame } from './miniboss.js';
 import { MINI_CALLS } from '../data/minicalls.js';
@@ -110,7 +111,7 @@ function restore(F, skin, wires) {
 
 // what a mission is likely to put on the field: [type, count] pairs anywhere in its data, the boss, the mini-boss
 function missionNeeds(g) {
-  const need = new Map(), add = (t, n) => { const d = ENEMY_DEFS[t]; if (d && d.lo && !d.holo) need.set(t, Math.max(need.get(t) || 0, n)); };
+  const need = new Map(), add = (t, n) => { const d = ENEMY_DEFS[t]; if (d && d.lo) need.set(t, Math.max(need.get(t) || 0, n)); };
   const seen = new Set(); let budget = 4000;
   // (in a wave, an ambush or an escort the number beside a type is how many come at once; in a director's pool it is a weight)
   const walk = (v, depth, counted) => {
@@ -121,17 +122,20 @@ function missionNeeds(g) {
   const m = g.mission || {}; walk(m.obj, 0); walk(m.director, 0); walk(m.roster, 0); walk(m.intro, 0); walk(m.newcomers, 0);
   for (const t of g.roster || []) add(t, 1);
   if (MINI_CALLS[m.id]) walk(MINI_CALLS[m.id], 0, true);
-  if (m.obj && m.obj.boss && BOSSES[m.obj.boss] && BOSSES[m.obj.boss].helpers) walk(BOSSES[m.obj.boss].helpers, 0, true);
+  const bossKey = m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : null));
+  if (bossKey && BOSSES[bossKey] && BOSSES[bossKey].helpers) walk(BOSSES[bossKey].helpers, 0, true);
+  if (m.obj && m.obj.type === 'giraffe') add('holo', 5);
   // a director keeps about `cap` frames on the field, drawn from its pool by weight: each type's likely share of that, less one
   // in four (garrison frames come back to the pool as they fall, and a type is rarely at its full share at once)
   const D = g.director && g.director.cfg;
   if (D && Array.isArray(D.pool)) {
     let tot = 0; for (const q of D.pool) if (ENEMY_DEFS[q[0]] && (q[2] || 0) <= 0.5) tot += q[1] || 1;
     const cap = (g.director.cap || D.cap || 10);
-    for (const q of D.pool) { const d = ENEMY_DEFS[q[0]]; if (!d || !d.lo || d.holo) continue; add(q[0], (q[2] || 0) > 0.5 || !tot ? 1 : Math.min(5, Math.max(1, Math.ceil(cap * 0.75 * (q[1] || 1) / tot)))); }
+    for (const q of D.pool) { const d = ENEMY_DEFS[q[0]]; if (!d || !d.lo) continue; add(q[0], (q[2] || 0) > 0.5 || !tot ? 1 : Math.min(5, Math.max(1, Math.ceil(cap * 0.75 * (q[1] || 1) / tot)))); }
   }
   if (ENEMY_DEFS['mb_' + m.id]) add('mb_' + m.id, 1);
   if (need.has('a_wall')) need.set('a_wall', Math.max(2, (need.get('a_wall') || 1) * 2)); // each a_wall spawns its twin 0.3 s later (archetypes.js)
+  if (need.has('a_decoy')) add('holo', 2); // a_decoy projects holo copies on the field
   if (need.has('shield')) add('shield', 3); // wall, cell and nest formations
   if (need.has('sniper')) add('sniper', 2); // wall and nest formations
   if (need.has('charger')) add('charger', 2); // pack formations take 2+ chargers
@@ -155,7 +159,7 @@ export class FramePool {
     if (game.scene) game.scene.add(this.park);
   }
   _def(t) { return typeof t === 'string' ? ENEMY_DEFS[t] : t; }
-  ok(def) { return !!def && !!def.lo && !def.holo && FRAMES.on && !this.dead; }
+  ok(def) { return !!def && !!def.lo && FRAMES.on && !this.dead; }
   _list(def) { let L = this.by.get(def); if (!L) this.by.set(def, (L = [])); return L; }
   _count(def, ...states) { let n = 0; for (const F of this._list(def)) if (F.theme === Theme.idx && states.includes(F.state)) n++; return n; }
   ready(t) { const def = this._def(t); return !this.ok(def) || this._count(def, 'free') > 0; }
@@ -199,8 +203,9 @@ export class FramePool {
     const def = F.def, horror = Theme.idx === 1, it = def.stock ? stockSteps(def) : frameSteps(def, enemyPal(F.key, horror), def.base || F.key, horror);
     let r; for (;;) { r = it.next(); if (r.done) break; yield; }
     const m = (F.mech = r.value);
-    if (!def.stock) {
+    if (!def.stock && !def.holo) {
       try { dressMiniFrame(m, F.key); } catch (e) { report('framepool:dress', e); } if (String(F.key).startsWith('mb_')) yield; // the mini-boss's own piece (miniboss.js), on before the loose pieces are merged
+      if (def.arch) { try { dressArch({ def, mech: m }, horror); } catch (e) { report('framepool:arch', e); } yield; }
       // what Enemy does to a frame on its first pose: the rear arc and, in the market, the stack of plates
       try { m.addRearArc(); } catch (e) { report('framepool:arc', e); }
       yield;
@@ -210,7 +215,7 @@ export class FramePool {
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
-    for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.5); i++) yield;
+    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.5); i++) yield;
     m.update(1 / 60, REST);
     (/** @type {any} */ (m))._pool = F; m.dispose = () => this.give(m);
     snapshot(F); F.state = 'free'; this.stats.built++;
@@ -218,7 +223,7 @@ export class FramePool {
   }
   // behind the loading screen, once per kind: the pod this kind comes down in, and what is seen packed inside it (drops.js)
   _prime(F) {
-    const D = this.g.drops, Z = this.g.zones, def = F.def, key = F.key; if (this._primed.has(key)) return; this._primed.add(key);
+    const D = this.g.drops, Z = this.g.zones, def = F.def, key = F.key; if (def.holo || def.stock === 'decoy' || this._primed.has(key)) return; this._primed.add(key);
     try { if (!Theme.idx && !def.stock && Z && Z.primeDish) Z.primeDish(F.mech.loadout.core, F.mech.pal); } catch (e) { report('framepool:primeDish', e); } // market: the plate a guest of this kind leaves (zones.js)
     try { const R = this.g.remains; if (R && R.want && !def.stock) R.want({ type: def.base || key, def, mech: F.mech, pal: enemyPal(key, Theme.idx === 1), radius: def.radius || 1, x: 0, z: 0, alive: true, root: F.mech.root }); } catch (e) { report('framepool:remainsWant', e); } // war: what this kind leaves behind is measured from this frame now (remains.js), not from the first one to fall
     if (!D || !D.primeIn) return;
@@ -313,9 +318,11 @@ export class FramePool {
   *prebuildSteps() {
     const g = this.g, tier = g.tier || 0;
     const need = missionNeeds(g);
-    if (g.roster) for (const t of g.roster) { const d = ENEMY_DEFS[t]; if (d && d.lo && !d.holo && !need.has(t)) need.set(t, 1); } // every kind the mission can bring on has one made (and so warmed) before play
+    if (g.roster) for (const t of g.roster) { const d = ENEMY_DEFS[t]; if (d && d.lo && !need.has(t)) need.set(t, 1); } // every kind the mission can bring on has one made (and so warmed) before play
     for (const [t, n] of need) { const d = ENEMY_DEFS[t]; if ((d.boss || d.mini) && this._count(d, 'out') > 0) continue; /* there is one of it, and it is already standing at its post */ this.want(t, Math.min(FRAMES.perType, n + (d.boss || d.mini ? 0 : FRAMES.spare))); }
     if (g.allies && g.allies.stock) { try { g.allies.stock(this); } catch (e) { report('framepool:allies', e); } } // the wingmate and called-in allies
+    { const pl = g.player, hasDecoy = pl && ((pl.hasBk && pl.hasBk('decoy')) || (pl.pilot && (pl.pilot.id === 'p_giraffe' || pl.pilot.sk === 'decoy')));
+      if (hasDecoy && g.app && g.app.save) { try { this.stock('decoy', g.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1); } catch (e) { report('framepool:decoy', e); } } }
     while (this.jobs.length) { const F = this.jobs[0]; this._finish(F); yield F.key; }
     // pods for the small machines that are not frames (they are not pooled: building one is a few milliseconds), and the supply pod
     const D = g.drops;
@@ -331,8 +338,8 @@ export class FramePool {
     if (g.pending.length || (g.director && g.director.queue.length) || this._expect.size) {
       const n = this._need || (this._need = new Map()); n.clear();
       for (const [d, c] of this._expect) n.set(d, c);
-      for (const s of g.pending) if (!s.pre) { const d = ENEMY_DEFS[s.type]; if (d && d.lo && !d.holo) n.set(d, (n.get(d) || 0) + 1); }
-      if (g.director) for (const q of g.director.queue) { const d = ENEMY_DEFS[q.type]; if (d && d.lo && !d.holo) n.set(d, (n.get(d) || 0) + 1); }
+      for (const s of g.pending) if (!s.pre) { const d = ENEMY_DEFS[s.type]; if (d && d.lo) n.set(d, (n.get(d) || 0) + 1); }
+      if (g.director) for (const q of g.director.queue) { const d = ENEMY_DEFS[q.type]; if (d && d.lo) n.set(d, (n.get(d) || 0) + 1); }
       for (const [d, c] of n) this.want(d, c);
     }
     // an arrival is being held for its frame (hold, below): the frames of its kind still being made get a little more of this frame

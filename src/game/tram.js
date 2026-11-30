@@ -66,6 +66,8 @@ export class TramService {
   constructor(game) {
     this.g = game; this.tram = null; this.n = 0; this.wait = rand(TRAM.first[0], TRAM.first[1]); this.wrecked = false; this.callCd = 0; this.promptT = 0;
     const TL = game.world.tramLine; this.TL = TL; this.haltU = TL ? TL.len / 2 : 0;
+    /** @type {{ grp: THREE.Group, cars: any[] } | null} */ this._pool = null;
+    if (TL) { this._pool = this._build(); this._pool.grp.visible = false; game.scene.add(this._pool.grp); }
     // a small halt mid-line: a sign the timetable hangs off (drawn once, static)
     this.alive = true; this.cost = VEH.budget.big; vehiclesOf(game).add(this); // on the fleet: it counts against the frame budget while a tram is out, and blasts reach it
   }
@@ -78,8 +80,14 @@ export class TramService {
     return { grp, cars };
   }
   spawn(dir, quick) {
-    const g = this.g, TL = this.TL, war = g.horror, { grp, cars } = this._build();
-    grp.rotation.y = TL.yaw + (dir > 0 ? 0 : Math.PI); g.scene.add(grp);
+    const g = this.g, TL = this.TL, { grp, cars } = this._pool || (this._pool = this._build());
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i]; c.body.rotation.set(0, 0, 0);
+      if (c.parts.doors) for (const d of c.parts.doors) { d.rotation.x = 0; d.position.z = d.userData.z0; }
+      for (const tl of c.lights.tail) tl.visible = false;
+    }
+    grp.visible = true;
+    grp.rotation.y = TL.yaw + (dir > 0 ? 0 : Math.PI); if (!grp.parent) g.scene.add(grp);
     const u0 = dir > 0 ? 1.6 : TL.len - 1.6;
     const t = this.tram = { m: grp, cars, u: u0, x: TL.ax + TL.dx * u0, z: TL.az + TL.dz * u0, dir, hit: new Set(), ding: 0, line: TL, speed: 0, halfLen: 6.5, hp: TRAM.hull, maxHp: TRAM.hull, stage: 0, hold: quick ? 0.4 : TRAM.warn, stopT: 0, stopped: false, willStop: Math.random() < TRAM.stopChance && TL.len > 44, door: 0, sway: 0, t: 0 };
     grp.position.set(t.x, 0, t.z); this.n++;
@@ -118,7 +126,7 @@ export class TramService {
         new Solid(g, { kind: 'wreck', x, z, y: 0, yaw: yw, hx, hz, h: 2.4, fixed: true, anchor: true, live: () => o.alive }); }
       g.fx.smoke(x, 2.4, z, 6, 1.1, g.horror ? 0x1c1c20 : 0x8a8480); if (g.wreckArea) g.wreckArea(x, z, 3, 200);
     }
-    if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; g.scene.remove(t.m); this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
+    if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; g.scene.remove(t.m); this._pool = null; this.tram = null; this.wrecked = true; this.wait = 70; // the line is shut for a good while
     if (g.player && g.player.onTram) g.player.onTram = null;
   }
   update(dt, running) {
@@ -180,7 +188,7 @@ export class TramService {
       g.banner(['Somebody is getting off the tram!', 'HOSTILES DISEMBARKING'], 'warn', 1.8);
     }
   }
-  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; this.g.scene.remove(t.m); t.m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); this.tram = null; }
-  dispose() { this._gone(); this.alive = false; vehiclesOf(this.g).delete(this); }
+  _gone() { const t = this.tram; if (!t) return; if (t.lane) t.lane.cancel(); if (t.body) t.body.remove(); if (t.ob) t.ob.alive = false; t.m.visible = false; this.tram = null; }
+  dispose() { this._gone(); if (this._pool) { if (this._pool.grp.parent) this.g.scene.remove(this._pool.grp); this._pool.grp.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); this._pool = null; } this.alive = false; vehiclesOf(this.g).delete(this); }
 }
 export const tramLabel = (svc, war) => (svc && !svc.tram && !svc.wrecked ? tx(['Tram ', 'TRAM ']) + Math.ceil(svc.eta()) + 's' : '');

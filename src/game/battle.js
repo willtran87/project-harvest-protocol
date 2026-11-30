@@ -8,7 +8,7 @@ import { Fx } from '../gfx/fx.js';
 import { setWireFx } from '../mech/wires.js';
 import { Projectiles, Pickups } from './combat.js';
 import { Player } from './player.js';
-import { Enemy, ENEMY_DEFS } from './enemies.js';
+import { Enemy, ENEMY_DEFS, holoMat } from './enemies.js';
 import { FramePool } from './framepool.js';
 import { Structure, Giraffe, Overmind } from './bosses.js';
 import { bossArena, bossPipes } from './bossstage.js';
@@ -25,7 +25,7 @@ import { Remains } from './remains.js';
 import { HpBars } from './hpbars.js';
 import { Zones } from './zones.js';
 import { sigTick } from './moves.js';
-import { startAtBoss, bossTip, bossFight } from './bosskit.js';
+import { startAtBoss, bossTip, bossFight, attachBoss } from './bosskit.js';
 import { Structures } from './structures.js';
 import { overlayBias } from './overlaybias.js';
 import { Trunks } from './trunks.js';
@@ -271,11 +271,18 @@ export class Battle {
     try { this.director = new Director(this); this.director.setup(); } catch (e) { report('battle:director', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
     try { this.entries = new Entries(this); if (this.world._navDirty) this.world.rebuildNav(); } catch (e) { report('battle:entries', e); this.entries = null; } // how every hostile comes in: the entry methods, the chooser, parked garrisons (entries.js)
     if (this.vehFriendly && !this.vehFriendly.ready && this.vehFriendly._init) { try { this.vehFriendly._init(); } catch (e) { report('battle:vehFriendlyInit', e); } } // boats, the ferry, the cable car and traffic are built here, behind the loading screen; they used to be built on the first frame of the opening (34 ms)
+    if (this.frames && this.player && app.save && app.save.loadout) {
+      const lo = app.save.loadout;
+      const mayDecoy = !!(this.player.sg && (this.player.sg.ginger_decoy || this.player.sg.decoy)) || lo.pilot === 'p_giraffe' || lo.bl === 'b_decoy' || lo.br === 'b_decoy';
+      if (mayDecoy) this.frames.stock('decoy', lo, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1);
+    }
     if (this.frames) { yield 'frames'; try { for (const k of this.frames.prebuildSteps()) yield 'frames'; } catch (e) { report('battle:framesPrebuild', e); } } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, one per turn of the page
     if (this.tactics && !this.tactics.miniMade) { this.tactics.miniMade = true; try { this.tactics.spawnMini(); } catch (e) { report('battle:spawnMini', e); } } // the mission's sleeping mini-boss and its berth, built here rather than 0.3 s into the fly-over
     if (this.remains && this.remains.prepSteps) { try { for (const k of this.remains.prepSteps()) yield 'frames'; } catch (e) { report('battle:remainsPrep', e); } } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
     this.player.y = 36;
-    this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: 36, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
+    for (let k = 0; k < 5; k++) {
+      this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: 36, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
+    }
     this.cam.set(this.player.x, 0, this.player.z);
     if (app.atBoss) { const at = app.atBoss; app.atBoss = null; if (at === mission.id) { try { startAtBoss(this); } catch (e) { report('battle:atBoss', e); } } } // "retry at the boss" (bosskit.js): the mission begins at its boss
     this.refreshTargets();
@@ -343,7 +350,11 @@ export class Battle {
           if (!O.bossAt) O.bossAt = g.director ? g.director.bossSpot() : g.world.spawnPoint(pl.x, pl.z, 20, 28);
           O.pulseT = (O.pulseT || 0) - dt; if (O.pulseT <= 0) { O.pulseT = 2.4; g.fx.ring(O.bossAt.x, O.bossAt.z, 1, 10, 0.9, Theme.idx ? 0xff5a3a : 0xffb0d0, 2.2, 0.5); }
         }
-        const early = cfg.boss && !O.bossSpawned && O.wave + 1 >= cfg.waves.length && g.pending.length === 0 && g.time - (O.lastWaveAt || 0) > 6 && g.enemies.filter((e) => e.alive && e.mech && !e.isBoss && !(e.post && e.post.asleep) && !(e.def && (e.def.mini || e.def.swarm))).length <= 2;
+        let earlyCount = 0;
+        if (cfg.boss && !O.bossSpawned && O.wave + 1 >= cfg.waves.length && g.pending.length === 0 && g.time - (O.lastWaveAt || 0) > 6) {
+          for (const e of g.enemies) if (e.alive && e.mech && !e.isBoss && !(e.post && e.post.asleep) && !(e.def && (e.def.mini || e.def.swarm))) earlyCount++;
+        } else earlyCount = 99;
+        const early = earlyCount <= 2;
         if (busy && !early) return;
         if (early) O.waveT = 0;
         O.waveT -= dt;
@@ -376,7 +387,8 @@ export class Battle {
         if (cfg.guards) this.spawnGroup(cfg.guards, { near: s, delay: 1.8, noDrop: false });
       }
       O.update = (dt) => {
-        const left = g.structures.filter((s) => s.alive && s.kind === 'relay').length;
+        let left = 0;
+        for (const s of g.structures) if (s.alive && s.kind === 'relay') left++;
         O.sub = `${cfg.count - left}/${cfg.count}`;
         O.progress = (cfg.count - left) / cfg.count;
         if (left === 0) { O.done = true; return; }
@@ -524,7 +536,9 @@ export class Battle {
       O.update = (dt) => {
         O.t -= dt; O.timer = Math.max(0, O.t);
         // what the mop-up waits on: hostiles that are up and about. Posts still asleep at the far end of the level, swarm bodies and nests do not hold the mission open.
-        const alive = g.pending.length + g.enemies.filter((e) => e.alive && !(e.post && e.post.asleep) && !(e.def && e.def.swarm)).length + (g.director ? g.director.queue.length : 0);
+        let awakeN = 0;
+        for (const e of g.enemies) if (e.alive && !(e.post && e.post.asleep) && !(e.def && e.def.swarm)) awakeN++;
+        const alive = g.pending.length + awakeN + (g.director ? g.director.queue.length : 0);
         if (O.ph === 'rest' && O.t <= 0) {
           O.k++;
           if (O.k >= cfg.rushes.length) { O.ph = 'mop'; O.timer = null; return; }
@@ -546,12 +560,12 @@ export class Battle {
       try { bossArena(g, 'giraffe'); } catch (e) { report('battle:bossArena', e); } // the cover its sweep and its broadcast are hidden from (bossstage.js); built here, behind the loading screen
       const gir = new Giraffe(g, 0, -12); gir.alive = false; gir.root.visible = false;
       O.update = () => {
-        if (!g.boss && g.time > 0.4) { gir.alive = true; gir.root.visible = true; g.boss = gir; g.enemies.push(gir); g.bosses.push(gir); g.audio.play('warn3'); g.banner(['The pride of the peak!', 'WARNING // DREAM BROADCASTER'], 'warn', 2.6, 'obj:boss'); }
+        if (!g.boss && g.time > 0.4) { gir.alive = true; gir.root.visible = true; g.boss = gir; g.enemies.push(gir); g.bosses.push(gir); attachBoss(gir, 'Giraffe'); g.audio.play('warn3'); g.banner(['The pride of the peak!', 'WARNING // DREAM BROADCASTER'], 'warn', 2.6, 'obj:boss'); }
       };
     } else if (cfg.type === 'overmind') {
       pl.x = 0; pl.z = 22;
       this.boss = new Overmind(this);
-      this.enemies.push(this.boss); this.bosses.push(this.boss);
+      this.enemies.push(this.boss); this.bosses.push(this.boss); attachBoss(this.boss, 'Overmind');
       O.update = () => { const b = this.boss, n = b && b.alive && b.shielded && b.links ? b.links.length : 0; O.sub = n ? tx([`${n} place setting${n > 1 ? 's' : ''} keep it covered`, `${n} CHOIR NODE${n > 1 ? 'S' : ''} SHIELDING`]) : ''; }; // the Chorus's shield, counted (guide-fix)
     }
     if (!O.update) O.update = () => {}; // a level with no objective (the test range)
@@ -670,7 +684,7 @@ export class Battle {
     this.world.removeObstacle(o);
     if (this.player && this.player.tm) tmProp(this.player);
     if (!o.explosive) this.level.onBreak(o); else { this.level.broken++; this.level._addMess(2); }
-    if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this.world.computeFlow(this.goalFlow, 0, 3.6);
+    if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this._goalFlowDirty = true;
     const fx = this.fx;
     if (o.explosive && !this.horror) { this.floatText(o.x, 2.8, o.z, o.jam ? 'Splat!' : 'Pop!', 'cozy'); if (o.jam) this.zones.add({ x: o.x, z: o.z, r: 2.4, t: 5, type: 'slow', team: 2 }); if (this.fx._confetti) this.fx._confetti(o.x, 2, o.z, 26, 10); if (this.fx._hearts) this.fx._hearts(o.x, 2, o.z, 3); }
     if (o.explosive) this.explode(o.x, o.z, o.blast || 4.4, o.dmg || 100, this._bkWreck ? 0 : -1, { big: true, debris: o.colors }); // a barrel a boss's marked strike sets off (bosskit.js wreckTick) goes off against hostiles only: no unmarked hit on the player
@@ -841,9 +855,7 @@ export class Battle {
   }
   spawnDecoy(x, z, heading, T) {
     if (this.decoy) this._endDecoy();
-    const m = new Mech(this.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff });
-    m.mat.dispose(); m.mat = /** @type {any} */ (new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false })); m.mat.color.multiplyScalar(1.5); m.build();
-    m.root.traverse((o) => { o.castShadow = false; });
+    const m = (this.frames && this.frames.takeStock('decoy')) || new Mech(this.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true });
     const gy = this.levelAt ? this.levelAt(x, z, false, this.player) : 0;
     this.scene.add(m.root); m.place(x, z, heading, gy);
     m.update(0, { x, z, y: gy, gy, heading, aim: heading, vx: 0, vz: 0 });
@@ -954,34 +966,37 @@ export class Battle {
       if (dw) for (const d of this.zones.dishes) { const wm = dw.clone(); wm.visible = true; wm.position.set(d.x, 0, d.z); wm.rotation.y = rand(6.28); sb.add(wm); }
     } finally { Theme.name = keepName; Theme.idx = keepIdx; }
     const at = this.flipAt || { x: this.player.x, z: this.player.z };
-    this.flip = { scene: sb, world: wb, fx: fb, mech: pm, t: 0, T: 5.4, x: at.x, z: at.z, beat: 0, pops: 0, look0: this.world.look };
-    this.alt = { scene: sb, look: wb.look, cx: 0.5, cy: 0.5, r: 0.0001, aspect: 1.78, tiles: 15, stray: 0, drain: 0, calm: 0 };
+    this.flip = { scene: sb, world: wb, fx: fb, mech: pm, t: 0, T: 5.4, x: at.x, z: at.z, beat: 0, pops: 0, look0: this.world.look, altSpec: { scene: sb, look: wb.look, cx: 0.5, cy: 0.5, r: 0.0001, aspect: 1.78, tiles: 15, stray: 0, drain: 0, calm: 0 } };
+    this.alt = null; // attached once the opening blast frame has cleared, so the first dual-scene pass does not stack onto Giraffe.finish()
     this.player.control = false; this.player.vx = 0; this.player.vz = 0;
     this.audio.play('glitch'); this.audio.setMusic('none');
     this.banner(['The lights are coming up...', 'DREAM FAILURE'], 'warn', 3);
   }
   _flipUpdate(dt) {
-    const f = this.flip, px = this.px, pl = this.player;
+    const f = this.flip, px = this.px, pl = this.player, alt = f.altSpec;
     f.t += dt;
+    if (!this.alt && f.t >= 0.22) this.alt = alt;
     const calm = !!(px.reduce && px.reduce.flash);
     const A = 1.5, B = 1.3; // seconds of colour drain, then of stray tiles, before the floor starts to turn
     const k = clamp((f.t - A - B) / f.T, 0, 1);
-    this.alt.calm = calm ? 1 : 0;
-    this.alt.drain = clamp(f.t / A, 0, 1) * 0.8;
-    this.alt.stray = calm ? 0 : clamp((f.t - A) / B, 0, 1) * (1 - k * 0.5);
-    if (f.t < A + B && f.look0) { const d = this.alt.drain; px.applyLook({ ...f.look0, sat: (f.look0.sat ?? 1) * (1 - d * 0.6), contrast: (f.look0.contrast ?? 1) * (1 + d * 0.12) }); }
+    alt.calm = calm ? 1 : 0;
+    alt.drain = clamp(f.t / A, 0, 1) * 0.8;
+    alt.stray = calm ? 0 : clamp((f.t - A) / B, 0, 1) * (1 - k * 0.5);
+    if (f.t < A + B && f.look0) { const d = alt.drain; px.applyLook({ ...f.look0, sat: (f.look0.sat ?? 1) * (1 - d * 0.6), contrast: (f.look0.contrast ?? 1) * (1 + d * 0.12) }); }
     else if (f.look0 && !f.restored) { f.restored = true; px.applyLook(f.look0); }
     if (k > 0 && k < 1) { // props go one by one as the edge reaches them
-      const wr = this.alt.r * px.viewHeight * (px.zoom || 1) * 0.9; let n = 0;
+      const wr = alt.r * px.viewHeight * (px.zoom || 1) * 0.9; let n = 0;
       for (const o of this.world.obstacles) { if (o._fl || !o.mesh) continue; const dx = o.x - f.x, dz = o.z - f.z; if (dx * dx + dz * dz > wr * wr) continue; o._fl = true; if (n++ < 3) { this.fx.sparks(o.x, 1.4, o.z, 5, 0x9affd8, 6); f.fx.sparks(o.x, 1.4, o.z, 4, 0xff5a3a, 5); f.fx.ring(o.x, o.z, 0.2, 1.6, 0.25, 0xff5a3a, 1.4, 0.1); if ((f.pops++ % 4) === 0) this.audio.play('click', { vol: 0.2, pitch: 0.6 + Math.random() * 0.5 }); } }
     }
     this._fv = this._fv || new THREE.Vector3(); this._fs = this._fs || { x: 0, y: 0 };
     px.worldToScreen(this._fv.set(f.x, 1, f.z), this._fs);
-    this.alt.cx = this._fs.x / window.innerWidth; this.alt.cy = 1 - this._fs.y / window.innerHeight;
-    this.alt.aspect = window.innerWidth / window.innerHeight;
-    this.alt.r = k * k * (3 - 2 * k) * 2.9 + 0.0001;
-    f.world.update(dt, this.cam, f.fx); f.fx.update(dt);
-    f.mech.update(dt, { x: pl.x, z: pl.z, y: pl.y + (pl.gy || 0), gy: pl.gy || 0, heading: pl.heading, aim: pl.aim, vx: 0, vz: 0 });
+    alt.cx = this._fs.x / window.innerWidth; alt.cy = 1 - this._fs.y / window.innerHeight;
+    alt.aspect = window.innerWidth / window.innerHeight;
+    alt.r = k * k * (3 - 2 * k) * 2.9 + 0.0001;
+    if (this.alt) {
+      f.world.update(dt, this.cam, f.fx); f.fx.update(dt);
+      f.mech.update(dt, { x: pl.x, z: pl.z, y: pl.y + (pl.gy || 0), gy: pl.gy || 0, heading: pl.heading, aim: pl.aim, vx: 0, vz: 0 });
+    }
     f.beat -= dt;
     if (f.beat <= 0 && k < 1) { f.beat = 0.5 + Math.random() * 0.5; this.audio.play('glitch', { vol: 0.5 }); px.fx.glitch = Math.max(px.fx.glitch, 0.35); this.fx.shake(0.25); if (Math.random() < 0.5) this.audio.play('rumble'); }
     if (k >= 1 && !f.done) { f.done = true; px.fx.flash = calm ? 0.12 : 0.5; this.audio.play('warn3'); }
@@ -1103,9 +1118,21 @@ export class Battle {
         if (t.burnT <= 0) t.burnDps = 0;
       }
     }
-    if (this.enemies.length > 40 || this.enemies.some((e) => !e.alive && e !== this.dyingBoss && e !== this.boss)) this.enemies = this.enemies.filter((e) => e.alive || e === this.dyingBoss || e === this.boss);
+    {
+      let wIdx = 0;
+      const es = this.enemies;
+      for (let rIdx = 0; rIdx < es.length; rIdx++) {
+        const e = es[rIdx];
+        if (e.alive || e === this.dyingBoss || e === this.boss) es[wIdx++] = e;
+      }
+      if (wIdx < es.length) es.length = wIdx;
+    }
     this.proj.update(wdt);
     while (this._chain.length) { const o = this._chain.pop(); if (o.alive) { o.hp = 0; this.damageObstacle(o, 1); } }
+    if (this._goalFlowDirty) {
+      this._goalFlowDirty = false;
+      if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this.world.computeFlow(this.goalFlow, 0, 3.6);
+    }
     this.pickups.update(dt);
     this.wrecks.update(dt); if (this.remains) this.remains.update(dt);
     if (this.tactics && this.tactics.lateDraw) this.tactics.lateDraw();
@@ -1232,8 +1259,10 @@ export class Battle {
       let near = 0; for (const e of this.enemies) if (e.alive && Math.abs(e.x - pl.x) + Math.abs(e.z - pl.z) < 34) near++;
       this.clarK = damp(this.clarK ?? 0, Math.min(1, near / 5), 1.6, rawDt);
       const L0 = px._look, U = px.finalMat && px.finalMat.uniforms;
-      if (L0 && U) { const k = this.horror ? 1 - 0.45 * this.clarK : 1, out = 1 - (this.env.dark ?? 1); // a blackout closes the view in to what is near (events.js lightsout)
-        U.vignette.value = (L0.vignette ?? 0.35) * k + 0.8 * out;
+      const fogWant = this.env.fog && this.env.fog < 15 ? 1 : this.env.fog && this.env.fog < 24 ? 0.35 : 0;
+      this.fogK = damp(this.fogK ?? 0, fogWant, 1.8, rawDt);
+      if (L0 && U) { const k = this.horror ? 1 - 0.45 * this.clarK : 1, out = 1 - (this.env.dark ?? 1); // a blackout or thick mist closes the view in softly
+        U.vignette.value = (L0.vignette ?? 0.35) * k + 0.8 * out + 0.22 * this.fogK;
         if (this.horror) { U.grain.value = (L0.grain ?? 0) * k; U.aber.value = (L0.aber ?? 0) * (1 - 0.7 * this.clarK); if (!px.noFringe) U.scan.value = (L0.scan ?? 0) * k; } }
       if (this.world.scenery) this.world.scenery.fightK = this.clarK;
     }
