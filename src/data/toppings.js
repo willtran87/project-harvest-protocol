@@ -38,7 +38,7 @@ export const TOPPINGS = [
 ];
 export const TOP_BY = Object.fromEntries(TOPPINGS.map((t) => [t.id, t]));
 export const TOP_STARTER = TOPPINGS.filter((t) => t.price === 0).map((t) => t.id);
-export const TOP_KIND = { top: ['Toppings', 'Charges'], drink: ['Drinks', 'Brews'], side: ['Sides', 'Rations'] };
+export const TOP_KIND = { top: ['Extras', 'Charges'], drink: ['Drinks', 'Brews'], side: ['Sides', 'Rations'] };
 
 // the picks a save may take along: owned, known, no repeats, at most TOP_MAX
 export function cleanPick(save) {

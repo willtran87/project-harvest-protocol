@@ -3,6 +3,7 @@
 // They are ordinary catalogue parts, so the shop, ownership, cards and saved builds all treat them like any other.
 // `mod` = stat changes (x multiplies, *Add adds); `wm` = changes to the weapon in the matching hand.
 import { TM_PARTS } from './tailmantle-data.js';
+import { FLAIR_PARTS, HAT_PARTS } from './flair-data.js';
 
 /** @param {string} id @param {HP.PartKind} kind @param {HP.Pair} cozy @param {HP.Pair} horror @param {number} price @param {Record<string, any>} [o] @returns {HP.Part} */
 const E = (id, kind, cozy, horror, price, o = {}) => /** @type {HP.Part} */ ({ id, kind, name: [cozy[0], horror[0]], desc: [cozy[1], horror[1]], price, ...o });
@@ -10,16 +11,16 @@ const E = (id, kind, cozy, horror, price, o = {}) => /** @type {HP.Part} */ ({ i
 const BOOST = { type: 'boost', speed: 27, time: 0.22, cost: 27, cd: 0.9 };
 
 /** @type {HP.Slot[]} */
-export const EXTRA_SLOTS = ['sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'pattern', 'flair', 'tail', 'mantle'];
+export const EXTRA_SLOTS = ['sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'pattern', 'hat', 'flair', 'tail', 'mantle'];
 /** @type {Record<string, HP.PartKind>} */
-export const EXTRA_KIND = { sl: 'shoulder', sr: 'shoulder', ml: 'wmod', mr: 'wmod', dash: 'dash', tune: 'tune', perk: 'perk', pattern: 'pattern', flair: 'flair', tail: 'tail', mantle: 'mantle' };
+export const EXTRA_KIND = { sl: 'shoulder', sr: 'shoulder', ml: 'wmod', mr: 'wmod', dash: 'dash', tune: 'tune', perk: 'perk', pattern: 'pattern', hat: 'hat', flair: 'flair', tail: 'tail', mantle: 'mantle' };
 /** @type {Record<string, HP.Pair>} */
 export const EXTRA_LABEL = {
   sl: ['Left Garnish', 'L Shoulder'], sr: ['Right Garnish', 'R Shoulder'], ml: ['Left Seasoning', 'L Weapon Mod'], mr: ['Right Seasoning', 'R Weapon Mod'],
-  dash: ['Dash', 'Dash Drive'], tune: ['Balance', 'Trim'], perk: ['Knack', 'Perk'], pattern: ['Coat', 'Pattern'], flair: ['Flair', 'Flair'],
+  dash: ['Dash', 'Dash Drive'], tune: ['Balance', 'Trim'], perk: ['Knack', 'Perk'], pattern: ['Coat', 'Pattern'], hat: ['Hat', 'Headgear'], flair: ['Banner', 'Flair'],
   tail: ['Tail', 'Tail Unit'], mantle: ['Topper', 'Mantle'],
 };
-export const EXTRA_DEFAULT = { sl: 'sh_none', sr: 'sh_none', ml: 'm_none', mr: 'm_none', dash: 'd_none', tune: 't_none', perk: 'k_none', pattern: 'pt_none', flair: 'f_none', tail: 'tl_none', mantle: 'mt_none' };
+export const EXTRA_DEFAULT = { sl: 'sh_none', sr: 'sh_none', ml: 'm_none', mr: 'm_none', dash: 'd_none', tune: 't_none', perk: 'k_none', pattern: 'pt_none', hat: 'h_none', flair: 'f_none', tail: 'tl_none', mantle: 'mt_none' };
 export const EXTRA_STARTER = Object.values(EXTRA_DEFAULT);
 
 export const EXTRA_PARTS = [
@@ -41,18 +42,31 @@ export const EXTRA_PARTS = [
   E('sh_skillet', 'shoulder', ['Sizzling Skillet', 'Piping hot cast iron: tosses a sizzling bite onto a nearby guest every few seconds. Warms the whole shoulder: cools slower.'], ['Flare Pod', 'Launches an incendiary flare at a nearby hostile every 4 s, setting it ALIGHT. -10% cooling.'], 1400, { weight: 26, power: 20, sh: 'skillet', traits: ['spicy'], mod: { cooling: 0.9 } }),
   E('sh_spark', 'shoulder', ['Sherbet Cup', 'Crackling lemon sherbet: zings the closest guest nearby every few seconds and leaves them tingling. Fizzed thin: a little less health.'], ['Arc Coil', 'Zaps the closest hostile within 9.5 m every 3.5 s and leaves it SHOCKED. -6% hull.'], 1450, { weight: 18, power: 28, sh: 'spark', traits: ['snack'], mod: { armor: 0.94 } }),
   E('sh_fluff', 'shoulder', ['Cotton Candy', 'A billowing cloud of spun sugar: catches an incoming serving right out of the air every 4.5 s! Takes a fair bit of pep.'], ['Trophy APS', 'Active protection: intercepts and destroys one incoming projectile every 4.5 s. -15 energy.'], 1600, { weight: 16, power: 32, sh: 'fluff', traits: ['street_food'], mod: { energyAdd: -15 } }),
-  // ---- weapon mods (one per hand) ----
+  // ---- weapon mods / seasonings (one per hand: prep/handling, flavor status infusions, and finishing mutators) ----
   E('m_none', 'wmod', ['Plain', 'As it comes.'], ['Stock', 'No modification.'], 0),
-  // Each mod is one clear gain bought with one clear loss (the build screen shows both through the weapon's own numbers).
-  E('m_heavy', 'wmod', ['Extra Helping', 'Much bigger portions, served slower and hotter. Big enough to knock a pot lid off.'], ['Heavy Load', '+45% damage per shot, -25% fire rate, +20% heat per shot. Bigger single hits break plates.'], 900, { wm: { dmg: 1.45, rate: 0.75, heat: 1.2 } }),
-  E('m_rapid', 'wmod', ['Quick Hands', 'A third more portions a minute, each a little smaller, and the hand shakes.'], ['Rapid Feed', '+32% fire rate, -10% damage per shot, +35% spread. About +19% damage and +32% heat per second.'], 900, { wm: { rate: 1.32, dmg: 0.9, spread: 1.35, spreadAdd: 0.012 } }),
-  E('m_cool', 'wmod', ['Mild', 'Much easier on the palate, a little less of it.'], ['Heat Sink', '-42% heat per shot, -10% damage.'], 800, { wm: { heat: 0.58, dmg: 0.9 } }),
-  E('m_long', 'wmod', ['Long Spoon', 'Reaches the far end of the table and sends servings and tossed bowls out faster, one unhurried spoonful at a time.'], ['Long Barrel', '+30% range, +20% shot, missile and lob speed, -14% fire rate.'], 800, { wm: { range: 1.3, speed: 1.2, rate: 0.86 } }),
-  E('m_wide', 'wmod', ['Generous Scatter', 'A bit more of everything, everywhere nearby — bigger splashes, wider pours and broader beams and sweeps too.'], ['Wide Choke', '+25% damage, +70% spread (+22% blast/orb radius, +35% flame cone & blade arc, +60% beam/rail width), -22% range.'], 700, { wm: { spread: 1.7, dmg: 1.25, range: 0.78, spreadAdd: 0.03 } }),
-  E('m_focus', 'wmod', ['Fine Spout', 'A neat, narrow pour that carries further and straighter, with a slightly daintier helping.'], ['Choke Lens', '-45% spread, +14% range, +18% shot speed, -8% damage.'], 900, { wm: { spread: 0.55, range: 1.14, speed: 1.18, dmg: 0.92 } }),
-  E('m_blast', 'wmod', ['Extra Sauce', 'Every serving lands with a generous splash around it — and big bowls splash even wider — at an unhurried pace.'], ['High-Ex Payload', '+28% blast and orb radius (adds a 1.5 m splash pop to single rounds), -16% fire rate.'], 1000, { wm: { aoe: 1.28, aoeAdd: 1.5, rate: 0.84 } }),
-  E('m_sticky', 'wmod', ['Syrup Glaze', 'Whatever it lands on gets properly sticky — pours and beams included. A touch less in each portion.'], ['Cryo Rounds', 'Hits, blasts and beams slow the target for 1.8 s; -12% damage.'], 1100, { wm: { dmg: 0.88, rider: { slow: 1.8 } } }),
-  E('m_pierce', 'wmod', ['Skewered', 'Goes through one and on to the next, pot lids, beams and jelly domes included.'], ['AP Rounds', 'Shots, beams and rails pass through targets, ignore front plates and walls, and burst screens 2.5x as fast; -20% damage.'], 1300, { wm: { dmg: 0.8, rider: { pierce: true, ap: true } } }),
+  // Role A: Prep & Portion (9 universal handling mods)
+  E('m_heavy', 'wmod', ['Thick Cut', 'Much chunkier portions with a hearty shove — enough to knock a pot lid loose — served slower and spicier.'], ['Heavy Bolt', '+45% damage and heavier knockback, -25% fire and beam tick rate, +18% heat.'], 800, { wrole: 'prep', traits: ['bakery'], scol: [0xe6ac62, 0xffb84a], wm: { dmg: 1.45, rate: 0.75, heat: 1.18, knock: 1.3 } }),
+  E('m_rapid', 'wmod', ['Fine Mince', 'A third more helpings a minute — faster wind-ups and brisker pours too — each a touch smaller with a livelier scatter.'], ['Hair Trigger', '+32% fire and beam tick rate, -10% damage per hit, +25% spread (+18% heat/s on beams).'], 800, { wrole: 'prep', traits: ['snack'], scol: [0xffe08a, 0x9ae8ff], wm: { rate: 1.32, dmg: 0.9, spread: 1.25, spreadAdd: 0.012 } }),
+  E('m_cool', 'wmod', ['Cucumber Press', 'Crisp and refreshing: cuts spice way down and sighs off extra spice whenever you top up or finish a long pour, at a calmer pace.'], ['Heat-Sink Jacket', '-38% heat generated and vents 5 heat on reload or charge/beam release; -10% fire rate.'], 700, { wrole: 'prep', traits: ['ocean', 'fresh'], scol: [0x8fd870, 0x6ff2ff], wm: { heat: 0.62, rate: 0.9, vent: 5 } }),
+  E('m_long', 'wmod', ['Long Pour', 'Carries to the far end of the counter — sending bowls, pours and lunges out further and faster — one unhurried helping at a time.'], ['Extended Barrel', '+30% range (including slams and rushes) and +22% velocity/lunge speed; -12% fire rate (+12% beam heat).'], 900, { wrole: 'prep', traits: ['fresh'], scol: [0x9fd890, 0x8fb8ff], wm: { range: 1.3, speed: 1.22, rate: 0.88 } }),
+  E('m_wide', 'wmod', ['Family Platter', 'Shares the love across the table: extra bites in every toss, an extra stream on pours, a forked ray on beams, and broader close-up sweeps.'], ['Choke Spreader', 'Multi-spread: +2 pellets on ballistics, +1 stream tongue, +1 beam fork, twin rail traces, wider blade sweeps, and broader blasts; -18% range.'], 1100, { wrole: 'prep', traits: ['street_food', 'breakfast'], scol: [0xffb85a, 0xff9a4a], wm: { wide: true, range: 0.82 } }),
+  E('m_focus', 'wmod', ['Piping Tip', 'A neat, pinpoint nozzle that keeps every pour tight, speeds your aim, and lands sharp hits more often, with slightly daintier portions.'], ['Laser Collimator', '-45% spread, +18% velocity, +14% range, and +6% critical chance on this mount; -8% base damage.'], 1000, { wrole: 'prep', traits: ['ocean'], scol: [0xfff0c0, 0x6fe8ff], wm: { spread: 0.55, range: 1.14, speed: 1.18, critAdd: 0.06, dmg: 0.92 } }),
+  E('m_blast', 'wmod', ['Popping Crust', 'Every helping lands with a generous splash — adding sizzling pops to beams, lines and swings too — at an unhurried pace.'], ['High-Ex Filler', '+28% blast radius, and adds shockwave bursts to single rounds, rails, beams and blades; -14% fire rate.'], 1200, { wrole: 'prep', traits: ['bakery', 'spicy'], scol: [0xff9a3c, 0xff6a2a], wm: { aoe: 1.28, aoeAdd: 1.65, blast: true, rate: 0.86 } }),
+  E('m_pierce', 'wmod', ['Bamboo Skewer', 'Slips clean past pot lids and carries right through the queue — and close-up swings knock pot lids wide open!'], ['Sabot Core', 'Pierces hostiles and ignores front plates (+22% guard-break & +15% line amp on rails; shield-breach on blades); -12% base damage.'], 1300, { wrole: 'prep', traits: ['street_food'], scol: [0xe6c88a, 0xd8dce4], wm: { dmg: 0.88, pierce: true, rider: { pierce: true, ap: true } } }),
+  E('m_quick', 'wmod', ['Mise en Place', 'Everything prepped in advance: tops up bowls, winds up big pours, and recovers from a miss a third quicker!'], ['Speed-Loader', '-35% reload time, charge/lock windup, spin-up, and whiff recovery (+40% wider perfect-reload window; +12% plain fire rate); -6% damage.'], 1050, { wrole: 'prep', traits: ['breakfast', 'snack'], scol: [0xffdf7a, 0x8dff9a], wm: { quick: true, dmg: 0.94 } }),
+  // Role B: Flavor Infusions (5 per-hand status primers & combo builders)
+  E('m_sticky', 'wmod', ['Honey Glaze', 'Coats whoever it touches in proper golden honey — slowing them down and priming them for a sizzling caramel pop or a fizzy table-wide zing!'], ['Adhesive Gel', 'Inflicts STICKY (4 s snare; primes hostiles for FLARE-UP blasts with Burn or CONDUCT chain-stuns with Shock); -8% base damage.'], 1150, { wrole: 'infuse', traits: ['sweet', 'breakfast'], scol: [0xffc84a, 0x8dff6a], wm: { dmg: 0.92, status: 'sticky' } }),
+  E('m_chili', 'wmod', ['Chili Crisp', 'Leaves a warm, crackling sizzle on anyone it touches — pops sticky coats in a caramel burst or cracks chilled crusts! Runs spicier.'], ['Incendiary Load', 'Inflicts BURN over 3 s (triggers FLARE-UP on Sticky hostiles or THERMAL CRACK on Chilled); +15% heat generated.'], 1300, { wrole: 'infuse', traits: ['spicy', 'street_food'], scol: [0xff5a2a, 0xff6a1a], wm: { heat: 1.15, status: 'burn' } }),
+  E('m_frost', 'wmod', ['Mint Sugar', 'Dusts every helping in frosty mint — piling up chill until a rowdy guest freezes solid, ready for a big thump to snap!'], ['Cryo Jacket', 'Inflicts CHILL pile-up toward a solid FREEZE (sets up SHATTER +60% heavy/blade bursts or THERMAL CRACK); -10% fire rate.'], 1350, { wrole: 'infuse', traits: ['sweet', 'ocean'], scol: [0xbfefff, 0x7ae8ff], wm: { rate: 0.9, status: 'chill' } }),
+  E('m_zest', 'wmod', ['Popping Zest', 'Leaves guests fizzy with citrus sparks so follow-up helpings jump to a neighbour — and sets sticky coats buzzing right round the table!'], ['Voltaic Coil', 'Inflicts SHOCK for 3 s (follow-up hits arc 30% to a nearby hostile; triggers CONDUCT AoE stun on Sticky hostiles); +12% heat.'], 1400, { wrole: 'infuse', traits: ['sweet', 'snack'], scol: [0x9ae8ff, 0x6fd8ff], wm: { heat: 1.12, status: 'shock' } }),
+  E('m_umami', 'wmod', ['Truffle Salt', 'Picks out the guest of honour so everyone at the table serves them 30% harder — and the spotlight hops on when they go home!'], ['Tracer Paint', 'Applies MARKED on heavy hits or rapid bursts (+30% damage taken, directs wingmate, transfers on defeat); -10% fire rate.'], 1500, { wrole: 'infuse', traits: ['fresh', 'bakery'], scol: [0xc89aff, 0xd48aff], wm: { rate: 0.9, status: 'marked' } }),
+  // Role C: Finishing Touches (6 behavioral & trigger mutators)
+  E('m_ricochet', 'wmod', ['Crisp Bounce', 'Servings, bowls and beams skip smartly off stalls toward a nearby guest — and close-up swings flick a crunchy crumb ahead!'], ['Ricochet Block', 'Rounds, lobs, rails and beams bank once off cover or chain to a nearby hostile (blades sling an 11 m shock-shard); -10% base damage.'], 1450, { wrole: 'finish', traits: ['snack', 'street_food'], scol: [0xffe37a, 0xc8e0ff], wm: { dmg: 0.9, ricochet: true } }),
+  E('m_spritz', 'wmod', ['Dash Drizzle', 'For nearly two seconds after a dash, this hand serves 28% harder, makes zero spice, and stays pin-neat on the move!'], ['Snap-Draw Rig', 'For 1.8 s after dashing: +28% damage, 0 heat generated, -40% spread, and +25% melee lunge; -8% base damage while stationary.'], 1500, { wrole: 'finish', traits: ['street_food', 'fresh'], scol: [0x9ff0b0, 0x7affc8], wm: { dmg: 0.92, spritz: true } }),
+  E('m_crunch', 'wmod', ['Caramel Brittle', 'Cracks pot lids much faster and lands 42% harder on wobbly, frozen, dazed or spotlighted guests, at a measured pace.'], ['Breaker Load', '+42% damage vs hostiles below 40% hull or Frozen/Stunned/Marked, and wears front guards 1.6x faster; -12% fire rate.'], 1600, { wrole: 'finish', traits: ['sweet', 'bakery'], scol: [0xf2a83a, 0xffb04a], wm: { rate: 0.88, crunch: true } }),
+  E('m_glaze', 'wmod', ['Reduction Broth', 'Sending a guest home with this hand cools 14 spice at once and ladles on a 24-point protective glaze! Runs a touch warmer.'], ['Siphon Feed', 'Defeating a hostile with this mount vents 14 heat and grants +24 barrier (up to 95); +12% heat per shot.'], 1650, { wrole: 'finish', traits: ['ocean', 'breakfast'], scol: [0xffb0c8, 0x8dff6a], wm: { heat: 1.12, glaze: true } }),
+  E('m_scoville', 'wmod', ['Ghost Pepper', 'The spicier your stove runs, the harder this hand serves — up to 45% more oomph near the top! Adds extra spice too.'], ['Redline Chamber', 'Scales this mount up to +45% damage as heat climbs toward capacity; +20% heat generated.'], 1750, { wrole: 'finish', traits: ['spicy'], scol: [0xff3a1a, 0xff4020], wm: { heat: 1.2, scoville: true } }),
+  E('m_echo', 'wmod', ['Chef’s Encore', 'Every fifth helping — or every third close-up swing, or each second of a steady pour — lands with a grand golden flourish!'], ['Harmonic Chamber', 'Every 5th round (3rd blade swing, or 1.1 s of beam/stream fire) unleashes a 1.75x harmonic burst in 2.2 m; -8% base rate.'], 1900, { wrole: 'finish', traits: ['spicy', 'sweet'], scol: [0xffe066, 0x6ff2ff], wm: { rate: 0.92, echo: true } }),
   // ---- dash drives (override what the legs come with) ----
   E('d_none', 'dash', ['As They Come', 'Whatever the legs do naturally.'], ['Factory Drive', 'Use the chassis default.'], 0),
   E('d_boost', 'dash', ['Belly Slide', 'A long, fast, steerable skid.'], ['Boost Drive', 'Persistent steerable boost.'], 900, { dash: BOOST }),
@@ -96,55 +110,319 @@ export const EXTRA_PARTS = [
   E('pt_wood', 'pattern', ['Wood Grain', 'Carved, apparently.'], ['Grain', 'Grained surface.'], 200, { pat: 4 }),
   E('pt_leaf', 'pattern', ['Leafy', 'Rolled in the garden.'], ['Camo', 'Leaf pattern.'], 200, { pat: 5 }),
   E('pt_worn', 'pattern', ['Well Loved', 'A bit threadbare.'], ['Weathered', 'Worn surface.'], 200, { pat: 7 }),
-  // ---- flair (cosmetic, carried behind the shoulders) ----
-  E('f_none', 'flair', ['No Flair', 'Keeping it simple.'], ['None', 'Nothing carried.'], 0),
-  E('f_flag', 'flair', ['Stall Flag', 'Fly your colours.'], ['Unit Colours', 'A flag in your accent colour.'], 300, { fl: 'flag' }),
-  E('f_balloon', 'flair', ['Balloon', 'On a string. Do not let go.'], ['Sensor Balloon', 'A tethered float.'], 300, { fl: 'balloon' }),
-  E('f_lantern', 'flair', ['Paper Lantern', 'Lights the way home.'], ['Running Light', 'A hanging lamp on a pole.'], 300, { fl: 'lantern' }),
-  E('f_pennants', 'flair', ['Bunting', 'Your own little festival.'], ['Pennants', 'A string of small flags.'], 300, { fl: 'pennants' }),
-  E('f_windmill', 'flair', ['Pinwheel', 'Spins when you run.'], ['Vane', 'A spinning vane.'], 300, { fl: 'windmill' }),
-  E('f_antenna', 'flair', ['Fishing Rod', 'You never know.'], ['Whip Antenna', 'A tall whip with a tip light.'], 300, { fl: 'antenna' }),
-  E('f_bow', 'flair', ['Ribbon Bow', 'Tied on with care.'], ['Marker Panel', 'A recognition panel on a mast.'], 300, { fl: 'bow' }),
-  E('f_heart', 'flair', ['Heart Balloon', 'From an admirer at stall six.'], ['Strobe Beacon', 'A tethered locator strobe.'], 300, { fl: 'heart' }),
-  E('f_posy', 'flair', ['Posy', 'Picked this morning.'], ['Aerial Cluster', 'A bundle of short aerials.'], 300, { fl: 'posy' }),
-  // ---- worn flair: hats and scarves (market), issued kit (war) ----
-  E('f_straw', 'flair', ['Straw Hat', 'Keeps the sun off your ears.'], ['Field Cap', 'Issued headgear, peaked.'], 300, { wear: 'straw' }),
-  E('f_beret', 'flair', ['Beret and Neckerchief', 'Very continental.'], ['Garrison Cap', 'Issued headgear, soft.'], 300, { wear: 'beret' }),
-  E('f_bobble', 'flair', ['Bobble Hat and Scarf', 'Knitted by somebody who likes you.'], ['Cold Weather Cap', 'Issued headgear, lined.'], 300, { wear: 'bobble' }),
-  E('f_chef', 'flair', ['Chef Hat', 'Tall, pleated, and entirely unearned.'], ['Mess Cap', 'Issued headgear, galley pattern.'], 300, { wear: 'chef' }),
-  E('f_scarf', 'flair', ['Long Scarf', 'Stripes all the way down.'], ['Neck Shroud', 'A dust wrap for the collar ring.'], 300, { wear: 'scarf' }),
-  E('f_crown', 'flair', ['Paper Crown', 'From a cracker. Wear it all day.'], ['Command Cap', 'Issued headgear, with rank tabs.'], 300, { wear: 'crown' }),
+  // ---- banners (`flair`) and headwear (`hat`) (data in flair-data.js, builders in flair-build.js & wear.js) ----
+  ...FLAIR_PARTS,
+  ...HAT_PARTS,
   // ---- tails and mantles (data and builders in tailmantle.js) ----
   ...TM_PARTS,
 ];
 
-// A weapon as changed by the mod in the same hand.
+const clp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Cross-hand Chef's Pairings / Fire-Team Doctrines unlocked when both `ml` and `mr` carry Seasonings. */
+export const SEASON_PAIRINGS = {
+  binary: {
+    id: 'binary',
+    n: ['Sweet & Sizzle', 'Binary Catalyst'],
+    d: ['+25% combo splash oomph and size, and every combo cools 10 spice!', '+25% status-combo damage and radius; triggering a combo vents 10 heat.'],
+  },
+  primer: {
+    id: 'primer',
+    n: ['Prep & Plate', 'Primer & Hammer'],
+    d: ['Your non-infusion hand lands +15% harder with +8% sharp chance on seasoned guests!', '+15% damage and +8% crit when your non-infusion mount hits a status-afflicted hostile.'],
+  },
+  twin: {
+    id: 'twin',
+    n: ['House Special', 'Twin Calibration'],
+    d: ['+10% cool-down and 15% neater scatter across both hands.', '+10% cooling and -15% spread across both mounts.'],
+  },
+  wok: {
+    id: 'wok',
+    n: ['Wok Sizzle', 'Thermal Cascade'],
+    d: ['+22 spice capacity and 25% brisker cool-off.', '+22 heat capacity and +25% manual vent speed.'],
+  },
+  rush: {
+    id: 'rush',
+    n: ['Rush Service', 'Blitz Cadence'],
+    d: ['+14% pep refill, and dashing tops up 1 helping or trims wait on both hands!', '+14% energy regen; dashing refunds 1 mag round or 0.25 s cooldown on both mounts.'],
+  },
+  split: {
+    id: 'split',
+    n: ['Tasting Menu', 'Split Doctrine'],
+    d: ['+6% hustle and snappier aim when swapping or using both hands.', '+6% move speed and +12% tracking lock speed.'],
+  },
+};
+
+const TEMPO_MODS = new Set(['m_rapid', 'm_quick', 'm_spritz', 'm_ricochet', 'm_echo']);
+const HOT_MODS = new Set(['m_scoville', 'm_chili']);
+
+/** Resolve the active cross-hand Seasoning pairing for (`ml`, `mr`), or `null` if either hand is unseasoned.
+ * @param {any} ml @param {any} mr @returns {{ id: string, n: [string, string], d: [string, string] } | null} */
+export function seasonPairing(ml, mr) {
+  if (!ml || !mr || !ml.wm || !mr.wm || ml.id === 'm_none' || mr.id === 'm_none') return null;
+  if (ml.id === mr.id) return /** @type {any} */ (SEASON_PAIRINGS.twin);
+  if (ml.wrole === 'infuse' && mr.wrole === 'infuse') return /** @type {any} */ (SEASON_PAIRINGS.binary);
+  if ((ml.wrole === 'infuse') !== (mr.wrole === 'infuse')) return /** @type {any} */ (SEASON_PAIRINGS.primer);
+  if (HOT_MODS.has(ml.id) || HOT_MODS.has(mr.id)) return /** @type {any} */ (SEASON_PAIRINGS.wok);
+  if (TEMPO_MODS.has(ml.id) && TEMPO_MODS.has(mr.id)) return /** @type {any} */ (SEASON_PAIRINGS.rush);
+  return /** @type {any} */ (SEASON_PAIRINGS.split);
+}
+
+// Universal weapon-family adaptation: translates every Seasoning cleanly across all 9 weapon kinds with zero dead stats.
+/** @param {any} w @param {any} m @returns {HP.WeaponPart} */
 export function modWeapon(w, m) {
   const wm = m && m.wm;
-  if (!wm) return w;
-  const r = { ...w };
-  for (const k of ['dmg', 'rate', 'heat', 'range', 'speed', 'spread']) if (wm[k] && r[k]) r[k] = r[k] * wm[k];
-  if (w.wk === 'blade' && wm.spread) {
-    if (wm.spread >= 1.6) r.arc = Math.min(3.14, (r.arc || 1.2) * 1.35);
-    else if (wm.spread > 1) r.heat = r.heat * 1.12;
+  if (!wm || !w) return w;
+  /** @type {any} */
+  const r = { ...w, modId: m.id, modCol: m.scol || undefined };
+  /** @type {Record<string, any>} */
+  let rd = { ...(w.rider || {}) };
+
+  // 1. Damage & sub-explosion scaling
+  if (wm.dmg) {
+    r.dmg = +(r.dmg * wm.dmg).toFixed(2);
+    if (w.sweepSear) r.sweepSear = { ...w.sweepSear, dmg: +(w.sweepSear.dmg * wm.dmg).toFixed(1) };
+    if (w.vent) r.vent = { ...w.vent, dmg: +(w.vent.dmg * wm.dmg).toFixed(1) };
+    if (r.exo) {
+      r.exo = { ...r.exo };
+      if (r.exo.popDmg) r.exo.popDmg = +(r.exo.popDmg * wm.dmg).toFixed(1);
+      if (r.exo.beamDps) r.exo.beamDps = +(r.exo.beamDps * wm.dmg).toFixed(1);
+    }
   }
-  if (w.wk === 'lob') {
-    if (wm.speed && wm.speed !== 1) r.lob = { ...(w.lob || {}), tk: ((w.lob && w.lob.tk) || 1) / wm.speed };
-    if (wm.spread && wm.spread >= 1.6 && r.aoe) r.aoe = r.aoe * 1.24;
+
+  // 2. Rate & continuous beam tick cadence
+  if (wm.rate) {
+    if (w.wk === 'laser') {
+      r.beamRate = +(((r.beamRate || 1) * wm.rate)).toFixed(3);
+      if (w.ramp) r.ramp = { ...w.ramp, per: +(w.ramp.per * wm.rate).toFixed(3) };
+      if (!wm.heat) {
+        if (wm.rate > 1) r.heat = +(r.heat * (1 + (wm.rate - 1) * 0.56)).toFixed(2);
+        else if (wm.rate < 1 && wm.range && wm.range > 1) r.heat = +(r.heat * 1.12).toFixed(2);
+      }
+    } else if (r.rate) {
+      r.rate = +(r.rate * wm.rate).toFixed(3);
+    }
   }
-  if (wm.spread && wm.spread >= 1.6) {
-    if ((w.wk === 'shell' || w.wk === 'plasma' || w.wk === 'missile') && r.aoe) r.aoe = r.aoe * 1.22;
-    if (w.wk === 'flame') r.fl = { ...(w.fl || {}), r: ((w.fl && w.fl.r) || 0.4) * 1.35, fan: ((w.fl && w.fl.fan) || 0.16) * 1.35 };
-    if (w.wk === 'laser' || w.wk === 'rail') r.wideBeam = (r.wideBeam || 1) * 1.6;
-  } else if (wm.spread && wm.spread < 0.7 && w.wk === 'flame' && w.fl && w.fl.fan) {
-    r.fl = { ...w.fl, fan: w.fl.fan * 0.65 };
+
+  // 3. Heat & vent-on-release/reload
+  if (wm.heat && r.heat) r.heat = +(r.heat * wm.heat).toFixed(2);
+  if (wm.vent) r.modVent = (r.modVent || 0) + wm.vent;
+  if (wm.knock) {
+    r.modKnock = (r.modKnock || 1) * wm.knock;
+    if (r.shove) r.shove = +(r.shove * wm.knock).toFixed(1);
   }
-  if (wm.aoe) {
-    if (r.aoe) r.aoe = r.aoe * wm.aoe;
-    else if (wm.aoeAdd && (w.wk === 'bullet' || w.wk === 'shell' || w.wk === 'missile')) r.aoe = wm.aoeAdd;
+
+  // 4. Range (including blade slams, rushes & sweet-spots)
+  if (wm.range && r.range) {
+    r.range = +(r.range * wm.range).toFixed(2);
+    if (w.wk === 'blade') {
+      if (r.slam) r.slam = { ...r.slam, dist: +(r.slam.dist * wm.range).toFixed(2) };
+      if (r.rush) r.rush = { ...r.rush, len: +(r.rush.len * wm.range).toFixed(2), maxLen: +(r.rush.maxLen * wm.range).toFixed(2) };
+      if (r.tip) r.tip = { ...r.tip, from: +(r.tip.from * wm.range).toFixed(2) };
+    }
+    if (r.exo) {
+      r.exo = { ...r.exo };
+      if (r.exo.linkR) r.exo.linkR = +(r.exo.linkR * wm.range).toFixed(2);
+      if (r.exo.snapR && w.exotic === 'clacker') r.exo.snapR = +(r.exo.snapR * wm.range).toFixed(2);
+      if (r.exo.maxLen) r.exo.maxLen = +(r.exo.maxLen * wm.range).toFixed(2);
+    }
   }
-  if (wm.spreadAdd && w.wk === 'bullet') r.spread = (r.spread || 0) + wm.spreadAdd;
-  if (wm.rider) r.rider = { ...(w.rider || {}), ...wm.rider };
+
+  // 5. Velocity, flight time, coil charge, fork reach & blade lunge
+  if (wm.speed && wm.speed !== 1) {
+    if (r.speed) r.speed = +(r.speed * wm.speed).toFixed(2);
+    if (w.wk === 'lob') r.lob = { ...(r.lob || {}), tk: +((((r.lob && r.lob.tk) || 1) / wm.speed)).toFixed(3) };
+    if (w.wk === 'laser') {
+      if (r.fork) r.fork = { ...r.fork, r: +(r.fork.r * wm.speed).toFixed(2) };
+      if (r.refract) r.refract = { ...r.refract, r: +(r.refract.r * wm.speed).toFixed(2) };
+    }
+    if (w.wk === 'rail') {
+      if (r.charge) r.charge = +(r.charge / wm.speed).toFixed(3);
+      if (r.pull) r.pull = { ...r.pull, dist: +(r.pull.dist * wm.speed).toFixed(1) };
+    }
+    if (w.wk === 'blade') {
+      r.lunge = +(((w.lunge || 4) * wm.speed)).toFixed(1);
+      if (r.rush) r.rush = { ...r.rush, spd: Math.round((r.rush.spd || 32) * wm.speed) };
+    }
+  }
+
+  // 6. Spread, focus & per-hand crit
+  if (wm.critAdd) r.handCrit = +(((r.handCrit || 0) + wm.critAdd)).toFixed(3);
+  if (wm.spread && wm.spread !== 1) {
+    if (r.spread) r.spread = +(r.spread * wm.spread).toFixed(4);
+    if (w.wk === 'flame' && r.fl && r.fl.fan) r.fl = { ...r.fl, fan: +(r.fl.fan * wm.spread).toFixed(3) };
+    if (w.wk === 'blade' && wm.spread < 1) {
+      if (r.tip) r.tip = { ...r.tip, mul: +(r.tip.mul * 1.12).toFixed(2) };
+    } else if (w.wk === 'blade' && wm.spread > 1) {
+      r.arc = Math.min(3.14, +(((r.arc || 1.2) * (1 + (wm.spread - 1) * 0.45))).toFixed(2));
+    }
+    if ((w.wk === 'laser' || w.wk === 'rail') && wm.spread > 1) {
+      r.wideBeam = +(((r.wideBeam || 1) * wm.spread)).toFixed(2);
+    }
+  }
+  if (wm.spreadAdd && w.wk === 'bullet') r.spread = +(((r.spread || 0) + wm.spreadAdd)).toFixed(4);
+
+  // 7. Family Platter / Choke Spreader (`wm.wide`)
+  if (wm.wide) {
+    if (w.exotic === 'yoyo') {
+      r.aoe = +(((r.aoe || 1.1) * 1.4)).toFixed(2);
+      r.dmg = +(r.dmg * 1.14).toFixed(2);
+    } else switch (w.wk) {
+      case 'bullet': {
+        const n0 = w.pellets || 1, n = n0 + 2;
+        r.pellets = n;
+        r.dmg = +(r.dmg * (n0 / n) * 1.24).toFixed(2);
+        r.spread = Math.max((r.spread || 0.04) * 1.38, 0.13);
+        break;
+      }
+      case 'flame': {
+        const F = r.fl || {}, fn0 = F.n || 1, fn = fn0 + 1;
+        r.fl = { ...F, n: fn, fan: Math.max((F.fan || 0.16) * 1.25, 0.16), r: +(((F.r || 0.45) * 1.22)).toFixed(2) };
+        r.dmg = +(r.dmg * (fn0 / fn) * 1.22).toFixed(2);
+        break;
+      }
+      case 'laser': {
+        const F = r.fork;
+        r.fork = F ? { ...F, n: F.n + 1, r: Math.max(F.r, 6.5) } : { n: 1, r: 6.5, k: 0.38 };
+        r.wideBeam = +(((r.wideBeam || 1) * 1.35)).toFixed(2);
+        break;
+      }
+      case 'rail': {
+        r.wideBeam = +(((r.wideBeam || 1) * 1.7)).toFixed(2);
+        r.modTwinRail = true;
+        r.dmg = +(r.dmg * 0.72).toFixed(2);
+        break;
+      }
+      case 'blade': {
+        r.arc = Math.min(3.14, +(((r.arc || 1.25) * 1.32)).toFixed(2));
+        r.laneWid = +(((r.laneWid || 3.0) * 1.28)).toFixed(2);
+        if (r.rush) r.rush = { ...r.rush, wid: +(r.rush.wid * 1.28).toFixed(2) };
+        if (r.slam) r.slam = { ...r.slam, r: +(r.slam.r * 1.24).toFixed(2) };
+        r.dmg = +(r.dmg * 1.14).toFixed(2);
+        break;
+      }
+      case 'missile': {
+        if (r.salvoLock) r.salvoLock = { ...r.salvoLock, min: r.salvoLock.min + 1, max: r.salvoLock.max + 2 };
+        else { r.pellets = (r.pellets || 1) + 1; r.dmg = +(r.dmg * 0.64).toFixed(2); r.spread = Math.max(r.spread || 0.08, 0.14); }
+        break;
+      }
+      default: { // shell, plasma, lob
+        r.aoe = +(((r.aoe || 1.8) * 1.3)).toFixed(2);
+        r.dmg = +(r.dmg * 1.14).toFixed(2);
+        r.spread = +(((r.spread || 0.04) * 1.35)).toFixed(3);
+        if (r.lob && r.lob.n > 1) r.lob = { ...r.lob, n: r.lob.n + 1 };
+        break;
+      }
+    }
+    if (r.exo) {
+      r.exo = { ...r.exo };
+      if (w.exotic === 'puck') r.exo.maxOut = (r.exo.maxOut || 2) + 1;
+      if (w.exotic === 'tripwire') r.exo.maxPosts = (r.exo.maxPosts || 3) + 1;
+      if (w.exotic === 'kettle') r.exo.maxTags = (r.exo.maxTags || 4) + 1;
+      if (w.exotic === 'onionring') r.exo.hoopR = +(((r.exo.hoopR || 6.2) * 1.2)).toFixed(2);
+      if (w.exotic === 'ribbon') r.exo.wid = +(((r.exo.wid || 1.15) * 1.3)).toFixed(2);
+    }
+  }
+
+  // 8. Popping Crust / High-Ex Filler (`wm.blast` / `wm.aoe`)
+  if (wm.aoe || wm.blast) {
+    if (r.exo) {
+      const ak = wm.aoe || 1.24;
+      r.exo = { ...r.exo };
+      if (r.exo.hoopR) r.exo.hoopR = +(r.exo.hoopR * ak).toFixed(2);
+      if (r.exo.snapR && w.exotic === 'onionring') r.exo.snapR = +(r.exo.snapR * ak).toFixed(2);
+      if (r.exo.popR) r.exo.popR = +(r.exo.popR * ak).toFixed(2);
+    }
+    if (r.aoe && w.wk !== 'blade') r.aoe = +(r.aoe * (wm.aoe || 1.28)).toFixed(2);
+    else if (wm.aoeAdd && (w.wk === 'bullet' || w.wk === 'shell' || w.wk === 'missile' || w.wk === 'plasma')) r.aoe = wm.aoeAdd;
+    if (wm.blast) {
+      if (w.wk === 'flame') {
+        const F = r.fl || {};
+        r.fl = { ...F, r: +(((F.r || 0.45) * 1.3)).toFixed(2), every: Math.max(5, (F.every || 9) - 2), zone: F.zone ? { ...F.zone, r: +(((F.zone.r || 1.8) * 1.28)).toFixed(2) } : { type: 'burn', r: 1.9, t: 2.6, dmg: 16 } };
+      } else if (w.wk === 'laser' || w.wk === 'rail' || w.wk === 'blade') {
+        r.modBlast = w.wk === 'blade' ? 2.2 : 1.85;
+        if (r.slam) r.slam = { ...r.slam, r: +(r.slam.r * 1.28).toFixed(2) };
+      }
+    }
+  }
+
+  // 9. Bamboo Skewer / Sabot Core (`wm.pierce`)
+  if (wm.pierce) {
+    rd.pierce = true;
+    rd.ap = true;
+    r.pierceLeft = (r.pierceLeft || 0) + 1;
+    if (w.wk === 'rail' && !w.single) {
+      r.line = +(((r.line || 0) + 0.15)).toFixed(2);
+      r.modLineAmp = true;
+    } else if (w.wk === 'blade') {
+      r.breach = Math.max(r.breach || 0, 2.4);
+      r.range = +(r.range + 0.7).toFixed(2);
+      r.ap = true;
+    } else if (w.wk === 'shell' || w.wk === 'lob') {
+      r.aoe = +(((r.aoe || 2.0) * 1.14)).toFixed(2);
+    } else if (w.wk === 'flame') {
+      const F = r.fl || {};
+      r.fl = { ...F, r: +(((F.r || 0.45) * 1.18)).toFixed(2) };
+    }
+  }
+
+  // 10. Mise en Place / Speed-Loader (`wm.quick`)
+  if (wm.quick) {
+    r.modQuick = true;
+    let hadMech = false;
+    if (r.mag) {
+      hadMech = true;
+      const mid = (r.mag.win[0] + r.mag.win[1]) * 0.5, half = (r.mag.win[1] - r.mag.win[0]) * 0.7;
+      r.mag = { ...r.mag, reload: +(r.mag.reload * 0.65).toFixed(2), fumble: +(r.mag.fumble * 0.65).toFixed(2), win: [Math.max(0.12, +(mid - half).toFixed(2)), Math.min(0.92, +(mid + half).toFixed(2))] };
+    }
+    if (r.charge) {
+      hadMech = true;
+      r.charge = +(r.charge * 0.65).toFixed(3);
+      if (r.over) r.over = { ...r.over, t: +(r.over.t * 0.68).toFixed(3) };
+      if (r.hold) r.hold = +(r.hold * 0.72).toFixed(3);
+    }
+    if (r.lobCharge) { hadMech = true; r.lobCharge = { ...r.lobCharge, t: +(r.lobCharge.t * 0.65).toFixed(3) }; }
+    if (r.sunCharge) { hadMech = true; r.sunCharge = { ...r.sunCharge, t: +(r.sunCharge.t * 0.65).toFixed(3) }; }
+    if (r.salvoLock) { hadMech = true; r.salvoLock = { ...r.salvoLock, t: +(r.salvoLock.t * 0.65).toFixed(3) }; }
+    if (r.spin) { hadMech = true; r.spin = +(r.spin * 0.62).toFixed(3); }
+    if (r.whiff) { hadMech = true; r.whiff = +(1 + (r.whiff - 1) * 0.45).toFixed(2); }
+    if (r.vent) { hadMech = true; r.vent = { ...r.vent, t: +(r.vent.t * 0.7).toFixed(2) }; }
+    if (r.exo) {
+      if (r.exo.drawT) { hadMech = true; r.exo = { ...r.exo, drawT: +(r.exo.drawT * 0.65).toFixed(3) }; }
+      if (r.exo.needAng) { hadMech = true; r.exo = { ...r.exo, needAng: +(r.exo.needAng * 0.72).toFixed(2) }; }
+      if (r.exo.shrinkT) { hadMech = true; r.exo = { ...r.exo, shrinkT: +(r.exo.shrinkT * 0.72).toFixed(2) }; }
+    }
+    if (!hadMech) {
+      if (w.wk === 'laser') r.beamRate = +(((r.beamRate || 1) * 1.14)).toFixed(3);
+      else if (r.rate) r.rate = +(r.rate * 1.12).toFixed(3);
+    }
+  }
+
+  // 11. Flavor Infusions (`wm.status`: sticky, burn, chill, shock, marked)
+  if (wm.status) {
+    const effRate = w.wk === 'laser' ? 10 : Math.max(0.6, (w.rate || 1) * (w.pellets || 1) * (w.burst || 1));
+    const st0 = { ...(rd.status || {}) };
+    if (wm.status === 'sticky') { st0.sticky = Math.max(st0.sticky || 0, 4); rd.slow = Math.max(rd.slow || 0, 1.8); }
+    else if (wm.status === 'burn') st0.burn = Math.max(st0.burn || 0, Math.round(clp(26 - effRate * 1.2, 14, 28)));
+    else if (wm.status === 'chill') st0.chill = +(((st0.chill || 0) + clp(0.62 / Math.sqrt(effRate), 0.11, 0.56))).toFixed(2);
+    else if (wm.status === 'shock') st0.shock = Math.max(st0.shock || 0, 3);
+    else if (wm.status === 'marked') {
+      if (effRate <= 2.4 && w.wk !== 'laser') st0.marked = Math.max(st0.marked || 0, 4.5);
+      else r.modMarkN = w.wk === 'laser' ? 6 : Math.max(3, Math.round(effRate * 0.55));
+    }
+    if (Object.keys(st0).length) rd.status = st0;
+  }
+
+  // 12. Finishing Touches (`ricochet`, `spritz`, `crunch`, `glaze`, `scoville`, `echo`)
+  if (wm.ricochet) { r.modRicochet = true; rd.bounce = (rd.bounce || 0) + 1; rd.chain = (rd.chain || 0) + 1; }
+  if (wm.spritz) r.modSpritz = true;
+  if (wm.crunch) { r.modCrunch = true; rd.crunch = true; }
+  if (wm.glaze) { r.modGlaze = true; rd.glaze = true; }
+  if (wm.scoville) { r.modScoville = true; r.heatScale = +(((r.heatScale || 0) + 0.45)).toFixed(2); }
+  if (wm.echo) r.modEcho = true;
+
+  if (wm.rider) rd = { ...rd, ...wm.rider };
+  if (Object.keys(rd).length) r.rider = rd;
   return r;
 }
 

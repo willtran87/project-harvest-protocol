@@ -8,9 +8,14 @@ import { control, shoveK } from './control.js';
 import { inflict } from './status.js';
 import { fcue } from './framefx.js';
 import { buildTail } from '../mech/tails.js';
-import { tmExoticInit, tmExoticUpdate, tmShot, tmHit, tmSoften, tmProp, tmSpawnProvision } from './tailfx-exotic.js';
+import { tmExoticInit, tmExoticUpdate, tmShot as tailShot, tmHit as tailHit, tmSoften as tailSoften, tmProp as tailProp, tmSpawnProvision } from './tailfx-exotic.js';
+import { mtInit, mtUpdate, mtShot, mtHit, mtHurt, mtSoften, mtKill, mtProp } from './mantlefx.js';
+import { applyFlairPresence, flairWorldTick } from './flairfx.js';
 
-export { tmShot, tmHit, tmSoften, tmProp };
+export function tmShot(p, mount) { return tailShot(p, mount) * mtShot(p, mount); }
+export function tmHit(p, target, melee, isRam = false, dealtDmg = 0) { tailHit(p, target, melee, isRam, dealtDmg); mtHit(p, target, melee, isRam); }
+export function tmSoften(p, d, info = {}) { return mtSoften(p, tailSoften(p, d, info), info); }
+export function tmProp(p) { tailProp(p); mtProp(p); }
 
 const behind = (p, e) => {
   const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1;
@@ -48,12 +53,14 @@ export function tmInit(p) {
     } catch (e) { report('tailfx:lure', e); }
   }
   if (p.tm.t) tmExoticInit(p, T);
-  if (p.tm.m && M.mt === 'glide') S.dash.speed *= M.mv.dash;
-  if (p.tm.m && M.mt === 'screen') { p.barrier = Math.max(p.barrier || 0, 0) + M.mv.amt; p.tm.scr = true; }
+  if (p.tm.m) mtInit(p, M);
+  applyFlairPresence(p);
 }
 
 export function tmUpdate(p, dt, g, ctl) {
+  if (p && p.alive) flairWorldTick(p, dt, g);
   const tm = p.tm; if (!tm || (!tm.t && !tm.m) || !p.alive) return;
+  p.tmSpeed = 1; p.tmRof = 1; p.tmDmg = 1; p.tmSpread = 1; p.tmHeat = 1;
   const fx = g.fx, mech = p.mech, T = tm.t, M = tm.m, mt = mech.tail;
   const wasCd = tm.cd > 0;
   tm.cd -= dt; tm.mcd -= dt; tm.orbCd -= dt;
@@ -351,22 +358,15 @@ export function tmUpdate(p, dt, g, ctl) {
     }
   }
 
-  if (M) {
-    const v = M.mv || {};
-    if (M.mt === 'rally') { const L = (g.allies && g.allies.list) || []; for (const a of L) { if (a._tmBase === undefined) a._tmBase = a.dmg; const near = a.alive && Math.hypot(a.x - p.x, a.z - p.z) < v.r; a.dmg = a._tmBase * (near ? v.ally : 1); } }
-    else if (M.mt === 'startle' && tm.mcd <= 0) { let trig = false; for (const e of g.enemies) if (e.alive && !e.untargetable && Math.hypot(e.x - p.x, e.z - p.z) < v.near + (e.radius || 1)) { trig = true; break; }
-      if (trig) { tm.mcd = v.cd; if (mech.mantle) mech.mantle.flareT = 1; for (const e of g.enemies) if (e.alive && !e.isBoss && !(e.def && e.def.boss) && Math.hypot(e.x - p.x, e.z - p.z) < v.r + (e.radius || 1)) control(e, 'slow', v.slow); fx.ring(p.x, p.z, 0.5, v.r, 0.35, Theme.idx ? 0xffd84a : 0xbfe58a, 2); g.audio.play('shield', { vol: 0.5, pitch: 1.4 }); } }
-    else if (M.mt === 'surge') { const on = p.hp < p.maxHp * v.hp; if (on !== tm.surge) { tm.surge = on; const k = on ? 1 : -1; p.stats.speed *= Math.pow(v.speed, k); p.stats.cooling *= Math.pow(v.cool, k); if (on && mech.mantle) mech.mantle.flareT = 1; } if (on && mech.mantle) mech.mantle.flareT = Math.max(mech.mantle.flareT || 0, 0.5); }
-    else if (M.mt === 'screen') { if ((p.barrier || 0) <= 0) { if (tm.scr) { tm.scr = false; tm.mcd = v.cd; if (mech.mantle) mech.mantle.down = true; } else if (tm.mcd <= 0) { tm.scr = true; p.barrier = v.amt; if (mech.mantle) mech.mantle.down = false; g.audio.play('shield', { vol: 0.4 }); } } }
-    else if (M.mt === 'sense') { tm.pingT -= dt; if (tm.pingT <= 0) { tm.pingT = 1.2; for (const e of g.enemies) { if (!e.alive) continue; const hid = e.cloaked || (e.post && e.post.asleep) || e.dormant; if (hid && Math.hypot(e.x - p.x, e.z - p.z) < v.r) fx.ring(e.x, e.z, 0.3, (e.radius || 1) + 0.6, 0.6, Theme.idx ? 0x7ad8ff : 0xfff0a8, 1); } } }
-    else if (M.mt === 'glide' && mech.mantle && (dashing || air)) mech.mantle.flareT = Math.max(mech.mantle.flareT || 0, 0.6);
-  }
+  if (M) mtUpdate(p, dt, g, ctl);
   tm.wasDash = dashing; tm.wasAir = air; tm.wasVent = venting; tm.wasOver = !!p.overheated;
 }
 
 // the player was hit: sensor tails mark attackers, regrowth tails shed a mend orb, and gecko tails drop a wriggling lure
 export function tmHurt(p, d, info) {
-  const tm = p.tm, T = tm && tm.t; if (!T || !p.alive) return;
+  if (!p.alive || !p.tm) return;
+  mtHurt(p, d);
+  const tm = p.tm, T = tm && tm.t; if (!T) return;
   const g = p.game, v = T.tv || {}, now = g.time || 0, mt = p.mech && p.mech.tail;
 
   if (T.tl === 'spotter') {
@@ -428,7 +428,9 @@ export function tmHurt(p, d, info) {
 
 // a hostile went down: a tow hook pulls a little more out of anything that falls close by; seal provisions drop treats
 export function tmKill(p, e) {
-  const tm = p.tm, T = tm && tm.t; if (!T || !e || !p.alive) return;
+  if (!e || !p.alive || !p.tm) return;
+  mtKill(p, e);
+  const tm = p.tm, T = tm && tm.t; if (!T) return;
   const g = p.game, v = T.tv || {};
   if (T.tl === 'salvage') {
     if (Math.hypot(e.x - p.x, e.z - p.z) > v.r) return;

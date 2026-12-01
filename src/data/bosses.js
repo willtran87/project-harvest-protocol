@@ -15,7 +15,7 @@
 //              after every attack, its weak points and its broken parts are the openings; hurting it there fills the
 //              stagger meter, and a full meter downs it for `stagger.down` seconds.
 export const BOSSKIT = {
-  cap: 0.6, graceShare: 0.2, grace: 1.0, hitGap: 0.45,
+  mul: 2.05, cap: 0.88, graceShare: 0.2, grace: 1.0, hitGap: 0.45,
   // a mark that follows the player (track / chase) stops `lock` seconds before it lands. That last window is written for a
   // frame walking at `ref`; a slower frame gets proportionally longer and a faster one shorter (within min-max), so every
   // build is asked to cover the same ground in it. Measured without this: treads and heavy cores took 22-44% of such attacks.

@@ -2,7 +2,7 @@
 // Stat chips, armour matchup tags, and paired/optional slot helpers for the Kitchen / Frame Bay build screen.
 import { tx, w } from '../core/theme.js';
 import { PARTS, weaponDps } from '../mech/parts.js';
-import { EXTRA_DEFAULT, extSlotsFor } from '../mech/extras-data.js';
+import { EXTRA_DEFAULT, extSlotsFor, modWeapon } from '../mech/extras-data.js';
 import { dashName } from '../mech/frame-data.js';
 import { DEF_TEXT } from '../mech/defence-data.js';
 import { weaponClass } from '../data/tough.js';
@@ -83,17 +83,73 @@ export function partChips(p, slot, loadout, ti) {
     chip(L('Per hit', 'Dmg'), p.dmg + (p.pellets ? '×' + p.pellets : p.burst ? '×' + p.burst : lobN > 1 ? '×' + lobN : p.wk === 'laser' ? '/s' : ''), p.dmg * (p.pellets || 1) * (p.burst || 1) * (lobN || 1), q ? Q.dmg * (Q.pellets || 1) * (Q.burst || 1) * (qLobN || 1) : undefined);
     if (p.rate > 0 || (q && Q.rate > 0)) chip(L('Pace', 'Rate'), p.rate ? +(p.rate.toFixed(2)) + '/s' : L('Beam', 'Beam'), p.rate || 0, q && Q.rate ? Q.rate : undefined, false, '', 'ps');
     if (p.aoe || (q && Q.aoe)) chip(L('Splash', 'Blast'), (p.aoe || 0) + 'm', p.aoe || 0, q ? Q.aoe || 0 : undefined, false, '', 'm');
+    if (p.exotic) {
+      const exoTxt = p.exotic === 'clacker' ? L('Two-fork clack', '2-body slam')
+        : p.exotic === 'onionring' ? L(`${(p.exo && p.exo.hoopR) || 6.2}m corral ring`, `${(p.exo && p.exo.hoopR) || 6.2}m lasso hoop`)
+        : p.exotic === 'yoyo' ? L('Swing · 1.85× zip', 'Orbit · 1.85× recall')
+        : p.exotic === 'snowball' ? L('Grows up to 2.6×', '2.6× cryo boulder')
+        : p.exotic === 'puck' ? L('Bat up to 2.5×', '56m/s rally puck')
+        : p.exotic === 'tripwire' ? L(`${(p.exo && p.exo.maxPosts) || 3}-pot ribbon`, `${(p.exo && p.exo.maxPosts) || 3}-post tripwire`)
+        : p.exotic === 'kettle' ? L(`${(p.exo && p.exo.maxTags) || 4}-kettle whistle`, `${(p.exo && p.exo.maxTags) || 4}-node relay`)
+        : p.exotic === 'ribbon' ? L('Sketch & snap', 'Painted monowire')
+        : p.exotic === 'spool' ? L('Circle cocoon', 'Strafe cocoon')
+        : L('Tunnels under', 'Burrow uppercut');
+      chip(L('Trick', 'Special'), exoTxt);
+    }
   }
   if (p.kind === 'wmod') {
     const wm = p.wm || {}, qw = (q && q.wm) || {};
-    if (wm.dmg && wm.dmg !== 1) chip(L('Per hit', 'Dmg'), pct(wm.dmg), wm.dmg, qw.dmg ?? 1, false, 'main', 'mul');
+    const wp0 = /** @type {any} */ (PARTS[loadout[slot === 'mr' ? 'wr' : 'wl']]);
+    if (wp0 && wp0.kind === 'weapon' && (p.id !== 'm_none' || (q && q.id !== 'm_none'))) {
+      const mw = modWeapon(wp0, p), mq = q ? modWeapon(wp0, q) : wp0;
+      const dpA = Math.round(weaponDps(mw) * (1 + (mw.handCrit || 0))), dpB = Math.round(weaponDps(mq) * (1 + (mq.handCrit || 0)));
+      chip(L('Utensil /s', 'Mount DPS'), dpA, dpA, q ? dpB : undefined, false, 'main');
+    }
+    if (wm.status) {
+      const stTxt = wm.status === 'sticky' ? L('Sticky coat', 'STICKY')
+        : wm.status === 'burn' ? L('Sizzles', 'BURN')
+        : wm.status === 'chill' ? L('Chills → Freeze', 'CHILL')
+        : wm.status === 'shock' ? L('Fizzy zaps', 'SHOCK')
+        : L('Spotlights +30%', 'MARKED');
+      chip(L('Touch', 'Status'), stTxt);
+    }
+    if (wm.wide) {
+      const wk = wp0 && wp0.wk;
+      const wdTxt = wk === 'laser' ? L('+1 ray fork', '+1 beam fork')
+        : wk === 'flame' ? L('+1 stream', '+1 tongue')
+        : wk === 'rail' ? L('Twin lines', 'Twin traces')
+        : wk === 'blade' ? L('+32% sweep', '+32% cleave')
+        : wk === 'bullet' ? L('+2 bites', '+2 pellets')
+        : L('+30% splash', '+30% blast');
+      chip(L('Shape', 'Spread'), wdTxt);
+    }
+    if (wm.blast) {
+      const wk = wp0 && wp0.wk;
+      if (wk === 'blade') chip(L('Splash', 'Blast'), L('2.2m thump', '2.2m shockwave'));
+      else if (wk === 'laser' || wk === 'rail') chip(L('Splash', 'Blast'), L('1.9m pop', '1.9m burst'));
+      else if (wm.aoe && wm.aoe !== 1) chip(L('Splash size', 'Blast area'), pct(wm.aoe), wm.aoe, qw.aoe ?? 1, false, '', 'mul');
+    } else if (wm.aoe && wm.aoe !== 1) {
+      chip(L('Splash size', 'Blast area'), pct(wm.aoe), wm.aoe, qw.aoe ?? 1, false, '', 'mul');
+    }
+    if (wm.pierce) {
+      const wk = wp0 && wp0.wk;
+      chip(L('Touch', 'Effect'), wk === 'blade' ? L('Cracks lids', 'Breaches shields') : wk === 'rail' && !wp0.single ? L('+22% vs crust', '+22% guard amp') : L('Slips lids', 'Pierces & AP'));
+    }
+    if (wm.quick) chip(L('Prep', 'Cycle'), L('−35% prep wait', '−35% windup'));
+    if (wm.ricochet) chip(L('Touch', 'Effect'), L('Skips & banks', '+1 ricochet'));
+    if (wm.spritz) chip(L('Dash', 'Dash'), L('Dash: +28% · 0 spice', 'Dash: +28% · 0 heat'));
+    if (wm.crunch) chip(L('Touch', 'Effect'), L('+42% finisher', '+42% breaker'));
+    if (wm.glaze) chip(L('On tidy', 'On defeat'), L('Cools & glazes', 'Vent + barrier'));
+    if (wm.scoville) chip(L('Stove', 'Redline'), L('Up to +45% hot', 'Up to +45% redline'));
+    if (wm.echo) chip(L('Flourish', 'Cadence'), L('5th: Encore!', '5th: 1.75× burst'));
+    if (wm.critAdd) chip(L('Sharp', 'Crit'), signed(Math.round(wm.critAdd * 100), '%'), wm.critAdd, qw.critAdd ?? 0, false, '', 'pct');
+    if (wm.dmg && wm.dmg !== 1) chip(L('Per hit', 'Dmg'), pct(wm.dmg), wm.dmg, qw.dmg ?? 1, false, '', 'mul');
     if (wm.rate && wm.rate !== 1) chip(L('Serving speed', 'Rate'), pct(wm.rate), wm.rate, qw.rate ?? 1, false, '', 'mul');
     if (wm.heat && wm.heat !== 1) chip(w('heat'), pct(wm.heat), wm.heat, qw.heat ?? 1, true, '', 'mul');
     if (wm.range && wm.range !== 1) chip(L('Reach', 'Range'), pct(wm.range), wm.range, qw.range ?? 1, false, '', 'mul');
     if (wm.speed && wm.speed !== 1) chip(L('Pace', 'Velocity'), pct(wm.speed), wm.speed, qw.speed ?? 1, false, '', 'mul');
     if (wm.spread && wm.spread !== 1) chip(L('Scatter', 'Spread'), pct(wm.spread), wm.spread, qw.spread ?? 1, true, '', 'mul');
-    if (wm.aoe && wm.aoe !== 1) chip(L('Splash size', 'Blast area'), pct(wm.aoe), wm.aoe, qw.aoe ?? 1, false, 'main', 'mul');
-    if (wm.rider) {
+    if (!wm.pierce && !wm.status && wm.rider) {
       if (wm.rider.slow) chip(L('Touch', 'Effect'), `${L('Sticky', 'Slow')} ${wm.rider.slow}s`);
       if (wm.rider.pierce) chip(L('Touch', 'Effect'), L('Skewers', 'Pierces'));
     }
@@ -153,10 +209,19 @@ export function partChips(p, slot, loadout, ti) {
     if (p.tv.cd) chip(L('Ready every', 'Cooldown'), p.tv.cd + 's', p.tv.cd, Q.tv && Q.tv.cd, true, '', 's');
   }
   if (p.kind === 'mantle' && p.mv) {
-    if (p.mv.amt) chip(L('Glaze', 'Screen'), p.mv.amt, p.mv.amt, Q.mv && Q.mv.amt);
+    if (p.mv.dmg) chip(L('Per hit', 'Dmg'), p.mv.dmg, p.mv.dmg, Q.mv && Q.mv.dmg, false, p.mv.cd ? '' : 'main');
+    if (p.mv.amt || p.mv.barrier) {
+      const a0 = p.mv.amt || p.mv.barrier, b0 = Q.mv && (Q.mv.amt || Q.mv.barrier);
+      chip(L('Glaze', 'Screen'), a0, a0, b0);
+    }
     if (p.mv.dash) chip('Dash', pct(p.mv.dash), p.mv.dash, (Q.mv && Q.mv.dash) ?? 1, false, 'main', 'mul');
     if (p.mv.ally) chip(L('Friends', 'Allies'), pct(p.mv.ally), p.mv.ally, (Q.mv && Q.mv.ally) ?? 1, false, 'main', 'mul');
-    if (p.mv.cd) chip(L('Ready every', 'Cooldown'), p.mv.cd + 's', p.mv.cd, Q.mv && Q.mv.cd, true, 'main', 's');
+    if (p.mv.rof) chip(L('Flurry', 'Burst rate'), pct(p.mv.rof), p.mv.rof, (Q.mv && Q.mv.rof) ?? 1, false, '', 'mul');
+    if (p.mv.r) chip(L('Reach', 'Radius'), p.mv.r + 'm', p.mv.r, Q.mv && Q.mv.r, false, '', 'm');
+    if (p.mv.cd || p.mv.period) {
+      const c0 = p.mv.cd || p.mv.period, c1 = Q.mv && (Q.mv.cd || Q.mv.period);
+      chip(L('Ready every', 'Cooldown'), c0 + 's', c0, c1, true, 'main', 's');
+    }
   }
   if ((p.kind === 'shoulder' || p.kind === 'tail' || p.kind === 'mantle' || p.kind === 'tune' || p.kind === 'perk') && p.mod) {
     const md = p.mod, qm = (q && q.mod) || {};

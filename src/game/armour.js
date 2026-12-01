@@ -118,7 +118,7 @@ export function armourIntake(e, d, info, raw) {
     if (frontal ? side > 0 && (cls !== 'area' || info.kind === 'flame') && !bare : true) { // a shield's guard is its front, and blasts and lobs go round it (a jet of flame does not); any other guard is all round
       k *= frontal ? G.block : side < 0 ? G.backThrough : G.through; blocked = side >= 0;
       const farCut = e._farHitT > t && cls === 'rapid' ? 0.5 : 1;
-      gd.v -= raw * (G.drain[cls] || 1) * farCut * (e.apT > t ? 2 : 1); gd.hitAt = t; gd.fill = false; broke = gd.v <= 0;
+      gd.v -= raw * (G.drain[cls] || 1) * farCut * (e.apT > t ? 2 : 1) * (e._crunchT > t ? 1.6 : 1); gd.hitAt = t; gd.fill = false; broke = gd.v <= 0;
     }
   } else if (gd) gd.hitAt = t;
   if (e.apT > t && k < 0.85) k = 0.85; // armour-piercing shots (combat._status sets apT) mostly ignore plate and guard
@@ -214,12 +214,12 @@ export function priorityTarget(g, reach = 26) {
 
 // Per-mission bookkeeping: reward caps (nothing here can be farmed) and the squad events raised by tactics.
 export class Armour {
-  constructor(game) { this.g = game; this.paid = { guard: 0, flank: 0, leader: 0, wall: 0 }; }
+  constructor(game) { this.g = game; this.paid = { guard: 0, flank: 0, leader: 0, wall: 0, reflect: 0, airpop: 0 }; }
   // true when the reward was given. `own`: the caller pays it out itself (the drop of a flank kill)
   pay(kind, e, own) {
     const W = ARMOUR.reward[kind], g = this.g;
-    if (!W || this.paid[kind] >= W.cap) return false;
-    this.paid[kind]++;
+    if (!W || (this.paid[kind] || 0) >= W.cap) return false;
+    this.paid[kind] = (this.paid[kind] || 0) + 1;
     if (!own && W.scrap && g.dropScrap) g.dropScrap(e.x, e.z, W.scrap * (1 + (g.tier || 0) * 0.06));
     return true;
   }

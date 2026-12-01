@@ -183,14 +183,14 @@ const OWN = {
   sundae_giraffe: ['head_giraffe', 'core_parfait'], matcha_frog: ['head_frog'],
 };
 const WTRAIT = {
-  spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue', 'w_salsa', 'w_canister', 'w_gauss'],
-  sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow', 'w_taro', 'w_custard', 'w_taffy', 'w_gelato', 'w_pocky', 'w_prism', 'w_brule'],
-  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk', 'w_magnum', 'w_bunker'],
-  bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade', 'w_tender', 'w_torch', 'w_siegegun'],
-  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz', 'w_pinball'],
-  street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy', 'w_lash', 'w_dimsum', 'w_torpedo', 'w_cutter'],
-  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex'],
-  fresh: ['w_pea', 'w_slicer', 'w_melon'],
+  spicy: ['w_flame', 'w_chili', 'w_wok', 'w_auto', 'w_tesla', 'w_fondue', 'w_salsa', 'w_canister', 'w_gauss', 'w_tripwire'],
+  sweet: ['w_plasma', 'w_honey', 'w_micro', 'w_hive', 'w_gumball', 'w_popcandy', 'w_fortune', 'w_snow', 'w_taro', 'w_custard', 'w_taffy', 'w_gelato', 'w_pocky', 'w_prism', 'w_brule', 'w_yoyo', 'w_snowball', 'w_spool'],
+  breakfast: ['w_chain', 'w_egg', 'w_rail', 'w_blade', 'w_whisk', 'w_magnum', 'w_bunker', 'w_puck'],
+  bakery: ['w_cannon', 'w_boomer', 'w_rocket', 'w_grenade', 'w_tender', 'w_torch', 'w_siegegun', 'w_ribbon'],
+  snack: ['w_flak', 'w_burst', 'w_needle', 'w_grater', 'w_fizz', 'w_pinball', 'w_onionring'],
+  street_food: ['w_lance', 'w_skewer', 'w_meatball', 'w_gravy', 'w_lash', 'w_dimsum', 'w_torpedo', 'w_cutter', 'w_clacker'],
+  ocean: ['w_laser', 'w_pop', 'w_straw', 'w_vortex', 'w_kettle'],
+  fresh: ['w_pea', 'w_slicer', 'w_melon', 'w_mole'],
 };
 const ATRAIT = { arms_shield: ['bakery', 'sweet'], arms_mitt: ['bakery', 'breakfast'], arms_cannoli: ['sweet', 'bakery'] };
 const BTRAIT = {
@@ -391,7 +391,7 @@ export function traitCounts(parts) {
   return n;
 }
 export function applySets(stats) {
-  const P = stats.parts, list = [P.head, P.core, P.arms, P.legs, P.wl, P.wr, P.bl, P.br, P.sl, P.sr, P.tail, P.mantle].filter(Boolean);
+  const P = stats.parts, list = [P.head, P.core, P.arms, P.legs, P.wl, P.wr, P.bl, P.br, P.sl, P.sr, P.ml, P.mr, P.tail, P.mantle].filter(Boolean);
   const counts = traitCounts(list);
   stats.sets = [];
   stats.sigs = {}; for (const p of [P.head, P.core]) if (p.sigKey) stats.sigs[p.sigKey] = (stats.sigs[p.sigKey] || 0) + 1;

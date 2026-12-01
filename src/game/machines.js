@@ -20,10 +20,22 @@ export const MACHINES = {
     else { top.cbox(C.P.cloth1, 1.2, 0.7, 1.4, 0, 0, 0, 0.14); top.cyl(0xfff2c8, 0.3, 0.36, 2.0, 10, 0, 0.05, 1.3, H); top.torus(0xffd84a, 0.36, 0.08, 0, 0.05, 2.3, 0, 0, 0, 10); top.ball(C.P.food1, 0.3, 0, 0, 0.6, -0.3); }
     const m = shadow(b.build()), tm = shadow(top.build()); tm.position.y = 1.7; m.add(tm); m.position.set(p.x, 0, p.z); g.scene.add(m);
     let on = 0, cd = 0, shot = 0;
-    return { x: p.x, z: p.z, mesh: m, label: ['Mount the Pie Cannon', 'MAN THE EMPLACEMENT'],
-      ready: () => cd <= 0 || on > 0,
-      use() { if (on > 0) { on = 0.001; return; } on = 6; g.audio.play('buy'); C.say(['All aboard!', 'EMPLACEMENT MANNED']); },
+    const ob = C.W.addObstacle({
+      x: p.x, z: p.z, hx: 0.72, hz: 0.72, h: 2.3, alive: true, hp: 320, sturdy: true, _adopted: true, kind: 'turret', mesh: m,
+      colors: C.war ? [C.P.metalD, C.P.metal] : [C.P.cloth1, 0xfff2c8, 0xffd84a], scrap: 14,
+      onHit: () => on > 0,
+      onBreak: () => {
+        if (on > 0) { on = 0; g.player.x = p.x; g.player.z = p.z + 2.2; }
+        if (!C.war && g.fx.splat) g.fx.splat(p.x, p.z, 1.8, 0xff8ab0);
+        g.explode(p.x, p.z, 3.0, 110, 0, { color: C.war ? 0xffb040 : 0xffd84a });
+      },
+    });
+    return { x: p.x, z: p.z, mesh: m, r: 3.4, label: ['Mount the Pie Cannon', 'MAN THE EMPLACEMENT'],
+      ready: () => ob.alive && (cd <= 0 || on > 0),
+      gone: () => !ob.alive,
+      use() { if (!ob.alive) return; if (on > 0) { on = 0.001; return; } on = 6; g.audio.play('buy'); C.say(['All aboard!', 'EMPLACEMENT MANNED']); },
       update(dt) {
+        if (!ob.alive) return;
         cd -= dt; const pl = g.player;
         if (on > 0) {
           on -= dt; pl.x = p.x; pl.z = p.z - 0.01; pl.vx = pl.vz = 0; pl.invulnT = Math.max(pl.invulnT || 0, 0.1);
@@ -45,13 +57,27 @@ export const MACHINES = {
     if (C.war) arm.gball(C.P.glow, 2.4, 0.36, 0, 0, 0.5, -2.9); else arm.ball(C.P.food2, 0.4, 1, 0, 0.5, -2.9);
     const m = shadow(b.build()), am = shadow(arm.build()); am.position.set(0, 1.9, 0.4); m.add(am); m.position.set(p.x, 0, p.z); g.scene.add(m);
     let cd = 0, swing = 0;
-    return { x: p.x, z: p.z, mesh: m, label: ['Fling the Pudding Catapult', 'FIRE SIEGE MORTAR'], ready: () => cd <= 0,
-      use() { const pl = g.player; cd = 11; swing = 1; let dx = pl.aimPoint.x - p.x, dz = pl.aimPoint.z - p.z; const d = Math.hypot(dx, dz) || 1, k = Math.min(1, 34 / d); m.rotation.y = Math.atan2(dx, dz);
+    const ob = C.W.addObstacle({
+      x: p.x, z: p.z, hx: 1.05, hz: 1.15, h: 2.2, alive: true, hp: 300, sturdy: true, _adopted: true, kind: 'catapult', mesh: m,
+      colors: C.war ? [C.P.metalD, C.P.metal] : [C.P.wood, C.P.woodD, C.P.food2], scrap: 14,
+      onBreak: () => {
+        if (cd <= 0) {
+          const aa = m.rotation.y || rand(TAU), tx2 = p.x + Math.sin(aa) * 14, tz2 = p.z + Math.cos(aa) * 14;
+          g.proj.lob({ team: 0, x0: p.x, y0: 2.6, z0: p.z, x1: tx2, z1: tz2, T: 0.95, dmg: 200 * g.player.dmgMul(), aoe: 5.0, height: 8.5 });
+          g.fx.telegraph(tx2, tz2, 5.0, 0.95, C.war ? 0xffb040 : 0xffd84a);
+          g.floatText(p.x, 2.8, p.z, C.war ? 'MORTAR COOK-OFF' : 'Wild pudding!', C.war ? 'grim' : 'cozy');
+        }
+      },
+    });
+    return { x: p.x, z: p.z, mesh: m, r: 3.6, label: ['Fling the Pudding Catapult', 'FIRE SIEGE MORTAR'],
+      ready: () => ob.alive && cd <= 0,
+      gone: () => !ob.alive,
+      use() { if (!ob.alive) return; const pl = g.player; cd = 11; swing = 1; let dx = pl.aimPoint.x - p.x, dz = pl.aimPoint.z - p.z; const d = Math.hypot(dx, dz) || 1, k = Math.min(1, 34 / d); m.rotation.y = Math.atan2(dx, dz);
         g.proj.lob({ team: 0, x0: p.x, y0: 3, z0: p.z, x1: p.x + dx * k, z1: p.z + dz * k, T: 1.1, dmg: 260 * pl.dmgMul(), aoe: 5.5, height: 10 }); g.fx.telegraph(p.x + dx * k, p.z + dz * k, 5.5, 1.1, C.war ? 0xffb040 : 0xffd84a); g.audio.play('explode', { size: 0.8, vol: 0.5 }); g.fx.shake(0.2); },
-      update(dt) { cd -= dt; swing = Math.max(0, swing - dt * 1.2); am.rotation.x = swing * 1.3; },
+      update(dt) { if (!ob.alive) return; cd -= dt; swing = Math.max(0, swing - dt * 1.2); am.rotation.x = swing * 1.3; },
       state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
   },
-  // A crane with a load hanging over a marked spot. Lure something under it, then let go.
+  // A crane with a load hanging over a marked spot. Lure something under it, then let go (or shoot the crane to snap the line).
   crane(C, p) {
     const g = C.g, b = new Builder(C.P), a = C.rng() * TAU, tx = p.x + Math.sin(a) * 9, tz = p.z + Math.cos(a) * 9;
     b.cbox(C.war ? C.P.metalD : C.P.woodD, 1.6, 0.6, 1.6, 0, 0.3, 0, 0.06); b.box(C.war ? C.P.metal : C.P.wood, 0.4, 8, 0.4, 0, 4.3, 0); b.box(C.war ? C.P.metal : C.P.wood, 0.3, 0.3, 10, 0, 8.2, 4.4); b.box(C.war ? C.P.metalD : C.P.woodD, 0.2, 0.2, 3, 0, 7.6, -1.2, -0.5);
@@ -66,17 +92,34 @@ export const MACHINES = {
     for (const s of [-1, 1]) pb.box(C.war ? 0xffd020 : 0xe85a4a, 2.1, 0.05, 0.28, 0, 0.08, 0, 0, s * 0.785, 0);
     for (let k = 0; k < 4; k++) { const aa = k * H + 0.785; pb.cyl(col, 0.1, 0.12, 0.28, 6, Math.cos(aa) * 1.55, 0.14, Math.sin(aa) * 1.55); }
     const pad = pb.build(undefined, { shadow: false }); pad.position.set(tx, g.levelAt ? g.levelAt(tx, tz) : 0, tz); g.scene.add(pad);
-    if (C.addLabel) C.addLabel(tx, tz, 4.2, 1.8, ['Crane drop spot · lure them under', 'CRANE DROP ZONE · LURE UNDER'], col);
+    const lbl = C.addLabel ? C.addLabel(tx, tz, 4.2, 1.8, ['Crane drop spot · lure them under', 'CRANE DROP ZONE · LURE UNDER'], col) : null;
     let cd = 0, fall = -1;
-    return { x: p.x, z: p.z, mesh: m, label: ['Drop the crane load', 'RELEASE CRANE LOAD'], ready: () => cd <= 0 && fall < 0,
-      use() { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('warn1', { vol: 0.6 }); },
+    const dropNow = () => { if (fall < 0 && cd <= 0 && load.visible) { fall = 0; g.fx.telegraph(tx, tz, 4.2, 0.55, 0xff4030); g.audio.play('warn1', { vol: 0.6 }); } };
+    const clearExtra = () => { load.visible = false; mark.visible = false; pad.visible = false; if (lbl) lbl.live = false; if (load.parent) g.scene.remove(load); if (pad.parent) g.scene.remove(pad); };
+    const ob = C.W.addObstacle({
+      x: p.x, z: p.z, hx: 0.85, hz: 0.85, h: 8.2, alive: true, hp: 520, sturdy: true, _adopted: true, kind: 'crane', mesh: m,
+      colors: C.war ? [C.P.metal, C.P.metalD] : [C.P.wood, C.P.woodD], scrap: 18,
+      onHit: (d, o2) => {
+        if (cd <= 0 && fall < 0 && o2.hp - d < 360) {
+          dropNow();
+          g.floatText(p.x, 4.2, p.z, C.war ? 'WINCH LINE SNAPPED' : 'Rope snapped!', C.war ? 'grim' : 'cozy');
+        }
+        return false;
+      },
+      onBreak: () => { if (cd <= 0 && fall < 0) dropNow(); else if (fall < 0) clearExtra(); },
+    });
+    return { x: p.x, z: p.z, mesh: m, r: 3.4, label: ['Drop the crane load', 'RELEASE CRANE LOAD'],
+      ready: () => ob.alive && cd <= 0 && fall < 0,
+      gone: () => !ob.alive && fall < 0,
+      use() { if (ob.alive) dropNow(); },
       update(dt) {
         cd -= dt;
         if (fall >= 0) { fall += dt; load.position.y = Math.max(0.8, 6.4 - fall * fall * 22);
-          if (load.position.y <= 0.8) { fall = -1; cd = 18; g.explode(tx, tz, 4.6, 340 * g.player.dmgMul(), 0, { color: C.war ? 0xffb040 : 0xffd84a }); C.wreck(tx, tz, 4.6, 400); if (Math.hypot(g.player.x - tx, g.player.z - tz) < 4) C.hurt(g.player, 40, tx, tz); g.fx.shake(0.6); g.hitstop(0.05); g.dropScrap(tx, tz, 12); }
-        } else if (cd > 0) load.position.y = clamp(0.8 + (1 - cd / 18) * 5.6 * 1.2, 0.8, 6.4); // winching back up
+          if (load.position.y <= 0.8) { fall = -1; cd = 18; g.explode(tx, tz, 4.6, 340 * g.player.dmgMul(), 0, { color: C.war ? 0xffb040 : 0xffd84a }); C.wreck(tx, tz, 4.6, 400); if (Math.hypot(g.player.x - tx, g.player.z - tz) < 4) C.hurt(g.player, 40, tx, tz); g.fx.shake(0.6); g.hitstop(0.05); g.dropScrap(tx, tz, 12); if (!ob.alive) clearExtra(); }
+        } else if (!ob.alive) { if (load.visible) clearExtra(); return; }
+        else if (cd > 0) load.position.y = clamp(0.8 + (1 - cd / 18) * 5.6 * 1.2, 0.8, 6.4); // winching back up
         else load.position.y = 6.4 + Math.sin(g.time * 1.3) * 0.12;
-        mark.material.opacity = cd <= 0 ? 0.5 : 0.15;
+        if (ob.alive) mark.material.opacity = cd <= 0 ? 0.5 : 0.15;
       },
       extra: [load, mark, pad], state: () => (cd > 0 ? Math.ceil(cd) + 's' : '') };
   },
@@ -95,10 +138,19 @@ export const MACHINES = {
   },
   // Park here for three quiet seconds and it puts a third of your hull back. Twice.
   repair(C, p) {
-    const g = C.g, b = new Builder(C.P);
+    const g = C.g, b = new Builder(C.P), posts = [];
     b.cyl(C.war ? C.P.metalD : C.P.stoneD, 3.0, 3.1, 0.14, 16, 0, 0.07, 0);
-    for (let i = 0; i < 4; i++) { const a = i * H + 0.78; if (C.war) { b.box(C.P.metal, 0.3, 2.4, 0.3, Math.cos(a) * 2.8, 1.2, Math.sin(a) * 2.8); b.gball(C.P.glow2, 2.4, 0.2, 0, Math.cos(a) * 2.8, 2.6, Math.sin(a) * 2.8); } else { b.cyl(C.P.woodD, 0.12, 0.14, 2.4, 6, Math.cos(a) * 2.8, 1.2, Math.sin(a) * 2.8); b.ball(0xffd84a, 0.24, 0, Math.cos(a) * 2.8, 2.6, Math.sin(a) * 2.8); } }
     const m = shadow(b.build()); m.position.set(p.x, 0, p.z); g.scene.add(m);
+    for (let i = 0; i < 4; i++) {
+      const a = i * H + 0.78, px = p.x + Math.cos(a) * 2.8, pz = p.z + Math.sin(a) * 2.8;
+      if (!C.inside(px, pz)) continue;
+      const pb = new Builder(C.P);
+      if (C.war) { pb.box(C.P.metal, 0.3, 2.4, 0.3, 0, 1.2, 0); pb.gball(C.P.glow2, 2.4, 0.2, 0, 0, 2.6, 0); }
+      else { pb.cyl(C.P.woodD, 0.12, 0.14, 2.4, 6, 0, 1.2, 0); pb.ball(0xffd84a, 0.24, 0, 0, 2.6, 0); }
+      const pm = shadow(pb.build()); pm.position.set(px, 0, pz); g.scene.add(pm);
+      posts.push(pm);
+      C.W.addObstacle({ x: px, z: pz, hx: 0.26, hz: 0.26, h: 2.6, alive: true, hp: 110, _adopted: true, kind: 'dpost', mesh: pm, sparks: C.war, colors: C.war ? [C.P.metal, C.P.glow2] : [C.P.woodD, 0xffd84a], scrap: 2 });
+    }
     const mark = C.marker(p.x, p.z, 3, C.war ? 0x49ff8a : 0x8dff6a, 0.4);
     let uses = 2, hold = 0;
     return { x: p.x, z: p.z, mesh: m, auto: true, label: ['Tea break: stand still to mend', 'REPAIR BAY: HOLD POSITION'], ready: () => uses > 0,
@@ -110,7 +162,7 @@ export const MACHINES = {
         if (inK && Math.random() < dt * 10) g.fx.sparks(pl.x + rand(-1, 1), 0.4, pl.z + rand(-1, 1), 1, C.war ? 0x49ff8a : 0x8dff6a, 3);
         if (hold >= 3) { hold = 0; uses--; pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * 0.34); g.fx.ring(p.x, p.z, 0.5, 4, 0.5, 0x8dff6a, 2.2); g.audio.play('buy'); C.say(['Good as new!', 'HULL RESTORED']); }
       },
-      extra: [mark], gone: () => uses <= 0, state: () => (hold > 0 ? Math.round((hold / 3) * 100) + '%' : uses > 0 ? '×' + uses : '') };
+      extra: [mark, ...posts], gone: () => uses <= 0, state: () => (hold > 0 ? Math.round((hold / 3) * 100) + '%' : uses > 0 ? '×' + uses : '') };
   },
 };
 
@@ -180,21 +232,31 @@ export const NEUTRALS = {
       list: () => (e && e.alive ? [e] : []),
       update(dt) {
         if (state === 0) {
-          if (!expd && g.state === 'play' && g.frames && g.frames.expect) { expd = g.tier >= 6 ? 'heavy' : 'grunt'; g.frames.expect(expd); } // its frame is made ready before it turns up (framepool.js)
+          if (!expd && g.state === 'play' && g.frames && g.frames.expect) { expd = g.tier >= 6 ? 'x_heavy' : 'x_grunt'; g.frames.expect(expd); } // its frame is made ready before it turns up (framepool.js)
           if (g.state !== 'play' || g.time < 26 + C.rng() * 0.01) return true;
           if (expd && g.frames) { g.frames.unexpect(expd); expd = null; }
           state = 1; const p = g.world.spawnPoint(g.player.x, g.player.z, 16, 24);
           g.fx.spawnBeam(p.x, p.z, C.war ? 0xb07aff : 0xffd84a); g.audio.play('warn1', { vol: 0.8 });
           g.banner(['A sleepwalker wanders in, half awake!', 'ROGUE FRAME // HALF WOKEN // HOSTILE TO ALL'], 'warn', 2.6);
-          const type = g.tier >= 6 ? 'heavy' : 'grunt';
-          try { e = new Enemy(g, type, p.x, p.z, { rival: true }); } catch (err) { e = null; state = 3; return true; }
-          e.rival = true; e.maxHp = e.hp = (e.hp || 300) * 2.6; e.hp0 = e.hp; e.name = ['Sleepwalker', 'Rogue Frame'];
+          const type = g.tier >= 6 ? 'x_heavy' : 'x_grunt';
+          try { e = new Enemy(g, type, p.x, p.z, { rival: true, plain: true }); } catch (err) { e = null; state = 3; return true; }
+          e.rival = true; e.maxHp = e.hp = (e.hp || 300) * 1.9; e.hp0 = e.hp; e.name = ['Sleepwalker', 'Rogue Frame'];
           mark = neutralMark(C, (e.radius || 1.2) + 1.3, 5.2);
           return true;
         }
         if (state === 1 && e) {
           if (mark) { mark.position.set(e.x, e.gy || 0, e.z); mark.rotation.y = g.time * 1.4; }
-          if (!e.alive) { unmark(); state = 2; g.dropScrap(e.x, e.z, 90); g.zones.orb(e.x, e.z); g.stats.scrap += 60; g.floatText(e.x, 4.4, e.z, C.tx(['Sleepwalker woken! +60', 'ROGUE WOKEN +60']), C.war ? 'grim' : 'cozy'); C.note('rival'); return true; }
+          if (!e.alive) {
+            unmark(); state = 2; g.dropScrap(e.x, e.z, 90); g.zones.orb(e.x, e.z); g.stats.scrap += 60;
+            const sv = g.app && g.app.save;
+            if (sv && Array.isArray(sv.owned) && !sv.owned.includes('f_viking_croissant')) {
+              sv.owned.push('f_viking_croissant');
+              g.banner(['Picked up the Sleepwalker’s Pastry Horns!', 'SALVAGED: RAIDER CREST'], 'info', 2.8);
+            }
+            g.floatText(e.x, 4.4, e.z, C.tx(['Sleepwalker woken! +60', 'ROGUE WOKEN +60']), C.war ? 'grim' : 'cozy');
+            C.note('rival');
+            return true;
+          }
           e.update(dt);
           // it has no friends: it shoots at whatever hostile is nearest as well
           shotT -= dt;

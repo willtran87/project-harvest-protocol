@@ -8,7 +8,8 @@ import { TOUGH } from '../data/tough.js';
 import { ccImmune } from './control.js';
 
 const MAX = 40;
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _u = new THREE.Vector3(), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color();
+const upRange = (attr, cnt) => { attr.clearUpdateRanges(); attr.addUpdateRange(0, cnt); attr.needsUpdate = true; };
 
 export class HpBars {
   constructor(game) {
@@ -31,13 +32,15 @@ export class HpBars {
       const y = (e.gy || 0) + (e.y || 0) + 2.7 + r * 1.5;
       // start at the bar's left end: step back half its width along the camera's right axis
       _p.set(-w / 2, 0, 0).applyQuaternion(_q); _p.x += e.x; _p.y += y; _p.z += e.z;
-      _s.set(w + 0.1, h + 0.1, 1); _m.compose(_p.clone().add(new THREE.Vector3(-0.05, 0, 0).applyQuaternion(_q)), _q, _s);
+      _u.set(-0.05, 0, 0).applyQuaternion(_q).add(_p);
+      _s.set(w + 0.1, h + 0.1, 1); _m.compose(_u, _q, _s);
       this.back.setMatrixAt(nb, _m); this.back.setColorAt(nb, _c.setHex(ccImmune(e) ? (war ? 0x6a86a0 : 0x8a7aa8) : war ? 0x343a44 : 0x3a2420)); nb++; // (a cooler backing while an elite shrugs off stuns: control.js) (slate, not black, in the war layer: a black backing vanished into the floor)
       const seg = w / marks, gap = 0.05, reel = e.reelT > (g.time || 0);
       for (let i = 0; i < marks; i++) {
         const k = Math.max(0, Math.min(1, hf * marks - i)); if (k <= 0) continue;
-        const o = new THREE.Vector3(i * seg + gap / 2, 0, 0).applyQuaternion(_q);
-        _s.set((seg - gap) * k, h, 1); _m.compose(new THREE.Vector3(_p.x + o.x, _p.y + o.y, _p.z + o.z), _q, _s);
+        _u.set(i * seg + gap / 2, 0, 0).applyQuaternion(_q);
+        _v.set(_p.x + _u.x, _p.y + _u.y, _p.z + _u.z);
+        _s.set((seg - gap) * k, h, 1); _m.compose(_v, _q, _s);
         this.fill.setMatrixAt(nf, _m);
         // the segment being eaten is hot; the rest are the layer's hostile colour; a reeling frame flashes white
         const hot = k < 1;
@@ -61,8 +64,8 @@ export class HpBars {
     }
     this.back.count = nb; this.fill.count = nf;
     this.back.material.opacity = 0.85; // a solid dark backing: the empty part of the bar has to read as empty, on pale floors too
-    if (nb) { this.back.instanceMatrix.needsUpdate = true; if (this.back.instanceColor) this.back.instanceColor.needsUpdate = true; }
-    if (nf) { this.fill.instanceMatrix.needsUpdate = true; if (this.fill.instanceColor) this.fill.instanceColor.needsUpdate = true; }
+    if (nb) { upRange(this.back.instanceMatrix, nb * 16); if (this.back.instanceColor) upRange(this.back.instanceColor, nb * 3); }
+    if (nf) { upRange(this.fill.instanceMatrix, nf * 16); if (this.fill.instanceColor) upRange(this.fill.instanceColor, nf * 3); }
   }
   dispose() { for (const m of [this.back, this.fill]) { if (m.parent) m.parent.remove(m); m.material.dispose(); m.dispose(); } this.back.geometry.dispose(); }
 }

@@ -22,9 +22,13 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** @param {number} x @param {number} y */
 export const dith = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
 
+/** @type {Int32Array[]} */
+const _bufPool = [];
 /** @type {Int32Array} */
 let L = new Int32Array(N).fill(-1);
-export const fresh = () => new Int32Array(N).fill(-1);
+export const fresh = () => { const b = _bufPool.pop() || new Int32Array(N); b.fill(-1); return b; };
+/** @param {Int32Array} b */
+export const giveBuf = (b) => { if (b && _bufPool.length < 16) _bufPool.push(b); };
 /** @param {Int32Array} buf */
 export const setBuf = (buf) => { const prev = L; L = buf; return prev; };
 export const getBuf = () => L;
@@ -71,7 +75,7 @@ export function line(x0, y0, x1, y1, c, w = 1) {
  * @param {() => void} fn @param {number} [k] @param {number} [rim] */
 export function figure(fn, k = 0.3, rim = 0) {
   const keep = L, me = (L = fresh()); fn(); L = keep;
-  const out = me.slice();
+  const out = _bufPool.pop() || new Int32Array(N); out.set(me);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     if (me[y * S + x] >= 0) continue;
     const a = x > 0 ? me[y * S + x - 1] : -1, b = x < S - 1 ? me[y * S + x + 1] : -1, c = y > 0 ? me[(y - 1) * S + x] : -1, d = y < S - 1 ? me[(y + 1) * S + x] : -1;
@@ -82,6 +86,7 @@ export function figure(fn, k = 0.3, rim = 0) {
     }
   }
   for (let i = 0; i < N; i++) if (out[i] >= 0) L[i] = out[i];
+  giveBuf(me); giveBuf(out);
 }
 
 /** Two-tone dithered wall gradient. @param {number} top @param {number} bottom */

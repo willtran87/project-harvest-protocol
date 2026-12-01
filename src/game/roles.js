@@ -21,6 +21,7 @@ import { report, DEBUG } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { tele, teleColor } from './telegraph.js';
 import { registerMoves, mvKit as K, SIEGE, SUPPRESS, SNIPE, ROLE } from './moves.js';
+import { epLobOpts } from './enemyproj.js';
 
 // ?roles=off in the address plays as it did before these jobs existed, for before-and-after measurement on one build
 export const ROLES_OFF = typeof window !== 'undefined' && !!window.location && /[?&]roles=off/.test(window.location.search);
@@ -130,7 +131,7 @@ function siege(e, g, dt, tgt, dist, active) {
       for (const k of [0, 0.6, -0.6, 1.2, -1.2, 2.2]) { const cx = tgt.x + Math.sin(a0 + k) * r, cz = tgt.z + Math.cos(a0 + k) * r; if (g.world.inside(cx, cz)) { x = cx; z = cz; break; } }
     }
     const p = e.mech ? e.mech.backPort(0, _v) : _v.set(e.x, 2, e.z), h = tele(g).circle(x, z, C.r, C.warn, 'blast', null);
-    const L = g.proj.lob({ team: 1, x0: p.x, y0: p.y, z0: p.z, x1: x, z1: z, T: C.warn, dmg: C.dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1), aoe: C.r, hitR: Math.max(0.9, C.r - 1.1), height: C.h, over: C.over, mark: h });
+    const L = g.proj.lob(epLobOpts(e, { team: 1, x0: p.x, y0: p.y, z0: p.z, x1: x, z1: z, T: C.warn, dmg: C.dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1), aoe: C.r, hitR: Math.max(0.9, C.r - 1.1), height: C.h, over: C.over, mark: h }));
     if (!L) h.cancel();
     g.audio.playAt('mortar', e.x, e.z, { vol: 0.5 }); g.fx.smoke(p.x, p.y, p.z, 2, 0.4); if (e.mech) e.mech.backFire(0.9); e.tellT = Math.max(e.tellT, 0.25);
     S.n++; S.t = C.beat * (painted ? ROLE.spot.beat : 1);

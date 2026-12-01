@@ -29,15 +29,15 @@ export const WING = {
   call: { every: 0.5, gap: 10, mark: 4, r: 24 }, // it calls the formation's priority target: looked for this often, called at most every `gap` s, marked for `mark` s, within r of you
   pin: { r: 18, stand: 5.5, hull: 0.35, T: 6, rest: 8 }, // it holds a shield-bearer's front (stands this close, so the bearer turns to it) for T seconds while you go round, then rests; not while its own hull is under this share
   lineGap: 28,                   // seconds between its spoken lines, so it never chatters
-  loadout: { legs: 'legs_biped', core: 'core_bento', head: 'head_radar', arms: 'arms_bao', wl: 'w_auto', wr: 'w_burst' }, // its own frame: a sous chef's lunchbox on legs
+  loadout: { legs: 'legs_biped', core: 'core_bento', head: 'head_radar', arms: 'arms_bao', wl: 'w_auto', wr: 'w_burst', hat: 'f_chef', flair: 'f_flag', mantle: 'mt_banner' }, // its own frame: a sous chef's lunchbox on legs
   scale: 0.8,
 };
 export const wingNumber = (g) => { const id = g && g.mission && g.mission.id; return id ? +String(id).slice(1) || 0 : 0; };
 export const wingStanding = (g) => !!g && !g.bare && !(g.mission && g.mission.bare) && wingNumber(g) >= WING.from;
 
 const LOADOUTS = [
-  { legs: 'legs_biped', core: 'core_berry', head: 'head_std', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle' },
-  { legs: 'legs_rj', core: 'core_light', head: 'head_radar', arms: 'arms_light', wl: 'w_burst', wr: 'w_auto' },
+  { legs: 'legs_biped', core: 'core_berry', head: 'head_std', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle', mantle: 'mt_bat', flair: 'f_pennants' },
+  { legs: 'legs_rj', core: 'core_light', head: 'head_radar', arms: 'arms_light', wl: 'w_burst', wr: 'w_auto', hat: 'f_tea_towel_head', mantle: 'mt_fin' },
 ];
 const _v = new THREE.Vector3();
 

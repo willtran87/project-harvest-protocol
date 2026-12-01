@@ -121,6 +121,18 @@ export function buildCandleCakePiece(layerOverride) {
             const a = (p / shells) * TAU;
             b.ball(0xfffaf2, 0.025, 2, Math.cos(a) * tr.r * 0.99, tr.y0 + tr.h + 0.006, Math.sin(a) * tr.r * 0.99, 1.35, 0.72, 0.95);
           }
+          // Piped Lambeth buttercream drop-rosettes & metallic sugar-pearl dragées at each swag junction
+          for (let sw = 0; sw < tr.swagN; sw++) {
+            const sa = (sw / tr.swagN) * TAU;
+            const rx = Math.cos(sa) * tr.r * 1.022;
+            const rz = Math.sin(sa) * tr.r * 1.022;
+            const ry = tr.y0 + tr.h - 0.035;
+            b.ball(sw % 2 === 0 ? 0xffd2de : 0xfff6e4, 0.024, 1, rx, ry, rz);
+            setMatClass(2);
+            b.ball(0xf2ca68, 0.010, 1, rx * 1.012, ry, rz * 1.012);
+            b.ball(0xf2ca68, 0.0085, 1, Math.cos(sa + Math.PI / tr.swagN) * tr.r * 1.02, tr.y0 + tr.h - 0.142, Math.sin(sa + Math.PI / tr.swagN) * tr.r * 1.02);
+            setMatClass(6);
+          }
           setMatClass(-1);
 
           for (let ci = 0; ci < tr.n; ci++) {
@@ -183,41 +195,134 @@ export function buildCandleCakePiece(layerOverride) {
             });
           }
         }
+        // Spun-sugar miniature rosebuds & mint leaves framing the swan centerpiece
+        for (let rb = 0; rb < 5; rb++) {
+          const ra = (rb / 5) * TAU + 0.3;
+          const rx = Math.cos(ra) * 0.18, rz = Math.sin(ra) * 0.18 - 0.02;
+          for (let pet = 0; pet < 4; pet++) {
+            pushCuppedPetal(b, {
+              length: 0.052, width: 0.038, cup: 0.012, curl: 0.008,
+              baseColor: 0xe6688a, tipColor: 0xffdce6,
+              pos: [rx, 0.745, rz], rotY: (pet / 4) * TAU + rb, pitch: 0.52, uSegs: 6, vSegs: 5,
+            });
+          }
+          pushCuppedPetal(b, {
+            length: 0.068, width: 0.032, cup: 0.006, curl: 0.012,
+            baseColor: 0x3b8a42, tipColor: 0x9ce27e,
+            pos: [rx * 1.12, 0.742, rz * 1.12], rotY: -ra + Math.PI / 2, pitch: 1.25, uSegs: 6, vSegs: 5,
+          });
+        }
       } else {
-        // Clean-Shaded War Twin: 3-Tiered Cryo-Nursery Manifold (`detail: 0`)!
+        // Clean-Shaded War Twin: High-Detail 3-Tiered Robotic Cryo-Telemetry Drum with 41 Caged Vacuum/Indicator Bulbs (`detail: 0`)!
         const baseProf = [
-          [0.005, -0.52], [0.62, -0.52], [0.64, -0.45], [0.42, -0.40], [1.18, -0.26], [1.20, -0.19], [0.005, -0.19],
+          [0.005, -0.52], [0.66, -0.52], [0.68, -0.45], [0.46, -0.40], [1.20, -0.26], [1.22, -0.19], [0.005, -0.19],
         ].map(([r, y]) => new THREE.Vector2(r, y));
-        pushPaintedGeo(b, new THREE.LatheGeometry(baseProf, 56), (_x, y) => (y > -0.25 ? 0x3e5068 : 0x1e2836), { matClass: 1, detail: 0 });
+        pushPaintedGeo(b, new THREE.LatheGeometry(baseProf, 56), (_x, y) => (y > -0.25 ? 0x384a62 : 0x1b2432), { matClass: 1, detail: 0 });
+
+        // 6 Radial Bolted Stabilizer Outrigger Gussets + Analog Bourdon Pressure Dials & Brass Handwheels
+        setMatClass(1); setDetail(0);
+        for (let g = 0; g < 6; g++) {
+          const ga = (g / 6) * TAU + 0.26;
+          const gx = Math.cos(ga), gz = Math.sin(ga);
+          b.cbox(0x4c627e, 0.085, 0.16, 0.34, gx * 0.86, -0.36, gz * 0.86, 0.012, -0.35, -ga + Math.PI / 2, 0);
+          b.ball(0xa8c2de, 0.020, 1, gx * 1.12, -0.20, gz * 1.12);
+          if (g % 2 === 0) {
+            b.cyl(0xdca032, 0.052, 0.056, 0.032, 16, gx * 1.02, -0.04, gz * 1.02, Math.PI / 2, 0, -ga + Math.PI / 2);
+            setMatClass(2);
+            b.cyl(0xf4eee0, 0.040, 0.040, 0.036, 16, gx * 1.024, -0.04, gz * 1.024, Math.PI / 2, 0, -ga + Math.PI / 2);
+            setMatClass(1);
+          } else {
+            b.torus(0xd8823c, 0.048, 0.008, gx * 1.05, -0.04, gz * 1.05, 0, ga + Math.PI / 2, 0, 14);
+          }
+        }
 
         for (let ti = 0; ti < tiers.length; ti++) {
           const tr = tiers[ti];
           setMatClass(1); setDetail(0);
-          b.cyl(0x303e52, tr.r * 0.98, tr.r, tr.h * 0.88, 48, 0, tr.y0 + tr.h * 0.46, 0);
-          b.torus(0x6c86a6, tr.r * 1.01, 0.020, 0, tr.y0 + tr.h * 0.90, 0, Math.PI / 2, 0, 0, 48);
+          // Recessed dark mechanical drum core + upper/lower bolted flange rings
+          b.cyl(0x232f40, tr.r * 0.96, tr.r * 0.98, tr.h * 0.90, 48, 0, tr.y0 + tr.h * 0.46, 0);
+          b.cyl(0x3a4d66, tr.r * 1.01, tr.r * 1.01, 0.036, 48, 0, tr.y0 + tr.h * 0.92, 0);
+          b.torus(0x7692b4, tr.r * 1.015, 0.018, 0, tr.y0 + tr.h * 0.94, 0, Math.PI / 2, 0, 0, 48);
+          b.torus(0x526a88, tr.r * 1.005, 0.016, 0, tr.y0 + 0.035, 0, Math.PI / 2, 0, 0, 48);
+
+          // Segmented armored wall plates + vertical cooling louver vents + amber/steel bus stanchions
           for (let f = 0; f < 12; f++) {
             const fa = (f / 12) * TAU;
-            b.cbox(0x526884, 0.032, tr.h * 0.78, 0.08, Math.cos(fa) * tr.r * 0.99, tr.y0 + tr.h * 0.46, Math.sin(fa) * tr.r * 0.99, 0.008, 0, -fa, 0);
+            const fx = Math.cos(fa) * tr.r * 0.985;
+            const fz = Math.sin(fa) * tr.r * 0.985;
+            b.cbox(0x526a88, 0.044, tr.h * 0.80, 0.075, fx, tr.y0 + tr.h * 0.46, fz, 0.008, 0, -fa, 0);
+            if (f % 3 === 0) {
+              b.cbox(0xe2a234, 0.024, 0.045, 0.082, fx, tr.y0 + tr.h * 0.72, fz, 0.003, 0, -fa, 0);
+            }
+            const midA = fa + Math.PI / 12;
+            const vx = Math.cos(midA) * tr.r * 0.965;
+            const vz = Math.sin(midA) * tr.r * 0.965;
+            for (let lv = -1; lv <= 1; lv++) {
+              b.cbox(0x141c28, 0.095, 0.022, 0.030, vx, tr.y0 + tr.h * 0.46 + lv * 0.055, vz, 0.003, 0, -midA + Math.PI / 2, 0);
+            }
           }
-          setMatClass(-1);
-          b.torus(0x72d8ff, tr.r * 0.99, 0.008, 0, tr.y0 + 0.04, 0, Math.PI / 2, 0, 0, 48);
 
-          setMatClass(1); setDetail(0);
+          // Concentric Deck Power-Bus Conduit Ring feeding all bulbs on this tier
+          b.torus(0x4c6482, tr.cRing, 0.011, 0, tr.y0 + tr.h + 0.012, 0, Math.PI / 2, 0, 0, 48);
+          setMatClass(-1);
+          b.torus(0x6ad4ff, tr.r * 0.99, 0.007, 0, tr.y0 + 0.065, 0, Math.PI / 2, 0, 0, 48);
+
+          // 41 Robotic Caged Glass Telemetry Indicator Bulbs (Stepped Socket Base + Open Crossed Wire Guard Cage!)
           for (let ci = 0; ci < tr.n; ci++) {
             const a = (ci / tr.n) * TAU;
             const cx = Math.cos(a) * tr.cRing;
             const cz = Math.sin(a) * tr.cRing;
-            b.cyl(0x647e9e, 0.015, 0.020, 0.13, 10, cx, tr.y0 + tr.h + 0.055, cz);
-            b.torus(0x8ea8c6, 0.020, 0.005, cx, tr.y0 + tr.h + 0.02, cz, Math.PI / 2, 0, 0, 12);
+            const by = tr.y0 + tr.h;
+
+            setMatClass(1);
+            // Stepped industrial bayonet/screw bulb socket + knurled amber collar + radial bus tap
+            b.cyl(0x283648, 0.038, 0.043, 0.026, 14, cx, by + 0.013, cz);
+            b.cyl(0x7894b6, 0.031, 0.035, 0.026, 14, cx, by + 0.036, cz);
+            b.torus(0xe2a436, 0.033, 0.005, cx, by + 0.048, cz, Math.PI / 2, 0, 0, 14);
+            // Open 2-Arch Robotic Wire Guard Cage + Upper Guard Ring silhouetting over the luminous bulb!
+            b.torus(0x98b4d4, 0.043, 0.0042, cx, by + 0.094, cz, 0, a, 0, 16);
+            b.torus(0x98b4d4, 0.043, 0.0042, cx, by + 0.094, cz, 0, a + Math.PI / 2, 0, 16);
+            b.torus(0xb4cce8, 0.028, 0.0038, cx, by + 0.130, cz, Math.PI / 2, 0, 0, 14);
           }
           setMatClass(-1);
         }
-        setMatClass(2); setDetail(0);
-        b.cyl(0x74a6ce, 0.12, 0.14, 0.24, 32, 0, 0.86, 0);
-        setMatClass(1);
-        b.cyl(0x526884, 0.14, 0.13, 0.04, 32, 0, 0.99, 0);
+
+        // Braided Inter-Tier Telemetry Conduit Cables bridging the 3 tiers (`4` quadrants)
+        for (let cb = 0; cb < 4; cb++) {
+          const ca = (cb / 4) * TAU + 0.38;
+          const ux = Math.cos(ca), uz = Math.sin(ca);
+          pushSweptTube(
+            b,
+            [[ux * 0.80, 0.12, uz * 0.80], [ux * 0.78, 0.24, uz * 0.78], [ux * 0.73, 0.34, uz * 0.73]],
+            () => 0.012,
+            { tubularSegs: 10, radialSegs: 6, color: 0x5c7696, matClass: 1, detail: 0 }
+          );
+          pushSweptTube(
+            b,
+            [[ux * 0.56, 0.44, uz * 0.56], [ux * 0.54, 0.54, uz * 0.54], [ux * 0.49, 0.62, uz * 0.49]],
+            () => 0.011,
+            { tubularSegs: 10, radialSegs: 6, color: 0x5c7696, matClass: 1, detail: 0 }
+          );
+        }
+
+        // Robotic Multi-Ring Gyro-Telemetry Turret & Optical Sensor Spire Centerpiece (`y = 0.74 .. 1.12`)!
+        setMatClass(1); setDetail(0);
+        b.cyl(0x324258, 0.165, 0.185, 0.06, 32, 0, 0.77, 0);
+        b.cyl(0x526a88, 0.115, 0.145, 0.07, 28, 0, 0.83, 0);
+        b.torus(0x88a4c6, 0.152, 0.011, 0, 0.91, 0, 1.18, 0.35, 0, 32);
+        b.torus(0xe2a436, 0.132, 0.009, 0, 0.91, 0, -1.12, -0.55, 0, 32);
+        for (let sn = 0; sn < 4; sn++) {
+          const sa = (sn / 4) * TAU + 0.78;
+          const sx = Math.cos(sa) * 0.118, sz = Math.sin(sa) * 0.118;
+          b.cyl(0x647e9e, 0.028, 0.032, 0.045, 14, sx, 0.91, sz, Math.PI / 2, 0, -sa + Math.PI / 2);
+        }
+        b.cyl(0x465c78, 0.078, 0.105, 0.055, 24, 0, 1.01, 0);
+        b.cyl(0x98b4d4, 0.012, 0.022, 0.11, 12, 0, 1.08, 0);
+        setMatClass(2);
+        b.ball(0x42688c, 0.082, 2, 0, 0.91, 0, 1.0, 1.18, 1.0);
         setMatClass(-1);
-        b.gball(0x72d8ff, 2.25, 0.085, 2, 0, 0.86, 0, 0.9, 1.5, 0.9);
+        b.gball(0x72d8ff, 2.35, 0.058, 2, 0, 0.91, 0, 0.95, 1.25, 0.95);
+        b.gball(0xff78dc, 2.35, 0.022, 1, 0, 1.14, 0);
       }
     }));
 
@@ -227,18 +332,24 @@ export function buildCandleCakePiece(layerOverride) {
       for (let ci = 0; ci < tr.n; ci++) {
         const a = (ci / tr.n) * TAU;
         const fx = Math.cos(a) * tr.cRing;
-        const fy = tr.y0 + tr.h + 0.155;
+        const fy = war ? (tr.y0 + tr.h + 0.090) : (tr.y0 + tr.h + 0.155);
         const fz = Math.sin(a) * tr.cRing;
         const fg = piece((b) => {
-          const cOuter = war ? 0xff78dc : 0xffad38;
-          const cCore = war ? 0xffeafa : 0xffffe4;
-          pushSweptTube(
-            b,
-            [[0, -0.008, 0], [0, 0.026, 0], [0, 0.068, 0]],
-            (u) => (0.006 + Math.sin(Math.pow(u, 0.65) * Math.PI) * 0.022) * (1 - u * 0.45),
-            { tubularSegs: 12, radialSegs: 8, color: cOuter, glow: 2.05 }
-          );
-          b.gball(cCore, 2.55, 0.013, 1, 0, 0.016, 0, 0.72, 1.45, 0.72);
+          if (!war) {
+            pushSweptTube(
+              b,
+              [[0, -0.008, 0], [0, 0.026, 0], [0, 0.068, 0]],
+              (u) => (0.006 + Math.sin(Math.pow(u, 0.65) * Math.PI) * 0.022) * (1 - u * 0.45),
+              { tubularSegs: 12, radialSegs: 8, color: 0xffad38, glow: 2.05 }
+            );
+            b.gball(0xffffe4, 2.55, 0.013, 1, 0, 0.016, 0, 0.72, 1.45, 0.72);
+          } else {
+            // Luminous Domed Telemetry Bulb Envelope + White-Hot Tungsten/Plasma Filament Coil shining inside the Open Wire Cage!
+            const bulbCol = ci % 3 === 0 ? 0x62d8ff : 0xff6ee0;
+            b.gball(bulbCol, 1.85, 0.029, 2, 0, 0.002, 0, 1.0, 1.38, 1.0);
+            b.gcyl(0xfff6ff, 2.75, 0.007, 0.007, 0.044, 8, 0, 0.002, 0);
+            b.gball(0xffffff, 2.65, 0.013, 1, 0, 0.012, 0);
+          }
         }, false);
         fg.position.set(fx, fy, fz);
         spinGrp.add(fg);
@@ -250,7 +361,12 @@ export function buildCandleCakePiece(layerOverride) {
     const sparks = [];
     for (let s = 0; s < 6; s++) {
       const sg = piece((b) => {
-        b.gball(war ? 0xffa8ef : 0xfff0a6, 2.45, 0.011, 1);
+        if (war) {
+          b.gball(0x72d8ff, 2.55, 0.014, 1, 0, 0, 0, 1.35, 0.75, 1.35);
+          b.gball(0xff94e8, 2.45, 0.009, 1, 0, 0.004, 0);
+        } else {
+          b.gball(0xfff0a6, 2.45, 0.011, 1);
+        }
       }, false);
       spinGrp.add(sg);
       sparks.push(sg);
@@ -265,12 +381,20 @@ export function buildCandleCakePiece(layerOverride) {
         if (da > Math.PI) da -= TAU;
         const dip = Math.exp(-(da * da) / 0.11) * smooth(clamp((t - 1.0) / 1.4, 0, 1));
         const help = Math.exp(-(((Math.abs(da) - 0.36) / 0.22) ** 2)) * -Math.sign(da) * 0.68;
-        const tx = -Math.sin(F.angle);
-        const tz = Math.cos(F.angle);
-        const flicker = 0.93 + 0.09 * Math.sin(t * 9.2 + i * 1.7);
-        const sc = lerp(1.0, 0.36, dip) * flicker + Math.abs(help) * 0.24;
-        F.grp.scale.set(sc * 0.92, sc * 1.12, sc * 0.92);
-        F.grp.rotation.set(tz * help + Math.sin(t * 5.0 + i) * 0.07, 0, -tx * help + Math.cos(t * 4.5 + i) * 0.07);
+        if (!war) {
+          const tx = -Math.sin(F.angle);
+          const tz = Math.cos(F.angle);
+          const flicker = 0.93 + 0.09 * Math.sin(t * 9.2 + i * 1.7);
+          const sc = lerp(1.0, 0.36, dip) * flicker + Math.abs(help) * 0.24;
+          F.grp.scale.set(sc * 0.92, sc * 1.12, sc * 0.92);
+          F.grp.rotation.set(tz * help + Math.sin(t * 5.0 + i) * 0.07, 0, -tx * help + Math.cos(t * 4.5 + i) * 0.07);
+        } else {
+          // Robotic Telemetry Bulb Pulse: crisp voltage dip & neighbor-relay boost inside fixed glass cage (`0` candle sway!)
+          const hum = 0.95 + 0.06 * Math.sin(t * 18.0 + i * 2.1);
+          const sc = clamp(lerp(1.0, 0.22, dip) * hum + Math.abs(help) * 0.32, 0.18, 1.35);
+          F.grp.scale.set(sc, lerp(0.45, 1.08, sc), sc);
+          F.grp.rotation.set(0, 0, 0);
+        }
       }
 
       for (let s = 0; s < sparks.length; s++) {
@@ -279,7 +403,9 @@ export function buildCandleCakePiece(layerOverride) {
         const tr = tiers[ti];
         const u = (t * 1.8 + s * 0.31) % 1;
         const aCur = draftAng + side * lerp(0.36, 0.02, u);
-        const fy = tr.y0 + tr.h + 0.185 + Math.sin(u * Math.PI) * 0.045;
+        const fy = war
+          ? (tr.y0 + tr.h + 0.022 + Math.sin(u * Math.PI) * 0.055)
+          : (tr.y0 + tr.h + 0.185 + Math.sin(u * Math.PI) * 0.045);
         sparks[s].visible = t > 1.2;
         sparks[s].position.set(Math.cos(aCur) * tr.cRing, fy, Math.sin(aCur) * tr.cRing);
         sparks[s].scale.setScalar(Math.sin(u * Math.PI));
@@ -402,6 +528,27 @@ export function buildPaperLanternsPiece(layerOverride) {
           });
         }
 
+        // Sculpted Feathered Breast & Gilded Prow Collar seamlessly blending the Swan Neck into the Gondola Bow!
+        setMatClass(2); setDetail(0);
+        b.ball(0xf8eee0, 0.185, 2, 0, -0.15, 0.68, 1.08, 0.62, 1.32);
+        b.torus(0xeac062, 0.152, 0.012, 0, -0.11, 0.69, Math.PI / 2 - 0.25, 0, 0, 24);
+        for (let pf = -2; pf <= 2; pf++) {
+          pushCuppedPetal(b, {
+            length: 0.22 - Math.abs(pf) * 0.02,
+            width: 0.11,
+            cup: 0.024,
+            curl: 0.035,
+            baseColor: 0xf2e4cc,
+            midColor: 0xfffaf2,
+            tipColor: 0xffe4b8,
+            pos: [pf * 0.055, -0.10, 0.66 - Math.abs(pf) * 0.04],
+            rotY: Math.PI + pf * 0.28,
+            pitch: 1.15,
+            uSegs: 10,
+            vSegs: 8,
+          });
+        }
+
         // Hand-Woven Bamboo Steamer Basket nestled between the Swan's wings!
         setMatClass(2); setDetail(0);
         const bProf = [
@@ -416,7 +563,32 @@ export function buildPaperLanternsPiece(layerOverride) {
         // Silk Parade Ribbon Sash + Softly Glowing Clutch of Warm Golden Eggs/Buns inside the basket!
         setMatClass(4); setDetail(0);
         b.cyl(0xdc7844, 0.486, 0.486, 0.042, 56, 0, -0.09, 0);
+        // Gilded porcelain scrollwork filigree along port & starboard gunwales + hanging miniature paper bow-lantern!
+        setMatClass(2);
+        for (const gs of [-1, 1]) {
+          pushSweptTube(
+            b,
+            [[gs * 0.62, -0.07, -0.48], [gs * 0.66, -0.10, 0.0], [gs * 0.56, -0.06, 0.48]],
+            () => 0.012,
+            { tubularSegs: 18, radialSegs: 6, color: 0xeac062, matClass: 2, detail: 0 }
+          );
+        }
+        // Warm miniature paper bow-lantern with gilded caps & crimson silk tassel suspended forward of the breast collar
+        b.cyl(0xdca032, 0.036, 0.040, 0.016, 14, 0, -0.14, 0.92);
+        b.cyl(0xdca032, 0.034, 0.030, 0.016, 14, 0, -0.27, 0.92);
+        b.cyl(0xc83c2b, 0.008, 0.016, 0.065, 8, 0, -0.32, 0.92);
+        // Delicate pink lotus petals tucked around the bamboo steamer basket rim
+        for (let lp = 0; lp < 6; lp++) {
+          const la = (lp / 6) * TAU + 0.4;
+          pushCuppedPetal(b, {
+            length: 0.14, width: 0.085, cup: 0.018, curl: 0.022,
+            baseColor: 0xf4b6cc, tipColor: 0xfff2f6,
+            pos: [Math.cos(la) * 0.49, -0.02, Math.sin(la) * 0.49],
+            rotY: -la + Math.PI / 2, pitch: 1.05, uSegs: 8, vSegs: 6,
+          });
+        }
         setMatClass(-1);
+        b.gball(0xffd878, 2.25, 0.058, 2, 0, -0.205, 0.92, 0.88, 1.12, 0.88);
         for (let e = 0; e < 9; e++) {
           const a = e === 0 ? 0 : ((e - 1) / 8) * TAU;
           const rr = e === 0 ? 0 : 0.23;
@@ -510,70 +682,186 @@ export function buildPaperLanternsPiece(layerOverride) {
       basketSteam.position.set(0, 0.08, 0);
       vesselGrp.add(basketSteam);
     } else {
-      // War Twin: Armored 6-Wheeled Nursery Convoy Hauler Shielding 41 Synchronized Glowing Cradles!
+      // War Twin: High-Detail Armored 6x6 Cryo-Convoy APC/Hauler Shielding 41 Individual Sleeper Pod Cradles!
       vesselGrp.add(piece((b) => {
-        // Sloped Armored Convoy Chassis & Cab Prow (`detail: 0` clean cel ramps!)
-        const cabGeo = new THREE.BoxGeometry(1.06, 0.44, 2.28, 16, 10, 28);
+        // 1. Sloped Multi-Plate Armored Convoy Chassis & Command Cab Prow (`detail: 0` clean cel ramps!)
+        const cabGeo = new THREE.BoxGeometry(1.08, 0.46, 2.34, 18, 10, 30);
         const cp = cabGeo.attributes.position;
         for (let i = 0; i < cp.count; i++) {
           let x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i);
-          if (z > 0.52 && y > -0.05) y -= (z - 0.52) * 0.36;
-          if (y > 0.05 && Math.abs(z) < 0.58 && Math.abs(x) < 0.42) y = 0.02;
+          if (z > 0.54 && y > -0.05) y -= (z - 0.54) * 0.36;
+          if (z < -0.96 && y > -0.04) y -= (-0.96 - z) * 0.25;
+          if (y > 0.04 && z > -0.66 && z < 0.54 && Math.abs(x) < 0.44) y = -0.01;
           cp.setXYZ(i, x * (y > 0.08 ? 0.88 : 1.0), y - 0.14, z);
         }
         pushPaintedGeo(b, cabGeo, (x, y, z) => {
-          if (z > 0.72 && y > -0.08 && Math.abs(x) < 0.32) return 0x182434;
-          return y > 0.02 ? 0x566e8c : 0x2e3c4e;
+          if (z > 0.70 && z < 1.02 && y > -0.09 && Math.abs(x) > 0.035 && Math.abs(x) < 0.35) return 0x162232;
+          if (Math.abs(x) > 0.48 && Math.abs(y + 0.14) < 0.04 && Math.abs(z) < 0.65) return 0xdca032;
+          return y > 0.01 ? 0x587292 : (y > -0.22 ? 0x3b4d64 : 0x222e3e);
         }, { matClass: 1, detail: 0 });
 
-        // Twin Warm Convoy Headlights + Cab Visor Bar
-        b.gbox(0x72d8ff, 2.05, 0.52, 0.035, 0.035, 0, -0.02, 0.88, -0.35, 0, 0);
+        setMatClass(1); setDetail(0);
+        // 2. Front V-Plow Bull-Bar Bumper, Armored Radiator Louvers & Twin Recovery Tow Shackles
+        b.cbox(0x283648, 1.14, 0.14, 0.12, 0, -0.28, 1.18, 0.018);
+        b.cbox(0x4c6482, 0.54, 0.11, 0.08, 0, -0.24, 1.23, 0.012);
+        for (let lv = -2; lv <= 2; lv++) {
+          b.cbox(0x141c28, 0.38, 0.016, 0.03, 0, -0.15 + lv * 0.024, 1.19, 0.003);
+        }
+        pushSweptTube(
+          b,
+          [[-0.50, -0.26, 1.16], [-0.38, -0.14, 1.26], [0, -0.12, 1.29], [0.38, -0.14, 1.26], [0.50, -0.26, 1.16]],
+          () => 0.022,
+          { tubularSegs: 18, radialSegs: 8, color: 0x7692b4, matClass: 1, detail: 0 }
+        );
         for (const s of [-1, 1]) {
-          b.gball(0xffd278, 2.35, 0.055, 2, s * 0.36, -0.22, 1.14);
-          setMatClass(1); setDetail(0);
-          b.cbox(0x3e5068, 0.14, 0.18, 2.08, s * 0.56, -0.22, -0.04, 0.025);
-          setMatClass(-1);
+          b.torus(0xe2a234, 0.034, 0.009, s * 0.32, -0.30, 1.25, 0, Math.PI / 2, 0, 12);
+          // Headlight armored bezels
+          b.cyl(0x465c78, 0.068, 0.072, 0.05, 16, s * 0.38, -0.21, 1.16, Math.PI / 2, 0, 0);
         }
 
-        // Protective Arched Rib-Cage Canopy shielding the open Nursery Bay!
-        for (const rz of [-0.52, -0.18, 0.16, 0.46]) {
+        // 3. Recessed Split Armored Cockpit Frame, Brow Visor & Roof Sensor / Searchlight Suite (`z = 0.56 .. 1.05`)
+        b.cbox(0x4c6482, 0.86, 0.045, 0.14, 0, 0.04, 0.86, 0.008, 0.36, 0, 0);
+        b.cbox(0x526a88, 0.048, 0.16, 0.34, 0, -0.02, 0.86, 0.006, 0.52, 0, 0);
+        // Cab Roof Turret Deck + Comms Radome + Twin Forward Searchlights + Swept Whip Antennas
+        b.cbox(0x3a4d66, 0.76, 0.055, 0.32, 0, 0.11, 0.66, 0.010);
+        b.cyl(0x647e9e, 0.11, 0.13, 0.06, 20, -0.18, 0.16, 0.64);
+        b.ball(0x88a4c6, 0.088, 2, -0.18, 0.20, 0.64, 1.0, 0.55, 1.0);
+        b.cyl(0x485e78, 0.052, 0.062, 0.05, 16, 0.18, 0.16, 0.66);
+        for (const s of [-1, 1]) {
+          b.cyl(0x5c7696, 0.036, 0.042, 0.07, 14, s * 0.28, 0.155, 0.80, Math.PI / 2, 0, 0);
           pushSweptTube(
             b,
-            [[-0.48, 0.04, rz], [-0.36, 0.34, rz], [0, 0.40, rz], [0.36, 0.34, rz], [0.48, 0.04, rz]],
-            () => 0.032,
-            { tubularSegs: 20, radialSegs: 8, squareness: 0.22, color: 0x647e9e, matClass: 1, detail: 0 }
+            [[s * 0.34, 0.14, 0.54], [s * 0.37, 0.38, 0.44], [s * 0.40, 0.58, 0.28]],
+            (u) => lerp(0.010, 0.003, u),
+            { tubularSegs: 12, radialSegs: 6, color: 0x98b4d4, matClass: 1, detail: 0 }
           );
         }
+
+        // 4. Side Reactive-Armor Skirt Plates, Wheel-Well Fenders, Hydraulic Bogie Struts & Twin Rear Exhaust Stacks!
+        for (const s of [-1, 1]) {
+          // Segmented reactive armor side pods & grab rails
+          for (let sp = 0; sp < 4; sp++) {
+            b.cbox(0x465c78, 0.08, 0.14, 0.36, s * 0.55, -0.14, -0.62 + sp * 0.42, 0.010);
+          }
+          // Wheel-well trapezoidal armored mudguards + angled hydraulic coil struts over all 3 axles
+          for (const wz of [-0.74, 0.0, 0.74]) {
+            b.cbox(0x324258, 0.18, 0.048, 0.44, s * 0.57, -0.09, wz, 0.008);
+            // Hydraulic shock-absorber strut + chrome piston rod + swing-arm link
+            pushSweptTube(
+              b,
+              [[s * 0.46, -0.14, wz + 0.06], [s * 0.55, -0.31, wz]],
+              (u) => (u < 0.55 ? 0.026 : 0.016),
+              { tubularSegs: 8, radialSegs: 8, color: (u) => (u < 0.55 ? 0xe2a234 : 0xc8dcf2), matClass: 1, detail: 0 }
+            );
+            pushSweptTube(
+              b,
+              [[s * 0.45, -0.26, wz - 0.12], [s * 0.56, -0.32, wz]],
+              () => 0.020,
+              { tubularSegs: 6, radialSegs: 6, color: 0x526a88, matClass: 1, detail: 0 }
+            );
+          }
+          // Twin Rear Vertical Diesel/Cryo Exhaust Stacks with Perforated Heat Shields (`z = -1.04`)
+          b.cyl(0x283648, 0.042, 0.046, 0.38, 14, s * 0.44, 0.08, -1.04);
+          b.cyl(0x6c86a6, 0.052, 0.052, 0.22, 14, s * 0.44, 0.06, -1.04);
+          pushSweptTube(
+            b,
+            [[s * 0.44, 0.27, -1.04], [s * 0.46, 0.33, -1.10]],
+            () => 0.036,
+            { tubularSegs: 8, radialSegs: 8, color: 0x3b4d64, matClass: 1, detail: 0 }
+          );
+        }
+        // Rear armored tailgate bulkhead + chevron hazard bar + front armored drum winch & side cryo-cell racks
+        b.cbox(0x36485e, 0.96, 0.24, 0.10, 0, -0.14, -1.14, 0.012);
+        b.cbox(0xe2a234, 0.72, 0.04, 0.11, 0, -0.08, -1.15, 0.004);
+        // Front bumper motorized steel-cable recovery drum winch (`z = 1.28`)
+        b.cyl(0x202c3c, 0.048, 0.048, 0.26, 16, 0, -0.25, 1.28, 0, 0, Math.PI / 2);
+        for (let wc = -3; wc <= 3; wc++) {
+          b.torus(0x98b4d4, 0.050, 0.0055, wc * 0.032, -0.25, 1.28, 0, Math.PI / 2, 0, 14);
+        }
+        b.torus(0xe2a234, 0.030, 0.008, 0, -0.28, 1.34, 0, 0, 0, 12);
+        // Side auxiliary cryo-electrolyte canisters & rear formation strobe masts
+        for (const s of [-1, 1]) {
+          b.cyl(0xd8823c, 0.038, 0.038, 0.20, 12, s * 0.58, -0.06, -0.38, Math.PI / 2, 0, 0);
+          b.cbox(0x7c98b8, 0.09, 0.018, 0.028, s * 0.58, -0.06, -0.38, 0.003);
+          b.cyl(0x88a4c6, 0.008, 0.012, 0.24, 8, s * 0.46, 0.14, -1.12);
+        }
+
+        // 5. Open Cryo-Bay Deck: Longitudinal Coolant Rails + 41 Individual Robotic Sleeper Pod Cradles!
+        for (const cx of [-0.39, 0.0, 0.39]) {
+          b.cyl(0x4c6482, 0.016, 0.016, 1.18, 10, cx, -0.01, -0.05, Math.PI / 2, 0, 0);
+        }
+        for (let i = 0; i < 41; i++) {
+          const row = Math.floor(i / 7);
+          const col = i % 7;
+          const px = (col - 3) * 0.112;
+          const pz = -0.54 + row * 0.19;
+          const py = -0.005 + Math.sin(col) * 0.012;
+          // Individual micro-sculpted metallic cryo-pod socket collar & head-shield cowling
+          b.cbox(0x283648, 0.086, 0.042, 0.135, px, py - 0.012, pz, 0.008);
+          b.cbox(0x647e9e, 0.092, 0.034, 0.042, px, py + 0.014, pz + 0.048, 0.006);
+        }
+
+        // 6. Reinforced Overhead Roll-Cage Gantry Arches + Longitudinal Roof Stringers!
+        for (const rz of [-0.58, -0.20, 0.18, 0.50]) {
+          pushSweptTube(
+            b,
+            [[-0.49, 0.02, rz], [-0.40, 0.35, rz], [0, 0.42, rz], [0.40, 0.35, rz], [0.49, 0.02, rz]],
+            () => 0.030,
+            { tubularSegs: 20, radialSegs: 8, squareness: 0.25, color: 0x6c86a6, matClass: 1, detail: 0 }
+          );
+          b.cbox(0xe2a234, 0.12, 0.028, 0.048, 0, 0.425, rz, 0.004);
+        }
+        for (const sx of [-0.26, 0.26]) {
+          b.cbox(0x4c6482, 0.032, 0.026, 1.18, sx, 0.385, -0.04, 0.005);
+        }
+
+        // Glowing Headlights, Split Cockpit Telemetry Slits, Convoy Beacon & Rear Tail Lamps
+        setMatClass(-1);
+        for (const s of [-1, 1]) {
+          b.gbox(0x72d8ff, 2.15, 0.26, 0.038, 0.032, s * 0.19, -0.025, 0.89, -0.38, 0, 0);
+          b.gball(0xffd684, 2.45, 0.050, 2, s * 0.38, -0.21, 1.19);
+          b.gball(0xffe6a8, 2.35, 0.028, 1, s * 0.28, 0.155, 0.84);
+          b.gbox(0xff4e38, 2.15, 0.11, 0.032, 0.025, s * 0.36, -0.18, -1.19);
+        }
+        b.gball(0xff9c38, 2.45, 0.036, 2, 0.18, 0.20, 0.66);
+        b.gbox(0x64d4ff, 1.85, 0.022, 0.014, 1.14, 0, 0.405, -0.04);
       }));
 
-      // 41 Linked Pulsing Nursery Capsules inside the Hauler's Protected Bay!
+      // 41 Linked Pulsing Nursery Capsules nestled inside their Individual Robotic Pod Cradles!
       nurseryCore = piece((b) => {
         for (let i = 0; i < 41; i++) {
           const row = Math.floor(i / 7);
           const col = i % 7;
-          const px = (col - 3) * 0.11;
-          const pz = -0.52 + row * 0.19;
-          b.gball(i % 3 === 0 ? 0xffd284 : 0xff78dc, 2.15, 0.038, 1, px, 0.02 + Math.sin(col) * 0.015, pz, 0.9, 1.25, 1.25);
+          const px = (col - 3) * 0.112;
+          const pz = -0.54 + row * 0.19;
+          const py = 0.018 + Math.sin(col) * 0.012;
+          b.gball(i % 3 === 0 ? 0xffd284 : 0xff78dc, 2.25, 0.034, 1, px, py, pz - 0.008, 0.88, 0.95, 1.28);
         }
       }, false);
       vesselGrp.add(nurseryCore);
 
-      // 6 Articulated Rotating Treaded Bogie Wheels!
+      // 6 Articulated Rotating 12-Lug Treaded Off-Road Wheels with Bolted Planetary Hubcaps!
       for (const s of [-1, 1]) {
         for (const wz of [-0.74, 0.0, 0.74]) {
           const wg = new THREE.Group();
-          wg.position.set(s * 0.58, -0.32, wz);
+          wg.position.set(s * 0.59, -0.32, wz);
           wg.add(piece((b) => {
             setMatClass(9); setDetail(0);
-            b.cyl(0x1c222c, 0.20, 0.20, 0.14, 24, 0, 0, 0, 0, 0, Math.PI / 2);
+            b.cyl(0x181e28, 0.205, 0.205, 0.155, 28, 0, 0, 0, 0, 0, Math.PI / 2);
+            b.torus(0x242e3c, 0.165, 0.028, s * 0.068, 0, 0, 0, Math.PI / 2, 0, 24);
             setMatClass(1);
-            b.cyl(0x5c7492, 0.11, 0.11, 0.15, 18, 0, 0, 0, 0, 0, Math.PI / 2);
-            for (let lug = 0; lug < 8; lug++) {
-              const la = (lug / 8) * TAU;
-              b.cbox(0x2a3444, 0.145, 0.032, 0.045, 0, Math.cos(la) * 0.195, Math.sin(la) * 0.195, 0.006, la, 0, 0);
+            b.cyl(0x4c6482, 0.125, 0.125, 0.162, 20, 0, 0, 0, 0, 0, Math.PI / 2);
+            b.cyl(0x7692b4, 0.065, 0.075, 0.176, 16, 0, 0, 0, 0, 0, Math.PI / 2);
+            for (let bl = 0; bl < 6; bl++) {
+              const ba = (bl / 6) * TAU;
+              b.ball(0xc8dcf2, 0.013, 1, s * 0.086, Math.cos(ba) * 0.095, Math.sin(ba) * 0.095);
+            }
+            for (let lug = 0; lug < 12; lug++) {
+              const la = (lug / 12) * TAU;
+              b.cbox(0x283242, 0.162, 0.026, 0.038, 0, Math.cos(la) * 0.202, Math.sin(la) * 0.202, 0.005, la, 0, 0);
             }
             setMatClass(-1);
-            b.gball(0x72d8ff, 1.9, 0.024, 1, s * 0.08, 0, 0);
+            b.torus(0x72d8ff, 0.048, 0.005, s * 0.090, 0, 0, 0, Math.PI / 2, 0, 16);
           }));
           vesselGrp.add(wg);
           wheels.push(wg);
@@ -679,12 +967,45 @@ export function buildPaperLanternsPiece(layerOverride) {
  */
 function buildSculptedHatchlingHead(piece, war) {
   const headWrap = new THREE.Group();
-  const skinMain = war ? 0xe0b4d0 : 0xf2c862;
-  const skinHi = war ? 0xf6e6f0 : 0xfceca8;
-  const gillBase = war ? 0xd84ab2 : 0x349222;
-  const gillTip = war ? 0xffcdf4 : 0xb2f072;
+  const skinMain = 0xf2c862;
+  const skinHi = 0xfceca8;
+  const gillBase = 0x349222;
+  const gillTip = 0xb2f072;
 
   headWrap.add(piece((b) => {
+    if (war) {
+      // Dedicated Hard-Surface Robotic Micro-Chassis Hatchling Drone Cranium, Closed Optic Shutters & Cheek Servos!
+      setMatClass(1); setDetail(0);
+      b.cbox(0x4c6482, 0.42, 0.24, 0.36, 0, 0.01, -0.01, 0.022);
+      b.cbox(0x6e8aa8, 0.34, 0.16, 0.24, 0, 0.02, 0.12, 0.018, 0.18, 0, 0);
+      b.cbox(0x88a4c6, 0.24, 0.095, 0.14, 0, -0.02, 0.22, 0.012, 0.28, 0, 0);
+      // Forehead amber V-crest & neural link socket
+      b.cbox(0xe2a234, 0.075, 0.042, 0.24, 0, 0.14, 0.04, 0.006, 0.12, 0, 0);
+      b.cyl(0xd8823c, 0.038, 0.044, 0.032, 14, 0, 0.145, -0.08);
+      for (const s of [-1, 1]) {
+        // Bolted circular closed optic gimbal shutter + glowing sleep-standby slit!
+        b.cyl(0x283648, 0.068, 0.072, 0.042, 18, s * 0.155, 0.032, 0.175, Math.PI / 2 - 0.2, s * 0.42, 0);
+        b.torus(0x98b4d4, 0.068, 0.010, s * 0.162, 0.034, 0.186, -0.2, s * 0.42, 0, 18);
+        // Cheek rotary jaw-servo drum + copper end-cap + chrome hydraulic jaw link
+        b.cyl(0x7c98b8, 0.048, 0.048, 0.055, 14, s * 0.225, -0.015, -0.04, 0, 0, Math.PI / 2);
+        b.cyl(0xd47c38, 0.026, 0.026, 0.065, 12, s * 0.225, -0.015, -0.04, 0, 0, Math.PI / 2);
+        pushSweptTube(
+          b,
+          [[s * 0.22, 0.01, -0.03], [s * 0.17, -0.05, 0.14]],
+          () => 0.012,
+          { tubularSegs: 6, radialSegs: 6, color: 0xe4f0fc, matClass: 1, detail: 0 }
+        );
+      }
+      // Articulated lower jaw plate
+      b.cbox(0x324258, 0.28, 0.058, 0.24, 0, -0.085, 0.09, 0.010, -0.08, 0, 0);
+      setMatClass(-1);
+      b.gball(0x62d8ff, 2.25, 0.024, 1, 0, 0.162, -0.08);
+      for (const s of [-1, 1]) {
+        b.gbox(0xff78dc, 2.15, 0.088, 0.012, 0.018, s * 0.168, 0.032, 0.205, 0, s * 0.42, 0);
+      }
+      return;
+    }
+
     const hGeo = new THREE.SphereGeometry(0.22, 52, 34);
     const hp = hGeo.attributes.position;
     for (let i = 0; i < hp.count; i++) {
@@ -701,10 +1022,10 @@ function buildSculptedHatchlingHead(piece, war) {
       );
     }
     pushPaintedGeo(b, hGeo, (x, y, z) => {
-      if (!war && z > 0.08 && y < 0.02 && y > -0.08 && Math.abs(Math.abs(x) - 0.19) < 0.065) {
+      if (z > 0.08 && y < 0.02 && y > -0.08 && Math.abs(Math.abs(x) - 0.19) < 0.065) {
         return lerpHex(skinMain, 0xf28882, 0.58);
       }
-      const freckle = !war && y > 0.06 && Math.sin(x * 65) * Math.cos(z * 65) > 0.68 ? 0.35 : 0;
+      const freckle = y > 0.06 && Math.sin(x * 65) * Math.cos(z * 65) > 0.68 ? 0.35 : 0;
       const base = y < -0.03 ? skinHi : lerpHex(skinMain, skinHi, clamp((y + 0.15) / 0.35, 0, 0.45));
       return freckle > 0 ? lerpHex(base, 0xc88224, freckle) : base;
     }, { matClass: 6, detail: 0 });
@@ -721,15 +1042,15 @@ function buildSculptedHatchlingHead(piece, war) {
           [s * 0.198, 0.045, 0.195],
         ],
         (u) => 0.0055 + Math.sin(u * Math.PI) * 0.0035,
-        { tubularSegs: 14, radialSegs: 6, color: war ? 0x5c2850 : 0x42200e, matClass: 2, detail: 0 }
+        { tubularSegs: 14, radialSegs: 6, color: 0x42200e, matClass: 2, detail: 0 }
       );
-      b.ball(war ? 0xc898bc : 0xd89e38, 0.011, 1, s * 0.045, 0.018, 0.232);
+      b.ball(0xd89e38, 0.011, 1, s * 0.045, 0.018, 0.232);
     }
     pushSweptTube(
       b,
       [[-0.075, -0.025, 0.222], [0, -0.042, 0.238], [0.075, -0.025, 0.222]],
       () => 0.0055,
-      { tubularSegs: 14, radialSegs: 6, color: war ? 0x5c2850 : 0x42200e, matClass: 2, detail: 0 }
+      { tubularSegs: 14, radialSegs: 6, color: 0x42200e, matClass: 2, detail: 0 }
     );
   }));
 
@@ -742,24 +1063,35 @@ function buildSculptedHatchlingHead(piece, war) {
       gg.position.set(gs * 0.23, by, -0.01);
       const len = 0.17 - gi * 0.022;
       gg.add(piece((b) => {
-        pushSweptTube(
-          b,
-          [
-            [0, 0, 0],
-            [gs * len * 0.55, 0.045 - gi * 0.015, -0.04],
-            [gs * len, 0.095 - gi * 0.025, -0.08],
-          ],
-          (u) => 0.030 * (1 - u * 0.72),
-          {
-            tubularSegs: 16,
-            radialSegs: 10,
-            groove: 0,
-            color: (u) => lerpHex(gillBase, gillTip, u),
-            glow: war ? 1.75 : 0,
-            matClass: 6,
-            detail: 0,
+        if (!war) {
+          pushSweptTube(
+            b,
+            [
+              [0, 0, 0],
+              [gs * len * 0.55, 0.045 - gi * 0.015, -0.04],
+              [gs * len, 0.095 - gi * 0.025, -0.08],
+            ],
+            (u) => 0.030 * (1 - u * 0.72),
+            {
+              tubularSegs: 16,
+              radialSegs: 10,
+              groove: 0,
+              color: (u) => lerpHex(gillBase, gillTip, u),
+              matClass: 6,
+              detail: 0,
+            }
+          );
+        } else {
+          // Miniature 3-Fin Copper & Titanium Heatsink Radiator Gill Blade!
+          setMatClass(1); setDetail(0);
+          b.cbox(0x526a88, len * 0.95, 0.034, 0.028, gs * len * 0.46, 0.035, -0.03, 0.004, 0, 0, gs * 0.42);
+          for (let fn = 1; fn <= 3; fn++) {
+            const fu = fn / 3.5;
+            b.cbox(fn === 2 ? 0xd8823c : 0x98b4d4, 0.014, 0.048, 0.036, gs * len * fu * 0.88, 0.068 * fu, -0.03 - fu * 0.02, 0.002, 0, 0, gs * 0.42);
           }
-        );
+          setMatClass(-1);
+          b.gbox(gi === 0 ? 0x62d8ff : 0xff78dc, 2.15, len * 0.75, 0.012, 0.014, gs * len * 0.48, 0.048, -0.01, 0, 0, gs * 0.42);
+        }
       }));
       headWrap.add(gg);
       gills.push({ grp: gg, side: gs, idx: gi });
@@ -847,39 +1179,112 @@ export function buildHatchlingCradlePiece(layerOverride) {
           cp.setXYZ(i, x * 1.10, -0.24 + y * 0.20 + quilt, z * 0.98);
         }
         pushPaintedGeo(b, cushGeo, (_x, y) => lerpHex(0xf2d6aa, 0xfcf4e4, clamp((y + 0.28) / 0.22, 0, 1)), { matClass: 6, detail: 0 });
+
+        // 24 Delicate Golden Lotus Stamens framing the silk cushion + glistening crystal dewdrops on the lily pad!
+        for (let st = 0; st < 24; st++) {
+          const sa = (st / 24) * TAU;
+          const sx = Math.cos(sa), sz = Math.sin(sa);
+          pushSweptTube(
+            b,
+            [[sx * 0.78, -0.18, sz * 0.72], [sx * 0.88, -0.06, sz * 0.82]],
+            () => 0.006,
+            { tubularSegs: 8, radialSegs: 5, color: 0xf4c856, matClass: 6, detail: 0 }
+          );
+          b.gball(0xffe07a, 1.75, 0.016, 1, sx * 0.89, -0.052, sz * 0.83, 0.85, 1.35, 0.85);
+        }
+        setMatClass(8);
+        for (let dw = 0; dw < 7; dw++) {
+          const da = dw * 0.92 + 0.35;
+          const dr = 1.02 + (dw % 2) * 0.11;
+          const dx = Math.cos(da) * dr, dz = Math.sin(da) * dr;
+          b.ball(0xc8f2e8, 0.024 + (dw % 2) * 0.008, 2, dx, -0.262, dz, 1.15, 0.62, 1.15);
+          b.gball(0xffffff, 2.05, 0.008, 1, dx - 0.006, -0.248, dz + 0.008);
+        }
+        setMatClass(-1);
       } else {
+        // High-Detail 12-Ribbed Industrial Dual Cryo-Incubator Stasis Bay: Grated Induction Deck, Copper Coils, Clamps & Vitals Console!
         pushThickShell(b, {
           uSegs: 64,
           vSegs: 20,
           pointFn: (u, v, isInner) => {
             const a = u * TAU;
+            const rib = !isInner && Math.cos(a * 12) > 0.62 ? 1.04 : 1.0;
             const rBase = (0.86 + v * 0.34) + (isInner ? -0.08 : 0);
-            return [Math.cos(a) * rBase, -0.42 + v * 0.34 + (isInner ? 0.04 * (1 - v) : 0), Math.sin(a) * rBase];
+            return [Math.cos(a) * rBase * rib, -0.42 + v * 0.34 + (isInner ? 0.04 * (1 - v) : 0), Math.sin(a) * rBase * rib];
           },
-          colorFn: (_x, _y, _z, isInner, v) => (v > 0.90 ? 0x6c86a6 : isInner ? 0x1c2634 : 0x2e3c50),
+          colorFn: (x, _y, z, isInner, v) => {
+            if (v > 0.88) return Math.sin(Math.atan2(z, x) * 12) > 0.5 ? 0xe2a234 : 0x8ea8c8;
+            return isInner ? 0x1a2432 : 0x324258;
+          },
           matClass: 1,
         });
 
-        const foilGeo = new THREE.SphereGeometry(0.88, 48, 24);
-        const fp = foilGeo.attributes.position;
-        for (let i = 0; i < fp.count; i++) {
-          const x = fp.getX(i), y = fp.getY(i), z = fp.getZ(i);
-          const crinkle = Math.sin(x * 16 + z * 12) * Math.cos(z * 17 - x * 11) * 0.020;
-          fp.setXYZ(i, x * 1.04, -0.22 + y * 0.18 + crinkle, z * 0.96);
+        setMatClass(1); setDetail(0);
+        // Copper perimeter induction bus + 12 external radial heatsink fins + 12 rim hex bolts + 4 hydraulic clamp-dogs + 4 cryo canisters!
+        b.torus(0xd47c38, 1.04, 0.018, 0, -0.22, 0, Math.PI / 2, 0, 0, 48);
+        for (let fn = 0; fn < 12; fn++) {
+          const fa = (fn / 12) * TAU;
+          const cx = Math.cos(fa), cz = Math.sin(fa);
+          b.cbox(0x5c7696, 0.046, 0.24, 0.095, cx * 1.08, -0.22, cz * 1.08, 0.005, 0.36, -fa, 0);
+          b.ball(0xdceaf8, 0.018, 1, cx * 1.16, -0.065, cz * 1.16);
         }
-        pushPaintedGeo(b, foilGeo, (x, _y, z) => lerpHex(0x3a3048, 0xb88836, smoother(clamp((Math.sin(x * 14) * Math.cos(z * 14) - 0.1) / 0.4, 0, 1))), { matClass: 2, detail: 0 });
+        for (let cl = 0; cl < 4; cl++) {
+          const ca = (cl / 4) * TAU + 0.42;
+          const cx = Math.cos(ca), cz = Math.sin(ca);
+          b.cbox(0x6c86a6, 0.14, 0.12, 0.16, cx * 1.18, -0.06, cz * 1.18, 0.010, 0, -ca, 0);
+          b.cbox(0xf0b242, 0.10, 0.038, 0.17, cx * 1.16, 0.01, cz * 1.16, 0.004, 0, -ca, 0);
+          const ma = ca + Math.PI / 4;
+          b.cyl(0x3a4d66, 0.052, 0.052, 0.20, 14, Math.cos(ma) * 1.14, -0.22, Math.sin(ma) * 1.14);
+          b.torus(0xd8823c, 0.054, 0.008, Math.cos(ma) * 1.14, -0.15, Math.sin(ma) * 1.14, Math.PI / 2, 0, 0, 14);
+        }
+        // Twin curved overhead biometric scanner sensor arcs at +/-X flanks of the stasis rim
+        for (const s of [-1, 1]) {
+          pushSweptTube(
+            b,
+            [[s * 1.12, -0.05, -0.32], [s * 1.02, 0.12, 0.0], [s * 1.12, -0.05, 0.32]],
+            () => 0.018,
+            { tubularSegs: 14, radialSegs: 8, color: 0x7c98b8, matClass: 1, detail: 0 }
+          );
+        }
 
+        // Recessed Grated Stasis Induction Floor + Concentric Copper Stator Rings + 12 Caged Micro-Capacitor Pins!
+        b.cyl(0x161e2c, 0.88, 0.86, 0.05, 36, 0, -0.24, 0);
+        for (let gr = -6; gr <= 6; gr++) {
+          const gz = gr * 0.12;
+          const chord = Math.sqrt(Math.max(0.05, 0.84 * 0.84 - gz * gz)) * 1.92;
+          b.cbox(gr % 2 === 0 ? 0x3b4d64 : 0x283648, chord, 0.018, 0.036, 0, -0.205, gz, 0.003);
+        }
+        b.torus(0xd8823c, 0.72, 0.016, 0, -0.19, 0, Math.PI / 2, 0, 0, 40);
+        b.torus(0x7c98b8, 0.44, 0.014, 0, -0.185, 0, Math.PI / 2, 0, 0, 32);
+        for (let cp = 0; cp < 12; cp++) {
+          const ca = (cp / 12) * TAU + 0.26;
+          const px = Math.cos(ca) * 0.76, pz = Math.sin(ca) * 0.76;
+          b.cyl(0x4c6482, 0.028, 0.032, 0.065, 10, px, -0.165, pz);
+          b.torus(0x98b4d4, 0.030, 0.004, px, -0.13, pz, 0, ca, 0, 10);
+        }
+
+        // Front Incubator Vitals Readout Console & Brass Cryo-Gauge (`z = +1.14`)
+        b.cbox(0x283648, 0.36, 0.12, 0.14, 0, -0.18, 1.14, 0.010, -0.35, 0, 0);
+        b.cyl(0xdca032, 0.058, 0.062, 0.038, 16, -0.24, -0.17, 1.13, Math.PI / 2 - 0.3, -0.2, 0);
+
+        setMatClass(-1);
+        b.torus(0x62d8ff, 0.58, 0.009, 0, -0.185, 0, Math.PI / 2, 0, 0, 36);
+        b.gbox(0x62d8ff, 2.15, 0.22, 0.022, 0.024, 0.04, -0.15, 1.20, -0.35, 0, 0);
+        for (let cp = 0; cp < 12; cp++) {
+          const ca = (cp / 12) * TAU + 0.26;
+          b.gball(cp % 2 === 0 ? 0x62d8ff : 0xff78dc, 2.25, 0.020, 1, Math.cos(ca) * 0.76, -0.125, Math.sin(ca) * 0.76);
+        }
         for (let p = 0; p < 8; p++) {
           const a = (p / 8) * TAU;
-          b.gbox(p % 2 ? 0xff78dc : 0x72d8ff, 1.95, 0.12, 0.022, 0.028, Math.cos(a) * 1.16, -0.06, Math.sin(a) * 1.16, 0, -a + Math.PI / 2, 0);
+          b.gbox(p % 2 ? 0xff78dc : 0x72d8ff, 2.05, 0.12, 0.022, 0.028, Math.cos(a) * 1.16, -0.055, Math.sin(a) * 1.16, 0, -a + Math.PI / 2, 0);
         }
       }
     }));
 
     /** @type {Array<{ grp: THREE.Group, headWrap: THREE.Group, gills: Array<{ grp: THREE.Group, side: number, idx: number }>, bodyTube: ReturnType<typeof createDeformableTube> }>} */
     const babies = [];
-    const skinMain = war ? 0xe0b4d0 : 0xf2c862;
-    const skinBelly = war ? 0xf6e6f0 : 0xfceca8;
+    const skinMain = 0xf2c862;
+    const skinBelly = 0xfceca8;
 
     for (const s of [-1, 1]) {
       const bg = new THREE.Group();
@@ -890,13 +1295,25 @@ export function buildHatchlingCradlePiece(layerOverride) {
       const bodyTube = createDeformableTube(mat, {
         tubularSegs: 40,
         radialSegs: 18,
-        radiusFn: (u) => (0.155 + Math.sin(u * Math.PI * 0.55) * 0.032) * (1 - u * 0.72),
+        radiusFn: (u) => {
+          const env = (0.155 + Math.sin(u * Math.PI * 0.55) * 0.032) * (1 - u * 0.72);
+          return war ? env * (1 + Math.sin(u * Math.PI * 16) * 0.085) : env;
+        },
         colorFn: (u, ang) => {
+          if (war) {
+            const sa = Math.sin(ang);
+            const seg = Math.sin(u * Math.PI * 16);
+            if (sa > 0.85 && Math.abs(Math.cos(ang)) < 0.22) return s > 0 ? 0x62d8ff : 0xff78dc;
+            if (sa < -0.25) return 0x1c2634;
+            if (seg < -0.58) return 0x182230;
+            if (seg > 0.72) return Math.abs(u - 0.35) < 0.18 ? 0xd8823c : 0x8ea8c8;
+            return sa > 0.25 ? 0x647e9e : 0x425670;
+          }
           if (Math.sin(ang) < -0.2) return skinBelly;
-          const dot = !war && Math.sin(u * 38) * Math.cos(ang * 5) > 0.55 ? 0.35 : 0;
+          const dot = Math.sin(u * 38) * Math.cos(ang * 5) > 0.55 ? 0.35 : 0;
           return lerpHex(lerpHex(skinMain, skinBelly, u * 0.3), 0xc88224, dot);
         },
-        matClass: 6,
+        matClass: war ? 1 : 6,
         detail: 0,
       });
       bg.add(bodyTube.mesh);
@@ -907,25 +1324,51 @@ export function buildHatchlingCradlePiece(layerOverride) {
       bg.add(headWrap);
 
       bg.add(piece((b) => {
-        setMatClass(6); setDetail(0);
-        for (const [px, py, pz, yaw] of [
-          [0.16, -0.03, 0.18, -0.3],
-          [-0.14, -0.03, 0.14, 0.4],
-          [-0.22, -0.04, -0.10, 0.8],
-          [0.05, -0.04, -0.22, -0.6],
-        ]) {
-          b.ball(skinBelly, 0.048, 2, px, py, pz, 1.15, 0.52, 1.22);
-          for (let t = -1; t <= 1; t++) {
-            const ta = yaw + t * 0.38;
-            pushSweptTube(
-              b,
-              [[px, py, pz], [px + Math.sin(ta) * 0.055, py - 0.008, pz + Math.cos(ta) * 0.055]],
-              (u) => lerp(0.014, 0.008, u),
-              { tubularSegs: 6, radialSegs: 6, color: skinBelly, matClass: 6, detail: 0 }
-            );
+        if (!war) {
+          setMatClass(6); setDetail(0);
+          for (const [px, py, pz, yaw] of [
+            [0.16, -0.03, 0.18, -0.3],
+            [-0.14, -0.03, 0.14, 0.4],
+            [-0.22, -0.04, -0.10, 0.8],
+            [0.05, -0.04, -0.22, -0.6],
+          ]) {
+            b.ball(skinBelly, 0.048, 2, px, py, pz, 1.15, 0.52, 1.22);
+            for (let t = -1; t <= 1; t++) {
+              const ta = yaw + t * 0.38;
+              pushSweptTube(
+                b,
+                [[px, py, pz], [px + Math.sin(ta) * 0.055, py - 0.008, pz + Math.cos(ta) * 0.055]],
+                (u) => lerp(0.014, 0.008, u),
+                { tubularSegs: 6, radialSegs: 6, color: skinBelly, matClass: 6, detail: 0 }
+              );
+            }
           }
+          setMatClass(-1);
+        } else {
+          // Miniature Dorsal Cryo-Cell Ring + Spinal Armor Plates + 4 Articulated Titanium/Amber Servo Feet!
+          setMatClass(1); setDetail(0);
+          b.cyl(0x36485e, 0.115, 0.128, 0.058, 14, -0.11, 0.18, -0.02);
+          b.torus(0xd8823c, 0.115, 0.010, -0.11, 0.20, -0.02, Math.PI / 2, 0, 0, 18);
+          for (let fn = 0; fn < 6; fn++) {
+            const fa = (fn / 6) * TAU;
+            b.cbox(0x88a4c6, 0.018, 0.052, 0.042, -0.11 + Math.cos(fa) * 0.118, 0.18, -0.02 + Math.sin(fa) * 0.118, 0.003, 0, -fa, 0);
+          }
+          for (const [px, py, pz, yaw] of [
+            [0.16, -0.03, 0.18, -0.3],
+            [-0.14, -0.03, 0.14, 0.4],
+            [-0.22, -0.04, -0.10, 0.8],
+            [0.05, -0.04, -0.22, -0.6],
+          ]) {
+            b.cbox(0x4c6482, 0.075, 0.036, 0.082, px, py, pz, 0.006, 0, yaw, 0);
+            b.cyl(0xe2a234, 0.024, 0.024, 0.032, 10, px, py + 0.022, pz);
+            for (let t = -1; t <= 1; t++) {
+              const ta = yaw + t * 0.40;
+              b.cbox(t === 0 ? 0xf0b242 : 0x8ea8c8, 0.022, 0.020, 0.052, px + Math.sin(ta) * 0.052, py - 0.008, pz + Math.cos(ta) * 0.052, 0.003, 0.16, ta, 0);
+            }
+          }
+          setMatClass(-1);
+          b.gball(s > 0 ? 0x62d8ff : 0xff78dc, 2.35, 0.052, 2, -0.11, 0.21, -0.02, 1.0, 0.55, 1.0);
         }
-        setMatClass(-1);
       }));
 
       babies.push({ grp: bg, headWrap, gills, bodyTube });

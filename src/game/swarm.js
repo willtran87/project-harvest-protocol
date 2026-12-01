@@ -141,7 +141,7 @@ export class Swarm {
     this.mat = toonMat();
     if (this.war) { this.mat.userData.rim.value = 1.6; this.mat.userData.rimColor.value.set(0xffa070); }
     this.mat.userData.char.value = 0.5;
-    this.grid = new Map(); this.frame = 0; this.sndT = 0; this.lodT = 0;
+    this.grid = new Map(); /** @type {Unit[][]} */ this._bPool = []; this.frame = 0; this.sndT = 0; this.lodT = 0;
     /** @type {any} */ this.horde_ = null; this.fired = new Set(); this.plan = HORDES[g.mission && g.mission.id] || [];
     /** @type {any[]} */ this.nests = [];
     g.horde = (spec) => this.horde(spec);
@@ -233,8 +233,10 @@ export class Swarm {
     if (!U.length) { for (const k in this.sets) { this.sets[k].body.count = 0; this.sets[k].limb.count = 0; } return; }
     // drop the fallen, hash the rest
     let w = 0; for (let i = 0; i < U.length; i++) if (U[i].alive) U[w++] = U[i]; U.length = w;
-    const G = this.grid; G.clear();
-    for (const u of U) { const k = ((u.x * 0.6) | 0) * 4099 + ((u.z * 0.6) | 0); const c = G.get(k); if (c) c.push(u); else G.set(k, [u]); }
+    const G = this.grid, bp = this._bPool;
+    for (const c of G.values()) { c.length = 0; bp.push(c); }
+    G.clear();
+    for (const u of U) { const k = ((u.x * 0.6) | 0) * 4099 + ((u.z * 0.6) | 0); let c = G.get(k); if (c) c.push(u); else { c = bp.pop() || []; c.push(u); G.set(k, c); } }
     this._acts(dt);
     const px = pl.x, pz = pl.z, live = pl.alive && g.state === 'play', lim = W.half - 1;
     if (live) this._orders(dt);
@@ -308,7 +310,7 @@ export class Swarm {
       const T = TINT[u.tint], f = u.flash > 0 ? 2.6 : 1, tl = u.act && u.act.alive && !u.act.go ? 1 + 0.5 * (0.5 + 0.5 * Math.sin(u.t * 30)) : 1;
       _c.setRGB(T[0] * f * tl, T[1] * f * tl, T[2] * f * tl); S.body.setColorAt(i, _c); S.limb.setColorAt(i, _c);
     }
-    for (const k in this.sets) { const S = this.sets[k], c = n[k] || 0; for (const im of [S.body, S.limb]) { im.count = c; if (c) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; } im.visible = c > 0; } }
+    for (const k in this.sets) { const S = this.sets[k], c = n[k] || 0; for (const im of [S.body, S.limb]) { im.count = c; if (c) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, c * 16); im.instanceMatrix.needsUpdate = true; im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, c * 3); im.instanceColor.needsUpdate = true; } im.visible = c > 0; } }
   }
 
   // ------------------------------------------------------------------ group actions: the swarm's only attack, always marked first
@@ -459,13 +461,18 @@ export class Swarm {
   // The nearest LOD.near frames stay whole. With more than LOD.full on the field, the rest give up their own shadow and their
   // cable layer and animate on alternate frames (see bake.js lodMech and Mech.update).
   _lod(dt) {
-    if ((this.lodT -= dt) > 0) return; this.lodT = 0.3;
+    if ((this.lodT -= dt) > 0) return; this.lodT = 0.15;
     const g = this.g, pl = g.player, L = [];
-    for (const e of g.enemies) if (e.alive && e.mech && !e.isBoss) L.push(e);
-    if (!LOD.on || L.length <= LOD.full) { for (const e of L) lodMech(e.mech, 0); return; }
+    for (const e of g.enemies) {
+      if (!e.alive || !e.mech || e.isBoss) continue;
+      if (e.mech.off) { lodMech(e.mech, 2); continue; }
+      L.push(e);
+    }
+    const near = this.war && LOD.near === 8 ? 2 : LOD.near, full = this.war && LOD.full === 10 ? 3 : LOD.full, mid = this.war && LOD.mid === 16 ? 6 : LOD.mid;
+    if (!LOD.on || L.length <= full) { for (const e of L) lodMech(e.mech, 0); return; }
     for (const e of L) e._ld = (e.x - pl.x) * (e.x - pl.x) + (e.z - pl.z) * (e.z - pl.z) - (e.mech.lod ? 0 : 9); // a little stickiness, so two frames at the same range do not swap every pass
     L.sort((a, b) => a._ld - b._ld);
-    for (let i = 0; i < L.length; i++) lodMech(L[i].mech, i < LOD.near ? 0 : i < LOD.mid ? 1 : 2);
+    for (let i = 0; i < L.length; i++) lodMech(L[i].mech, i < near ? 0 : i < mid ? 1 : 2);
   }
 
   dispose() {

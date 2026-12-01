@@ -13,66 +13,66 @@ import { clamp, damp, lerp, smooth } from '../core/util.js';
 
 const LOOK_STILL_MARKET = {
   tint: [1.05, 0.99, 0.94],
-  sat: 1.18,
+  sat: 1.19,
   contrast: 1.14,
   lift: [0, 0, 0],
   outline: 0x150b1c,
   outlineHue: 0x4e2438,
   outlineMix: 0.94,
-  crease: 0.33,
-  bloom: 1.08,
-  vignette: 0.65,
-  levels: 48,
+  crease: 0.39,
+  bloom: 1.15,
+  vignette: 0.66,
+  levels: 64,
   scan: 0,
-  grain: 0.015,
+  grain: 0.014,
   aber: 0,
   sticker: 0,
   atmo: [0, 0, 0],
   bgK: [1, 1],
   grade: 'none',
-  rampCool: [0.72, 0.67, 1.00],
-  rampWarm: [1.14, 1.03, 0.88],
+  rampCool: [0.71, 0.67, 1.02],
+  rampWarm: [1.15, 1.04, 0.88],
 };
 
 const LOOK_STILL_WAR = {
-  tint: [0.95, 0.98, 1.05],
-  sat: 1.08,
-  contrast: 1.15,
+  tint: [0.95, 0.98, 1.06],
+  sat: 1.10,
+  contrast: 1.16,
   lift: [0, 0, 0],
   outline: 0x07060c,
   outlineHue: 0x281234,
   outlineMix: 0.96,
-  crease: 0.34,
-  bloom: 1.16,
-  vignette: 0.65,
-  levels: 40,
+  crease: 0.41,
+  bloom: 1.22,
+  vignette: 0.66,
+  levels: 52,
   scan: 0.035,
-  grain: 0.022,
+  grain: 0.020,
   aber: 0.0005,
   sticker: 0.14,
   stickerColor: 0xff78dc,
   atmo: [0, 0, 0],
   bgK: [1, 1],
   grade: 'none',
-  rampCool: [0.70, 0.82, 1.12],
-  rampWarm: [1.10, 0.94, 1.06],
+  rampCool: [0.69, 0.83, 1.14],
+  rampWarm: [1.12, 0.95, 1.07],
 };
 
 const STILL_GRADE = {
-  shadow: [0.82, 0.75, 1.16],
-  high: [1.12, 1.02, 0.89],
-  amt: 0.82,
-  contrast: 1.08,
+  shadow: [0.80, 0.74, 1.18],
+  high: [1.14, 1.03, 0.88],
+  amt: 0.84,
+  contrast: 1.09,
   paper: 0,
   outline: 0.92,
 };
 
 function addStudioLights(scene, war, vigId = 'intro') {
   if (vigId === 'intro') {
-    const hemi = new THREE.HemisphereLight(war ? 0x5c728c : 0xffebd0, war ? 0x1a1024 : 0x382038, war ? 0.54 : 0.55);
+    const hemi = new THREE.HemisphereLight(war ? 0x5c728c : 0xffebd0, war ? 0x1a1024 : 0x382038, war ? 0.56 : 0.57);
     hemi.userData.base = hemi.intensity;
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(war ? 0xd8e8ff : 0xfff1d6, war ? 1.58 : 1.86);
+    const sun = new THREE.DirectionalLight(war ? 0xd8e8ff : 0xfff1d6, war ? 1.62 : 1.88);
     const dir = new THREE.Vector3(-0.62, 0.86, 0.52).normalize();
     sun.userData.dir = dir;
     sun.position.copy(dir).multiplyScalar(28);
@@ -86,10 +86,10 @@ function addStudioLights(scene, war, vigId = 'intro') {
     sun.shadow.normalBias = 0.014;
     scene.add(sun);
     scene.add(sun.target);
-    const rim = new THREE.DirectionalLight(war ? 0xff78dc : 0xffd074, 0.84);
+    const rim = new THREE.DirectionalLight(war ? 0xff78dc : 0xffd27a, war ? 0.90 : 0.88);
     rim.position.set(-16, 11, -16);
     scene.add(rim);
-    const moonRim = new THREE.DirectionalLight(war ? 0x6ac8ff : 0x6e92ec, war ? 0.30 : 0.25);
+    const moonRim = new THREE.DirectionalLight(war ? 0x6ac8ff : 0x7498f2, war ? 0.36 : 0.30);
     moonRim.position.set(14, -4, -14);
     scene.add(moonRim);
     const under = new THREE.PointLight(war ? 0xff78dc : 0xffa834, war ? 0.85 : 0.95, 4.4, 1.8);
@@ -104,14 +104,14 @@ function addStudioLights(scene, war, vigId = 'intro') {
   const gndCol = war
     ? 0x221832
     : vigId === 'guardian' ? 0x3c1c18 : 0x382038;
-  const hemi = new THREE.HemisphereLight(skyCol, gndCol, war ? 0.72 : 0.56);
+  const hemi = new THREE.HemisphereLight(skyCol, gndCol, war ? 0.74 : 0.58);
   hemi.userData.base = hemi.intensity;
   scene.add(hemi);
 
   const sunCol = war
     ? 0xdceaff
     : vigId === 'epilogue' ? 0xfff3d6 : vigId === 'guardian' ? 0xffead0 : 0xfff1d6;
-  const sun = new THREE.DirectionalLight(sunCol, war ? 1.66 : 1.68);
+  const sun = new THREE.DirectionalLight(sunCol, war ? 1.68 : 1.70);
   const dir = new THREE.Vector3(-0.62, 0.86, 0.52).normalize();
   sun.userData.dir = dir;
   sun.position.copy(dir).multiplyScalar(28);
@@ -129,11 +129,11 @@ function addStudioLights(scene, war, vigId = 'intro') {
   const rimHex = war
     ? (vigId === 'break' ? 0x72d8ff : 0xff78dc)
     : vigId === 'break' ? 0xbce6ff : vigId === 'guardian' ? 0xff9a48 : 0xffd074;
-  const rim = new THREE.DirectionalLight(rimHex, war ? 0.92 : 0.82);
+  const rim = new THREE.DirectionalLight(rimHex, war ? 0.98 : 0.88);
   rim.position.set(-16, 11, -16);
   scene.add(rim);
 
-  const moonRim = new THREE.DirectionalLight(war ? 0x72d4ff : 0x6e92ec, war ? 0.42 : 0.28);
+  const moonRim = new THREE.DirectionalLight(war ? 0x72d4ff : 0x7498f2, war ? 0.48 : 0.34);
   moonRim.position.set(14, -4, -14);
   scene.add(moonRim);
 
@@ -147,54 +147,126 @@ function addStudioLights(scene, war, vigId = 'intro') {
   return { hemi, sun, rim, moonRim, under };
 }
 
-function buildAtmosphereField(war) {
+function atmospherePalette(war, vigId) {
+  if (war) {
+    if (vigId === 'break') return { primary: 0x72dcff, secondary: 0x9ceaff, accent: 0xff78dc, haze: 0x263a52 };
+    if (vigId === 'guardian') return { primary: 0x7ad8ff, secondary: 0xff9442, accent: 0xff78dc, haze: 0x3a2838 };
+    return { primary: 0x7ad8ff, secondary: 0xff78dc, accent: 0xb6e8ff, haze: 0x2c223c };
+  }
+  if (vigId === 'break') return { primary: 0xd8f0ff, secondary: 0xffe8c8, accent: 0xffc0dc, haze: 0x384664 };
+  if (vigId === 'nursery') return { primary: 0xffe29a, secondary: 0xffb6d4, accent: 0x9ae4cc, haze: 0x48324c };
+  if (vigId === 'guardian') return { primary: 0xffc472, secondary: 0xffe6a8, accent: 0xf48c68, haze: 0x4c2828 };
+  if (vigId === 'epilogue') return { primary: 0xffeaab, secondary: 0xffc494, accent: 0xd4beff, haze: 0x4a3450 };
+  return { primary: 0xffe4b4, secondary: 0xffb8d8, accent: 0xffca7a, haze: 0x443252 };
+}
+
+function buildAtmosphereField(war, vigId = 'intro') {
   let s = 4211;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const pal = atmospherePalette(war, vigId);
 
   const bFar = new Builder();
-  for (let i = 0; i < 68; i++) {
+  // Deep starfield dust + soft out-of-focus background bokeh orbs (kept strictly behind or wide of the orthographic hero silhouette!)
+  for (let i = 0; i < 88; i++) {
     const a = rnd() * Math.PI * 2;
-    const y = (rnd() - 0.5) * 9.5;
-    const r = 7.0 + rnd() * 7.5;
-    const sz = 0.015 + rnd() * 0.020;
-    const col = war
-      ? (i % 5 === 0 ? 0xff78dc : i % 3 === 0 ? 0x7ad8ff : 0x4a5a6e)
-      : (i % 6 === 0 ? 0xffb8d8 : i % 2 === 0 ? 0xffe4b8 : 0x6e5a7a);
-    bFar.gbox(col, i % 4 === 0 ? 1.35 : 0.75, sz, sz, sz, Math.cos(a) * r, y, Math.sin(a) * r);
+    const y = (rnd() - 0.5) * 9.8;
+    const r = 7.2 + rnd() * 7.4;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const screenX = Math.abs(x - z) * 0.7071;
+    const camFront = (x + z) * 0.7071;
+    // Skip any front-hemisphere particle that projects directly across the central hero sculpture
+    if (camFront > -1.8 && screenX < 1.55) continue;
+    const sz = 0.015 + rnd() * 0.021;
+    const col = i % 5 === 0 ? pal.secondary : i % 3 === 0 ? pal.primary : pal.haze;
+    bFar.gbox(col, i % 4 === 0 ? 1.42 : 0.82, sz, sz, sz, x, y, z);
+    // Out-of-focus background bokeh circles placed strictly behind the origin (`camFront < -2.6`) or wide on the outer cinema flanks (`screenX > 1.85`)
+    if (i % 5 === 0 && (camFront < -2.6 || screenX > 1.85)) {
+      const bRad = 0.052 + rnd() * 0.052;
+      const bCol = i % 10 === 0 ? pal.accent : pal.primary;
+      bFar.gball(pal.haze, 0.36, bRad, 1, x, y, z);
+      bFar.gball(bCol, 0.72, bRad * 0.56, 0, x, y, z);
+      bFar.gball(bCol, 1.52, bRad * 0.22, 0, x, y, z);
+    }
   }
 
   const bNear = new Builder();
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 34; i++) {
     const a = rnd() * Math.PI * 2;
-    const y = (rnd() - 0.5) * 4.6;
-    const r = 2.6 + rnd() * 2.2;
-    const sz = 0.012 + rnd() * 0.014;
-    const col = war ? (i % 2 === 0 ? 0xff78dc : 0x6ac8ff) : (i % 4 === 0 ? 0xffb8dc : 0xffdc96);
-    bNear.gball(col, 1.55, sz, 0, Math.cos(a) * r, y, Math.sin(a) * r);
+    const y = (rnd() - 0.5) * 4.8;
+    const r = 2.75 + rnd() * 2.35;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if ((x + z) * 0.7071 > -1.4 && Math.abs(x - z) * 0.7071 < 1.45) continue;
+    const sz = 0.011 + rnd() * 0.013;
+    const col = i % 3 === 0 ? pal.secondary : i % 5 === 0 ? pal.accent : pal.primary;
+    bNear.gball(col, 1.58, sz, 0, x, y, z);
+  }
+
+  // Subtle upper-back studio key-light dust motes & slanted micro-filaments (tracks sunAz behind the subject)
+  const bKey = new Builder();
+  for (let i = 0; i < 26; i++) {
+    const spreadA = (rnd() - 0.5) * 0.85;
+    const dist = 3.25 + rnd() * 2.45;
+    const y = 0.45 + rnd() * 2.45;
+    const x = Math.cos(spreadA) * dist;
+    const z = Math.sin(spreadA) * dist;
+    const col = i % 4 === 0 ? pal.secondary : pal.primary;
+    const rMote = 0.008 + rnd() * 0.009;
+    bKey.gball(col, i % 3 === 0 ? 1.45 : 0.96, rMote, 0, x, y, z);
   }
 
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const farGrp = bFar.build(undefined, { shadow: false, glowMat });
   const nearGrp = bNear.build(undefined, { shadow: false, glowMat });
+  const keyGrp = bKey.build(undefined, { shadow: false, glowMat });
 
   /** @type {Array<{ node: THREE.Group, x0: number, z0: number, ySeed: number, spd: number, phase: number }>} */
   const embers = [];
+  /** @type {Array<{ node: THREE.Group, phase: number, spd: number }>} */
+  const twinkles = [];
   const wrap = new THREE.Group();
-  wrap.add(farGrp, nearGrp);
-  for (let i = 0; i < 18; i++) {
+  wrap.add(farGrp, nearGrp, keyGrp);
+
+  // 10 3D 6-pointed diamond starlight glints with gentle breathing twinkle in the outer/rear field
+  for (let i = 0; i < 10; i++) {
+    const bt = new Builder();
+    const col = i % 3 === 0 ? pal.secondary : i % 2 === 0 ? pal.primary : pal.accent;
+    const arm = 0.036 + (i % 3) * 0.011;
+    bt.gbox(col, 1.55, arm * 2, 0.006, 0.006);
+    bt.gbox(col, 1.55, 0.006, arm * 2, 0.006);
+    bt.gbox(col, 1.35, 0.006, 0.006, arm * 2);
+    bt.gball(0xffffff, 1.85, 0.009, 0);
+    const tg = bt.build(undefined, { shadow: false, glowMat });
+    const a = (i / 10) * Math.PI * 2 + rnd() * 0.42;
+    const r = 3.6 + rnd() * 3.2;
+    let tx = Math.cos(a) * r, tz = Math.sin(a) * r;
+    if ((tx + tz) * 0.7071 > -1.2 && Math.abs(tx - tz) * 0.7071 < 1.65) {
+      tx = -Math.abs(tx) - 1.5;
+      tz = -Math.abs(tz) - 1.5;
+    }
+    tg.position.set(tx, -1.0 + rnd() * 3.0, tz);
+    wrap.add(tg);
+    twinkles.push({ node: tg, phase: rnd() * Math.PI * 2, spd: 1.15 + rnd() * 0.95 });
+  }
+
+  // 22 rising luminous firefly / cryo-telemetry embers (pure glowing cores — zero dark occluder shells!)
+  for (let i = 0; i < 22; i++) {
     const be = new Builder();
-    const col = war ? (i % 2 ? 0xff78dc : 0x7ad8ff) : (i % 5 === 0 ? 0xffa8d2 : i % 2 ? 0xffe8aa : 0xf4b24e);
-    be.gball(col, i % 3 === 0 ? 1.75 : 1.35, 0.013 + (i % 3) * 0.006, 1);
+    const col = i % 4 === 0 ? pal.accent : i % 2 === 0 ? pal.secondary : pal.primary;
+    const rad = 0.012 + (i % 3) * 0.005;
+    be.gball(col, i % 3 === 0 ? 1.88 : 1.48, rad, 1);
+    be.gball(0xffffff, 2.15, rad * 0.48, 0);
     const eg = be.build(undefined, { shadow: false, glowMat });
     const a = rnd() * Math.PI * 2;
-    const r = 1.65 + rnd() * 2.15;
+    const r = 1.85 + rnd() * 2.25;
     wrap.add(eg);
     embers.push({
       node: eg,
       x0: Math.cos(a) * r,
       z0: Math.sin(a) * r,
       ySeed: rnd(),
-      spd: 0.045 + rnd() * 0.035,
+      spd: 0.042 + rnd() * 0.034,
       phase: rnd() * Math.PI * 2,
     });
   }
@@ -203,7 +275,9 @@ function buildAtmosphereField(war) {
     group: wrap,
     far: farGrp,
     near: nearGrp,
+    key: keyGrp,
     embers,
+    twinkles,
     dispose() {
       wrap.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); });
       glowMat.dispose();
@@ -216,7 +290,7 @@ export class VignetteStage {
    * @param {any} app
    * @param {string} id
    * @param {() => void} onDone
-   * @param {{ layer?: 0 | 1, pure?: boolean }} [opts]
+   * @param {{ layer?: 0 | 1, pure?: boolean, awakening?: boolean }} [opts]
    */
   constructor(app, id, onDone, opts = {}) {
     this.app = app;
@@ -228,6 +302,7 @@ export class VignetteStage {
     this.onDone = onDone;
     this.t = 0;
     this.done = false;
+    this._closing = 0;
     this._mx = 0;
     this._my = 0;
     this._mxT = 0;
@@ -270,7 +345,7 @@ export class VignetteStage {
     this.lights = addStudioLights(this.scene, startWar, this.id);
     if (this.px.lights && this.px.lights.twin) this.px.lights.twin(this.scene);
     /** @type {ReturnType<typeof buildAtmosphereField> | null} */
-    this.stars = buildAtmosphereField(startWar);
+    this.stars = buildAtmosphereField(startWar, this.id);
     this.scene.add(this.stars.group);
 
     this.altScene = new THREE.Scene();
@@ -278,7 +353,7 @@ export class VignetteStage {
     this.altLights = addStudioLights(this.altScene, !startWar, this.id);
     if (this.px.lights && this.px.lights.twin) this.px.lights.twin(this.altScene);
     /** @type {ReturnType<typeof buildAtmosphereField> | null} */
-    this.altStars = buildAtmosphereField(!startWar);
+    this.altStars = buildAtmosphereField(!startWar, this.id);
     this.altScene.add(this.altStars.group);
 
     /** @type {Array<{ def: any, pivot: THREE.Group, altPivot: THREE.Group, model: any, altModel: any }>} */
@@ -387,16 +462,23 @@ export class VignetteStage {
 
   update(dt) {
     if (this.done) return;
+    if (this._closing) {
+      this._closing = Math.min(1, this._closing + dt / 0.21);
+      if (this._closing >= 1) {
+        this._complete();
+        return;
+      }
+    }
     this.t += dt;
     const d = this.def, t = this.t, T = d.duration;
 
     const inp = this.app.input;
-    if (t > 0.25 && inp && (inp.pressed.has('Space') || inp.pressed.has('Enter') || inp.pressed.has('NumpadEnter') || inp.pressed.has('Escape'))) {
+    if (!this._closing && t > 0.25 && inp && (inp.pressed.has('Space') || inp.pressed.has('Enter') || inp.pressed.has('NumpadEnter') || inp.pressed.has('Escape'))) {
       this.finish();
-      return;
+      if (this.done) return;
     }
     if (t >= T) {
-      this.finish();
+      this._complete();
       return;
     }
 
@@ -418,9 +500,10 @@ export class VignetteStage {
     const cur = this.acts[actIdx];
     const A = cur.def;
     const S = A.slip;
-    const isPermSweep = !!(S && S.permanent);
+    const allowEpiAwaken = this.id !== 'epilogue' || !!this.opts.awakening;
+    const isPermSweep = !!(S && S.permanent && allowEpiAwaken);
     const permDone = !!(isPermSweep && !this.pureLayer && t >= S.peak);
-    const useAlt = !!((A.forceAlt && !this.pureLayer) || permDone);
+    const useAlt = !!((A.forceAlt && allowEpiAwaken && !this.pureLayer) || permDone);
 
     // Diagonal 8x8 Bayer-dithered eclipse reveal per act (computed early so off-screen models are culled!)
     let slipK = 0;
@@ -559,6 +642,8 @@ export class VignetteStage {
       }
       const rimAz = sunAz + Math.PI * 0.88;
       rig.rim.position.set(this.px.target.x + Math.cos(rimAz) * 20, this.px.target.y + 10, this.px.target.z + Math.sin(rimAz) * 20);
+      const moonAz = sunAz - Math.PI * 0.72;
+      rig.moonRim.position.set(this.px.target.x + Math.cos(moonAz) * 18, this.px.target.y - 5, this.px.target.z + Math.sin(moonAz) * 18);
 
       const L = rig.under;
       if (this.id === 'intro') {
@@ -598,7 +683,8 @@ export class VignetteStage {
     if (drawAlt) updateRig(this.altLights);
     if (this.id === 'intro') this.px.renderer.shadowMap.needsUpdate = true;
 
-    this.px.fx.fade = fadeIn * fadeOut * cutDip;
+    const skipFade = this._closing ? 1 - smooth(this._closing) : 1;
+    this.px.fx.fade = fadeIn * fadeOut * cutDip * skipFade;
 
     const updateStars = (st) => {
       if (!st) return;
@@ -607,17 +693,33 @@ export class VignetteStage {
       st.near.rotation.y = t * 0.022 - this._mx * 0.095;
       st.near.position.y = Math.sin(t * 0.35) * 0.08 - this._my * 0.22;
       st.near.visible = zoomK < 0.65;
+      if (st.key) {
+        st.key.visible = zoomK < 0.48;
+        st.key.rotation.y = -sunAz + Math.PI;
+        st.key.position.y = Math.sin(t * 0.28) * 0.06 - this._my * 0.14;
+      }
+      if (st.twinkles) {
+        const visT = zoomK < 0.60;
+        for (const tw of st.twinkles) {
+          tw.node.visible = visT;
+          if (visT) {
+            const pulse = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * tw.spd + tw.phase), 2.0);
+            tw.node.scale.setScalar(pulse);
+            tw.node.rotation.z = t * 0.18 + tw.phase;
+          }
+        }
+      }
       for (const em of st.embers) {
         const p = (em.ySeed + t * em.spd) % 1;
         const vis = zoomK < 0.55;
         em.node.visible = vis;
         if (vis) {
           em.node.position.set(
-            em.x0 + Math.sin(t * 0.55 + em.phase) * 0.18,
-            lerp(-2.2, 2.2, p),
-            em.z0 + Math.cos(t * 0.48 + em.phase) * 0.18
+            em.x0 + Math.sin(t * 0.55 + em.phase) * 0.20,
+            lerp(-2.25, 2.25, p),
+            em.z0 + Math.cos(t * 0.48 + em.phase) * 0.20
           );
-          em.node.scale.setScalar(Math.max(0.01, Math.sin(p * Math.PI) * (0.75 + 0.25 * Math.sin(t * 1.8 + em.phase))));
+          em.node.scale.setScalar(Math.max(0.01, Math.sin(p * Math.PI) * (0.76 + 0.24 * Math.sin(t * 1.9 + em.phase))));
         }
       }
     };
@@ -706,7 +808,17 @@ export class VignetteStage {
     baseLook.bloom = savedLookBloom;
   }
 
-  finish() {
+  finish(immediate = false) {
+    if (this.done || this._closing) return;
+    if (immediate || this.app.hold || this.t >= this.def.duration - 0.35 || !this.el) {
+      this._complete();
+      return;
+    }
+    this._closing = 0.001;
+    this.el.classList.add('v-out');
+  }
+
+  _complete() {
     if (this.done) return;
     this.done = true;
     const cb = this.onDone;

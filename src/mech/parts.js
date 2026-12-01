@@ -1,5 +1,5 @@
 // @ts-check
-import { EXTRA_SLOTS, EXTRA_KIND, EXTRA_LABEL, EXTRA_DEFAULT, EXTRA_STARTER, EXTRA_PARTS, extSlotsFor } from './extras-data.js';
+import { EXTRA_SLOTS, EXTRA_KIND, EXTRA_LABEL, EXTRA_DEFAULT, EXTRA_STARTER, EXTRA_PARTS, extSlotsFor, modWeapon, seasonPairing } from './extras-data.js';
 import { speciesParts, tagParts, applySets } from './species-data.js';
 import { limbSig } from './limb-sigs.js';
 import { headSig } from './head-sigs.js';
@@ -526,6 +526,37 @@ export const PART_LIST = [
   P('w_cutter', 'weapon', ['Pizza Wheel', 'Spins wide serrated wheels that latch in for three quick slices before zipping out the back toward the next plate in line!'],
     ['RIPPER Disc', 'SAW DISC: launches wide spinning serrated blades that latch and grind inside a target for three rapid ticks before ripping out the back into the next hostile.'], 2250,
     { weight: 95, power: 75, wk: 'bullet', dmg: 72, rate: 1.52, heat: 8, spread: 0.025, speed: 29, range: 25, color: 0xe8eef6, snd: 'blade', kick: 1.1, rider: { pierceLeft: 2, grind: { n: 3, dt: 0.09, k: 0.48 }, r: 0.55, wid: 0.34, len: 0.34 } }),
+  // ---- 10 exotic spatial & physics-driven hand weapons (mech/weapons-exotic.js & game/exoticweapons.js) ----
+  P('w_clacker', 'weapon', ['Spaghetti Forks', 'Twirls a meatball onto one rowdy guest on a stretchy noodle, then hooks a second — yanking both together with a clack that knocks pot lids open! (Or slams a lone guest into the nearest neighbour or stall!)'],
+    ['MAG-CLAMP Winch', 'TWO-BODY SLAM: tags a hostile with a tethered clamp, then tags a second (or snaps to its nearest neighbour or cover) to yank both into a guard-shattering mid-point collision.'], 2550,
+    { weight: 95, power: 85, wk: 'shell', dmg: 86, aoe: 2.2, rate: 1.55, heat: 7.5, spread: 0.03, speed: 38, range: 28, color: 0xd8442f, snd: 'plasma', kick: 0.9, breach: 2.5, exotic: 'clacker', exo: { win: 2.6, snapR: 9.5, slamK: 1.85, stun: 0.55 } }),
+  P('w_onionring', 'weapon', ['Onion Ring Toss', 'Tosses a giant crispy golden ring right over counters to land flat around a whole crowd, shrinking tight to corral everyone into the middle with a loud crunch!'],
+    ['STASIS Halo', 'LASSO HOOP: lobs a 6.2 m constricting stasis ring over cover that shrinks inward over 0.85 s, dragging every hostile inside to dead-centre and marking them before snapping shut.'], 2650,
+    { weight: 110, power: 95, wk: 'lob', dmg: 108, aoe: 3.1, rate: 0.96, heat: 12, spread: 0.12, speed: 0, range: 27, color: 0xf2b238, snd: 'mortar', kick: 1.2, exotic: 'onionring', exo: { hoopR: 6.2, shrinkT: 0.85, snapR: 2.4 }, lob: { tk: 0.58, h: 3.6, hk: 0.1 }, rider: { status: { marked: 1 } } }),
+  P('w_yoyo', 'weapon', ['Yo-Yo Macaron', 'Flings a spinning raspberry macaron out on a ribbon! Hold and dance around to swing it in wide arcs behind pot lids, then let go to zip it home for nearly double oomph!'],
+    ['TETHER Saw', 'PENDULUM BUZZSAW: hold to sling a tethered saw out to 18 m — moving and dashing whips it in wide physics arcs around shields, and releasing recalls it at 1.85x backstab damage.'], 2450,
+    { weight: 75, power: 70, wk: 'bullet', dmg: 52, aoe: 1.1, rate: 1.65, heat: 5.5, spread: 0, speed: 36, range: 18, color: 0xff7ab8, snd: 'blade', kick: 0.5, exotic: 'yoyo', exo: { holdMax: 2.5, tickDt: 0.18, tickK: 0.55, recallK: 1.85 } }),
+  P('w_snowball', 'weapon', ['Gelato Boulder', 'Bowls a frosty scoop across the plaza that grows bigger as it rolls, gulping up stray servings and tumbling nibblers inside before bursting in an icy avalanche!'],
+    ['SCRAP Roller', 'GROWING AVALANCHE: bowls a cryo-boulder that swells up to 2.6x size with distance, absorbed hostile fire, and scooped-up swarmers before shattering for up to 2.4x blast and CHILL.'], 2600,
+    { weight: 115, power: 90, wk: 'shell', dmg: 94, aoe: 2.8, rate: 0.98, heat: 10.5, spread: 0.02, speed: 14.5, range: 27, color: 0xbfefff, snd: 'cannon', kick: 1.1, exotic: 'snowball', exo: { maxScale: 2.6, maxMul: 2.4, rMul: 1.8 }, rider: { status: { chill: 0.55 } } }),
+  P('w_puck', 'weapon', ['Biscuit Puck', 'Flicks a buttery hovering biscuit out ahead — dash into it, swat it, or tap it with your other hand to slap it screaming across the room (+50% oomph per rally)!'],
+    ['KINETIC Disc', 'SLAPSHOT PUCK: deploys up to 2 hovering discs; dashing through, meleeing, or hitting a disc with your off-hand launches it at 56 m/s through front guards (+50% per rally, up to 3x).'], 2500,
+    { weight: 85, power: 80, wk: 'plasma', dmg: 82, aoe: 1.6, rate: 1.35, heat: 7, spread: 0.02, speed: 7.2, range: 30, color: 0xf5c868, snd: 'plasma', kick: 0.7, breach: 2.0, exotic: 'puck', exo: { maxOut: 2, hoverLife: 4.6, batSpd: 56, rallyAdd: 0.5, maxRally: 3 } }),
+  P('w_tripwire', 'weapon', ['Fondue Posts', 'Sets down up to three bubbling cheese pots that stretch gooey golden ribbons between each other — clotheslining rushing crowds flat before snapping wide!'],
+    ['TRIPWIRE Launcher', 'CLOTHESLINE FENCE: plants up to 3 anchor posts (6.5 s) that link taut plasma wires within 14 m, clotheslining and stunning crossing hostiles before snapping in a wide whip-slash.'], 2450,
+    { weight: 95, power: 85, wk: 'lob', dmg: 74, aoe: 2.0, rate: 1.35, heat: 8.5, spread: 0.08, speed: 0, range: 25, color: 0xffbe30, snd: 'mortar', kick: 0.85, exotic: 'tripwire', exo: { maxPosts: 3, linkR: 14, life: 6.5, trips: 3, snapK: 1.45 }, lob: { tk: 0.48, h: 2.8, hk: 0.08 }, rider: { status: { sticky: 1 } } }),
+  P('w_kettle', 'weapon', ['Whistling Kettles', 'Perches little whistling copper kettles onto up to four guests; whenever two wander close, a piping-hot steam stream whistles continuously right between them!'],
+    ['CONDUIT Darts', 'LIVING RELAY NET: homing darts lodge in up to 4 hostiles for 5 s; tagged hostiles within 11.5 m continuously arc shock-beams between each other, sawing through squadmates in between.'], 2550,
+    { weight: 80, power: 95, wk: 'missile', dmg: 44, aoe: 1.0, rate: 1.9, heat: 5.5, spread: 0.08, speed: 28, range: 30, color: 0x6fe8ff, snd: 'missile', kick: 0.6, exotic: 'kettle', exo: { maxTags: 4, tagLife: 5.0, linkR: 11.5, beamDps: 68 }, rider: { status: { shock: 1 } } }),
+  P('w_ribbon', 'weapon', ['Pastry Ribbon', 'Hold and drag your pointer across the tiles to sketch your own wavy pastry cut, then let go to snap a fluted golden ribbon right along the line behind pot lids!'],
+    ['MONOWIRE Painter', 'VECTOR SLASH: hold briefly and drag the cursor to paint a custom multi-segment path (up to 10.5 m long within 22 m); releasing snaps an armour-piercing plasma monowire along that curve.'], 2700,
+    { weight: 85, power: 100, wk: 'rail', single: true, dmg: 118, aoe: 1.4, rate: 1.32, heat: 9.5, spread: 0, speed: 0, range: 22, color: 0xffd27a, snd: 'rail', kick: 1.0, ap: true, exotic: 'ribbon', exo: { drawT: 0.55, maxLen: 10.5, maxPts: 6, quickLen: 6.2, wid: 1.15 }, rider: { ap: true } }),
+  P('w_spool', 'weapon', ['Cotton-Candy Spool', 'Streams fluffy pink spun-sugar onto a guest — circle or dash around them to wind them into a puffy sugar cocoon that tapes their pot lid open and pops in a sticky shower!'],
+    ['SILK Weaver', 'STRAFE COCOON: latches a slowing tether-beam onto a hostile; strafing ~110 degrees around it winds a nano-silk cocoon that roots it, pins its front guard open, and bursts STICKY.'], 2550,
+    { weight: 85, power: 90, wk: 'laser', dmg: 74, aoe: 3.8, rate: 0, heat: 13, spread: 0, speed: 0, range: 18.5, color: 0xff8ad8, snd: 'laser', exotic: 'spool', exo: { needAng: 1.9, cocoonT: 2.2, popDmg: 125, popR: 3.8 }, rider: { slow: 0.45, status: { sticky: 0.35 } } }),
+  P('w_mole', 'weapon', ['Truffle Mole', 'Dives straight under the tiles and tunnels beneath counters and pot lids toward your pointer, popping nibblers upward before bursting up from underneath in a rich truffle fountain!'],
+    ['SEISMIC Torpedo', 'SUBTERRANEAN UPPERCUT: burrows underground beneath cover and shield walls toward your cursor, tossing swarmers aside; releasing erupts from below as an unblockable guard-flipping geyser.'], 2650,
+    { weight: 110, power: 90, wk: 'shell', dmg: 128, aoe: 3.5, rate: 0.92, heat: 12.5, spread: 0, speed: 21.5, range: 28, color: 0xc89658, snd: 'mortar', kick: 1.3, ap: true, breach: 2.6, stun: 0.45, exotic: 'mole', exo: { wakeK: 0.32, turn: 5.2, eruptK: 1.25 }, rider: { ap: true, stun: 0.45 } }),
   P('b_cutout', 'back', ['Cardboard Cutout', 'Tosses a grinning stand-in ahead that draws every eye, points out whoever bumps it, and pops in a dazzling 280-oomph confetti surprise!'],
     ['HOLO Decoy', 'Throws a taunting decoy 6 m ahead for 7 s that MARKS attackers and detonates in a 5 m, 280-damage stun blast when broken or expired.'], 1700,
     { weight: 60, power: 80, bk: 'decoy', dmg: 280, aoe: 5.0, dur: 7, cd: 14 }),
@@ -643,21 +674,48 @@ export const DEFAULT_PAINT = { A: 0x8fb86a, B: 0xd8553a, G: 0x6ff2ff };
 /** @param {HP.WeaponPart | null | undefined} w @returns {number} */
 export function weaponDps(w) {
   if (!w || !w.wk) return 0;
-  if (w.wk === 'laser') {
-    const lk = (w.ramp ? 1 + w.ramp.max * 0.75 : 1) * (w.refract ? 1 + w.refract.n * w.refract.k * 0.35 : 1) * (w.brittle ? 1 + w.brittle * 0.45 : 1);
-    return w.dmg * lk + (w.sweepSear ? w.sweepSear.dmg * 0.55 : 0);
-  }
   const r = w.rider || {};
-  let rate = w.charge ? 1 / (1 / w.rate + w.charge) : w.lobCharge ? 1 / (1 / w.rate + w.lobCharge.t * 0.55) : w.sunCharge ? 1 / (1 / w.rate + w.sunCharge.t * 0.55) : w.salvoLock ? 1 / (1 / w.rate + w.salvoLock.t * 0.55) : w.rate;
+  if (w.wk === 'laser') {
+    const lk = (w.beamRate || 1)
+      * (w.ramp ? 1 + w.ramp.max * 0.75 : 1)
+      * (w.refract ? 1 + w.refract.n * w.refract.k * 0.35 : 1)
+      * (w.fork ? 1 + w.fork.n * w.fork.k * 0.55 : 1)
+      * (w.brittle ? 1 + w.brittle * 0.45 : 1)
+      * (w.heatScale ? 1 + 0.25 * w.heatScale : 1)
+      * (w.modEcho ? 1.16 : 1)
+      * (w.modCrunch ? 1.18 : 1)
+      * (w.modSpritz ? 1.12 : 1)
+      * (w.modRicochet ? 1.12 : 1)
+      * (r.status && r.status.shock ? 1.12 : 1)
+      * ((r.status && r.status.marked) || w.modMarkN ? 1.15 : 1);
+    const exoLaser = w.exotic === 'spool' && w.exo ? (w.exo.popDmg || 120) * 0.42 : 0;
+    return (w.dmg * lk + exoLaser + (w.sweepSear ? w.sweepSear.dmg * 0.55 : 0) + (w.modBlast ? 18 : 0) + (r.status && r.status.burn ? r.status.burn * 0.65 : 0)) * (w.dpsK || 1);
+  }
+  let rate = w.charge ? 1 / (1 / w.rate + w.charge) : w.lobCharge ? 1 / (1 / w.rate + w.lobCharge.t * 0.55) : w.sunCharge ? 1 / (1 / w.rate + w.sunCharge.t * 0.55) : w.salvoLock ? 1 / (1 / w.rate + w.salvoLock.t * 0.55) : w.exotic === 'ribbon' && w.exo ? 1 / (1 / w.rate + w.exo.drawT * 0.5) : w.rate;
   if (w.mag) rate = w.mag.n / (w.mag.n / rate + w.mag.reload); // (a plain reload, no perfect one)
   const salvoN = w.salvoLock ? (w.salvoLock.min + w.salvoLock.max) * 0.5 : 1;
-  let d = w.dmg * (w.pellets || 1) * (w.burst || 1) * salvoN * (r.liveReturn ? 2.15 : r.ret ? 2 : 1) * rate;
+  const flN = w.wk === 'flame' && w.fl && w.fl.n > 1 ? 1 + (w.fl.n - 1) * 0.75 : 1;
+  let d = w.dmg * (w.pellets || 1) * (w.burst || 1) * salvoN * flN * (r.liveReturn ? 2.15 : r.ret ? 2 : 1) * rate;
   if (w.lobCharge) d *= 1 + (w.lobCharge.mul - 1) * 0.6;
   if (w.sunCharge) d *= 1 + (w.sunCharge.mul - 1) * 0.6;
   if (r.canister) d *= 1 + r.canister.n * r.canister.k * 0.55;
   if (r.bunker) d *= 1 + (r.bunker.mul - 1) * 0.65;
   if (r.novaCore) d *= 1 + (r.novaCore.mul - 1) * 0.55;
   if (r.tetherPair) d *= 1.35;
+  if (w.exotic && w.exo) {
+    switch (w.exotic) {
+      case 'clacker': d *= 1 + (w.exo.slamK || 1.85) * 0.55; break;
+      case 'onionring': d *= 1.42; break;
+      case 'yoyo': d *= (w.exo.recallK || 1.85) + 1.15; break;
+      case 'snowball': d *= 1 + ((w.exo.maxMul || 2.4) - 1) * 0.52; break;
+      case 'puck': d *= 1 + (w.exo.rallyAdd || 0.5) * 1.45; break;
+      case 'tripwire': d *= 1 + (w.exo.snapK || 1.45) * 0.55; break;
+      case 'kettle': d += (w.exo.beamDps || 68) * 1.35; break;
+      case 'ribbon': d *= 1.35; break;
+      case 'mole': d *= (w.exo.eruptK || 1.25) + 0.18; break;
+      default: break;
+    }
+  }
   if (r.grind) d *= r.grind.n * r.grind.k;
   if (r.fortuneTag) d *= 1 + (r.fortuneTag.mul - 1) / r.fortuneTag.n;
   if (r.combo) d *= 1.48;
@@ -673,9 +731,19 @@ export function weaponDps(w) {
   if (w.combo) d *= 1 + (w.combo.mul - 1) / w.combo.n;
   if (w.tip) d *= 1 + (w.tip.mul - 1) * 0.45;
   if (w.flank) d *= 1 + (w.flank - 1) * 0.35;
+  if (w.modTwinRail) d *= 1.72;
+  if (w.modLineAmp) d *= 1.16;
+  if (w.modEcho) d *= w.wk === 'blade' ? 1.22 : 1.15;
+  if (w.modCrunch) d *= 1.18;
+  if (w.modSpritz) d *= 1.12;
+  if (w.modRicochet) d *= 1.14;
+  if (r.status && r.status.shock) d *= 1.12;
+  if ((r.status && r.status.marked) || w.modMarkN) d *= 1.15;
   if (r.pins) { const fill = r.pins.max / rate; d *= (1 + r.pins.k) * fill / (fill + r.pins.release); } // fire until full, let go, they pop
   if (r.direct) d += w.dmg * (r.direct - 1) * rate;
   if (r.zone && r.zone.dmg) d += r.zone.dmg;
+  if (w.modBlast) d += 16 * Math.min(rate, 2.5);
+  if (r.status && r.status.burn) d += r.status.burn * 0.65;
   if (w.heatScale) d *= 1 + 0.25 * w.heatScale;
   return d * (w.dpsK || 1);
 }
@@ -687,6 +755,21 @@ export function pairHeat(wl, wr) { const h = (/** @type {HP.WeaponPart | null | 
 /** @param {HP.PartialLoadout} lo @returns {HP.Stats} */
 export function computeStats(lo) {
   const st = /** @type {HP.Stats} */ (applyFrame(applySets(baseStats(lo)))); // applyFrame: the core's reactor and the weight perk (frame-data.js)
+  st.pairing = seasonPairing(st.parts.ml, st.parts.mr);
+  if (st.pairing) {
+    switch (st.pairing.id) {
+      case 'twin': st.cooling *= 1.1; st.spread *= 0.85; break;
+      case 'wok': st.heatCap += 22; break;
+      case 'rush': st.regen *= 1.14; break;
+      case 'split': st.speed *= 1.06; st.lock *= 1.12; break;
+      default: break;
+    }
+  }
+  const mwl = modWeapon(st.parts.wl, st.parts.ml), mwr = modWeapon(st.parts.wr, st.parts.mr);
+  st.dpsL = weaponDps(mwl) * (mwl.wk === 'blade' ? st.melee : st.rof);
+  st.dpsR = weaponDps(mwr) * (mwr.wk === 'blade' ? st.melee : st.rof);
+  st.heatUp = (mwl.wk === 'laser' ? mwl.heat : mwl.heat * (mwl.rate || 0) * (mwl.wk === 'blade' ? 1 : st.rof))
+    + (mwr.wk === 'laser' ? mwr.heat : mwr.heat * (mwr.rate || 0) * (mwr.wk === 'blade' ? 1 : st.rof));
   // limb signatures that change a number on the sheet are applied here, so the hangar and the fight agree
   st.limbs = /** @type {HP.Stats['limbs']} */ ([st.parts.arms, st.parts.legs].map((p) => p && limbSig(p.id) && { id: p.id, ...limbSig(p.id) }).filter(Boolean));
   for (const s of st.limbs) {
@@ -735,9 +818,9 @@ function baseStats(lo) {
     energy: core.energy, regen: core.regen * (1 + 0.25 * boost), cooling: core.cooling * (1 + 0.45 * cool), heatCap: core.heatCap + cool * 30,
     radar: head.radar, crit: head.crit, lock: head.lock,
     spread: head.spread * arms.spread, rof: arms.rof, melee: arms.melee,
-    dpsL: weaponDps(wl) * (wl.wk === 'blade' ? arms.melee : arms.rof),
-    dpsR: weaponDps(wr) * (wr.wk === 'blade' ? arms.melee : arms.rof),
-    heatUp: pairHeat(wl, wr) * arms.rof, // heat per second with both triggers held; compare with cooling
+    dpsL: weaponDps(modWeapon(wl, ex.ml)) * (wl.wk === 'blade' ? arms.melee : arms.rof),
+    dpsR: weaponDps(modWeapon(wr, ex.mr)) * (wr.wk === 'blade' ? arms.melee : arms.rof),
+    heatUp: pairHeat(modWeapon(wl, ex.ml), modWeapon(wr, ex.mr)) * arms.rof, // heat per second with both triggers held; compare with cooling
     parts: { head, core, arms, legs, wl, wr, bl, br, back, ...ex },
   };
 }

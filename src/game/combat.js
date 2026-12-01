@@ -11,9 +11,12 @@ import { tele, teleColor } from './telegraph.js';
 import { control, shoveK } from './control.js';
 import { inflict } from './status.js';
 import { rmProjStep, startBolasWrap, ruptureCanister, embedBunker, applySmartBounce } from './rangedmech.js';
+import { seasonHitFactor, seasonMarkTick, seasonOnKill, fireEncoreBurst, seasonImpactFx } from './seasonfx.js';
+import { ewOnProjHit, ewLobLand, ewBattleTick } from './exoticweapons.js';
+import { epStep, epObstacleHit, epClusterPop, epOnReflectedHit, epStickPip, epLobStep } from './enemyproj.js';
 
 // riders a blast hands to everything inside it (combat._aoeStatus)
-const aoeRider = (p) => p.weak || p.slow || p.shred || p.spread || p.status || p.stun || p.lock;
+const aoeRider = (p) => p.weak || p.slow || p.shred || p.spread || p.status || p.stun || p.lock || p.crunch || p.glaze || p.modMarkN || p.modId;
 
 // Lobbed shells and cover. What a lob clears is a height class, not a point on its drawn arc, so the rule can be learned:
 //   low  2.6  crates, counters, kegs, low walls, lantern posts (a flat arc clears these and nothing more)
@@ -47,6 +50,10 @@ const FOOD = {
   w_taro: [0xc494f4, 1.55], w_custard: [0xffe066, 1.42], w_taffy: [[0xff8ab8, 0x7ae8ff, 0xfff4c8], 1.22],
   w_pocky: [[0x5a3424, 0xff8ab8, 0xf2dcb0], 0.9, 2.6], w_torpedo: [0xd89a52, 1.42, 2.3],
   w_pinball: [0xd8dce4, 1.18], w_gauss: [0x9a4a24, 0.92, 3.2], w_magnum: [0x5a3824, 1.22, 1.3], w_cutter: [0xd8dce4, 1.65, 1.0],
+  w_clacker: [[0xd8442f, 0xf6dc96, 0x8a4a2c], 1.25, 1.15], w_onionring: [[0xf2b238, 0xffe08a], 1.65, 0.55],
+  w_yoyo: [[0xff6fa8, 0xfff0f6, 0xd83a6c], 1.55, 0.65], w_snowball: [[0xffffff, 0xbfefff, 0xffc8e0], 1.45, 1.0],
+  w_puck: [[0xf5c868, 0xe0a242, 0xfff2c8], 1.6, 0.58], w_tripwire: [0xffbe30, 1.32, 1.15],
+  w_kettle: [[0xc87838, 0xdff6ff, 0xf2b868], 1.08, 1.75], w_ribbon: [0xf5d08a, 1.05, 2.2], w_mole: [[0x5a3c24, 0xc89658], 1.38, 1.5],
   b_missile: [[0xff7aa8, 0xffd84a, 0x7ae8ff], 1.08, 2.1], b_swarm: [[0xff9ad0, 0xffe37a, 0x8dff6a], 0.88, 1.8],
   b_mortar: [0xffc21a, 1.3], b_arty: [0xf2dcb8, 1.5, 1.2], b_cryobomb: [0xa8ecff, 1.2],
   b_drone: [0xffe07a, 0.9, 1.3], b_gatturret: [0xffb84a, 0.85, 1.25], b_income: [0xffd84a, 1.15, 1.0],
@@ -78,11 +85,14 @@ const WAR = {
   w_taro: [1.55, 1.55, 1, 8], w_custard: [1.45, 1.45], w_taffy: [1.25, 1.25, 0.85, 16],
   w_pocky: [0.7, 1.8], w_torpedo: [1.3, 2.2],
   w_pinball: [1.15, 1.15], w_gauss: [0.55, 2.7], w_magnum: [1.15, 1.5], w_cutter: [1.95, 1.95, 0.28, 24],
+  w_clacker: [1.3, 1.35, 1, 12], w_onionring: [2.1, 2.1, 0.35, 14], w_yoyo: [1.85, 1.85, 0.32, 28],
+  w_snowball: [1.45, 1.45, 1, 10], w_puck: [1.9, 1.9, 0.34, 18], w_tripwire: [1.35, 1.15],
+  w_kettle: [0.95, 1.65], w_ribbon: [0.65, 2.4], w_mole: [1.25, 1.85],
   b_missile: [1.05, 1.85], b_swarm: [0.8, 1.45], b_mortar: [1.35, 1.1], b_arty: [1.6, 1.4], b_cryobomb: [1.25, 1.05],
   b_drone: [0.85, 1.3], b_gatturret: [0.8, 1.25], b_income: [1.15, 1.15, 0.35, 16],
 };
 // War colours that differ from a weapon's own data colour (which is its market sauce): the cryo canister is icy, the glaive cyan.
-const WAR_TINT = { w_gravy: 0x9ae8ff, w_boomer: 0x7ae8ff, w_gelato: 0x7ae8ff };
+const WAR_TINT = { w_gravy: 0x9ae8ff, w_boomer: 0x7ae8ff, w_gelato: 0x7ae8ff, w_onionring: 0x7ae8ff, w_spool: 0x8dffea, w_mole: 0xffb060 };
 // What each weapon's shots leave behind them: [kind, seconds between bits].
 const TRAILS = {
   w_auto: ['tracer', 0.06], w_needle: ['line', 0.03], w_burst: ['tracer', 0.05], w_flak: ['smoke', 0.08, 'crumb'], w_chain: ['spark', 0.07, 'froth'], w_pea: ['line', 0.05, 'drip'], w_gravy: ['ice', 0.05, 'drip'], w_skewer: ['line', 0.03],
@@ -95,6 +105,9 @@ const TRAILS = {
   w_taro: ['fizz', 0.045], w_custard: ['ember', 0.042, 'honey'], w_taffy: ['line', 0.035, 'sprinkle'],
   w_pocky: ['crumb', 0.05], w_torpedo: ['smoke', 0.04, 'crumb'],
   w_pinball: ['spark', 0.035], w_gauss: ['spark', 0.035, 'crumb'], w_magnum: ['tracer', 0.04, 'smoke'], w_cutter: ['spark', 0.038, 'crumb'],
+  w_clacker: ['line', 0.04, 'drip'], w_onionring: ['spark', 0.045, 'crumb'], w_yoyo: ['spark', 0.038, 'sprinkle'],
+  w_snowball: ['ice', 0.035], w_puck: ['spark', 0.045, 'crumb'], w_tripwire: ['ember', 0.045, 'honey'],
+  w_kettle: ['fizz', 0.04, 'froth'], w_ribbon: ['spark', 0.04, 'crumb'], w_mole: ['smoke', 0.04, 'crumb'],
   b_missile: ['smoke', 0.04, 'sprinkle'], b_swarm: ['spark', 0.045, 'sprinkle'], b_mortar: ['smoke', 0.05, 'honey'],
   b_arty: ['smoke', 0.04, 'crumb'], b_cryobomb: ['ice', 0.045], b_drone: ['tracer', 0.06], b_gatturret: ['tracer', 0.06], b_income: ['spark', 0.05, 'sprinkle'],
 };
@@ -226,11 +239,13 @@ export class Projectiles {
     };
     let best = 2;
     const ax = Math.min(x0, x1), bx = Math.max(x0, x1), az = Math.min(z0, z1), bz = Math.max(z0, z1);
-    for (const o of W.obstacles) {
-      if (!o.alive || !(o.h > over) || o.x + o.hx < ax || o.x - o.hx > bx || o.z + o.hz < az || o.z - o.hz > bz) continue;
-      if (Math.abs(x0 - o.x) < o.hx + 0.3 && Math.abs(z0 - o.z) < o.hz + 0.3) continue; // what the thrower is leaning on
+    const checkOb = (o) => {
+      if (!o.alive || !(o.h > over) || o.x + o.hx < ax || o.x - o.hx > bx || o.z + o.hz < az || o.z - o.hz > bz) return;
+      if (Math.abs(x0 - o.x) < o.hx + 0.3 && Math.abs(z0 - o.z) < o.hz + 0.3) return; // what the thrower is leaning on
       const t = enter(o.x, o.z, o.hx, o.hz); if (t < best) { best = t; out.ob = o; out.roof = false; }
-    }
+    };
+    if (W.forEachObInBox) W.forEachObInBox(ax, az, bx, bz, checkOb);
+    else for (const o of W.obstacles) checkOb(o);
     if (S && S.buildings) { // roofs: out of the room the thrower is in, or into one they are not in
       let B0 = S.buildingAt(x0, z0), B1 = S.buildingAt(x1, z1); if (B0 && B0.roofDown) B0 = null; if (B1 && B1.roofDown) B1 = null; // (a roof that has come down stops nothing)
       if (B0 && B0 !== B1 && best > 0.02) { best = 0.02; out.ob = null; out.roof = true; }
@@ -279,7 +294,7 @@ export class Projectiles {
   }
 
   // One pull of the trigger on a lobbed weapon (player.js calls this with the shot it has already rolled).
-  /** @param {any} P @param {any} d @param {any} m @param {number} dmg @param {number} spread @param {number} ang0 @param {boolean} crit @param {number} [R] @param {{ focus?: boolean, aoeK?: number, tk?: number, lcK?: number } | null} [O] */
+  /** @param {any} P @param {any} d @param {any} m @param {number} dmg @param {number} spread @param {number} ang0 @param {boolean} crit @param {number} [R] @param {{ focus?: boolean, aoeK?: number, tk?: number, lcK?: number, encore?: boolean } | null} [O] */
   fireLob(P, d, m, dmg, spread, ang0, crit, R = 1, O = null) {
     const g = this.game, LB = d.lob || {}, range = d.range * R, rd = d.rider || {}, X = P.ext || {};
     const dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z, dist = Math.hypot(dx, dz) || 1, k = Math.min(1, range / dist), reach = Math.min(dist, range);
@@ -288,25 +303,26 @@ export class Projectiles {
     const T = (0.28 + reach * 0.022) * tkBase * ((O && O.tk) || 1), height = lobHeight(LB, reach) * (1 + 0.35 * lcK);
     const over = lcK > 0.75 && d.lobCharge && d.lobCharge.overHi ? d.lobCharge.overHi : (LB.over ?? LOB.over);
     const aoe = d.aoe * ((O && O.aoeK) || 1) * (X.pierce ? 1.12 : 1), ap = !!(d.ap || rd.ap || X.pierce);
-    const shove = LB.shove ? LB.shove * (1 + 0.35 * lcK) : 0, breach = LB.breach ? LB.breach * (1 + 0.25 * lcK) : 0;
-    const heavy = !!(LB.heavy || lcK > 0.65), rider = aoeRider(rd) ? rd : null, airMul = rd.air || 0;
+    const shove = LB.shove ? LB.shove * (1 + 0.35 * lcK) : (d.modKnock && d.modKnock > 1 ? 5 * (d.modKnock - 1) : 0), breach = LB.breach ? LB.breach * (1 + 0.25 * lcK) : 0;
+    const heavy = !!(LB.heavy || lcK > 0.65), rFull = (d.modId || d.modMarkN) ? { ...rd, modId: d.modId, modMarkN: d.modMarkN } : rd, rider = aoeRider(rFull) ? rFull : null, airMul = rd.air || 0;
     const homeTg = !LB.seek && X.homing ? g.nearestEnemy(tx, tz, 5.5) : null;
+    const encore = !!(O && O.encore);
     if (LB.carpet) {
       const C = LB.carpet, ux = dx / dist, uz = dz / dist;
       for (let i = 0; i < C.n; i++) {
         const u = clamp(reach + (i - (C.n - 1) * 0.35) * C.step, 2.4, range + C.step * 0.75);
         const cx = P.x + ux * u + rand(-spread * 0.35, spread * 0.35), cz = P.z + uz * u + rand(-spread * 0.35, spread * 0.35);
-        this.lob({ team: 0, own: true, sub: i > 0, style: d.id, crit, x0: m.x, y0: m.y, z0: m.z, x1: cx, z1: cz, T: T + i * (C.dt || 0.08), dmg, aoe, height: height * (1 + i * 0.06), over, color: d.color,
+        this.lob({ team: 0, own: true, sub: i > 0, style: d.id, modId: d.modId, encore: encore && i === 0, crit, x0: m.x, y0: m.y, z0: m.z, x1: cx, z1: cz, T: T + i * (C.dt || 0.08), dmg, aoe, height: height * (1 + i * 0.06), over, color: d.color,
           zone: rd.zone, rider, shove, breach, heavy, ap, airMul, tg: homeTg, seek: homeTg ? 5.5 : 0, size: LB.size });
       }
     } else {
       const n = LB.n || 1;
       let near = null;
       if (LB.seek) { near = []; for (const e of g.enemyTargets) if (e.alive && !e.untargetable && Math.hypot(e.x - tx, e.z - tz) < LB.seek) near.push(e); near.sort((a, b) => Math.hypot(a.x - tx, a.z - tz) - Math.hypot(b.x - tx, b.z - tz)); }
-      const skipN = (LB.skip || 0) + (!LB.skip && n === 1 && X.bounce ? 1 : 0), skipK = LB.skip ? 0.72 : 0.45;
+      const skipN = (LB.skip || 0) + (!LB.skip && n === 1 && (X.bounce || d.modRicochet) ? 1 : 0), skipK = LB.skip ? 0.72 : 0.45;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + ang0, rr = n > 1 ? (O && O.focus ? 0.35 : LB.ring || 2) : 0, tg = near && near.length ? near[i % near.length] : homeTg;
-        this.lob({ team: 0, own: true, sub: !!LB.seek, style: d.id, crit, x0: m.x, y0: m.y, z0: m.z, x1: (near && tg) ? tg.x : tx + Math.sin(a) * rr, z1: (near && tg) ? tg.z : tz + Math.cos(a) * rr, T: T * (1 + i * (LB.seek ? 0.035 : 0.045)), dmg, aoe, height: height * (LB.seek ? 1 + (i % 3) * 0.12 : 1), over, color: d.color,
+        this.lob({ team: 0, own: true, sub: !!LB.seek, style: d.id, modId: d.modId, encore: encore && i === 0, crit, x0: m.x, y0: m.y, z0: m.z, x1: (near && tg) ? tg.x : tx + Math.sin(a) * rr, z1: (near && tg) ? tg.z : tz + Math.cos(a) * rr, T: T * (1 + i * (LB.seek ? 0.035 : 0.045)), dmg, aoe, height: height * (LB.seek ? 1 + (i % 3) * 0.12 : 1), over, color: d.color,
           zone: rd.zone, rider, skip: skipN, skipK, cluster: LB.cluster || 0, sticky: LB.sticky || 0, air: LB.air || 0, airMul, shove, breach, pullImp: LB.pullImp || 0, heavy, ap, tg, seek: (near && tg) ? (LB.seekSpd || 16) : tg ? 6.5 : 0, size: LB.size || (lcK > 0.2 ? clamp(0.46 + aoe * 0.14, 0.46, 1.3) : undefined) });
       }
     }
@@ -364,7 +380,8 @@ export class Projectiles {
       const range = d.range * ((P.stats && P.stats.rangeMul) || 1), dx = P.aimPoint.x - P.x, dz = P.aimPoint.z - P.z, dist = Math.hypot(dx, dz) || 1, k = Math.min(1, range / dist);
       const x1 = P.x + dx * k, z1 = P.z + dz * k, sx = P.x + (dx / dist) * 0.9, sz = P.z + (dz / dist) * 0.9, p = this.lobPath(sx, sz, x1, z1, over);
       const ringExtra = LB.n > 1 ? (d.focus && gun.heldN > 0 ? 0.35 : LB.ring || 2) : 0;
-      const x = sx + (x1 - sx) * p.k, z = sz + (z1 - sz) * p.k, stop = p.k < 1, r = stop ? 0.7 : Math.max(0.8, (d.aoe || 2) * aoeMul + ringExtra);
+      const baseR = d.exotic === 'onionring' && d.exo ? (d.exo.hoopR || 6.2) : (d.aoe || 2);
+      const x = sx + (x1 - sx) * p.k, z = sz + (z1 - sz) * p.k, stop = p.k < 1, r = stop ? 0.7 : Math.max(0.8, baseR * aoeMul + ringExtra);
       A.grp.visible = true; A.grp.position.set(x, (g.world.heightAt ? g.world.heightAt(x, z, P.gy || 0) || 0 : 0) + 0.13, z); A.ring.scale.setScalar(r);
       A.mat.color.set(teleColor('own')); A.mat.opacity = stop ? (Math.sin((g.time || 0) * 18) > 0 ? 0.95 : 0.25) : 0.72 + 0.2 * Math.sin((g.time || 0) * 5 + i * 2);
     }
@@ -392,6 +409,7 @@ export class Projectiles {
     if (this.reels && this.reels.length) this._reelTick(dt); // harpooned frames being dragged in
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
+      if (p.dead) { list[i] = list[list.length - 1]; list.pop(); continue; }
       p.life -= dt; p.age += dt;
       // thrown blades turn round at half range and come back through whatever they passed
       if (p.trail && (p.trailT = (p.trailT || 0) - dt) <= 0) { p.trailT = 0.22; g.zones.add({ x: p.x, z: p.z, r: 1.4, t: 3.5, type: p.trail }); }
@@ -400,6 +418,7 @@ export class Projectiles {
         if (p.ghost) { list[i] = list[list.length - 1]; list.pop(); continue; }
         if (!p.dead && p.canister) { ruptureCanister(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
         if (!p.dead && p.bunker) { embedBunker(g, p, null); list[i] = list[list.length - 1]; list.pop(); continue; }
+        if (!p.dead && p.team === 1 && p.epCluster) epClusterPop(g, p, null);
         if (p.kind === 'flame' && p.team === 0 && this.food && FLAME[p.style] && Math.random() < 0.12) fx.splat(p.x, p.z, 0.3, FLAME[p.style].cs[0]); // a sauce lands where its reach ends
         if (!p.dead && !p.aoe && p.kind === 'bullet' && p.team === 0 && Math.random() < 0.3) { fx.splat(p.x, p.z, 0.22 + (p.wid || 0.2) * 0.6, this.food ? this._foodCol(p) : undefined); fx.dust(p.x, p.z, 1, 0.25, 1); }
         if (!p.dead && p.aoe && p.kind !== 'flame') { if (p.style) wfx(p.style, 'impact', g, p); if (p.zone) g.zones.add({ ...p.zone, x: p.x, z: p.z, style: p.team === 0 ? p.style : undefined }); if (p.frag) this._frag(p); if (p.aoe && aoeRider(p)) this._aoeStatus(p); if (p.ram) this._ram(p, p.vx / (p.speed || 1), p.vz / (p.speed || 1)); g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, profile: explosionProfile(p.style, g.horror), crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc }); }
@@ -407,6 +426,10 @@ export class Projectiles {
         continue;
       }
       if (!p.ghost && p.team === 0 && rmProjStep(g, p, dt)) {
+        list[i] = list[list.length - 1]; list.pop();
+        continue;
+      }
+      if (!p.ghost && p.team === 1 && epStep(g, p, dt)) {
         list[i] = list[list.length - 1]; list.pop();
         continue;
       }
@@ -457,6 +480,17 @@ export class Projectiles {
       if (wallE && !hitTarget) { hitTarget = wallE; p.pierceLeft = 0; p.hitSet = null; p.chain = 0; } // (nothing pierces or chains through the wall)
       p.x += dx * hitT; p.z += dz * hitT;
       if (hitTarget) {
+        if (p.team === 1 && p.stickPip && epStickPip(g, hitTarget, p)) {
+          if (p.epCluster) epClusterPop(g, p, hitTarget);
+          list[i] = list[list.length - 1]; list.pop();
+          continue;
+        }
+        if (p.team === 0 && p.epReflected) epOnReflectedHit(g, hitTarget, p.dmg);
+        if (p.team === 1 && p.epCluster) epClusterPop(g, p, hitTarget);
+        if (p.team === 0 && (p.exoClack || p.exoKettle) && ewOnProjHit(g, p, hitTarget, dx, dz)) {
+          list[i] = list[list.length - 1]; list.pop();
+          continue;
+        }
         if (p.tetherSide && p.tetherMate && !p.tetherMate.dead && !p.wrapState && startBolasWrap(g, p, hitTarget)) {
           this._trail(p, dx, dz, dt);
           continue;
@@ -505,6 +539,7 @@ export class Projectiles {
             g.damage(hitTarget, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc });
             if (!hitTarget.alive) this._onKill(p, hitTarget);
           }
+          if (p.team === 0 && p.encore && !p._encDone) { p._encDone = true; fireEncoreBurst(g, hitTarget.x, p.y || 1.2, hitTarget.z, p.dmg * 0.42, p.crit); }
           if (p.limited && --p.pierceLeft < 0) { list[i] = list[list.length - 1]; list.pop(); continue; }
           p.x += dx * (step - hitT); p.z += dz * (step - hitT);
         } else {
@@ -512,7 +547,17 @@ export class Projectiles {
           list[i] = list[list.length - 1]; list.pop();
           continue;
         }
-      } else if (hitOb && p.bounce > 0 && (p.kind === 'bullet' || p.kind === 'shell')) {
+      } else if (hitOb && p.team === 1) {
+        const epOb = epObstacleHit(g, p, hitOb);
+        if (epOb === 'shattered') { list[i] = list[list.length - 1]; list.pop(); continue; }
+        if (epOb !== 'bounced') {
+          if (p.epCluster) epClusterPop(g, p, null);
+          if (p.kind !== 'flame') fx.pri(0, () => this._impact(p, null, dx, dz, hitOb));
+          if (hitOb.hp !== undefined) g.damageObstacle(hitOb, p.dmg);
+          list[i] = list[list.length - 1]; list.pop();
+          continue;
+        }
+      } else if (hitOb && p.bounce > 0 && (p.kind === 'bullet' || p.kind === 'shell' || p.kind === 'plasma')) {
         p.bounce--;
         applySmartBounce(g, p, hitOb);
         if (hitOb.hp !== undefined) g.damageObstacle(hitOb, p.dmg);
@@ -544,6 +589,7 @@ export class Projectiles {
         if (S.t <= 0) { this.lobs.splice(i, 1); M.visible = false; this._lobLand(L, L.x1, L.z1); }
         continue;
       }
+      if (!mine) epLobStep(g, L);
       L.t += dt;
       if (L.seek && L.tg && L.tg.alive && !L.blocked) { // a seeking shell drags its own mark after the target it was given
         const sx = L.tg.x - L.x1, sz = L.tg.z - L.z1, sd = Math.hypot(sx, sz); if (sd > 0.01) { const q = Math.min(1, (L.seek * dt) / sd); L.x1 += sx * q; L.z1 += sz * q; if (L.mark) { L.mark.x = L.x1; L.mark.z = L.z1; } }
@@ -556,7 +602,7 @@ export class Projectiles {
       M.rotation.z += dt * 2.8;
       if (fx.streak3D && L.t > 0.04) {
         const A = L.style ? PROJ_ARCH[L.style] : null;
-        const sc = this.food ? ((A && A.streak) || (mine ? L.color : 0xff9ab8)) : (mine ? L.color : 0xff4030);
+        const sc = this.food ? (mine ? ((A && A.streak) || L.color) : 0xff9ab8) : (mine ? L.color : 0xff4030);
         const sl = clamp(Math.hypot(tdx, tdy, tdz) * (L.sub ? 0.055 : 0.085), 0.7, 2.9);
         fx.streak3D(x, y, z, tdx, tdy, tdz, sl, (L.sub ? 0.16 : 0.28) * L.size, sc, g.horror ? 1.85 : 1.25);
         if (g.horror && !L.sub) fx.streak3D(x, y, z, tdx, tdy, tdz, sl * 0.55, 0.11 * L.size, 0xffffff, 2.4);
@@ -590,6 +636,7 @@ export class Projectiles {
         this._lobLand(L, L.x1, L.z1);
       }
     }
+    ewBattleTick(g, dt);
     this._aimRings();
     this._draw();
   }
@@ -599,6 +646,7 @@ export class Projectiles {
     const g = this.game, fx = g.fx, mine = L.team === 0, now = g.time || 0;
     const hitR = L.hitR || L.aoe, dmg = L.dmg * (L.detBonus || 1);
     L.mesh.userData.sh.visible = false;
+    if (mine && (L.exoHoop || L.exoPost) && ewLobLand(g, L, x, z)) return;
     if (mine && L.style) wfx(L.style, 'impact', g, { x, y: L.air ? (L.airY || 2.4) : 0.6, z, aoe: L.aoe, team: 0, dmg });
     if (mine && L.pullImp > 0) {
       const pr = hitR * 1.65;
@@ -631,9 +679,12 @@ export class Projectiles {
         if (L.stuckTg === e) g.damage(e, dmg * 0.25, { x: e.x, z: e.z, y: 1.7, crit: L.crit, kind: 'blast' });
       }
     }
-    if (L.rider && mine) this._aoeStatus({ team: 0, x, z, aoe: hitR, dmg, crit: L.crit, weak: L.rider.weak, slow: L.rider.slow, shred: L.rider.shred, spread: L.rider.spread, status: L.rider.status, stun: L.rider.stun, lock: L.rider.lock });
+    if (L.rider && mine) this._aoeStatus({ team: 0, x, z, aoe: hitR, dmg, crit: L.crit, weak: L.rider.weak, slow: L.rider.slow, shred: L.rider.shred, spread: L.rider.spread, status: L.rider.status, stun: L.rider.stun, lock: L.rider.lock, crunch: L.rider.crunch, glaze: L.rider.glaze, modMarkN: L.rider.modMarkN, modId: L.modId || L.rider.modId });
     const ay = L.air ? (L.airY || 2.6 + (g.levelAt ? g.levelAt(x, z, true) : 0)) : undefined;
+    const preLob = mine && L.modId === 'm_glaze' ? g.enemyTargets.filter((e) => e.alive && Math.hypot(e.x - x, e.z - z) <= hitR + (e.radius || 1)) : null;
     g.explode(x, z, hitR, dmg, L.team, { color: L.color, profile: explosionProfile(L.style, g.horror), big: true, top: true, crit: L.crit, heavy: !!L.heavy, wc: L.heavy ? 'heavy' : undefined, from: L.team === 1 ? 'siege' : undefined, y: ay });
+    if (preLob) for (const e of preLob) if (!e.alive) seasonOnKill(g, L.modId, e);
+    if (mine && L.encore) fireEncoreBurst(g, x, ay || 0.8, z, dmg * 0.4, L.crit);
     if (L.heavy && !L.sub) { fx.ring(x, z, 0.5, hitR * 1.25, 0.34, mine ? OWN_RING : L.color, 2.2, 0.22, false); fx.shake(clamp(hitR * 0.065, 0.2, 0.42)); }
     if (L.air) {
       const my = ay || 2.4;
@@ -699,7 +750,7 @@ export class Projectiles {
         else { const fc = this._foodCol(p); fx.glow.spawn(p.x + rand(-0.2, 0.2), p.y + rand(-0.2, 0.2), p.z + rand(-0.2, 0.2), 0, 0.4, 0, 0.22, 0.2, 0.03, fc, fc, 0, 0, 0, 1.4); if (Math.random() < 0.6) fx.lit.spawn(p.x, p.y - 0.2, p.z, 0, -0.5, 0, 0.8, 0.12, 0.06, 0xffc84a, 0xe89a1a, 9, 0, 1); } // (the food's own colour, with gold drips: not the war layer's green)
         break;
       case 'flame': {
-        const FL = p.team === 0 ? FLAME[p.style] : null, t = 1 - p.life / p.life0;
+        const FL = FLAME[p.style] || null, t = 1 - p.life / p.life0;
         if (hz && p.team === 0) { // a growing glow in the weapon's own colour stands in for the flame; smoke now and then
           p.trailT = 0.045; const s = 0.35 + t * 1.0;
           fx.glow.spawn(p.x, p.y + t * 0.3, p.z, p.vx * 0.15, rand(0.2, 0.8), p.vz * 0.15, 0.11, s, s * 1.25, t < 0.35 ? 0xfff0c0 : p.color, t < 0.6 ? p.color : 0x7a1a10, 0, 0, 0, 2.4 - t);
@@ -741,7 +792,19 @@ export class Projectiles {
   // splash weapons apply their riders to everything in the blast
   _aoeStatus(p) {
     const g = this.game;
-    for (const e of g.enemyTargets) if (e.alive && e.def && Math.hypot(e.x - p.x, e.z - p.z) < p.aoe + (e.radius || 1)) { const d = p.dmg; this._status(p, e); p.dmg = d; }
+    p._inAoeSt = true;
+    for (const e of g.enemyTargets) {
+      if (e.alive && e.def && Math.hypot(e.x - p.x, e.z - p.z) < p.aoe + (e.radius || 1)) {
+        const d = p.dmg;
+        if (p.team === 0 && p.modId) {
+          const sf = seasonHitFactor(g, p.modId, e);
+          if (sf.dmg > 1) g.damage(e, d * (sf.dmg - 1), { x: e.x, z: e.z, y: 1.4, crit: p.crit, kind: 'blast' });
+        }
+        this._status(p, e);
+        p.dmg = d;
+      }
+    }
+    p._inAoeSt = false;
   }
   // ---- weapon mechanics that act on what a shot struck (data: the weapon's entry in mech/parts.js)
   // a plated frame knocked out of its line: its front plate is off for a while and a linked wall has a gap (seam, cmb-squads:
@@ -800,9 +863,10 @@ export class Projectiles {
     const g = this.game, p = this._rp || (this._rp = {});
     for (const k in p) delete p[k];
     Object.assign(p, d.rider || null); p.team = 0; p.kind = 'rail'; p.x = t.x; p.z = t.z; p.y = y; p.crit = crit; p.dmg = dmg * (d.line ? 1 + d.line * i : 1);
+    p.modId = d.modId; p.modMarkN = d.modMarkN;
     if (d.line && i > 0) g.fx.ring(t.x, t.z, 0.2, 1 + i * 0.5, 0.2, d.color, 2, y);
     this._status(p, t);
-    g.damage(t, p.dmg, { x: t.x, z: t.z, y, crit, dx: sx, dz: sz, kind: d.railKind || 'rail' });
+    g.damage(t, p.dmg, { x: t.x, z: t.z, y, crit: p.crit, dx: sx, dz: sz, kind: d.railKind || 'rail' });
     if (!t.alive) this._onKill(p, t);
     return p.dmg;
   }
@@ -828,6 +892,7 @@ export class Projectiles {
   }
   _onKill(p, t) {
     const g = this.game;
+    if (p.modId) seasonOnKill(g, p.modId, t);
     if (p.steal && g.player.alive) { const pl = g.player; pl.barrier = Math.max(pl.barrier || 0, 0) + p.steal; pl.jellyT = Math.max(pl.jellyT || 0, 6); g.fx.beam(t.x, 1.5, t.z, pl.x, 1.8, pl.z, 0xffd27a, 0.14, 0.25, 2); }
     if (p.scaldPop && (t.burnT > 0 || (t._st && t._st.burnT > (g.time || 0)))) {
       const SP = p.scaldPop, pl = g.player, r = SP.r * ((pl && pl.stats && pl.stats.aoeMul) || 1);
@@ -855,6 +920,16 @@ export class Projectiles {
       }
     }
     if (p.team === 0 && this.game.player && this.game.player.onHit) this.game.player.onHit(t, p.crit, false);
+    if (p.team === 0 && p.modId) {
+      if (!p._inAoeSt) {
+        if (p.dmg0 === undefined) p.dmg0 = p.dmg;
+        const sf = seasonHitFactor(this.game, p.modId, t);
+        if (sf.dmg !== 1) p.dmg *= sf.dmg;
+        if (sf.crit > 0 && !p.crit && Math.random() < sf.crit) p.crit = true;
+      }
+      seasonImpactFx(this.game, p.modId, t.x, p.y || 1.5, t.z);
+    }
+    if (p.modMarkN) seasonMarkTick(this.game, p.gun || this, p.modMarkN, t);
     if (p.slow) control(t, 'slow', p.slow);
     if (p.status) for (const k in p.status) inflict(this.game, t, k, p.status[k]); // burn, chill, shock, sticky, marked (status.js)
     if (p.fullMark && p.bid !== undefined) { if (t._bId !== p.bid) { t._bId = p.bid; t._bN = 0; } if (++t._bN >= p.fullMark) inflict(this.game, t, 'marked', 0); } // a whole burst on one target marks it
@@ -933,7 +1008,7 @@ export class Projectiles {
     if (p.team === 0 && p.kind !== 'flame') { // shots land with weight: a ring for the heavy ones (light, fast fire only now and then), a shove, a jolt
       const wgt = Math.min(1, (p.dmg || 10) / 90);
       if (wgt > 0.24 || (this._ringT || 0) < g.time) { if (wgt <= 0.24) this._ringT = g.time + 0.22; g.fx.ring(p.x, p.z, 0.15, 0.7 + (p.wid || 0.2) * 2.2 + wgt, 0.2, this.food ? 0xffffff : p.color, wgt > 0.24 ? 1.6 : 1.1, Math.max(0.1, p.y - 0.4)); }
-      if (target && target.knock) target.knock(dx * (0.8 + wgt * 4), dz * (0.8 + wgt * 4));
+      if (target && target.knock) target.knock(dx * (0.8 + wgt * 4) * (p.modKnock || 1), dz * (0.8 + wgt * 4) * (p.modKnock || 1));
       if (wgt > 0.3) { g.fx.shake(0.04 + wgt * 0.1); g.fx.dust(p.x, p.z, 2 + Math.round(wgt * 4), 0.4, 2.5); }
       if (wgt > 0.4 && !p.aoe && g.fx.slashArc) g.fx.slashArc(p.x, p.y, p.z, Math.atan2(dx, dz), 0.75 + wgt * 0.9, { spin: 1.5, tilt: 0.35, c0: 0xffffff, color: p.color, T: 0.13 });
       if (wgt > 0.45) g.hitstop(0.018 + wgt * 0.02);
@@ -953,11 +1028,16 @@ export class Projectiles {
       if (p.fortuneTag) this._status(p, target);
       if (p.direct) g.damage(target, p.dmg * (p.direct - 1), { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.heavy ? 'heavy' : p.wc });
     }
-    if (p.aoe) g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, profile: explosionProfile(p.style, g.horror), crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
-    else {
+    if (p.aoe) {
+      const preAoe = p.team === 0 && p.modId === 'm_glaze' ? g.enemyTargets.filter((e) => e.alive && Math.hypot(e.x - p.x, e.z - p.z) <= p.aoe + (e.radius || 1)) : null;
+      g.explode(p.x, p.z, p.aoe, p.dmg, p.team, { y: p.y, color: p.color, profile: explosionProfile(p.style, g.horror), crit: p.crit, heavy: !!p.heavy, wc: p.heavy ? 'heavy' : p.wc, gy: target && target.gy !== undefined ? target.gy : g.levelAt ? g.levelAt(p.x, p.z, false, { gy: p.gy || 0 }) : 0 });
+      if (preAoe) for (const e of preAoe) if (!e.alive) seasonOnKill(g, p.modId, e);
+      if (p.team === 0 && p.encore && !p._encDone) { p._encDone = true; fireEncoreBurst(g, p.x, p.y || 1.2, p.z, p.dmg * 0.42, p.crit); }
+    } else {
       if (target) this._status(p, target);
-      if (target) g.damage(target, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc });
+      if (target) g.damage(target, p.dmg, { x: p.x, z: p.z, y: p.y, crit: p.crit, dx, dz, kind: p.kind, wc: p.wc, from: p.owner, parryable: p.parryable });
       if (target && !target.alive) this._onKill(p, target);
+      if (p.team === 0 && p.encore && !p._encDone) { p._encDone = true; fireEncoreBurst(g, p.x, p.y || 1.2, p.z, p.dmg * 0.42, p.crit); }
       g.fx.sparks(p.x, p.y, p.z, target ? 4 : 3, p.color, 7, -dx, -dz);
     }
   }
@@ -1005,6 +1085,7 @@ export class Projectiles {
           const base = Math.max(0.25, p.wid * 1.32);
           if (F) {
             _c.set(Array.isArray(F[0]) ? F[0][p.fs % F[0].length] : F[0]);
+            if (p.team === 1) _c.lerp(_c2.set(p.parryable ? 0xff9a38 : p.chorus ? 0xff78d4 : 0xff5a48), 0.52);
             w = h = base * (F[1] || 1); l = w * (F[2] || 1);
             if (F[3] && !(A && A.spin === 'cross')) w *= F[3];
             if (!F[2] && !A) yaw = p.ang + p.age * 9 + p.fs;
@@ -1025,11 +1106,11 @@ export class Projectiles {
       if (p.sunK > 0) { const sk = 1 + p.sunK * 0.55; w *= sk; h *= sk; l *= sk; }
       const arc = p.kind === 'flame' ? 0 : Math.sin(Math.PI * Math.min(1, p.age / (p.life0 || 1))) * (p.kind === 'bullet' ? 0.2 : 0.65) * (this.food ? 1.5 : 1);
       const hy = p.y + arc;
-      if (p.kind !== 'flame' && (!p.turn || p.wireGuide) && (p.speed > 24 || p.kind === 'plasma') && fx.streak) {
-        const grow = Math.min(1, p.age * 7), sl = Math.min(3.6, Math.max(18, p.speed) * 0.054) * grow;
+      if (p.kind !== 'flame' && (!p.turn || p.wireGuide) && (p.speed > 24 || p.kind === 'plasma' || (p.team === 1 && (A || p.parryable) && p.speed > 9)) && fx.streak) {
+        const grow = Math.min(1, p.age * 7), sl = Math.min(3.6, Math.max(15, p.speed) * (p.team === 1 && p.speed <= 24 ? 0.044 : 0.054)) * grow;
         if (this.food) {
-          const stCol = (A && A.streak) || (p.team === 0 ? this._foodCol(p) : 0xffb89a);
-          fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * (p.kind === 'plasma' ? 1.05 : 0.8), Math.max(0.17, p.wid * (p.kind === 'plasma' ? 1.95 : 1.55)), stCol, p.kind === 'plasma' ? 1.35 : 1.15);
+          const stCol = p.team === 0 ? ((A && A.streak) || this._foodCol(p)) : (p.parryable ? 0xffaa44 : p.chorus ? 0xff8ad8 : 0xff8a72);
+          fx.streak(p.x, hy - 0.02, p.z, p.ang, sl * (p.kind === 'plasma' ? 1.05 : 0.8), Math.max(0.17, p.wid * (p.kind === 'plasma' ? 1.95 : 1.55)), stCol, p.kind === 'plasma' || p.parryable ? 1.38 : 1.15);
           if (p.team === 0 && (p.kind === 'plasma' || (A && (A.arch === 'globule' || A.arch === 'orb_core')))) {
             fx.streak(p.x, hy, p.z, p.ang, sl * 0.52, Math.max(0.08, p.wid * 0.72), 0xfff8dc, 1.45);
           }
@@ -1039,18 +1120,22 @@ export class Projectiles {
           if (p.speed > 58 && ((p.hzN = (p.hzN || 0) + 1) & 7) === 1) fx._haze(p.x, p.y, p.z, 0.2, 1.1, 0.22);
         }
       }
-      if (A && p.team === 0 && p.kind !== 'flame') {
+      if (A && (p.team === 0 || p.cutterPhase !== undefined || p.orbHp > 0) && p.kind !== 'flame') {
         if (A.arch === 'disc_saw' && fx.slashArc && ((p._sawN = (p._sawN || 0) + 1) % (p.grindWait > 0 ? 3 : 6) === 0)) {
-          fx.slashArc(p.x, hy, p.z, yaw, Math.max(0.45, w * 1.45), { spin: 2.1, tilt: 0, c0: 0xffffff, color: this.food ? (A.streak || 0xffe08a) : p.color, T: 0.08, k: this.food ? 1.35 : 2.1 });
+          const sawCol = p.team === 0 ? (this.food ? (A.streak || 0xffe08a) : p.color) : p.color;
+          fx.slashArc(p.x, hy, p.z, yaw, Math.max(0.45, w * 1.45), { spin: 2.1, tilt: 0, c0: 0xffffff, color: sawCol, T: 0.08, k: this.food ? 1.35 : 2.1 });
         } else if (A.arch === 'orb_core' && fx.sp && fx.sp.pix) {
           const oa = p.age * 11 + (p.fs || 0), or = Math.max(0.38, w * 1.35);
           const mk = p.style === 'w_taro' || p.style === 'w_vortex' ? 'spiral' : this.food ? 'star' : 'diamond';
-          const mc = this.food ? (A.streak || 0xffe478) : p.color;
+          const mc = p.team === 0 ? (this.food ? (A.streak || 0xffe478) : p.color) : p.color;
           for (let s = 0; s < 2; s++) {
             const sa = oa + s * Math.PI;
             fx.sp.still(mk, p.x + Math.cos(sa) * or, hy + Math.sin(sa * 1.5) * 0.16, p.z + Math.sin(sa) * or, 0.18, s ? mc : 0xffffff, 1, 0.12);
           }
         }
+      }
+      if (p.team === 1 && p.parryable && fx.sp && fx.sp.pix && ((p._glN = (p._glN || 0) + 1) & 1) === 0) {
+        fx.sp.still(this.food ? 'star' : 'diamond', p.x, hy, p.z, Math.max(0.24, w * 0.85), 0xffffff, 1, 0.14);
       }
       if (p.style === 'w_pea' && p.age > 0.14 && ((p._peaR = (p._peaR || 0) + 1) % 7 === 0)) {
         fx.ring(p.x, p.z, 0.12, 0.46, 0.12, this.food ? 0x9ce864 : 0xb8ff7a, 1.5, hy);
@@ -1064,15 +1149,19 @@ export class Projectiles {
       pcol[pi * 3] = _c.r * k; pcol[pi * 3 + 1] = _c.g * k; pcol[pi * 3 + 2] = _c.b * k;
 
       const o = i * 16, sm = this.shadow.instanceMatrix.array, sw = p.kind === 'flame' ? 0.001 : Math.max(0.24, w * 1.25);
-      sm.fill(0, o, o + 16); sm[o] = sw; sm[o + 5] = 1; sm[o + 10] = sw; sm[o + 12] = p.x; sm[o + 13] = 0.06 + (this.game.world.heightAt ? this.game.world.heightAt(p.x, p.z, p.gy || 0) : 0); sm[o + 14] = p.z; sm[o + 15] = 1;
+      if (p._shY === undefined || Math.abs(p.x - p._shX) + Math.abs(p.z - p._shZ) > 0.45) {
+        p._shX = p.x; p._shZ = p.z; p._shY = this.game.world.heightAt ? this.game.world.heightAt(p.x, p.z, p.gy || 0) : 0;
+      }
+      sm.fill(0, o, o + 16); sm[o] = sw; sm[o + 5] = 1; sm[o + 10] = sw; sm[o + 12] = p.x; sm[o + 13] = 0.06 + p._shY; sm[o + 14] = p.z; sm[o + 15] = 1;
     }
+    const upRange = (attr, cnt) => { attr.clearUpdateRanges(); attr.addUpdateRange(0, cnt); attr.needsUpdate = true; };
     this.mesh.count = this.meshPool.n;
-    if (this.meshPool.n) { this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; }
+    if (this.meshPool.n) { upRange(this.mesh.instanceMatrix, this.meshPool.n * 16); if (this.mesh.instanceColor) upRange(this.mesh.instanceColor, this.meshPool.n * 3); }
     for (const k in this.archPools) {
       const P = this.archPools[k]; P.m.count = P.n;
-      if (P.n) { P.m.instanceMatrix.needsUpdate = true; if (P.m.instanceColor) P.m.instanceColor.needsUpdate = true; }
+      if (P.n) { upRange(P.m.instanceMatrix, P.n * 16); if (P.m.instanceColor) upRange(P.m.instanceColor, P.n * 3); }
     }
-    this.shadow.count = n; if (n) this.shadow.instanceMatrix.needsUpdate = true;
+    this.shadow.count = n; if (n) upRange(this.shadow.instanceMatrix, n * 16);
     // Bristling stuck toothpicks / needles on pinned targets (w_needle)
     if (this.pinned && this.pinned.length && fx.sp && fx.sp.pix) {
       const now = this.game.time || 0, pc = this.food ? 0xf2d89c : 0xfff2b0;
@@ -1095,6 +1184,7 @@ export class Projectiles {
     this.lobs.length = 0; this.mesh.count = 0; this.meshPool.n = 0;
     for (const k in this.archPools) { this.archPools[k].n = 0; this.archPools[k].m.count = 0; }
     this.shadow.count = 0; if (this.aim) for (const A of this.aim) A.grp.visible = false;
+    this._ew = null;
   }
 }
 
@@ -1156,6 +1246,6 @@ export class Pickups {
       m[o + 12] = c.x; m[o + 13] = c.y + Math.sin(a * 0.7) * 0.06; m[o + 14] = c.z; m[o + 15] = 1;
     }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    if (n) { this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, n * 16); this.mesh.instanceMatrix.needsUpdate = true; }
   }
 }

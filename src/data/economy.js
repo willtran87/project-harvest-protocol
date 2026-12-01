@@ -10,7 +10,7 @@
 export const ECONOMY = {
   // --- shop prices: multiplier on the base price by kind, then rounded. id: per-item overrides (a final price, or { k } for a multiplier)
   price: {
-    kind: { head: 0.6, core: 0.6, arms: 0.6, legs: 0.6, weapon: 0.6, back: 0.6, shoulder: 0.7, wmod: 0.7, dash: 0.7, tune: 0.7, perk: 0.7, pattern: 0.5, flair: 0.5, tail: 0.7, mantle: 0.7 },
+    kind: { head: 0.6, core: 0.6, arms: 0.6, legs: 0.6, weapon: 0.6, back: 0.6, shoulder: 0.7, wmod: 0.7, dash: 0.7, tune: 0.7, perk: 0.7, pattern: 0.5, hat: 0.5, flair: 0.5, tail: 0.7, mantle: 0.7 },
     pilot: 0.55, ext: 0.6, other: 0.6, round: 50, min: 100,
     id: {},
   },
@@ -107,15 +107,15 @@ export const SLOT_NAME = {
   par: ['Served hot', 'UNDER PAR'], spicy: ['Served spicy', 'VETERAN CLEAR'],
 };
 export const REWARD_PLAN = {
-  m1: { clear: ['weapon', 0.12], side: ['wmod', 0.3], mini: ['shoulder', 0.3], par: ['flair', 0.2], spicy: ['head', 0.55] },
-  m2: { clear: ['back', 0.15], side: ['tune', 0.4], mini: ['arms', 0.3], par: ['tail', 0.18], spicy: ['weapon', 0.6] },
-  m3: { clear: ['head', 0.25], side: ['ext', 0.2], mini: ['weapon', 0.3], par: ['mantle', 0.3], spicy: ['legs', 0.6] },
-  m4: { clear: ['arms', 0.45], side: ['perk', 0.3], mini: ['back', 0.35], par: ['ext', 0.35], spicy: ['core', 0.6] },
-  m5: { clear: ['pilot', 0.25], side: ['dash', 0.5], mini: ['legs', 0.35], par: ['shoulder', 0.5], spicy: ['back', 0.7] },
-  m6: { clear: ['legs', 0.5], side: ['wmod', 0.7], mini: ['weapon', 0.5], par: ['tail', 0.52], spicy: ['pilot', 0.6] },
-  m7: { clear: ['weapon', 0.65], side: ['shoulder', 0.7], mini: ['head', 0.5], par: ['tail', 0.82], spicy: ['arms', 0.85] },
-  m8: { clear: ['core', 0.5], side: ['perk', 0.7], mini: ['back', 0.6], par: ['ext', 0.7], spicy: ['weapon', 0.85] },
-  m9: { clear: ['back', 0.8], side: ['ext', 0.85], mini: ['core', 0.7], par: ['shoulder', 0.9], spicy: ['head', 0.9] },
+  m1: { clear: ['weapon', 0.12], side: ['wmod', 0.2], mini: ['shoulder', 0.3], par: ['flair', 0.2], spicy: ['head', 0.55] },
+  m2: { clear: ['back', 0.15], side: ['hat', 0.25], mini: ['arms', 0.3], par: ['tail', 0.18], spicy: ['weapon', 0.6] },
+  m3: { clear: ['head', 0.25], side: ['ext', 0.2], mini: ['weapon', 0.3], par: ['mantle', 0.22], spicy: ['legs', 0.6] },
+  m4: { clear: ['arms', 0.45], side: ['perk', 0.3], mini: ['back', 0.35], par: ['wmod', 0.52], spicy: ['core', 0.6] },
+  m5: { clear: ['pilot', 0.25], side: ['dash', 0.5], mini: ['legs', 0.35], par: ['mantle', 0.48], spicy: ['back', 0.7] },
+  m6: { clear: ['legs', 0.5], side: ['wmod', 0.72], mini: ['weapon', 0.5], par: ['tail', 0.52], spicy: ['pilot', 0.6] },
+  m7: { clear: ['weapon', 0.65], side: ['flair', 0.65], mini: ['head', 0.5], par: ['tail', 0.82], spicy: ['arms', 0.85] },
+  m8: { clear: ['core', 0.5], side: ['perk', 0.7], mini: ['back', 0.6], par: ['mantle', 0.78], spicy: ['weapon', 0.85] },
+  m9: { clear: ['back', 0.8], side: ['wmod', 0.9], mini: ['core', 0.7], par: ['hat', 0.75], spicy: ['head', 0.9] },
   m10: { clear: ['pilot', 0.8], side: ['perk', 0.95], mini: ['weapon', 0.75], par: ['ext', 0.95], spicy: ['core', 0.95] },
 };
 const REWARD = Object.create(null); // missionId -> { slot: itemId }
@@ -211,12 +211,14 @@ export function noteClear(save, missionId) { if (second(save)) { if (!save.secon
 // The long goals, for the mission list's progress strip: [{ id, name, have, of }]
 export function goalsOf(save, missionCount = 10) {
   const owned = new Set((save && save.owned) || []), cat = CATALOG.filter((id) => PRICE[id] > 0);
+  const styleCat = cat.filter((id) => KIND[id] === 'hat' || KIND[id] === 'flair' || KIND[id] === 'pattern');
   let cards = 0, cardsOf = 0, claims = 0, claimsOf = 0, sec = 0;
   for (const m in CARD_PLAN) { cardsOf += CARD_PLAN[m].length; cards += ((save.cards && save.cards[m]) || []).filter((c) => CARD_PLAN[m].includes(c)).length; }
   for (const m in REWARD) { claimsOf += Object.keys(REWARD[m]).length; claims += ((save.claims && save.claims[m]) || []).filter((s) => REWARD[m][s]).length; }
   if (save.second && save.second.cleared) for (const m in save.second.cleared) if (save.second.cleared[m]) sec++;
   return [
     { id: 'collection', name: ['Pantry', 'ARSENAL'], tip: ['Things in your pantry, of everything there is', 'Catalogue owned'], have: cat.filter((id) => owned.has(id)).length, of: cat.length },
+    { id: 'wardrobe', name: ['Wardrobe', 'REGALIA'], tip: ['Hats, banners and coats collected', 'Headgear, pennants and patterns unlocked'], have: styleCat.filter((id) => owned.has(id)).length, of: styleCat.length },
     { id: 'rewards', name: ['Presents', 'AWARDS'], tip: ['Presents earned by play, five to a course', 'Awards earned in the field, five per operation'], have: claims, of: claimsOf },
     { id: 'cards', name: ['Cards', 'CARDS'], tip: ['Challenge cards done, three to a course', 'Challenge cards completed, three per operation'], have: cards, of: cardsOf },
     { id: 'second', name: ['Seconds', '2ND TOUR'], tip: ['Courses served again in second service', 'Operations cleared on the second tour'], have: sec, of: missionCount, locked: !secondOpen(save) },

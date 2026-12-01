@@ -18,6 +18,9 @@ import { guardUp } from './armour.js';
 import { impact } from './drops.js';
 import { tele } from './telegraph.js';
 import { wfx, SWING } from './weaponfx.js';
+import { seasonHitFactor, seasonMarkTick, seasonOnKill, seasonVent, fireEncoreBurst, seasonMuzzleFx, seasonImpactFx } from './seasonfx.js';
+import { ewBatByMelee } from './exoticweapons.js';
+import { epReflect } from './enemyproj.js';
 
 const _m = new THREE.Vector3();
 const _imp = { x: 0, y: 1.5, z: 0, aoe: 0, color: 0xffffff };
@@ -181,7 +184,7 @@ function releaseHold(P, gun, k, style) {
   const d = gun.def, g = P.game;
   clearTele(gun);
   if (P.mech.cock) P.mech.cock(gun.side, style, 0);
-  P.addHeat(d.heat * (1 + 0.25 * k) * (gun.fxH || 1));
+  if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (1 + 0.25 * k) * (gun.fxH || 1));
   const d0 = gun.fxD || 1;
   gun.fxD = d0 * (1 + 0.28 * k);
   gun._holdRel = true;
@@ -192,6 +195,7 @@ function releaseHold(P, gun, k, style) {
   gun._holdRel = false;
   gun._fullHold = false;
   gun._holdK = 0;
+  seasonVent(P, d);
   if (k >= 0.92 && !(gun._holdSay > g.time)) {
     gun._holdSay = g.time + 3.2;
     if (d.slam) say(g, P, 'Tenderised!', 'HEAVY SLAM', 'crit');
@@ -259,7 +263,8 @@ function stepToTarget(P, d, R, HA) {
     P.aim += clamp(angDiff(P.aim, want), -0.26, 0.26);
   }
   const sa = Math.sin(P.aim), ca = Math.cos(P.aim);
-  const base = (d.step !== undefined ? d.step : d.deflect ? 3.0 : d.line ? 4.8 : 9.5) + (d.lunge || 0);
+  const spritzLunge = d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0) ? 1.25 : 1;
+  const base = ((d.step !== undefined ? d.step : d.deflect ? 3.0 : d.line ? 4.8 : 9.5) + (d.lunge || 0)) * spritzLunge;
   if (best) {
     const stopD = d.tip ? d.tip.from + 0.6 : P.radius + (best.radius || 0.9) + 0.6;
     const gap = bestD - stopD;
@@ -299,6 +304,9 @@ function strikeOne(P, gun, d, t, baseDmg, crit, sa, ca, queueMul, fin, tipHit, f
   if (sg.shakshuka_burn && now - (P._shakAt ?? -9) > 1.2 && Math.random() < 0.1 * sg.shakshuka_burn) { P._shakAt = now; g.zones.add({ x: t.x, z: t.z, r: 1.8, t: 3, type: 'burn', dmg: 18 }); P.sigFire('shakshuka_burn', t.x, t.z, 0xff7a2a); }
   if (sg.pearl_stun) { P.pearlN = (P.pearlN || 0) + 1; if (P.pearlN >= 12 - sg.pearl_stun * 2 && t.def && !t.static && now - (t._pearlAt ?? -9) > 3) { P.pearlN = 0; t._pearlAt = now; control(t, 'stun', 0.8); P.sigFire('pearl_stun', t.x, t.z, 0xffffff); } }
   if (rd.execute && mh && t.hp / mh < rd.execute) tdmg *= 2.5;
+  const sf = seasonHitFactor(g, d.modId, t);
+  tdmg *= sf.dmg;
+  const crHit = crit || tipHit || (sf.crit > 0 && Math.random() < sf.crit);
   if (d.ap || rd.ap || X.pierce) t.apT = now + 0.18;
 
   const brSec = (d.breach || 0) + (gun._fullHold ? 2.2 : 0);
@@ -308,7 +316,7 @@ function strikeOne(P, gun, d, t, baseDmg, crit, sa, ca, queueMul, fin, tipHit, f
 
   const wasGuard = guardUp(t), wasAlive = t.alive;
   const wc = d.slam || d.rush ? 'heavy' : d.wc || 'area';
-  g.damage(t, tdmg * P.stats.melee, { x: t.x, z: t.z, y: 1.6, crit: crit || tipHit, dx: sa, dz: ca, kind: 'blade', wc });
+  g.damage(t, tdmg * P.stats.melee, { x: t.x, z: t.z, y: 1.6, crit: crHit, dx: sa, dz: ca, kind: 'blade', wc });
 
   if (fin && t.alive && t.burnT > 0) {
     g.damage(t, 36 * P.dmgMul(), { x: t.x, z: t.z, y: 1.6, dx: sa, dz: ca, kind: 'flame', wc: 'area' });
@@ -317,6 +325,7 @@ function strikeOne(P, gun, d, t, baseDmg, crit, sa, ca, queueMul, fin, tipHit, f
 
   if (d.status && t.alive) for (const k in d.status) inflict(g, t, k, d.status[k]);
   if (rd.status && t.alive) for (const k in rd.status) inflict(g, t, k, rd.status[k]);
+  if (d.modMarkN && t.alive) seasonMarkTick(g, gun, d.modMarkN, t);
   if (rd.slow && t.alive) control(t, 'slow', rd.slow);
   if (rd.shred && t.alive) t.shredT = Math.max(t.shredT || 0, rd.shred);
   if (rd.weak && t.alive) t.weakT = Math.max(t.weakT || 0, rd.weak);
@@ -324,15 +333,17 @@ function strikeOne(P, gun, d, t, baseDmg, crit, sa, ca, queueMul, fin, tipHit, f
   const stunT = Math.max(d.stun || 0, rd.stun || 0, tipHit && d.tip.stun ? d.tip.stun : 0);
   if (stunT > 0 && t.alive && t.def && !t.static) control(t, 'stun', stunT);
 
-  const shv = Math.max(d.shove || 0, fin && C && C.shove ? C.shove : 0);
+  const shv = Math.max(d.shove || 0, fin && C && C.shove ? C.shove : 0, d.modKnock && d.modKnock > 1 ? 6 * (d.modKnock - 1) : 0);
   if (shv > 0 && !d.rush && t.alive && t.knock) t.knock(sa * shv, ca * shv);
 
   const wgt = clamp((tdmg * P.stats.melee) / 180, 0.15, 1.2);
   const hx = t.x - sa * Math.min(0.9, tr * 0.45), hz = t.z - ca * Math.min(0.9, tr * 0.45);
   if (fx.scar) fx.scar(t, hx, 1.5, hz);
-  if (fx.hitFrame) fx.hitFrame(hx, 1.55, hz, 0.45 + wgt * 0.4, crit || tipHit || flankHit ? 0xfff0a0 : food ? 0xffffff : d.color, crit || d.slam || d.rush ? 'burst' : food ? 'splat' : 'slash', crit ? 0.1 : 0.08);
+  if (fx.hitFrame) fx.hitFrame(hx, 1.55, hz, 0.45 + wgt * 0.4, crHit || flankHit ? 0xfff0a0 : food ? 0xffffff : d.color, crHit || d.slam || d.rush ? 'burst' : food ? 'splat' : 'slash', crHit ? 0.1 : 0.08);
   fx.sparks(hx, 1.55, hz, 4 + Math.round(wgt * 4), tipHit || flankHit ? 0xffe08a : d.color, 7 + wgt * 4, sa, ca);
-  P.onHit(t, crit || tipHit, true);
+  if (wasAlive && !t.alive) seasonOnKill(g, d.modId, t);
+  seasonImpactFx(g, d.modId, hx, 1.55, hz);
+  P.onHit(t, crHit, true);
   return (wasGuard && !guardUp(t)) || (wasAlive && !t.alive);
 }
 
@@ -351,7 +362,11 @@ export function runMelee(P, gun, dmg, crit) {
   if (!echo && (gun._mFresh || gun._holdRel) && (P.bladeParryCd || 0) <= 0) P.bladeParryT = 0.18;
 
   const C = d.combo;
-  let fin = false;
+  let fin = false, encore = false;
+  if (!echo && d.modEcho && ((gun._echoSw = (gun._echoSw || 0) + 1) % 3 === 0)) {
+    encore = true;
+    dmg *= 1.75;
+  }
   if (C && !echo) {
     gun.cbN = now - (gun.cbAt ?? -9) <= C.win ? (gun.cbN || 0) + 1 : 1;
     gun.cbAt = now;
@@ -382,7 +397,8 @@ export function runMelee(P, gun, dmg, crit) {
       if (p.team !== 1 || p.dead) continue;
       const qx = p.x - P.x, qz = p.z - P.z;
       if (Math.hypot(qx, qz) < R + 1 && Math.abs(angDiff(P.aim, Math.atan2(qx, qz))) < HA + 0.2) {
-        p.team = 0; p.ang += Math.PI; p.vx = -p.vx * 1.4; p.vz = -p.vz * 1.4; p.speed = (p.speed || 16) * 1.4; p.life = Math.max(p.life, 0.9); p.dmg *= 1.5;
+        if (p.parryable) epReflect(g, p, P);
+        else { p.team = 0; p.ang += Math.PI; p.vx = -p.vx * 1.4; p.vz = -p.vz * 1.4; p.speed = (p.speed || 16) * 1.4; p.life = Math.max(p.life, 0.9); p.dmg *= 1.5; }
       }
     }
   }
@@ -407,22 +423,26 @@ export function runMelee(P, gun, dmg, crit) {
       if (!(gun._sawSay > now)) { gun._sawSay = now + 3.2; say(g, P, 'Whipped clean!', 'DEFLECT SURGE', 'crit'); }
     }
   } else if (!echo && (gun._mFresh || gun._holdRel) && (P.clashCd || 0) <= 0) {
-    let clashed = 0;
+    let clashed = 0, reflected = 0;
     const cR = Math.min(R + 0.4, 6.2), cA = Math.max(0.65, HA);
     for (let i = 0; i < g.proj.list.length && clashed < 3; i++) {
       const p = g.proj.list[i];
       if (p.team !== 1 || p.dead) continue;
       const qx = p.x - P.x, qz = p.z - P.z, qd = Math.hypot(qx, qz);
       if (qd > cR || Math.abs(angDiff(P.aim, Math.atan2(qx, qz))) > cA) continue;
-      p.dead = true; p.life = -1; clashed++;
-      fx.sparks(p.x, p.y, p.z, 6, 0xffe08a, 8);
-      fx.ring(p.x, p.z, 0.2, 1.2, 0.16, 0xffffff, 2, p.y);
+      clashed++;
+      if (p.parryable && epReflect(g, p, P)) reflected++;
+      else {
+        p.dead = true; p.life = -1;
+        fx.sparks(p.x, p.y, p.z, 6, 0xffe08a, 8);
+        fx.ring(p.x, p.z, 0.2, 1.2, 0.16, 0xffffff, 2, p.y);
+      }
     }
     if (clashed > 0) {
       P.clashCd = 0.55;
       P.dashCd = Math.max(0, P.dashCd - 0.25);
       g.audio.play('clank', { vol: 0.45, pitch: 1.65 });
-      if (!(P._clSay > now)) { P._clSay = now + 2.6; say(g, P, 'Turned aside!', 'CLASH'); }
+      if (!(P._clSay > now)) { P._clSay = now + 2.6; say(g, P, reflected ? 'Back to the counter!' : 'Turned aside!', reflected ? 'RETURN TO SENDER' : 'CLASH', reflected ? 'crit' : undefined); }
     }
   }
 
@@ -493,6 +513,7 @@ export function runMelee(P, gun, dmg, crit) {
   }
 
   let hit = 0, firstHit = null, rewarded = false, anyTip = false, anyFlank = false;
+  ewBatByMelee(P, P.aim, R, HA);
   _hits.length = 0;
   const halfLane = laneWid * 0.5;
   for (let i = 0; i < g.enemyTargets.length; i++) {
@@ -552,6 +573,19 @@ export function runMelee(P, gun, dmg, crit) {
       P.onHit(near, crit, true);
     }
   }
+  if (!echo && d.modBlast && !d.slam) {
+    const bx = P.x + sa * Math.min(R * 0.7, 3.8), bz = P.z + ca * Math.min(R * 0.7, 3.8), br = d.modBlast * ((P.stats && P.stats.aoeMul) || 1);
+    g.explode(bx, bz, br, dmg * P.stats.melee * 0.32, 0, { y: 1.3, color: d.color, crit, silent: true });
+    fx.ring(bx, bz, 0.3, br, 0.2, 0xffffff, 1.9, 1.1);
+  }
+  if (!echo && d.modRicochet) {
+    g.proj.spawn({ team: 0, kind: 'bullet', x: P.x + sa * 1.1, y: 1.45, z: P.z + ca * 1.1, ang: P.aim, speed: 30, life: 11 / 30, dmg: dmg * P.stats.melee * 0.48, bounce: 1, chain: 1, wid: 0.18, len: 0.9, color: d.color, crit, style: d.id, modId: d.modId });
+  }
+  if (!echo && encore) {
+    const ex0 = d.slam ? slamX : P.x + sa * Math.min(R * 0.65, 3.6), ez0 = d.slam ? slamZ : P.z + ca * Math.min(R * 0.65, 3.6);
+    fireEncoreBurst(g, ex0, 1.4, ez0, dmg * P.stats.melee * 0.35, crit);
+  }
+  if (!echo && d.modId) seasonMuzzleFx(g, d, P.x + sa * 1.6, 1.5, P.z + ca * 1.6, P.aim, encore);
 
   if (hit > 0 && d.dashRefund && surgeCut && P._pokeDash !== (P._dashId || 0)) {
     P._pokeDash = P._dashId || 0;

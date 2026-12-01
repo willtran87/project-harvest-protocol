@@ -245,10 +245,20 @@ export class Cine {
     if (this.fly) {
       const f = this.fly, n = f.pts.length, i = Math.min(n - 1, Math.floor(f.t / f.D)), k = clamp((f.t - i * f.D) / f.D, 0, 1), p = f.pts[i], last = i === n - 1;
       // a slow drift inside the district; the last shot comes to rest on the drop point and closes to the playing distance as it does
-      const e = 1 - (1 - k) * (1 - k), s = last ? -p.drift * (1 - e) : p.drift * (k - 0.5);
+      const e = 1 - (1 - k) * (1 - k), s = last ? -p.drift * (1 - e) : p.drift * (smooth(k) - 0.5);
       cam.x = p.x + p.ux * s; cam.z = p.z + p.uz * s;
-      const px = g.px; px.zoom = px.zoomTo = last ? lerp(p.zoom, 1, smooth(k)) : p.zoom; px.zoomHold = 0.3;
-      if (i !== f.seg) { f.seg = i; const d = f.pts[i].name; if (d && d.name) this.app.ui.cineLabel(Theme.idx ? d.nameWar || d.name : d.name); }
+      const px = g.px, cutSettle = f.seg >= 0 && !last ? 1 + (1 - smooth(Math.min(1, k / 0.24))) * 0.024 : 1;
+      px.zoom = px.zoomTo = (last ? lerp(p.zoom, 1, smooth(k)) : p.zoom) * cutSettle; px.zoomHold = 0.3;
+      if (i !== f.seg) {
+        if (f.seg >= 0) {
+          if (this.app.ui && this.app.ui.cineCut) this.app.ui.cineCut();
+          if (!(px.reduce && px.reduce.flash)) px.fx.flash = Math.max(px.fx.flash, Theme.idx ? 0.12 : 0.09);
+          g.audio.play(Theme.idx ? 'teletick' : 'click', { vol: 0.2, pitch: Theme.idx ? 1.25 : 1.45 });
+        }
+        f.seg = i;
+        const d = f.pts[i].name;
+        if (d && d.name) this.app.ui.cineLabel(Theme.idx ? d.nameWar || d.name : d.name);
+      }
       return;
     }
     const pull = (x, z, k) => { cam.x = lerp(cam.x, x, 1 - Math.exp(-k * rawDt)); cam.z = lerp(cam.z, z, 1 - Math.exp(-k * rawDt)); };

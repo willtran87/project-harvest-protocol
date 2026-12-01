@@ -67,6 +67,10 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
   }
   THREE.ShaderMaterial.prototype.onBeforeCompile = function (sh) {
     if (/** @type {any} */ (this).isRawShaderMaterial || nPatched(sh.fragmentShader) || sh.vertexShader.indexOf(`vHpN`) >= 0) return;
+    if (this.transparent || this.blending !== THREE.NormalBlending) {
+      sh.fragmentShader = N_DECL + endMain(sh.fragmentShader, N_SKIP);
+      return;
+    }
     sh.vertexShader = `varying vec3 vHpN;
 ` + endMain(sh.vertexShader, N_VERT);
     sh.fragmentShader = N_DECL + `varying vec3 vHpN;
@@ -96,10 +100,17 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
 float hpShB( vec2 p ) { ivec2 q = ivec2( mod( p, 4.0 ) ); const int m[16] = int[16]( 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 ); return ( float( m[ q.x + q.y * 4 ] ) + 0.5 ) / 16.0; }
 ` + C[key].replace(re, `if ( shadowRadius >= 16.0 ) {
 				float hpR = shadowRadius - 16.0; vec2 hpO = vec2( mod( hpR, 4.0 ), floor( hpR / 4.0 ) ); vec2 hpT = 0.65 / shadowMapSize;
+				float hpTh = hpShB( gl_FragCoord.xy + hpO ) * 6.0;
 				float hpA = texture2DCompare( shadowMap, shadowCoord.xy, shadowCoord.z ) * 2.0
-					+ texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( 1.0, 0.5 ), shadowCoord.z ) + texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( -0.5, 1.0 ), shadowCoord.z )
-					+ texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( -1.0, -0.5 ), shadowCoord.z ) + texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( 0.5, -1.0 ), shadowCoord.z );
-				shadow = step( hpShB( gl_FragCoord.xy + hpO ), hpA / 6.0 );
+					+ texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( 1.0, 0.5 ), shadowCoord.z );
+				if ( hpA >= hpTh ) shadow = 1.0;
+				else if ( hpA + 3.0 < hpTh ) shadow = 0.0;
+				else {
+					hpA += texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( -0.5, 1.0 ), shadowCoord.z )
+						+ texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( -1.0, -0.5 ), shadowCoord.z );
+					if ( hpA < hpTh && hpA + 1.0 >= hpTh ) hpA += texture2DCompare( shadowMap, shadowCoord.xy + hpT * vec2( 0.5, -1.0 ), shadowCoord.z );
+					shadow = step( hpTh, hpA );
+				}
 			} else shadow = texture2DCompare( shadowMap, shadowCoord.xy, shadowCoord.z );$1`);
   }
 }
@@ -135,7 +146,7 @@ uniform vec3 tint; uniform vec3 lift; uniform float sat; uniform float contrast;
 uniform float levels; uniform float ditherAmt;
 uniform float sticker; uniform vec3 stickerColor;
 uniform vec3 atmo; uniform vec3 atmoColor; uniform vec2 camOff; uniform float atime; uniform float ppuV;
-uniform float outlineSoft; uniform float cloud; uniform vec4 shaft; uniform vec3 todTint;
+uniform float outlineSoft; uniform float cloud; uniform vec4 shaft; uniform vec3 shaftSw; uniform vec3 todTint;
 uniform vec2 pixOff; uniform vec3 outlineHue; uniform float innerAmt; uniform vec2 bgK; uniform float creaseK;
 varying vec2 vUv;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -143,14 +154,9 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 float gd(vec2 uv){ return texture2D(tDepth, uv).r * depthRange; }
 vec3 gn(vec2 uv){ return texture2D(tNormal, uv).rgb * 2.0 - 1.0; }
 float bayer(vec2 p){
-  vec2 q = floor(mod(p, 4.0));
-  float i = q.x + q.y * 4.0;
-  float v = 0.0;
-  if (i < 0.5) v = 0.0; else if (i < 1.5) v = 8.0; else if (i < 2.5) v = 2.0; else if (i < 3.5) v = 10.0;
-  else if (i < 4.5) v = 12.0; else if (i < 5.5) v = 4.0; else if (i < 6.5) v = 14.0; else if (i < 7.5) v = 6.0;
-  else if (i < 8.5) v = 3.0; else if (i < 9.5) v = 11.0; else if (i < 10.5) v = 1.0; else if (i < 11.5) v = 9.0;
-  else if (i < 12.5) v = 15.0; else if (i < 13.5) v = 7.0; else if (i < 14.5) v = 13.0; else v = 5.0;
-  return v / 16.0 - 0.47;
+  ivec2 q = ivec2(mod(p, 4.0));
+  const int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  return float(m[q.x + q.y * 4]) * 0.0625 - 0.47;
 }
 void main(){
   vec4 c0 = texture2D(tColor, vUv);
@@ -188,52 +194,80 @@ void main(){
   col += col * nEdge * creaseAmt;
   // sticker rim: a warm-white border just outside every character silhouette
   if (sticker > 0.0 && abs(c0.a - 0.5) > 0.1) {
+    const vec2 DIRS[8] = vec2[8](
+      vec2(1.0, 0.0), vec2(0.70710678, 0.70710678), vec2(0.0, 1.0), vec2(-0.70710678, 0.70710678),
+      vec2(-1.0, 0.0), vec2(-0.70710678, -0.70710678), vec2(0.0, -1.0), vec2(0.70710678, -0.70710678)
+    );
     float rim = 0.0;
     for (int i = 0; i < 8; i++) {
-      float an = float(i) * 0.7853982;
-      vec2 dir = vec2(cos(an), sin(an)) * texel;
+      vec2 dir = DIRS[i] * texel;
       for (int k = 1; k <= 2; k++) {
         vec2 uv2 = vUv + dir * float(k);
-        if (abs(texture2D(tColor, uv2).a - 0.5) < 0.1 && gd(uv2) < d - 0.4) rim = 1.0;
+        if (abs(texture2D(tColor, uv2).a - 0.5) < 0.1) {
+          if (gd(uv2) < d - 0.4) { rim = 1.0; break; }
+        }
       }
+      if (rim > 0.5) break;
     }
     col = mix(col, stickerColor, rim * sticker);
   }
   // atmosphere, anchored to the world so it drifts across the ground rather than the screen
-  if (atmo.x + atmo.y + atmo.z > 0.0) {
+  bool hasAtmo = (atmo.x + atmo.y + atmo.z) > 0.0;
+  bool hasSky = cloud > 0.0 || shaft.x > 0.0;
+  if (hasAtmo || hasSky) {
     vec2 wp = (vUv / texel) / ppuV + camOff;
-    float cn = vnoise(wp * 0.09 + vec2(atime * 0.03, atime * 0.017)) * 0.65 + vnoise(wp * 0.21 - vec2(atime * 0.02, 0.0)) * 0.35;
-    col *= 1.0 - atmo.x * smoothstep(0.5, 0.68, cn);
-    float sh = sin(wp.x * 0.42 + wp.y * 0.26 + atime * 0.1) * 0.5 + 0.5;
-    col += vec3(1.0, 0.9, 0.66) * atmo.y * smoothstep(0.82, 0.98, sh) * (0.6 + 0.4 * vnoise(wp * 0.3));
-    float fg = vnoise(wp * 0.06 - vec2(atime * 0.04, atime * 0.01)) * 0.7 + vnoise(wp * 0.17 + vec2(atime * 0.03, 0.0)) * 0.3;
-    col = mix(col, atmoColor, atmo.z * smoothstep(0.42, 0.74, fg));
-  }
-  if (cloud > 0.0 || shaft.x > 0.0) {
-    vec2 wq = (vUv / texel) / ppuV + camOff;
+    if (hasAtmo) {
+      if (atmo.x > 0.0) {
+        float c1 = vnoise(wp * 0.09 + vec2(atime * 0.03, atime * 0.017));
+        if (c1 > 0.23) {
+          float cn = c1 * 0.65 + vnoise(wp * 0.21 - vec2(atime * 0.02, 0.0)) * 0.35;
+          col *= 1.0 - atmo.x * smoothstep(0.5, 0.68, cn);
+        }
+      }
+      if (atmo.y > 0.0) {
+        float sh = sin(wp.x * 0.42 + wp.y * 0.26 + atime * 0.1) * 0.5 + 0.5;
+        if (sh > 0.82) col += vec3(1.0, 0.9, 0.66) * atmo.y * smoothstep(0.82, 0.98, sh) * (0.6 + 0.4 * vnoise(wp * 0.3));
+      }
+      if (atmo.z > 0.0) {
+        float f1 = vnoise(wp * 0.06 - vec2(atime * 0.04, atime * 0.01));
+        if (f1 > 0.171) {
+          float fg = f1 * 0.7 + vnoise(wp * 0.17 + vec2(atime * 0.03, 0.0)) * 0.3;
+          col = mix(col, atmoColor, atmo.z * smoothstep(0.42, 0.74, fg));
+        }
+      }
+    }
     if (cloud > 0.0) { // slow cloud shadows drifting over the market
-      float cl = vnoise(wq * 0.045 + vec2(atime * 0.05, atime * 0.02)) * 0.6 + vnoise(wq * 0.11 - vec2(atime * 0.03, 0.0)) * 0.4;
-      col *= 1.0 - cloud * smoothstep(0.52, 0.72, cl);
+      float cl1 = vnoise(wp * 0.045 + vec2(atime * 0.05, atime * 0.02));
+      if (cl1 > 0.2) {
+        float cl = cl1 * 0.6 + vnoise(wp * 0.11 - vec2(atime * 0.03, 0.0)) * 0.4;
+        col *= 1.0 - cloud * smoothstep(0.52, 0.72, cl);
+      }
     }
     if (shaft.x > 0.0) {
       if (shaft.w < 0.5) { // sun shafts: long soft bars lying along the sun's direction
-        vec2 sd = normalize(shaft.yz + vec2(0.0001, 0.0));
-        float across = dot(wq, vec2(-sd.y, sd.x)); float along = dot(wq, sd);
+        vec2 sd = shaft.yz;
+        float across = dot(wp, vec2(-sd.y, sd.x)); float along = dot(wp, sd);
         float s1 = vnoise(vec2(across * 0.35 + atime * 0.04, along * 0.03));
-        float bar = smoothstep(0.62, 0.9, s1) * (0.5 + 0.5 * vnoise(vec2(across * 0.9, along * 0.08 - atime * 0.1)));
-        col += vec3(1.0, 0.88, 0.62) * bar * shaft.x * (0.35 + 0.65 * vUv.y);
+        if (s1 > 0.62) {
+          float bar = smoothstep(0.62, 0.9, s1) * (0.5 + 0.5 * vnoise(vec2(across * 0.9, along * 0.08 - atime * 0.1)));
+          col += vec3(1.0, 0.88, 0.62) * bar * shaft.x * (0.35 + 0.65 * vUv.y);
+        }
       } else { // searchlights sweeping from above, and drifting neon haze
-        float asp = texel.y / texel.x;
+        float asp = shaftSw.z;
         for (int i = 0; i < 2; i++) {
           float fi = float(i);
           vec2 dv2 = (vUv - vec2(-0.2 + fi * 1.4, 1.25)) * vec2(asp, 1.0);
-          float an = atan(dv2.x, -dv2.y);
-          float sw = sin(atime * (0.23 + fi * 0.11) + fi * 2.1) * 0.6 - (fi * 2.0 - 1.0) * 0.45;
-          float beam = 1.0 - smoothstep(0.0, 0.1, abs(an - sw));
-          col += vec3(0.75, 0.9, 1.0) * beam * shaft.x * 0.5 * (1.0 - smoothstep(0.2, 1.7, length(dv2)));
+          float r2 = dot(dv2, dv2);
+          if (r2 < 2.89) {
+            float an = atan(dv2.x, -dv2.y);
+            float sw = i == 0 ? shaftSw.x : shaftSw.y;
+            float beam = 1.0 - smoothstep(0.0, 0.1, abs(an - sw));
+            if (beam > 0.0) col += vec3(0.75, 0.9, 1.0) * beam * shaft.x * 0.5 * (1.0 - smoothstep(0.2, 1.7, sqrt(r2)));
+          }
         }
-        float nz = vnoise(wq * 0.05 + vec2(atime * 0.02, 0.0));
-        col += mix(vec3(1.0, 0.15, 0.5), vec3(0.1, 0.8, 1.0), vnoise(wq * 0.03 + 7.0)) * smoothstep(0.55, 0.9, nz) * shaft.x * 0.22;
+        float nz = vnoise(wp * 0.05 + vec2(atime * 0.02, 0.0));
+        float nh = smoothstep(0.55, 0.9, nz);
+        if (nh > 0.0) col += mix(vec3(1.0, 0.15, 0.5), vec3(0.1, 0.8, 1.0), vnoise(wp * 0.03 + 7.0)) * nh * shaft.x * 0.22;
       }
     }
   }
@@ -258,7 +292,7 @@ uniform vec2 screenTexels; uniform vec2 compSize; uniform vec2 frac;
 uniform float bloom; uniform float vignette; uniform float time;
 uniform float glitch; uniform float flash; uniform float hurt; uniform vec3 hurtColor; uniform float fade;
 uniform float scan; uniform float grain; uniform float aber;
-uniform vec4 shocks[4]; uniform vec4 hazes[4]; uniform float aspect; uniform float dof; uniform float paper;
+uniform vec4 shocks[4]; uniform vec4 hazes[4]; uniform float hasDistort; uniform float aspect; uniform float dof; uniform float paper;
 uniform vec3 gShadow; uniform vec3 gHigh; uniform float gAmt; uniform float gContrast; uniform float flashK;
 uniform float pxScale; uniform float rowsK; uniform float scanRows; uniform vec3 inspect;
 varying vec2 vUv;
@@ -273,11 +307,13 @@ void main(){
     tear = (r > 1.0 - glitch * 0.55) ? (hash(band * 3.7 + time) - 0.5) * 0.16 * glitch : 0.0;
     sp.x += tear;
   }
-  for (int i = 0; i < 4; i++) { // shockwave rings and heat haze bend the picture
-    vec4 sk = shocks[i];
-    if (sk.w > 0.0) { vec2 dv = (vUv - sk.xy) * vec2(aspect, 1.0); float dd = length(dv); float rg = 1.0 - smoothstep(0.0, 0.045, abs(dd - sk.z)); sp += (dv / max(dd, 0.001)) * rg * sk.w * vec2(1.0 / aspect, 1.0); }
-    vec4 hz = hazes[i];
-    if (hz.w > 0.0) { vec2 dv = (vUv - hz.xy) * vec2(aspect, 1.0); float hf = 1.0 - smoothstep(0.0, hz.z, length(dv)); sp.x += sin(vUv.y * 140.0 + time * 11.0) * hf * hz.w; sp.y += cos(vUv.x * 90.0 + time * 7.0) * hf * hz.w * 0.4; }
+  if (hasDistort > 0.5) {
+    for (int i = 0; i < 4; i++) { // shockwave rings and heat haze bend the picture
+      vec4 sk = shocks[i];
+      if (sk.w > 0.0) { vec2 dv = (vUv - sk.xy) * vec2(aspect, 1.0); float dd = length(dv); float rg = 1.0 - smoothstep(0.0, 0.045, abs(dd - sk.z)); sp += (dv / max(dd, 0.001)) * rg * sk.w * vec2(1.0 / aspect, 1.0); }
+      vec4 hz = hazes[i];
+      if (hz.w > 0.0) { vec2 dv = (vUv - hz.xy) * vec2(aspect, 1.0); float hf = 1.0 - smoothstep(0.0, hz.z, length(dv)); sp.x += sin(vUv.y * 140.0 + time * 11.0) * hf * hz.w; sp.y += cos(vUv.x * 90.0 + time * 7.0) * hf * hz.w * 0.4; }
+    }
   }
   vec2 uv = (sp * screenTexels + 1.0 + frac) / compSize;
   { // sharp scaling: every art pixel keeps hard edges at any scale, with one screen pixel of blend on the seam
@@ -289,21 +325,22 @@ void main(){
   if (glitch > 0.0 || aber > 0.0) {
     float sh = glitch * 0.006 + abs(tear) * 0.4 + aber * (0.4 + length(vUv - 0.5) * 2.0);
     float fk = 1.0 - mk * (1.0 - min(1.0, glitch * 2.0)); // colour fringing leaves frames alone unless the picture is actually glitching
-    col.r = mix(col.r, texture2D(tComp, uv + vec2(sh, 0.0)).r, fk);
-    col.b = mix(col.b, texture2D(tComp, uv - vec2(sh, 0.0)).b, fk);
-    float n = hash(floor(sp.y * 180.0) + floor(sp.x * 320.0) * 1.7 + time * 60.0);
-    col = mix(col, vec3(n), glitch * 0.09);
+    if (fk > 0.0) {
+      col.r = mix(col.r, texture2D(tComp, uv + vec2(sh, 0.0)).r, fk);
+      col.b = mix(col.b, texture2D(tComp, uv - vec2(sh, 0.0)).b, fk);
+    }
+    if (glitch > 0.0) {
+      float n = hash(floor(sp.y * 180.0) + floor(sp.x * 320.0) * 1.7 + time * 60.0);
+      col = mix(col, vec3(n), glitch * 0.09);
+    }
   }
   float permCov = 0.0;
   if (wipe.z > 0.0 && wipeFx.x < -0.5) {
     /* artistic eclipse dissolve: a diagonal shadow-band sweeps across the model on whole art pixels using 8x8 Bayer dithering and a rose-gold Chorus seam */
     vec2 ap = floor(uv * compSize);
-    vec2 bq = floor(mod(ap, 4.0));
-    float bi = bq.x + bq.y * 4.0, bv = 5.0;
-    if (bi < 0.5) bv = 0.0; else if (bi < 1.5) bv = 8.0; else if (bi < 2.5) bv = 2.0; else if (bi < 3.5) bv = 10.0;
-    else if (bi < 4.5) bv = 12.0; else if (bi < 5.5) bv = 4.0; else if (bi < 6.5) bv = 14.0; else if (bi < 7.5) bv = 6.0;
-    else if (bi < 8.5) bv = 3.0; else if (bi < 9.5) bv = 11.0; else if (bi < 10.5) bv = 1.0; else if (bi < 11.5) bv = 9.0;
-    else if (bi < 12.5) bv = 15.0; else if (bi < 13.5) bv = 7.0; else if (bi < 14.5) bv = 13.0;
+    ivec2 bq = ivec2(mod(ap, 4.0));
+    const int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    float bv = float(bm[bq.x + bq.y * 4]);
     vec2 bq2 = floor(mod(floor(ap * 0.25), 2.0));
     float b2 = bq2.x < 0.5 ? (bq2.y < 0.5 ? 0.0 : 3.0) : (bq2.y < 0.5 ? 2.0 : 1.0);
     float bth = (bv * 4.0 + b2 + 0.5) / 64.0;
@@ -375,8 +412,10 @@ void main(){
       col = mix(col, a * 0.25, bz);
     }
   }
-  vec3 bl = texture2D(tBloom, uv).rgb;
-  col += sqrt(bl) * bloom * (1.0 - mk * 0.55) * (1.0 - permCov);
+  if (bloom > 0.0 && permCov < 1.0) {
+    vec3 bl = texture2D(tBloom, uv).rgb;
+    col += sqrt(bl) * bloom * (1.0 - mk * 0.55) * (1.0 - permCov);
+  }
   if (gAmt > 0.0) { // split-tone grade
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(col, col * mix(gShadow, gHigh, smoothstep(0.1, 0.8, lum)), gAmt);
@@ -389,14 +428,19 @@ void main(){
     float pe = smoothstep(0.62, 1.05, length((vUv - 0.5) * vec2(1.0, 1.14)) * 1.5); // watercolour running out toward the edge of the page
     col = mix(col, vec3(1.0, 0.955, 0.87) * (0.94 + 0.12 * pn), pe * 0.5 * min(1.0, paper * 14.0));
   }
-  col += (hash(floor(vUv.x * screenTexels.x) * 1.13 + floor(vUv.y * screenTexels.y) * 71.7 + floor(time * 24.0) * 3.1) - 0.5) * grain * (1.0 - mk * 0.6);
-  float line = 1.0 - scan * 0.5 * step(0.5, fract(sp.y * scanRows));
-  col *= line;
+  if (grain > 0.0) {
+    col += (hash(floor(vUv.x * screenTexels.x) * 1.13 + floor(vUv.y * screenTexels.y) * 71.7 + floor(time * 24.0) * 3.1) - 0.5) * grain * (1.0 - mk * 0.6);
+  }
+  if (scan > 0.0) {
+    col *= 1.0 - scan * 0.5 * step(0.5, fract(sp.y * scanRows));
+  }
   vec2 v = vUv - 0.5;
-  float vg = smoothstep(0.35, 0.95, length(v * vec2(1.0, 1.15)));
-  col *= 1.0 - vg * vignette;
-  col = mix(col, hurtColor, hurt * smoothstep(0.25, 0.8, length(v)) );
-  col = mix(col, vec3(1.0), flash * flashK);
+  if (vignette > 0.0) {
+    float vg = smoothstep(0.35, 0.95, length(v * vec2(1.0, 1.15)));
+    col *= 1.0 - vg * vignette;
+  }
+  if (hurt > 0.0) col = mix(col, hurtColor, hurt * smoothstep(0.25, 0.8, length(v)));
+  if (flash > 0.0) col = mix(col, vec3(1.0), flash * flashK);
   col *= fade;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -461,7 +505,7 @@ export class PixelRenderer {
       sat: { value: 1 }, contrast: { value: 1 }, levels: { value: 40 }, ditherAmt: { value: 0.45 },
       sticker: { value: 0 }, stickerColor: { value: new THREE.Color(1.0, 0.94, 0.84) },
       atmo: { value: new THREE.Vector3() }, atmoColor: { value: new THREE.Color(0x3a5a50) }, camOff: { value: new THREE.Vector2() }, atime: { value: 0 }, ppuV: { value: 20 },
-      outlineSoft: { value: 1 }, cloud: { value: 0 }, shaft: { value: new THREE.Vector4(0, 1, 0, 0) }, todTint: { value: new THREE.Color(1, 1, 1) },
+      outlineSoft: { value: 1 }, cloud: { value: 0 }, shaft: { value: new THREE.Vector4(0, 1, 0, 0) }, shaftSw: { value: new THREE.Vector3(0.45, -0.45, 1.78) }, todTint: { value: new THREE.Color(1, 1, 1) },
       pixOff: { value: new THREE.Vector2() }, outlineHue: { value: new THREE.Color(0.42, 0.2, 0.3) }, innerAmt: { value: 0.6 }, bgK: { value: new THREE.Vector2(0.92, 0.95) }, creaseK: { value: 1 },
     });
     this.finalMat = sm(FINAL_FRAG, {
@@ -470,7 +514,7 @@ export class PixelRenderer {
       bloom: { value: 0.85 }, vignette: { value: 0.35 }, time: { value: 0 },
       glitch: { value: 0 }, flash: { value: 0 }, hurt: { value: 0 }, hurtColor: { value: new THREE.Color(0.7, 0.05, 0.05) },
       fade: { value: 1 }, scan: { value: 0 }, grain: { value: 0 }, aber: { value: 0 },
-      shocks: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, hazes: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, aspect: { value: 1.78 },
+      shocks: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, hazes: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, hasDistort: { value: 0 }, aspect: { value: 1.78 },
       dof: { value: 0 }, paper: { value: 0 }, gShadow: { value: new THREE.Color(1, 1, 1) }, gHigh: { value: new THREE.Color(1, 1, 1) }, gAmt: { value: 0 }, gContrast: { value: 1 }, flashK: { value: 1 },
       pxScale: { value: 1 }, rowsK: { value: 1 }, scanRows: { value: 225 }, inspect: { value: new THREE.Vector3(0.5, 0.5, 1) },
     });
@@ -601,58 +645,63 @@ export class PixelRenderer {
   // Run the scene through colour, normal, (bloom) and composite passes into `comp`.
   _scenePasses(scene, comp, bloom, shSlot = 0) {
     const r = this.renderer, cam = this.camera;
-    // shadows refresh every other frame per scene (staggered between main and alt so wipes never draw two 2048² shadow maps on one frame)
-    const firstSh = !this._shSeen.has(scene);
-    if (firstSh || (this._frameN & 1) === shSlot || this.fxFlags.shadowEvery) {
-      r.shadowMap.needsUpdate = true;
-      this._shSeen.set(scene, this._frameN);
-    }
-    const cu = this.composeMat.uniforms;
-    cu.camOff.value.set(cam.position.dot(this.right), cam.position.dot(this.up));
-    { // anchor every dither pattern to the world: it scrolls with the ground instead of crawling over it.
-      // Worked out before the scene is drawn, because the materials' own ramp and shadow dither read it too.
-      const ox = Math.round(cu.camOff.value.x * this.ppu), oy = Math.round(cu.camOff.value.y * this.ppu);
-      cu.pixOff.value.set(((ox % 4) + 4) % 4, ((oy % 4) + 4) % 4); SHADE.off.value.copy(cu.pixOff.value);
-      const rad = this.fxFlags.shadowDither && this._quality !== 'low' ? 16 + cu.pixOff.value.x + cu.pixOff.value.y * 4 : 1;
-      let suns = this._suns.get(scene); if (!suns || suns.n !== scene.children.length) { suns = scene.children.filter((o) => o.isDirectionalLight && o.castShadow); suns.n = scene.children.length; this._suns.set(scene, suns); }
-      for (let i = 0; i < suns.length; i++) suns[i].shadow.radius = rad;
-    }
-    cam.layers.set(0); cam.layers.enable(1);
-    r.setRenderTarget(this.rtColor);
-    r.render(scene, cam);
-
-    if (!this.fxFlags.mrt) { // the old second pass, kept for comparison
-      const bg = scene.background;
-      scene.background = null;
-      scene.overrideMaterial = this.normalMat;
-      cam.layers.set(0);
-      r.setClearColor(0x8080ff, 1);
-      r.setRenderTarget(this.rtNormal);
-      r.render(scene, cam);
-      scene.overrideMaterial = null;
-      scene.background = bg;
-      cam.layers.enable(1);
-    }
-
-    if (bloom && this.fxFlags.bloom) {
-      this.brightMat.uniforms.tColor.value = this.rtColor.texture;
-      this._pass(this.brightMat, this.rtB1);
-      const bu = this.blurMat.uniforms;
-      for (let i = 0, n = this._quality === 'low' ? 1 : this._quality === 'high' ? 3 : 2; i < n; i++) {
-        const s = (i === 0 ? 1 : i === 1 ? 2.2 : 3.6) * this.rowsK;
-        bu.tColor.value = this.rtB1.texture; bu.dir.value.set(this.bloomTexel.x * s, 0);
-        this._pass(this.blurMat, this.rtB2);
-        bu.tColor.value = this.rtB2.texture; bu.dir.value.set(0, this.bloomTexel.y * s);
-        this._pass(this.blurMat, this.rtB1);
+    /** @type {any} */ (THREE.Skeleton)._hpRenderId = (this._skelPassId = (this._skelPassId || 0) + 1);
+    try {
+      // shadows refresh every other frame per scene (staggered between main and alt so wipes never draw two 2048² shadow maps on one frame)
+      const firstSh = !this._shSeen.has(scene);
+      if (firstSh || (this._frameN & 1) === shSlot || this.fxFlags.shadowEvery) {
+        r.shadowMap.needsUpdate = true;
+        this._shSeen.set(scene, this._frameN);
       }
+      const cu = this.composeMat.uniforms;
+      cu.camOff.value.set(cam.position.dot(this.right), cam.position.dot(this.up));
+      { // anchor every dither pattern to the world: it scrolls with the ground instead of crawling over it.
+        // Worked out before the scene is drawn, because the materials' own ramp and shadow dither read it too.
+        const ox = Math.round(cu.camOff.value.x * this.ppu), oy = Math.round(cu.camOff.value.y * this.ppu);
+        cu.pixOff.value.set(((ox % 4) + 4) % 4, ((oy % 4) + 4) % 4); SHADE.off.value.copy(cu.pixOff.value);
+        const rad = this.fxFlags.shadowDither && this._quality !== 'low' ? 16 + cu.pixOff.value.x + cu.pixOff.value.y * 4 : 1;
+        let suns = this._suns.get(scene); if (!suns || suns.n !== scene.children.length) { suns = scene.children.filter((o) => o.isDirectionalLight && o.castShadow); suns.n = scene.children.length; this._suns.set(scene, suns); }
+        for (let i = 0; i < suns.length; i++) suns[i].shadow.radius = rad;
+      }
+      cam.layers.set(0); cam.layers.enable(1);
+      r.setRenderTarget(this.rtColor);
+      r.render(scene, cam);
+
+      if (!this.fxFlags.mrt) { // the old second pass, kept for comparison
+        const bg = scene.background;
+        scene.background = null;
+        scene.overrideMaterial = this.normalMat;
+        cam.layers.set(0);
+        r.setClearColor(0x8080ff, 1);
+        r.setRenderTarget(this.rtNormal);
+        r.render(scene, cam);
+        scene.overrideMaterial = null;
+        scene.background = bg;
+        cam.layers.enable(1);
+      }
+
+      if (bloom && this.fxFlags.bloom && (this._look && this._look.bloom !== undefined ? this._look.bloom : 0.85) > 0) {
+        this.brightMat.uniforms.tColor.value = this.rtColor.texture;
+        this._pass(this.brightMat, this.rtB1);
+        const bu = this.blurMat.uniforms;
+        for (let i = 0, n = this._quality === 'low' ? 1 : this._quality === 'high' ? 3 : 2; i < n; i++) {
+          const s = (i === 0 ? 1 : i === 1 ? 2.2 : 3.6) * this.rowsK;
+          bu.tColor.value = this.rtB1.texture; bu.dir.value.set(this.bloomTexel.x * s, 0);
+          this._pass(this.blurMat, this.rtB2);
+          bu.tColor.value = this.rtB2.texture; bu.dir.value.set(0, this.bloomTexel.y * s);
+          this._pass(this.blurMat, this.rtB1);
+        }
+      }
+      cu.tColor.value = this.rtColor.texture;
+      cu.tDepth.value = this.rtColor.depthTexture;
+      cu.tNormal.value = this.fxFlags.mrt ? this.rtColor.textures[1] : this.rtNormal.texture;
+      cu.depthRange.value = this.depthRange;
+      cu.atime.value = this.fx.time;
+      cu.ppuV.value = this.ppu;
+      this._pass(this.composeMat, comp);
+    } finally {
+      /** @type {any} */ (THREE.Skeleton)._hpRenderId = 0;
     }
-    cu.tColor.value = this.rtColor.texture;
-    cu.tDepth.value = this.rtColor.depthTexture;
-    cu.tNormal.value = this.fxFlags.mrt ? this.rtColor.textures[1] : this.rtNormal.texture;
-    cu.depthRange.value = this.depthRange;
-    cu.atime.value = this.fx.time;
-    cu.ppuV.value = this.ppu;
-    this._pass(this.composeMat, comp);
   }
 
   // alt = { scene, look, cx, cy, r, aspect }: a second scene revealed inside a spreading circle.
@@ -744,6 +793,8 @@ export class PixelRenderer {
   _snapModels(scene, dt) {
     if (!this.fxFlags.snap) return;
     const ppu = this.ppu, R = this.right, U = this.up, seen = this._snapSeen, out = this._snapped, kids = scene.children;
+    const camX = this.camera.position.dot(R), camY = this.camera.position.dot(U), hw = this.iw / (2 * ppu) + 5, hh = this.ih / (2 * ppu) + 5;
+    const hpFrame = /** @type {any} */ (THREE.Object3D)._hpFrame;
     for (let i = 0; i < kids.length; i++) {
       const o = kids[i]; if (!o.visible || o.isLight) continue;
       const kc = o.children ? o.children.length : 0;
@@ -760,9 +811,11 @@ export class PixelRenderer {
         continue;
       }
       const p = o.position, sp = Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) / Math.max(dt, 0.001); s.x = p.x; s.y = p.y; s.z = p.z;
-      if (sp > 3.2) continue; // quick movement reads better smooth
+      if (sp > 3.2 || (o._hpHold !== undefined && o._hpHold === hpFrame)) continue; // quick movement reads better smooth; held rigs stay untouched
       const a = p.x * R.x + p.y * R.y + p.z * R.z, b = p.x * U.x + p.y * U.y + p.z * U.z;
+      if (Math.abs(a - camX) > hw || Math.abs(b - camY) > hh) continue;
       const da = Math.round(a * ppu) / ppu - a, db = Math.round(b * ppu) / ppu - b;
+      if (Math.abs(da) < 1e-5 && Math.abs(db) < 1e-5) continue;
       out.push(o, p.x, p.y, p.z);
       p.set(p.x + R.x * da + U.x * db, p.y + R.y * da + U.y * db, p.z + R.z * da + U.z * db);
     }
@@ -818,7 +871,12 @@ export class PixelRenderer {
     if (day && F.shafts && q !== 'low') {
       let sx = 0.7, sy = 0.7;
       if (L.sun && L.sun.userData.dir) { const d = L.sun.userData.dir; sx = d.x * this.right.x + d.z * this.right.z; sy = d.x * this.up.x + d.y * this.up.y + d.z * this.up.z; }
-      cu.shaft.value.set(war ? 0.5 : 0.09 + 0.15 * L.todK, sx, sy, war ? 1 : 0);
+      const sl = Math.hypot(sx + 0.0001, sy) || 1;
+      cu.shaft.value.set(war ? 0.5 : 0.09 + 0.15 * L.todK, (sx + 0.0001) / sl, sy / sl, war ? 1 : 0);
+      if (war) {
+        const at = this.fx.time, tx = cu.texel.value;
+        cu.shaftSw.value.set(Math.sin(at * 0.23) * 0.6 + 0.45, Math.sin(at * 0.34 + 2.1) * 0.6 - 0.45, tx.x > 0 ? tx.y / tx.x : 1.78);
+      }
     } else cu.shaft.value.x = 0;
     L.update(dt, this.fx.time, t.x, t.y, t.z);
     // grade
@@ -838,11 +896,13 @@ export class PixelRenderer {
     for (let i = S.length - 1; i >= 0; i--) { S[i].age += dt; if (S[i].age >= S[i].life) S.splice(i, 1); }
     for (let i = H.length - 1; i >= 0; i--) { const h = H[i]; h.age += dt; if (h.dead || (h.life > 0 && h.age >= h.life)) H.splice(i, 1); }
     if (H.length > 4) H.sort((a, b) => ((a.x - t.x) ** 2 + (a.z - t.z) ** 2) - ((b.x - t.x) ** 2 + (b.z - t.z) ** 2));
+    let anyDistort = 0;
     for (let i = 0; i < 4; i++) {
       const sv = fu.shocks.value[i], hv = fu.hazes.value[i], s = on ? S[i] : null, h = on ? H[i] : null;
-      if (s) { const k = s.age / s.life; toUv(s, sv); sv.z = (s.r * (0.15 + 0.85 * k)) / (2 * hh); sv.w = s.s * 0.014 * (1 - k) * (1 - k); } else sv.w = 0;
-      if (h) { const f = h.life > 0 ? Math.min(1, h.age * 4) * Math.min(1, (h.life - h.age) * 3) : Math.min(1, h.age * 4); toUv(h, hv); hv.y += (h.r * 0.5) / (2 * hh); hv.z = h.r / (2 * hh) * 1.3; hv.w = h.s * 0.0022 * f; } else hv.w = 0;
+      if (s) { const k = s.age / s.life; toUv(s, sv); sv.z = (s.r * (0.15 + 0.85 * k)) / (2 * hh); sv.w = s.s * 0.014 * (1 - k) * (1 - k); if (sv.w > 0) anyDistort = 1; } else sv.w = 0;
+      if (h) { const f = h.life > 0 ? Math.min(1, h.age * 4) * Math.min(1, (h.life - h.age) * 3) : Math.min(1, h.age * 4); toUv(h, hv); hv.y += (h.r * 0.5) / (2 * hh); hv.z = h.r / (2 * hh) * 1.3; hv.w = h.s * 0.0022 * f; if (hv.w > 0) anyDistort = 1; } else hv.w = 0;
     }
+    fu.hasDistort.value = anyDistort;
     // parallax backdrops
     this.parallax.x = t.x; this.parallax.z = t.z;
     for (let i = this._plx.length - 1; i >= 0; i--) { const p = this._plx[i]; if (!p.obj.parent) { this._plx.splice(i, 1); continue; } let x = p.bx + t.x * p.k, z = p.bz + t.z * p.k;

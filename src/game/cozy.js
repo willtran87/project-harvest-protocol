@@ -17,10 +17,12 @@ const GRIM = { metal: 0x3c4148, metalD: 0x23262b, rust: 0x6a3a22, warn: 0xe9b22a
 const SEASON = { m1: 'spring', m2: 'seaside', m3: 'fete', m4: 'harvest', m5: 'winter', m6: 'harvest', m7: 'spring', m8: 'harvest', m9: 'winter', m10: 'winter' };
 const CHEERS = ['Ooh!', 'Bravo!', 'Lovely!', 'Hooray!', 'Encore!', 'So tidy!'];
 
+/** @type {THREE.CanvasTexture | null} */ let _blobTex = null;
 function blob() {
+  if (_blobTex) return _blobTex;
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; _blobTex = t; return t;
 }
 function card(lines, war) { // a little standing card with writing on it
   const c = document.createElement('canvas'); c.width = 128; c.height = 80; const x = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
@@ -195,12 +197,50 @@ export class Cozy {
     if (!w && (s.kind === 'bench' || s.kind === 'tea') && this.world && this.world.scenery && this.world.scenery.script && this.world.scenery.script.rain > 0) m.add(this._mesh((b) => { b.cyl(WARM.woodD, 0.04, 0.04, 2.4, 5, -0.9, 1.2, -0.3); b.cone([WARM.berry, WARM.butter, WARM.sage][s.i % 3], 1.5, 0.5, 10, -0.9, 2.5, -0.3); b.ball(WARM.cream, 0.07, 0, -0.9, 2.78, -0.3); })); // umbrellas out in the drizzle
     m.position.set(s.x, 0, s.z); m.rotation.y = s.ry; this.scene.add(m);
     const live = s.kind === 'folk' || s.kind === 'flock' || s.kind === 'cat' || s.kind === 'dog';
-    this.items.push({ s, m, r: { bench: 1.2, tea: 0.8, display: 1.2, menu: 0.6, lantern: 0.4, bike: 0.9, season: 0.9, seat: 0.9, card: 0.7, table: 0 }[s.kind] || 0, down: 0, calm: 0, tip: 0, live, ph: this.perfect ? 0 : (s.i * 1.7) % TAU });
+    if (s.kind === 'table') {
+      m.traverse((/** @type {any} */ q) => q.geometry && q.geometry.dispose());
+      this.scene.remove(m);
+      const c = Math.cos(s.ry), sn = Math.sin(s.ry);
+      for (const sg of [-1, 1]) {
+        const ox = c * sg * 1.35, oz = -sn * sg * 1.35, sx = s.x + ox, sz = s.z + oz;
+        const sm = this._mesh((b) => MAKE.table(b, w, rng || this.rng || Math.random, 2));
+        sm.position.set(sx, 0, sz); sm.rotation.y = s.ry; this.scene.add(sm);
+        const it = /** @type {any} */ ({ s: { ...s, x: sx, z: sz }, m: sm, r: 1.1, down: 0, calm: 0, tip: 0, live: false, ph: 0, dead: false });
+        if (this.scene === this.game.scene && this.world && this.world.addObstacle) {
+          const hx = Math.abs(c) * 1.3 + Math.abs(sn) * 0.85, hz = Math.abs(c) * 0.85 + Math.abs(sn) * 1.3;
+          it.ob = this.world.addObstacle({
+            x: sx, z: sz, hx, hz, h: 1.15, alive: true, hp: 120, _adopted: true, kind: 'dtable', mesh: sm, sparks: w,
+            colors: w ? [GRIM.metalD, GRIM.metal, GRIM.rust] : [WARM.wood, WARM.linen, WARM.berry], scrap: 3,
+            onBreak: () => { it.dead = true; if (!w) this.spill(sx, sz, 6); },
+          });
+        }
+        this.items.push(it);
+      }
+      return;
+    }
+    const r = { bench: 1.2, tea: 0.8, display: 1.2, menu: 0.6, lantern: 0.4, bike: 0.9, season: 0.9, seat: 0.9, card: 0.7 }[s.kind] || 0;
+    const it = /** @type {any} */ ({ s, m, r, down: 0, calm: 0, tip: 0, live, ph: this.perfect ? 0 : (s.i * 1.7) % TAU, dead: false });
+    if (r > 0 && this.scene === this.game.scene && this.world && this.world.addObstacle) {
+      const FP = {
+        bench: [0.95, 0.42, 0.95, 75], tea: [0.62, 0.62, 0.9, 55], display: [0.95, 0.62, 1.35, 80],
+        menu: [0.38, 0.35, 1.15, 45], lantern: [0.28, 0.28, 2.8, 60], bike: [0.75, 0.35, 1.05, 55],
+        season: [0.72, 0.72, 1.5, 65], seat: [0.72, 0.65, 1.1, 70], card: [0.58, 0.58, 1.1, 50],
+      }[s.kind] || [0.6, 0.6, 1.0, 55];
+      const c = Math.abs(Math.cos(s.ry)), sn = Math.abs(Math.sin(s.ry));
+      it.ob = this.world.addObstacle({
+        x: s.x, z: s.z, hx: FP[0] * c + FP[1] * sn, hz: FP[1] * c + FP[0] * sn, h: FP[2], alive: true, hp: FP[3],
+        _adopted: true, kind: s.kind === 'lantern' ? 'dlantern' : s.kind === 'display' ? 'dstall' : 'dchair',
+        mesh: m, sparks: w && (s.kind === 'lantern' || s.kind === 'menu'),
+        colors: w ? [GRIM.metalD, GRIM.metal, GRIM.rust] : [WARM.wood, WARM.cream, WARM.berry], scrap: 2,
+        onBreak: () => { it.dead = true; if (!w) this.spill(s.x, s.z, s.kind === 'display' ? 8 : 3); },
+      });
+    }
+    this.items.push(it);
   }
   // warm pools of light under every lantern and stall, steam off the tea, and fruit that rolls when something breaks
   _pools() {
     const w = this.war, tex = blob(), spots = [];
-    for (const it of this.items) if (it.s.kind === 'lantern' || it.s.kind === 'tea' || it.s.kind === 'seat' || it.s.kind === 'table') spots.push([it.s.x + (it.s.kind === 'lantern' ? Math.sin(it.s.ry + H) * 0.74 : 0), it.s.z + (it.s.kind === 'lantern' ? Math.cos(it.s.ry + H) * 0.74 : 0), it.s.kind === 'table' ? 6 : 3.4]);
+    for (const it of this.items) if (it.s.kind === 'lantern' || it.s.kind === 'tea' || it.s.kind === 'seat' || it.s.kind === 'table') spots.push([it.s.x + (it.s.kind === 'lantern' ? Math.sin(it.s.ry + H) * 0.74 : 0), it.s.z + (it.s.kind === 'lantern' ? Math.cos(it.s.ry + H) * 0.74 : 0), it.s.kind === 'table' ? 4.4 : 3.4, it.ob]);
     if (!w && this.world) for (const ob of this.world.obstacles) if (ob.kind === 'dstall' && ob.alive && spots.length < 60) spots.push([ob.x, ob.z, 3.0, ob]);
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-H);
     const pm = (this.pool = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: tex, color: w ? 0xff3a2a : 0xffc070, transparent: true, opacity: w ? 0.16 : 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), Math.max(1, spots.length)));
@@ -236,7 +276,7 @@ export class Cozy {
   blast(x, z, r) {
     const fx = this.game && this.game.fx, R = r + 1.2;
     for (const it of this.items) {
-      if (!it.r || it.down) continue;
+      if (it.dead || !it.r || it.down) continue;
       const dx = it.s.x - x, dz = it.s.z - z; if (dx * dx + dz * dz > (R + it.r) * (R + it.r)) continue;
       it.down = 1; it.calm = 0; it.dir = Math.atan2(dx, dz);
       if (fx && fx.dust) fx.dust(it.s.x, it.s.z, 3, 0.4, 1.4);
@@ -252,7 +292,17 @@ export class Cozy {
     let hot = null; const en = g.enemyTargets || [];
     for (const e of en) if (e.alive && e.def && Math.hypot(e.x - pl.x, e.z - pl.z) < 30) { hot = e; break; }
     this.cullT -= dt; const cull = this.cullT <= 0; if (cull) this.cullT = 0.4;
+    if (cull && this.pool && this.poolSpots) {
+      const M0 = this._M || (this._M = new THREE.Matrix4()); let dirty = false;
+      for (let i = 0; i < this.poolSpots.length; i++) {
+        const p = this.poolSpots[i];
+        if (p[3] && !p[3].alive && !p[4]) { p[4] = 1; M0.makeScale(0, 0, 0); this.pool.setMatrixAt(i, M0); dirty = true; }
+      }
+      if (dirty) this.pool.instanceMatrix.needsUpdate = true;
+    }
     for (const it of this.items) {
+      if (it.ob && !it.ob.alive && !it.dead) { it.dead = true; if (it.m.parent === this.scene) it.m.visible = false; }
+      if (it.dead) continue;
       const s = it.s, m = it.m, dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
       if (cull) m.visible = d2 < 78 * 78; if (!m.visible) continue;
       // knocked over by whoever walks through it, and put back when things calm down
@@ -264,22 +314,23 @@ export class Cozy {
       if (it.r) { const k = it.tip * it.tip * (3 - 2 * it.tip) * 1.45; m.rotation.x = Math.cos(it.dir || 0) * k; m.rotation.z = -Math.sin(it.dir || 0) * k; }
       if (w || !it.live) continue;
       const near = hot && Math.hypot(hot.x - s.x, hot.z - s.z) < 22, ph = it.ph;
-      if (s.kind === 'folk') s.people.forEach((p, i) => { if (p.userData.away) return; const q = this.perfect ? 0 : i * 1.3; p.position.y = near ? Math.abs(Math.sin(t * 7 + ph + q)) * 0.34 : Math.max(0, Math.sin(t * 1.6 + ph + q)) * 0.05; p.rotation.z = near ? Math.sin(t * 14 + q) * 0.1 : Math.sin(t * 0.8 + ph + q) * 0.04; p.scale.y = 1 + Math.sin(t * 2.2 + ph + q) * 0.02; });
+      if (s.kind === 'folk') { const P = s.people; for (let i = 0; i < P.length; i++) { const p = P[i]; if (p.userData.away) continue; const q = this.perfect ? 0 : i * 1.3; p.position.y = near ? Math.abs(Math.sin(t * 7 + ph + q)) * 0.34 : Math.max(0, Math.sin(t * 1.6 + ph + q)) * 0.05; p.rotation.z = near ? Math.sin(t * 14 + q) * 0.1 : Math.sin(t * 0.8 + ph + q) * 0.04; p.scale.y = 1 + Math.sin(t * 2.2 + ph + q) * 0.02; } }
       else if (s.kind === 'flock') { const R = 1.9, a = t * (near ? 2.6 : 1.1) + ph; if (!s.kid.userData.away) { s.kid.position.set(Math.cos(a) * R, Math.abs(Math.sin(t * 9)) * 0.12, Math.sin(a) * R); s.kid.rotation.y = -a; }
-        s.birds.forEach((bm, i) => { if (bm.userData.away) return; const ba = a + 0.7 + i * 0.32, up = near ? 1.6 + Math.sin(t * 6 + i) * 0.4 : Math.max(0, Math.sin(t * 5 + i * 2 + ph)) * 0.16; bm.position.set(Math.cos(ba) * (R + (i % 2) * 0.4), up, Math.sin(ba) * (R + (i % 2) * 0.4)); bm.rotation.y = -ba; }); }
+        const B = s.birds; for (let i = 0; i < B.length; i++) { const bm = B[i]; if (bm.userData.away) continue; const ba = a + 0.7 + i * 0.32, up = near ? 1.6 + Math.sin(t * 6 + i) * 0.4 : Math.max(0, Math.sin(t * 5 + i * 2 + ph)) * 0.16; bm.position.set(Math.cos(ba) * (R + (i % 2) * 0.4), up, Math.sin(ba) * (R + (i % 2) * 0.4)); bm.rotation.y = -ba; } }
       else if (!m.userData.away) m.scale.y = 1 + Math.sin(t * (s.kind === 'dog' ? 1.3 : 1.8) + ph) * 0.05; // asleep in the sun, breathing
     }
     if (w) return;
     // somebody cheers
     this.cheerT -= dt; if (hot && this.cheerT <= 0) { this.cheerT = 3.5 + Math.random() * 3; let best = null, bd = 1e9; for (const it of this.items) if (it.s.kind === 'folk' && it.m.visible && !it.m.userData.away) { const d = Math.hypot(it.s.x - pl.x, it.s.z - pl.z); if (d < bd) { bd = d; best = it; } } if (best && bd < 34) g.floatText(best.s.x, 2.6, best.s.z, CHEERS[(Math.random() * CHEERS.length) | 0], 'cozy'); }
     // the dream, being kind
-    for (const it of this.items) { const k = it.s.kind; if ((k === 'seat' || k === 'card' || k === 'table') && !this.said[k] && Math.hypot(it.s.x - pl.x, it.s.z - pl.z) < 5) { this.said[k] = 1; g.floatText(it.s.x, 3, it.s.z, k === 'seat' ? 'We kept it warm for you.' : k === 'card' ? 'Your place is set.' : 'Everyone has a seat.', 'cozy'); } }
+    for (const it of this.items) { if (it.dead) continue; const k = it.s.kind; if ((k === 'seat' || k === 'card' || k === 'table') && !this.said[k] && Math.hypot(it.s.x - pl.x, it.s.z - pl.z) < 5) { this.said[k] = 1; g.floatText(it.s.x, 3, it.s.z, k === 'seat' ? 'We kept it warm for you.' : k === 'card' ? 'Your place is set.' : 'Everyone has a seat.', 'cozy'); } }
     // light pools breathe a little
     if (this.pool) this.pool.material.opacity = 0.27 + Math.sin(t * 1.3) * 0.04;
     // steam off the cups
     const M = this._M || (this._M = new THREE.Matrix4()), C = this._C || (this._C = new THREE.Color());
-    if (this.steam) { this.stT = (this.stT || 0) - dt; if (this.stT <= 0 && this.kettles.length) { this.stT = 0.16; const it = this.kettles[(Math.random() * this.kettles.length) | 0]; if (it.m.visible && !it.down && this.puffs.length < 36) this.puffs.push({ x: it.s.x + (Math.random() - 0.5) * 0.2, y: 1.15, z: it.s.z + (Math.random() - 0.5) * 0.2, a: 0 }); }
-      let n = 0; for (let i = this.puffs.length - 1; i >= 0; i--) { const p = this.puffs[i]; p.a += dt; p.y += dt * 0.55; p.x += Math.sin(t * 2 + i) * dt * 0.1; if (p.a > 1.8) { this.puffs.splice(i, 1); continue; } const k = (0.5 + p.a * 0.7) * (1 - p.a / 1.8); M.makeScale(k, k, k).setPosition(p.x, p.y, p.z); this.steam.setMatrixAt(n++, M); } this.steam.count = n; this.steam.instanceMatrix.needsUpdate = true; }
+    if (this.steam) { this.stT = (this.stT || 0) - dt; if (this.stT <= 0 && this.kettles.length) { this.stT = 0.16; const it = this.kettles[(Math.random() * this.kettles.length) | 0]; if (!it.dead && it.m.visible && !it.down && this.puffs.length < 36) this.puffs.push({ x: it.s.x + (Math.random() - 0.5) * 0.2, y: 1.15, z: it.s.z + (Math.random() - 0.5) * 0.2, a: 0 }); }
+      let n = 0; for (let i = this.puffs.length - 1; i >= 0; i--) { const p = this.puffs[i]; p.a += dt; p.y += dt * 0.55; p.x += Math.sin(t * 2 + i) * dt * 0.1; if (p.a > 1.8) { this.puffs.splice(i, 1); continue; } const k = (0.5 + p.a * 0.7) * (1 - p.a / 1.8); M.makeScale(k, k, k).setPosition(p.x, p.y, p.z); this.steam.setMatrixAt(n++, M); }
+      this.steam.count = n; if (n) { this.steam.instanceMatrix.clearUpdateRanges(); this.steam.instanceMatrix.addUpdateRange(0, n * 16); this.steam.instanceMatrix.needsUpdate = true; } }
     // whatever breaks, something round rolls out of it
     this.scanT = (this.scanT || 0) - dt; if (this.scanT <= 0 && this.world) { this.scanT = 0.3; for (const ob of this.world.obstacles) if (!ob.alive && this.seen.has(ob)) { this.seen.delete(ob); if (/^d(stall|crate|cart|table|planter|keg|pot|flour|fryer)/.test(ob.kind || '')) this.spill(ob.x, ob.z, ob.kind === 'dstall' ? 8 : 4); } else if (ob.alive && !this.seen.has(ob)) this.seen.add(ob); }
     if (this.fruit) { let n = 0; for (let i = this.rolls.length - 1; i >= 0; i--) { const p = this.rolls[i]; p.life -= dt; if (p.life <= 0) { this.rolls.splice(i, 1); continue; }
@@ -287,12 +338,13 @@ export class Cozy {
         const kx = pl.x - p.x, kz = pl.z - p.z, kd = kx * kx + kz * kz; if (kd < 1.4 && kd > 0.001) { const q = Math.sqrt(kd); p.vx -= (kx / q) * 5; p.vz -= (kz / q) * 5; p.vy = 1.5; } // kicked along
         if (this.world.inside && !this.world.inside(p.x, p.z)) { p.vx = -p.vx * 0.5; p.vz = -p.vz * 0.5; p.x += p.vx * dt * 2; p.z += p.vz * dt * 2; }
         const k = Math.min(1, p.life * 0.6); M.makeScale(k, k * 0.92, k).setPosition(p.x, p.y, p.z); this.fruit.setMatrixAt(n, M); this.fruit.setColorAt(n, C.set(p.c)); n++; }
-      this.fruit.count = n; this.fruit.instanceMatrix.needsUpdate = true; if (this.fruit.instanceColor) this.fruit.instanceColor.needsUpdate = true; }
+      this.fruit.count = n;
+      if (n) { this.fruit.instanceMatrix.clearUpdateRanges(); this.fruit.instanceMatrix.addUpdateRange(0, n * 16); this.fruit.instanceMatrix.needsUpdate = true; if (this.fruit.instanceColor) { this.fruit.instanceColor.clearUpdateRanges(); this.fruit.instanceColor.addUpdateRange(0, n * 3); this.fruit.instanceColor.needsUpdate = true; } } }
   }
 
   dispose() {
-    for (const it of this.items) { this.scene.remove(it.m); it.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) { o.material.map.dispose(); o.material.dispose(); } }); }
-    for (const m of [this.pool, this.steam, this.fruit]) if (m) { this.scene.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+    for (const it of this.items) if (it.m.parent === this.scene) { this.scene.remove(it.m); it.m.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map) { if (o.material.map !== _blobTex) o.material.map.dispose(); o.material.dispose(); } }); }
+    for (const m of [this.pool, this.steam, this.fruit]) if (m) { this.scene.remove(m); m.geometry.dispose(); if (m.material.map && m.material.map !== _blobTex) m.material.map.dispose(); m.material.dispose(); }
     this.items = [];
   }
 }

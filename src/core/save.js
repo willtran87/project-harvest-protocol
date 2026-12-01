@@ -1,5 +1,5 @@
 // @ts-check
-import { DEFAULT_LOADOUT, DEFAULT_PAINT, STARTER_OWNED, PARTS, extSlots } from '../mech/parts.js';
+import { DEFAULT_LOADOUT, DEFAULT_PAINT, STARTER_OWNED, PARTS, SLOT_KIND, extSlots } from '../mech/parts.js';
 import { MODS, PILOTS, EXTS, DEFAULT_PILOT } from '../mech/mods.js';
 import { STORY_VERSION } from '../data/story.js';
 import { TOP_STARTER, TOP_BY, cleanPick } from '../data/toppings.js';
@@ -81,7 +81,8 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 function fixLoadout(lo, owned) {
   lo = obj(lo) ? { ...lo } : {};
   if (lo.back !== undefined) { if (!lo.bl) lo.bl = lo.back; delete lo.back; } // v1 had one back slot
-  for (const k of Object.keys(DEFAULT_LOADOUT)) if (!PARTS[lo[k]] || (owned && !owned.includes(lo[k]))) lo[k] = DEFAULT_LOADOUT[k];
+  if (lo.flair && PARTS[lo.flair]?.kind === 'hat') { if (!lo.hat || lo.hat === 'h_none') lo.hat = lo.flair; lo.flair = 'f_none'; } // worn hats split out of flair into hat
+  for (const k of Object.keys(DEFAULT_LOADOUT)) if (!PARTS[lo[k]] || PARTS[lo[k]].kind !== SLOT_KIND[k] || (owned && !owned.includes(lo[k]))) lo[k] = DEFAULT_LOADOUT[k];
   for (const k of Object.keys(lo)) if (!(k in DEFAULT_LOADOUT)) delete lo[k];
   return lo;
 }

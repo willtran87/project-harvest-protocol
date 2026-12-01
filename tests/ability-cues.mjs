@@ -27,6 +27,7 @@ const headJobs = [...new Set(Object.values(HEAD_MECH).map((h) => h.k))];
 const jobs = [...Object.keys(OPTIC), ...Object.keys(REACTOR), ...Object.keys(DASH).filter((k) => !OLD_DASH.includes(k)), ...Object.values(WEIGHT_PERK).map((w) => w.k), 'cover', 'mirror', ...headJobs];
 const TAIL_OLD = ['sweep', 'kick', 'slam', 'veil', 'mend', 'gun']; // these already show a sweep, a blast, a cloud, a glow or a shot of their own
 for (const p of PART_LIST) if (p.kind === 'tail' && p.tl && !TAIL_OLD.includes(p.tl) && !jobs.includes(p.tl)) jobs.push(p.tl);
+for (const p of PART_LIST) if (p.kind === 'mantle' && p.mt && !jobs.includes('mt_' + p.mt)) jobs.push('mt_' + p.mt);
 for (const k of jobs) check('slot job ' + k, FRAME_CUE[k]);
 for (const [k, v] of Object.entries({ ...OPTIC, ...REACTOR, ...DASH })) if (!v.n || !v.n[0] || !v.n[1] || !v.d || !v.d[0] || !v.d[1]) { console.log('no text:', k); bad++; }
 for (const [id, v] of Object.entries(HEAD_MECH)) if (!v.n || !v.n[0] || !v.n[1] || !v.d || !v.d[0] || !v.d[1]) { console.log('no head sig text:', id); bad++; }

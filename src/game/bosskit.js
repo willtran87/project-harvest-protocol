@@ -115,7 +115,7 @@ function ctx(K) {
     cover: K.coverT > 1.5, still: (pl.stillT || 0) > 1.2, phase: K.phase, hpF: b.hp / b.maxHp, diff: (g.diff && g.diff.index) ?? 1, mix: K.D.mix, enraged: K.enraged > 0, last: K.last, rand,
   };
 }
-const eshare = (K) => K.D.share * (K.enraged > 0 ? BOSSKIT.enrage.share + (K.enraged - 1) * BOSSKIT.enrage.more : 1);
+const eshare = (K) => (BOSSKIT.mul || 1) * K.D.share * (K.enraged > 0 ? BOSSKIT.enrage.share + (K.enraged - 1) * BOSSKIT.enrage.more : 1);
 
 // The helpers a boss's data is written with (marks while an attack is being drawn; the rest at any time).
 function api(K, U) {
@@ -145,7 +145,7 @@ function api(K, U) {
     leapAway(d = 14, T = 0.8, h = 5) { const c = ctx(K); let best = null, bs = -1e9; for (let i = -3; i <= 3; i++) { const p = this.along(c.ang + Math.PI + i * 0.45, d), s = hyp(p.x - c.pl.x, p.z - c.pl.z) - Math.abs(i) * 0.5; if (s > bs) { bs = s; best = p; } } if (best && hyp(best.x - b.x, best.z - b.z) > 2) this.leap(best.x, best.z, T, h); },
     say(pair, cls = 'warn') { g.floatText(b.x, 4.6 + (b.radius || 1), b.z, tx2(pair), cls); },
     banner(pair, dur = 2) { g.banner(pair, 'warn', dur, 'safe'); },
-    zone(o) { g.zones.add({ team: 1, ...o }); },
+    zone(o) { g.zones.add({ team: 1, ...o, dmg: o.dmg ? o.dmg * (BOSSKIT.mul || 1) : o.dmg }); },
     force(id) { K.force = id; },
     // helpers with a purpose. { ward: true }: while one of these stands, the boss takes BOSSKIT.ward of every hit
     spawn(list, o = {}) {
@@ -352,7 +352,7 @@ function land(g, G, o) {
   else if (o.shape === 'l') { const sx = Math.sin(o.a), sz = Math.cos(o.a); for (let u = o.wid * 0.4; u < o.len; u += o.wid * 0.7) { const x = o.x + sx * u, z = o.z + sz * u; fx.dust(x, z, 3, 0.6, o.wid * 0.5); if (o.wreck) G.wq.push(x, z, o.wid * 0.5, o.wreck); } fx.beam(o.x, 0.8, o.z, o.x + sx * o.len, 0.8, o.z + sz * o.len, c, o.wid * 0.25, 0.25, 2.2); }
   else if (o.shape === 'k') { for (let i = 0; i < 10; i++) { const a = o.a + rand(-o.half, o.half), d = rand(o.r * 0.2, o.r), x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; fx.dust(x, z, 2, 0.5, 1.5); if (o.wreck && i % 2 === 0) G.wq.push(x, z, 2.4, o.wreck); } }
   else { fx.dust(o.x, o.z, 14, 0.7, o.r0 + 2); }
-  if (o.zone) g.zones.add({ x: o.x, z: o.z, r: o.zr || (o.r || 4) * 0.75, team: 1, ...o.zone });
+  if (o.zone) g.zones.add({ x: o.x, z: o.z, r: o.zr || (o.r || 4) * 0.75, team: 1, ...o.zone, dmg: o.zone.dmg ? o.zone.dmg * (BOSSKIT.mul || 1) : o.zone.dmg });
   if (o.shake) fx.shake(o.shake);
   if (o.sound) g.audio.play(o.sound, { vol: 0.65 });
   if (o.onLand) { try { o.onLand(ctx(K), o, api(K, o.use)); } catch (e) { /* dressing */ } }

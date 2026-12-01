@@ -241,6 +241,13 @@ export function summarizeTradeoffs(save, slot, item, base, cur, droppedExts, ti,
     if (base.reactor && REACTOR[base.reactor]) abilityDiff.push({ dir: 'dn', title: REACTOR[base.reactor].n[ti], detail: REACTOR[base.reactor].d[ti] });
     if (cur.reactor && REACTOR[cur.reactor]) abilityDiff.push({ dir: 'up', title: REACTOR[cur.reactor].n[ti], detail: REACTOR[cur.reactor].d[ti] });
   }
+  if ((base.pairing && base.pairing.id) !== (cur.pairing && cur.pairing.id)) {
+    if (base.pairing) abilityDiff.push({ dir: 'dn', title: base.pairing.n[ti], detail: base.pairing.d[ti] });
+    if (cur.pairing) {
+      gains.unshift(`${L('Chef’s Pairing', 'Fire-Team Doctrine')}: ${cur.pairing.n[ti]}`);
+      abilityDiff.push({ dir: 'up', title: cur.pairing.n[ti], detail: cur.pairing.d[ti] });
+    }
+  }
   if (base.dash && cur.dash && base.dash.type !== cur.dash.type) {
     abilityDiff.push({ dir: 'dn', title: `Dash: ${dashName(base.dash.type, ti)}`, detail: `${base.dash.cd.toFixed(1)}s · ${Math.round(base.dash.cost)} ${w('energy')}` });
     abilityDiff.push({ dir: 'up', title: `Dash: ${dashName(cur.dash.type, ti)}`, detail: `${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}` });

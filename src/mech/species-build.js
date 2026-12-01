@@ -653,24 +653,10 @@ BACKS.forEach((k, i) => { SPECIES_BUILDERS[k.id] = (pal, mat) => { const U = SPE
 // Shoulder mounts (sit on top of the pauldron) and flair (carried on a pole behind the shoulders).
 import { EXTRA_PARTS } from './extras-data.js';
 import { buildShoulder } from './shoulders.js';
-function genFlair(kind, pal, mat) {
-  const b = nb(pal), col = hz() ? 'B' : 'B', pole = hz() ? 'L' : 'woodD';
-  switch (kind) {
-    case 'flag': b.cyl(pole, 0.03, 0.04, 2.0, 5, 0, 1.0, 0); b.ball(fc(0xffd84a, 'L'), 0.07, 0, 0, 2.04, 0); b.flex(0.6, true); b.box(col, 0.03, 0.5, 0.8, 0, 1.7, -0.42); b.box(fc(CREAM, 'L'), 0.035, 0.12, 0.8, 0, 1.7, -0.42); b.flex(0); break;
-    case 'balloon': b.cyl(fc(CREAM, 'K'), 0.012, 0.012, 1.6, 3, 0, 0.8, 0); b.flex(0.5, true); if (hz()) { b.ball('PD', 0.34, 1, 0, 1.9, 0, 1, 0.8, 1); b.gbox('G', 2, 0.5, 0.05, 0.05, 0, 1.9, 0.3); } else { b.ball('B', 0.36, 1, 0, 1.94, 0, 1, 1.2, 1); b.cone('B', 0.07, 0.1, 4, 0, 1.5, 0, Math.PI); b.ball(CREAM, 0.08, 0, 0.12, 2.06, 0.22, 1, 1.4, 0.4); } b.flex(0); break;
-    case 'lantern': b.cyl(pole, 0.03, 0.04, 1.8, 5, 0, 0.9, 0); b.box(pole, 0.04, 0.04, 0.5, 0, 1.78, -0.22); b.flex(0.5, true); b.cyl('K', 0.01, 0.01, 0.2, 3, 0, 1.66, -0.44); b.gcyl(hz() ? 'G' : 0xffb060, hz() ? 2.2 : 1.6, 0.14, 0.14, 0.26, 8, 0, 1.44, -0.44); b.cyl(fc(0xd8442f, 'L'), 0.15, 0.15, 0.04, 8, 0, 1.58, -0.44); b.cyl(fc(0xd8442f, 'L'), 0.15, 0.15, 0.04, 8, 0, 1.3, -0.44); b.flex(0); break;
-    case 'pennants': b.cyl(pole, 0.03, 0.04, 2.0, 5, 0, 1.0, 0); b.flex(0.6, true); for (let i = 0; i < 4; i++) b.cone([fc(0xff5a7a, 'B'), fc(0xffd84a, 'L'), fc(0x6fd0ff, 'B'), fc(0x8dff6a, 'L')][i], 0.14, 0.3, 3, 0, 1.9 - i * 0.22, -0.2 - i * 0.2, Math.PI, H, 0); b.flex(0); break;
-    case 'bow': b.cyl(pole, 0.03, 0.04, 1.3, 5, 0, 0.65, 0); if (hz()) { b.cbox('PD', 0.5, 0.34, 0.05, 0, 1.4, 0, 0.03); b.gbox('R', 2, 0.3, 0.06, 0.03, 0, 1.45, 0.04); b.gbox('R', 2, 0.16, 0.06, 0.03, 0, 1.33, 0.04); } else { b.flex(0.3, true); b.sym((k) => { b.ball(col, 0.24, 0, k * 0.26, 1.42, 0, 1.2, 0.8, 0.45); b.ball(col, 0.12, 0, k * 0.14, 1.14, 0.02, 0.6, 1.6, 0.4); }); b.flex(0); b.ball(fc(CREAM, 'L'), 0.11, 0, 0, 1.42, 0.04); } break;
-    case 'heart': b.cyl(pole, 0.012, 0.012, 1.7, 3, 0, 0.85, 0); b.flex(0.5, true); if (hz()) { b.cbox('K', 0.2, 0.26, 0.2, 0, 1.86, 0, 0.04); b.gball('R', 2.6, 0.1, 0, 0, 2.04, 0); } else { b.sym((k) => b.ball(0xff7a9a, 0.2, 1, k * 0.12, 1.96, 0)); b.cone(0xff7a9a, 0.26, 0.34, 6, 0, 1.74, 0, Math.PI); b.box(0xffffff, 0.06, 0.08, 0.02, -0.14, 2.04, 0.17); } b.flex(0); break;
-    case 'posy': b.cyl(pole, 0.03, 0.04, 1.2, 5, 0, 0.6, 0); if (hz()) { b.cbox('PD', 0.36, 0.3, 0.3, 0, 1.3, 0, 0.05); for (let i = 0; i < 4; i++) b.cyl('K', 0.02, 0.02, 0.5, 4, (i % 2 - 0.5) * 0.2, 1.6, ((i >> 1) - 0.5) * 0.2); } else { b.cone(fc(CREAM, 'L'), 0.2, 0.36, 8, 0, 1.24, 0, Math.PI); b.flex(0.3, true); for (let i = 0; i < 6; i++) { const a2 = i * 1.05; b.ball([0xff8ab0, 0xffd84a, 0xc8a0ff][i % 3], 0.1, 0, Math.cos(a2) * 0.13, 1.5 + (i % 2) * 0.06, Math.sin(a2) * 0.13); b.ball('leaf', 0.06, 0, Math.cos(a2 + 0.5) * 0.2, 1.42, Math.sin(a2 + 0.5) * 0.2, 1.6, 0.4, 1); } b.flex(0); } break;
-    case 'windmill': b.cyl(pole, 0.03, 0.04, 1.8, 5, 0, 0.9, 0); b.ball('K', 0.06, 0, 0, 1.8, 0.06); b.flex(0.3, true); for (let i = 0; i < 4; i++) b.box(i % 2 ? col : fc(CREAM, 'L'), 0.3, 0.16, 0.02, Math.cos(i * H) * 0.18, 1.8 + Math.sin(i * H) * 0.18, 0.08, 0, 0, i * H + 0.5); b.flex(0); break;
-    case 'antenna': b.cyl(pole, 0.016, 0.03, 2.6, 4, 0, 1.3, 0); for (const y of [0.8, 1.4, 2.0]) b.torus('K', 0.05, 0.015, 0, y, 0); b.flex(0.6, true); b.gball(hz() ? 'R' : 0xfff0a0, 2.4, 0.06, 0, 0, 2.62, 0); if (!hz()) { b.cyl(CREAM, 0.006, 0.006, 0.7, 3, 0, 2.26, 0.14, 0.4); b.ball(0xff8a6a, 0.07, 0, 0, 1.94, 0.3, 0.6, 1, 1.6); } b.flex(0); break;
-  }
-  return { group: b.build(mat) };
-}
+import { buildFlair } from './flair-build.js';
 for (const p of EXTRA_PARTS) {
   if (p.kind === 'shoulder' && p.id !== 'sh_none') SPECIES_BUILDERS[p.id] = (pal, mat, s) => buildShoulder(p.id, pal, mat, s || 1);
-  if (p.kind === 'flair' && p.fl) SPECIES_BUILDERS[p.id] = (pal, mat) => genFlair(p.fl, pal, mat);
+  if (p.kind === 'flair' && p.fl) { const fl = p.fl; SPECIES_BUILDERS[p.id] = (pal, mat) => buildFlair(fl, pal, mat); }
 }
 
 // ---------------------------------------------------------------------------------------------

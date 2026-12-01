@@ -231,7 +231,7 @@ export function registerLevel(W) {
     tell(run, k, dt) { const q = run.pt.q; if (Math.random() < dt * 8) g.fx.dust(q.ex + jit(2), q.ez + jit(2), 1, 0.3, 1.2); },
     place(run, i) {
       const pt = run.pt, q = pt.q, s = i ? w.freePoint(pt.x, pt.z, 0.6, 2.6) : pt, d1 = Math.hypot(q.p.x - q.ex, q.p.z - q.ez), t1 = Math.max(L.pad.run, d1 / 8), t2 = L.pad.arc, T = t1 + t2;
-      return { sx: q.ex, sz: q.ez, x: s.x, z: s.z, T, pose: 'step', arc: 1, stun: 0.35, path(k, o, a) { const t = k * T; if (t < t1) { const u = t / t1; o.x = q.ex + (q.p.x - q.ex) * u; o.z = q.ez + (q.p.z - q.ez) * u; o.y = 0; } else { const u = (t - t1) / t2; if (!a.boing) { a.boing = 1; g.audio.play('jump', { vol: 0.5 }); g.fx.ring(q.p.x, q.p.z, 0.4, 2.2, 0.3, war ? 0x4affc8 : 0xffd84a, 1.6); } o.x = q.p.x + (s.x - q.p.x) * u; o.z = q.p.z + (s.z - q.p.z) * u; o.y = Math.sin(Math.PI * u) * L.pad.height; } } };
+      return { sx: q.ex, sz: q.ez, x: s.x, z: s.z, T, pose: 'step', arc: 1, stun: 0.35, path(k, o, a) { const t = k * T; if (t < t1) { const u = t / t1; o.x = q.ex + (q.p.x - q.ex) * u; o.z = q.ez + (q.p.z - q.ez) * u; o.y = 0; } else { const u = (t - t1) / t2; if (!a.boing) { a.boing = 1; q.p.sq = 1; g.audio.play('jump', { vol: 0.5 }); g.fx.ring(q.p.x, q.p.z, 0.4, 2.2, 0.3, war ? 0x4affc8 : 0xffd84a, 1.6); } o.x = q.p.x + (s.x - q.p.x) * u; o.z = q.p.z + (s.z - q.p.z) * u; o.y = Math.sin(Math.PI * u) * L.pad.height; } } };
     },
   });
 

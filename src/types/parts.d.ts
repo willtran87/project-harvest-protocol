@@ -1,9 +1,9 @@
 // Parts, loadouts and the stats a loadout adds up to (src/mech/parts.js). Written from PART_LIST as it stands (359 parts).
 declare namespace HP {
-  /** The 19 slots of a loadout, in SLOTS order. */
-  type Slot = 'head' | 'core' | 'arms' | 'legs' | 'wl' | 'wr' | 'bl' | 'br' | 'sl' | 'sr' | 'ml' | 'mr' | 'dash' | 'tune' | 'perk' | 'pattern' | 'flair' | 'tail' | 'mantle';
+  /** The 20 slots of a loadout, in SLOTS order. */
+  type Slot = 'head' | 'core' | 'arms' | 'legs' | 'wl' | 'wr' | 'bl' | 'br' | 'sl' | 'sr' | 'ml' | 'mr' | 'dash' | 'tune' | 'perk' | 'pattern' | 'hat' | 'flair' | 'tail' | 'mantle';
   /** What kind of part a slot takes (SLOT_KIND). */
-  type PartKind = 'head' | 'core' | 'arms' | 'legs' | 'weapon' | 'back' | 'shoulder' | 'wmod' | 'dash' | 'tune' | 'perk' | 'pattern' | 'flair' | 'tail' | 'mantle';
+  type PartKind = 'head' | 'core' | 'arms' | 'legs' | 'weapon' | 'back' | 'shoulder' | 'wmod' | 'dash' | 'tune' | 'perk' | 'pattern' | 'hat' | 'flair' | 'tail' | 'mantle';
   /** slot -> part id. A saved loadout from v1 had a single `back` slot (src/core/save.js fixLoadout). */
   type Loadout = Record<Slot, string>;
   /** Enemy definitions give only the slots they care about (`def.lo`). */
@@ -54,6 +54,10 @@ declare namespace HP {
     fuse?: boolean; whiff?: number; pin?: number; focus?: boolean; ap?: boolean; arc?: number; deflect?: boolean; wc?: string; single?: boolean; line?: number; dashMul?: number; dashRefund?: number;
     shove?: number; breach?: number; stun?: number; flank?: number; style?: string; laneWid?: number; wideBeam?: number; brittle?: number; dripZone?: boolean; lineCool?: number; execReset?: number;
     recoilBack?: number; muzzleClear?: number; redline?: number; fanDash?: number;
+    beamRate?: number; handCrit?: number; modId?: string; modCol?: [number, number]; modVent?: number; modBlast?: number;
+    modTwinRail?: boolean; modLineAmp?: boolean; modQuick?: boolean; modRicochet?: boolean; modSpritz?: boolean;
+    modCrunch?: boolean; modGlaze?: boolean; modScoville?: boolean; modEcho?: boolean; modMarkN?: number; modKnock?: number;
+    pierceLeft?: number;
     combo?: { n: number; win: number; mul: number; arc?: number; range?: number; shove?: number };
     rush?: { len: number; maxLen: number; wid: number; spd?: number };
     slam?: { dist: number; r: number };
@@ -76,6 +80,8 @@ declare namespace HP {
     guardPop?: { r: number; dmg: number };
     ricochet?: { n: number; mul: number; r: number };
     stakeArc?: { delay: number; k: number };
+    exotic?: string;
+    exo?: Record<string, any>;
     /** per-weapon extras; their inner shapes differ by weapon (being edited: see the weapon entries in parts.js) */
     rider?: Record<string, any>;
     fl?: Record<string, any>;
@@ -83,18 +89,30 @@ declare namespace HP {
   }
   interface BackPart extends PartBase { kind: 'back'; weight: number; power: number; /** which back unit it is ('none', 'missile', 'mortar', 'repair', ...) */ bk: string; dmg?: number; aoe?: number; count?: number; cd?: number; heal?: number; charges?: number; rate?: number; dur?: number; range?: number; amount?: number }
   interface ShoulderPart extends PartBase { kind: 'shoulder'; auto?: string; sh?: string }
-  interface WmodPart extends PartBase { kind: 'wmod'; wm?: { dmg?: number; rate?: number; heat?: number; range?: number; speed?: number; spread?: number; spreadAdd?: number; arc?: number; aoe?: number; aoeAdd?: number; rider?: Record<string, any> } }
+  interface WmodPart extends PartBase {
+    kind: 'wmod';
+    wrole?: 'prep' | 'infuse' | 'finish';
+    scol?: [number, number];
+    wm?: {
+      dmg?: number; rate?: number; heat?: number; range?: number; speed?: number; spread?: number; spreadAdd?: number;
+      arc?: number; aoe?: number; aoeAdd?: number; critAdd?: number; knock?: number; vent?: number;
+      wide?: boolean; blast?: boolean; pierce?: boolean; quick?: boolean; status?: string;
+      ricochet?: boolean; spritz?: boolean; crunch?: boolean; glaze?: boolean; scoville?: boolean; echo?: boolean;
+      rider?: Record<string, any>;
+    };
+  }
   interface DashPart extends PartBase { kind: 'dash'; dash?: Dash }
   interface TunePart extends PartBase { kind: 'tune' }
   interface PerkPart extends PartBase { kind: 'perk' }
   interface PatternPart extends PartBase { kind: 'pattern'; pat?: number }
   /** NOTE: a flair's `fl` is a string id; a weapon's `fl` is an object. Same key, two meanings. */
-  interface FlairPart extends PartBase { kind: 'flair'; fl?: string; wear?: string }
+  interface FlairPart extends PartBase { kind: 'flair'; fl?: string; wear?: string; trophy?: string }
+  interface HatPart extends PartBase { kind: 'hat'; wear?: string; trophy?: string }
   interface TailPart extends PartBase { kind: 'tail'; tl?: string; tv?: Record<string, number> }
   interface MantlePart extends PartBase { kind: 'mantle'; mt?: string; mv?: Record<string, any> }
 
   /** Any entry of PART_LIST / PARTS[id]. Narrow on `kind` before reading a kind's own fields. */
-  type Part = HeadPart | CorePart | ArmsPart | LegsPart | WeaponPart | BackPart | ShoulderPart | WmodPart | DashPart | TunePart | PerkPart | PatternPart | FlairPart | TailPart | MantlePart;
+  type Part = HeadPart | CorePart | ArmsPart | LegsPart | WeaponPart | BackPart | ShoulderPart | WmodPart | DashPart | TunePart | PerkPart | PatternPart | FlairPart | HatPart | TailPart | MantlePart;
 
   /** What computeStats(loadout) returns. `parts` holds the part objects by slot (plus `back`, the pair's first unit). */
   interface Stats {
@@ -108,6 +126,7 @@ declare namespace HP {
     /** signature key -> level */
     sigs: Record<string, number>;
     kit: string | null; optic: string | null; reactor: string | null;
+    pairing?: { id: string; n: [string, string]; d: [string, string] } | null;
     wperk: 'light' | 'heavy' | null;
     headSig?: { id: string; k: string; v: number; n: [string, string]; d: [string, string] };
     limbs: Array<{ id: string; k: string; [more: string]: any }>;

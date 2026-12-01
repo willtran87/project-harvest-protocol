@@ -3,14 +3,16 @@
 // avoiding a full ~90ms frame rebuild when the hull, head, arms, legs, backs, shoulders, flair, and set-trim are unchanged.
 import * as THREE from 'three';
 import { PARTS, DEFAULT_LOADOUT, computeStats } from './parts.js';
-import { partSteps } from './builders.js';
-import { setSkinPat, setSoft } from '../gfx/build.js';
+import { BUILDERS, partSteps } from './builders.js';
+import { Builder, setSkinPat, setSoft } from '../gfx/build.js';
+import { wearOn } from './wear.js';
 import { DETAIL } from './detail.js';
 import { stowClear } from './stow.js';
 import { Theme } from '../core/theme.js';
 
 const NON_VISUAL = new Set(['ml', 'mr', 'dash', 'tune', 'perk']);
 const WEAPON_SLOTS = new Set(['wl', 'wr']);
+const STYLE_SLOTS = new Set(['hat', 'flair']);
 const SET_KEYS = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle'];
 
 function normLoadout(lo) {
@@ -18,6 +20,10 @@ function normLoadout(lo) {
   if (out.back !== undefined) {
     if (!lo.bl) out.bl = out.back;
     delete out.back;
+  }
+  if (out.flair && PARTS[out.flair]?.kind === 'hat') {
+    if (!lo.hat || lo.hat === 'h_none') out.hat = out.flair;
+    out.flair = 'f_none';
   }
   return out;
 }
@@ -61,7 +67,9 @@ export function canLoadoutFast(mech, lo) {
   const changed = [];
   for (const k of keys) if (prev[k] !== next[k]) changed.push(k);
   if (!changed.length || changed.every((k) => NON_VISUAL.has(k))) return true;
-  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k))) return false;
+  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || STYLE_SLOTS.has(k))) return false;
+  if (changed.includes('hat') && (!mech.head || !mech._hatSeat)) return false;
+  if (changed.includes('flair') && (!mech.torso || !mech._flairSeat)) return false;
   if (setSig(prev) !== setSig(next)) return false;
   for (const slot of changed) {
     if (!WEAPON_SLOTS.has(slot)) continue;
@@ -95,7 +103,11 @@ export function applyLoadoutFast(mech, lo) {
     return true;
   }
 
-  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k))) {
+  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || STYLE_SLOTS.has(k))) {
+    mech.setLoadout(next);
+    return false;
+  }
+  if ((changed.includes('hat') && (!mech.head || !mech._hatSeat)) || (changed.includes('flair') && (!mech.torso || !mech._flairSeat))) {
     mech.setLoadout(next);
     return false;
   }
@@ -171,6 +183,66 @@ export function applyLoadoutFast(mech, lo) {
       }
     }
     mech.anim._weapons();
+  }
+
+  if (changed.includes('hat')) {
+    const Hd = mech.head;
+    const oldHw = Hd.group.getObjectByName('headWear');
+    if (oldHw) {
+      disposeObj(oldHw);
+      Hd.group.remove(oldHw);
+    }
+    const hp = PARTS[next.hat], hw = hp?.kind === 'hat' ? hp.wear : undefined;
+    const sh = Hd.group.getObjectByName('speciesHat');
+    if (sh && !sh.userData.sideHat) sh.visible = !(!Theme.idx && hw && hw !== 'scarf');
+    if (hw) {
+      setSkinPat(pat);
+      setSoft(soft);
+      try {
+        const wb = new Builder(slotPal(next.hat, mech.headPal || mech.pal));
+        wearOn(wb, hw, { ...mech._hatSeat, col: 'B', war: !!Theme.idx });
+        const hwm = wb.build(mech.mat);
+        hwm.name = 'headWear';
+        Hd.group.add(hwm);
+      } finally {
+        setSkinPat(-1);
+        setSoft(1);
+      }
+    }
+  }
+
+  if (changed.includes('flair')) {
+    if (mech.flairG) {
+      const oldF = mech.flairG;
+      disposeObj(oldF);
+      if (oldF.parent) oldF.parent.remove(oldF);
+      mech._dang = (mech._dang || []).filter((/** @type {any} */ d) => d.node !== oldF);
+      if (mech.anim && mech.anim.dangly) mech.anim.dangly = mech.anim.dangly.filter((/** @type {any} */ d) => d.node !== oldF);
+      mech.flairG = null;
+    }
+    const fp = PARTS[next.flair];
+    if (next.flair && next.flair !== 'f_none' && BUILDERS[next.flair] && !(fp?.kind === 'flair' && fp.wear)) {
+      setSkinPat(pat);
+      setSoft(soft);
+      try {
+        const flPal = slotPal(next.flair, mech.pal);
+        const F = BUILDERS[next.flair](flPal, mech.mat).group;
+        F.position.set(mech._flairSeat[0], mech._flairSeat[1], mech._flairSeat[2]);
+        const fbk = new Builder(flPal);
+        fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03);
+        fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8);
+        F.add(fbk.build(mech.mat));
+        F.rotation.z = 0.08;
+        mech.torso.add(F);
+        mech.flairG = F;
+        const dg = { node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03, rx: 0, rz: 0, vx: 0, vz: 0, bx: F.rotation.x, bz: F.rotation.z };
+        mech._dang.push(dg);
+        if (mech.anim && mech.anim.dangly) mech.anim.dangly.push(dg);
+      } finally {
+        setSkinPat(-1);
+        setSoft(1);
+      }
+    }
   }
 
   mech.loadout = next;

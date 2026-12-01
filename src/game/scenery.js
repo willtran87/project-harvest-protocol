@@ -66,11 +66,24 @@ void main(){
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
   if (texture2D(uMask, uv).g < 0.55) discard;
   float n = sin(p.x * 0.35 + sin(p.y * 0.27) * 2.0) * sin(p.y * 0.41 + sin(p.x * 0.19) * 2.0) * 0.5 + 0.5;
-  float n2 = sin(p.x * 1.3 + p.y * 0.9) * sin(p.x * 0.7 - p.y * 1.7) * 0.5 + 0.5;
-  float puddle = step(1.0 - uWet * 0.62, n * 0.8 + n2 * 0.2);
+  float pth = 1.0 - uWet * 0.62;
+  float puddle = 0.0;
+  if (n * 0.8 >= pth - 0.2) {
+    float n2 = sin(p.x * 1.3 + p.y * 0.9) * sin(p.x * 0.7 - p.y * 1.7) * 0.5 + 0.5;
+    puddle = step(pth, n * 0.8 + n2 * 0.2);
+  }
   vec3 col = vec3(0.02, 0.04, 0.09); float a = uWet * 0.2;
   float lit = 0.0; vec3 lc = vec3(0.0);
-  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { float q = distance(p, L.xy); float g = L.w * (1.0 - smoothstep(0.0, L.z, q)); lit += g; lc += uLitC[i] * g; } }
+  for (int i = 0; i < 4; i++) {
+    vec4 L = uLit[i];
+    if (L.w > 0.0 && L.z > 0.0) {
+      vec2 dq = p - L.xy; float q2 = dot(dq, dq);
+      if (q2 < L.z * L.z) {
+        float g = L.w * (1.0 - smoothstep(0.0, L.z, sqrt(q2)));
+        lit += g; lc += uLitC[i] * g;
+      }
+    }
+  }
   if (puddle > 0.5) {
     col = uSky * (0.55 + 0.25 * sin(p.x * 0.8 + p.y * 0.6 + time * 0.7)); a = uWet * 0.42;
     if (hash(floor(p * 0.9) + floor(time * 3.0)) > 0.95) { col = uSky * 1.25; a = uWet * 0.7; }   // rain rings
@@ -223,7 +236,8 @@ export function buildScenery(scene, W, C) {
     rm.count = 0; rm.renderOrder = 6; g.add(rm);
     if (U) {
       const ext = U.uExt.value, wg = keep(new THREE.PlaneGeometry(ext * 2, ext * 2)); wg.rotateX(-Math.PI / 2);
-      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: sky.clone() }, uLit: U.uLit, uLitC: U.uLitC } }));
+      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: sky.clone() }, uLit: U.uLit, uLitC: U.uLitC } }));
+      wm.customProgramCacheKey = () => 'hp-wet-1';
       Wx.wetMesh = layer1(new THREE.Mesh(wg, wm)); Wx.wetMesh.position.y = 0.045; Wx.wetMesh.renderOrder = 3; g.add(Wx.wetMesh);
     }
     for (let i = 0; i < (S.banks || 0); i++) {
@@ -445,7 +459,7 @@ export function buildScenery(scene, W, C) {
       const rm = Wx.rainMesh;
       if (rm) {
         const n = Math.floor(rm.instanceMatrix.count * Math.min(1, Wx.rain) * q * (1 - 0.6 * fk)); rm.count = n; // thinner while hostiles are close
-        if (n) { const a = Wx.rx, sl = 0.35, fall = 30; tmpQ.setFromEuler(dummy.rotation.set(wz * sl, 0, -wx * sl)); for (let i = 0; i < n; i++) { let y = a[i * 3 + 1] - fall * dt; let x = a[i * 3] + wx * 9 * dt, z = a[i * 3 + 2] + wz * 9 * dt; if (y < 0) { y += 24; x = (Math.random() - 0.5) * 68; z = (Math.random() - 0.5) * 68; } a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.quaternion.copy(tmpQ); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rm.setMatrixAt(i, dummy.matrix); } rm.instanceMatrix.needsUpdate = true; }
+        if (n) { const a = Wx.rx, sl = 0.35, fall = 30; tmpQ.setFromEuler(dummy.rotation.set(wz * sl, 0, -wx * sl)); for (let i = 0; i < n; i++) { let y = a[i * 3 + 1] - fall * dt; let x = a[i * 3] + wx * 9 * dt, z = a[i * 3 + 2] + wz * 9 * dt; if (y < 0) { y += 24; x = (Math.random() - 0.5) * 68; z = (Math.random() - 0.5) * 68; } a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.quaternion.copy(tmpQ); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rm.setMatrixAt(i, dummy.matrix); } rm.instanceMatrix.clearUpdateRanges(); rm.instanceMatrix.addUpdateRange(0, n * 16); rm.instanceMatrix.needsUpdate = true; }
       }
       for (const b of Wx.banks) { b.x += wx * b.sp * 2.4 * dt + 0.25 * dt; b.z += wz * b.sp * 2.4 * dt; if (b.x - fxx > 75) b.x -= 150; else if (b.x - fxx < -75) b.x += 150; if (b.z - fzz > 75) b.z -= 150; else if (b.z - fzz < -75) b.z += 150; const k = 0.75 + 0.25 * Math.sin(time * 0.2 + b.ph); b.m.position.x = b.x; b.m.position.z = b.z; b.m.scale.set(b.sx * k, 1, b.sz * k); b.m.material.opacity = b.o * (0.7 + 0.3 * Math.sin(time * 0.13 + b.ph * 2)) * (reduce ? 0.5 : 1) * (0.75 + 0.6 * Math.min(1, Wx.rain)) * (1 - 0.5 * fk); } // fog rolls in with the rain, and thins in a fight
       const sw = Wx.sway; if (sw.length) { const k = 0.09 * (0.4 + S.wind), o = Math.sin(time * 2.3) * 0.35 + Math.sin(time * 5.1) * 0.12; for (let i = 0; i < sw.length; i++) { const ph = Math.sin(time * 1.7 + i * 1.3) * 0.3; sw[i].set(wx * k * (1 + o + ph), 0, wz * k * (1 + o + ph)); } }
@@ -507,7 +521,7 @@ export function buildScenery(scene, W, C) {
       const fl = Sky.flakes, fk = FLAKES[S.flakes];
       if (fl && fk) { const a = Sky.fx, n = Math.floor(fl.instanceMatrix.count * q), sz = fk[1], fall = fk[2], flut = fk[3]; fl.count = n; const wx2 = Wx.wind.x * Wx.gust, wz2 = Wx.wind.y * Wx.gust;
         for (let i = 0; i < n; i++) { const k = i * 4; a[k + 3] += dt * (1.5 + (i % 5) * 0.4); let y = a[k + 1] - fall * dt, x = a[k] + (wx2 * 2.2 + Math.sin(a[k + 3]) * flut * 0.5) * dt, z = a[k + 2] + (wz2 * 2.2 + Math.cos(a[k + 3] * 0.8) * flut * 0.5) * dt; if (y < 0.05 || y > 17) { y = fall > 0 ? 16 : 0.2; x = (Math.random() - 0.5) * 64; z = (Math.random() - 0.5) * 64; } if (x > 32) x -= 64; else if (x < -32) x += 64; if (z > 32) z -= 64; else if (z < -32) z += 64; a[k] = x; a[k + 1] = y; a[k + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.rotation.set(a[k + 3], a[k + 3] * 0.7, a[k + 3] * 0.4); dummy.scale.setScalar(sz * (1 + (i % 3) * 0.3)); dummy.updateMatrix(); fl.setMatrixAt(i, dummy.matrix); }
-        fl.instanceMatrix.needsUpdate = true; }
+        if (n) { fl.instanceMatrix.clearUpdateRanges(); fl.instanceMatrix.addUpdateRange(0, n * 16); fl.instanceMatrix.needsUpdate = true; } }
     }
   }
 

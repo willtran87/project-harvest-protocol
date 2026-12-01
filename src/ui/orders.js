@@ -484,13 +484,13 @@ const dot = (c) => `<i class="tdot" style="background:#${c.toString(16).padStart
 function topsRow(s, ti) {
   const pick = cleanPick(s), cells = [];
   for (let i = 0; i < TOP_MAX; i++) { const t = TOP_BY[pick[i]]; cells.push(t ? `<span class="tcell on" title="${esc(t.desc[ti])}">${dot(t.ic)}${esc(t.name[ti])}</span>` : `<span class="tcell">${ti ? 'empty' : 'nothing yet'}</span>`); }
-  return `<div class="ob4"><button class="btn alt small otops ${topsOpen ? 'on' : ''}" data-a="otops" aria-expanded="${topsOpen}" title="${ti ? 'Choose up to three charges, brews and rations for this mission' : 'Choose up to three toppings, drinks and sides for this order'}">${ti ? 'Loadout extras' : 'Toppings & drinks'} <b>${pick.length}/${TOP_MAX}</b></button>${cells.join('')}</div>`;
+  return `<div class="ob4"><button class="btn alt small otops ${topsOpen ? 'on' : ''}" data-a="otops" aria-expanded="${topsOpen}" title="${ti ? 'Choose up to three charges, brews and rations for this mission' : 'Choose up to three garnishes, drinks and sides for this order'}">${ti ? 'Sortie rations' : 'Table extras'} <b>${pick.length}/${TOP_MAX}</b></button>${cells.join('')}</div>`;
 }
 function topsPicker(s, ti) {
   const own = new Set(s.tops || []), pick = cleanPick(s), full = pick.length >= TOP_MAX;
   const col = (kind) => `<div class="tcol"><h5>${esc(TOP_KIND[kind][ti])}</h5>${TOPPINGS.filter((t) => t.kind === kind).map((t) => { const o = own.has(t.id), on = pick.includes(t.id), cant = !o && (s.scrap || 0) < t.price;
     return `<button class="trow ${on ? 'on' : ''} ${o ? '' : 'shop'} ${cant || (o && !on && full) ? 'cant' : ''}" data-a="${o ? 'otoppick' : 'otopbuy'}" data-v="${t.id}" aria-pressed="${on}" title="${esc(t.desc[ti])}">${dot(t.ic)}<span class="tn">${esc(t.name[ti])}</span><span class="td">${esc(t.desc[ti])}</span><span class="tp">${on ? IC.tick : o ? '' : `${IC.coin || ''}${t.price}`}</span></button>`; }).join('')}</div>`;
-  return `<div class="panel otoppick" role="dialog" aria-label="${ti ? 'Loadout extras' : 'Toppings, drinks and sides'}"><div class="th0"><b>${ti ? 'Take up to three' : 'Take up to three along'}</b><span>${ti ? 'Owned once bought or earned. Not used up.' : 'Yours once bought or earned. They are not used up.'}</span><button class="btn alt small" data-a="otops">${ti ? 'Done' : 'Done'}</button></div><div class="tcols">${col('top')}${col('drink')}${col('side')}</div></div>`;
+  return `<div class="panel otoppick" role="dialog" aria-label="${ti ? 'Sortie rations' : 'Table extras'}"><div class="th0"><b>${ti ? 'Take up to three' : 'Take up to three along'}</b><span>${ti ? 'Owned once bought or earned. Not used up.' : 'Yours once bought or earned. They are not used up.'}</span><button class="btn alt small" data-a="otops">${ti ? 'Done' : 'Done'}</button></div><div class="tcols">${col('top')}${col('drink')}${col('side')}</div></div>`;
 }
 function topsAction(ui, a, v) {
   const app = ui.app, s = app.save;
@@ -565,8 +565,8 @@ function liveSettings(app) {
   const b = app.battle, st = app.save && app.save.settings; if (!b || !st) return;
   const od = b.diff || DIFFICULTY[1], nd = diffFor(DIFFICULTY, app.save); // the row for this setting, with second service and the pay scale (data/economy.js)
   if (nd.index !== od.index) {
-    b.diff = nd; b.dmgMul = (1 + (b.tier || 0) * 0.035) * nd.dmg;
-    const k = nd.dmg / (od.dmg || 1); for (const e of b.enemies || []) if (e && Number.isFinite(e.dmgMul)) e.dmgMul *= k; // (those built ahead of their pod and still hidden too)
+    const k = nd.dmg / (od.dmg || 1); b.diff = nd; b.dmgMul *= k;
+    for (const e of b.enemies || []) if (e && Number.isFinite(e.dmgMul)) e.dmgMul *= k; // (those built ahead of their pod and still hidden too)
     const D = b.director, c = nd.count / (od.count || 1); if (D && Number.isFinite(D.cap)) { D.cap = Math.max(4, Math.min(16, Math.round(D.cap * c))); if (Number.isFinite(D.swarmCap)) D.swarmCap = Math.max(0, Math.round(D.swarmCap * c)); }
   }
   if (b.remains && Number.isFinite(+st.gore)) b.remains.gore = Math.max(0, Math.min(2, Math.round(+st.gore)));

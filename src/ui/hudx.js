@@ -263,7 +263,42 @@ export class HudX {
     if (inp.padAim && st.assist && game.state === 'play') this._assist(game, inp);
     // who has been met (for the field guide), and a marker over an introduced newcomer
     this.metT -= dt;
-    if (this.metT <= 0) { this.metT = 0.6; const met = this.app.save.met; let ch = false; for (const e of game.enemies) { if (!e.alive || (e.post && e.post.asleep)) continue; if (Math.abs(e.x - p.x) + Math.abs(e.z - p.z) > 44) continue; const id = idOf(e); if (id && !met[id] && GUIDE[id]) { met[id] = 1; ch = true; } if (e.mod && e.mod.k && !met['mod_' + e.mod.k]) { met['mod_' + e.mod.k] = 1; ch = true; } } if (ch) this.metDirty = true; }
+    if (this.metT <= 0) {
+      this.metT = 0.6;
+      const met = this.app.save.met;
+      let ch = false;
+      const mark = (k) => { if (k && !met[k]) { met[k] = 1; ch = true; } };
+      for (const e of game.enemies) {
+        if (!e.alive || (e.post && e.post.asleep) || (e.mini && e.untargetable)) continue;
+        const md = Math.abs(e.x - p.x) + Math.abs(e.z - p.z);
+        if (md > (e.isBoss || e.bk ? 72 : 44)) continue;
+        const id = idOf(e);
+        const base = (e.def && e.def.base) || id;
+        if (id && GUIDE[id]) mark(id);
+        if (base && GUIDE[base]) mark(base);
+        if (e.def && e.def.holo) mark('holo');
+        if (e.def && e.def.elite && !e.mini && base) {
+          mark('x_' + base);
+          mark('any_elite');
+        }
+        if (e.mini && e.mini.id) mark('mb_' + e.mini.id);
+        if (e.bk && e.bk.key && e.bk.main) mark(String(e.bk.key).toLowerCase());
+        if (e.squad && e.squad.tpl && (e.squad.met || md <= 36)) mark('sq_' + e.squad.tpl);
+        if (e.mod && e.mod.k) mark('mod_' + e.mod.k);
+      }
+      if (game.structures) {
+        for (const s2 of game.structures) {
+          if (s2.alive && s2.team === 1 && s2.kind && Math.abs(s2.x - p.x) + Math.abs(s2.z - p.z) <= 52) {
+            mark(s2.kind);
+          }
+        }
+      }
+      if (ch) {
+        this.metDirty = true;
+        if (this.app.saveSoon) this.app.saveSoon();
+        else if (this.app.saveNow) this.app.saveNow();
+      }
+    }
     this._marker(game, dt);
     if (this.sqm) this.sqm.update(game, dt);
     if (this.mkl) this.mkl.update(game, this.app.px);

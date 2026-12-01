@@ -81,6 +81,7 @@ export function applyMods(stats, pilotId, extIds = []) {
     case 'p_cheetah': s.speed *= 1.08; break;
   }
   if (x.cool) { s.cooling *= 1.3; s.ventMul = 2; }
+  if (s.pairing && s.pairing.id === 'wok') s.ventMul *= 1.25;
   if (x.energy) { s.energy += 40; s.dash.cost *= 0.75; }
   if (x.magnet) { s.pickup = 24; s.scrapMul = 1.2; }
   if (x.crit) { s.crit += 0.1; s.critMul = 2.5; }

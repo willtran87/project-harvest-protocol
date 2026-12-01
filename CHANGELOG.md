@@ -2,9 +2,45 @@
 
 Newest first. Version numbers follow `package.json`; the build id on the title screen adds the commit and date.
 
-## 0.2.0 — November 2026
+## 0.2.0 — November–December 2026
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
+
+### Exotic weapons, seasonings, mantles, wardrobe, enemy ordnance, bestiary and shader/perf pass (after `dc88cfa`)
+- **Ten exotic spatial & physics weapons:** two-body tether clacker (`w_clacker`), constricting onion-ring corral hoop
+  (`w_onionring`), tethered spring-pendulum orbit yo-yo & recall (`w_yoyo`), growing Katamari cryo-snowball
+  (`w_snowball`), self-batted slapshot puck (`w_puck`), multi-post taut clothesline tripwire (`w_tripwire`), living
+  enemy-to-enemy steam/shock relay kettle (`w_kettle`), cursor-painted vector slash ribbon (`w_ribbon`), strafe-angle
+  cocoon spool (`w_spool`), and subterranean cover-bypassing uppercut mole (`w_mole`) with bespoke Cozy/War 3D models
+  (`mech/weapons-exotic.js`, `game/exoticweapons.js`, `tests/exotic-weapons.browser.mjs`), bringing weapons to `79`.
+- **Seasonings (`wmod`), dorsal mantles, and zero-weight wardrobe (`hat` + `flair`):** twenty paid Seasonings / Weapon
+  Mods with bespoke 3D shakers/rail modules mounted at `wmodMount`, universal adaptation across all 9 weapon kinds,
+  culinary trait participation, and six cross-hand **Chef's Pairings** (`mech/wmods-build.js`, `game/seasonfx.js`,
+  `tests/seasoning.browser.mjs`); twenty-nine dorsal Toppers / Mantles with procedural movers and zero-allocation combat
+  behaviours (`mech/mantles.js`, `game/mantlefx.js`); headgear split out into a 16th `hat` part kind (`14` hats + empty,
+  migrated automatically in `core/save.js`) alongside `17` articulated kinetic shoulder-pole banners at zero weight and
+  zero power, with world reactivity, bystander cheers, Trophy Hat milestone unlocks, and a **Wardrobe / REGALIA** goal
+  tracker (`mech/flair-data.js`, `mech/flair-build.js`, `mech/wear.js`, `game/flairfx.js`, `data/economy.js`), bringing
+  the catalogue to `520` parts across `16` part kinds.
+- **Interactive hostile ordnance and Giraffe boss overhaul:** 3D weapon-matched hostile shots and lobs, interactive
+  projectile counterplay hooks, role ordnance synergies, and modifier ordnance (`game/enemyproj.js`,
+  `tests/enemy-ordnance.browser.mjs`), plus an overhauled multi-stage Banana Split Giraffe broadcaster boss (`m5`),
+  polished scene transitions, and whole-frame stat tradeoff & tier-upgrade (`grow`) previews in the Kitchen / Frame Bay
+  (`ui/hangar-tradeoffs.js`).
+- **Guest Book / Threat Index bestiary:** fourth sub-tab in the Hub's **Recipe Book / Chronicle** journal indexing `76`
+  discovery-gated entries across visitors (`38`), vehicles (`7`), side-order guards (`10`), bosses (`5`), and squad/field
+  tactics (`16`), with `???` undiscovered slots, progressive dressed 3D thumbnails, and Course Log cross-links
+  (`ui/journal-bestiary.js`, `data/bestiary-*.js`), with `100%` JSDoc `checkJs` coverage across all `290` `.js`/`.mjs`
+  files.
+- **Shader, skinning, GPU upload, and frame-budget optimization pass + dual-layer cat favicons:** bit-exact 2-tap/4-tap
+  ordered-dither PCF shadow early-out, `hpCls > 0.5` & War procedural surface early-outs, `const int[16]` Bayer tables,
+  and skipped idle bloom passes (`core/pixel.js`, `gfx/build.js`, `game/water.js`, `game/scenery.js`); division-free
+  cofactor normal skinning, per-render-pass `Skeleton._hpRenderId` upload deduping, distance wire-LOD & off-screen hostiles
+  culling (`mech/bake.js`, `mech/wires.js`, `mech/mech.js`, `game/enemies.js`); shared sprite/FX geometries and
+  `addUpdateRange` sub-buffer uploads (`gfx/sprites.js`, `gfx/fx.js`, `game/combat.js`, `game/cozy.js`, `game/hpbars.js`,
+  `game/events.js`); spatial-grid `forEachObInBox` lob queries, sliced `bigPieces` & `snapStateSteps`, cached welded unit
+  organs, pre-warmed `#cine .shutter.cut` + zero-reflow Web Animations restarts, Hangar CSS containment, and custom
+  Cozy chef-cat / War headset-cat favicons (`ui/ui.js`, `index.html`).
 
 ### Exotic parts, ranged & back overhauls, chapters, journal, audio score and Hub/reel perf (after `9400db8`)
 - **Exotic chassis, heads, tails, and snug monowheel:** twelve bespoke non-walking chassis across four waves — Archimedes

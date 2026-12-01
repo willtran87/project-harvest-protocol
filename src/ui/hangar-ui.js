@@ -6,6 +6,7 @@ import { report } from '../core/report.js';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, SLOT_KIND, SLOT_LABEL, PAINTS, computeStats, weaponDps, extSlots } from '../mech/parts.js';
+import { modWeapon } from '../mech/extras-data.js';
 import { PILOT_LIST, EXT_LIST, PILOTS, EXTS, EXT_SLOTS } from '../mech/mods.js';
 import { TRAITS, tierOf, tierCost, SIG_DESC } from '../mech/species-data.js';
 import { limbText, limbSig } from '../mech/limb-sigs.js';
@@ -25,7 +26,7 @@ import { previewBuildStats, formatSetLine, summarizeTradeoffs } from './hangar-t
 
 // The test range's level: flagged `bare`, so content, tram boarders and the rest leave it alone. It is not in MISSIONS and saves nothing.
 const RANGE = { id: 'range', bare: true, arena: 'patio', seed: 7, reward: 0, par: 0, layout: 'open', shape: 'arena', sets: ['statue', 'gazebo'], name: ['Test kitchen', 'Test range'], brief: ['', ''],
-  goal: ['Try the outfit. Nothing is spent or earned.', 'TEST RANGE // NO STAKES'], threats: [], roster: { lean: [], slots: [] }, obj: { type: 'range' } };
+  goal: ['Try the outfit. Nothing is spent or earned.', 'TEST RANGE // NO STAKES'], threats: [['grunt', 3], ['heavy', 1], ['charger', 1]], roster: { lean: ['grunt', 'heavy', 'charger'], slots: [] }, obj: { type: 'range' } };
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -64,7 +65,7 @@ const BLOCKS = [
   { n: ['Getting about', 'Movement'], rows: [
     { k: 'speed', n: ['Hustle', 'Speed'], max: 14, f: f1, tip: 'Walking speed, in units per second.' },
     { k: 'radar', n: ['Table map', 'Radar'], max: 90, f: r0, tip: 'How far the corner map sees.' }] },
-  { n: ['Serving', 'Weapons'], rows: [
+  { n: ['Serving', 'Weapons'], tag: (S, ti) => (S.pairing ? S.pairing.n[ti] : ''), rows: [
     { k: 'dpsL', n: ['Left /s', 'L DPS'], max: 420, f: r0, tip: 'Damage per second from the left weapon, with every bonus applied.' },
     { k: 'dpsR', n: ['Right /s', 'R DPS'], max: 420, f: r0, tip: 'Damage per second from the right weapon, with every bonus applied.' },
     { k: 'heatUp', n: ['Both hands', 'Pair heat'], max: 60, low: true, f: (v, S) => v.toFixed(0) + '/s' + (v > S.cooling ? ' ▲' : ' ✓'), tip: 'Heat made each second with both weapons going. Above your cool-down rate (▲) the pair will overheat in a long burst; at or below it (✓) it never will.' },
@@ -78,9 +79,9 @@ const CAPS = [
   { n: ['Portion', 'Load'], used: 'weight', max: 'load', hard: 'loadMax', tip: 'What every part weighs against what the legs carry. Light frames move a little better and weight starts to tell from about 60%. Past the mark the frame still goes out, up to 115%, but much slower with wide turns and short dashes. Past that it cannot go out.' },
   { n: ['Appetite', 'Power'], used: 'power', max: 'powerOut', tip: 'What every part draws against what the core puts out. Over the limit, the frame cannot go out.' }];
 const SORTS = [['price', ['Price', 'Price']], ['stat', ['Best', 'Best']], ['weight', ['Portion', 'Load']], ['role', ['Kind', 'Role']], ['new', ['Newest', 'Newest']]];
-const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle']; // slots you can point at on the frame (tail and mantle only when the frame has one)
+const PICK = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle', 'hat', 'flair']; // slots you can point at on the frame
 // what "best" sorts by, for each kind of part
-const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), back: (p) => -(p.cd || 99), dash: (p) => (p.dash ? -(p.dash.cd || 99) : -99), tail: (p) => (p.tv && p.tv.dmg) || 0, mantle: (p) => -(p.mv && p.mv.cd ? p.mv.cd : 99) };
+const MAIN = { head: (p) => p.radar || 0, core: (p) => p.powerOut || 0, arms: (p) => p.rof || 0, legs: (p) => p.speed || 0, weapon: (p) => weaponDps(p), wmod: (p) => (p.id === 'm_none' ? -1 : p.price || 0), back: (p) => -(p.cd || 99), dash: (p) => (p.dash ? -(p.dash.cd || 99) : -99), tail: (p) => (p.tv && p.tv.dmg) || 0, mantle: (p) => (p.id === 'mt_none' ? -1 : p.price || 0) };
 const ROLE_SCORE = { tough: (S) => S.armor + S.energy, fast: (S) => S.speed * 160 + S.regen * 4 + S.armor * 0.1, hitter: (S) => (S.dpsL + S.dpsR) * 4 + S.armor * 0.1 };
 const ROLE_NAME = { tough: ['Sturdy', 'Tough'], fast: ['Nippy', 'Fast'], hitter: ['Big servings', 'Heavy hitter'] };
 
@@ -89,6 +90,7 @@ export class BuildScreen {
     this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
     this.list = /** @type {any[]} */ ([]); this.rg = /** @type {any} */ (null);
     this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0;
+    setTimeout(() => warmThumbRenderer(), 0);
     window.addEventListener('pointerdown', () => { this._pressing = true; this._actAt = performance.now(); }, { passive: true });
     const release = () => { this._pressing = false; };
     window.addEventListener('pointerup', release, { passive: true });
@@ -101,7 +103,12 @@ export class BuildScreen {
       // pointing at a part of the frame lights its slot tab (and its row, when that slot's list is the one showing)
       cv.addEventListener('pointermove', (e) => { if (!this.on || this.app.dragging) return; const k = this._near(e.clientX, e.clientY); if (k !== this.frameHov) { this.frameHov = k; this._lightSlot(); } });
       cv.addEventListener('pointerleave', () => { if (this.frameHov) { this.frameHov = null; this._lightSlot(); } }); }
-    document.addEventListener('click', (e) => { const t = /** @type {HTMLElement | null} */ (e.target); if (t && t.closest && t.closest('[data-b="rangeexit"]')) this.rangeExit(); });
+    document.addEventListener('click', (e) => {
+      const t = /** @type {HTMLElement | null} */ (e.target);
+      if (!t || !t.closest) return;
+      if (t.closest('[data-b="rangeexit"]')) this.rangeExit();
+      else if (t.closest('[data-b="rangereset"]')) this.rangeReset();
+    });
     // the test range pays nothing and always comes back here
     const app = this.app, end = app.endMission.bind(app), ab = app.abortMission.bind(app);
     app.endMission = (r) => (app.rangeMode ? this.rangeExit() : end(r));
@@ -131,7 +138,9 @@ export class BuildScreen {
       if (q && !(p.name[ti] + ' ' + p.desc[ti] + ' ' + (p.species && REF[p.species] ? REF[p.species].name : '')).toLowerCase().includes(q)) return false;
       return true;
     });
-    const main = MAIN[kind] || (() => 0), isNew = (p) => (this.isNew(p.id) ? 1 : 0), sk = this.sortNow(kind, all);
+    const wmodWp = kind === 'wmod' ? /** @type {any} */ (PARTS[s.loadout[slot === 'mr' ? 'wr' : 'wl']]) : null;
+    const main = kind === 'wmod' && wmodWp ? (p) => (p.id === 'm_none' ? -1 : weaponDps(modWeapon(wmodWp, p)) * (1 + (modWeapon(wmodWp, p).handCrit || 0))) : (MAIN[kind] || (() => 0));
+    const isNew = (p) => (this.isNew(p.id) ? 1 : 0), sk = this.sortNow(kind, all);
     const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), role: (a, b) => a.price - b.price, new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[sk] || ((a, b) => a.price - b.price);
     list = list.sort(by);
     const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); if (sk === 'role') { const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); } return L('On the shelf', 'For sale'); };
@@ -147,10 +156,11 @@ export class BuildScreen {
     const B = this.hs().b, fold = B.fold || (B.fold = {}); let h = '', sec = null, i = 0; const n = {};
     for (const it of list) n[it.sec || ''] = (n[it.sec || ''] || 0) + 1;
     const many = Object.keys(n).length > 1;
+    const sk = list[0] && list[0].type === 'part' ? this.sortNow(list[0].p.kind, this.all) : 'price';
     for (const it of list) {
       if (many && it.sec !== sec) { sec = it.sec; h += `<button class="bsec" data-b="fold" data-v="${esc(sec)}" aria-expanded="${fold[sec] ? 'false' : 'true'}"><span>${fold[sec] ? '▸' : '▾'} ${esc(sec)}</span><em>${n[sec]}</em></button>`; }
       if (many && fold[it.sec] && !it.eq) continue;
-      h += this.rowHtml(it, i++);
+      h += this.rowHtml(it, i++, sk);
     }
     return h || `<div class="bnote">${L('Nothing like that on the shelf.', 'Nothing matches these filters.')}</div>`;
   }
@@ -161,10 +171,12 @@ export class BuildScreen {
     if (this._setKey !== k || this._setSave !== s) {
       this._setSave = s;
       this._setKey = k;
-      this._ownSet = new Set(s.owned);
-      this._seenSet = seenArr ? new Set(seenArr) : null;
+      const own = (this._ownSet = new Set(s.owned));
+      const seen = (this._seenSet = seenArr ? new Set(seenArr) : null);
+      const nk = (this._newKinds = new Set());
+      if (seen) for (const p of PART_LIST) if (p.price <= s.scrap && !own.has(p.id) && !seen.has(p.id)) nk.add(p.kind);
     }
-    return { own: /** @type {Set<string>} */ (this._ownSet), seen: this._seenSet };
+    return { own: /** @type {Set<string>} */ (this._ownSet), seen: this._seenSet, newKinds: /** @type {Set<string>} */ (this._newKinds) };
   }
   _baseStats() {
     const s = this.app.save;
@@ -181,12 +193,12 @@ export class BuildScreen {
     const { own, seen } = this._sets();
     return !!seen && !own.has(id) && !seen.has(id);
   }
-  slotHasNew(slot) { const kind = SLOT_KIND[slot]; return !!kind && PART_LIST.some((p) => p.kind === kind && this.isNew(p.id)); }
+  slotHasNew(slot) { const kind = SLOT_KIND[slot]; return !!kind && this._sets().newKinds.has(kind); }
   seen(id) {
     const s = this.app.save;
     if (Array.isArray(s.seenParts) && this.isNew(id)) {
       s.seenParts.push(id);
-      if (this._seenSet) this._seenSet.add(id);
+      this._setKey = '';
       if (this.app.hold) this.app.saveNow();
       else { clearTimeout(this._seenSaveT); this._seenSaveT = setTimeout(() => this.app.saveNow(), 500); }
     }
@@ -247,6 +259,7 @@ export class BuildScreen {
     if (hs.slot) hs.group = groupOf(hs.slot);
     if (B._lastSlot !== hs.slot) {
       B._lastSlot = hs.slot;
+      this._actAt = performance.now();
       clearTimeout(this._hiT); clearTimeout(this._lvT); this._hiT = 0; this._lvT = 0;
       const hadPv = !!(B.hov || B.sel || this.trying || this._growHov);
       B.hov = null; B.sel = null; this.trying = ''; this._growHov = '';
@@ -266,8 +279,8 @@ export class BuildScreen {
       + mi('reset', '⟲', L('Reset', 'Reset'), '', L('Back to how you walked in.', 'Revert to the build you arrived with.'), !dirty) + `</div>` : '';
     const more = `<button class="bmore ${B.menu || B.drawer ? 'on' : ''}" data-b="menu" aria-haspopup="menu" aria-expanded="${B.menu ? 'true' : 'false'}" data-tip="${L('Pick for me, kept outfits, undo, reset', 'Quick picks, saved builds, undo, reset')}"><i>☰</i><span>${L('More', 'More')}</span></button>`;
     const nS = gSlots.length, cols = nS <= 3 ? nS : nS === 4 ? 2 : 3, shortN = (k) => (nS >= 4 ? slotName(k).replace(/^Left /i, 'L ').replace(/^Right /i, 'R ').replace(/^Wheels & Feet$/i, 'Feet').replace(/^L (WEAPON|WPN) MOD$/i, 'L MOD').replace(/^R (WEAPON|WPN) MOD$/i, 'R MOD') : slotName(k));
-    const OPT_SLOTS = ['bl', 'br', 'sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'tail', 'mantle', 'pattern', 'flair'];
-    const slots = `<div class="bslots ${nS >= 5 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${gSlots.map((k) => { const stImg = k === 'pilot' ? this._imgHtml('pilot', s.pilot, 'sth') : SLOT_KIND[k] && SLOT_KIND[k] !== 'pattern' && PARTS[s.loadout[k]] ? this._imgHtml('part', s.loadout[k], 'sth') : ''; const hasOpt = k === 'ext' ? s.exts.length > 0 : OPT_SLOTS.includes(k) && !isDefaultSlotPart(k, s.loadout[k]); const hasNew = hs.slot !== k && this.slotHasNew(k); return `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}" data-tip="${esc(slotName(k))}${slotHas(k) ? ': ' + esc(slotHas(k)) : ''}">${stImg}<span>${esc(shortN(k))}</span>${hasOpt ? '<u class="sdot" aria-hidden="true"></u>' : ''}${hasNew ? '<u class="snew" aria-hidden="true"></u>' : ''}</button>`; }).join('')}</div>`;
+    const OPT_SLOTS = ['bl', 'br', 'sl', 'sr', 'ml', 'mr', 'dash', 'tune', 'perk', 'tail', 'mantle', 'pattern', 'hat', 'flair'];
+    const slots = `<div class="bslots ${nS >= 3 ? 'many' : ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${gSlots.map((k) => { const stImg = k === 'pilot' ? this._imgHtml('pilot', s.pilot, 'sth') : SLOT_KIND[k] && SLOT_KIND[k] !== 'pattern' && PARTS[s.loadout[k]] ? this._imgHtml('part', s.loadout[k], 'sth') : ''; const hasOpt = k === 'ext' ? s.exts.length > 0 : OPT_SLOTS.includes(k) && !isDefaultSlotPart(k, s.loadout[k]); const hasNew = hs.slot !== k && this.slotHasNew(k); return `<button class="slot ${hs.slot === k ? 'on' : ''}" data-a="slot" data-v="${k}" data-tip="${esc(slotName(k))}${slotHas(k) ? ': ' + esc(slotHas(k)) : ''}">${stImg}<span>${esc(shortN(k))}</span>${hasOpt ? '<u class="sdot" aria-hidden="true"></u>' : ''}${hasNew ? '<u class="snew" aria-hidden="true"></u>' : ''}</button>`; }).join('')}</div>`;
     let tools = '', body;
     if (hs.slot === 'paint') {
       const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-a="paint" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
@@ -292,7 +305,7 @@ export class BuildScreen {
       const lkey = [hs.slot, B.sort, B.q, JSON.stringify(hs.filt), JSON.stringify(B.fold || {})].join('|'), fresh = B.lkey !== undefined && B.lkey !== lkey; B.lkey = lkey;
       body = `<div class="parts blist ${fresh ? 'fresh' : ''}" id="blist">${note}${this.listHtml(list)}</div><div class="bpos" id="bpos" aria-hidden="true"></div>`;
     }
-    return { rail, mainHtml: `<div class="bhead ${nS > 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}` };
+    return { rail, mainHtml: `<div class="bhead ${nS >= 3 ? 'two' : ''}">${slots}${more}${menu}</div>${tools}${body}` };
   }
   _hintInner() {
     const s = this.app.save, B = this.hs().b, tut = s.tut || (s.tut = {});
@@ -353,24 +366,26 @@ export class BuildScreen {
     const prevBl = document.getElementById('blist'), prevScroll = prevBl && B.at === hs.slot ? prevBl.scrollTop : null;
     const { rail, mainHtml } = this._leftParts();
     bleft.classList.toggle('away', !!B.hide);
-    const rEl = bleft.querySelector('.brail'), mEl = bleft.querySelector('.bmain');
-    if (rEl) rEl.innerHTML = rail;
+    const rEl = /** @type {any} */ (bleft.querySelector('.brail')), mEl = bleft.querySelector('.bmain');
+    if (rEl && rEl._hpHtml !== rail) { rEl._hpHtml = rail; rEl.innerHTML = rail; }
     if (mEl) mEl.innerHTML = mainHtml;
     const brEl = document.getElementById('bright'); if (brEl) brEl.classList.toggle('away', !!B.hide);
     const oldDr = document.getElementById('bdrawer'); if (oldDr) oldDr.remove();
     if (B.drawer) hub.append(el(this.drawerHtml()));
-    const hintEl = document.getElementById('bhint') || hub.querySelector('.bhint');
-    if (hintEl) { hintEl.classList.toggle('under', !!B.drawer); hintEl.innerHTML = this._hintInner(); }
-    const goEl = document.getElementById('bgo') || hub.querySelector('.bgo');
-    if (goEl) goEl.innerHTML = this._goInner();
+    const hintEl = /** @type {any} */ (document.getElementById('bhint') || hub.querySelector('.bhint'));
+    if (hintEl) { hintEl.classList.toggle('under', !!B.drawer); const hi = this._hintInner(); if (hintEl._hpHtml !== hi) { hintEl._hpHtml = hi; hintEl.innerHTML = hi; } }
+    const goEl = /** @type {any} */ (document.getElementById('bgo') || hub.querySelector('.bgo'));
+    if (goEl) { const gi = this._goInner(); if (goEl._hpHtml !== gi) { goEl._hpHtml = gi; goEl.innerHTML = gi; } }
     const oldTour = document.getElementById('bcoach'); if (oldTour) oldTour.remove();
     for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat');
     if (!tut.hangarTour && !B.hide) hub.append(el(this.tourHtml()));
     const tipEl = document.getElementById('btip'); if (tipEl) tipEl.classList.add('hidden');
-    this.fitT = 0;
+    const fitLayoutK = `${B.hide ? 1 : 0}|${B.drawer || ''}|${window.innerWidth}x${window.innerHeight}`;
+    if (this._fitLayoutK !== fitLayoutK) { this._fitLayoutK = fitLayoutK; this.fitT = 0; }
+    this._renderAt = performance.now();
     this.sheet();
     const newBl = document.getElementById('blist');
-    if (newBl && prevScroll !== null) newBl.scrollTop = prevScroll;
+    if (newBl && prevScroll) newBl.scrollTop = prevScroll;
     this._kickThumbs();
     if (B.drawer === 'outfits') setTimeout(() => this._fillThumbs(), 20);
     if (!tut.hangarTour && !B.hide) setTimeout(() => this._placeTour(), 20);
@@ -495,13 +510,14 @@ export class BuildScreen {
   _pumpThumbs() {
     this._thRaf = 0;
     if (!this.on) return;
-    // Never steal main-thread frame time while the doorway / layer shutter is animating open.
+    // Never steal main-thread frame time while the doorway / layer shutter is animating open, or on the exact frame renderHub() rebuilt the DOM.
     if (document.getElementById('door-wipe') || document.getElementById('layer-wipe')) {
       if (!this._wipeWaitT) {
         this._wipeWaitT = setTimeout(() => { this._wipeWaitT = 0; this._kickThumbs(); }, 90);
       }
       return;
     }
+    if (performance.now() - (this._renderAt || 0) < 20) { this._kickThumbs(); return; }
     if (warmThumbRenderer()) { this._kickThumbs(); return; }
     const t0 = performance.now(), s = this.app.save, paint = s.paint;
     const q = this._visThumbQueue();
@@ -510,8 +526,8 @@ export class BuildScreen {
     const renderImg = (/** @type {HTMLImageElement} */ img) => this._renderThumbEl(bleft, img, paint);
     const queue = [...hi, ...inView];
     if (queue.length) {
-      if (this._pressing || this._hiT) { this._kickThumbs(); return; }
-      const budget = Theme.idx ? 2.6 : 0.1;
+      if (this._pressing || this._hiT || this._pvT || (t0 - (this._actAt || 0) < 240 && !hi.length)) { this._kickThumbs(); return; }
+      const budget = 0.1;
       let first = true;
       for (const n of queue) {
         if (!first && performance.now() - t0 >= budget) break;
@@ -576,10 +592,10 @@ export class BuildScreen {
     this._warmAt = at;
     if (at < W.length) this._kickThumbs();
   }
-  rowHtml(it, i) {
-    const s = this.app.save, B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
+  rowHtml(it, i, sortKey) {
+    const s = this.app.save, B = this.hs().b, slot = this.hs().slot, look = slot === 'pattern' || slot === 'hat' || slot === 'flair'; let c = it.type === 'part' ? this.chips(it.p) : [], lead = null, priceLed = false;
     if (it.type === 'part' && this.all && this.all.length > 6) {
-      const sk = this.sortNow(it.p.kind, this.all);
+      const sk = sortKey || this.sortNow(it.p.kind, this.all);
       if (sk === 'stat' || sk === 'weight') { lead = c.find((x) => x.id === (sk === 'stat' ? 'main' : 'weight')) || (sk === 'weight' ? { k: L('Portion', 'Load'), v: it.p.weight || 0 } : { k: L('Ready every', 'Cooldown'), v: '–' }); c = c.filter((x) => x !== lead); }
       else if (sk === 'role') { const r = roleOf(it.p); lead = { k: L('Kind', 'Role'), v: r ? r[Theme.idx] : '–' }; }
       else if (it.owned) lead = { k: 'Price', v: it.price.toLocaleString() };
@@ -588,14 +604,14 @@ export class BuildScreen {
     c = lead ? [{ ...lead, srt: true }, ...pickRowChips(c, 2)] : pickRowChips(c, 3);
     const desc = `<span class="bc one">${esc(it.desc)}</span>`, chips = c.map((x) => this.chipHtml(x, false)).join('');
     const mid = it.type === 'pilot' ? `<span class="bc">[${esc(keyName((s.settings.binds || DEFAULT_BINDS).special))}] <b>${esc(it.p.special[Theme.idx])}</b> · ${it.p.cd}s · ${esc(it.p.passive[Theme.idx])}</span>` : it.type === 'ext' ? desc : look || c.length <= (lead ? 1 : 0) ? chips + desc : chips;
-    const eager = i < 12 || !!it.eq;
+    const eager = i < 20 || !!it.eq;
     const thImg = it.type === 'pilot' ? this._imgHtml('pilot', it.id, 'th', eager) : it.type === 'part' ? this._imgHtml(it.p.kind === 'pattern' ? 'pattern' : 'part', it.id, 'th', eager) : '<span class="th"></span>';
     const t = it.type === 'part' && it.owned && it.p.forms ? tierOf(it.id) : 0;
     const tStar = t ? ` <em class="tstars ${it.eq && t < 3 && s.scrap >= tierCost(it.p, t) ? 'up' : ''}">${'★'.repeat(t)}${'☆'.repeat(3 - t)}</em>` : '';
     const other = PAIRED_SLOT[slot], pSide = other && it.type === 'part' && !isDefaultSlotPart(other, it.id) && s.loadout[other] === it.id ? ` <em class="pside" title="${esc(otherSideLabel(slot, Theme.idx))}">${/l$/.test(other) ? 'L' : 'R'}</em>` : '';
     return `<button class="prow ${look ? 'look' : ''} ${it.eq ? 'eq' : ''} ${B.sel === it.id ? 'sel' : ''} ${B.pop === it.id ? 'pop' : ''} ${!it.owned && s.scrap < it.price ? 'cant' : ''}" data-b="row" data-v="${it.id}" data-i="${i}">${thImg}<span class="nm">${esc(it.name)}${tStar}${pSide}${it.type === 'part' && this.isNew(it.id) ? ' <i class="new">NEW</i>' : ''}</span>${this.badge(it, priceLed, true)}<span class="ks">${mid}</span></button>`;
   }
-  detail() {
+  detail(deferFit = false) {
     const box = document.getElementById('bdetail'); if (!box) return;
     const s = this.app.save, hs = this.hs(), B = hs.b, ti = Theme.idx, list = this.list || [], styleSlot = groupOf(hs.slot) === 'style';
     const it = list.find((x) => x.id === B.hov) || list.find((x) => x.id === B.sel) || list.find((x) => x.eq) || list[0];
@@ -686,7 +702,7 @@ export class BuildScreen {
 
     box.className = 'panel bdetail' + (pin ? ' cmpmode' : '');
     box.innerHTML = `${slotHead}${pinBar}<div class="dbody">${big}<div class="dmain"><div class="dh"><b class="nm">${esc(it.name)}</b>${this.badge(it)}</div><div class="bflav ${it.type === 'part' ? '' : 'plain'}" tabindex="0" data-tip="${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}">${esc(it.type === 'pilot' ? `${p.special[ti]}: ${it.desc}` : it.desc)}</div></div></div>${why}<div class="dact">${act}${purse}</div>${cmpBlk || impactHtml}${statsBlk}${tagsBlk}`;
-    this._fitCard(box);
+    if (!deferFit) this._fitCard(box);
     this._kickThumbs();
   }
   _fitCard(box) {
@@ -807,7 +823,7 @@ export class BuildScreen {
     for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
     { const hs0 = P.head && headSig(P.head.id); if (hs0) tal.push(tr(hs0.n[ti], hs0.d[ti], true)); }
     for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
-    for (const q of [cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true));
+    for (const q of [cur.pairing, cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true));
     const bSetMap = new Map((base.sets || []).map((q) => [q.t, q.n]));
     for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) {
       const prevN = bSetMap.get(x.t) ?? x.n;
@@ -870,7 +886,7 @@ export class BuildScreen {
         : slot === 'paint'
           ? `<div class="sblk"><h4>Unit colours</h4><div class="trait"><span class="pchip" style="background:${hex(s.paint.A)}"></span> <b>Primary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.B)}"></span> <b>Secondary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.G)}"></span> <b>Sensor glow</b></div></div>`
           : `<div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
-      mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Flair')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Nothing here changes how the outfit serves. Point at a coat or a flair to see it on.', 'Cosmetic only: no stat changes. Hover a finish or flair to preview it.')}</div></div>${paintBlk}`;
+      mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.hat ? SLOT_LABEL.hat[ti] : 'Hat')}</b> <span>${esc(nm('hat'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Banner')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Zero weight and zero appetite: wear a hat and fly a banner together! Each adds +5% coin reach and draws cheers around the market.', 'Zero load and zero power draw: headgear and unit pennants may be worn together (+5% salvage pickup reach each).')}</div></div>${paintBlk}`;
     } else {
       const tunePart = SLOT_KIND[slot] && PARTS[previewId && PARTS[previewId] ? previewId : lo0[slot]];
       const tune = grp === 'tuning' ? `<div class="sblk"><h4>${L('What this spot changes', 'What this slot changes')}</h4>${slot === 'pilot' ? tr(pilot.special[ti], `${keyName(binds.special)} · ${pilot.cd}s`, true) + tr(L('Always', 'Passive'), pilot.passive[ti]) : slot === 'dash' ? tr(dashN, `${keyName(binds.dash)} · ${cur.dash.cd.toFixed(1)}s · ${Math.round(cur.dash.cost)} ${w('energy')}`, true) : slot === 'ext' && pvItem && EXTS[pvItem.id] ? tr(pvItem.name, EXTS[pvItem.id].desc[ti], true) : tr(SLOT_LABEL[slot] ? SLOT_LABEL[slot][ti] : '', tunePart ? tunePart.desc[ti] : '', true)}</div>` : '';
@@ -882,20 +898,52 @@ export class BuildScreen {
       }).join('');
     }
     const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length;
-    sheet.innerHTML = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
-    sheet.classList.remove('split', 'pnum', 'pkit', 'nopages'); sheet.classList.toggle('trying', changed);
-    if (grp !== 'style' && sheet.scrollHeight > sheet.clientHeight + 1) sheet.classList.add('split', pg === 'kit' ? 'pkit' : 'pnum');
-    else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages');
-    const tb = document.getElementById('btabs');
-    if (tb) { tb.classList.toggle('hidden', changed || B.hide); tb.innerHTML = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`; }
+    const sheetAny = /** @type {any} */ (sheet);
+    const sheetHtml = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
+    const sameSheet = sheetAny._hpHtml === sheetHtml && sheetAny._hpGrp === grp && sheetAny._hpPg === pg;
+    if (!sameSheet) {
+      sheetAny._hpHtml = sheetHtml; sheetAny._hpGrp = grp; sheetAny._hpPg = pg; sheetAny._hpMarked = !!best;
+      sheet.innerHTML = sheetHtml;
+      sheet.classList.remove('split', 'pnum', 'pkit', 'nopages');
+    } else if (!best && sheetAny._hpMarked) {
+      for (const u of sheet.querySelectorAll('u.mk')) u.remove();
+      sheetAny._hpMarked = false;
+    }
+    sheet.classList.toggle('trying', changed);
+    const tb = /** @type {any} */ (document.getElementById('btabs'));
+    if (tb) {
+      const tbHide = changed || B.hide, tbHtml = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`;
+      tb.classList.toggle('hidden', tbHide);
+      if (tb._hpHtml !== tbHtml) { tb._hpHtml = tbHtml; tb.innerHTML = tbHtml; }
+    }
+    if (!skipDetail) this.detail(true);
+    const box = !skipDetail ? document.getElementById('bdetail') : null;
+    const da = /** @type {HTMLElement | null} */ (box && box.querySelector('.dact')), b0 = /** @type {HTMLElement | null} */ (da && da.firstElementChild);
+    const splitSheet = !sameSheet && grp !== 'style' && sheet.scrollHeight > sheet.clientHeight + 1;
+    const wrapAct = !!(da && b0 && da.offsetHeight > b0.offsetHeight * 1.6);
+    if (!sameSheet) {
+      if (splitSheet) sheet.classList.add('split', pg === 'kit' ? 'pkit' : 'pnum');
+      else if (grp === 'style') sheet.classList.add('split', 'pnum', 'nopages');
+    }
+    if (box && wrapAct) box.classList.add('f0');
     const bl = /** @type {any} */ (document.getElementById('blist'));
-    if (bl && B.at !== slot) { B.at = slot; bl.scrollTop = B.scroll[slot] || 0; B.kb = -1; }
+    if (bl && B.at !== slot) {
+      const hadPrev = !!B.at, wantSc = B.scroll[slot] || 0;
+      B.at = slot; if (wantSc > 0) bl.scrollTop = wantSc; B.kb = -1;
+      const bleft = document.getElementById('bleft');
+      if (hadPrev && bleft && !this.app.hold) {
+        clearTimeout(this._slotSwapT);
+        if (bleft.classList.contains('slot-swap')) { bleft.classList.remove('slot-swap'); void bleft.offsetWidth; }
+        bleft.classList.add('slot-swap');
+        this._slotSwapT = setTimeout(() => { if (bleft.isConnected) bleft.classList.remove('slot-swap'); }, 165);
+      }
+    }
     if (bl && !bl._sc) { bl._sc = 1; bl.addEventListener('scroll', () => { B.scroll[this.hs().slot] = bl.scrollTop; this._pulsePos(); this._kickThumbs(); }); }
-    if (!skipDetail) this.detail();
     if (B.pop) setTimeout(() => { B.pop = null; }, 0);
   }
   _applyBestMarks(best) {
     const sheet = document.getElementById('sheet'); if (!sheet || !best) return;
+    /** @type {any} */ (sheet)._hpMarked = true;
     const s = this.app.save, base = sheetStats(s.loadout, s.pilot, s.exts);
     for (const blk of BLOCKS) for (const r of blk.rows) {
       const m = sheet.querySelector(`.meter[data-rk="${r.k}"]`); if (!m) continue;
@@ -968,8 +1016,14 @@ export class BuildScreen {
   outfitChanged() { const B = this.hs().b, s = this.app.save, b = B.outfit !== null && s.builds && s.builds[B.outfit]; if (!b) return false; return JSON.stringify([b.loadout, b.pilot, b.exts]) !== JSON.stringify([s.loadout, s.pilot, s.exts]); }
   suggest(role) {
     const s = this.app.save, score = ROLE_SCORE[role], lo = { ...s.loadout }; let budget = s.scrap; const paid = {};
-    const val = (l) => { const st = computeStats(l); return st.valid && !st.overloaded ? score(sheetStats(l, s.pilot, s.exts)) : -1e9; };
-    for (let pass = 0; pass < 2; pass++) for (const slot of ['core', 'legs', 'head', 'arms', 'wl', 'wr']) {
+    const extraScore = (l) => {
+      const mt = /** @type {any} */ (PARTS[l.mantle]), tl = /** @type {any} */ (PARTS[l.tail]);
+      const mB = !mt || mt.id === 'mt_none' ? 0 : role === 'tough' ? ((mt.armor || 0) * 1.4 + ((mt.mv && (mt.mv.amt || mt.mv.barrier)) || 0) * 1.8 + (mt.def === 'plate' || mt.def === 'shield' ? 90 : 35)) : role === 'fast' ? (mt.def === 'evade' ? 110 : 45) : (((mt.mv && mt.mv.dmg) || 0) * 2.2 + 55);
+      const tB = !tl || tl.id === 'tl_none' ? 0 : role === 'tough' ? (tl.def === 'plate' || tl.def === 'shield' ? 85 : 35) : role === 'fast' ? (tl.def === 'evade' ? 95 : 40) : (((tl.tv && tl.tv.dmg) || 0) * 1.8 + 45);
+      return mB + tB;
+    };
+    const val = (l) => { const st = computeStats(l); return st.valid && !st.overloaded ? score(sheetStats(l, s.pilot, s.exts)) + extraScore(l) : -1e9; };
+    for (let pass = 0; pass < 2; pass++) for (const slot of ['core', 'legs', 'head', 'arms', 'wl', 'wr', 'mantle', 'tail', 'sl', 'sr', 'perk']) {
       let best = lo[slot], bv = val(lo);
       for (const p of PART_LIST) { if (p.kind !== SLOT_KIND[slot] || p.id === lo[slot]) continue; const cost = s.owned.includes(p.id) ? 0 : p.price; if (cost > budget + (paid[slot] || 0)) continue; const v = val({ ...lo, [slot]: p.id }); if (v > bv + 1e-6) { bv = v; best = p.id; } }
       if (best !== lo[slot]) { budget += paid[slot] || 0; paid[slot] = s.owned.includes(best) ? 0 : PARTS[best].price; budget -= paid[slot]; lo[slot] = best; }
@@ -983,7 +1037,7 @@ export class BuildScreen {
     this.push();
     for (const id of new Set(Object.values(pr.lo))) if (!s.owned.includes(id)) { s.scrap -= PARTS[id].price; s.owned.push(id); }
     Object.assign(s.loadout, pr.lo); while (s.exts.length > extSlots(s.loadout)) s.exts.pop();
-    B.prop = null; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.4; app.audio.play(pr.cost ? 'buy' : 'equip'); app.saveNow();
+    B.prop = null; app.previewKey = ''; app.showMech.setLoadout(s.loadout); app.showMech.flash = 0.4; if (app.outfitFlourish) app.outfitFlourish(); app.audio.play(pr.cost ? 'buy' : 'equip'); app.saveNow();
     this.tabs(['There. That suits the job. I folded the old one away.', 'Build applied. Previous configuration retained in undo.']);
     this.ui.renderHub();
   }
@@ -1128,6 +1182,7 @@ export class BuildScreen {
   }
   hover(id) {
     const app = this.app, hs = this.hs(), B = hs.b; if (B.prop) return;
+    this._actAt = performance.now();
     clearTimeout(this._pvT); clearTimeout(this._dmT); this._pvT = 0;
     if (B.hov === id && id !== null) return;
     B.hov = id; this._growHov = '';
@@ -1177,6 +1232,8 @@ export class BuildScreen {
       else if (slot === 'bl' || slot === 'br') { const i = slot === 'bl' ? 0 : 1; if (m.backAct) m.backAct(i); later(260, () => { if (m.backFire) m.backFire(1, i); }); later(520, () => { if (m.backFire) m.backFire(0.6, i); }); } // the pack opens and runs its mover
       else if (slot === 'tail') { if (m.tail) { m.tail.sweepT = 1; m.tail.actT = 1; m.tail.tip.getWorldPosition(v); if (fx) { fx.sparks(v.x, v.y, v.z, 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.2, 1.8, 0.24, G, 1.6, 0.2); } } app.audio.play('dash', { vol: 0.28, pitch: 1.35 }); }
       else if (slot === 'mantle') { if (m.mantle) { m.mantle.flareT = 1.2; m.mantle.root.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.2, 1.7, 0.24, G, 1.5, v.y + 0.35); } app.audio.play('shield', { vol: 0.28, pitch: 1.4 }); }
+      else if (slot === 'hat') { m.flP = 0.22; if (m.anim) m.anim.joyful(0.6); m.head.group.getWorldPosition(v); if (fx && !ti && fx._stars) fx._stars(v.x, v.y + 0.7, v.z, 4, 0.8); app.audio.play('chime', { vol: 0.25, pitch: 1.3 }); }
+      else if (slot === 'flair') { m.yawKick = 0.22; if (m.flairG) { m.flairG.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.15, 1.3, 0.22, G, 1.3, v.y + 1.2); } app.audio.play('dash', { vol: 0.22, pitch: 1.5 }); }
       else if (slot === 'core') { m.sq = 0.1; if (m.anim) m.anim.joyful(0.8); }
     } catch (e) { report('hangarUi:fitPose', e); /* pose only */ }
   }
@@ -1244,14 +1301,23 @@ export class BuildScreen {
       if (slot === 'legs' || slot === 'dash') { m.root.getWorldPosition(out); out.y += 0.7; return out; }
       if (slot === 'bl' || slot === 'br') { const u = m.backs && m.backs[slot === 'bl' ? 0 : 1] && m.backs[slot === 'bl' ? 0 : 1].unit; if (u && u.getWorldPosition && u.parent) return u.getWorldPosition(out); const h = this.app.turn || 0; m.torso.getWorldPosition(out); out.x -= Math.sin(h) * 0.9; out.z -= Math.cos(h) * 0.9; out.y += 0.6; return out; }
       if (slot === 'core' || slot === 'ext' || slot === 'tune' || slot === 'perk' || slot === 'pattern' || slot === 'paint') { m.torso.getWorldPosition(out); out.y += 0.5; return out; }
-      if (slot === 'flair') { m.head.group.getWorldPosition(out); out.y += 0.9; return out; }
+      if (slot === 'hat') { m.head.group.getWorldPosition(out); out.y += (m._hatSeat ? m._hatSeat.ty : 0.7) * (m.headK || 1) + 0.18; return out; }
+      if (slot === 'flair') { if (m.flairG) { m.flairG.getWorldPosition(out); out.y += 1.25; return out; } m.torso.getWorldPosition(out); out.y += 1.3; return out; }
     } catch (e) { report('hangarUi:midRebuild', e); /* mid-rebuild */ }
     return null;
   }
   _near(x, y) {
     let best = null, bd = 80 * 80; const px = this.app.px;
     const m = this.app.showMech;
-    for (const k of PICK) { if (k === 'mantle' && !(m && m.mantle)) continue; const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s); const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y); if (k === 'tail' && !(m && m.tail) && d > 38 * 38) continue; if (d < bd) { bd = d; best = k; } }
+    for (const k of PICK) {
+      if (k === 'mantle' && !(m && m.mantle)) continue;
+      if (k === 'flair' && !(m && m.flairG)) continue;
+      if (k === 'hat' && !(m && m.head && m.head.group.getObjectByName('headWear'))) continue;
+      const a = this.anchor(k, _v); if (!a) continue; px.worldToScreen(a, _s);
+      const d = (_s.x - x) * (_s.x - x) + (_s.y - y) * (_s.y - y);
+      if (k === 'tail' && !(m && m.tail) && d > 38 * 38) continue;
+      if (d < bd) { bd = d; best = k; }
+    }
     return best;
   }
   _lightSlot() {
@@ -1296,8 +1362,24 @@ export class BuildScreen {
       let y0 = top ? top.getBoundingClientRect().bottom : 0; if (tb && !tb.classList.contains('hidden')) y0 = Math.max(y0, tb.getBoundingClientRect().bottom);
       const y1 = go ? go.getBoundingClientRect().top : H;
       this.fitR = { x0, x1, y0, y1 };
-      const k = (app.previewKey || '') + JSON.stringify(app.save.loadout); // the frame's size only changes when a part does
-      if (this.fitK !== k) { this.fitK = k; try { const bx = (this._bx || (this._bx = new THREE.Box3())).setFromObject(m.root), sz = bx.getSize(_v); this.fitE = { w: Math.hypot(sz.x, sz.z), h: sz.y, cy: (bx.min.y + bx.max.y) / 2 }; } catch (e) { this.fitE = { w: 6, h: 5, cy: 2.5 }; } }
+      const lo = m.loadout || app.save.loadout;
+      const k = `${Theme.idx}|${lo.core}|${lo.head}|${lo.arms}|${lo.legs}|${lo.wl}|${lo.wr}|${lo.bl}|${lo.br}|${lo.sl}|${lo.sr}|${lo.tail}|${lo.mantle}|${lo.hat}|${lo.flair}`;
+      if (this.fitK !== k || this._fitM !== m) {
+        this.fitK = k; this._fitM = m;
+        try {
+          m.root.updateWorldMatrix(true, true);
+          const bx = (this._bx || (this._bx = new THREE.Box3())).makeEmpty();
+          const b2 = this._bx2 || (this._bx2 = new THREE.Box3());
+          m.root.traverse((/** @type {any} */ o) => {
+            if (!o.isMesh || !o.visible || o.userData.hpWires || o.name === 'footBlob' || o === m.blob) return;
+            const g = o.geometry; if (!g) return;
+            if (!g.boundingBox) g.computeBoundingBox();
+            if (g.boundingBox && !g.boundingBox.isEmpty()) bx.union(b2.copy(g.boundingBox).applyMatrix4(o.matrixWorld));
+          });
+          if (bx.isEmpty()) this.fitE = { w: 6, h: 5, cy: 2.5 };
+          else { const sz = bx.getSize(_v); this.fitE = { w: Math.hypot(sz.x, sz.z), h: sz.y, cy: (bx.min.y + bx.max.y) / 2 }; }
+        } catch (e) { this.fitE = { w: 6, h: 5, cy: 2.5 }; }
+      }
     }
     const R = this.fitR, E = this.fitE || { w: 6, h: 5, cy: 2.5 }, fw = Math.max(120, R.x1 - R.x0), fh = Math.max(120, R.y1 - R.y0);
     const tall = E.h * 0.82 + E.w * 0.42; // on screen: height seen from above, plus the depth of the footprint
@@ -1345,53 +1427,193 @@ export class BuildScreen {
   // three still ones at short, middle and long reach, one that paces side to side, and one that marks a lane so the dash can be tried.
   range() {
     const app = this.app; if (app.state !== 'hub') return;
-    app.rangeMode = true; app.skipCine = true; this.rg = null;
-    app._startBattle(RANGE);
-  }
-  _rangeTick(dt) {
-    const app = this.app, b = app.battle; if (!b || app.state !== 'battle') return;
-    let bar = document.getElementById('brange');
-    if (!bar) { bar = el(`<div id="brange" class="panel"><b>${L('Test kitchen', 'TEST RANGE')}</b> <span id="brdps"></span> <button class="fbtn on" data-b="rangeexit">${L('Back to the kitchen', 'Return to bay')}</button></div>`); this.ui.overlayEl.append(bar); }
-    const p = b.player; if (!p) return; p.hp = p.maxHp;
-    if (b.state !== 'play') return;
-    if (!this.rg) {
-      b.banner = () => {}; if (b.director) b.director.update = () => {}; // nothing announces itself and nobody is sent in
-      const W = b.world, ok = (x, z) => !W.inside || W.inside(x, z);
-      // lay the line out along whichever of four directions has the most room
-      let dir = [0, 1], best = -1; for (const d of [[0, 1], [1, 0], [0, -1], [-1, 0], [0.7, 0.7], [-0.7, 0.7]]) { let n = 0; for (let r = 4; r <= 30; r += 2) { if (!ok(p.x + d[0] * r, p.z + d[1] * r)) break; n++; } if (n > best) { best = n; dir = d; } }
-      const sx = -dir[1], sz = dir[0], at = (r, s) => ({ x: p.x + dir[0] * r + sx * s, z: p.z + dir[1] * r + sz * s });
-      this.rg = /** @type {any} */ ({ t: 0, log: [], peak: 0, dir, side: [sx, sz], lane: 0, spots: [
-        { type: 'grunt', home: at(7, 0), tag: L('Near', 'NEAR') }, { type: 'heavy', home: at(15, -3), tag: L('Middle', 'MID') }, { type: 'grunt', home: at(25, 2), tag: L('Far', 'FAR') },
-        { type: 'grunt', home: at(12, 0), move: 6, tag: L('Pacing', 'MOVING') }, { type: 'charger', home: at(14, 8), lane: true, tag: L('Marks a lane: dash aside', 'MARKS A LANE // DASH') }] });
-      for (const s of this.rg.spots) s.wait = 0.2;
+    const B = this.hs().b;
+    if (B.prop) {
+      app.audio.play('error');
+      this.ui.toast(L('Take or pass on the suggested outfit first.', 'APPLY OR DISMISS SUGGESTED BUILD FIRST'));
+      return;
     }
-    const R = this.rg; R.t += dt;
-    let lost = 0;
+    const st = computeStats(app.save.loadout);
+    if (!st.valid) {
+      app.audio.play('error');
+      const cb = /** @type {HTMLElement | null} */ (document.querySelector('.capb'));
+      if (cb) { cb.classList.remove('shake'); void cb.offsetWidth; cb.classList.add('shake'); }
+      this.ui.toast(st.overweight ? L('Too heavy to go out. Lighten the load first.', 'OVERWEIGHT // CANNOT DEPLOY') : L('Too hungry to go out. Fewer gadgets, or a bigger body.', 'POWER DEFICIT // CANNOT DEPLOY'));
+      return;
+    }
+    app.rangeMode = true; app.skipCine = true; this.rangeClearDom();
+    if (app.audio) app.audio.play('doorIn');
+    app._startBattle(RANGE, { viaDoor: true });
+  }
+  rangeClearDom() {
+    this._rangeLeaving = false;
+    if (this.rg) {
+      if (this.rg.bar && this.rg.bar.isConnected) this.rg.bar.remove();
+      if (this.rg.tagsEl && this.rg.tagsEl.isConnected) this.rg.tagsEl.remove();
+    }
+    const oldBar = document.getElementById('brange'); if (oldBar) oldBar.remove();
+    const oldTags = document.getElementById('brtags'); if (oldTags) oldTags.remove();
+    this.rg = null;
+  }
+  rangeReset() {
+    const app = this.app, b = app.battle, R = this.rg;
+    if (!b || !R || app.state !== 'battle') return;
+    const p = b.player;
+    if (p) {
+      p.x = b.spawnAt[0]; p.z = b.spawnAt[1]; p.vx = p.vz = 0; p.gy = 0; p.y = 0;
+      p.hp = p.maxHp; p.energy = p.maxEnergy; p.heat = 0; p.overheated = false; p.ventT = 0;
+      p.dashCd = 0; p.dashT = 0; p.specCd = 0; p.backCd = 0;
+      if (p.backCds) { p.backCds[0] = 0; p.backCds[1] = 0; }
+      if (p.backs && p.chargesArr) { for (let i = 0; i < p.backs.length; i++) p.chargesArr[i] = p.backs[i].charges || 0; p.charges = p.chargesArr[p.backI || 0] || 0; }
+      if (p.wardMax) p.ward = p.wardMax;
+      for (const g of p.guns || []) { g.cd = 0; g.charge = 0; g.burstLeft = 0; }
+    }
+    if (b.proj && b.proj.list) b.proj.list.length = 0;
+    if (b.zones && b.zones.dishes && b.zones._dropDish) {
+      for (const d of b.zones.dishes) b.zones._dropDish(d);
+      b.zones.dishes.length = 0;
+    }
+    R.log.length = 0; R.head = 0; R.peak = 0; R.dpsTxt = ''; R.lane = 1.5;
     for (const s of R.spots) {
       const e = s.e;
       if (e && e.alive) {
-        if (s.hp !== undefined && e.hp < s.hp) lost += s.hp - e.hp; s.hp = e.hp;
-        if (s.lane) { // every few seconds it is let go for one marked charge, then put back
-          R.lane -= dt;
-          if (R.lane <= 0 && !s.free) { s.free = 2.6; R.lane = 6; e.stunT = 0; try { if (e.forceMove) e.forceMove(); } catch (err) { report('hangarUi:rangeForceMove', err); /* no move this time */ } }
-          if (s.free) { s.free -= dt; if (s.free <= 0) { s.free = 0; e.x = s.home.x; e.z = s.home.z; e.vx = e.vz = 0; } continue; }
-        }
-        const off = s.move ? Math.sin(R.t * 1.1) * s.move : 0;
-        e.x = s.home.x + R.side[0] * off; e.z = s.home.z + R.side[1] * off; e.vx = e.vz = 0;
-        e.stunT = Math.max(e.stunT || 0, 0.5); if (e.cd !== undefined) e.cd = Math.max(e.cd, 1); if (e.moveCd !== undefined) e.moveCd = Math.max(e.moveCd, 1);
+        if (e.mv) { if (e.mv.h && e.mv.h.cancel) e.mv.h.cancel(); e.mv = null; }
+        e._dummyFree = false; s.free = 0;
+        e.x = s.home.x; e.z = s.home.z; e.vx = e.vz = 0; e.kx = e.kz = 0;
+        e.hp = e.maxHp; e.hp0 = e.maxHp; s.hp = e.maxHp; e._acc = 0;
+        e.stunT = 0; e.slowT = 0; e.burnT = 0; e.burnDps = 0; e.markT = 0; e.chill = 0;
+        if (e.mech && e.mech.setFullness) e.mech.setFullness(0);
+        if (e._st) { e._st.chillT = 0; e._st.frozenT = 0; e._st.shockT = 0; e._st.stickyT = 0; e._st.lock = 0; }
+        if (e._cc) { e._cc.n = 0; e._cc.imm = 0; e._cc.last = -99; }
       } else {
-        if (e && s.hp > 0) { lost += s.hp; s.hp = 0; } // the finishing hit counts too
-        s.e = null; s.wait -= dt;
-        if (s.wait <= 0 && !s.pend) { s.pend = true; s.wait = 1.6; b.pending.push({ t: 0.05, type: s.type, x: s.home.x, z: s.home.z, opts: { noSquad: true, noMod: true, noDrop: true, range: s } }); }
-        if (s.pend) { const f = b.enemies.find((q) => q.alive && !R.spots.some((o) => o.e === q) && Math.hypot(q.x - s.home.x, q.z - s.home.z) < 3.5 && q.type === s.type); if (f) { s.e = f; s.pend = false; s.hp = f.hp; s.free = 0; f.noDrop = true; } }
+        s.e = null; s.wait = 0;
+        if (!s.pend) {
+          s.pend = true; R.pendN++;
+          b.pending.push({ t: 0, type: s.type, x: s.home.x, z: s.home.z, opts: { noSquad: true, noMod: true, noDrop: true, dummy: true, range: s } });
+        }
       }
     }
-    for (const q of b.enemies) if (q.alive && !R.spots.some((o) => o.e === q) && !R.spots.some((o) => o.pend)) { try { q.alive = false; if (q.dispose) q.dispose(); } catch (err) { report('hangarUi:rangeStray', err); /* already gone */ } } // strays (a tram passenger, a parked alarm)
-    if (lost > 0) R.log.push([R.t, lost]);
-    while (R.log.length && R.log[0][0] < R.t - 3) R.log.shift();
-    let sum = 0; for (const q of R.log) sum += q[1];
+    if (app.audio) app.audio.play('equip', { vol: 0.45, pitch: 1.15 });
+  }
+  _rangeTick(dt) {
+    const app = this.app, b = app.battle; if (!b || app.state !== 'battle') return;
+    const p = b.player; if (!p) return; p.hp = p.maxHp;
+    if (b.state !== 'play') return;
+    if (!this.rg || this.rg.b !== b) {
+      this.rangeClearDom();
+      b.banner = () => {}; if (b.director) b.director.update = () => {};
+      const W = b.world, ok = (x, z) => !W.inside || W.inside(x, z);
+      let dir = [0, 1], best = -1;
+      for (const d of [[0, 1], [1, 0], [0, -1], [-1, 0], [0.7, 0.7], [-0.7, 0.7]]) {
+        let n = 0; for (let r = 4; r <= 30; r += 2) { if (!ok(p.x + d[0] * r, p.z + d[1] * r)) break; n++; }
+        if (n > best) { best = n; dir = d; }
+      }
+      const sx = -dir[1], sz = dir[0], at = (r, s) => ({ x: p.x + dir[0] * r + sx * s, z: p.z + dir[1] * r + sz * s });
+      const spots = [
+        { type: 'grunt', home: at(7, 0), tag: L('Near · 7m', 'NEAR · 7M') },
+        { type: 'heavy', home: at(15, -3), tag: L('Middle · 15m', 'MID · 15M') },
+        { type: 'grunt', home: at(25, 2), tag: L('Far · 25m', 'FAR · 25M') },
+        { type: 'grunt', home: at(12, 0), move: 6, tag: L('Pacing · 12m', 'MOVING · 12M') },
+        { type: 'charger', home: at(14, 8), lane: true, tag: L('Marks a lane: dash', 'LANE // DASH') },
+      ];
+      const bar = el(`<div id="brange" class="panel"><b>${L('Test kitchen', 'TEST RANGE')}</b> <span id="brdps"></span> <button class="fbtn" data-b="rangereset" title="${L('Restore dummies and cooldowns', 'Reset dummies and cooldowns')}">↺ ${L('Reset', 'Reset')}</button> <button class="fbtn on" data-b="rangeexit">${L('Back to the kitchen', 'Return to bay')}</button></div>`);
+      const tagsEl = el('<div id="brtags" aria-hidden="true"></div>');
+      for (const s of spots) {
+        s.wait = 0.02; s.pend = false; s.e = null; s.free = 0;
+        const tel = el(`<span class="rtag">${esc(s.tag)}</span>`);
+        tagsEl.append(tel); s.tagEl = tel; s._tx = -999; s._ty = -999; s._vis = true;
+      }
+      this.ui.overlayEl.append(tagsEl, bar);
+      this.rg = /** @type {any} */ ({
+        b, t: 0, log: [], head: 0, peak: 0, dpsTxt: '', dir, side: [sx, sz], lane: 2.2, pendN: 0,
+        bar, dpsEl: bar.querySelector('#brdps'), tagsEl, spots,
+      });
+    }
+    const R = this.rg;
+    if (!R.bar.isConnected) this.ui.overlayEl.append(R.tagsEl, R.bar);
+    R.t += dt;
+    let lost = 0;
+    const snapK = 1 - Math.exp(-7 * dt);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    for (let i = 0; i < R.spots.length; i++) {
+      const s = R.spots[i], e = s.e;
+      let lx = s.home.x, lz = s.home.z;
+      if (e && e.alive) {
+        if (s.hp !== undefined && e.hp < s.hp) lost += s.hp - e.hp;
+        s.hp = e.hp;
+        if (s.lane) {
+          R.lane -= dt;
+          if (R.lane <= 0 && !s.free) {
+            s.free = 2.6; R.lane = 6; e.stunT = 0; e._mvBreak = false; e._dummyFree = true;
+            try { if (e.forceMove) e.forceMove(); } catch (err) { report('hangarUi:rangeForceMove', err); }
+          }
+          if (s.free) {
+            s.free -= dt;
+            if (s.free <= 0) {
+              s.free = 0; e._dummyFree = false;
+              if (e.mv) { if (e.mv.h && e.mv.h.cancel) e.mv.h.cancel(); e.mv = null; }
+              e.x = s.home.x; e.z = s.home.z; e.vx = e.vz = 0;
+            }
+          }
+        }
+        if (!s.free) {
+          const off = s.move ? Math.sin(R.t * 1.1) * s.move : 0;
+          const tx = s.home.x + R.side[0] * off, tz = s.home.z + R.side[1] * off;
+          e.x += (tx - e.x) * snapK; e.z += (tz - e.z) * snapK;
+          if (e.cd !== undefined) e.cd = Math.max(e.cd, 1);
+          e.mcd = Math.max(e.mcd || 0, 1);
+        }
+        lx = e.x; lz = e.z;
+      } else {
+        if (e && s.hp > 0) { lost += s.hp; s.hp = 0; }
+        s.e = null;
+        if (!s.pend) {
+          s.wait -= dt;
+          if (s.wait <= 0) {
+            s.pend = true; s.wait = 1.4; R.pendN++;
+            b.pending.push({ t: 0.02, type: s.type, x: s.home.x, z: s.home.z, opts: { noSquad: true, noMod: true, noDrop: true, dummy: true, range: s } });
+          }
+        } else {
+          for (let j = 0; j < b.enemies.length; j++) {
+            const q = b.enemies[j];
+            if (q.alive && q._rangeSpot === s) {
+              s.e = q; s.pend = false; R.pendN = Math.max(0, R.pendN - 1);
+              s.hp = q.hp; s.free = 0; q.noDrop = true; q.state = 'fight'; q.untargetable = false;
+              break;
+            }
+          }
+        }
+      }
+      if (s.tagEl) {
+        _v.set(lx, 0.15, lz);
+        app.px.worldToScreen(_v, _s);
+        const vis = _s.x > 24 && _s.x < vw - 24 && _s.y > 40 && _s.y < vh - 16;
+        if (vis !== s._vis) { s._vis = vis; s.tagEl.style.display = vis ? '' : 'none'; }
+        if (vis) {
+          const rx = Math.round(_s.x), ry = Math.round(_s.y + 14);
+          if (rx !== s._tx || ry !== s._ty) { s._tx = rx; s._ty = ry; s.tagEl.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, 0)`; }
+        }
+      }
+    }
+    if (R.pendN === 0) {
+      for (let j = 0; j < b.enemies.length; j++) {
+        const q = b.enemies[j];
+        if (q.alive && !q._rangeSpot) {
+          try { q.alive = false; if (q.beam) { q.beam.release(); q.beam = null; } if (q.mech) q.mech.dispose(); else if (q.root && q.root.parent) q.root.parent.remove(q.root); } catch (err) { report('hangarUi:rangeStray', err); }
+        }
+      }
+    }
+    if (lost > 0) R.log.push(R.t, lost);
+    const cut = R.t - 3;
+    while (R.head < R.log.length && R.log[R.head] < cut) R.head += 2;
+    if (R.head > 64 && R.head * 2 >= R.log.length) { R.log.splice(0, R.head); R.head = 0; }
+    let sum = 0;
+    for (let i = R.head + 1; i < R.log.length; i += 2) sum += R.log[i];
     const dps = sum / 3; if (dps > R.peak) R.peak = dps;
-    const out = document.getElementById('brdps'); if (out) { const txt = `${L('Per second', 'DPS')} ${Math.round(dps)} · ${L('best', 'PEAK')} ${Math.round(R.peak)}`; if (out.textContent !== txt) out.textContent = txt; }
+    if (R.dpsEl) {
+      const txt = `${L('Per second', 'DPS')} ${Math.round(dps)} · ${L('best', 'PEAK')} ${Math.round(R.peak)}`;
+      if (R.dpsTxt !== txt) { R.dpsTxt = txt; R.dpsEl.textContent = txt; }
+    }
   }
   rangeExit() {
     const app = this.app;
@@ -1400,13 +1622,14 @@ export class BuildScreen {
     app.paused = false;
     if (app.audio && app.audio.suspend) app.audio.suspend(false);
     if (app.audio) app.audio.play('doorIn');
-    const br = document.getElementById('brange');
-    if (br) br.classList.add('ui-out');
+    if (this.rg) {
+      if (this.rg.bar) this.rg.bar.classList.add('ui-out');
+      if (this.rg.tagsEl) this.rg.tagsEl.classList.add('ui-out');
+    }
     const finish = () => {
       this._rangeLeaving = false;
       app.rangeMode = false;
-      const n = document.getElementById('brange');
-      if (n) n.remove();
+      this.rangeClearDom();
       app.skipCine = false;
       this.ui.hideHud();
       app.gotoHub('hangar');

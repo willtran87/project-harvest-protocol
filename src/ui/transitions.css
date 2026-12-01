@@ -58,6 +58,35 @@ body[data-theme='horror'] #fade:has(.vc-prologue) {
     repeating-linear-gradient(0deg, rgba(61, 220, 132, 0.04) 0 1px, transparent 1px 3px),
     radial-gradient(ellipse at 50% 45%, #091712 0%, #040807 74%, #020403 100%);
 }
+body[data-theme='cozy'] #fade:has(.vc-reel) {
+  background:
+    repeating-linear-gradient(90deg, rgba(212, 154, 53, 0.14) 0 18px, transparent 18px 36px) 0 0 / 36px 7px repeat-x,
+    repeating-linear-gradient(90deg, rgba(212, 154, 53, 0.14) 0 18px, transparent 18px 36px) 0 100% / 36px 7px repeat-x,
+    radial-gradient(ellipse at 50% 46%, #3c261c 0%, #1c110d 66%, #090605 100%);
+}
+body[data-theme='horror'] #fade:has(.vc-reel) {
+  background:
+    repeating-linear-gradient(0deg, rgba(196, 128, 255, 0.045) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 46%, #131c22 0%, #060b0d 70%, #020405 100%);
+}
+body[data-theme='cozy'] #fade:has(.vc-slot) {
+  background: radial-gradient(ellipse at 50% 45%, #f5e5c8 0%, #dfc49b 70%, #bd9a6d 100%);
+}
+body[data-theme='horror'] #fade:has(.vc-slot) {
+  background:
+    repeating-linear-gradient(0deg, rgba(61, 220, 132, 0.045) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, #0c1d16 0%, #050c09 72%, #020504 100%);
+}
+body[data-theme='cozy'] #fade:has(.vc-retry) {
+  background:
+    repeating-linear-gradient(90deg, rgba(200, 80, 58, 0.35) 0 14px, transparent 14px 28px) 0 0 / 28px 8px repeat-x,
+    radial-gradient(ellipse at 50% 45%, #fcf2df 0%, #eed9b7 70%, #d4b489 100%);
+}
+body[data-theme='horror'] #fade:has(.vc-retry) {
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 176, 46, 0.045) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, #16180f 0%, #070a08 74%, #020403 100%);
+}
 body[data-theme='cozy'] #fade:has(.vc-dawn) {
   background: radial-gradient(ellipse at 50% 42%, #fff9e8 0%, #f7dfb4 62%, #e6c088 100%);
 }
@@ -103,9 +132,13 @@ body[data-theme='cozy'] #fade .veil-card small {
   color: #b85238;
 }
 body[data-theme='cozy'] #fade .vc-lose { box-shadow: 0 12px 28px rgba(38, 18, 10, 0.28), 0 3px 0 #b86a52 !important; }
-body[data-theme='cozy'] #fade .vc-prologue {
+body[data-theme='cozy'] #fade .vc-prologue,
+body[data-theme='cozy'] #fade .vc-reel {
   background: #fbf0da !important;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65), 0 3px 0 #d49a35 !important;
+}
+body[data-theme='cozy'] #fade .vc-retry {
+  box-shadow: 0 12px 28px rgba(38, 18, 10, 0.26), 0 3px 0 #c8503a !important;
 }
 
 body[data-theme='horror'] #fade .veil-card:not(.vc-dawn):not(.vc-pass) {
@@ -136,6 +169,21 @@ body[data-theme='horror'] #fade .vc-lose {
 }
 body[data-theme='horror'] #fade .vc-lose b { color: #ff6b5b !important; }
 body[data-theme='horror'] #fade .vc-lose small { color: #e29b92 !important; }
+body[data-theme='horror'] #fade .vc-reel {
+  background: rgba(9, 13, 19, 0.95) !important;
+  border-color: #c79bff !important;
+  outline-color: rgba(199, 155, 255, 0.34) !important;
+  box-shadow: 0 0 28px rgba(0, 0, 0, 0.82), 0 0 18px rgba(172, 98, 255, 0.28) !important;
+}
+body[data-theme='horror'] #fade .vc-reel b { color: #dec2ff !important; }
+body[data-theme='horror'] #fade .vc-reel small { color: #b79fd6 !important; }
+body[data-theme='horror'] #fade .vc-retry {
+  border-color: #ffb02e !important;
+  outline-color: rgba(255, 176, 46, 0.32) !important;
+  box-shadow: 0 0 28px rgba(0, 0, 0, 0.8), 0 0 16px rgba(255, 176, 46, 0.24) !important;
+}
+body[data-theme='horror'] #fade .vc-retry b { color: #ffc85c !important; }
+body[data-theme='horror'] #fade .vc-retry small { color: #dfc08a !important; }
 
 /* Outgoing UI glide during dipTo() and doorTransition() */
 #title.ui-out .t-board { opacity: 0; transform: translateY(10px) scale(0.985); transition: opacity 0.15s ease, transform 0.16s var(--ease-in-soft); }
@@ -149,7 +197,10 @@ body[data-theme='horror'] #fade .vc-lose small { color: #e29b92 !important; }
 }
 #title.door-out .foot { opacity: 0; transform: translateY(8px); transition: opacity 0.14s ease, transform 0.16s ease; }
 #hub.ui-out { opacity: 0; transform: scale(0.99); transition: opacity 0.15s ease, transform 0.16s ease; pointer-events: none; }
-#brange.ui-out { opacity: 0; transform: translateY(-8px); transition: opacity 0.15s ease, transform 0.16s ease; pointer-events: none; }
+#brange { animation: range-bar-in 0.25s var(--ease-silk); }
+#brtags { animation: ov-fade 0.28s 0.05s var(--ease-out-soft) backwards; }
+#brange.ui-out { opacity: 0; transform: translate(-50%, -10px); transition: opacity 0.15s ease, transform 0.16s ease; pointer-events: none; }
+@keyframes range-bar-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .overlay.ui-out { opacity: 0; transition: opacity 0.15s ease; pointer-events: none !important; }
 .overlay.ui-out .card { transform: translateY(10px) scale(0.98); transition: transform 0.16s ease; }
 
@@ -434,9 +485,11 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
 .hub-ghost * { pointer-events: none !important; }
 .hub-ghost .topbar { animation: ghost-out-up 0.19s var(--ease-in-soft) forwards; }
 .hub-ghost .bleft,
-.hub-ghost .left.orders { animation: ghost-out-l 0.18s var(--ease-in-soft) forwards; }
+.hub-ghost .left.orders,
+.hub-ghost .jleft { animation: ghost-out-l 0.18s var(--ease-in-soft) forwards; }
 .hub-ghost .bright,
-.hub-ghost .right.odetail { animation: ghost-out-r 0.18s var(--ease-in-soft) forwards; }
+.hub-ghost .right.odetail,
+.hub-ghost .jright { animation: ghost-out-r 0.18s var(--ease-in-soft) forwards; }
 .hub-ghost .ocol,
 .hub-ghost .obar,
 .hub-ghost .bgo { animation: ghost-out-dn 0.17s var(--ease-in-soft) forwards; }
@@ -463,20 +516,36 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
   animation: hub-in-dn 0.25s 0.015s var(--ease-silk) backwards;
 }
 #hub.hub-swap .bleft,
-#hub.hub-swap .left.orders {
+#hub.hub-swap .left.orders,
+#hub.hub-swap .jleft {
   animation: hub-in-l 0.24s 0.025s var(--ease-silk) backwards;
 }
 #hub.hub-swap .ocol {
   animation: hub-in-up 0.25s 0.045s var(--ease-silk) backwards;
 }
 #hub.hub-swap .bright,
-#hub.hub-swap .right.odetail {
+#hub.hub-swap .right.odetail,
+#hub.hub-swap .jright {
   animation: hub-in-r 0.24s 0.055s var(--ease-silk) backwards;
 }
 #hub.hub-swap .obar,
 #hub.hub-swap .bgo {
   animation: hub-in-up 0.24s 0.075s var(--ease-silk) backwards;
 }
+/* Horizontal-only row glide on Workshop slot change: preserves #blist height/scrollHeight to the pixel */
+#bleft.slot-swap #blist { overflow-x: hidden; }
+#bleft.slot-swap #blist > :nth-child(-n+8) {
+  animation: slot-row-in 0.13s var(--ease-silk) backwards;
+}
+#bleft.slot-swap #blist > :nth-child(2) { animation-delay: 0.008s; }
+#bleft.slot-swap #blist > :nth-child(3) { animation-delay: 0.016s; }
+#bleft.slot-swap #blist > :nth-child(4) { animation-delay: 0.024s; }
+#bleft.slot-swap #blist > :nth-child(5) { animation-delay: 0.032s; }
+#bleft.slot-swap #blist > :nth-child(6) { animation-delay: 0.04s; }
+#bleft.slot-swap #blist > :nth-child(7) { animation-delay: 0.048s; }
+#bleft.slot-swap #blist > :nth-child(8) { animation-delay: 0.056s; }
+@keyframes slot-row-in { from { opacity: 0.35; transform: translateX(-7px); } to { opacity: 1; transform: none; } }
+
 #photobar {
   animation: photo-in 0.25s var(--ease-silk);
 }
@@ -485,6 +554,31 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
 @keyframes hub-in-r { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
 @keyframes hub-in-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes photo-in { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* ---- 3b. District Fly-Over Cut Shutter (#cine .shutter) ---- */
+#cine .shutter {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+body[data-theme='cozy'] #cine .shutter {
+  background:
+    linear-gradient(180deg, rgba(212, 154, 53, 0.45) 0, transparent 3px, transparent calc(100% - 3px), rgba(212, 154, 53, 0.45) 100%),
+    radial-gradient(ellipse at 50% 50%, rgba(255, 248, 232, 0.34) 0%, rgba(58, 34, 24, 0.22) 100%);
+}
+body[data-theme='horror'] #cine .shutter {
+  background-image:
+    linear-gradient(0deg, rgba(61, 220, 132, 0.14) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 50%, rgba(61, 220, 132, 0.18) 0%, rgba(4, 12, 9, 0.42) 100%);
+  background-size: 100% 3px, 100% 100%;
+}
+#cine .shutter.cut { animation: cine-shutter 0.16s var(--ease-out-soft) forwards; }
+@keyframes cine-shutter {
+  0% { opacity: 0.92; transform: scaleY(0.985); }
+  100% { opacity: 0; transform: scaleY(1); }
+}
 
 /* ---- 4. Title Menu Return Entrance ---- */
 #title.title-ret .t-board {
@@ -498,6 +592,8 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
 }
 
 /* ---- 5. Expressive Dialogue Entrance, Speaker Turn, & Smooth Descent ---- */
+#hub .jwrap { transition: opacity 0.22s var(--ease-silk), transform 0.24s var(--ease-silk); }
+body.talking #hub .jwrap { opacity: 0 !important; transform: scale(0.988); pointer-events: none !important; transition: opacity 0.18s var(--ease-out-soft), transform 0.2s var(--ease-out-soft); }
 #dialog { animation: ov-fade 0.22s var(--ease-out-soft); }
 #dialog .dtitle { animation: dlg-title-in 0.25s var(--ease-silk); }
 #dialog .dbox { animation: dlg-box-in 0.27s var(--ease-silk); }
@@ -512,7 +608,7 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
 @keyframes speaker-pop { from { transform: scale(0.92); opacity: 0.78; } to { transform: none; opacity: 1; } }
 @keyframes speaker-who { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 
-/* ---- 6. Pause Settle & Atmospheric Results Showcase ---- */
+/* ---- 6. Pause Settle, Atmospheric Results, & Ceremonial Epilogue ---- */
 .overlay.pause-ov {
   background: radial-gradient(ellipse at 50% 48%, rgba(0, 0, 0, 0.44) 0%, rgba(0, 0, 0, 0.68) 100%);
   animation: ov-fade 0.18s var(--ease-out-soft);
@@ -524,7 +620,11 @@ body[data-theme='horror'] #door-wipe .dw-badge small {
 .overlay.pause-ov.out { pointer-events: none !important; opacity: 0; }
 .overlay.pause-ov.out .card { transform: translateY(8px) scale(0.98); transition: transform 0.17s var(--ease-out-soft); }
 
-.overlay.res-ov { animation: ov-fade 0.28s var(--ease-out-soft); }
+.overlay.res-ov { animation: ov-fade 0.28s var(--ease-out-soft); transition: opacity 0.18s var(--ease-out-soft); }
+.overlay.res-ov.closing,
+.overlay.epi.closing { pointer-events: none !important; opacity: 0; transition: opacity 0.19s var(--ease-out-soft); }
+.overlay.res-ov.closing .card,
+.overlay.epi.closing .card { transform: translateY(12px) scale(0.982); transition: transform 0.19s var(--ease-out-soft); }
 body[data-theme='cozy'] .overlay.res-ov.win {
   background: radial-gradient(ellipse at 50% 42%, rgba(255, 224, 150, 0.18) 0%, rgba(36, 22, 18, 0.66) 72%);
 }
@@ -554,6 +654,21 @@ body[data-theme='horror'] .overlay.res-ov.lose {
 .card.result .bosstip { animation: hub-in-up 0.26s 0.15s var(--ease-silk) backwards; }
 .card.result .btns { animation: hub-in-up 0.26s 0.18s var(--ease-silk) backwards; }
 
+/* Ceremonial Epilogue Finale Card */
+.overlay.epi { animation: ov-fade 0.48s var(--ease-out-soft); transition: opacity 0.2s var(--ease-out-soft); }
+body[data-theme='cozy'] .overlay.epi {
+  background: radial-gradient(ellipse at 50% 42%, rgba(255, 232, 176, 0.22) 0%, rgba(34, 20, 16, 0.74) 74%);
+}
+body[data-theme='horror'] .overlay.epi {
+  background: radial-gradient(ellipse at 50% 42%, rgba(61, 220, 132, 0.14) 0%, rgba(3, 8, 6, 0.84) 74%);
+}
+.overlay.epi .card { animation: res-card-in 0.46s 0.04s var(--ease-silk) backwards; }
+.overlay.epi .h { animation: hub-in-up 0.38s 0.1s var(--ease-silk) backwards; }
+.overlay.epi .subt { animation: ov-fade 0.36s 0.17s var(--ease-out-soft) backwards; }
+.overlay.epi .epitxt { animation: hub-in-up 0.36s 0.24s var(--ease-silk) backwards; }
+.overlay.epi .lines { animation: hub-in-up 0.36s 0.32s var(--ease-silk) backwards; }
+.overlay.epi .btns { animation: hub-in-up 0.34s 0.4s var(--ease-silk) backwards; }
+
 @keyframes ov-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes card-settle { from { opacity: 0; transform: translateY(10px) scale(0.975); } to { opacity: 1; transform: none; } }
 @keyframes sub-settle { from { opacity: 0.5; transform: translateY(5px) scale(0.992); } to { opacity: 1; transform: none; } }
@@ -562,15 +677,17 @@ body[data-theme='horror'] .overlay.res-ov.lose {
 @keyframes postcard-in { from { opacity: 0; transform: translateY(10px) scale(0.965); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #layer-wipe, #door-wipe, .hub-ghost { display: none !important; }
+  #layer-wipe, #door-wipe, .hub-ghost, #cine .shutter { display: none !important; }
   #fade .veil-card,
-  #hub.hub-enter .topbar, #hub.hub-swap .bleft, #hub.hub-swap .left.orders,
-  #hub.hub-swap .bright, #hub.hub-swap .right.odetail, #hub.hub-swap .ocol, #hub.hub-swap .obar, #hub.hub-swap .bgo,
-  #photobar, #title.title-ret .t-board, #title.title-ret .foot,
+  #hub.hub-enter .topbar, #hub.hub-swap .bleft, #hub.hub-swap .left.orders, #hub.hub-swap .jleft,
+  #hub.hub-swap .bright, #hub.hub-swap .right.odetail, #hub.hub-swap .jright, #hub.hub-swap .ocol, #hub.hub-swap .obar, #hub.hub-swap .bgo,
+  #bleft.slot-swap #blist > :nth-child(-n+8),
+  #photobar, #brange, #brtags, #title.title-ret .t-board, #title.title-ret .foot,
   #dialog, #dialog .dtitle, #dialog .dbox, #dialog .dbox.speaker-swap canvas, #dialog .dbox.speaker-swap .who,
   .overlay.pause-ov, .overlay.pause-ov .card, .overlay.res-ov, .card.result,
   .card.result .subt, .card.result .rgot .rg, .card.result .postcard, .card.result .thankrow,
-  .card.result .thankrow .tnote, .card.result .lines, .card.result .bosstip, .card.result .btns {
+  .card.result .thankrow .tnote, .card.result .lines, .card.result .bosstip, .card.result .btns,
+  .overlay.epi, .overlay.epi .card, .overlay.epi .h, .overlay.epi .subt, .overlay.epi .epitxt, .overlay.epi .lines, .overlay.epi .btns {
     animation: none !important;
     transition-duration: 0.01s !important;
   }

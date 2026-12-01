@@ -3,46 +3,18 @@
 // A tail hangs off the rear and does one clear thing (sweep, steer, grab, a third gun...); a mantle rides the upper back
 // (wings, crest, fin, parasol) and does one clear thing too. Data and builders live here; mech.js seats them, tailfx.js runs them.
 import * as THREE from 'three';
-import { Builder } from '../gfx/build.js';
-import { Theme } from '../core/theme.js';
 import { clamp, damp, angDiff } from '../core/util.js';
 import { TM_PARTS } from './tailmantle-data.js';
 import { buildTail } from './tails.js';
+import { buildMantle, mantleTick, speciesMantle } from './mantles.js';
 export { TAIL_PARTS, MANTLE_PARTS, TM_PARTS } from './tailmantle-data.js';
 export { buildTail } from './tails.js';
+export { buildMantle, speciesMantle } from './mantles.js';
 
-const hz = () => Theme.idx === 1;
-const mkB = (/** @type {any} */ p) => new Builder(p).rigid();
 const BY = Object.fromEntries(TM_PARTS.map((p) => [p.id, p]));
 const SP_TAIL = Object.fromEntries(TM_PARTS.filter((p) => p.kind === 'tail' && p.species).map((p) => [p.species, p.id]));
 // the tail a species grows by nature, if it has one (held frames wear it without it being in their loadout)
 export const speciesTail = (sp) => (sp && SP_TAIL[sp]) || null;
-
-export function buildMantle(id, pal, mat) {
-  const p = BY[id]; if (!p || id === 'mt_none') return null;
-  const war = hz(), K = 'K', L = war ? 'SL' : 'L', G = 'G', root = new THREE.Group(), movers = [];
-  const base = mkB(pal); base.cbox(war ? K : 'woodD', 0.3, 0.07, 0.22, 0, 0.03, 0, 0.03); if (war) for (const x of [-0.11, 0.11]) base.cyl(L, 0.025, 0.025, 0.03, 6, x, 0.075, 0.07);
-  const bm = base.build(mat); bm.name = 'mantleBase'; root.add(bm);
-  const wing = (side, span, chord, col, col2, ribs) => { const g = new THREE.Group(); g.position.set(side * 0.1, 0.1, -0.02); const b = mkB(pal);
-    b.cyl(war ? K : 'woodD', 0.03, 0.022, span, 6, side * span / 2, 0.02, 0, 0, 0, Math.PI / 2);
-    for (let i = 0; i < ribs; i++) { const k = (i + 0.5) / ribs, w = chord * (1 - k * 0.55); b.cbox(i % 2 ? col2 : col, span / ribs * 0.96, 0.03, w, side * span * k, 0, -w / 2 + 0.02, 0.015); }
-    g.add(b.build(mat)); g.rotation.z = side * 0.5; root.add(g); movers.push({ node: g, side, kind: 'wing', rest: side * 0.5 }); };
-  switch (id) {
-    case 'mt_bat': for (const s of [1, -1]) wing(s, 0.62, 0.44, war ? 'PD' : 'berryD', war ? 'P' : 'berry', 3); break;
-    case 'mt_goose': for (const s of [1, -1]) wing(s, 0.9, 0.5, war ? 'P' : 'cream', war ? 'PL' : 'lettuce', 5); break;
-    case 'mt_plume': { const g = new THREE.Group(); g.position.y = 0.09; const b = mkB(pal); for (let i = -2; i <= 2; i++) b.cbox(war ? (i % 2 ? 'P' : 'PL') : (i % 2 ? 'icing' : 'cake'), 0.1, 0.62 - Math.abs(i) * 0.08, 0.036, i * 0.13, 0.31, -0.02 - Math.abs(i) * 0.044, 0.028, 0, 0, -i * 0.2); b.gball(G, 1.6, 0.045, 0, 0, 0.66, -0.02); g.add(b.build(mat)); root.add(g); movers.push({ node: g, kind: 'fan' }); break; }
-    case 'mt_dorsal': { const b = mkB(pal); b.cbox(war ? K : 'woodD', 0.08, 0.14, 0.14, 0, 0.11, -0.04, 0.02); b.cone(war ? 'P' : 'S', 0.3, 0.92, 4, 0, 0.63, -0.06, -0.24, 0, 0); if (war) b.cbox(K, 0.03, 0.38, 0.22, 0, 0.42, -0.06, 0.01); const m = b.build(mat); m.scale.x = 0.44; root.add(m); break; }
-    case 'mt_frill': { const g = new THREE.Group(); g.position.y = 0.09; const b = mkB(pal); for (let i = -3; i <= 3; i++) b.cbox(war ? (i % 2 ? 'PD' : 'tomato') : (i % 2 ? 'lettuce' : 'cheese'), 0.12, 0.42, 0.028, i * 0.11, 0.25, -0.03 - (Math.abs(i) % 2) * 0.034, 0.018, 0, 0, -i * 0.26); g.add(b.build(mat)); g.scale.set(0.55, 0.6, 1); root.add(g); movers.push({ node: g, kind: 'frill' }); break; }
-    case 'mt_shell': { const b = mkB(pal); b.cbox(war ? K : 'woodD', 0.16, 0.14, 0.18, 0, 0.11, -0.02, 0.02); for (let i = 0; i < 3; i++) b.cbox(war ? (i % 2 ? 'PD' : 'P') : (i % 2 ? 'crust' : 'toast'), 0.46 - i * 0.07, 0.13, 0.22, 0, 0.2 + i * 0.03, 0.14 - i * 0.2, 0.05, -0.08 * (i - 1), 0, 0); if (war) for (const x of [-0.15, 0.15]) b.cyl(L, 0.03, 0.03, 0.03, 6, x, 0.28, 0.14); root.add(b.build(mat)); break; }
-    case 'mt_mane': { const g = new THREE.Group(); g.position.y = 0.09; const b = mkB(pal); for (let i = 0; i < 6; i++) b.cone(war ? (i % 2 ? 'P' : 'PL') : (i % 2 ? 'cream' : 'butter'), 0.095, 0.36 - Math.abs(i - 2.5) * 0.03, 5, (i % 2 ? 0.06 : -0.06), 0.23, 0.16 - i * 0.09, -0.35, 0, (i % 2 ? -0.2 : 0.2)); g.add(b.build(mat)); root.add(g); movers.push({ node: g, kind: 'mane' }); break; }
-    case 'mt_fin': { const b = mkB(pal); for (let i = -2; i <= 2; i++) b.cbox(war ? (i % 2 ? L : 'PD') : (i % 2 ? 'cream' : 'tomato'), 0.03, 0.34, 0.26, i * 0.07, 0.24, -0.02, 0.01); root.add(b.build(mat)); break; }
-    case 'mt_sensor': { const b = mkB(pal); b.cyl(war ? K : 'wood', 0.03, 0.035, 0.5, 6, 0, 0.3, 0); const g = new THREE.Group(); g.position.y = 0.6; const hb = mkB(pal); hb.cbox(war ? 'PD' : 'pot', 0.26, 0.1, 0.12, 0, 0, 0, 0.03); hb.gbox(G, 2, 0.2, 0.05, 0.02, 0, 0, 0.065); g.add(hb.build(mat)); root.add(b.build(mat)); root.add(g); movers.push({ node: g, kind: 'spin' }); break; }
-    case 'mt_parasol': { const b = mkB(pal); b.cyl(war ? K : 'wood', 0.025, 0.03, 0.62, 6, 0, 0.36, 0); const g = new THREE.Group(); g.position.y = 0.72; const cb = mkB(pal); if (war) { cb.cyl('PD', 0.46, 0.5, 0.05, 8, 0, 0, 0); cb.gcyl(G, 1.6, 0.48, 0.48, 0.015, 8, 0, -0.032, 0); } else { cb.cone('tomato', 0.5, 0.21, 8, 0, 0.08, 0); cb.cone('cream', 0.485, 0.185, 8, 0, 0.062, 0, 0, Math.PI / 8, 0); } g.add(cb.build(mat)); root.add(b.build(mat)); root.add(g); movers.push({ node: g, kind: 'canopy' }); break; }
-    default: /* mt_banner */ { const b = mkB(pal); b.cyl(war ? K : 'wood', 0.022, 0.028, 0.86, 6, 0, 0.46, 0); b.ball(war ? G : 'butter', 0.04, 0, 0, 0.9, 0); const g = new THREE.Group(); g.position.set(0, 0.74, 0); const fb = mkB(pal); for (let i = 0; i < 3; i++) fb.cbox(war ? (i % 2 ? 'PD' : 'tomato') : ['tomato', 'butter', 'lettuce'][i], 0.03, 0.2 - i * 0.03, 0.14, 0, -0.02 - i * 0.01, -0.09 - i * 0.14, 0.01); g.add(fb.build(mat)); root.add(b.build(mat)); root.add(g); movers.push({ node: g, kind: 'flag' }); break; }
-  }
-  root.name = 'mantle';
-  return { root, movers, part: p };
-}
 
 // For shop pictures: a builder in the same shape the other parts use ({ group }), or null when the id is not ours.
 export function tmBuilder(id) {
@@ -293,13 +265,5 @@ export function tmTick(mech, dt, s) {
     }
     }
   }
-  if (M) for (const m of M.movers) {
-    const n = m.node, flare = (M.flareT = Math.max(0, (M.flareT || 0) - dt * 0.6));
-    if (m.kind === 'wing') n.rotation.z = (m.rest + m.side * (Math.sin(t * 2.4) * 0.05 - sp * 0.3 - flare * 0.35)) * live + stow * m.side * 1.45;
-    else if (m.kind === 'spin') n.rotation.y = t * 1.8;
-    else if (m.kind === 'canopy') { n.rotation.y = t * 0.5; n.scale.setScalar((1 - stow * 0.75) * (M.down ? 0.45 : 1)); }
-    else if (m.kind === 'frill') { const k = 0.55 + Math.min(1, flare * 1.6) * 0.6; n.scale.set(k * (1 - stow * 0.6), 0.6 + Math.min(1, flare * 1.6) * 0.5, 1); }
-    else if (m.kind === 'flag') n.rotation.y = Math.sin(t * 3 + 1) * 0.3 - sp * 0.4;
-    else { n.rotation.x = Math.sin(t * 2 + 0.5) * 0.04 - sp * 0.12 - flare * 0.2; n.scale.y = 1 - stow * 0.6; }
-  }
+  if (M) mantleTick(M, t, dt, sp, turn, stow, live);
 }

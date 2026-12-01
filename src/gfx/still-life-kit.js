@@ -28,8 +28,8 @@ const _ax = new THREE.Vector3();
 export function studioCleanMat(war, opts = {}) {
   const m = toonMat();
   m.userData.char.value = 0.5;
-  m.userData.rim.value = opts.rim ?? (war ? 0.24 : 0.20);
-  m.userData.rimColor.value.set(opts.rimColor ?? (war ? 0x9cd8ff : 0xffe8c4));
+  m.userData.rim.value = opts.rim ?? (war ? 0.27 : 0.23);
+  m.userData.rimColor.value.set(opts.rimColor ?? (war ? 0xa4deff : 0xffebd0));
   m.userData.war.value.set(0, 0, 0, -99);
   return m;
 }

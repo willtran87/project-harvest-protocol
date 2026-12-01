@@ -21,22 +21,23 @@
 
 .jtabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 10px 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 9px 10px;
   border-bottom: var(--border) solid var(--line);
   background: var(--bg2);
 }
 
 .jtab {
   pointer-events: auto;
+  min-width: 0;
   background: var(--bg);
   border: 2px solid var(--dim);
   border-radius: calc(var(--panel-radius) * 0.55);
-  padding: 7px 6px;
+  padding: 6px 4px;
   font-family: var(--font-head);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 12.5px;
   color: var(--ink2);
   text-transform: var(--caps);
   letter-spacing: var(--ls);
@@ -45,8 +46,14 @@
   align-items: center;
   gap: 2px;
 }
+.jtab > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 body[data-theme='horror'] .jtab {
-  font-size: 10.5px;
+  font-size: 9.5px;
   border-radius: 0;
 }
 .jtab small {
@@ -423,6 +430,291 @@ body[data-theme='horror'] .jactions .btn {
   margin: 0 0 6px;
   color: var(--ink);
 }
+.jlocked-card.jmystery {
+  max-width: 480px;
+}
+.jlocked-card .jeyebrow {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+body[data-theme='horror'] .jlocked-card .jeyebrow {
+  color: var(--accent2);
+}
+.jlocked-card .jmys-note {
+  font-size: 13.5px;
+  line-height: 1.45;
+  opacity: 0.85;
+  margin-top: 8px;
+}
+
+/* ---------- Guest Book / Threat Index (Bestiary) ---------- */
+.jbfilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px 10px;
+  border-bottom: var(--border) solid var(--line);
+  background: var(--bg2);
+}
+
+.jbchip {
+  pointer-events: auto;
+  background: var(--bg);
+  border: 1.5px solid var(--dim);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: var(--font-head);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+body[data-theme='horror'] .jbchip {
+  border-radius: 0;
+  font-size: 9.5px;
+  padding: 3px 7px;
+}
+.jbchip small {
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  font-weight: 400;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+.jbchip:hover {
+  color: var(--ink);
+  border-color: var(--accent2);
+}
+.jbchip.on {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--bg2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.jrow.jempty {
+  opacity: 0.64;
+}
+.jrow.jempty .jn {
+  letter-spacing: 0.14em;
+  color: var(--ink2);
+}
+
+.jth .jglyph {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.jbhero {
+  display: grid;
+  grid-template-columns: 124px 1fr;
+  gap: 16px;
+  align-items: start;
+  border-bottom: 2px dashed var(--dim);
+  padding-bottom: 14px;
+}
+.jbport {
+  width: 124px;
+  height: 124px;
+  border: var(--border) solid var(--line);
+  border-radius: calc(var(--panel-radius) * 0.6);
+  background: #140d14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+body[data-theme='horror'] .jbport {
+  background: #080d10;
+}
+.jbport img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.jbport .jglyph {
+  font-size: 46px;
+}
+.jbtitle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jbtitle .jeyebrow {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  font-weight: 700;
+}
+body[data-theme='horror'] .jbtitle .jeyebrow {
+  color: var(--accent2);
+}
+.jbtitle h2 {
+  margin: 0;
+  font-size: 25px;
+  line-height: 1.1;
+}
+body[data-theme='horror'] .jbtitle h2 {
+  font-size: 16px;
+  color: var(--accent2);
+}
+.jbstats {
+  margin-top: 4px;
+}
+.jbstats .jstat {
+  padding: 5px 9px;
+}
+.jbstats .jstat b {
+  font-size: 13.5px;
+}
+
+.jbsec {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.jbshead {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink2);
+  font-weight: 700;
+}
+.jblist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+.jbcard {
+  padding: 9px 12px;
+  background: var(--bg2);
+  border: 1.5px solid var(--dim);
+  border-radius: calc(var(--panel-radius) * 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.jbcard.part {
+  border-left: 4px solid var(--gold);
+}
+.jbcard.phase {
+  border-left: 4px solid var(--accent2);
+}
+.jbctop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jbctop b {
+  font-family: var(--font-head);
+  font-size: 14.5px;
+}
+body[data-theme='horror'] .jbctop b {
+  font-size: 11.5px;
+  color: var(--accent2);
+}
+.jbmark {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--dim);
+  background: var(--bg);
+  color: var(--ink2);
+  font-weight: 700;
+}
+body[data-theme='horror'] .jbmark {
+  border-radius: 0;
+  font-size: 10px;
+}
+.jbcard p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.jstage.jcounter {
+  border-style: solid;
+  border-left: 4px solid var(--good);
+}
+
+.jbstage-elite {
+  padding: 9px 12px;
+  background: var(--bg2);
+  border: 1.5px dashed var(--gold);
+  border-radius: calc(var(--panel-radius) * 0.45);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.jbstage-elite .jsk {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--gold);
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.jbstage-elite.unmet {
+  border-color: var(--dim);
+  color: var(--ink2);
+}
+.jbstage-elite.unmet .jsk {
+  color: var(--ink2);
+}
+
+.jbtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+.jbtag {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dim);
+  background: var(--bg);
+  color: var(--ink);
+}
+body[data-theme='horror'] .jbtag {
+  border-radius: 0;
+  font-size: 11px;
+}
+.jbtag.link {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.jbtag.link:hover {
+  border-color: var(--accent);
+}
+.jbtag.cleared,
+.jbtag.open {
+  border-color: var(--good);
+}
+.jbtag.gold {
+  border-color: var(--gold);
+  font-weight: 700;
+}
+.jbtag.empty,
+.jbtag.muted {
+  border-style: dashed;
+  color: var(--ink2);
+  opacity: 0.78;
+}
 
 @media (max-width: 960px) {
   .jwrap {
@@ -435,5 +727,12 @@ body[data-theme='horror'] .jactions .btn {
   .jcmap {
     width: 128px;
     height: 128px;
+  }
+  .jbhero {
+    grid-template-columns: 96px 1fr;
+  }
+  .jbport {
+    width: 96px;
+    height: 96px;
   }
 }

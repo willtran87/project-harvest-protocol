@@ -68,7 +68,7 @@ export const GROUPS = [
   { id: 'weapons', n: ['Utensils', 'Weapons'], slots: ['wl', 'wr', 'ml', 'mr'] },
   { id: 'packs', n: ['Packs', 'Packs'], slots: ['bl', 'br', 'sl', 'sr', 'ext'] },
   { id: 'tuning', n: ['Tuning', 'Tuning'], slots: ['pilot', 'dash', 'tune', 'perk'] },
-  { id: 'style', n: ['Style', 'Style'], slots: ['pattern', 'flair', 'paint'] },
+  { id: 'style', n: ['Style', 'Style'], slots: ['pattern', 'hat', 'flair', 'paint'] },
 ];
 export const groupOf = (slot) => (GROUPS.find((g) => g.slots.includes(slot)) || GROUPS[0]).id;
 export const groupSlots = (g) => (g.id === 'style' && !Theme.idx ? g.slots.filter((s) => s !== 'paint') : g.slots);
@@ -87,10 +87,17 @@ const BKIND = {
 };
 const TROLE = { guard: ['Protective', 'Guard'], move: ['Footwork', 'Mobility'], trick: ['Table Trick', 'Control'], help: ['Helpful', 'Utility'] };
 const TKIND = { sweep: 'guard', kick: 'guard', ballast: 'guard', gun: 'guard', flail: 'guard', bristle: 'guard', carve: 'move', cutback: 'move', trim: 'move', slam: 'move', snap: 'move', coolwake: 'move', tether: 'trick', veil: 'trick', autotomy: 'trick', primer: 'trick', static: 'trick', caltrop: 'trick', mend: 'help', spotter: 'help', salvage: 'help' };
-const MKIND = { plate: 'guard', screen: 'guard', glide: 'move', surge: 'move', startle: 'trick', fin: 'help', rally: 'help', sense: 'help' };
+const MKIND = {
+  plate: 'guard', carapace: 'guard', screen: 'guard', candle: 'guard', potlid: 'guard', siegebrow: 'guard', quills: 'guard',
+  glide: 'move', updraft: 'move', slipstream: 'move', surge: 'move', boiler: 'move', turbine: 'move', flywheel: 'move', siren: 'move',
+  startle: 'trick', cloche: 'trick', sundae: 'trick', bell: 'trick', censer: 'trick', drum: 'trick', prism: 'trick', hive: 'trick',
+  fin: 'help', steamsnap: 'help', rally: 'help', standard: 'help', sense: 'help', lantern: 'help', gills: 'help', tractor: 'help',
+};
+const MROLE = { prep: ['Prep', 'Handling'], infuse: ['Infusion', 'Payload'], finish: ['Finisher', 'Tactical'] };
 const THIRDS = {};
 export function roleOf(p) {
   if (p.kind === 'weapon') return WROLE[p.wk] || null;
+  if (p.kind === 'wmod') return p.wrole ? MROLE[p.wrole] || null : null;
   if (p.kind === 'back') return p.bk === 'none' ? null : BROLE[BKIND[p.bk] || 'help'];
   if (p.kind === 'tail') return p.tl ? TROLE[TKIND[p.tl] || 'help'] : null;
   if (p.kind === 'mantle') return p.mt ? TROLE[MKIND[p.mt] || 'help'] : null;
@@ -103,10 +110,15 @@ export function roleOf(p) {
 // The numbers the stat sheet shows: parts, sets, tiers, species abilities, pilot, extensions and weapon mods all applied.
 export function sheetStats(lo, pilot, exts) {
   const S = applyMods(computeStats(lo), pilot, exts), P = S.parts;
-  const critK = 1 + clamp(S.crit, 0, 1) * ((S.critMul || 2) - 1);
-  const dps = (wp, mod) => { const m = modWeapon(wp, mod); return weaponDps(m) * (m.wk === 'blade' ? S.melee : S.rof) * critK; };
-  S.dpsL = dps(P.wl, P.ml); S.dpsR = dps(P.wr, P.mr);
-  S.reach = Math.max(modWeapon(P.wl, P.ml).range || 0, modWeapon(P.wr, P.mr).range || 0) * (S.rangeMul || 1);
+  const mlW = modWeapon(P.wl, P.ml), mrW = modWeapon(P.wr, P.mr);
+  const dps = (m) => {
+    const c = clamp(S.crit + (m.handCrit || 0), 0, 1);
+    return weaponDps(m) * (m.wk === 'blade' ? S.melee : S.rof) * (1 + c * ((S.critMul || 2) - 1));
+  };
+  S.dpsL = dps(mlW); S.dpsR = dps(mrW);
+  S.heatUp = (mlW.wk === 'laser' ? mlW.heat : mlW.heat * (mlW.rate || 0) * (mlW.wk === 'blade' ? 1 : S.rof))
+    + (mrW.wk === 'laser' ? mrW.heat : mrW.heat * (mrW.rate || 0) * (mrW.wk === 'blade' ? 1 : S.rof));
+  S.reach = Math.max(mlW.range || 0, mrW.range || 0) * (S.rangeMul || 1);
   return S;
 }
 
@@ -130,6 +142,7 @@ export class UI {
   /** @type {number | undefined} */ _noteI;
   /** @type {string} */ _lastHubTab = '';
   /** @type {string} */ _lastHubTheme = '';
+  /** @type {boolean} */ _journalFromTitle = false;
   /** @type {any} */ _cineT;
   /** @type {any} */ _bleedT;
   /** @type {any} */ _audPrevT;
@@ -161,7 +174,7 @@ export class UI {
     this.overlayEl = el('<div id="overlayroot" style="position:absolute;inset:0"></div>');
     this.fadeEl = el('<div id="fade"></div>');
     this.cursor = el('<div id="cursor" class="hidden"><i></i></div>');
-    this.cineEl = el('<div id="cine" class="hidden"><div class="bar t"></div><div class="bar b"></div><div class="card"><div class="cn"></div><div class="cs"></div></div><div class="lab"></div><div class="skip">any key to skip</div></div>');
+    this.cineEl = el('<div id="cine" class="hidden"><div class="shutter"></div><div class="bar t"></div><div class="bar b"></div><div class="card"><div class="cn"></div><div class="cs"></div></div><div class="lab"></div><div class="skip">any key to skip</div></div>');
     this.root.append(this.screen, this.hudEl, this.floats, this.bannerEl, this.cineEl, this.overlayEl, this.fadeEl, this.cursor);
     this.ftPool = /** @type {any[]} */ ([]);
     for (let i = 0; i < 46; i++) { const d = el('<div class="ft hidden"></div>'); this.floats.append(d); this.ftPool.push({ d, life: 0, x: 0, y: 0, z: 0, T: 1 }); }
@@ -233,7 +246,8 @@ export class UI {
       case 'group': { const g = GROUPS.find((x) => x.id === v) || GROUPS[0]; this.hubState.group = v; this.hubState.slot = groupSlots(g)[0]; this.renderHub(); break; }
       case 'fown': this.hubState.filt.own = v; this.renderHub(); break;
       case 'fclear': this.hubState.filt = { own: 'all', sp: '', role: '' }; this.renderHub(); break;
-      case 'tab': if (v === 'missions' && this.hubState.tab === 'hangar' && this.build && this.build.go) { this.build.go(); break; } // same check as the launch button: an over-packed frame or unkept outfit changes
+      case 'tab': if (v !== 'journal') this._journalFromTitle = false;
+        if (v === 'missions' && this.hubState.tab === 'hangar' && this.build && this.build.go) { this.build.go(); break; } // same check as the launch button: an over-packed frame or unkept outfit changes
         this.hubState.tab = v; this.renderHub(); break;
       case 'slot': this.hubState.slot = v; this.hubState.group = groupOf(v); this.renderHub(); break;
       case 'layer': app.toggleLayer(); break;
@@ -252,7 +266,7 @@ export class UI {
       case 'ext': app.toggleExt(v); break;
       case 'mission': this.hubState.mission = v; this.renderHub(); break;
       case 'launch': app.launch(this.hubState.mission); break;
-      case 'totitle': app.audio.play('doorOut'); this.doorTransition('out', () => app.gotoTitle({ returning: true })); break;
+      case 'totitle': { const fromJ = !!this._journalFromTitle; this._journalFromTitle = false; app.audio.play('doorOut'); this.doorTransition(fromJ ? 'journal-out' : 'out', () => app.gotoTitle({ returning: true })); break; }
       case 'intro': app.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }))); break;
       case 'skipintro': if (app.vignette) app.vignette.finish(); break;
       case 'skip': this._endDialogue(); break;
@@ -366,7 +380,7 @@ export class UI {
       });
     });
   }
-  dipTo(work) {
+  dipTo(work, card) {
     if (this.app.hold) { work(); return; }
     const f = this.fadeEl;
     if (!f || f.querySelector('.hpl')) { work(); return; }
@@ -374,8 +388,67 @@ export class UI {
     clearTimeout(this._veilT);
     for (const n of this.screen.querySelectorAll('#title, #hub')) n.classList.add('ui-out');
     for (const n of this.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
+    f.innerHTML = card ? `<div class="veil-card ${card.cls || 'vc-slot'}" aria-hidden="true"><b>${esc(card.head)}</b><small>${esc(card.sub)}</small></div>` : '';
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
+    f.classList.add('veil-in', 'on');
+    this._veilT = setTimeout(() => {
+      if (id !== this._dipId) return;
+      work();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (id !== this._dipId || f.querySelector('.hpl')) { f.classList.remove('veil-in'); return; }
+          f.classList.remove('veil-in');
+          f.classList.add('veil-out');
+          f.classList.remove('on');
+          this._veilT = setTimeout(() => {
+            if (id === this._dipId) {
+              f.classList.remove('veil-out');
+              if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+            }
+          }, 360);
+        });
+      });
+    }, card ? 195 : 168);
+  }
+  reelTransition(label, work) {
+    if (this.app.hold) { work(); return; }
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) { work(); return; }
+    const id = (this._dipId = (this._dipId || 0) + 1);
+    clearTimeout(this._veilT);
+    for (const n of this.screen.querySelectorAll('#title, #hub')) n.classList.add('ui-out');
+    for (const n of this.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
+    const ti = Theme.idx;
+    const head = ti ? '▷ ARCHIVE REEL' : '❦ Memory Reel ❦';
+    const sub = label || (ti ? 'LOCKING TELEMETRY PLAYBACK…' : 'Dimming the lamps…');
+    f.innerHTML = `<div class="veil-card vc-reel" aria-hidden="true"><b>${esc(head)}</b><small>${esc(sub)}</small></div>`;
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
+    f.classList.add('veil-in', 'on');
+    this._veilT = setTimeout(() => {
+      if (id !== this._dipId) return;
+      work();
+      setTimeout(() => {
+        if (id !== this._dipId || f.querySelector('.hpl')) { f.classList.remove('veil-in'); return; }
+        f.classList.remove('veil-in');
+        f.classList.add('veil-out');
+        f.classList.remove('on');
+        this._veilT = setTimeout(() => {
+          if (id === this._dipId) {
+            f.classList.remove('veil-out');
+            if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+          }
+        }, 380);
+      }, 130);
+    }, 200);
+  }
+  reelReturn(work) {
+    if (this.app.hold) { work(); return; }
+    const f = this.fadeEl;
+    if (!f || f.querySelector('.hpl')) { work(); return; }
+    const id = (this._dipId = (this._dipId || 0) + 1);
+    clearTimeout(this._veilT);
     f.innerHTML = '';
-    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip');
+    f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
     f.classList.add('veil-in', 'on');
     this._veilT = setTimeout(() => {
       if (id !== this._dipId) return;
@@ -389,7 +462,7 @@ export class UI {
           this._veilT = setTimeout(() => { if (id === this._dipId) f.classList.remove('veil-out'); }, 360);
         });
       });
-    }, 168);
+    }, 170);
   }
   battleVeil(kind, on) {
     const f = this.fadeEl;
@@ -473,25 +546,38 @@ export class UI {
       });
     });
   }
-  passPreFade() {
+  passPreFade(mode = 'pass') {
     if (this.app.hold) return;
     const f = this.fadeEl;
     if (!f || f.querySelector('.hpl')) return;
     clearTimeout(this._veilT);
-    f.innerHTML = '<div class="veil-card vc-pass" aria-hidden="true"></div>';
+    if (mode === 'retry' || mode === 'retry-boss') {
+      const ti = Theme.idx, boss = mode === 'retry-boss';
+      const head = ti
+        ? (boss ? '◈ PRIORITY RE-ENGAGE' : '◈ RE-CYCLING SORTIE')
+        : (boss ? '✦ Back to the Head Table ✦' : '✦ Fresh Plate Up ✦');
+      const sub = ti
+        ? (boss ? 'STAGING AT BOSS CONTACT…' : 'RESETTING DROP TELEMETRY…')
+        : (boss ? 'Setting a fresh place…' : 'Clearing the counter…');
+      f.innerHTML = `<div class="veil-card vc-retry" aria-hidden="true"><b>${esc(head)}</b><small>${esc(sub)}</small></div>`;
+    } else {
+      f.innerHTML = '<div class="veil-card vc-pass" aria-hidden="true"></div>';
+    }
     f.classList.remove('veil-snap', 'veil-out', 'defeat-dip', 'veil-dawn');
     f.classList.add('veil-in', 'on');
   }
-  doorTransition(dir, swapFn) {
+  doorTransition(dir, swapFn, opts) {
     if (this.app.hold) { swapFn(); return; }
+    const holdOpen = !!(opts && opts.holdOpen);
     if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (holdOpen) { this.passPreFade('pass'); swapFn(); return; }
       this.dipTo(swapFn);
       return;
     }
     const id = (this._dwId = (this._dwId || 0) + 1);
     const old = this.root.querySelector('#door-wipe');
     if (old) old.remove();
-    const goingIn = dir !== 'out';
+    const goingIn = dir !== 'out' && dir !== 'journal-out';
     for (const n of this.screen.querySelectorAll('#title')) n.classList.add('door-out');
     for (const n of this.screen.querySelectorAll('#hub')) n.classList.add('ui-out');
     for (const n of this.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
@@ -499,6 +585,9 @@ export class UI {
     const MODES = {
       in: [['✦ Kitchen Open ✦', 'Step right in'], ['◈ HANGAR BAY 01', 'BULKHEAD UNLOCKED']],
       out: [['✦ Harbour Plaza ✦', 'Fresh air outside'], ['◈ ARK SURFACE', 'SEALING BAY 01']],
+      'journal-in': [['✦ Recipe Book ✦', 'Turning to our notes'], ['◈ ARCHIVE CHRONICLE', 'OPENING FIELD RECORDS']],
+      'journal-out': [['✦ Harbour Plaza ✦', 'Tucking the book away'], ['◈ ARK SURFACE', 'CLOSING CHRONICLE']],
+      'range-in': [['✦ Test Kitchen ✦', 'Warming the practice stove'], ['◈ PRACTICE RANGE', 'BAY GATES UNLOCKED']],
       'range-out': [['✦ Back to the Bench ✦', 'Practice wrapped up'], ['◈ HANGAR BAY 01', 'EXITING TEST RANGE']],
       'return-kitchen': [['✦ Back to the Kitchen ✦', 'Apron on, kettle warm'], ['◈ HANGAR BAY 01', 'SORTIE DEBRIEF FILED']],
       'return-orders': [['✦ Catering Orders ✦', 'Checking the board'], ['◈ OPS MANIFEST', 'REVIEWING DIRECTIVES']],
@@ -512,6 +601,10 @@ export class UI {
       if (id !== this._dwId || !node.isConnected) return;
       node.classList.remove('shut');
       node.classList.add('held');
+      if (holdOpen) {
+        swapFn();
+        return;
+      }
       // Stage battle teardown, Hub DOM build, and visible thumbnail pre-fill across separate opaque `held` frames
       // so the door-open reveal runs at a locked 60fps with zero pop-in or frame spikes.
       setTimeout(() => {
@@ -546,6 +639,28 @@ export class UI {
         }
       }, 65);
     }, 190);
+  }
+  releaseDoor() {
+    const node = this.root && this.root.querySelector('#door-wipe');
+    if (node) {
+      const id = this._dwId;
+      requestAnimationFrame(() => {
+        if (id !== this._dwId || !node.isConnected) return;
+        node.classList.remove('shut', 'held');
+        node.classList.add('open');
+        setTimeout(() => { if (node.isConnected) node.remove(); }, 460);
+      });
+    }
+    const f = this.fadeEl;
+    if (f && f.classList.contains('on') && !f.querySelector('.hpl')) {
+      f.classList.remove('veil-in', 'veil-snap');
+      f.classList.add('veil-out');
+      f.classList.remove('on');
+      this._veilT = setTimeout(() => {
+        f.classList.remove('veil-out');
+        if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
+      }, 360);
+    }
   }
   layerTransition(wasWar, swapFn) {
     if (this.app.hold) { swapFn(); return; }
@@ -596,7 +711,7 @@ export class UI {
     } else {
       const hub = this.screen.querySelector('#hub');
       if (hub) {
-        const sel = (includeTop ? '.topbar, ' : '') + '.bleft, .bright, .bgo, .left.orders, .ocol, .right.odetail, .obar';
+        const sel = (includeTop ? '.topbar, ' : '') + '.bleft, .bright, .bgo, .left.orders, .ocol, .right.odetail, .obar, .jwrap';
         for (const p of hub.querySelectorAll(sel)) {
           const c = /** @type {HTMLElement} */ (p.cloneNode(true));
           c.removeAttribute('id');
@@ -686,7 +801,8 @@ export class UI {
     this._cineT = setTimeout(() => this.nameCard(null), dur * 1000);
   }
   // the district the opening pass is crossing
-  cineLabel(text) { const l = this.cineEl.querySelector('.lab'); if (!l) return; l.textContent = text || ''; if (l.classList.contains('in')) { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } else l.classList.add('in'); }
+  cineLabel(text) { const l = this._cineLabEl || (this._cineLabEl = this.cineEl.querySelector('.lab')); if (!l) return; l.textContent = text || ''; if (l.classList.contains('in')) { const a = l.getAnimations && l.getAnimations()[0]; if (a) { a.currentTime = 0; a.play(); } else { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } } else l.classList.add('in'); }
+  cineCut() { if (this.app.hold) return; const sh = this._shutterEl || (this._shutterEl = this.cineEl.querySelector('.shutter')); if (sh) this._kick(sh, 'cut'); }
   // the war layer shows in the corners of the page for a blink
   bleed() { this.root.classList.add('bleed'); clearTimeout(this._bleedT); this._bleedT = setTimeout(() => this.root.classList.remove('bleed'), 150); }
   showPhoto() {
@@ -694,7 +810,14 @@ export class UI {
     this.clearScreen();
     this.screen.append(el(`<div id="photobar" class="panel"><button class="btn small" data-a="snap">${Theme.idx ? 'Capture' : 'Snap'}</button><button class="btn alt small" data-a="pose">Pose</button><button class="btn alt small" data-a="photoexit">Back</button><span>Drag to orbit and tilt · wheel to zoom · ${esc(this.keys().up)} / ${esc(this.keys().down)} raise and lower · Esc to leave</span></div>`));
   }
-  _kick(node, cls) { if (!node) return; node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
+  _kick(node, cls) {
+    if (!node) return;
+    if (!node.classList.contains(cls)) { node.classList.add(cls); return; }
+    const anims = node.getAnimations ? node.getAnimations() : null;
+    if (anims && anims.length) { for (let i = 0; i < anims.length; i++) { anims[i].currentTime = 0; anims[i].play(); } return; }
+    node.classList.remove(cls);
+    requestAnimationFrame(() => { if (node.isConnected) node.classList.add(cls); });
+  }
 
   // ---------------- hub ----------------
   showHub(tab) {
@@ -784,6 +907,10 @@ export class UI {
     else if (last && last.win && last.par) lines.push(T('Served hot and ahead of time. The regulars noticed.', 'Last sortie: under par time.'));
     else if (last && last.win && last.hp < 0.3) lines.push(T('You came back looking like a dropped trifle. Maybe something sturdier?', 'Last sortie: hull below 30% at extraction. Consider more armour.'));
     if (S.kit) lines.push(T('Head and body from the same animal. It suits you, and it is worth a little extra health.', 'Matched head and core. Full-kit bonus active.'));
+    if (s.loadout.hat === 'f_tabs_headphones') lines.push(T('Those ear-cups look remarkably familiar. Do not chew the cord.', 'C3 headset detected. Stay off my channel.'));
+    else if (s.loadout.hat && s.loadout.hat !== 'h_none' && s.loadout.flair && s.loadout.flair !== 'f_none') lines.push(T('A hat AND a banner! Somebody dressed right up for the table.', 'Headgear and unit pennant fitted. Morale noted.'));
+    else if (s.loadout.hat === 'f_chef' || s.loadout.hat === 'f_gold_toque') lines.push(T('A proper tall hat at last. Mind the doorframe on the way out.', 'Command headgear noted. Mind the bulkhead.'));
+    if (P.mantle && P.mantle.species && P.mantle.species === P.core.species) lines.push(T('Matching topper on that back! Very put-together.', 'Matched dorsal mantle fitted.'));
     if (P.bl.bk === 'none' && P.br.bk === 'none' && s.missions.m1?.cleared) lines.push(T('Your back is bare. Packs go there. Two of them, if you are greedy.', 'Both back mounts empty. Fit a back unit.'));
     if (s.exts.length < extSlots(s.loadout) && s.owned.some((id) => EXTS[id] && !s.exts.includes(id))) lines.push(T('There is an empty pocket on that frame and an extra sitting in the pantry.', 'Open extension socket and unused extension in stock.'));
     const melee = P.wl.wk === 'blade' || P.wr.wk === 'blade';
@@ -911,9 +1038,15 @@ export class UI {
       </div>
       <div class="panel help" id="h-help"><b>${esc(K.up + K.left + K.down + K.right)}</b> move · <b>Mouse</b> aim<br><b>LMB / RMB</b> ${L('utensils', 'weapons')} · <b>${esc(K.sprint)}</b> ${L('hustle', 'sprint')} · <b>${esc(K.dash)}</b> dash<br><b>${esc(K.special)}</b> ${L('driver', 'pilot')} special · <b>${esc(K.packL)}</b> / <b>${esc(K.packR)}</b> ${L('packs', 'back units')}<br><b>${esc(K.vent)}</b> ${L('cool off', 'vent heat')} · <b>Esc</b> pause</div>`;
     const q = (/** @type {string} */ id) => /** @type {any} */ (this.hudEl.querySelector(id));
+    const slot = (/** @type {any} */ el) => {
+      if (!el) return null;
+      el._i = el.querySelector('i'); el._n = el.querySelector('.n'); el._gh = el.querySelector('.gh');
+      el._cdn = el.querySelector('.cdn'); el._bn = el.querySelector('.bn'); el._nm = el.querySelector('.nm');
+      return el;
+    };
     this.h = /** @type {any} */ ({
-      goal: q('#h-goal'), timer: q('#h-timer'), prog: q('#h-prog'), boss: q('#h-boss'), mini: q('#h-mini'), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'),
-      buffs: q('#h-buffs'), tut: q('#h-tut'), arrows: /** @type {HTMLElement[]} */ ([...this.hudEl.querySelectorAll('.tarrow')]), spec: q('#h-spec'), hp: q('#h-hp'), en: q('#h-en'), ht: q('#h-ht'), wl: q('#h-wl'), wr: q('#h-wr'), dash: q('#h-dash'), back: [q('#h-back0'), q('#h-back1')], help: q('#h-help'),
+      goal: q('#h-goal'), timer: q('#h-timer'), prog: slot(q('#h-prog')), boss: slot(q('#h-boss')), mini: slot(q('#h-mini')), map: q('#h-map').getContext('2d'), scrap: q('#h-scrap'), scrapSpan: q('#h-scrap span'), vitals: q('.vitals'),
+      buffs: q('#h-buffs'), tut: q('#h-tut'), arrows: /** @type {HTMLElement[]} */ ([...this.hudEl.querySelectorAll('.tarrow')]), spec: slot(q('#h-spec')), hp: slot(q('#h-hp')), en: slot(q('#h-en')), ht: slot(q('#h-ht')), wl: slot(q('#h-wl')), wr: slot(q('#h-wr')), dash: slot(q('#h-dash')), back: [slot(q('#h-back0')), slot(q('#h-back1'))], help: q('#h-help'),
     });
     this.helpT = this.app.save.missions.m1?.cleared ? 6 : 9;
     this.mapT = 0; this.buffT = 0; this.buffKey = ''; this._ha = {};
@@ -940,20 +1073,22 @@ export class UI {
     const h = this.h;
     if (!h) return;
     const p = game.player, O = game.obj, ti = Theme.idx;
-    const bar = (node, frac, text) => { node.querySelector('i').style.width = clamp(frac * 100, 0, 100) + '%'; if (text !== undefined) node.querySelector('.n').textContent = text; };
+    const setW = (el, pct) => { const s = pct + '%'; if (el && el._w !== s) { el._w = s; el.style.width = s; } };
+    const setT = (el, txt) => { const s = String(txt); if (el && el._t !== s) { el._t = s; el.textContent = s; } };
+    const bar = (node, frac, text) => { setW(node._i, clamp(frac * 100, 0, 100)); if (text !== undefined) setT(node._n, text); };
     bar(h.hp, p.hp / p.maxHp, Math.ceil(p.hp) + (p.barrier > 0.5 ? ' +' + Math.ceil(p.barrier) : ''));
     const sr = p.specCd <= 0 ? 1 : 1 - clamp(p.specCd / p.pilot.cd, 0, 1);
-    h.spec.querySelector('i').style.width = sr * 100 + '%'; h.spec.classList.toggle('ready', sr >= 1);
-    h.spec.querySelector('.cdn').textContent = p.specCd > 0 ? Math.ceil(p.specCd) + 's' : (ti ? 'Pilot' : 'Driver');
-    h.dash.querySelector('.cdn').textContent = p.dashCd > 0.35 ? p.dashCd.toFixed(1) + 's' : '';
+    setW(h.spec._i, sr * 100); h.spec.classList.toggle('ready', sr >= 1);
+    setT(h.spec._cdn, p.specCd > 0 ? Math.ceil(p.specCd) + 's' : (ti ? 'Pilot' : 'Driver'));
+    setT(h.dash._cdn, p.dashCd > 0.35 ? p.dashCd.toFixed(1) + 's' : '');
     h.hp.classList.toggle('low', p.hp / p.maxHp < 0.25);
     bar(h.en, p.energy / p.maxEnergy, Math.floor(p.energy));
     bar(h.ht, p.heat / p.heatCap, p.overheated ? w('overheat') : p.ventT > 0 ? w('venting') : Math.floor((p.heat / p.heatCap) * 100) + '%');
     h.ht.classList.toggle('over', p.overheated);
-    const ws = (node, g) => { const r = g.ready; node.querySelector('i').style.width = clamp(r, 0, 1) * 100 + '%'; node.classList.toggle('ready', r >= 1); };
+    const ws = (node, g) => { const r = g.ready; setW(node._i, clamp(r, 0, 1) * 100); node.classList.toggle('ready', r >= 1); };
     ws(h.wl, p.guns[0]); ws(h.wr, p.guns[1]);
     const dr = p.dashCd <= 0 ? 1 : 1 - clamp(p.dashCd / (p.stats.dash.time + 0.25 * clamp((p.stats.dash.cd || 0.9) / 0.9, 0.4, 2.6)), 0, 1); // same gap as player.js
-    h.dash.querySelector('i').style.width = dr * 100 + '%';
+    setW(h.dash._i, dr * 100);
     h.dash.classList.toggle('ready', dr >= 1 && p.energy >= p.stats.dash.cost);
     for (let i = 0; i < 2; i++) {
       const el = h.back[i]; if (!el) continue;
@@ -961,10 +1096,10 @@ export class UI {
       let r = 1;
       if (b.bk === 'shield') r = p.shieldBreak > 0 ? 0 : p.energy / p.maxEnergy;
       else if (b.cd) r = p.backCds[i] <= 0 ? 1 : 1 - clamp(p.backCds[i] / effCd, 0, 1);
-      el.querySelector('i').style.width = r * 100 + '%'; el.classList.toggle('ready', r >= 1 && (maxCh === 0 || p.chargesArr[i] > 0));
+      setW(el._i, r * 100); el.classList.toggle('ready', r >= 1 && (maxCh === 0 || p.chargesArr[i] > 0));
       const cdLeft = b.cd && b.bk !== 'shield' && p.backCds[i] > 0 ? Math.ceil(p.backCds[i]) + 's' : '';
       const chTxt = maxCh > 0 ? '×' + p.chargesArr[i] + ' ' : '';
-      el.querySelector('.bn').textContent = chTxt + (cdLeft || (maxCh > 0 ? '' : r >= 1 && b.bk !== 'none' ? L('ready', 'RDY') : ''));
+      setT(el._bn, chTxt + (cdLeft || (maxCh > 0 ? '' : r >= 1 && b.bk !== 'none' ? L('ready', 'RDY') : '')));
     }
     { // the goal with its distance, and the sub-goal on a line of its own
       const gl = this._goal, gd = gl && game.state === 'play' ? '  · ' + Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m' : '' /* (kept together: the unit used to wrap onto a line of its own) */, gt = O.text + gd;
@@ -973,27 +1108,27 @@ export class UI {
       if (h.sub && h.sub._t !== (O.sub || '')) { h.sub._t = O.sub || ''; h.sub.textContent = O.sub || ''; h.sub.style.display = O.sub ? '' : 'none'; }
     }
     { const st = (game.content && game.content.sideText) || ''; if (!h.side && h.goal.parentNode) { h.side = document.createElement('div'); h.side.className = 'sidegoal'; h.side.style.cssText = 'font-size:11px;opacity:.85;margin-top:3px;white-space:normal;max-width:520px'; h.goal.parentNode.appendChild(h.side); } if (h.side && h.side._t !== st) { h.side._t = st; h.side.textContent = st; h.side.style.display = st ? '' : 'none'; } }
-    if (O.timer !== null) { h.timer.classList.remove('hidden'); h.timer.textContent = fmtTime(Math.ceil(O.timer)); }
-    if (O.progress !== null) { h.prog.classList.remove('hidden'); h.prog.querySelector('i').style.width = clamp(O.progress, 0, 1) * 100 + '%'; }
+    if (O.timer !== null) { h.timer.classList.remove('hidden'); setT(h.timer, fmtTime(Math.ceil(O.timer))); }
+    if (O.progress !== null) { h.prog.classList.remove('hidden'); setW(h.prog._i, clamp(O.progress, 0, 1) * 100); }
     const boss = game.dyingBoss || (game.boss && game.boss.alive ? game.boss : game.convoy && game.convoy.alive ? game.convoy : game.tactics ? game.tactics.barTarget() : null);
     h.boss.classList.toggle('hidden', !boss);
     if (boss) h.boss.classList.toggle('target', !(boss.isBoss === true || (boss.def && boss.def.boss) || boss === game.dyingBoss) || (game.runners || []).includes(boss)); // the full bar is for bosses: a courier, the convoy or a guard gets the compact tracker
     { // a mini-boss met while a boss or the convoy owns the main bar gets a compact bar of its own underneath
       const mb = game.tactics && game.tactics.barTarget ? game.tactics.barTarget() : null, show = mb && boss && mb !== boss && mb.alive !== false;
-      if (h.mini) { h.mini.classList.toggle('hidden', !show); if (show) { h.mini.querySelector('.nm').textContent = tx(mb.name); h.mini.querySelector('i').style.width = clamp(mb.hp / mb.maxHp, 0, 1) * 100 + '%'; } }
+      if (h.mini) { h.mini.classList.toggle('hidden', !show); if (show) { setT(h.mini._nm, tx(mb.name)); setW(h.mini._i, clamp(mb.hp / mb.maxHp, 0, 1) * 100); } }
     }
-    if (boss) { h.boss.querySelector('.nm').textContent = tx(boss.name); const i = h.boss.querySelector('i'); i.style.width = clamp(boss.hp / boss.maxHp, 0, 1) * 100 + '%'; i.style.background = boss.team === 0 ? 'var(--good)' : ''; }
-    h.scrap.querySelector('span').textContent = Math.round(game.stats.scrap) + (p.combo > 0 ? '  ×' + p.combo : '');
+    if (boss) { setT(h.boss._nm, tx(boss.name)); const i = h.boss._i; setW(i, clamp(boss.hp / boss.maxHp, 0, 1) * 100); const bgc = boss.team === 0 ? 'var(--good)' : ''; if (i._bg !== bgc) { i._bg = bgc; i.style.background = bgc; } }
+    setT(h.scrapSpan, Math.round(game.stats.scrap) + (p.combo > 0 ? '  ×' + p.combo : ''));
     { // the HUD reacts: bars jolt when you are hit, slots flare when they come ready, numbers pop when they jump
-      const A = this._ha || (this._ha = {}), f = p.hp / p.maxHp, gh = h.hp.querySelector('.gh');
-      if (gh) gh.style.width = clamp(f * 100, 0, 100) + '%';
-      { const vt = h.hp.closest('.vitals'); if (vt) vt.classList.toggle('tired', f < 0.3); }
-      if (A.hp !== undefined && f < A.hp - 0.004) { const v = h.hp.closest('.vitals'); this._kick(v, A.hp - f > 0.07 ? 'hitbig' : 'hit'); this._kick(h.hp.querySelector('.n'), 'pop'); }
+      const A = this._ha || (this._ha = {}), f = p.hp / p.maxHp, gh = h.hp._gh;
+      if (gh) setW(gh, clamp(f * 100, 0, 100));
+      if (h.vitals) h.vitals.classList.toggle('tired', f < 0.3);
+      if (A.hp !== undefined && f < A.hp - 0.004) { this._kick(h.vitals, A.hp - f > 0.07 ? 'hitbig' : 'hit'); this._kick(h.hp._n, 'pop'); }
       A.hp = f;
       h.en.classList.toggle('low', p.energy / p.maxEnergy < 0.18); h.ht.classList.toggle('hot', !p.overheated && p.heat / p.heatCap > 0.8);
       const slots = [['spec', h.spec], ['dash', h.dash], ['b0', h.back[0]], ['b1', h.back[1]]];
       for (const [k, n] of slots) { if (!n) continue; const r = n.classList.contains('ready'); if (r && A[k] === false) this._kick(n, 'flare'); A[k] = r; }
-      if (boss) { const bf = boss.hp / boss.maxHp, bg = h.boss.querySelector('.gh'); if (bg) bg.style.width = clamp(bf * 100, 0, 100) + '%'; if (A.boss !== undefined && A.bossId === boss && bf < A.boss - 0.012) this._kick(h.boss, 'hit'); A.boss = bf; A.bossId = boss; }
+      if (boss) { const bf = boss.hp / boss.maxHp, bg = h.boss._gh; if (bg) setW(bg, clamp(bf * 100, 0, 100)); if (A.boss !== undefined && A.bossId === boss && bf < A.boss - 0.012) this._kick(h.boss, 'hit'); A.boss = bf; A.bossId = boss; }
       const sc = Math.round(game.stats.scrap); if (A.sc !== undefined && sc > A.sc) this._kick(h.scrap, 'pulse'); A.sc = sc;
       if (A.goal !== undefined && A.goal !== O.text) this._kick(h.goal, 'pop'); A.goal = O.text;
     }
@@ -1176,7 +1311,15 @@ export class UI {
       g.setLineDash([]);
     }
     g.fillStyle = ti ? '#1d3a2c' : '#c9b79a';
-    for (const o of W.obstacles) { if (!o.alive || o.h < 1.2 || o.kind === 'gap') continue; const [oa, ob] = P(o.x, o.z); g.fillRect(oa - 1, ob - 1, 2, 2); }
+    const maxOb = R * 1.45, kRx = k * rx / rl, kRz = k * rz / rl, kUx = k * ux / ul, kUz = k * uz / ul;
+    for (const o of W.obstacles) {
+      if (!o.alive || o.h < 1.2 || o.kind === 'gap') continue;
+      const dx = o.x - p.x, dz = o.z - p.z;
+      if (dx > maxOb || dx < -maxOb || dz > maxOb || dz < -maxOb) continue;
+      const oa = c + dx * kRx + dz * kRz, ob = c - dx * kUx - dz * kUz;
+      if (oa < -1 || ob < -1 || oa > S + 1 || ob > S + 1) continue;
+      g.fillRect(oa - 1, ob - 1, 2, 2);
+    }
     // border landmarks: docks, gates and tunnel mouths, and any boats on the lanes
     g.fillStyle = ti ? '#7fd8b0' : '#8a5a3a'; for (const gw of W.gateways || []) { const [oa, ob] = P(gw.x, gw.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillRect(oa - 1.5, ob - 1.5, 3, 3); }
     // the compass ring: skyline landmarks (a tower mark) and the border building (a house), pinned to the rim when out of range (world.borderMarks, structures.js)
@@ -1257,14 +1400,16 @@ export class UI {
   // ---------------- overlays ----------------
   showPause() {
     const sub = !!this._wasPaused;
-    this.overlayEl.innerHTML = '';
+    for (const n of [...this.overlayEl.querySelectorAll('.overlay')]) n.remove();
     this._wasPaused = true;
-    const st = this.app.save.settings;
+    const inRange = !!this.app.rangeMode;
+    const retryLbl = inRange ? L('Reset', 'Reset') : w('retry');
+    const exitLbl = inRange ? L('Back to the kitchen', 'Return to bay') : (Theme.idx ? 'Abort' : 'Go Home');
     this.overlayEl.append(el(`<div class="overlay pause-ov ${sub ? 'sub' : ''}"><div class="panel card">
       <h1 class="h">${esc(w('paused'))}</h1><div class="subt">${esc(tx(this.app.battle.mission.goal))}</div>
       ${Theme.idx || this.pauseSettings ? '' : this._noteHtml()}
       ${this.pauseGuide ? this.hudx.guideHtml() : this.pauseSettings ? `<div class="setwrap" style="margin:0 auto 14px">${this._settingsHtml(false)}</div>` : `<div class="pausekeys">${(() => { const k = this.keys(); return [[k.up + k.left + k.down + k.right, 'Move'], ['LMB / RMB', L('Utensils', 'Weapons')], [k.dash, 'Dash'], [k.special, L('Driver special', 'Pilot special')], [k.packL + ' / ' + k.packR, L('Packs', 'Back units')], [k.vent, L('Cool off', 'Vent heat')]].map(([a, b]) => `<span class="kcap">${esc(a)}</span><span>${esc(b)}</span>`).join(''); })()}</div>`}
-      <div class="btns"><button class="btn" data-a="resume">Resume</button><button class="btn alt" data-a="psettings">${this.pauseSettings ? 'Back' : Theme.idx ? 'Calibration' : 'Settings'}</button><button class="btn alt" data-a="guide">${this.pauseGuide ? 'Back' : Theme.idx ? 'Field guide' : 'Guide'}</button><button class="btn alt" data-a="retry">${esc(w('retry'))}</button><button class="btn danger" data-a="abort">${Theme.idx ? 'Abort' : 'Go Home'}</button></div>
+      <div class="btns"><button class="btn" data-a="resume">Resume</button><button class="btn alt" data-a="psettings">${this.pauseSettings ? 'Back' : Theme.idx ? 'Calibration' : 'Settings'}</button><button class="btn alt" data-a="guide">${this.pauseGuide ? 'Back' : Theme.idx ? 'Field guide' : 'Guide'}</button><button class="btn alt" data-a="retry">${esc(retryLbl)}</button><button class="btn danger" data-a="abort">${esc(exitLbl)}</button></div>
     </div></div>`));
     document.body.classList.remove('battle'); this.cursor.classList.add('hidden');
   }
@@ -1275,7 +1420,7 @@ export class UI {
     if (ov && !this.app.hold) {
       ov.classList.add('out');
       setTimeout(() => { if (ov.isConnected) ov.remove(); }, 150);
-    } else this.overlayEl.innerHTML = '';
+    } else if (ov) ov.remove();
   }
 
   showResult(r, onContinue) {
@@ -1319,10 +1464,23 @@ export class UI {
         return `<div class="war-brief"><b>T.A.B.S. //</b> <span>${esc(tLine)}</span></div>`;
       })()
       : '';
-    this.overlayEl.append(el(`<div class="overlay res-ov ${r.win ? 'win' : 'lose'}"><div class="panel card result">
+    let thankHtml = '';
+    if (!ti && r.win) {
+      const says = ['Would queue again.', 'Compliments to the chef!', 'Lively atmosphere. Bring a napkin.', 'Generous portions.', 'Best lunch rush in years.', 'Everyone left full.'][(Math.random() * 6) | 0];
+      const S = r.stats || {}, notes = [[says, 'a stallholder']];
+      // before the dream breaks the market shows every sleeper waking; after it, the picture still does, and Tabs says what it is
+      if (S.kills > 0) notes.push(this.app.save.broke ? ['The picture has all ' + S.kills + ' of them waking. I count only the ones somebody has walked to.', 'Tabs'] : [WOKE_NOTES[(Math.random() * WOKE_NOTES.length) | 0], S.kills === 1 ? 'the one you woke' : 'one of the ' + S.kills + ' you woke']);
+      if (S.side && S.side.done) notes.push(['And you did the extra thing. Nobody asked twice.', 're: ' + S.side.name]);
+      if (Number.isFinite(S.tidy)) notes.push(S.tidy >= 80 ? ['The stalls barely noticed. Lovely work.', 'the market committee'] : (S.mess || 0) >= 40 ? ['We will be sweeping until Thursday. Still: thank you.', 'the market committee'] : ['A little flour on the floor. It happens.', 'the market committee']);
+      if (S.secret) notes.push(['You found the hidden pantry. I had forgotten where I put it.', 'Tabs']);
+      const fill = Math.max(8, Math.min(100, Math.round((r.total / 2600) * 100)));
+      thankHtml = `<div class="thankrow"><div class="notes"><div class="stamp">Thank you!</div>${notes.slice(0, 4).map(([t, by], i) => `<div class="tnote" style="--i:${i};--r:${[-1.2, 0.9, -0.5, 1.4][i]}deg"><i>“${esc(t)}”</i><span>— ${esc(by)}</span></div>`).join('')}</div><div class="tipjar"><div class="jar"><div class="fill" style="height:${fill}%;transform:translateY(100%)"></div><span>+${r.total.toLocaleString()}</span></div><small>tip jar</small></div></div>`;
+    }
+    this.overlayEl.append(el(`<div class="overlay res-ov ${r.win ? 'win' : 'lose'}"><div class="panel card result${thankHtml ? ' thanks' : ''}">
       ${warKicker}
       <h1 class="h ${r.win ? '' : 'bad'}">${esc(r.win ? w('win') : w('lose'))}</h1>
       <div class="subt">${esc(r.sub)}</div>
+      ${thankHtml}
       ${warBrief}
       ${gotHtml}
       ${r.postcard ? `<div class="postcard"><img src="${r.postcard}" alt=""><span>${esc(r.cap || '')}</span></div>` : ''}
@@ -1339,19 +1497,7 @@ export class UI {
       setTimeout(() => this.app.audio.play('teletick', { pitch: 1.22 }), 540);
     }
     if (!ti && r.win) {
-      const says = ['Would queue again.', 'Compliments to the chef!', 'Lively atmosphere. Bring a napkin.', 'Generous portions.', 'Best lunch rush in years.', 'Everyone left full.'][(Math.random() * 6) | 0];
-      const sub = this.overlayEl.querySelector('.subt'), card = this.overlayEl.querySelector('.card'), S = r.stats || {};
-      // a thank-you card: notes from the stallholders and from the ones you woke, and a tip jar that fills with the payout
-      const notes = [[says, 'a stallholder']];
-      // before the dream breaks the market shows every sleeper waking; after it, the picture still does, and Tabs says what it is
-      if (S.kills > 0) notes.push(this.app.save.broke ? ['The picture has all ' + S.kills + ' of them waking. I count only the ones somebody has walked to.', 'Tabs'] : [WOKE_NOTES[(Math.random() * WOKE_NOTES.length) | 0], S.kills === 1 ? 'the one you woke' : 'one of the ' + S.kills + ' you woke']);
-      if (S.side && S.side.done) notes.push(['And you did the extra thing. Nobody asked twice.', 're: ' + S.side.name]);
-      if (Number.isFinite(S.tidy)) notes.push(S.tidy >= 80 ? ['The stalls barely noticed. Lovely work.', 'the market committee'] : (S.mess || 0) >= 40 ? ['We will be sweeping until Thursday. Still: thank you.', 'the market committee'] : ['A little flour on the floor. It happens.', 'the market committee']);
-      if (S.secret) notes.push(['You found the hidden pantry. I had forgotten where I put it.', 'Tabs']);
-      const fill = Math.max(8, Math.min(100, Math.round((r.total / 2600) * 100)));
-      if (card) card.classList.add('thanks');
-      if (sub) sub.insertAdjacentHTML('afterend', `<div class="thankrow"><div class="notes"><div class="stamp">Thank you!</div>${notes.slice(0, 4).map(([t, by], i) => `<div class="tnote" style="--i:${i};--r:${[-1.2, 0.9, -0.5, 1.4][i]}deg"><i>“${esc(t)}”</i><span>— ${esc(by)}</span></div>`).join('')}</div><div class="tipjar"><div class="jar"><div class="fill" style="height:0%"></div><span>+${r.total.toLocaleString()}</span></div><small>tip jar</small></div></div>`);
-      const fl = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.tipjar .fill')); if (fl) setTimeout(() => { fl.style.height = fill + '%'; this.app.audio.play('coin'); setTimeout(() => this.app.audio.play('coin'), 180); setTimeout(() => this.app.audio.play('coin'), 360); }, 350);
+      const fl = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.tipjar .fill')); if (fl) setTimeout(() => { fl.style.transform = 'translateY(0)'; this.app.audio.play('coin'); setTimeout(() => this.app.audio.play('coin'), 180); setTimeout(() => this.app.audio.play('coin'), 360); }, 350);
       // now and then the ledger shows the wrong word for a moment
       const first = /** @type {HTMLElement | null} */ (this.overlayEl.querySelector('.lines span'));
       if (first && Math.random() < 0.4) { const keep = first.textContent; first.textContent = 'Sleepers woken'; first.style.color = '#a01818'; setTimeout(() => { first.textContent = keep; first.style.color = ''; }, 360); }
@@ -1390,6 +1536,13 @@ export class UI {
     this.overlayEl.append(n);
     document.body.classList.add('talking');
     const done = this.onContinue; this.onContinue = () => { document.body.classList.remove('talking'); done && done(); };
+  }
+  closeOverlayThen(work) {
+    if (this.app.hold) { work(); return; }
+    const ov = this.overlayEl.querySelector('.overlay.res-ov, .overlay.epi');
+    if (!ov) { work(); return; }
+    ov.classList.add('closing');
+    setTimeout(() => work(), 185);
   }
 
   reveal(onDone) {

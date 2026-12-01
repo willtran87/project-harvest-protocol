@@ -226,6 +226,16 @@ class Harness {
 // Put a built harness on a frame: one skinned mesh (two with Chorus wires) following the parts in `bones`.
 function attach(m, mat, D, bones, own) {
   const root = m.root, skeleton = new THREE.Skeleton(bones, D.inv.map((x) => x.clone()));
+  const baseUp = THREE.Skeleton.prototype.update;
+  let uploaded = false, lx = NaN, ly = NaN, lz = NaN, lastRid = 0;
+  skeleton.update = function () {
+    const rid = /** @type {any} */ (THREE.Skeleton)._hpRenderId || 0;
+    if (rid > 0 && rid === lastRid) return;
+    const re = root.matrixWorld.elements;
+    if (m._lag && uploaded && re[12] === lx && re[13] === ly && re[14] === lz) { lastRid = rid; return; }
+    baseUp.call(this);
+    uploaded = true; lx = re[12]; ly = re[13]; lz = re[14]; lastRid = rid;
+  };
   const mk = (src, material) => {
     const geo = own ? src : src.clone(), sm = new THREE.SkinnedMesh(geo, material); sm.bind(skeleton, IDENT); sm.castShadow = false; sm.receiveShadow = true; sm.name = 'wireHarness'; sm.userData.hpWires = true;
     // a fixed, generous sphere in the frame's own space: the pose changes, the reach does not
@@ -254,12 +264,13 @@ export function* wireSteps(m, pal, mat) {
   m.wires = null; m.chorusWires = null;
   if (!WIRES.on || !Theme.idx) return;
   // a frame that is not the player's own is one of many built from the same parts: reuse what the first one worked out
-  const L0 = m.loadout, tlKey = m.tail && m.tail.part ? m.tail.part.id : '';
-  const key = !m.useTiers && !WIRES.dry && !WIRES.nocache ? [m.hostile ? 1 : 0, L0.core, L0.head, L0.arms, L0.legs, L0.wl, L0.wr, L0.bl, L0.br, L0.sl, L0.sr, L0.flair, L0.pattern, tlKey].join('|') : null, hit = key && CACHE.get(key);
+  const L0 = m.loadout, tlKey = m.tail && m.tail.part ? m.tail.part.id : '', mtKey = m.mantle && m.mantle.part ? m.mantle.part.id : '';
+  const key = !m.useTiers && !WIRES.dry && !WIRES.nocache ? [m.hostile ? 1 : 0, L0.core, L0.head, L0.arms, L0.legs, L0.wl, L0.wr, L0.bl, L0.br, L0.sl, L0.sr, L0.hat, L0.flair, L0.pattern, tlKey, mtKey].join('|') : null, hit = key && CACHE.get(key);
   if (hit) {
     const bones = hit.boneKeys.map((k) => { const d = wireNode(m, k); return d && d.node && d.node.parent ? d.node : null; });
     if (bones.every(Boolean)) {
       for (const [k, g] of hit.parts) { const d = wireNode(m, k); if (!d || !d.node) continue; const b = new Builder(pal); b.solid = [g.clone()]; try { fuse(d.node, b, mat, d.skip); } catch (e) { report('wires:fuseHit', e); /* decoration only */ } yield; }
+      yield;
       finish(m, mat, hit.D, bones, hit.ends, Math.random() * 6, false, hit.dbg); return;
     }
   }
@@ -310,7 +321,7 @@ export function* wireSteps(m, pal, mat) {
   yield;
 
   // ---- the head: neck bundle, aerials ----
-  const Hd = m.head.group, head = part('head', Hd, (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o));
+  const Hd = m.head.group, head = part('head', Hd, (o) => o.name === 'tierCrest' || o.name === 'headWear' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o));
   yield;
   if (head) {
     const S = head.S, hh = head.h[1], cx = (S.min[0] + S.max[0]) / 2, hk = m.headK || 1;
@@ -411,6 +422,20 @@ export function* wireSteps(m, pal, mat) {
     });
   }
 
+  // ---- mantle: dorsal signal/power bundle from the upper hull into the mantle mounting collar ----
+  if (full && m.mantle && m.mantle.root) {
+    const mb = m.mantle.root.getObjectByName('mantleBase');
+    if (mb) {
+      yield;
+      safe(() => {
+        const mp = part('mantle', mb); if (!mp) return;
+        const mS = mp.S, m1 = at(mp, V((mS.min[0] + mS.max[0]) * 0.5, (mS.min[1] + mS.max[1]) * 0.5, mS.min[2] - 0.08), 0.035); if (!m1) return;
+        const b2 = near(body, V(m1.p.x, m1.p.y - 0.18, m1.p.z - 0.16), 0.035, 0.8);
+        if (b2 && b2.p.distanceTo(m1.p) > 0.1) H.link(b2, m1, 'bundle', { slack: 0.32, sway: 0.08 });
+      });
+    }
+  }
+
   // ---- a held frame: the Chorus's own wires, pale and lit, into the skull and the pilot's seat ----
   if (m.hostile && head) safe(() => { const S = body.S, hS = head.S, hcx = (hS.min[0] + hS.max[0]) / 2;
     const node = snap(S, V((S.min[0] + S.max[0]) / 2, y0 + bh * 0.9, S.min[2] - 0.3), 1.5); if (!node) return;
@@ -438,7 +463,7 @@ export function* wireSteps(m, pal, mat) {
 
 function finish(m, mat, D, bones, ends, t0, own, dbg) {
   const built = D ? attach(m, mat, D, bones, own) : null;
-  const guard = [m.core.group, m.head.group, m.arms[0].pivot, m.arms[1].pivot, m.legs.group, m.tail && m.tail.root].filter(Boolean).map((n) => [n, n.parent]);
+  const guard = [m.core.group, m.head.group, m.arms[0].pivot, m.arms[1].pivot, m.legs.group, m.tail && m.tail.root, m.mantle && m.mantle.root].filter(Boolean).map((n) => [n, n.parent]);
   const W = (m.wires = { mesh: built && built.mesh, glow: built && built.glow, gmat: built && built.gmat, cnt: built ? built.cnt : null, tips: built ? built.tips : [[], []], mids: built ? built.mids : [], ends, dbg,
     stage: -1, t: t0, sparkT: 1, hitCd: 0, lastFlash: 0, dead: false,
     release() { this.dead = true; for (const k of ['mesh', 'glow']) { const o = this[k]; if (o) { if (o.parent) o.parent.remove(o); o.geometry.dispose(); } this[k] = null; } if (built && built.skeleton) built.skeleton.dispose(); if (this.gmat) this.gmat.dispose(); },
@@ -466,6 +491,10 @@ const spark = (s, n, speed) => { const fx = WIRES.fx && WIRES.fx.deref(); if (!f
 export function wireTick(m, dt) {
   const W = m.wires; if (!W || W.dead || !W.mesh) return;
   const frac = 1 - (m.hurt || 0), st = frac < 0.33 ? 2 : frac < 0.66 ? 1 : 0;
+  if (m.lod > 0 && st === W.stage && st === 0 && !(m.flash > W.lastFlash + 0.2)) {
+    W.t += dt; W.hitCd -= dt; W.lastFlash = m.flash;
+    return;
+  }
   if (st !== W.stage) { const was = W.stage; setStage(m, st); if (st > was && was >= 0) for (let k = Math.max(0, was); k < st; k++) for (const s of W.tips[k]) spark(s, 7, 8); }
   W.t += dt;
   const ch = m.chorusWires; if (ch && ch.dark < 1) { const p = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(W.t * 4.4)) * (0.8 + 0.2 * Math.sin(W.t * 0.83 + 1)); /* a steady, obvious beat that never drops to dull: at its low point the pink must still read as the lit accent */ ch.material.color.setScalar(p * (1 - ch.dark) + 0.05 * ch.dark); }
@@ -487,9 +516,10 @@ const chassisNode = (m) => (m.legs.hover && m.legs.hover.float && m.legs.hover.f
 export function wireNode(m, key) {
   const [a, b] = key.split('.');
   if (a === 'core') return { node: m.core.group };
-  if (a === 'head') return { node: m.head.group, skip: (o) => o.name === 'tierCrest' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o) };
+  if (a === 'head') return { node: m.head.group, skip: (o) => o.name === 'tierCrest' || o.name === 'headWear' || m.eyes.some((e) => e.n === o) || (m.mouths || []).includes(o) };
   if (a === 'legs') return { node: chassisNode(m) };
   if (a === 'tail') return m.tail && m.tail.segs && m.tail.segs[0] ? { node: m.tail.segs[0], skip: (o) => o === (m.tail.segs[1] || null) } : null;
+  if (a === 'mantle') { const mb = m.mantle && m.mantle.root && m.mantle.root.getObjectByName('mantleBase'); return mb ? { node: mb } : null; }
   if (a.startsWith('back')) return { node: m.backs[+a.slice(4)].group, skip: (o) => !!(o.userData && o.userData.moving) };
   if (a.startsWith('arm')) { const A = m.arms[+a.slice(3)]; return b === 'upper' ? { node: A.upper, skip: (o) => o === A.elbow } : b === 'fore' ? { node: A.elbow, skip: (o) => o === A.hand } : b === 'weapon' ? { node: A.weapon.group } : { node: A.pauld, skip: (o) => o === A.hand || o.name === 'shoulderMount' }; }
   if (a.startsWith('leg')) { const L = m.walker.legs[+a.slice(3)]; return b === 'upper' ? { node: L.upper, skip: (o) => o === L.lower || o === L.foot } : b === 'lower' ? { node: L.lower, skip: (o) => o === L.foot || o === L.upper } : { node: L.foot, skip: (o) => o === L.lower || o === L.upper }; }

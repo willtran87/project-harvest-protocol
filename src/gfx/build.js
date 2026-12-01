@@ -130,6 +130,7 @@ const WAR_SURFACE = `
         if (uWar.x > 0.5) {
           vec2 tp = floor(vFx.xy * 32.0);
           float hpSide = step(abs(vHpW.x), 0.6);
+          float hpDetUv = dFdx(vFx.x) * dFdy(vFx.y) - dFdy(vFx.x) * dFdx(vFx.y);
           vec3 wc = diffuseColor.rgb;
           if (hpCls < 7.5) { // everything but glass and rubber is plate in the war layer
             hpPat = 1.0;
@@ -137,15 +138,16 @@ const WAR_SURFACE = `
             float off = floor(hpH1(vec2(row, uWar.y)) * 14.0);
             vec2 cell = vec2(floor((tp.x + off) / 14.0), row);
             vec2 lp = vec2(mod(tp.x + off, 14.0), mod(tp.y, 10.0));
-            float h = hpH1(cell + uWar.y * 7.31), h2 = hpH1(cell * 1.7 + 3.1 + uWar.y), ht = hpH1(tp + uWar.y);
+            float h = hpH1(cell + uWar.y * 7.31), h2 = hpH1(cell * 1.7 + 3.1 + uWar.y);
             float hpHost = step(1.5, uWar.x); // held frames (uWar.x = 2) are painted a step lighter and cleaner so they read in a dark fight
             // Hierarchy pass: the plating is a quiet ground for a few bold features. Plates differ only a little in value, one
             // in ten is bare metal, bolts and chips are a shade off the paint, and the scattered features are about a third as
             // common as they were (no tallies or warning labels; lamps are one colour: amber on the player, the Chorus's pink on a held frame).
             wc *= (0.96 + 0.08 * h2) * (1.0 + 0.45 * hpHost);
             if (h2 > 0.9) wc = mix(wc, vec3(dot(wc, vec3(0.36))) * vec3(0.94, 1.0, 1.12), 0.6); // a replaced plate, bare gunmetal
-            float soot = hpH1(floor(tp / 3.0) + uWar.y) * 0.5 + hpH1(floor(tp / 7.0) + 9.0) * 0.5;
-            if (soot > 0.76 + 0.1 * hpHost - uDamage * 0.3) wc *= 0.85;
+            float sootTh = 1.52 + 0.2 * hpHost - uDamage * 0.6;
+            float soot1 = hpH1(floor(tp / 3.0) + uWar.y);
+            if (soot1 > sootTh - 1.0 && soot1 + hpH1(floor(tp / 7.0) + 9.0) > sootTh) wc *= 0.85;
             bool bx = (lp.x > 1.5 && lp.x < 2.5) || (lp.x > 10.5 && lp.x < 11.5);
             if (bx && ((lp.y > 1.5 && lp.y < 2.5) || (lp.y > 6.5 && lp.y < 7.5))) wc *= 1.2; // bolt heads
             else if (bx && ((lp.y > 0.5 && lp.y < 1.5) || (lp.y > 5.5 && lp.y < 6.5))) wc *= 0.82;
@@ -153,18 +155,16 @@ const WAR_SURFACE = `
             if (lp.x < 0.5 || lp.y < 0.5) wc *= 0.5; // seam
             else if (lp.y > 8.5) wc *= 1.14; // lit top edge of the plate
             else if (lp.x < 1.5) wc *= 1.06;
-            else if ((lp.x > 12.5 || lp.y < 1.5) && ht > 0.955) wc = mix(wc, vec3(0.6, 0.62, 0.64), 0.6); // chipped paint on the worn edges
+            else if ((lp.x > 12.5 || lp.y < 1.5) && hpH1(tp + uWar.y) > 0.955) wc = mix(wc, vec3(0.6, 0.62, 0.64), 0.6); // chipped paint on the worn edges
             h *= 2.3; // every feature below is this much rarer
-            if (h > 0.125 && h < 0.145) h = 1.0; // (warning labels are gone)
-            else if (h > 0.105 && h < 0.125) h = 1.0; // (tallies are gone)
-            if (h < 0.035) { if (hpSide > 0.5) { float sx = 3.0 + floor(h2 * 8.0), len = 3.0 + floor(h * 150.0); float dxs = lp.x - sx; if (lp.y > 9.0 - len && (abs(dxs) < 0.5 || (dxs > 0.5 && dxs < 1.5 && lp.y > 7.5))) { wc = vec3(0.6, 0.72, 0.12); hpEmV = vec3(0.1, 0.14, 0.02); } } } // seepage
-            else if (h < 0.07) { if (lp.y > 0.5 && lp.y < 3.5 && lp.x > 0.5) wc = mod(lp.x + lp.y, 4.0) < 2.0 ? vec3(0.8, 0.56, 0.08) : vec3(0.07, 0.07, 0.08); } // hazard band
-            else if (h < 0.105) { int d1 = int(h2 * 9.99), d2 = int(fract(h2 * 10.0) * 9.99); vec2 lq = (dFdx(vFx.x) * dFdy(vFx.y) - dFdy(vFx.x) * dFdx(vFx.y)) < 0.0 ? vec2(13.0 - lp.x, lp.y) : lp; /* a mirrored part maps its surface backwards: stencils are flipped back so they read */ if (hpDigit(d1, lq - vec2(3.0, 2.0)) || hpDigit(d2, lq - vec2(7.0, 2.0))) wc = mix(wc, vec3(0.86, 0.84, 0.74), 0.9); } // unit number
-            else if (h < 0.125) { float nt = 1.0 + floor(h2 * 4.0); if (lp.y > 2.5 && lp.y < 6.5 && mod(lp.x, 2.0) > 0.5 && lp.x > 2.5 && lp.x < 2.5 + nt * 2.0) wc = mix(wc, vec3(0.86, 0.84, 0.74), 0.85); } // tally
-            else if (h < 0.145) { if (lp.x > 2.5 && lp.x < 8.5 && lp.y > 2.5 && lp.y < 6.5) wc = (lp.x < 3.5 || lp.x > 7.5 || lp.y < 3.5 || lp.y > 5.5) ? vec3(0.7, 0.1, 0.07) : (lp.y < 4.5 ? vec3(0.86, 0.84, 0.74) : vec3(0.7, 0.1, 0.07)); } // warning label
-            else if (h < 0.19) { if (lp.x > 9.5 && lp.x < 11.5 && lp.y > 3.5 && lp.y < 5.5) { vec3 lc = hpHost > 0.5 ? vec3(1.0, 0.42, 0.86) : vec3(1.0, 0.62, 0.1); float on = step(0.42, fract(uTime * (0.35 + h2 * 1.3) + h * 37.0)); wc = lc * 0.3; hpEmV = lc * on * 1.5; } else if (lp.x > 8.5 && lp.x < 12.5 && lp.y > 2.5 && lp.y < 6.5) wc *= 0.45; } // status lamp in its bezel
-            else if (h < 0.225) { if (lp.y > 3.5 && lp.y < 5.5 && lp.x > 2.5 && lp.x < 10.5) { vec3 sc = mix(vec3(1.0, 0.8, 0.22), vec3(1.0, 0.45, 0.12), uWar.z); wc = sc * 0.4; hpEmV = sc * (0.75 + 0.2 * step(0.5, fract(uTime * 0.7 + h2 * 9.0)) + uWar.z * 1.2); } else if (lp.y > 2.5 && lp.y < 6.5 && lp.x > 1.5 && lp.x < 11.5) wc *= 0.4; } // lit slit, hotter with heat
-            else if (h < 0.26) { if (lp.x > 2.5 && lp.x < 11.5 && lp.y > 1.5 && lp.y < 7.5) { wc *= mod(lp.y, 2.0) < 1.0 ? 0.26 : 0.5; if (lp.x > 4.5 && lp.x < 5.5) wc = vec3(0.4, 0.25, 0.13); else if (lp.x > 8.5 && lp.x < 9.5) wc = vec3(0.2, 0.22, 0.26); hpEmV += vec3(1.0, 0.35, 0.08) * uWar.z * 0.35 * step(1.0, mod(lp.y, 2.0)); } } // open grille: ribs and pipes inside, glowing when hot
+            if (h < 0.26) {
+              if (h < 0.035) { if (hpSide > 0.5) { float sx = 3.0 + floor(h2 * 8.0), len = 3.0 + floor(h * 150.0); float dxs = lp.x - sx; if (lp.y > 9.0 - len && (abs(dxs) < 0.5 || (dxs > 0.5 && dxs < 1.5 && lp.y > 7.5))) { wc = vec3(0.6, 0.72, 0.12); hpEmV = vec3(0.1, 0.14, 0.02); } } } // seepage
+              else if (h < 0.07) { if (lp.y > 0.5 && lp.y < 3.5 && lp.x > 0.5) wc = mod(lp.x + lp.y, 4.0) < 2.0 ? vec3(0.8, 0.56, 0.08) : vec3(0.07, 0.07, 0.08); } // hazard band
+              else if (h < 0.105) { vec2 lq = hpDetUv < 0.0 ? vec2(13.0 - lp.x, lp.y) : lp; /* a mirrored part maps its surface backwards: stencils are flipped back so they read */ if (lq.x >= 3.0 && lq.x <= 9.5 && lq.y >= 2.0 && lq.y <= 6.5) { int d1 = int(h2 * 9.99), d2 = int(fract(h2 * 10.0) * 9.99); if (hpDigit(d1, lq - vec2(3.0, 2.0)) || hpDigit(d2, lq - vec2(7.0, 2.0))) wc = mix(wc, vec3(0.86, 0.84, 0.74), 0.9); } } // unit number
+              else if (h >= 0.145 && h < 0.19) { if (lp.x > 9.5 && lp.x < 11.5 && lp.y > 3.5 && lp.y < 5.5) { vec3 lc = hpHost > 0.5 ? vec3(1.0, 0.42, 0.86) : vec3(1.0, 0.62, 0.1); float on = step(0.42, fract(uTime * (0.35 + h2 * 1.3) + h * 37.0)); wc = lc * 0.3; hpEmV = lc * on * 1.5; } else if (lp.x > 8.5 && lp.x < 12.5 && lp.y > 2.5 && lp.y < 6.5) wc *= 0.45; } // status lamp in its bezel
+              else if (h >= 0.19 && h < 0.225) { if (lp.y > 3.5 && lp.y < 5.5 && lp.x > 2.5 && lp.x < 10.5) { vec3 sc = mix(vec3(1.0, 0.8, 0.22), vec3(1.0, 0.45, 0.12), uWar.z); wc = sc * 0.4; hpEmV = sc * (0.75 + 0.2 * step(0.5, fract(uTime * 0.7 + h2 * 9.0)) + uWar.z * 1.2); } else if (lp.y > 2.5 && lp.y < 6.5 && lp.x > 1.5 && lp.x < 11.5) wc *= 0.4; } // lit slit, hotter with heat
+              else if (h >= 0.225) { if (lp.x > 2.5 && lp.x < 11.5 && lp.y > 1.5 && lp.y < 7.5) { wc *= mod(lp.y, 2.0) < 1.0 ? 0.26 : 0.5; if (lp.x > 4.5 && lp.x < 5.5) wc = vec3(0.4, 0.25, 0.13); else if (lp.x > 8.5 && lp.x < 9.5) wc = vec3(0.2, 0.22, 0.26); hpEmV += vec3(1.0, 0.35, 0.08) * uWar.z * 0.35 * step(1.0, mod(lp.y, 2.0)); } } // open grille: ribs and pipes inside, glowing when hot
+            }
           }
           float mudY = vHpW.y - uWar.w;
           if (mudY < 0.9 && hpH1(floor(tp / 2.0) + 4.0) < (0.9 - mudY) * 0.8) wc = mix(wc, vec3(0.2, 0.15, 0.1), 0.7); // mud on feet and shins
@@ -196,11 +196,11 @@ export function toonMat(opts = {}) {
           gl_Position = projectionMatrix * mvPosition;
         }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vFx;\nvarying vec2 vHpW;\nuniform vec4 uWar;\nuniform float uTime;\n' + WAR_PARS + 'uniform sampler2D uPat;\nuniform float uDamage;\nuniform vec3 uDmgColor;\nuniform float uChar;\nuniform float uRim;\nuniform vec3 uRimColor;\nuniform vec4 uShade;\nuniform vec3 uCool;\nuniform vec3 uWarm;\nuniform vec2 uShadeOff;\nfloat hpBayer(vec2 p){ vec2 q = floor(mod(p, 4.0)); float i = q.x + q.y * 4.0; float v = 5.0; if (i < 0.5) v = 0.0; else if (i < 1.5) v = 8.0; else if (i < 2.5) v = 2.0; else if (i < 3.5) v = 10.0; else if (i < 4.5) v = 12.0; else if (i < 5.5) v = 4.0; else if (i < 6.5) v = 14.0; else if (i < 7.5) v = 6.0; else if (i < 8.5) v = 3.0; else if (i < 9.5) v = 11.0; else if (i < 10.5) v = 1.0; else if (i < 11.5) v = 9.0; else if (i < 12.5) v = 15.0; else if (i < 13.5) v = 7.0; else if (i < 14.5) v = 13.0; return v / 16.0 - 0.47; }')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vFx;\nvarying vec2 vHpW;\nuniform vec4 uWar;\nuniform float uTime;\n' + WAR_PARS + 'uniform sampler2D uPat;\nuniform float uDamage;\nuniform vec3 uDmgColor;\nuniform float uChar;\nuniform float uRim;\nuniform vec3 uRimColor;\nuniform vec4 uShade;\nuniform vec3 uCool;\nuniform vec3 uWarm;\nuniform vec2 uShadeOff;\nfloat hpBayer(vec2 p){ ivec2 q = ivec2(mod(p, 4.0)); const int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return float(m[q.x + q.y * 4]) * 0.0625 - 0.47; }')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float hpTile = mod(vFx.z + 0.5, 32.0) - 0.5; float hpCls = floor((vFx.z + 0.5) / 32.0);
         float hpPat = 1.0;
-        if (hpTile > 0.5) { vec2 pq = fract(vFx.xy); hpPat = texture2D(uPat, vec2((floor(hpTile + 0.5) - 1.0 + pq.x) / 16.0, pq.y)).r * 2.0; }
+        if (hpTile > 0.5 && !(uWar.x > 0.5 && hpCls < 7.5)) { vec2 pq = fract(vFx.xy); hpPat = texture2D(uPat, vec2((floor(hpTile + 0.5) - 1.0 + pq.x) / 16.0, pq.y)).r * 2.0; }
         vec3 hpEmV = vec3(0.0);
         ${WAR_SURFACE}
         if (uShade.x < 0.5) diffuseColor.rgb *= hpPat;
@@ -211,27 +211,31 @@ export function toonMat(opts = {}) {
           if (dh < uDamage * 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, uDmgColor, 0.72);
         }`)
       .replace('#include <opaque_fragment>', `
+        vec3 hpN = normalize(normal);
         if (uShade.x > 0.5) { // stepped ramp with a hue shift; the painted pattern goes on afterwards so it stays crisp
           float hpL = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
           if (hpL > 0.0001) {
             vec3 hpC = outgoingLight / hpL;
-            vec3 hpN = normalize(normal);
             float hpS = uShade.y;
-            float hpQ = sqrt(min(hpL, 4.0)) * hpS + hpBayer(gl_FragCoord.xy + uShadeOff) * uShade.z * (uChar < 0.75 ? 1.0 : 0.3); // the world gets only a whisper of dither: big flat floors must not stipple
+            float hpBy = hpBayer(gl_FragCoord.xy + uShadeOff);
+            float hpQ = sqrt(min(hpL, 4.0)) * hpS + hpBy * uShade.z * (uChar < 0.75 ? 1.0 : 0.3); // the world gets only a whisper of dither: big flat floors must not stipple
             float hpSpec = 0.0; float hpSoft = 0.0;
-            #if NUM_DIR_LIGHTS > 0
-              float hpNH = dot(hpN, normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0)));
-              if (hpCls > 0.5 && hpCls < 1.5) hpSpec = step(0.955, hpNH) * 1.3;        // metal: broad hard glint
-              else if (hpCls < 2.5 && hpCls > 1.5) hpSpec = step(0.972, hpNH) * 1.6;   // enamel / glaze: small bright spot
-              else if (hpCls > 5.5 && hpCls < 6.5) hpSpec = step(0.975, hpNH) * 1.0;   // icing
-              else if (hpCls > 6.5 && hpCls < 7.5) hpSpec = step(0.968, hpNH) * 1.2;   // fruit
-              else if (hpCls > 7.5 && hpCls < 8.5) hpSpec = step(0.95, hpNH) * 2.0;    // glass
-              else if (hpCls > 8.5) hpSpec = step(0.985, hpNH) * 0.7;                   // rubber
-              // the soft classes take a coloured step up, never a white glint
-              else if (hpCls > 2.5 && hpCls < 3.5) hpSoft = step(0.9, hpNH) * step(0.42, fract(vFx.x * 1.5 + vFx.y * 0.25)); // wood: a waxed sheen broken into streaks along the grain
-              else if (hpCls > 4.5 && hpCls < 5.5) hpSoft = step(0.86 + hpBayer(gl_FragCoord.xy + uShadeOff) * 0.16, hpNH); // bread: a broad oven-top bloom with a floury, stippled edge
-            #endif
-            if (hpCls > 3.5 && hpCls < 4.5) hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8; // fabric: no glint at all, a nap of light where the cloth turns away
+            if (hpCls > 0.5) {
+              #if NUM_DIR_LIGHTS > 0
+                float hpNH = dot(hpN, normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0)));
+                if (hpCls < 1.5) hpSpec = step(0.955, hpNH) * 1.3;                       // metal: broad hard glint
+                else if (hpCls < 2.5) hpSpec = step(0.972, hpNH) * 1.6;                  // enamel / glaze: small bright spot
+                else if (hpCls < 3.5) hpSoft = step(0.9, hpNH) * step(0.42, fract(vFx.x * 1.5 + vFx.y * 0.25)); // wood: a waxed sheen broken into streaks along the grain
+                else if (hpCls < 4.5) hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8; // fabric: no glint at all, a nap of light where the cloth turns away
+                else if (hpCls < 5.5) hpSoft = step(0.86 + hpBy * 0.16, hpNH);           // bread: a broad oven-top bloom with a floury, stippled edge
+                else if (hpCls < 6.5) hpSpec = step(0.975, hpNH) * 1.0;                  // icing
+                else if (hpCls < 7.5) hpSpec = step(0.968, hpNH) * 1.2;                  // fruit
+                else if (hpCls < 8.5) hpSpec = step(0.95, hpNH) * 2.0;                   // glass
+                else hpSpec = step(0.985, hpNH) * 0.7;                                   // rubber
+              #else
+                if (hpCls > 3.5 && hpCls < 4.5) hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8;
+              #endif
+            }
             float hpRim = uChar < 0.75 ? step(0.74, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(0.15, hpN.y) * uShade.w : 0.0; // a lit edge along the top of every frame
             hpQ = floor(hpQ + 0.5 + hpSpec + max(hpRim, hpSoft)) / hpS;
             vec3 hpH = mix(uCool, vec3(1.0), smoothstep(0.3, 0.72, hpQ));
@@ -243,7 +247,7 @@ export function toonMat(opts = {}) {
         }
         outgoingLight += hpEmV;
         if (uWar.x > 0.5) outgoingLight += diffuseColor.rgb * (uWar.x > 1.5 ? 0.26 : 0.1); // war layer: a little fill so a frame's shadow side never sinks to black (held frames more: they must separate from the dark ground)
-        if (uRim > 0.0) { float rf = 1.0 - clamp(normalize(normal).z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25); }
+        if (uRim > 0.0) { float rf = 1.0 - clamp(hpN.z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25); }
 #include <opaque_fragment>`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = uChar;');
   };

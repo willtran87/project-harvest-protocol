@@ -201,6 +201,11 @@ class Layer {
 }
 
 const _c = new THREE.Color(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3();
+/** @type {Record<string, THREE.BufferGeometry> | null} */ let _sharedGeos = null;
+/** @type {THREE.Texture | null} */ let _sharedAtlas = null;
+/** @type {THREE.MeshBasicMaterial | null} */ let _sharedPolyMat = null;
+/** @type {THREE.BufferGeometry | null} */ let _sharedQuadGeo = null;
+const upRange = (attr, count) => { attr.clearUpdateRanges(); attr.addUpdateRange(0, count); attr.needsUpdate = true; };
 
 export class Sprites {
   constructor(scene, horror) {
@@ -210,14 +215,20 @@ export class Sprites {
     /** @type {Layer} */ this.P = /** @type {any} */ (undefined);
     /** @type {THREE.InstancedBufferAttribute} */ this.cellAttr = /** @type {any} */ (undefined);
     /** @type {THREE.Texture} */ this.atlas = /** @type {any} */ (undefined);
-    const geos = {};
-    try { for (const k in SHAPES) { geos[k] = SHAPES[k](); this.L[k] = new Layer(scene, geos[k], CAP[k] || 80); } } catch (e) { this.ok = false; this.L = {}; }
+    try {
+      if (!_sharedGeos) { _sharedGeos = {}; for (const k in SHAPES) _sharedGeos[k] = SHAPES[k](); }
+      if (!_sharedPolyMat) _sharedPolyMat = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+      for (const k in SHAPES) this.L[k] = new Layer(scene, _sharedGeos[k], CAP[k] || 80, _sharedPolyMat);
+    } catch (e) { this.ok = false; this.L = {}; }
     try { // the pixel sheet: one atlas, one draw call
       if (!this.ok) throw 0;
-      const MAXP = 3800, geo = new THREE.PlaneGeometry(2, 2);
+      if (!_sharedQuadGeo) _sharedQuadGeo = new THREE.PlaneGeometry(2, 2);
+      const MAXP = 3800, geo = _sharedQuadGeo.clone();
       this.cellAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 2), 2); this.cellAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', this.cellAttr);
-      this.atlas = buildAtlas(geos);
-      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      if (!_sharedAtlas) _sharedAtlas = buildAtlas(_sharedGeos);
+      this.atlas = _sharedAtlas;
+      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
+      mat.customProgramCacheKey = () => 'hp-pix-sprites';
       this.P = new Layer(scene, geo, MAXP, mat); this.P.row = new Uint8Array(MAXP); this.P.mesh.renderOrder = 4;
       this.pix = true;
     } catch (e) { this.pix = false; }
@@ -285,7 +296,7 @@ export class Sprites {
     for (const key in this.L) {
       const L = this.L[key]; if (!L.n) { if (L.mesh.count) L.mesh.count = 0; continue; }
       this._step(L, dt, false);
-      L.mesh.count = L.n; L.mesh.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).needsUpdate = true; total += L.n;
+      L.mesh.count = L.n; upRange(L.mesh.instanceMatrix, L.n * 16); upRange(/** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor), L.n * 3); total += L.n;
     }
     if (this.pix) {
       const L = this.P; if (L.n) this._step(L, dt, true);
@@ -299,15 +310,15 @@ export class Sprites {
       }
       S.length = 0;
       L.mesh.count = n;
-      if (n) { L.mesh.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).needsUpdate = true; this.cellAttr.needsUpdate = true; }
+      if (n) { upRange(L.mesh.instanceMatrix, n * 16); upRange(/** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor), n * 3); upRange(this.cellAttr, n * 2); }
       total += L.n;
     }
     this.n = total;
   }
   clear() { for (const k in this.L) { this.L[k].n = 0; this.L[k].mesh.count = 0; } if (this.pix) { this.P.n = 0; this.P.mesh.count = 0; } this.stills.length = 0; this.n = 0; }
   dispose() {
-    for (const k in this.L) { const m = this.L[k].mesh; this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); } this.L = {};
-    if (this.pix) { const m = this.P.mesh; this.scene.remove(m); m.geometry.dispose(); m.material.dispose(); this.atlas.dispose(); this.pix = false; }
+    for (const k in this.L) { const m = this.L[k].mesh; this.scene.remove(m); m.dispose(); } this.L = {};
+    if (this.pix) { const m = this.P.mesh; this.scene.remove(m); m.dispose(); m.geometry.dispose(); m.material.dispose(); this.pix = false; }
   }
 }
 export const SPRITE_KINDS = KINDS;

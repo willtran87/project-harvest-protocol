@@ -19,17 +19,22 @@ export const MODS = {
   shielded: { name: ['Jelly Dome', 'SCREENED'], pool: 0.45, regen: 0.25, quiet: 3.2, down: 5.5, threat: 1.4 },
   // mends when nobody is hitting it: keep the pressure on
   regen: { name: ['Second Helping', 'SELF-REPAIR'], rate: 0.04, quiet: 2.2, threat: 1.25 },
+  // shots bank off stalls and walls once, and lobs skip forward once on landing
+  ricochet: { name: ['Sugar Glaze', 'RICOCHET'], bounces: 1, threat: 1.22 },
+  // shots pop into three short-reach crumbs where they land, and lobs scatter extra bomblets
+  cluster: { name: ['Extra Toppings', 'CLUSTER'], sub: 3, threat: 1.28 },
 };
 // chance that an eligible hostile arrives with a modifier, by mission (index 0 = mission 1: never)
 export const MOD_CHANCE = [0, 0.06, 0.08, 0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.22];
 // at most this share of the hostiles on the field carry one, and which kinds each mission may roll
-export const MOD_RULES = { share: 0.34, pool: [[], ['fast', 'armoured'], ['fast', 'armoured', 'regen'], ['fast', 'armoured', 'regen', 'volatile']] };
-const POOL_ALL = ['fast', 'armoured', 'regen', 'volatile', 'shielded'];
+export const MOD_RULES = { share: 0.34, pool: [[], ['fast', 'armoured'], ['fast', 'armoured', 'regen'], ['fast', 'armoured', 'regen', 'volatile', 'ricochet']] };
+const POOL_ALL = ['fast', 'armoured', 'regen', 'volatile', 'shielded', 'ricochet', 'cluster'];
 export const modPool = (tier) => MOD_RULES.pool[tier] || POOL_ALL;
 // the average extra threat modifiers add on a mission (for the balance sim)
 export function modThreat(tier) { const c = MOD_CHANCE[Math.min(tier, MOD_CHANCE.length - 1)] || 0, p = modPool(tier); if (!c || !p.length) return 1; let s = 0; for (const k of p) s += MODS[k].threat; return 1 + c * (s / p.length - 1); }
 
-const eligible = (e, k) => !!e.mech && !e.isBoss && !e.def.holo && !e.def.elite && !e.def.mini && !e.goal && (k !== 'armoured' || e.def.ai !== 'shield');
+const NO_ORD_MOD = { rusher: 1, charger: 1, medic: 1, swarm: 1 };
+const eligible = (e, k) => !!e.mech && !e.isBoss && !e.def.holo && !e.def.elite && !e.def.mini && !e.goal && (k !== 'armoured' || e.def.ai !== 'shield') && !((k === 'ricochet' || k === 'cluster') && (NO_ORD_MOD[e.def.ai] || (e.def.arch && e.def.arch !== 'lobber')));
 const say = (g, e, pair, cls = 'warn') => g.floatText(e.x, 3.9, e.z, pair[Theme.idx ? 1 : 0], cls);
 
 // one bold marker per kind, drawn at the hostile's feet-origin facing its aim (+z)
@@ -49,6 +54,26 @@ function marker(k, r, war, mat) {
     // a plus with an arm on every axis, so it never turns edge-on
     if (war) { b.gbox(0x49ff8a, 2.4, 1.1, 0.3, 0.3, 0, 0.55, 0); b.gbox(0x49ff8a, 2.4, 0.3, 1.1, 0.3, 0, 0.55, 0); b.gbox(0x49ff8a, 2.4, 0.3, 0.3, 1.1, 0, 0.55, 0); }
     else { const c = 0x18b8a8; b.box(c, 1.2, 0.34, 0.34, 0, 0.9, 0); b.box(c, 0.34, 1.2, 0.34, 0, 0.9, 0); b.box(c, 0.34, 0.34, 1.2, 0, 0.9, 0); b.ball(0xffffff, 0.27, 1, 0, 0.9, 0); } // teal: the market's hostiles are already full of leaf green
+  } else if (k === 'ricochet') {
+    const c = war ? 0xffb830 : 0xf2a024;
+    for (const s of [1, -1]) {
+      if (war) {
+        b.gbox(c, 2.3, 0.56, 0.16, 0.18, s * 0.32, 0.88, 0.12, 0, s * 0.48, s * 0.42);
+        b.box(0x2a2e36, 0.24, 0.22, 0.22, s * 0.54, 0.72, 0, 0, 0, 0);
+      } else {
+        b.box(c, 0.56, 0.18, 0.2, s * 0.32, 0.9, 0.12, 0, s * 0.48, s * 0.42);
+        b.ball(0xfff6e8, 0.15, 0, s * 0.52, 0.98, 0.14);
+      }
+    }
+    b.torus(war ? 0xffe08a : 0xfff6e8, 0.46, 0.055, 0, 0.78, 0, Math.PI / 2, 0, 0, 12);
+  } else if (k === 'cluster') {
+    b.torus(war ? 0x3a3f48 : 0xd8b888, 0.48, 0.06, 0, 0.65, 0, Math.PI / 2, 0, 0, 12);
+    const cols = war ? [0xff6828, 0xff9a30, 0xff4820] : [0xff6a8a, 0xffcf40, 0x7ad8ff];
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      if (war) b.gball(cols[i], 2.4, 0.24, 1, Math.sin(a) * 0.42, 0.86, Math.cos(a) * 0.42);
+      else b.ball(cols[i], 0.25, 1, Math.sin(a) * 0.42, 0.86, Math.cos(a) * 0.42);
+    }
   }
   const m = b.build(mat); m.traverse((o) => { o.castShadow = false; }); return m;
 }
@@ -133,6 +158,8 @@ export class Modifiers {
     m.position.set(e.x, y, e.z); m.rotation.y = e.aim;
     if (M.k === 'volatile') { const hf = e.hp / e.maxHp, s = 1 + Math.abs(Math.sin(M.t * (3 + (1 - hf) * 9))) * 0.3; m.position.y = y + top + 0.2; m.scale.setScalar(s); }
     else if (M.k === 'regen') { m.position.y = y + top + 0.5 + Math.sin(M.t * 2.5) * 0.12; m.rotation.y = M.t * 1.6; m.scale.setScalar(M.healing ? 1.25 : 0.95); }
+    else if (M.k === 'ricochet') { m.position.y = y + top + 0.35 + Math.sin(M.t * 3.2) * 0.1; m.rotation.y = e.aim + Math.sin(M.t * 2.4) * 0.35; }
+    else if (M.k === 'cluster') { m.position.y = y + top + 0.35 + Math.sin(M.t * 2.8) * 0.1; m.rotation.y = M.t * 2.1; }
     else if (M.k === 'armoured') m.position.y = y + (M.flash > 0 ? 0.08 : 0);
   }
 

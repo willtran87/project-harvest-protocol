@@ -1,11 +1,13 @@
 # Open work
 
-The `0.2.0` workstreams and expansions have been completed and published (toughness/pacing & mission pars, squad
-guard-break & wall checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-pod bystanders, HUD
-guidance & `1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED` seeding,
+The `0.2.0` workstreams and expansions have been completed (toughness/pacing & mission pars, squad guard-break & wall
+checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-pod bystanders, HUD guidance &
+`1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED` seeding,
 swallowed-comment, hot-loop, & WebGL/`PointLight` lint guards, exotic chassis/heads/tails, sprint/hustle movement tier,
-expanded ranged arsenal & 3D munitions, back-unit overhaul, chiaroscuro campaign chapters & Hub Journal, stereo score/voices,
-War Frame Bay, Hub & vignette perf budgets, fast software-GL CI + GitHub Pages deploy, and 100% `checkJs` across all 269
+expanded ranged & 10 exotic spatial/physics weapons, 20 3D seasonings & Chef's Pairings, 46 back units, 29 dorsal
+mantles, zero-weight hats & kinetic banners, interactive hostile ordnance, Giraffe boss overhaul, chiaroscuro campaign
+chapters, Hub Journal + 76-entry Guest Book / Threat Index bestiary, Hub tradeoff previews, stereo score/voices, War
+Frame Bay, Hub & vignette perf budgets, fast software-GL CI + GitHub Pages deploy, and 100% `checkJs` across all 290
 `.js`/`.mjs` files).
 
 ## Known gaps accepted for now

@@ -16,7 +16,7 @@ export const TOUGH = {
   vehicle: 1.3,    // hostile vehicles
   soft: 0.2,     // helpers a boss summons or a courier calls take this share of their kind's increase (spawn option `soft`)
   prime: 0.8,      // "x_" variants already carry 2.3x their base: this much of the base kind's factor on top
-  dmg: 0.55,       // damage dealt by a kind whose hull was raised (bosses and swarm excluded)
+  dmg: 1.05,       // damage dealt by a kind whose hull was raised (bosses and swarm excluded)
   pace: 2.35,      // the director's gap between reinforcement groups (tightened so denser mixed squads keep arriving)
   awake: 0.78,     // share of a mission's cap on frames awake at once that the director keeps
   lead: 1.42,      // hull of a formation's first leader (formations.js applies it once, as the squad forms up)
@@ -41,10 +41,10 @@ export const TOUGH = {
   ceilK: 1.0,    // the director's hard ceiling on frames engaged at once
   floorK: 0.8,    // the director's smallest cap on frames awake
   moveGap: 1.0,  // a lifted kind's wait between its big marked moves (moves.js) is this much longer
-  liftDmg: 1.5,
-  liftDmgBy: { shield: 1.7, charger: 1.7, heavy: 1.7, flamer: 1.7, a_wall: 1.7, a_wall_b: 1.7, a_hook: 1.7, a_brawl: 1.75 }, // front-liners the most
-  liftDmgElite: 1.75, // PRIME variants and elites
-  liftDmgSwarm: 1.2,  // the swarm's marked group attacks, the least
+  liftDmg: 1.72,
+  liftDmgBy: { shield: 1.95, charger: 2.0, heavy: 1.95, flamer: 1.95, a_wall: 1.95, a_wall_b: 1.95, a_hook: 1.95, a_brawl: 2.05 }, // front-liners the most
+  liftDmgElite: 2.05, // PRIME variants and elites
+  liftDmgSwarm: 1.2,  // multiplied on top of Battle.dmgMul (2.15x) for swarm group attacks
   few: 0.58,      // a scripted round brings a denser pack of full-hull frames (at least one of each)
   fewDir: 0.85,    // the director's reinforcement groups arrive as full combined-arms squads
   pay: 0.55,       // coin per kill rises by this share of the kind's lift (kills come slower; coin per minute stays about level)
@@ -133,8 +133,8 @@ export const ARMOUR = {
   },
   // (a squad's first leader: TOUGH.lead above, applied by formations.js as it forms up; a successor gets a guard only)
   // ...and what pays for it (the director reads `awake`; enemies.js reads `dmg`; TOUGH.pace is the reinforcement gap)
-  dmg: 0.75,           // damage per hit of a kind raised above, on top of TOUGH.dmg
-  dmgAll: 0.9,         // ...and of every other sturdier frame: fights with formed squads last longer, so each hit is a little lighter
+  dmg: 0.92,           // damage per hit of a kind raised above, on top of TOUGH.dmg
+  dmgAll: 1.0,         // ...and of every other sturdier frame
   // defensive reactions at low hull (armour.js react): each is announced, none mends anything
   react: {
     turtle: { at: 0.35, t: 2.6, front: 0.7, back: 1.5, speed: 0.45, again: 12 }, // plated kinds brace: front takes less, back takes more
@@ -147,6 +147,8 @@ export const ARMOUR = {
     flank: { scrapMul: 0.5, cap: 8 },  // the finishing hit on a plated kind lands in its back: half its drop again
     leader: { scrap: 14, cap: 5 },     // a squad leader falls
     wall: { scrap: 12, cap: 4 },       // a linked wall is broken
+    reflect: { scrap: 6, cap: 4 },     // reflecting a parriable glint round back into a hostile
+    airpop: { scrap: 6, cap: 4 },      // popping a hostile simmer orb mid-air onto nearby hostiles
   },
 };
 if (typeof window !== 'undefined' && window.location && /[?&]armour=off/.test(window.location.search)) { ARMOUR.off = true; TOUGH.pace = 1.6; TOUGH.awake = 1; TOUGH.lead = 1; } // ?armour=off: the rules and the numbers before this table (no facing or class table, no guards, no second hull raise, the old reinforcement pace), for before-and-after measurement on one build

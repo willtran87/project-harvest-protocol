@@ -145,7 +145,16 @@ export function planBridges(SHP, o) {
         }
         // bunting or cable slung along the outside, and lamps
         if (k % 2 === 0 && ty !== 'pontoon') { const c = (k % 4 ? 1 : -1) * (s.w + 0.62); if (horror) b.box(C.rope, 0.08, 0.08, sl * 2, c, ym - 0.7 - 0.25 * Math.sin(k), 0, pitch, 0, 0); else b.cone([P.cloth1, P.cloth3, P.food3, P.cloth2][k % 4], 0.2, 0.4, 3, c, ym - 0.2, 0, Math.PI, 0, 0); }
-        if ((k === 0 || k === nS - 1 || k === (nS >> 1)) && ty !== 'draw') lamp(b, (k === (nS >> 1) ? -1 : 1) * (s.w + 0.3), ty === 'arch' ? ym + 0.9 : ym, 0);
+        if ((k === 0 || k === nS - 1 || k === (nS >> 1)) && ty !== 'draw') {
+          const lc = (k === (nS >> 1) ? -1 : 1) * (s.w + 0.3), ly = ty === 'arch' ? ym + 0.9 : ym;
+          if (own) lamp(b, lc, ly, 0);
+          else {
+            const lx = mx + Math.cos(yaw) * lc, lz = mz - Math.sin(yaw) * lc, lpb = new Builder(P);
+            lamp(lpb, 0, 0, 0);
+            const lm = lpb.build(); lm.position.set(lx, ly, lz); lm.userData.keepOutside = true; scene.add(lm); covers.push(lm);
+            W.obstacles.push({ x: lx, z: lz, hx: 0.2, hz: 0.2, h: 2.15, y0: Math.max(0, ly), alive: true, hp: 65, hp0: 65, edge: true, post: true, _adopted: true, mesh: lm, sparks: horror, colors: [C.iron, C.lamp], scrap: 1, kind: 'dlantern', span: s });
+          }
+        }
       }
       // the shade under the span, lying on the water
       { const [mx, mz] = P3(s.L / 2); eb.at(mx, 0, mz, yaw); eb.box(C.shade, wd + 0.6, 0.02, s.L - 1.5, 0, WL + 0.03, 0); }

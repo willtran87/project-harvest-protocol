@@ -147,6 +147,7 @@ export class Structure {
   takeDamage(d, info = {}) { // info (where it came from, parry, push) is taken like every hostile's; a structure has no facing to use it on
     void info;
     if (!this.alive) return 0;
+    if (this.kind === 'convoy') d *= 0.45; // stationary / rail-bound convoy keeps its objective survival window under 2x+ hostile fire
     this.hp -= d;
     this.mat.emissive.setScalar(0.7);
     { const hf = this.hp / this.maxHp; this.mat.userData.damage.value = hf < 0.3 ? 1 : hf < 0.6 ? 0.5 : 0; }

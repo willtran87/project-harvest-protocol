@@ -387,7 +387,8 @@ export function fxDamage(p, d, info, front) {
     if (info.parry) { info.parried = true; info.reflect = Math.min(140, d * FX.parry.back) * p.dmgMul(); } // the kit staggers the boss and deals the return itself
     else {
       if (info.from && info.from.team === 1 && !info.from.isBoss && info.from.alive) { info.from._mvBreak = true; control(info.from, 'open', 1.1); }
-      g.proj.spawn({ team: 0, kind: 'bullet', x: p.x + Math.sin(ang) * 1.4, y: 1.6, z: p.z + Math.cos(ang) * 1.4, ang, speed: 46, life: 0.9, dmg: Math.min(140, d * FX.parry.back) * p.dmgMul(), color: 0xffffff, wid: 0.22, len: 0.9, crit: true });
+      const retTg = info.from && info.from.alive ? info.from : null;
+      g.proj.spawn({ team: 0, kind: 'bullet', x: p.x + Math.sin(ang) * 1.4, y: 1.6, z: p.z + Math.cos(ang) * 1.4, ang, speed: 46, life: 0.9, dmg: Math.min(140, d * FX.parry.back) * p.dmgMul(), color: 0xffffff, wid: 0.22, len: 0.9, crit: true, ap: !!info.parryable, target: info.parryable ? retTg : null, turn: info.parryable && retTg ? 3.2 : 0, epReflected: !!info.parryable });
     }
     p.cue('parry', p.x + Math.sin(p.aim) * 1.2, p.z + Math.cos(p.aim) * 1.2); g.fx.ring(p.x + Math.sin(p.aim) * 1.2, p.z + Math.cos(p.aim) * 1.2, 0.4, 2.2, 0.2, 0xffffff, 2.4, 1.5); g.fx.sparks(p.x + Math.sin(p.aim) * 1.2, 1.6, p.z + Math.cos(p.aim) * 1.2, 8, 0xffffff, 8);
     g.audio.play('shield', { vol: 0.6, pitch: 1.8 }); g.hitstop(0.04); say(g, p, 'Sent back!', 'PARRY');
@@ -494,8 +495,8 @@ function packs(p, dt, g) {
       if (q.team !== 1 || q.dead) continue;
       const dx = q.x - p.x, dz = q.z - p.z; if (dx * dx + dz * dz > C.r * C.r || Math.abs(angDiff(p.aim, Math.atan2(dx, dz))) > C.arc) continue;
       q.dead = true; q.life = -1; A.mirHits = (A.mirHits || 0) + 1;
-      const ne = g.nearestEnemy(q.x, q.z, 24), ang = ne ? Math.atan2(ne.x - q.x, ne.z - q.z) : (q.ang || 0) + Math.PI;
-      g.proj.spawn({ team: 0, kind: 'bullet', x: q.x, y: q.y || 1.5, z: q.z, ang, speed: Math.max(36, (q.speed || 16) * 1.7), life: 1.3, dmg: Math.max(65, (q.dmg || 22) * 3.0) * (p.stats.backMul || 1), target: ne, turn: 5.5, color: 0xffffff, wid: 0.24, len: 0.85, heavy: true });
+      const ne = (q.owner && q.owner.alive ? q.owner : null) || g.nearestEnemy(q.x, q.z, 24), ang = ne ? Math.atan2(ne.x - q.x, ne.z - q.z) : (q.ang || 0) + Math.PI;
+      g.proj.spawn({ team: 0, kind: 'bullet', x: q.x, y: q.y || 1.5, z: q.z, ang, speed: Math.max(36, (q.speed || 16) * 1.7), life: 1.3, dmg: Math.max(65, (q.dmg || 22) * 3.0) * (p.stats.backMul || 1), target: ne, turn: 5.5, color: 0xffffff, wid: 0.24, len: 0.85, heavy: true, epReflected: !!q.parryable });
       fx.sparks(q.x, q.y || 1.5, q.z, 4, 0xffffff, 7); fcue(p, 'mirror', q.x, q.z); p.fxFired.mirrorBack = (p.fxFired.mirrorBack || 0) + 1;
     }
     if (A.mirrorT <= 0 && A.mirHits > 0) {

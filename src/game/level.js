@@ -128,12 +128,22 @@ export class Level {
     const pc = o.piece, g = this.game, fx = g.fx, horror = this.horror;
     if (!pc || pc.used || pc.cd > 0 || g.state !== 'play') return;
     if (pc.kind === 'ibell') {
+      pc.rings = (pc.rings || 0) + 1;
+      const last = pc.rings >= 3, rad = last ? 17 : 14;
       pc.cd = 11; pc.anim = 1.6;
       let n = 0;
-      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - pc.x, e.z - pc.z) < 14) { control(e, 'stun', 2.4); n++; fx.sparks(e.x, 2.4, e.z, 4, horror ? 0x9ae8ff : 0xffe08a, 5); }
-      fx.ring(pc.x, pc.z, 0.6, 14, 0.5, horror ? 0x9ae8ff : 0xffe08a, 2.4, 0.3); fx.ring(pc.x, pc.z, 0.6, 9, 0.7, 0xffffff, 1.6, 0.3); fx.shake(0.15);
+      for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - pc.x, e.z - pc.z) < rad) { control(e, 'stun', last ? 3.2 : 2.4); n++; fx.sparks(e.x, 2.4, e.z, 4, horror ? 0x9ae8ff : 0xffe08a, 5); }
+      fx.ring(pc.x, pc.z, 0.6, rad, 0.5, horror ? 0x9ae8ff : 0xffe08a, 2.4, 0.3); fx.ring(pc.x, pc.z, 0.6, 9, 0.7, 0xffffff, 1.6, 0.3); fx.shake(last ? 0.28 : 0.15);
       g.audio.play('chime', { pitch: 0.6 }); g.audio.play('chime', { pitch: 0.9 });
-      g.floatText(pc.x, 4.4, pc.z, horror ? 'EMP KLAXON' : n ? 'Ding! ' + n + ' dazed' : 'Ding!', horror ? 'grim' : 'cozy');
+      if (last) {
+        pc.used = true; pc.mark.visible = false; o.trigger = null; o.hp = 0; o.mesh = pc.grp; o.sparks = horror;
+        o.colors = horror ? [this.world.pal.metalD, this.world.pal.accent] : [this.world.pal.woodD, 0xf2b632];
+        o.scrap = 8;
+        g.floatText(pc.x, 4.4, pc.z, horror ? 'KLAXON OVERLOAD' : 'Clang! Bell cracked!', horror ? 'grim' : 'cozy');
+        g.damageObstacle(o, 1);
+      } else {
+        g.floatText(pc.x, 4.4, pc.z, horror ? 'EMP KLAXON' : n ? 'Ding! ' + n + ' dazed' : 'Ding!', horror ? 'grim' : 'cozy');
+      }
     } else if (pc.kind === 'isign') {
       pc.used = true; pc.anim = 0.001; pc.mark.visible = false;
       g.audio.play('break');

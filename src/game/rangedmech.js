@@ -9,6 +9,9 @@ import { inflict } from './status.js';
 import { wfx, BEAM, RAIL } from './weaponfx.js';
 import { wmBeamK, wmBeam, wmBeamIdle } from './weaponmech.js';
 import { tele, teleColor } from './telegraph.js';
+import { seasonHitFactor, seasonMarkTick, seasonOnKill, seasonVent, fireEncoreBurst, seasonMuzzleFx, seasonImpactFx } from './seasonfx.js';
+import { ewProjStep, ewSpoolBeam, ewBatByLine } from './exoticweapons.js';
+import { epHitByPlayerLine } from './enemyproj.js';
 
 const _m = new THREE.Vector3();
 const war = () => Theme.idx === 1;
@@ -88,13 +91,14 @@ export function rmTick(P, gun, dt, held, can, fresh) {
 
 function releaseSun(P, gun, k) {
   const d = gun.def, SC = d.sunCharge, g = P.game;
-  P.addHeat(d.heat * (0.55 + 0.75 * k) * (gun.fxH || 1));
+  if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (0.55 + 0.75 * k) * (gun.fxH || 1));
   const d0 = gun.fxD || 1;
   gun.fxD = d0 * (1 + (SC.mul - 1) * k);
   gun._sunK = k;
   gun.fireOne();
   gun.fxD = d0;
   gun._sunK = 0;
+  seasonVent(P, d);
   if (k >= 0.88 && !(gun._scSay > g.time)) {
     gun._scSay = g.time + 3.5;
     say(g, P.x, 3.8 + (P.gy || 0), P.z, 'Sunny custard!', 'SOLAR FLARE');
@@ -108,10 +112,11 @@ function releaseSalvo(P, gun) {
   const d = gun.def, SL = d.salvoLock, g = P.game, locks = gun.slLocks || [];
   const quick = (gun.slT || 0) < 0.12;
   const n = quick ? SL.min : Math.max(SL.min, locks.length || SL.min);
-  P.addHeat(d.heat * (0.5 + 0.14 * n) * (gun.fxH || 1));
+  if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (0.5 + 0.14 * n) * (gun.fxH || 1));
   gun._salvoN = n;
   gun.fireOne();
   gun._salvoN = 0;
+  seasonVent(P, d);
   if (n >= SL.max && !(gun._slSay > g.time)) {
     gun._slSay = g.time + 3.2;
     say(g, P.x, 3.8 + (P.gy || 0), P.z, 'Full box!', 'FULL SALVO');
@@ -133,9 +138,11 @@ export function rmReady(gun) {
 export function rmLaser(P, gun, dt, held, can) {
   const d = gun.def, g = P.game, fx = g.fx, audio = g.audio, S = P.stats, X = S.x || {}, rd = d.rider || {};
   const on = held && can;
+  const spritz = !!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0));
   wmBeamIdle(gun, dt);
   if (on) {
-    P.addHeat(d.heat * dt * (gun.fxH || 1));
+    gun._lsHeldT = (gun._lsHeldT || 0) + dt;
+    if (!spritz) P.addHeat(d.heat * dt * (gun.fxH || 1));
     P.afterShot = 0.35;
     const m = P.clearMuzzle(P.mech.muzzle(gun.side, _m));
     let ang = P.fireAngle(m);
@@ -227,39 +234,71 @@ export function rmLaser(P, gun, dt, held, can) {
         fx.sp.still('diamond', m.x + sx0 * 0.2, m.y, m.z + sz0 * 0.2, 0.26 * wMul, 0xffffff, 1, 0.1);
         fx.sp.still('diamond', ex, m.y, ez, 0.3 * wMul, pc, 2, 0.12);
       }
+    } else if (d.exotic === 'spool') {
+      ewSpoolBeam(P, gun, d, m, ex, ez, res.hits[0], dt, false);
     } else {
       gun.beam.set(m.x, m.y, m.z, ex, m.y, ez, bw);
     }
     gun.tick += dt;
-    if (gun.tick >= 0.1) {
-      gun.tick -= 0.1;
+    const tickInt = 0.1 / (d.beamRate || 1);
+    if (gun.tick >= tickInt) {
+      gun.tick -= tickInt;
       hitNovaByLine(g, m.x, m.z, ex, ez, d.id);
-      const crit = P.rollCrit(), now = g.time || 0, sx = Math.sin(ang), sz = Math.cos(ang);
+      ewBatByLine(g, m.x, m.z, ex, ez, d.id);
+      epHitByPlayerLine(g, m.x, m.z, ex, ez, 0.35 * wMul, d.dmg * 0.14);
+      const now = g.time || 0, sx = Math.sin(ang), sz = Math.cos(ang);
+      let encore = false;
+      if (d.modEcho) {
+        gun._lsEcho = (gun._lsEcho || 0) + tickInt;
+        if (gun._lsEcho >= 1.1) { gun._lsEcho -= 1.1; encore = true; }
+      }
+      const heatK = d.heatScale ? 1 + clamp(P.heat / P.heatCap, 0, 1) * d.heatScale : 1;
+      const spritzK = spritz ? 1.28 / 0.92 : 1;
       const hits = pierce ? res.hits : res.hits.slice(0, 1);
+      let crit0 = P.rollCrit(d.handCrit || 0);
       for (let i = 0; i < hits.length; i++) {
         const t = hits[i], fall = i === 0 || rd.pierce ? 1 : 0.72;
         if (rd.ap || X.pierce) t.apT = now + 0.15;
+        const sf = seasonHitFactor(g, d.modId, t);
+        const crit = crit0 || (sf.crit > 0 && Math.random() < sf.crit);
+        if (i === 0) crit0 = crit;
         const brit = d.brittle && t._st && t._st.frozenT > now ? 1 + d.brittle : 1;
-        const bd = d.dmg * 0.1 * fall * brit * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1) * (i === 0 ? wmBeamK(gun, d, t) : 1);
+        const bd = d.dmg * 0.1 * fall * brit * sf.dmg * heatK * spritzK * (encore ? 1.75 : 1) * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1) * (i === 0 ? wmBeamK(gun, d, t) : 1);
         g.damage(t, bd, { x: t.x, z: t.z, y: m.y, crit, dx: sx, dz: sz, kind: 'laser' });
+        if (d.modKnock && d.modKnock > 1 && t.knock && i === 0) t.knock(sx * 1.4, sz * 1.4);
         if (rd.slow) control(t, 'slow', rd.slow);
         if (rd.status) for (const k in rd.status) inflict(g, t, k, rd.status[k]);
+        if (d.modMarkN) seasonMarkTick(g, gun, d.modMarkN, t);
         if (i === 0) wmBeam(P, gun, d, t, bd, m, crit);
         if (d.sweepSear && (t._searAt || -9) <= now) {
           t._searAt = now + d.sweepSear.cd;
-          const sd = d.sweepSear.dmg * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1);
+          const sd = d.sweepSear.dmg * sf.dmg * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1);
           g.damage(t, sd, { x: t.x, z: t.z, y: m.y, crit, dx: sx, dz: sz, kind: 'laser' });
           if (d.sweepSear.burn) inflict(g, t, 'burn', d.sweepSear.burn);
           fx.ring(t.x, t.z, 0.25, 1.5, 0.18, war() ? 0xff9a3a : 0xffe08a, 2, m.y);
           fx.sparks(t.x, m.y, t.z, 5, d.color, 9);
           g.audio.playAt('sizzle', t.x, t.z, { pitch: 1.25, vol: 0.35 });
         }
+        if (!t.alive) seasonOnKill(g, d.modId, t);
+        seasonImpactFx(g, d.modId, t.x, m.y, t.z);
         P.onHit(t, crit, false);
       }
+      const crit = crit0;
+      if (encore) fireEncoreBurst(g, ex, m.y, ez, d.dmg * 0.42 * P.dmgMul() * (gun.fxD || 1), crit);
+      if (d.modId && Math.random() < 0.45) seasonMuzzleFx(g, d, m.x, m.y, m.z, ang, encore);
       const t0 = res.hits[0];
+      if (t0 && d.modBlast) {
+        gun._lsBl = (gun._lsBl || 0) + tickInt;
+        if (gun._lsBl >= 0.5) {
+          gun._lsBl = 0;
+          const br = d.modBlast * (S.aoeMul || 1);
+          g.explode(t0.x, t0.z, br, d.dmg * 0.36 * P.dmgMul() * (gun.fxD || 1), 0, { y: m.y, color: d.color, crit, silent: true });
+          fx.ring(t0.x, t0.z, 0.25, br, 0.18, 0xffffff, 1.9, m.y);
+        }
+      }
       if (t0 && d.dripZone) {
         if (gun._dripE !== t0) { gun._dripE = t0; gun._dripT = 0; }
-        gun._dripT = (gun._dripT || 0) + 0.1;
+        gun._dripT = (gun._dripT || 0) + tickInt;
         if (gun._dripT >= 1.2) {
           gun._dripT = 0;
           g.zones.add({ x: t0.x, z: t0.z, r: 2.2 * (S.aoeMul || 1), t: 4, type: 'slow', style: d.id });
@@ -267,7 +306,7 @@ export function rmLaser(P, gun, dt, held, can) {
       }
       if (t0 && d.refract) {
         const RF = d.refract, cols = war() ? PRISM_WAR : PRISM_COZY;
-        const baseD = d.dmg * 0.1 * RF.k * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1);
+        const baseD = d.dmg * 0.1 * RF.k * heatK * spritzK * P.dmgMul() * (gun.fxD || 1) * (crit ? S.critMul : 1);
         const rx0 = t0.x + sx * 0.35, rz0 = t0.z + sz * 0.35;
         fx.ring(rx0, rz0, 0.18, 0.88, 0.12, 0xffffff, 1.9, m.y);
         if (fx.burst) fx.burst(war() ? 'shard' : 'star', rx0, m.y, rz0, 3, cols, { speed: 4, up: 2, life: 0.25, size: 0.16, grav: 2, keep: 1, k: war() ? 2.3 : 1.5 });
@@ -281,20 +320,30 @@ export function rmLaser(P, gun, dt, held, can) {
             if (rd.ap || X.pierce) rt.apT = now + 0.15;
             g.damage(rt, baseD, { x: rt.x, z: rt.z, y: m.y, crit, dx: rsx, dz: rsz, kind: 'laser' });
             if (d.status) for (const k in d.status) inflict(g, rt, k, d.status[k]);
+            if (rd.status) for (const k in rd.status) inflict(g, rt, k, rd.status[k]);
             if (rd.slow) control(rt, 'slow', rd.slow);
+            if (!rt.alive) seasonOnKill(g, d.modId, rt);
           }
         }
       }
-      if (t0 && X.bounce) {
-        let nb = null, bd2 = 6.2;
-        for (const o of g.enemyTargets) {
-          if (!o.alive || o.untargetable || o === t0) continue;
-          const q = Math.hypot(o.x - t0.x, o.z - t0.z) - (o.radius || 1);
-          if (q < bd2) { bd2 = q; nb = o; }
-        }
-        if (nb) {
-          fx.beam(t0.x, m.y, t0.z, nb.x, m.y, nb.z, d.color, 0.08, 0.11, war() ? 2.2 : 1.4);
-          g.damage(nb, d.dmg * 0.04 * P.dmgMul() * (gun.fxD || 1), { x: nb.x, z: nb.z, y: m.y, crit, kind: 'laser' });
+      if (t0 && (X.bounce || d.modRicochet)) {
+        const jumps = (X.bounce ? 1 : 0) + (d.modRicochet ? 1 : 0);
+        const hitB = [t0];
+        let src = t0;
+        for (let jb = 0; jb < jumps; jb++) {
+          let nb = null, bd2 = 6.5;
+          for (const o of g.enemyTargets) {
+            if (!o.alive || o.untargetable || hitB.includes(o)) continue;
+            const q = Math.hypot(o.x - src.x, o.z - src.z) - (o.radius || 1);
+            if (q < bd2) { bd2 = q; nb = o; }
+          }
+          if (!nb) break;
+          hitB.push(nb);
+          fx.beam(src.x, m.y, src.z, nb.x, m.y, nb.z, d.color, 0.08, 0.11, war() ? 2.2 : 1.4);
+          g.damage(nb, d.dmg * 0.045 * P.dmgMul() * (gun.fxD || 1), { x: nb.x, z: nb.z, y: m.y, crit, kind: 'laser' });
+          if (rd.status) for (const k in rd.status) inflict(g, nb, k, rd.status[k]);
+          if (!nb.alive) seasonOnKill(g, d.modId, nb);
+          src = nb;
         }
       }
       if (X.split) {
@@ -328,9 +377,13 @@ export function rmLaser(P, gun, dt, held, can) {
       wfx(d.id, 'beam', g, m, ex, ez);
     }
     P.mech.kick(gun.side, 0.04);
-  } else if (gun.beam) {
-    gun.beam.release();
-    gun.beam = null;
+  } else {
+    if ((gun._lsHeldT || 0) >= 0.9) seasonVent(P, d);
+    gun._lsHeldT = 0;
+    if (gun.beam) {
+      gun.beam.release();
+      gun.beam = null;
+    }
   }
   audio.loop('laser' + gun.name + ':' + d.id, on);
 }
@@ -339,6 +392,15 @@ export function rmLaser(P, gun, dt, held, can) {
  * @param {any} P @param {any} gun @param {any} d @param {any} m @param {number} ang0 @param {number} dmg @param {boolean} crit */
 export function rmRail(P, gun, d, m, ang0, dmg, crit) {
   const g = P.game, fx = g.fx, S = P.stats, R = S.rangeMul, X = S.x || {}, rd = d.rider || {};
+  if (d.modTwinRail && !gun._inTwin) {
+    gun._inTwin = true;
+    const px = -Math.cos(ang0), pz = Math.sin(ang0);
+    for (const sgn of [-1, 1]) {
+      rmRail(P, gun, d, { x: m.x + px * 0.34 * sgn, y: m.y, z: m.z + pz * 0.34 * sgn }, ang0 + sgn * 0.022, dmg, crit);
+    }
+    gun._inTwin = false;
+    return;
+  }
   let ang = ang0;
   if (X.homing) {
     const ht = g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 3.6);
@@ -350,6 +412,7 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
   const sx = Math.sin(ang), sz = Math.cos(ang);
   const ex = m.x + sx * res.dist, ez = m.z + sz * res.dist;
   hitNovaByLine(g, m.x, m.z, ex, ez, d.id);
+  epHitByPlayerLine(g, m.x, m.z, ex, ez, 0.5 * wMul, dmg);
   const staked = d.stakeArc ? /** @type {any[]} */ ([]) : null;
   let execKilled = false;
   for (let i = 0; i < res.hits.length; i++) {
@@ -357,7 +420,14 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
     const wasGd = !!(t.gd && t.gd.v > 0);
     const wasLow = !!(rd.execute && t.maxHp && t.hp / t.maxHp < rd.execute);
     if (X.pierce) t.apT = (g.time || 0) + 0.15;
-    g.proj.railHit(d, t, dmg, crit, sx, sz, i, m.y);
+    const amp = d.modLineAmp && wasGd ? 1.22 : 1;
+    g.proj.railHit(d, t, dmg * amp, crit, sx, sz, i, m.y);
+    if (d.modKnock && d.modKnock > 1 && t.knock) t.knock(sx * 6 * (d.modKnock - 1), sz * 6 * (d.modKnock - 1));
+    if (d.modBlast) {
+      const br = d.modBlast * (S.aoeMul || 1);
+      g.explode(t.x, t.z, br, dmg * 0.35 * (S.splashMul || 1), 0, { y: m.y, color: d.color, crit, silent: true });
+      fx.ring(t.x, t.z, 0.25, br, 0.18, 0xffffff, 1.9, m.y);
+    }
     if (d.guardPop && wasGd && !(t.gd && t.gd.v > 0)) {
       g.explode(t.x, t.z, d.guardPop.r * (S.aoeMul || 1), dmg * d.guardPop.dmg * (S.splashMul || 1), 0, { y: m.y, color: d.color, crit });
       fx.ring(t.x, t.z, 0.3, d.guardPop.r * 1.2, 0.24, 0xffffff, 2.2, m.y);
@@ -366,6 +436,7 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
     if (gun.overK >= 0.95 && t.knock) t.knock(sx * 11, sz * 11);
     if (staked) staked.push({ e: t, x: t.x, z: t.z });
   }
+  if (gun._encoreShot) fireEncoreBurst(g, ex, m.y, ez, dmg * 0.45, crit);
   if (execKilled && d.execReset) {
     gun._cdMul = 1 - d.execReset;
     g.audio.play('reloadOk', { pitch: 1.25, vol: 0.45 });
@@ -380,8 +451,8 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
   if (res.ob && res.ob.hp !== undefined && (!res.ob.vehicle || !res.hits.includes(res.ob.vehicle))) g.damageObstacle(res.ob, dmg);
   drawRailTrace(g, d, m.x, m.z, ex, ez, m.y, ang, res.dist, wMul, gun.overK >= 0.95);
 
-  // Bank ricochets (w_pinball and/or x_bounce)
-  const banks = (d.ricochet ? d.ricochet.n : 0) + (X.bounce ? 1 : 0);
+  // Bank ricochets (w_pinball, m_ricochet, and/or x_bounce)
+  const banks = (d.ricochet ? d.ricochet.n : 0) + (X.bounce ? 1 : 0) + (d.modRicochet ? 1 : 0);
   if (banks > 0) {
     const used = new Set(res.hits);
     let bx = ex, bz = ez, bang = ang, curD = dmg, hitSurface = !!(res.ob || res.dist < d.range * R - 0.15 || (res.hits[0] && (res.hits[0].arm === 'shield' || res.hits[0].arm === 'plate')));
@@ -480,6 +551,7 @@ export function rmRail(P, gun, d, m, ang0, dmg, crit) {
 }
 
 function drawRailTrace(g, d, x0, z0, x1, z1, y, ang, dist, wMul, sonic) {
+  ewBatByLine(g, x0, z0, x1, z1, d.id);
   const fx = g.fx, RL = RAIL[d.id] || RAIL.w_rail, food = !g.horror, rc = food ? RL.fc : d.color;
   g.proj.ghost(d, { x: x0, y, z: z0 }, ang, dist);
   if (!food) fx.beam(x0, y, z0, x1, y, z1, 0xffffff, RL.core[0] * wMul, RL.core[1], 3);
@@ -558,6 +630,7 @@ export function triggerNova(g, p) {
 /** Per-frame flight behavior for specialized ranged projectiles. Returns true if projectile consumed itself.
  * @param {any} g @param {any} p @param {number} dt @returns {boolean} */
 export function rmProjStep(g, p, dt) {
+  if (ewProjStep(g, p, dt)) return true;
   const fx = g.fx, P = g.player;
   if (p.grindWait > 0) {
     p.grindWait -= dt;

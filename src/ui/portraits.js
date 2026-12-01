@@ -5,7 +5,7 @@
 import './story.css';
 import { Theme } from '../core/theme.js';
 import { SPEC } from '../mech/species-data.js';
-import { S, N, num, mix, mul, ramp, dith, fresh, setBuf, put, get, rect, ball, poly, line, figure, backdrop, eye, mouth } from './portraits-kit.js';
+import { S, N, num, mix, mul, ramp, dith, fresh, giveBuf, setBuf, put, get, rect, ball, poly, line, figure, backdrop, eye, mouth } from './portraits-kit.js';
 import { chorus, line07, pilot, hatchlings, system } from './portraits-cast.js';
 
 // ---- Tabs & T.A.B.S. ----
@@ -528,7 +528,7 @@ function frame(t, mood, paint, head, o = {}) {
   }
 }
 
-const scratch = { a: /** @type {ImageData | null} */ (null) };
+const scratch = { a: /** @type {ImageData | null} */ (null), row: new Int32Array(S) };
 /** Draw a 64x64 character portrait onto canvas `cv`.
  * @param {HTMLCanvasElement} cv @param {string} speaker @param {string} mood @param {number} t @param {any} [ctx] */
 export function drawPortrait(cv, speaker, mood, t, ctx = {}) {
@@ -559,11 +559,13 @@ export function drawPortrait(cv, speaker, mood, t, ctx = {}) {
       if (y > edge + ((x * 7) % 3)) img[i] = was[i];
       else if (y > edge - 2) img[i] = mix(img[i], 0xfff4d8, 0.75);
     }
+    giveBuf(was);
   }
   if (mood === 'glitch' && speaker !== 'SYSTEM') {
+    const row = scratch.row;
     for (let k = 0; k < 2; k++) {
       const y = (Math.abs(Math.sin(Math.floor(t * 7) * (12.9 + k * 7))) * (S - 2)) | 0, sh = k ? 3 : -2;
-      const row = img.slice(y * S, y * S + S);
+      row.set(img.subarray(y * S, y * S + S));
       for (let x = 0; x < S; x++) img[y * S + x] = mix(row[(x + sh + S) % S], k ? 0x2ee6ff : 0xffe9a0, 0.3);
     }
   }
@@ -572,6 +574,7 @@ export function drawPortrait(cv, speaker, mood, t, ctx = {}) {
     const c = img[i] < 0 ? 0 : img[i];
     d[i * 4] = c >> 16; d[i * 4 + 1] = (c >> 8) & 255; d[i * 4 + 2] = c & 255; d[i * 4 + 3] = 255;
   }
+  giveBuf(img);
   g.putImageData(id, 0, 0);
 }
 

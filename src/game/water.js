@@ -30,28 +30,40 @@ void main(){
   if (uWar > 0.5) col *= 0.46; // the war layer's water is dark: what light there is comes from underneath
   if (n > 0.8 || s > 0.93) col = mix(col, c3, uWar > 0.5 ? 0.11 : 0.85);
   // fish, as passing shadows out in the deeper water
-  { vec2 g = floor(p / 15.0); float hc = hh(g); vec2 c = (g + 0.5) * 15.0 + 4.5 * vec2(sin(time * 0.37 + hc * 6.0), cos(time * 0.31 + hc * 9.0)); vec2 q = p - c; float a = time * 0.37 + hc * 6.0; q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
-    if (hc > 0.62 && d > 2.2 && length(q * vec2(1.0, 2.6)) < 0.62) col *= 0.74; }
+  if (d > 2.2) {
+    vec2 g = floor(p / 15.0); float hc = hh(g);
+    if (hc > 0.62) {
+      float a = time * 0.37 + hc * 6.0, ca = cos(a), sa = sin(a);
+      vec2 q = p - ((g + 0.5) * 15.0 + 4.5 * vec2(sa, cos(time * 0.31 + hc * 9.0)));
+      if (dot(q, q) < 0.3844) {
+        vec2 qr = vec2(q.x * ca - q.y * sa, q.x * sa + q.y * ca) * vec2(1.0, 2.6);
+        if (dot(qr, qr) < 0.3844) col *= 0.74;
+      }
+    }
+  }
   // the bank: a wet shadow at its foot, then foam rolling in
-  float lap = sin(d * 2.4 + time * 1.5 + sin(p.x * 0.7 + p.y * 0.5) * 1.3);
   if (d < 0.5) col *= 0.6;
-  else if (d < 0.95 || (d < 3.0 && lap > 0.76 + d * 0.06)) col = uWar > 0.5 ? mix(col, mix(c3, vec3(dot(c3, vec3(0.333))), 0.6) * 0.42, d < 0.95 ? 0.55 : 0.32) : mix(c3, vec3(1.0), 0.5); // war: a sickly dim scum line, not neon
+  else if (d < 3.0) {
+    bool foam = d < 0.95 || sin(d * 2.4 + time * 1.5 + sin(p.x * 0.7 + p.y * 0.5) * 1.3) > 0.76 + d * 0.06;
+    if (foam) col = uWar > 0.5 ? mix(col, mix(c3, vec3(dot(c3, vec3(0.333))), 0.6) * 0.42, d < 0.95 ? 0.55 : 0.32) : mix(c3, vec3(1.0), 0.5); // war: a sickly dim scum line, not neon
+  }
   // lights from the shore, drawn out into wavering streaks
-  if (d > 0.9 && d < 6.0) { float col2 = hh(vec2(floor((p.x + p.y) * 1.2), 3.0)); float wv = sin(time * 2.2 + (p.x - p.y) * 2.4 + col2 * 20.0);
-    if (col2 > 0.8 && wv > 0.15) col += uGlow * (1.0 - d / 6.0) * (0.25 + 0.75 * max(uNight, uWar)) * 0.5; }
+  if (d > 0.9 && d < 6.0) { float col2 = hh(vec2(floor((p.x + p.y) * 1.2), 3.0));
+    if (col2 > 0.8 && sin(time * 2.2 + (p.x - p.y) * 2.4 + col2 * 20.0) > 0.15) col += uGlow * (1.0 - d / 6.0) * (0.25 + 0.75 * max(uNight, uWar)) * 0.5; }
   // rain rings
-  if (uRain > 0.05) { vec2 g = floor(p * 0.55); float hr = hh(g + 9.0); float ph = fract(time * (0.9 + hr * 0.6) + hr * 7.0); vec2 c = (g + vec2(hh(g), hh(g + 3.0))) / 0.55; float q = distance(p, c);
-    if (hr < uRain * 0.8 && abs(q - ph * 0.8) < 0.09) col = mix(col, c3, (1.0 - ph) * 0.8); }
+  if (uRain > 0.05) { vec2 g = floor(p * 0.55); float hr = hh(g + 9.0);
+    if (hr < uRain * 0.8) { float ph = fract(time * (0.9 + hr * 0.6) + hr * 7.0); vec2 c = (g + vec2(hh(g), hh(g + 3.0))) / 0.55;
+      if (abs(distance(p, c) - ph * 0.8) < 0.09) col = mix(col, c3, (1.0 - ph) * 0.8); } }
   // rings from shots, feet and rising fish
-  for (int i = 0; i < 8; i++) { vec4 r = uRip[i]; if (r.w > 0.0) { float q = distance(p, r.xy); if (abs(q - r.z) < 0.16 + 0.06 * r.w) col = mix(col, c3, clamp(r.w * 1.4, 0.0, 1.0) * (uWar > 0.5 ? 0.5 : 1.0)); else if (q < r.z && r.z < 0.9) col = mix(col, c3, r.w * 0.6 * (uWar > 0.5 ? 0.5 : 1.0)); } }
+  for (int i = 0; i < 8; i++) { vec4 r = uRip[i]; if (r.w > 0.0) { vec2 dr = p - r.xy; float rm = r.z + 0.16 + 0.06 * r.w, q2 = dot(dr, dr); if (q2 < rm * rm) { float q = sqrt(q2); if (abs(q - r.z) < 0.16 + 0.06 * r.w) col = mix(col, c3, clamp(r.w * 1.4, 0.0, 1.0) * (uWar > 0.5 ? 0.5 : 1.0)); else if (q < r.z && r.z < 0.9) col = mix(col, c3, r.w * 0.6 * (uWar > 0.5 ? 0.5 : 1.0)); } } }
   // flashes from the fight, broken up on the chop
-  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { float q = distance(p, L.xy); float g = L.w * (1.0 - smoothstep(0.0, L.z * 1.6, q)); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } }
+  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { vec2 dl = p - L.xy; float lr = L.z * 1.6, q2 = dot(dl, dl); if (q2 < lr * lr) { float g = L.w * (1.0 - smoothstep(0.0, lr, sqrt(q2))); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } } }
   float h = hh(floor(vW.xz * 2.0));
   if (uWar > 0.5) {
     // oil on the surface, and something glowing underneath it
     float o = sin(p.x * 0.55 + sin(p.y * 0.4 + time * 0.2) * 2.2 + time * 0.13) * sin(p.y * 0.47 - time * 0.11);
     if (o > 0.62) col += 0.07 * vec3(0.6 + 0.4 * sin(o * 40.0), 0.6 + 0.4 * sin(o * 40.0 + 2.1), 0.6 + 0.4 * sin(o * 40.0 + 4.2));
-    vec2 g = floor(p / 11.0); float hg = hh(g + 21.0); if (hg > 0.7) { float q = distance(p, (g + 0.5) * 11.0); col += c3 * 0.14 * (1.0 - smoothstep(0.0, 4.2, q)) * (0.6 + 0.4 * sin(time * 1.3 + hg * 30.0)); }
+    vec2 g = floor(p / 11.0); float hg = hh(g + 21.0); if (hg > 0.7) { vec2 dg = p - (g + 0.5) * 11.0; float q2 = dot(dg, dg); if (q2 < 17.64) col += c3 * 0.14 * (1.0 - smoothstep(0.0, 4.2, sqrt(q2))) * (0.6 + 0.4 * sin(time * 1.3 + hg * 30.0)); }
     if (h > 0.994 && sin(time * 2.0 + h * 90.0) > 0.1) col = mix(col, c3, 0.6);
   } else {
     // sparkle by day, stars by night
@@ -68,18 +80,29 @@ export function waterLife(scene, W, o) {
   const { P, horror, half, sdL, seed, lanes, rimWater } = o, WL = WATER_LEVEL;
   const hs = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + seed * 0.37) * 43758.5453; return v - Math.floor(v); };
   const lim = rimWater ? half + 18 : half - 1.5;
-  // ---- what floats: one merged mesh that rides the swell ----
-  const fb = new Builder(P); let nFloat = 0;
+  // ---- what floats: flat pads/scum in one merged mesh, and shootable buoys, crates and drums bobbing on the water ----
+  const fb = new Builder(P), floatProps = []; let nFloat = 0;
   for (let gz = -lim; gz <= lim; gz += 7) for (let gx = -lim; gx <= lim; gx += 7) {
     const h0 = hs(gx, gz), x = gx + (h0 - 0.5) * 5, z = gz + (hs(gz, gx) - 0.5) * 5, s = sdL(x, z), h1 = hs(gx + 31, gz - 7);
     if (s > -1.6 || s < -26 || h1 > 0.5) continue;
     if (lanes.some((l) => Math.abs(Math.hypot(x - l.cx, z - l.cz) - l.r) < 3.5)) continue; // keep the boat lanes clear
-    fb.at(x, WL, z, h0 * 6.283); nFloat++;
     if (s > -5 && h1 < 0.2) { // near the bank: lily pads, or a slick of scum
+      fb.at(x, WL, z, h0 * 6.283); nFloat++;
       for (let k = 0; k < 3; k++) { const a = k * 2.1 + h0 * 6, r = 0.5 + k * 0.45; if (horror) fb.cyl(0x12201a, 0.5 + k * 0.1, 0.5 + k * 0.1, 0.03, 7, Math.cos(a) * r, 0.03, Math.sin(a) * r); else { fb.cyl(0x5fae4e, 0.42, 0.42, 0.04, 7, Math.cos(a) * r, 0.03, Math.sin(a) * r); if (k === 1) fb.ball(0xff9ad0, 0.13, 0, Math.cos(a) * r, 0.14, Math.sin(a) * r); } }
-    } else if (h1 < 0.3) { fb.cyl(horror ? P.accent : 0xff5a3a, 0.26, 0.4, 0.8, 6, 0, 0.3, 0); fb.cyl(horror ? 0x14161c : 0xffffff, 0.2, 0.26, 0.26, 6, 0, 0.82, 0); fb.gbox(horror ? P.glow : 0xffe8a0, 2.1, 0.14, 0.14, 0.14, 0, 1.06, 0); } // a buoy
-    else if (h1 < 0.4) { fb.box(horror ? P.metalD : 0xb07a48, 0.9, 0.5, 0.9, 0, 0.1, 0, 0.12, 0, 0.2); fb.box(horror ? P.accent : 0x7a5232, 0.94, 0.08, 0.2, 0, 0.2, 0, 0.12, 0, 0.2); } // a crate adrift
-    else { fb.cyl(horror ? 0x2a2c32 : 0x4a8ab0, 0.32, 0.32, 0.9, 7, 0, 0.12, 0, 0, 0, Math.PI / 2); } // a drum
+    } else if (floatProps.length < 22 && Math.max(Math.abs(x), Math.abs(z)) < half + 6) {
+      const pb = new Builder(P), fkind = h1 < 0.3 ? 'buoy' : h1 < 0.4 ? 'crate' : 'drum';
+      if (fkind === 'buoy') { pb.cyl(horror ? P.accent : 0xff5a3a, 0.26, 0.4, 0.8, 6, 0, 0.3, 0); pb.cyl(horror ? 0x14161c : 0xffffff, 0.2, 0.26, 0.26, 6, 0, 0.82, 0); pb.gbox(horror ? P.glow : 0xffe8a0, 2.1, 0.14, 0.14, 0.14, 0, 1.06, 0); }
+      else if (fkind === 'crate') { pb.box(horror ? P.metalD : 0xb07a48, 0.9, 0.5, 0.9, 0, 0.1, 0, 0.12, 0, 0.2); pb.box(horror ? P.accent : 0x7a5232, 0.94, 0.08, 0.2, 0, 0.2, 0, 0.12, 0, 0.2); }
+      else { pb.cyl(horror ? 0x2a2c32 : 0x4a8ab0, 0.32, 0.32, 0.9, 7, 0, 0.12, 0, 0, 0, Math.PI / 2); }
+      const fm = pb.build(undefined, { shadow: false });
+      fm.position.set(x, WL, z); fm.rotation.y = h0 * 6.283; fm.userData.keepOutside = true; scene.add(fm);
+      floatProps.push({ m: fm, x, z, ph: h0 * 6.283, kind: fkind, hp: fkind === 'buoy' ? 60 : 45, alive: true, ob: null });
+    } else {
+      fb.at(x, WL, z, h0 * 6.283); nFloat++;
+      if (h1 < 0.3) { fb.cyl(horror ? P.accent : 0xff5a3a, 0.26, 0.4, 0.8, 6, 0, 0.3, 0); fb.cyl(horror ? 0x14161c : 0xffffff, 0.2, 0.26, 0.26, 6, 0, 0.82, 0); fb.gbox(horror ? P.glow : 0xffe8a0, 2.1, 0.14, 0.14, 0.14, 0, 1.06, 0); }
+      else if (h1 < 0.4) { fb.box(horror ? P.metalD : 0xb07a48, 0.9, 0.5, 0.9, 0, 0.1, 0, 0.12, 0, 0.2); fb.box(horror ? P.accent : 0x7a5232, 0.94, 0.08, 0.2, 0, 0.2, 0, 0.12, 0, 0.2); }
+      else { fb.cyl(horror ? 0x2a2c32 : 0x4a8ab0, 0.32, 0.32, 0.9, 7, 0, 0.12, 0, 0, 0, Math.PI / 2); }
+    }
   }
   let floats = null;
   if (nFloat) { floats = fb.build(undefined, { shadow: false }); floats.userData.keepOutside = true; floats.matrixAutoUpdate = true; scene.add(floats); }
@@ -138,13 +161,33 @@ export function waterLife(scene, W, o) {
     if (fxRef && fxRef.sparks) fxRef.sparks(b.x, WL + 0.7, b.z, 4, 0xffd27a, 6);
     if (b.hp <= 0) { b.down = 28; b.hitRoll = 0; if (b.ob) b.ob.alive = false; doSplash(b.x, b.z, 2.4); wreck(b.x, b.z, 5); }
   };
+  const hitFloat = (f, d) => {
+    if (!f || !f.alive || d <= 0) return;
+    f.hp -= d;
+    const doSplash = W.splash || splash;
+    doSplash(f.x, f.z, 0.8);
+    if (fxRef && fxRef.sparks && (horror || f.kind !== 'crate')) fxRef.sparks(f.x, WL + 0.5, f.z, 4, horror ? 0x4affc0 : 0xffd27a, 5);
+    if (f.hp <= 0) {
+      f.alive = false; f.m.visible = false;
+      if (f.ob) f.ob.alive = false;
+      doSplash(f.x, f.z, f.kind === 'drum' ? 2.4 : 1.8);
+      wreck(f.x, f.z, 3);
+    }
+  };
   const blast = (x, z, r, dmg) => {
     wreck(x, z, 2);
     for (const b of boats) if (b.down <= 0 && b.x !== undefined && Math.hypot(b.x - x, b.z - z) < r + 2.2) hitBoat(b, dmg);
+    for (const f of floatProps) if (f.alive && Math.hypot(f.x - x, f.z - z) < r + 1.2) hitFloat(f, dmg);
   };
   const update = (dt, focus, fx) => {
     time += dt; fxRef = fx || fxRef;
     if (floats) { floats.position.y = Math.sin(time * 1.1) * 0.05; floats.visible = !focus || true; }
+    for (const f of floatProps) {
+      if (!f.alive) continue;
+      if (!f.ob && W.obstacles) { f.ob = { x: f.x, z: f.z, hx: 0.55, hz: 0.55, h: 1.2, alive: true, hp: 1e9, edge: true, nonav: true, moving: true, kind: 'float', vehicle: { team: -1, _skipBlast: true, damage: (d) => hitFloat(f, d) } }; W.obstacles.push(f.ob); }
+      f.m.position.y = WL + Math.sin(time * 1.3 + f.ph) * 0.05;
+      f.m.rotation.z = Math.sin(time * 1.05 + f.ph) * 0.05;
+    }
     if (W.waterU && W.waterU.uRain && W.scenery && W.scenery.weather) W.waterU.uRain.value = W.scenery.weather.rain || 0;
     for (const b of boats) {
       if (b.hp === undefined) { b.hp = 180; b.down = 0; }
@@ -172,6 +215,6 @@ export function waterLife(scene, W, o) {
   };
   // anything that ends up over the water goes under: returns how far down it should be drawn, 0 on land
   const sink = (x, z) => (sdL(x, z) < -0.6 && !(W.bridges && W.bridges.at(x, z)) ? WL : 0);
-  const dispose = () => { if (floats) { floats.traverse((/** @type {any} */ q) => q.geometry && q.geometry.dispose()); scene.remove(floats); } for (const b of boats) { if (b.ob) b.ob.alive = false; b.m.traverse((q) => q.geometry && q.geometry.dispose()); scene.remove(b.m); } for (const w of wrecks) scene.remove(w.m); wg.dispose(); wm.dispose(); };
+  const dispose = () => { if (floats) { floats.traverse((/** @type {any} */ q) => q.geometry && q.geometry.dispose()); scene.remove(floats); } for (const f of floatProps) { if (f.ob) f.ob.alive = false; f.m.traverse((/** @type {any} */ q) => q.geometry && q.geometry.dispose()); scene.remove(f.m); } for (const b of boats) { if (b.ob) b.ob.alive = false; b.m.traverse((q) => q.geometry && q.geometry.dispose()); scene.remove(b.m); } for (const w of wrecks) scene.remove(w.m); wg.dispose(); wm.dispose(); };
   return { update, splash, wreck, blast, sink, boats, dispose, floats: nFloat };
 }

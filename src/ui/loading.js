@@ -27,7 +27,7 @@ import { startBed } from './loading-sound.js';
 
 export const LOADING = {
   tipEvery: 9.0,   // seconds on Card 1 (Boss / Newcomer) before auto-cycling on very long loads
-  outMs: 240,      // hand-off fade duration into the opening fly-over
+  outMs: 340,      // cloche-lift / drop-clamp unseal hand-off into the opening fly-over
   readyBeatMs: 180 // brief beat at 100% on cine launches so completion registers cleanly
 };
 

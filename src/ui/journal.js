@@ -1,8 +1,9 @@
 // @ts-check
 // Campaign Journal UI ("Recipe Book" in Market / "Chronicle" in War):
-//   - Sub-tab 1 ('films'):   Memory Reels / Signal Reels (all 5 3D chiaroscuro vignettes, 3-act triptych previews & replay)
-//   - Sub-tab 2 ('courses'): Course Log / Sortie Log (Opening Shift + Courses 1..10, map survey, stats, briefing & debrief replay)
-//   - Sub-tab 3 ('cast'):    Regulars / Dossiers (evolving portraits & spoiler-safe campaign notes)
+//   - Sub-tab 1 ('films'):    Memory Reels / Signal Reels (all 5 3D chiaroscuro vignettes, 3-act triptych previews & replay)
+//   - Sub-tab 2 ('courses'):  Course Log / Sortie Log (Opening Shift + Courses 1..10, map survey, stats, briefing & debrief replay)
+//   - Sub-tab 3 ('bestiary'): Guest Book / Threat Index (discovery-gated field guide of visitors, carts, guards, bosses & tactics)
+//   - Sub-tab 4 ('cast'):     Regulars / Dossiers (evolving portraits & spoiler-safe campaign notes)
 import './journal.css';
 import { Theme, tx } from '../core/theme.js';
 import { MISSIONS } from '../data/missions.js';
@@ -14,6 +15,7 @@ import { objThumb } from './thumbs.js';
 import { drawPortrait } from './portraits.js';
 import { levelPreview } from './orders.js';
 import { JOURNAL_FILMS, COURSE_NOTES, JOURNAL_DOSSIERS } from '../data/journal-data.js';
+import { bestiaryProgress, renderBestiarySection, courseBestiaryStripHtml } from './journal-bestiary.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -39,6 +41,27 @@ function pumpJournalThumbs() {
     }
     if (jThumbQueue.length) pumpJournalThumbs();
   });
+}
+
+/**
+ * Enqueue a progressive 1-per-rAF thumbnail render job by unique key.
+ * @param {string} qk
+ * @param {() => boolean} fn
+ * @param {boolean} [priority=false]
+ */
+function enqueueJournalThumb(qk, fn, priority = false) {
+  const idx = jThumbQueue.findIndex((/** @type {any} */ f) => f._k === qk);
+  if (idx >= 0) {
+    if (priority && idx > 0) {
+      const [existing] = jThumbQueue.splice(idx, 1);
+      jThumbQueue.unshift(existing);
+    }
+    return;
+  }
+  /** @type {any} */ (fn)._k = qk;
+  if (priority) jThumbQueue.unshift(fn);
+  else jThumbQueue.push(fn);
+  pumpJournalThumbs();
 }
 
 /**
@@ -196,6 +219,8 @@ function ensureJournalState(ui) {
   if (!hs.jsec) hs.jsec = 'films';
   if (!hs.jfilm) hs.jfilm = 'intro';
   if (!hs.jcourse) hs.jcourse = 'intro';
+  if (!hs.jbcat) hs.jbcat = 'all';
+  if (!hs.jbest) hs.jbest = 'grunt';
   if (!hs.jcast) hs.jcast = 'you';
   return hs;
 }
@@ -208,6 +233,7 @@ export function journalScreen(ui) {
 
   const filmsOpen = JOURNAL_FILMS.filter((f) => f.unlocked(s)).length;
   const coursesCleared = MISSIONS.filter((m) => s.missions[m.id]?.cleared).length;
+  const bProg = bestiaryProgress(s);
   const castOpen = JOURNAL_DOSSIERS.filter((d) => d.unlocked(s)).length;
 
   const tabsHtml = `
@@ -219,6 +245,10 @@ export function journalScreen(ui) {
       <button class="jtab ${sec === 'courses' ? 'on' : ''}" role="tab" aria-selected="${sec === 'courses'}" data-a="jsec" data-v="courses">
         <span>${ti ? 'Sortie Log' : 'Course Log'}</span>
         <small>${coursesCleared} / ${MISSIONS.length}</small>
+      </button>
+      <button class="jtab ${sec === 'bestiary' ? 'on' : ''}" role="tab" aria-selected="${sec === 'bestiary'}" data-a="jsec" data-v="bestiary">
+        <span>${ti ? 'Threat Index' : 'Guest Book'}</span>
+        <small>${bProg.open} / ${bProg.total}</small>
       </button>
       <button class="jtab ${sec === 'cast' ? 'on' : ''}" role="tab" aria-selected="${sec === 'cast'}" data-a="jsec" data-v="cast">
         <span>${ti ? 'Dossiers' : 'Regulars'}</span>
@@ -233,11 +263,11 @@ export function journalScreen(ui) {
   if (sec === 'films') {
     progLabel = `<div class="jprog"><span>${ti ? 'RECORDED VIGNETTES' : 'Recorded Vignettes'}</span><b>${filmsOpen} / ${JOURNAL_FILMS.length}</b></div>`;
     const curFilm = JOURNAL_FILMS.find((f) => f.id === hs.jfilm) || JOURNAL_FILMS[0];
-    const thumbLayer = /** @type {0 | 1} */ (curFilm.id === 'epilogue' ? 0 : ti);
+    const thumbLayer = /** @type {0 | 1} */ (ti);
     listHtml = JOURNAL_FILMS.map((f) => {
       const open = f.unlocked(s);
       const on = f.id === curFilm.id;
-      const thLayer = /** @type {0 | 1} */ (f.id === 'epilogue' ? 0 : ti);
+      const thLayer = /** @type {0 | 1} */ (ti);
       const thImg = open ? stillThumbHtml(f.thumb, thLayer) : '';
       return `<button class="jrow ${on ? 'on' : ''} ${open ? '' : 'locked'}" data-a="jitem" data-v="${f.id}">
         <div class="jth">${open ? thImg : `<span class="jlock">🔒</span>`}</div>
@@ -254,13 +284,9 @@ export function journalScreen(ui) {
       detailHtml = `<div class="jlocked-card"><div class="biglock">🔒</div><h3 class="h">${esc(ti ? 'SIGNAL RECORD SEALED' : 'Page Saved for Later')}</h3><p>${esc(tx(curFilm.lockHint))}</p></div>`;
     } else {
       const canDual = !!(s.broke || s.finished || s.theme === 'horror');
-      const tripLayer = /** @type {0 | 1} */ (curFilm.id === 'epilogue' ? 0 : thumbLayer);
       const triptych = [...curFilm.acts].reverse().map((a, rIdx) => {
         const idx = curFilm.acts.length - 1 - rIdx;
-        const actLayer = /** @type {0 | 1} */ (
-          curFilm.id === 'epilogue' && idx === 0 ? 1 : tripLayer
-        );
-        return { idx, html: `<div class="jact">${stillThumbHtml(a.piece, actLayer, true)}<span>${esc(tx(a.label))}</span></div>` };
+        return { idx, html: `<div class="jact">${stillThumbHtml(a.piece, thumbLayer, true)}<span>${esc(tx(a.label))}</span></div>` };
       }).reverse().map((x) => x.html).join('');
       detailHtml = `
         <div class="jhead">
@@ -381,6 +407,7 @@ export function journalScreen(ui) {
             </div>
             <div class="jstage"><div class="jsk">${ti ? 'FIELD BRIEFING' : 'Before Service'}</div>${esc(tx(cn.pre))}</div>
             ${rec?.cleared ? `<div class="jstage"><div class="jsk">${ti ? 'AFTER-ACTION LOG' : 'After Closing'}</div>${esc(tx(cn.post))}</div>` : ''}
+            ${courseBestiaryStripHtml(m.id, s)}
           </div>
         </div>
         <div class="jactions">
@@ -390,6 +417,11 @@ export function journalScreen(ui) {
           <button class="btn alt small" data-a="jorder" data-v="${m.id}">${ti ? 'Open on Manifest ▸' : 'View on Order Board ▸'}</button>
         </div>`;
     }
+  } else if (sec === 'bestiary') {
+    const bp = renderBestiarySection(ui, hs, { enqueueThumb: enqueueJournalThumb, stillThumbHtml });
+    progLabel = bp.progLabel;
+    listHtml = bp.listHtml;
+    detailHtml = bp.detailHtml;
   } else {
     progLabel = `<div class="jprog"><span>${ti ? 'PERSONNEL & ENTITIES' : 'Regulars & Sleepers'}</span><b>${castOpen} / ${JOURNAL_DOSSIERS.length}</b></div>`;
     const curCast = JOURNAL_DOSSIERS.find((d) => d.id === hs.jcast) || JOURNAL_DOSSIERS[0];
@@ -456,7 +488,29 @@ export function journalAction(ui, a, v, t) {
   if (a === 'jitem') {
     if (hs.jsec === 'films') hs.jfilm = v;
     else if (hs.jsec === 'courses') hs.jcourse = v;
+    else if (hs.jsec === 'bestiary') hs.jbest = v;
     else hs.jcast = v;
+    app.audio.play('click');
+    ui.renderHub();
+    return true;
+  }
+  if (a === 'jbcat') {
+    hs.jbcat = v;
+    app.audio.play('click');
+    ui.renderHub();
+    return true;
+  }
+  if (a === 'jjumpbest') {
+    hs.jsec = 'bestiary';
+    hs.jbcat = 'all';
+    hs.jbest = v;
+    app.audio.play('click');
+    ui.renderHub();
+    return true;
+  }
+  if (a === 'jjumpcourse') {
+    hs.jsec = 'courses';
+    hs.jcourse = v;
     app.audio.play('click');
     ui.renderHub();
     return true;
@@ -473,7 +527,13 @@ export function journalAction(ui, a, v, t) {
       : {};
     app.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: 0.55 });
     hs.jfilm = v;
-    app.playVignette(v, () => app.gotoHub('journal'), opts);
+    const title = tx(film.name);
+    const launchReel = () => app.playVignette(v, () => {
+      if (ui.reelReturn) ui.reelReturn(() => app.gotoHub('journal'));
+      else app.gotoHub('journal');
+    }, opts);
+    if (ui.reelTransition) ui.reelTransition(title, launchReel);
+    else launchReel();
     return true;
   }
   if (a === 'jdlg') {
@@ -482,11 +542,13 @@ export function journalAction(ui, a, v, t) {
       return true;
     }
     app.audio.play('click');
-    ui.clearScreen();
-    ui.dialogue(v, () => app.gotoHub('journal'));
+    ui.dialogue(v, () => {
+      if (!ui.screen.querySelector('#hub')) app.gotoHub('journal');
+    });
     return true;
   }
   if (a === 'jorder') {
+    ui._journalFromTitle = false;
     hs.mission = v;
     hs.tab = 'missions';
     app.audio.play('click');
@@ -496,7 +558,7 @@ export function journalAction(ui, a, v, t) {
   if (a === 'titlejournal') {
     app.audio.play('doorIn');
     ui._journalFromTitle = true;
-    ui.doorTransition('in', () => {
+    ui.doorTransition('journal-in', () => {
       app.titleFade = 1;
       app.px.fx.fade = 1;
       app.gotoHub('journal');

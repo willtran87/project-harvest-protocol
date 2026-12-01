@@ -133,11 +133,11 @@ function createSculptedNewtTrunkAndTail(war, mat) {
           const pleat = 0.5 + 0.5 * Math.cos(z * 38);
           hex = lerpHex(0x1b222c, 0x2b3646, pleat * 0.65);
         } else if (warSeam > 0.35) {
-          hex = lerpHex(0x3e4d62, 0x19202a, warSeam);
+          hex = warSeam > 0.78 && Math.abs(sa - 0.15) < 0.25 ? 0xd8823c : lerpHex(0x3e4d62, 0x19202a, warSeam);
         } else if (sa > 0.72) {
-          hex = sa > 0.90 ? 0x26303e : 0x5c728e;
+          hex = sa > 0.90 ? (Math.cos(z * 28) > 0.3 ? 0xe2a234 : 0x26303e) : 0x7c98b8;
         } else {
-          hex = lerpHex(0x3f4f64, 0x5c728e, clamp(warBevel * 0.55 + (sa > 0.18 ? 0.24 : 0), 0, 1));
+          hex = lerpHex(0x3f4f64, 0x748eae, clamp(warBevel * 0.65 + (sa > 0.18 ? 0.32 : 0), 0, 1));
         }
         _c.setHex(hex);
       }
@@ -393,11 +393,19 @@ export function buildRealisticNewtPiece(layerOverride) {
         setMatClass(6); setDetail(0);
         for (const s of [-1, 1]) {
           b.ball(0xffda72, 0.046, 2, s * 0.160, 0.094, -0.02, 0.85, 0.58, 1.45);
-          for (let p = 0; p < 3; p++) {
-            b.ball(0xc46e38, 0.009, 1, s * (0.168 + (p % 2) * 0.012), 0.112 - p * 0.006, -0.05 + p * 0.028);
+          for (let p = 0; p < 4; p++) {
+            b.ball(0xc46e38, 0.009, 1, s * (0.168 + (p % 2) * 0.012), 0.112 - p * 0.006, -0.05 + p * 0.026);
+          }
+          // Golden supraorbital skin tubercles along brow arch
+          for (let tb = 0; tb < 3; tb++) {
+            b.ball(0xffe68a, 0.0075, 1, s * (0.118 + tb * 0.010), 0.108 - tb * 0.004, 0.12 + tb * 0.042);
           }
           b.torus(0xd88846, 0.015, 0.005, s * 0.058, 0.042, 0.404, 0.4, s * 0.3, 0, 12);
           b.ball(0x52220e, 0.011, 1, s * 0.058, 0.041, 0.408);
+        }
+        // Subtle glistening water-dew micro-droplets on amphibian snout & crown
+        for (const [dx, dy, dz] of [[0.035, 0.126, 0.18], [-0.052, 0.118, 0.08], [0.022, 0.088, 0.31]]) {
+          b.gball(0xfff6dc, 1.85, 0.0065, 1, dx, dy, dz);
         }
 
         // Detailed Amphibian Eyes: upper/lower eyelid folds + golden-amber iris + horizontal oval pupil + dual catchlights!
@@ -482,21 +490,32 @@ export function buildRealisticNewtPiece(layerOverride) {
           return y > 0.055 ? 0x566880 : 0x3e4d62;
         }, { matClass: 1, detail: 9 });
 
-        // Articulated Lower Mandible + Glowing Chorus Intake Slit + Braided Cranial Hydraulic Conduits
-        setMatClass(1); setDetail(15);
+        // Articulated Lower Mandible + Amber Forehead Rangefinder Crest + Glowing Chorus Intake Slit + Cranial Conduits
+        setMatClass(1); setDetail(0);
         b.cbox(0x232c38, 0.25, 0.048, 0.32, 0, -0.042, 0.13, 0.014);
-        b.gbox(0xff78dc, 1.85, 0.16, 0.012, 0.024, 0, -0.016, 0.405);
-        b.gbox(0x72d8ff, 1.75, 0.042, 0.012, 0.14, 0, 0.142, 0.14);
+        b.cbox(0x7692b4, 0.14, 0.028, 0.22, 0, 0.138, 0.12, 0.006, 0.12, 0, 0);
+        b.cbox(0xe2a234, 0.055, 0.024, 0.18, 0, 0.150, 0.14, 0.004, 0.12, 0, 0);
         setMatClass(-1); setDetail(-1);
+        b.gbox(0xff78dc, 1.85, 0.16, 0.012, 0.024, 0, -0.016, 0.405);
+        b.gbox(0x72d8ff, 2.05, 0.062, 0.012, 0.028, 0, 0.148, 0.24);
 
         for (const s of [-1, 1]) {
-          // Braided neural/hydraulic neck cable sweeping back from temple into neck
+          // Braided neural/hydraulic neck cable + exposed chrome temple damper ram & copper bus collar
           pushSweptTube(
             b,
             [[s * 0.135, 0.025, 0.08], [s * 0.168, 0.010, -0.04], [s * 0.145, 0.018, -0.16]],
             () => 0.014,
             { tubularSegs: 14, radialSegs: 8, color: 0x6c809a, matClass: 1, detail: 15 }
           );
+          setMatClass(1); setDetail(0);
+          pushSweptTube(
+            b,
+            [[s * 0.118, 0.082, 0.06], [s * 0.148, 0.072, -0.08]],
+            () => 0.0085,
+            { tubularSegs: 8, radialSegs: 6, color: 0xe6f2ff, matClass: 1, detail: 0 }
+          );
+          b.cyl(0xd8823c, 0.016, 0.016, 0.032, 10, s * 0.142, 0.032, 0.02, 0, 0, Math.PI / 2);
+          b.ball(0xdceaf8, 0.008, 1, s * 0.088, 0.122, 0.14);
 
           // Compound Chorus Multi-Optic Eye Assembly (obsidian lens + glowing hot-magenta iris & slit core + cyan sensor)
           setMatClass(1); setDetail(9);
@@ -613,16 +632,17 @@ export function buildRealisticNewtPiece(layerOverride) {
           pushSweptTube(
             b,
             [[s * 0.06, -0.042, -0.028], [s * 0.21, -0.068, -0.018], [s * 0.36, -0.094, -0.012]],
-            () => 0.018,
-            { tubularSegs: 10, radialSegs: 8, color: 0x8298b2, matClass: 1, detail: 15 }
+            () => 0.020,
+            { tubularSegs: 10, radialSegs: 8, color: 0xe6f2ff, matClass: 1, detail: 0 }
           );
-          setMatClass(1); setDetail(9);
-          b.ball(0x2c3746, 0.072, 2, s * 0.05, 0.018, 0.01, 1.20, 0.92, 1.08);
-          b.torus(0x647a96, 0.052, 0.012, s * 0.38, -0.078, 0, 0, Math.PI / 2, 0, 16);
-          b.ball(0x232c38, 0.052, 2, s * 0.38, -0.078, 0);
+          setMatClass(1); setDetail(0);
+          b.cyl(0x6c86a6, 0.068, 0.074, 0.08, 14, s * 0.05, 0.018, 0.01, 0, 0, Math.PI / 2);
+          b.torus(0xd8823c, 0.056, 0.011, s * 0.19, -0.042, 0.015, 0, Math.PI / 2, -s * 0.25, 14);
+          b.torus(0x88a4c6, 0.054, 0.013, s * 0.38, -0.078, 0, 0, Math.PI / 2, 0, 16);
+          b.cyl(0xe2a234, 0.038, 0.038, 0.072, 12, s * 0.38, -0.078, 0, Math.PI / 2, 0, 0);
           setMatClass(-1); setDetail(-1);
-          b.gball(0xff78dc, 2.05, 0.028, 1, s * 0.38, -0.072, 0.036);
-          b.gball(0x72d8ff, 1.85, 0.016, 1, s * 0.16, 0.048, 0.042);
+          b.gball(0xff78dc, 2.05, 0.028, 1, s * 0.38, -0.072, 0.042);
+          b.gball(0x72d8ff, 1.95, 0.018, 1, s * 0.16, 0.052, 0.042);
         }
       }));
 

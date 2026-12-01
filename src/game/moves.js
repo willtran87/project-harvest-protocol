@@ -56,13 +56,13 @@ function land(g, o) {
   } else if (o.shape === 'l') {
     const sx = Math.sin(o.a), sz = Math.cos(o.a);
     strike(g, src, o.dmg, inLane(o.x, o.z, o.a, o.len, o.wid), o.push || 0, sx, sz);
-    for (let u = o.wid * 0.4; u < o.len; u += o.wid * 0.7) { const x = o.x + sx * u, z = o.z + sz * u; fx.dust(x, z, 3, 0.6, o.wid * 0.5); if (o.wreck) wreck(g, x, z, o.wid * 0.5, o.wreck); if (o.zone && Math.random() < 0.5) g.zones.add({ x, z, r: o.wid * 0.4, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg, team: 1 }); if (Math.random() < 0.6) fx.splat(x, z, o.wid * 0.25); }
+    for (let u = o.wid * 0.4; u < o.len; u += o.wid * 0.7) { const x = o.x + sx * u, z = o.z + sz * u; fx.dust(x, z, 3, 0.6, o.wid * 0.5); if (o.wreck) wreck(g, x, z, o.wid * 0.5, o.wreck); if (o.zone && Math.random() < 0.5) g.zones.add({ x, z, r: o.wid * 0.4, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg ? o.zone.dmg * (o.zone.scaled ? 1 : (src && src.dmgMul) || g.dmgMul || 1) : 0, team: 1 }); if (Math.random() < 0.6) fx.splat(x, z, o.wid * 0.25); }
     fx.beam(o.x, 0.8, o.z, o.x + sx * o.len, 0.8, o.z + sz * o.len, c, o.wid * 0.25, 0.25, 2.2);
   } else {
     strike(g, src, o.dmg, inCone(o.x, o.z, o.a, o.r, o.half), o.push || 0);
     for (let i = 0; i < 10; i++) { const a = o.a + rand(-o.half, o.half), d = rand(o.r * 0.2, o.r); const x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d; fx.dust(x, z, 2, 0.5, 1.5); if (o.wreck && i % 2 === 0) wreck(g, x, z, 2.4, o.wreck); }
   }
-  if (o.zone && o.shape !== 'l') g.zones.add({ x: o.x, z: o.z, r: o.zr || o.r * 0.75, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg, team: 1 });
+  if (o.zone && o.shape !== 'l') g.zones.add({ x: o.x, z: o.z, r: o.zr || o.r * 0.75, t: o.zone.t, type: o.zone.type, dmg: o.zone.dmg ? o.zone.dmg * (o.zone.scaled ? 1 : (src && src.dmgMul) || g.dmgMul || 1) : 0, team: 1 });
   if (o.shake) fx.shake(o.shake);
   if (o.sound) g.audio.play(o.sound, { vol: 0.6 });
   if (o.then) o.then(o);
@@ -474,7 +474,7 @@ MOVES.toss = {
       const dmg = TS.dmg * (e.dmgMul || 1) * (e.weakT > 0 ? 0.6 : 1);
       for (const p of M.pts) {
         p.h.owner = null; // in the air: it lands whatever becomes of the thrower
-        const L = g.proj.lob({ team: 1, x0: x, y0: y, z0: z, x1: p.x, z1: p.z, T: p.T, dmg, aoe: p.r, hitR: Math.max(0.9, p.r - 1.1), height: TS.h, over: TS.over, mark: p.h, size: clamp(0.3 + p.r * 0.1, 0.4, 0.8), zone: TS.zone ? { ...TS.zone, r: p.r * 0.8, team: 1 } : null });
+        const L = g.proj.lob({ team: 1, x0: x, y0: y, z0: z, x1: p.x, z1: p.z, T: p.T, dmg, aoe: p.r, hitR: Math.max(0.9, p.r - 1.1), height: TS.h, over: TS.over, mark: p.h, size: clamp(0.3 + p.r * 0.1, 0.4, 0.8), zone: TS.zone ? { ...TS.zone, dmg: TS.zone.dmg ? TS.zone.dmg * (e.dmgMul || 1) : undefined, r: p.r * 0.8, team: 1 } : null });
         if (!L) p.h.cancel(); p.h = null;
       }
       g.audio.playAt('mortar', e.x, e.z, { vol: 0.45 }); g.fx.smoke(x, y, z, 2, 0.4);

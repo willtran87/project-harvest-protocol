@@ -130,7 +130,7 @@ const skinnable = (m, mech) => m.isMesh && !m.isSkinnedMesh && !m.isInstancedMes
 // stretched and squashed unevenly, so the normal goes through the inverse transpose, exactly as an unskinned mesh's does.
 {
   const from = 'objectNormal = vec4( skinMatrix * vec4( objectNormal, 0.0 ) ).xyz;';
-  const to = '{ mat3 hpSkinM = mat3( skinMatrix ); objectNormal = abs( determinant( hpSkinM ) ) > 1e-12 ? transpose( inverse( hpSkinM ) ) * objectNormal : objectNormal; }';
+  const to = '{ mat3 hpSkinM = mat3( skinMatrix ); vec3 hpC0 = cross( hpSkinM[1], hpSkinM[2] ); float hpDet = dot( hpSkinM[0], hpC0 ); objectNormal = abs( hpDet ) > 1e-12 ? mat3( hpC0, cross( hpSkinM[2], hpSkinM[0] ), cross( hpSkinM[0], hpSkinM[1] ) ) * ( ( hpDet < 0.0 ? -1.0 : 1.0 ) * objectNormal ) : objectNormal; }';
   if (THREE.ShaderChunk.skinnormal_vertex.indexOf(from) >= 0) THREE.ShaderChunk.skinnormal_vertex = THREE.ShaderChunk.skinnormal_vertex.replace(from, to);
 }
 
@@ -141,15 +141,19 @@ const skinnable = (m, mech) => m.isMesh && !m.isSkinnedMesh && !m.isInstancedMes
 export const LOD = { on: true, near: 8, full: 10, mid: 16 };
 if (DEBUG && typeof window !== 'undefined') window.__hpLod = LOD;
 export function lodMech(mech, lod) {
-  const S = mech._skin;
+  const S = mech._skin, W = mech.wires || null;
   if (!S) { mech.lod = 0; return; }
-  if (mech.lod === lod && mech._lodS === S) return;
+  if (mech.lod === lod && mech._lodS === S && mech._lodW === W) return;
   if (lod && !mech.lod) mech._lodN = (Math.random() * 6) | 0; // spread the held frames across the field
-  mech.lod = lod; mech._lodS = S;
+  mech.lod = lod; mech._lodS = S; mech._lodW = W;
   for (const sm of S.meshes) {
     const U = sm.userData; if (U.cs0 === undefined) { U.cs0 = sm.castShadow; U.aux = !sm.castShadow && sm.material !== mech.mat && !!sm.material.isMeshToonMaterial; }
-    sm.castShadow = lod ? false : U.cs0;
+    sm.castShadow = lod || mech.off ? false : U.cs0;
     if (U.aux) sm.visible = !lod;
+  }
+  if (W) {
+    if (W.mesh) W.mesh.visible = !lod;
+    if (W.glow) W.glow.visible = !lod;
   }
 }
 
@@ -199,12 +203,25 @@ export function* skinSteps(mech) {
   const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
   const hidden = new Uint8Array(bones.length);
   const base = THREE.Skeleton.prototype.update;
-  skeleton.update = function () { base.call(this); const bm = this.boneMatrices; for (let i = 0; i < hidden.length; i++) { const o = i * 16, s = bm[o] + bm[o + 1] + bm[o + 2] + bm[o + 4] + bm[o + 5] + bm[o + 6] + bm[o + 8] + bm[o + 9] + bm[o + 10] + bm[o + 12] + bm[o + 13] + bm[o + 14]; if (hidden[i] || s !== s) bm.fill(0, o, o + 16); } }; // a bone whose node has been given a bad number is dropped too: every vertex reads bone 0 at weight nought, so one bad matrix would blank the whole frame
+  let uploaded = false, lx = NaN, ly = NaN, lz = NaN, lastRid = 0;
+  skeleton.update = function () {
+    const rid = /** @type {any} */ (THREE.Skeleton)._hpRenderId || 0;
+    if (rid > 0 && rid === lastRid) return;
+    const re = root.matrixWorld.elements;
+    if (mech._lag && uploaded && re[12] === lx && re[13] === ly && re[14] === lz) { lastRid = rid; return; }
+    base.call(this);
+    uploaded = true; lx = re[12]; ly = re[13]; lz = re[14]; lastRid = rid;
+    const bm = this.boneMatrices;
+    for (let i = 0; i < hidden.length; i++) {
+      const o = i * 16, s = bm[o] + bm[o + 1] + bm[o + 2] + bm[o + 4] + bm[o + 5] + bm[o + 6] + bm[o + 8] + bm[o + 9] + bm[o + 10] + bm[o + 12] + bm[o + 13] + bm[o + 14];
+      if (hidden[i] || s !== s) bm.fill(0, o, o + 16);
+    }
+  };
   let saved = 0;
   for (const sm of meshes) {
     sm.bind(skeleton, _one);
     sm.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.5, 0), rad * 1.5 + 1); // generous and fixed: the pose changes, the reach does not
-    sm.frustumCulled = true;
+    sm.frustumCulled = true; sm.userData.cs0 = sm.castShadow; if (mech.off || mech.lod) sm.castShadow = false;
     root.add(sm); saved += sm.userData.list.length - 1; delete sm.userData.list;
   }
   for (const b of bones) { masks.push(b.layers.mask); b.layers.mask = 0; }
@@ -404,7 +421,7 @@ function* arrange(mech) {
 // that has just been marked gets a bigger share, so its pieces are never more than a few frames behind its sparks.
 let /** @type {number | undefined} */ _planF = -1, _planMs = 0;
 function planTick(mech) {
-  const S = mech._skin, f = THREE.Object3D._hpFrame, cap = (mech._stripN | 0) > 0 ? 3 : 1.2;
+  const S = mech._skin, f = THREE.Object3D._hpFrame, cap = (mech._stripN | 0) > 0 ? 2.0 : 0.6;
   if (f !== _planF) { _planF = f; _planMs = 0; }
   if (_planMs >= cap) return;
   const J = S.job || (S.job = (function* () { if (!mech._plan) yield* planStrip(mech); yield* arrange(mech); })());

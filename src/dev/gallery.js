@@ -14,7 +14,7 @@ import { STILL_LIFE } from '../gfx/still-life.js';
 
 const q = new URLSearchParams(location.search);
 const ANG = [[0.78, 0.5], [-2.3, 0.35], [0, 0.12]]; // three-quarter front, three-quarter back, straight on
-const SETS = ['head', 'core', 'arms', 'legs', 'weapon', 'back', 'shoulder', 'flair', 'tail', 'mantle', 'frames', 'hostiles', 'stilllife'];
+const SETS = ['head', 'core', 'arms', 'legs', 'weapon', 'back', 'shoulder', 'hat', 'flair', 'tail', 'mantle', 'frames', 'hostiles', 'stilllife'];
 const parts = (k) => PART_LIST.filter((p) => p.kind === k && !/_none$/.test(p.id));
 
 // one frame per species (its own head, body, and whatever arms/legs/weapon/pack that species has), then mixed builds
@@ -38,7 +38,7 @@ export async function cells(set, o = {}) {
   if (set === 'frames') for (const f of speciesFrames()) list.push({ label: f.label, frame: f.lo });
   else if (set === 'hostiles') for (const f of await hostileFrames()) list.push({ label: f.label, frame: f.lo, opts: f.opts });
   else if (set === 'stilllife') for (const k of Object.keys(STILL_LIFE)) list.push({ label: k, still: k });
-  else if (on) { const slot = { head: 'head', arms: 'arms', legs: 'legs', back: 'bl', weapon: 'wl', shoulder: 'sl', flair: 'flair', core: 'core', tail: 'tail', mantle: 'mantle' }[set]; const base = PARTS[on] ? { [PARTS[on].kind === 'core' ? 'core' : PARTS[on].kind]: on } : {}; for (const p of parts(set)) list.push({ label: p.id.replace(/^[a-z]+_/, ''), frame: { ...base, [slot]: p.id, ...(slot === 'wl' ? { wr: p.id } : {}), ...(slot === 'sl' ? { sr: p.id } : {}) } }); }
+  else if (on) { const slot = { head: 'head', arms: 'arms', legs: 'legs', back: 'bl', weapon: 'wl', shoulder: 'sl', hat: 'hat', flair: 'flair', core: 'core', tail: 'tail', mantle: 'mantle' }[set]; const base = PARTS[on] ? { [PARTS[on].kind === 'core' ? 'core' : PARTS[on].kind]: on } : {}; for (const p of parts(set)) list.push({ label: p.id.replace(/^[a-z]+_/, ''), frame: { ...base, [slot]: p.id, ...(slot === 'wl' ? { wr: p.id } : {}), ...(slot === 'sl' ? { sr: p.id } : {}) } }); }
   else for (const p of parts(set)) list.push({ label: p.id.replace(/^[a-z]+_/, ''), part: p.id });
   return list;
 }

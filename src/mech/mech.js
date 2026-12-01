@@ -23,7 +23,8 @@ import { warPaint, warSeed, warSurface, sensorEye, aimGlint } from './warsurf.js
 import { bakeMech, skinMech, bakeSteps, skinSteps, skinTick, unskinMech, stripMech, BAKE, tracked } from './bake.js';
 import { wireFrame, wireSteps, wireTick } from './wires.js';
 import { stowApply, stowArmK, poseExtras, idleLife, STOW } from './stow.js';
-import { buildTail, buildMantle, tmTick, speciesTail } from './tailmantle.js';
+import { buildTail, buildMantle, tmTick, speciesTail, speciesMantle } from './tailmantle.js';
+import { flairTick } from './flair-build.js';
 import { clamp, damp, smooth, angDiff } from '../core/util.js';
 
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
@@ -32,8 +33,8 @@ const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4();
 const _w = new THREE.Vector3(), _h = new THREE.Vector3(), _t = new THREE.Vector3();
 const _a = new THREE.Vector3(), _c = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
-// worn flair (hats, scarves) has no pole to carry: give the shop a model of it on a little stand for its picture
-for (const id in PARTS) { const p = PARTS[id]; if (p && p.kind === 'flair' && p.wear && !BUILDERS[id]) { const w = p.wear; BUILDERS[id] = (pal, mat) => { const b = new Builder(pal), war = !!Theme.idx; if (!war) { b.cyl('wood', 0.05, 0.07, 0.5, 6, 0, 0.25, 0); b.ball('cream', 0.3, 1, 0, 0.72, 0); } else b.ball('M', 0.3, 1, 0, 0.72, 0); wearOn(b, w, { ty: 0.98, cz: 0, r: 0.3, ny: 0.5, nr: 0.24, col: 'B', war }); return { group: b.build(mat) }; }; } }
+// worn headwear (hats, scarves) has no pole to carry: give the shop a model of it on a little stand for its picture
+for (const id in PARTS) { const p = PARTS[id]; if (p && (p.kind === 'hat' || p.kind === 'flair') && p.wear && !BUILDERS[id]) { const w = p.wear; BUILDERS[id] = (pal, mat) => { const b = new Builder(pal), war = !!Theme.idx; if (!war) { b.cyl('wood', 0.05, 0.07, 0.5, 6, 0, 0.25, 0); b.ball('cream', 0.3, 1, 0, 0.72, 0); } else b.ball('M', 0.3, 1, 0, 0.72, 0); wearOn(b, w, { ty: 0.98, cz: 0, r: 0.3, ny: 0.5, nr: 0.24, col: 'B', war }); return { group: b.build(mat) }; }; } }
 const BLOB_GEO = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const PLATE_GEO = new THREE.CylinderGeometry(0.3, 0.22, 0.07, 10);
 const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
@@ -255,6 +256,7 @@ export class Mech {
     /** @type {any} */
     this.loadout = { ...DEFAULT_LOADOUT, ...loadout };
     if (this.loadout.back !== undefined) { if (!loadout.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; }
+    if (this.loadout.flair && PARTS[this.loadout.flair]?.kind === 'hat') { if (!loadout.hat || loadout.hat === 'h_none') this.loadout.hat = this.loadout.flair; this.loadout.flair = 'f_none'; }
     this.paint = { ...paint, ...(opts.pal || {}) };
     this.pal = { ...BASE_PAL, ...foodPal(this.paint), ...this.paint };
     this.mat = opts.mat || toonMat();
@@ -311,7 +313,7 @@ export class Mech {
   }
 
   setPaint(paint) { Object.assign(this.paint, paint); this.build(); }
-  setLoadout(lo) { this.loadout = { ...DEFAULT_LOADOUT, ...lo }; if (this.loadout.back !== undefined) { if (!lo.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; } this.build(); }
+  setLoadout(lo) { this.loadout = { ...DEFAULT_LOADOUT, ...lo }; if (this.loadout.back !== undefined) { if (!lo.bl) this.loadout.bl = this.loadout.back; delete this.loadout.back; } if (this.loadout.flair && PARTS[this.loadout.flair]?.kind === 'hat') { if (!lo.hat || lo.hat === 'h_none') this.loadout.hat = this.loadout.flair; this.loadout.flair = 'f_none'; } this.build(); }
 
   build() { const it = this.buildSteps(); while (!it.next().done) { /* all at once */ } }
   // The same build a stage at a time: a whole frame is tens of milliseconds, so a frame built during play (the held-frame pool,
@@ -375,6 +377,7 @@ export class Mech {
     const fk = (this.coreBase = (Theme.idx ? 1 : 1.22) * (1 + (this.useTiers ? tierOf(lo.core) : 0) * 0.04)); // an evolved body is bigger, and everything is fitted to the size it really is
     if (!Theme.idx) { try { puffBody(C.group, 0.09, 0.7); C.shoulderX += 0.05; } catch (e) { report('mech:puffBody', e); /* softness only */ } yield; } // market bodies are pillowy: fuller volumes, soft edges
     if (fk !== 1) { C.shoulderX *= fk; C.shoulderY *= fk; C.head = C.head.map((v) => v * fk); C.back = C.back.map((v) => v * fk); C.group.scale.setScalar(fk); }
+    yield;
     const BP = (this.bodyProfile = profile(lo.core, C.group));
     yield;
     const legsPal = this.legsPal || pal, headPal = this.headPal || pal, armsPal = this.armsPal || pal, slotPal = this._slotPal || ((_id, fb) => fb || pal);
@@ -451,6 +454,7 @@ export class Mech {
     const Hd =(this.head = BUILDERS[lo.head](headPal, mat));
     const hbox = localBox(Hd.group), sbox = localBox(Hd.group, true), eyeSock = takeEyes(), mSock = takeMouths();
     Hd.sbox = sbox; Hd.neck = takeNeck();
+    yield;
     // every market head can chew, cheer and yelp: heads that registered no mouth get one under the eyes
     if (!Theme.idx && !mSock.length && eyeSock.length) { const e = eyeSock.reduce((a, q) => (q.x > a.x ? q : a)); mSock.push({ x: 0, y: e.y - 0.2 * (e.s || 1) - 0.03, z: e.z + 0.03, w: 0.2 }); }
     // a mouth that opens to cheer, yelp and puff (market only; heads register where it goes)
@@ -542,6 +546,7 @@ export class Mech {
       takeLimb();
       const A = BUILDERS[lo.arms](armsPal, mat, side);
       const limb = takeLimb();
+      yield;
       const abox = localBox(A.group, true);
       const inw = Math.min(0.32, Math.max(0.15, side > 0 ? -abox.min.x : abox.max.x)) * armK;
       const band = SK.armBandHx || SK.shoulderSurf || 0.7;
@@ -575,6 +580,16 @@ export class Mech {
       const wid = side > 0 ? lo.wl : lo.wr, wPal = slotPal(wid, armsPal);
       yield;
       let W; { const it = partSteps(wid, wPal, mat); for (;;) { let r; DETAIL.lite = !self.useTiers; try { r = it.next(); } finally { DETAIL.lite = false; } if (r.done) { W = r.value; break; } yield; } } // hostiles (a dozen on screen) get the lighter weapon dressing (set again for each step of it)
+      const mid = side > 0 ? lo.ml : lo.mr;
+      if (mid && mid !== 'm_none' && BUILDERS[mid]) {
+        try {
+          const MD = BUILDERS[mid](slotPal(mid, wPal), mat).group;
+          MD.scale.setScalar(0.35);
+          MD.position.set(side * 0.22, 0.08, 0.28);
+          MD.name = 'wmodMount';
+          W.group.add(MD);
+        } catch (e) { report('mech:wmodPlace', e); }
+      }
       const wk = Theme.idx ? 1.24 : 1.28; // weapons read boldly without dwarfing the legs and arms
       W.group.scale.setScalar(wk);
       hand.add(W.group);
@@ -632,41 +647,60 @@ export class Mech {
     { const pa = PARTS[lo.arms], ph = PARTS[lo.head], pc = PARTS[lo.core]; this.feel = { recoil: clamp(115 / (pa?.weight || 100), 0.72, 1.4), head: clamp(600 / ((ph?.weight || 60) + 10), 5.5, 15), breath: clamp(300 / (pc?.weight || 170), 1.1, 2.4) }; }
     // flair: carried on a pole behind one shoulder
     const flPart = PARTS[lo.flair], flWear = flPart?.kind === 'flair' ? flPart.wear : undefined;
-    if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !flWear) { const F = BUILDERS[lo.flair](pal, mat).group; { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none'; const fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))); F.position.set(fx, fy, hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05); const fbk = new Builder(pal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); } F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
+    const hatPart = PARTS[lo.hat], hatWear = (hatPart?.kind === 'hat' ? hatPart.wear : undefined) || flWear;
+    { const hasBack = bids[0] !== 'b_none' || bids[1] !== 'b_none', fy = C.back[1] + 0.12, sl = sliceAt(BP, fy + seat), fx = -Math.min(C.shoulderX * (hasBack ? 0.92 : 0.5), Math.max(0.2, sl.hx * (hasBack ? 0.86 : 0.5))), fz = hasBack ? Math.min(-0.05, (sl.z0 + sl.z1) / 2) : backAt(BP, fy + seat, fx) + 0.05; this._flairSeat = [fx, fy, fz]; }
+    if (lo.flair && lo.flair !== 'f_none' && BUILDERS[lo.flair] && !flWear) { const flPal = slotPal(lo.flair, pal), F = BUILDERS[lo.flair](flPal, mat).group; F.position.set(this._flairSeat[0], this._flairSeat[1], this._flairSeat[2]); const fbk = new Builder(flPal); fbk.cbox(Theme.idx ? 'K' : 'wood', 0.16, 0.16, 0.16, 0, 0.02, 0, 0.03); fbk.torus(Theme.idx ? 'L' : 'SL', 0.07, 0.025, 0, 0.1, 0, Math.PI / 2, 0, 0, 8); F.add(fbk.build(mat)); F.rotation.z = 0.08; torso.add(F); this.flairG = F; this._dang.push({ node: F, k: 34, d: 3.2, gain: 1.6, amp: 0.55, idle: 0.03 }); } else this.flairG = null;
     // tail and mantle: seated on the hull's own rear and upper back (tailmantle.js). A held frame wears its species' tail.
     yield;
     this.tail = null; this.mantle = null;
-    try {
-      const tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail(PARTS[lo.core]?.species) : null);
-      const hasMt = !!(lo.mantle && lo.mantle !== 'mt_none' && !L.flying && L.kind !== 'flyer');
-      const bc2 = tid || hasMt ? bodyCloud() : null;
-      if (tid && bc2) { const TL = buildTail(tid, slotPal(tid, pal), mat, !!this.hostile); if (TL) { const hasPack = bids[0] !== 'b_none' || bids[1] !== 'b_none', ty = Math.max(0.12, C.shoulderY * (!Theme.idx && hasPack ? 0.2 : 0.3)), rz = bc2.front(0, ty, 0.16, true), ts = tailSize(BP, cb, L, stn, ty); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.028 * ts.kz); TL.k = ts.k; TL.kx = ts.kx; TL.ky = ts.ky; TL.kz = ts.kz; TL.root.scale.set(ts.kx, ts.ky, ts.kz); torso.add(TL.root); this.tail = TL; if (L.pelvisTail) { L.pelvisTail.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (L.pelvisTail.parent) L.pelvisTail.parent.remove(L.pelvisTail); } } }
-      delete L.pelvisTail;
-      if (hasMt && bc2) { const MT = buildMantle(lo.mantle, slotPal(lo.mantle, pal), mat); if (MT) { const sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5))); torso.add(MT.root); this.mantle = MT; } }
-    } catch (e) { report('mech:tailmantle', e); }
+    {
+      let bc2 = null, tid = null, mid = null;
+      try {
+        const spId = PARTS[lo.core]?.species;
+        tid = lo.tail && lo.tail !== 'tl_none' ? lo.tail : (this._hostile ? speciesTail(spId) : null);
+        mid = lo.mantle && lo.mantle !== 'mt_none' ? lo.mantle : (this._hostile && (this.scale > 1.05 || ((lo.head.charCodeAt(5) || 0) & 1)) ? speciesMantle(spId) : null);
+        bc2 = tid || mid ? bodyCloud() : null;
+      } catch (e) { report('mech:tailmantle', e); }
+      if (bc2) yield;
+      try {
+        if (tid && bc2) { const TL = buildTail(tid, slotPal(tid, pal), mat, !!this.hostile); if (TL) { const hasPack = bids[0] !== 'b_none' || bids[1] !== 'b_none', ty = Math.max(0.12, C.shoulderY * (!Theme.idx && hasPack ? 0.2 : 0.3)), rz = bc2.front(0, ty, 0.16, true), ts = tailSize(BP, cb, L, stn, ty); TL.root.position.set(0, ty, (rz !== undefined ? rz : backAt(BP, ty + seat, 0)) + 0.028 * ts.kz); TL.k = ts.k; TL.kx = ts.kx; TL.ky = ts.ky; TL.kz = ts.kz; TL.root.scale.set(ts.kx, ts.ky, ts.kz); torso.add(TL.root); this.tail = TL; if (L.pelvisTail) { L.pelvisTail.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); if (L.pelvisTail.parent) L.pelvisTail.parent.remove(L.pelvisTail); } } }
+        delete L.pelvisTail;
+      } catch (e) { report('mech:tailmantle', e); }
+      if (tid && mid && bc2) yield;
+      try {
+        if (mid && bc2) { const MT = buildMantle(mid, slotPal(mid, pal), mat); if (MT) { const isFly = !!(L.flying || L.kind === 'flyer'), sl2 = sliceAt(BP, C.shoulderY + seat), mz = sl2.z0 + (sl2.z1 - sl2.z0) * 0.24, my = bc2.topW(0, mz, 0.12, C.shoulderY + 0.2); MT.root.position.set(0, my - 0.02, mz); MT.root.scale.setScalar(Math.min(1.9, Math.max(1.25, C.shoulderX * 1.5)) * (isFly ? 0.78 : 1)); torso.add(MT.root); this.mantle = MT; } }
+      } catch (e) { report('mech:tailmantle', e); }
+    }
     yield;
     // war layer: hardware that says what this hull is for
     if (Theme.idx) { const wkit = warKit(lo.core, C, pal, mat); wkit.name = 'warKit'; torso.add(wkit); yield; }
     try { torso.add(surfaceDress(torso, C.group, pal, mat, lo.core, !!Theme.idx, this.useTiers ? 36 : 16)); } catch (e) { report('mech:surfaceDress', e); /* dressing is decoration only */ }
     yield;
     if (this.sleeper) { this._dressSleeper(pal, mat, torso, Hd, BP, C, seat, L); yield; }
-    // worn flair: a hat on the main skull and a scarf at the neck collar, drawn as one piece that becomes part of the head
-    { if (flWear) { try {
-      if (!Theme.idx && flWear !== 'scarf') {
-        const sh = Hd.group.getObjectByName('speciesHat');
-        if (sh && !sh.userData.sideHat) sh.visible = false;
-      }
-      const wb = new Builder(headPal), czc = (sbox.min.z + sbox.max.z) / 2, hw = sbox.max.x - sbox.min.x;
+    // worn hat: a hat on the main skull and a scarf at the neck collar, seated as `headWear` on the head group
+    { try {
+      const czc = (sbox.min.z + sbox.max.z) / 2, hw = sbox.max.x - sbox.min.x;
       const ty = topAt(Hd.group, 0, czc, 0.22, sbox.max.y - 0.05, true) - 0.03, r = clamp(hw * 0.34, 0.22, 0.44);
       const nk = Hd.neck || { ny: sbox.min.y + 0.04, nz: czc - 0.18, nr: clamp(hw * 0.36, 0.25, 0.48) };
-      wearOn(wb, flWear, { ty, cz: czc - 0.02, r, ny: nk.ny, nz: nk.nz, nr: clamp(nk.nr, 0.24, 0.48), col: 'B', war: !!Theme.idx });
-      Hd.group.add(wb.build(mat));
-    } catch (e) { report('mech:headWear', e); /* decoration only */ } } }
+      this._hatSeat = { ty, cz: czc - 0.02, r, ny: nk.ny, nz: nk.nz, nr: clamp(nk.nr, 0.24, 0.48) };
+      if (hatWear) {
+        if (!Theme.idx && hatWear !== 'scarf') {
+          const sh = Hd.group.getObjectByName('speciesHat');
+          if (sh && !sh.userData.sideHat) sh.visible = false;
+        }
+        const wb = new Builder(slotPal(lo.hat, headPal));
+        wearOn(wb, hatWear, { ...this._hatSeat, col: 'B', war: !!Theme.idx });
+        const hwm = wb.build(mat); hwm.name = 'headWear';
+        Hd.group.add(hwm);
+      }
+    } catch (e) { report('mech:headWear', e); /* decoration only */ } }
     // market paws: soft round toes on every foot
     if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(legsPal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { report('mech:pawToes', e); /* decoration only */ } }
     // wear that shows with damage
     yield;
-    this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: bodyCloud() }); for (const g of this.wear) torso.add(g);
+    const wc = bodyCloud();
+    yield;
+    this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: wc }); for (const g of this.wear) torso.add(g);
     yield;
     // a completed set shows on the frame: parts of one species, or parts sharing a trait
     { let n = 0, key = null; const sp = PARTS[lo.core]?.species;
@@ -723,7 +757,7 @@ export class Mech {
   // at its very start are made here first, a mesh at a time, exactly as update() would make them (it then finds them done).
   // Call it, step it to the end, then call update(); nothing may pose the frame in between.
   *preUpdateSteps() {
-    if (!this._baked && (this._bakeN || 0) + 1 > 3) { this._bakeN = (this._bakeN || 0) + 1; this._baked = true; try { yield* bakeSteps(this); this._smallShadows(); } catch (e) { report('mech:bake', e); } return; } // (update skins on a later call, never on the one that merged)
+    if (!this._baked && (this._bakeN || 0) + 1 > 3) { this._bakeN = (this._bakeN || 0) + 1; this._baked = true; try { yield* bakeSteps(this); yield; this._smallShadows(); } catch (e) { report('mech:bake', e); } return; } // (update skins on a later call, never on the one that merged)
     if (!this._skin && this._baked && BAKE.skin && !this.useTiers && !this._skinOff && this._skinWait - 1 < 0) {
       --this._skinWait; try { yield* skinSteps(this); } catch (e) { report('mech:skin', e); this._skinOff = true; }
       if (!this._skin) this._skinWait = 600; else this._skinNew = true; // the update that skins does not tick the new copy as well
@@ -734,7 +768,16 @@ export class Mech {
     // far level of detail (bake.js lodMech): the rig runs on alternate frames and takes both steps at once
     // off screen (game/view.js, set by whoever drives this frame): the same, on one frame in six. Nothing of the game reads the rig
     // but the muzzle, which is carried to where the frame now stands (muzzle(), below).
-    const rest = this.off ? 5 : this.lod;
+    const isOff = !!this.off;
+    let wasOff = false;
+    if (this._fbOff !== isOff) {
+      wasOff = this._fbOff === true;
+      this._fbOff = isOff;
+      if (this.footBlobs) for (let i = 0; i < this.footBlobs.length; i++) this.footBlobs[i].visible = !isOff;
+      if (this.blob) this.blob.visible = !isOff;
+      if (this._skin) for (const sm of this._skin.meshes) { const U = sm.userData; if (U.cs0 === undefined) U.cs0 = sm.castShadow; sm.castShadow = !isOff && !this.lod && U.cs0; }
+    }
+    const rest = isOff ? 5 : wasOff ? 0 : this.lod;
     if (rest > 0 && this._skin && dt > 0) { this._lodAcc = (this._lodAcc || 0) + dt; if ((this._lodN = (this._lodN || 0) + 1) % (rest + 1)) { this.root._hpHold = (THREE.Object3D._hpFrame || 0) + 1; this._lag = true; this._hx = s.x; this._hy = s.y || 0; this._hz = s.z; return; } dt = Math.min(0.1, this._lodAcc); this._lodAcc = 0; }
     this._lag = false;
     // once the rig has run a few frames, merge everything it does not move into a handful of meshes
@@ -759,7 +802,7 @@ export class Mech {
     this.sq = damp(this.sq, 0, 13, dt); this.flP = damp(this.flP, 0, 9, dt); this.flR = damp(this.flR, 0, 9, dt); this.yawKick = damp(this.yawKick, 0, 12, dt);
     const sq = this.sq * T.squash;
     root.scale.set(this.scale * (1 + sq * 0.7), this.scale * (1 - sq), this.scale * (1 + sq * 0.7));
-    if (this.blob) { const hgt = Math.max(0, airY) / this.scale; this.blob.position.y = 0.045 - hgt; this.blob.visible = hgt < 14; }
+    if (this.blob) { const hgt = Math.max(0, airY) / this.scale; this.blob.position.y = 0.045 - hgt; this.blob.visible = !isOff && hgt < 14; }
     this.heading = hd; this.aim = aim;
     root.updateMatrixWorld(true);
     _inv.copy(root.matrixWorld).invert();
@@ -1211,6 +1254,7 @@ export class Mech {
     if (this.flr || this.stwRelax || this.hurt > STOW.droop || this._lost) poseExtras(this, dt); // ability flare, a dormant frame waking, damage droop
     if ((off > 0.02 || this.hurt > 0.5) && !this.stw) this._armsOffFloor(gy); // a hanging arm keeps its weapon out of the ground
     if (this.tail || this.mantle) tmTick(this, dt, s); // tail sway and counter-swing, wings, crests
+    if (this.flairG) flairTick(this, dt, s); // pinwheel spin, lantern/kettle swing, windsock stream
     if (this.stw) stowApply(this); // packed form and unfold, laid over the finished pose
     root.updateMatrixWorld(true);
   }

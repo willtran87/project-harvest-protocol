@@ -110,11 +110,15 @@ class PSys {
       i++;
     }
     this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    /** @type {THREE.InstancedBufferAttribute} */ (this.mesh.instanceColor).needsUpdate = true;
+    if (this.n) {
+      upInst(this.mesh.instanceMatrix, this.n * 16);
+      upInst(/** @type {THREE.InstancedBufferAttribute} */ (this.mesh.instanceColor), this.n * 3);
+    }
   }
   clear() { this.n = 0; this.mesh.count = 0; }
 }
+
+const upInst = (attr, count) => { attr.clearUpdateRanges(); attr.addUpdateRange(0, count); attr.needsUpdate = true; };
 
 const glowMat = (color, k = 1) => {
   const m = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false });
@@ -313,7 +317,7 @@ export class Fx {
     this.marks.layers.set(1); this.marks.frustumCulled = false; this.marks.count = 0;
     this.marks.setColorAt(0, _c.set(0x000000)); this.marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.marks);
-    this.mk = { x: new Float32Array(MK), z: new Float32Array(MK), rx: new Float32Array(MK), rz: new Float32Array(MK), a: new Float32Array(MK), life: new Float32Array(MK), max: new Float32Array(MK), i: 0, live: 0 };
+    this.mk = { x: new Float32Array(MK), z: new Float32Array(MK), rx: new Float32Array(MK), rz: new Float32Array(MK), a: new Float32Array(MK), life: new Float32Array(MK), max: new Float32Array(MK), dirty: new Uint8Array(MK), i: 0, live: 0 };
 
     // status icons that float over heads: one small shape per status
     const IK = { slow: [new THREE.TorusGeometry(0.15, 0.06, 4, 8), 0x7ad8ff], burn: [new THREE.ConeGeometry(0.14, 0.36, 5), 0xff7a2a], stun: [new THREE.OctahedronGeometry(0.19, 0), 0xffe37a],
@@ -360,8 +364,8 @@ export class Fx {
   // rx across, rz along the heading `a`; they shrink away over the last part of their life
   mark(x, z, rx, rz = rx, a = 0, color = 0x000000, life = 8) {
     const k = this.mk, i = k.i++ % this.markMax;
-    k.x[i] = x; k.z[i] = z; k.rx[i] = rx; k.rz[i] = rz; k.a[i] = a; k.life[i] = life; k.max[i] = life; (k.gy || (k.gy = []))[i] = this.groundY ? this.groundY(x, z) : 0;
-    this.marks.setColorAt(i, _c.set(color)); /** @type {THREE.InstancedBufferAttribute} */ (this.marks.instanceColor).needsUpdate = true;
+    k.x[i] = x; k.z[i] = z; k.rx[i] = rx; k.rz[i] = rz; k.a[i] = a; k.life[i] = life; k.max[i] = life; k.dirty[i] = 1; (k.gy || (k.gy = []))[i] = this.groundY ? this.groundY(x, z) : 0;
+    this.marks.setColorAt(i, _c.set(color)); upInst(/** @type {THREE.InstancedBufferAttribute} */ (this.marks.instanceColor), Math.min(this.markMax, Math.max(this.marks.count, i + 1)) * 3);
     this.marks.count = Math.min(this.markMax, Math.max(this.marks.count, i + 1)); k.live = this.marks.count;
   }
   splat(x, z, r, color) { // a food splat (market) or a scorch (war)
@@ -945,7 +949,7 @@ export class Fx {
         this.sp.still(hz ? 'crack' : 'plaster', t.x + s.lx * c + s.lz * sn, s.y + (t.gy || 0), t.z - s.lx * sn + s.lz * c, 0.22, s.age < 0.07 ? 0xffffff : hz ? 0x16121a : 0xfff4e6, s.age < 0.07 ? 0 : 1, (t.radius || 1) * 1.3); } }
     this.sp.update(dt, this.px && this.px.camera);
     { const l = this._load(); if (l > this.bud.peak) this.bud.peak = l; }
-    { const S = this.st; S.m.count = S.n; if (S.n) { S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; } S.n = 0; }
+    { const S = this.st; S.m.count = S.n; if (S.n) { upInst(S.m.instanceMatrix, S.n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor), S.n * 3); } S.n = 0; }
     { const S = this.sl; if (S && S.live) { let any = false;
       for (let i = 0; i < S.max; i++) { const o = S.it[i];
         if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
@@ -1040,14 +1044,20 @@ export class Fx {
     // refill the feel budget; write out marks and icons
     this.time += dt;
     { const f = this.feel; f.shake = Math.min(1.1, f.shake + dt * 1.3); f.stop = Math.min(0.3, f.stop + dt * 0.16); f.knock = Math.min(90, f.knock + dt * 110); }
-    { const k = this.mk; if (k.live > 0) { const m = this.marks.instanceMatrix.array; let any = 0;
-      for (let i = 0; i < this.marks.count; i++) { const o = i * 16; let s = 0;
-        if (k.life[i] > 0) { k.life[i] -= dt; any++; s = Math.min(1, (k.life[i] / k.max[i]) * 4); }
-        const c = Math.cos(k.a[i]), sn = Math.sin(k.a[i]), rx = k.rx[i] * s, rz = k.rz[i] * s;
+    { const k = this.mk; if (k.live > 0) { const m = this.marks.instanceMatrix.array; let any = 0, chg = false;
+      for (let i = 0; i < this.marks.count; i++) {
+        const prev = k.life[i];
+        if (prev <= 0 && !k.dirty[i]) continue;
+        let s = 0;
+        if (prev > 0) { k.life[i] = prev - dt; if (k.life[i] > 0) { any++; s = Math.min(1, (k.life[i] / k.max[i]) * 4); } }
+        if (!k.dirty[i] && s === 1) continue;
+        k.dirty[i] = 0; chg = true;
+        const o = i * 16, c = Math.cos(k.a[i]), sn = Math.sin(k.a[i]), rx = k.rx[i] * s, rz = k.rz[i] * s;
         m[o] = c * rx; m[o + 1] = 0; m[o + 2] = -sn * rx; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = 1; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = sn * rz; m[o + 9] = 0; m[o + 10] = c * rz; m[o + 11] = 0;
-        m[o + 12] = k.x[i]; m[o + 13] = 0.03 + (i % 5) * 0.002 + ((k.gy && k.gy[i]) || 0); m[o + 14] = k.z[i]; m[o + 15] = 1; }
-      k.live = any; this.marks.instanceMatrix.needsUpdate = true; } }
-    for (const key in this.icons) { const I = this.icons[key]; I.m.count = I.n; I.n = 0; I.m.instanceMatrix.needsUpdate = true; }
+        m[o + 12] = k.x[i]; m[o + 13] = 0.03 + (i % 5) * 0.002 + ((k.gy && k.gy[i]) || 0); m[o + 14] = k.z[i]; m[o + 15] = 1;
+      }
+      k.live = any; if (chg) upInst(this.marks.instanceMatrix, this.marks.count * 16); } }
+    for (const key in this.icons) { const I = this.icons[key], cnt = I.n; I.m.count = cnt; I.n = 0; if (cnt) upInst(I.m.instanceMatrix, cnt * 16); }
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     const sh = this.trauma * this.trauma;
     if (this.horror) { this.shakeX = (Math.random() * 2 - 1) * sh * 0.9; this.shakeY = (Math.random() * 2 - 1) * sh * 0.9; }
@@ -1065,6 +1075,6 @@ export class Fx {
     for (const b of this.beams) { b.live = false; b.held = false; b.mesh.visible = false; }
     for (const s of this.lights) { s.t = s.T; s.l.intensity = 0; }
     this.decals.count = 0; this.decalI = 0; this.trauma = 0; this.fires.length = 0; this.scars.length = 0;
-    this.marks.count = 0; this.mk.i = 0; this.mk.live = 0; this.mk.life.fill(0); for (const k in this.icons) { this.icons[k].n = 0; this.icons[k].m.count = 0; }
+    this.marks.count = 0; this.mk.i = 0; this.mk.live = 0; this.mk.life.fill(0); this.mk.dirty.fill(0); for (const k in this.icons) { this.icons[k].n = 0; this.icons[k].m.count = 0; }
   }
 }

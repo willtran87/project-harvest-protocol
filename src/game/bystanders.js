@@ -25,13 +25,13 @@ export const RUN = {
   calmR: 30,       // "nothing near": no hostile within this of where they hid or of home
   peek: 1.8,       // seconds peeking before they wander back
   back: 2.4,       // walking pace home
-  bolt: 12,        // a hostile this close to someone cowering (or running) sends them off again, quicker
+  bolt: 13.5,      // a hostile this close to someone cowering (or running) sends them off again, quicker
   speed: { folk: 6, kid: 6.4, dog: 9.5, cat: 10, bird: 11 },
   runMax: 14,      // seconds running before they give up and cower where they are
   maxDanger: 160,  // danger points kept per pass (shots are sampled past this)
   lines: 10,       // straight lines checked per pass at most (each is a walk over the level's obstacles); the rest wait a pass
   passMs: 1,       // ...and no new decision once a pass has taken this long (milliseconds)
-  keep: 12,        // a refuge is never closer than this to a hostile
+  keep: 14,        // a refuge is never closer than this to a hostile
   lane: 9,         // ...nor this close to the line from a hostile to the player's frame
 };
 
@@ -86,7 +86,7 @@ export class Bystanders {
     if (S && S.buildings) for (const B of S.buildings) for (const d of B.doors || []) this.doors.push({ B, x: d.x + d.nx * 1.2, z: d.z + d.nz * 1.2, ix: d.x - d.nx * 2.4, iz: d.z - d.nz * 2.4 });
     for (const q of (W && W.gateways) || []) this.gates.push({ x: q.x, z: q.z, ix: q.x + (q.nx || 0) * 4, iz: q.z + (q.nz || 0) * 4 });
     if (W && W.obstacles) for (const o of W.obstacles) {
-      if (!o.alive || o.obb || o.gate || o.trigger || o.moving || o.edge || !(o.h >= 0.5) || Math.max(o.hx, o.hz) < 0.45 || Math.max(o.hx, o.hz) > 6) continue;
+      if (!o.alive || o.obb || o.gate || o.trigger || o.moving || o.edge || /^d(chair|table|lantern)$/.test(o.kind || '') || !(o.h >= 0.5) || Math.max(o.hx, o.hz) < 0.45 || Math.max(o.hx, o.hz) > 6) continue;
       if (o.x < x0 - M || o.x > x1 + M || o.z < z0 - M || o.z > z1 + M) continue;
       this.cover.push(o); if (this.cover.length >= 400) break;
     }

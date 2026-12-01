@@ -72,6 +72,17 @@ export const FRAME_CUE = {
   coolhead: ['honey_drip', 'rise', 0xbfefff], steamhowl: ['crescent', 'fan', 0xff6a3a], packmaster: ['hex', 'orbit', 0xffd84a],
   nightwatch: ['crescent', 'orbit', 0xc48aff], frostgaze: ['hex', 'pop', 0xbfefff], splittrack: ['spark', 'arc', 0x9ae8ff],
   paintbeam: ['hex', 'spin', 0xff5a7a], domeward: ['hex', 'fan', 0x6ff2ff],
+  // dorsal topper / mantle cues (game/mantlefx.js)
+  mt_glide: ['petal', 'orbit', 0xd48aff], mt_updraft: ['petal', 'fan', 0x9ff0b0], mt_rally: ['crown', 'rise', 0xffd84a],
+  mt_slipstream: ['swirl', 'in', 0x7ad8ff], mt_startle: ['petal', 'burst', 0x8fd05a], mt_carapace: ['diamond', 'in', 0xe6ac62],
+  mt_surge: ['flame_lick', 'pop', 0xffe066], mt_steamsnap: ['swirl', 'pop', 0xdff6ff], mt_sense: ['diamond', 'orbit', 0x7ad8ff],
+  mt_screen: ['crown', 'in', 0xff9ec4], mt_standard: ['crown', 'fan', 0xffb84a], mt_cloche: ['halo', 'pop', 0xffe69a],
+  mt_boiler: ['flame_lick', 'burst', 0xff6a2a], mt_candle: ['flame_lick', 'rise', 0xffb84a], mt_sundae: ['honey_drip', 'arc', 0xff8ab0],
+  mt_turbine: ['spiral', 'spin', 0xff9a5a], mt_bell: ['halo', 'fan', 0xffd84a], mt_quills: ['pin', 'burst', 0xffe08a],
+  mt_lantern: ['cup', 'orbit', 0xffb060], mt_gills: ['noodle', 'orbit', 0x8fd870], mt_flywheel: ['spiral', 'orbit', 0xf2b632],
+  mt_siegebrow: ['crown', 'pop', 0xe6c070], mt_hive: ['honey_drip', 'orbit', 0xffc84a], mt_tractor: ['swirl', 'spin', 0xff8ad8],
+  mt_censer: ['seed', 'rise', 0x9fd870], mt_prism: ['diamond', 'burst', 0x9af8ff], mt_drum: ['note', 'fan', 0xffc0dc],
+  mt_potlid: ['diamond', 'pop', 0xd89a5a], mt_siren: ['spiral', 'pop', 0xff6a4a],
 };
 const ALONG = { sliver: 1, chevron: 1, drip: 1, zap: 1 };
 

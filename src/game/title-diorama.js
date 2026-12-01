@@ -86,9 +86,11 @@ function makeDioWater(horror, tod = 0) {
     c3: { value: new THREE.Color(c3) },
   };
   const mat = new THREE.ShaderMaterial({ vertexShader: DIO_WATER_VERT, fragmentShader: WATER_FS, uniforms });
+  mat.customProgramCacheKey = () => 'hp-dio-water';
   const geo = new THREE.PlaneGeometry(96, 96);
   geo.rotateX(-H);
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 1;
   mesh.position.y = -1.16;
   return { mesh, mat, maskTex, uRip };
 }

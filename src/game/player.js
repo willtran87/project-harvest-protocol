@@ -29,6 +29,9 @@ import { defInit, defSoften, defWard, defDash, defTick } from './defencefx.js';
 import { fxInit, fxPre, fxPost, fxUpdate, fxGun, fxDamage, fxHit, fxKill, fxAnchor, fxDashStart, fxKick, fxLock, fxOverheat, fxVent, fxCoverAmp, fxDispose } from './framefx.js';
 import { bkInit, bkDispose, bkUse, bkSalvoTick, bkUpdate, bkMoveStep, bkMinesTick, bkInRing, bkOnPicnic, bkOnHit, bkOnKill, bkDamage } from './backmech.js';
 import { exoInit, exoDispose, exoDashStart, exoDashStep, exoAfterWallKick, exoDashEnd, exoSpeedMul, exoTick, exoDamage } from './exoticlegs.js';
+import { seasonVent, seasonDash, fireEncoreBurst, seasonMuzzleFx } from './seasonfx.js';
+import { ewFire, ewDashTick } from './exoticweapons.js';
+import { epPlayerTick, epShedPips } from './enemyproj.js';
 
 const _v = new THREE.Vector3(), _m = new THREE.Vector3();
 
@@ -56,6 +59,18 @@ class Gun {
   /** @type {boolean | undefined} */ _surgeCut;
   /** @type {number | undefined} */ swN;
   /** @type {number | undefined} */ spT;
+  /** @type {number | undefined} */ _echoFlT;
+  /** @type {boolean | undefined} */ _encoreShot;
+  /** @type {any} */ _moleP;
+  /** @type {any} */ _yoyoP;
+  /** @type {boolean | undefined} */ _rbOn;
+  /** @type {number | undefined} */ _rbT;
+  /** @type {number | undefined} */ _rbLen;
+  /** @type {number | undefined} */ _rbPrevT;
+  /** @type {any[] | null | undefined} */ _rbPts;
+  /** @type {number | undefined} */ _rbSay;
+  /** @type {number | undefined} */ _yySay;
+  /** @type {number | undefined} */ _spRingT;
 
   constructor(player, side, def) {
     this.p = player; this.side = side; this.def = def;
@@ -85,6 +100,8 @@ class Gun {
     if (d.wk === 'laser') { rmLaser(P, this, dt, held, can); return; }
     if (d.wk === 'flame') {
       const flOn = held && can;
+      if (flOn) this._flHeldT = (this._flHeldT || 0) + dt;
+      else { if ((this._flHeldT || 0) >= 0.9) seasonVent(P, d); this._flHeldT = 0; }
       audio.loop('flame' + this.name + ':' + d.id, flOn);
       if (flOn && (d.heatScale || d.redline)) {
         const hk = clamp(P.heat / P.heatCap, 0, 1);
@@ -110,7 +127,7 @@ class Gun {
         this.charge += dt * chgMul;
         const m = P.mech.muzzle(this.side, _m);
         if (Math.random() < dt * 40) fx.glow.spawn(m.x + rand(-0.6, 0.6), m.y + rand(-0.6, 0.6), m.z + rand(-0.6, 0.6), 0, 0, 0, 0.12, 0.12, 0.02, d.color, d.color, 0, 0, 0, 2.2);
-        if (this.charge >= d.charge && this.aimed()) { P.addHeat(d.heat); this.fireOne(); this.charge = 0; this.cd = (this._cdMul || 1) / this.rate(); this._cdMul = undefined; }
+        if (this.charge >= d.charge && this.aimed()) { if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat); this.fireOne(); seasonVent(P, d); this.charge = 0; this.cd = (this._cdMul || 1) / this.rate(); this._cdMul = undefined; }
       } else this.charge = 0;
       return;
     }
@@ -118,7 +135,7 @@ class Gun {
     if (held && can && this.cd <= 0) {
       if (d.spin && this.spinV < 0.3) return;
       if (!this.aimed()) return; // the arms are still swinging round: wait for them rather than throw the shot wide
-      P.addHeat(d.heat * (this.fxH || 1));
+      if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (this.fxH || 1));
       if (d.burst) { this.burstLeft = d.burst; this.burstT = 0; this.bid = (this.bid || 0) + 1; }
       else this.fireOne();
       this.heldN = (this.heldN || 0) + 1; // pulls since the trigger went down (a lobbed ring closes up while it is held: weapon data `focus`)
@@ -133,14 +150,25 @@ class Gun {
     const ang0 = P.fireAngle(m);
     const still = !P.moving && P.dashT <= 0, hsK = P.fx && P.fx.hs ? P.fx.hs.k : '';
     const moveSpd = P.armK('movingaim') || hsK === 'periscope' || (P.dashAim && P.dashT > 0) ? 1 : P.dashT > 0 ? 1.7 : P.sprinting ? 1.38 : P.moving ? 1.15 : 1;
-    const spread = d.spread * S.spread * (this.fxS || 1) * (P.tmSpread || 1) * moveSpd * (P.shSteady && (P.moving || P.dashT > 0) ? Math.pow(0.8, P.shSteady) : 1) * (still && P.armK('steady') ? 0.7 : 1) * (P.stillT > 1 && P.legK('deploy') ? 0.7 : 1);
+    const spritz = !!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0));
+    const spread = d.spread * S.spread * (this.fxS || 1) * (P.tmSpread || 1) * moveSpd * (spritz ? 0.6 : 1) * (P.shSteady && (P.moving || P.dashT > 0) ? Math.pow(0.8, P.shSteady) : 1) * (still && P.armK('steady') ? 0.7 : 1) * (P.stillT > 1 && P.legK('deploy') ? 0.7 : 1);
     const surge = P.afterDashT > 0 && P.dashT <= 0; if (surge) { P.afterDashT = 0; fx.ring(m.x, m.z, 0.2, 1.6, 0.2, 0xffffff, 2, m.y); }
     const overCover = fxCoverAmp(P), belt = !!(P.bk && P.bk.autoloadT > 0);
     if (hsK === 'periscope' && (P.moving || P.dashT > 0 || overCover)) P.fxCrit = (P.fxCrit || 0) + P.fx.hs.v;
-    const crit = P.rollCrit();
-    let dmg = d.dmg * (crit ? S.critMul : 1) * P.dmgMul() * (this.fxD || 1) * (d.heatScale ? 1 + clamp(P.heat / P.heatCap, 0, 1) * d.heatScale : 1) * (surge ? 1.35 : 1) * (overCover ? 1.2 : 1);
+    const crit = P.rollCrit(d.handCrit || 0);
+    let dmg = d.dmg * (crit ? S.critMul : 1) * P.dmgMul() * (this.fxD || 1) * (spritz ? 1.28 / 0.92 : 1) * (d.heatScale ? 1 + clamp(P.heat / P.heatCap, 0, 1) * d.heatScale : 1) * (surge ? 1.35 : 1) * (overCover ? 1.2 : 1);
     const X = S.x, R = S.rangeMul;
     this.shotN = (this.shotN || 0) + 1;
+    let encore = false;
+    if (d.modEcho && d.wk !== 'blade') {
+      if (d.wk === 'flame') {
+        this._echoFlT = (this._echoFlT || 0) + 1 / Math.max(1, this.rate());
+        if (this._echoFlT >= 1.1) { this._echoFlT -= 1.1; encore = true; }
+      } else if (this.shotN % 5 === 0) {
+        encore = true;
+      }
+      if (encore) dmg *= 1.75;
+    }
     dmg *= wmShot(P, this, d, m, surge);
     if (P.tm) dmg *= tmShot(P, this);
     if (P.sg.kernel_combo && this.shotN % (7 - P.sg.kernel_combo) === 0) { dmg *= 1.8; P.sigFire('kernel_combo', m.x, m.z, 0xffe08a); fx.ring(m.x, m.z, 0.2, 1.4, 0.18, 0xffe08a, 2, m.y); }
@@ -160,14 +188,16 @@ class Gun {
       if (P.armK('doubletap') && Math.random() < 0.1 && (P.cue('doubletap', m.x, m.z), true)) g.proj.spawn({ ...o, ang: o.ang + rand(-0.05, 0.05), dmg: o.dmg * 0.6, speed: o.speed * 0.9 });
       if (split) { split = false; for (const a of [0.17, -0.17]) g.proj.spawn({ ...o, ang: o.ang + a, dmg: o.dmg * 0.55 }); }
     };
-    const base = /** @type {any} */ ({ team: 0, x: m.x, y: m.y, z: m.z, color: d.color, crit, style: d.id, ...(d.rider || {}) });
+    const base = /** @type {any} */ ({ team: 0, x: m.x, y: m.y, z: m.z, color: d.color, crit, style: d.id, modId: d.modId, modMarkN: d.modMarkN, modKnock: d.modKnock, encore, gun: this, ...(d.rider || {}) });
     if (punch) base.ap = true;
     if (d.burst && base.fullMark) base.bid = this.side * 1e6 + (this.bid || 0); // which burst this round belongs to (a whole burst on one target marks it)
     if (d.pin && this.spinV >= 0.95) base.slow = d.pin; // a rotary at full spin pins down what it hits
     if (this.heavyShot) { base.wid = 0.22; base.len = 1.5; base.color = 0xffffff; }
     const aimD = Math.hypot(P.aimPoint.x - m.x, P.aimPoint.z - m.z);
     const aoeM = S.aoeMul || 1, splM = S.splashMul || 1, bmM = S.beamMul || 1;
-    switch (d.wk) {
+    if (d.exotic && ewFire(P, this, d, m, ang0, dmg, crit, encore, spread, R, bo, split)) {
+      // exotic spatial shot spawned via ewFire
+    } else switch (d.wk) {
       case 'bullet': {
         const n = d.pellets || 1;
         for (let i = 0; i < n; i++) {
@@ -207,7 +237,7 @@ class Gun {
         break;
       }
       case 'missile': {
-        const count = this._salvoN || 1, locks = this.slLocks;
+        const count = this._salvoN || d.pellets || 1, locks = this.slLocks;
         const msAoe = (d.aoe || 0) * aoeM, msLife = Math.max(2.2, d.range / (d.speed * 0.78));
         for (let i = 0; i < count; i++) {
           let t = (count > 1 && locks && locks[i]) || (P.fx && fxLock(P)) || g.nearestEnemy(P.aimPoint.x, P.aimPoint.z, 13), seek = X.homing ? 1.35 : 1;
@@ -228,15 +258,18 @@ class Gun {
           for (const sa of [-0.26, 0.26]) g.proj.spawn({ ...fBase, ap: !!(fBase.ap || X.pierce), wc: d.wc, kind: 'flame', ang: ang0 + sa + rand(-spread, spread), speed: d.speed * 0.92, life: flLife * 0.9, dmg: dmg * 0.4, r: (F.r || 0.4) * 0.85 });
         }
         if (F.zone && (this.flN = (this.flN || 0) + 1) % (F.every || 10) === 0) { const rr = d.range * R * rngK * 0.8; g.zones.add({ ...F.zone, r: (F.zone.r || 1.8) * aoeM, x: m.x + Math.sin(ang0) * rr, z: m.z + Math.cos(ang0) * rr, style: d.id }); }
+        if (encore) fireEncoreBurst(g, m.x + Math.sin(ang0) * Math.min(5, d.range * R * 0.55), m.y, m.z + Math.cos(ang0) * Math.min(5, d.range * R * 0.55), dmg * 1.4, crit);
         break;
       }
       case 'rail':
+        this._encoreShot = encore;
         rmRail(P, this, d, m, ang0, dmg, crit);
+        this._encoreShot = false;
         break;
       case 'lob': {
         const lbArm = (this.fxT || 1) !== 1 || (this.fxAoe || 1) !== 1; if (lbArm) P.cue('lobber', m.x, m.z);
         const lcK = this._lcK || 0, lcAoe = d.lobCharge ? 1 + d.lobCharge.aoe * lcK : 1;
-        g.proj.fireLob(P, d, m, dmg * splM, spread, ang0, crit, R, d.focus || d.still || d.lobCharge || lbArm || aoeM !== 1 ? { focus: !!d.focus && (this.heldN || 0) > 0, aoeK: (d.still ? 1 + d.still.aoe * (this.stillK || 0) : 1) * lcAoe * (this.fxAoe || 1) * aoeM, tk: this.fxT || 1, lcK } : null);
+        g.proj.fireLob(P, d, m, dmg * splM, spread, ang0, crit, R, d.focus || d.still || d.lobCharge || lbArm || aoeM !== 1 || encore ? { focus: !!d.focus && (this.heldN || 0) > 0, aoeK: (d.still ? 1 + d.still.aoe * (this.stillK || 0) : 1) * lcAoe * (this.fxAoe || 1) * aoeM, tk: this.fxT || 1, lcK, encore } : null);
         break;
       }
       case 'blade':
@@ -250,6 +283,7 @@ class Gun {
     }
     if (d.wk !== 'blade' && d.wk !== 'flame') fx.muzzle(m.x, m.y, m.z, ang0, d.color, d.kick ? 1 + d.kick * 0.25 : 1);
     if (d.wk !== 'blade') wfx(d.id, 'muzzle', g, m.x, m.y, m.z, ang0);
+    if (d.wk !== 'blade' && d.modId) seasonMuzzleFx(g, d, m.x, m.y, m.z, ang0, encore);
     if (d.wk !== 'blade' && (this.spT = (this.spT || 0) + 1) % (d.rate > 5 ? 3 : 1) === 0) speciesFx(fx, P.species, m.x, m.y, m.z, Math.sin(ang0), Math.cos(ang0), d.rate > 5 ? 1 : 3);
     if (d.wk === 'flame') fx.light(m.x, m.y, m.z, d.color, 3, 0.08);
     P.mech.kick(this.side, d.kick ?? 0.6);
@@ -288,6 +322,7 @@ export class Player {
   /** @type {number} */ tauntT = 0;
   /** @type {number} */ afterDashT = 0;
   /** @type {number} */ fanDashT = 0;
+  /** @type {number} */ spritzT = 0;
   /** @type {number} */ draftT = 0;
   /** @type {number} */ gy = 0;
   /** @type {number | undefined} */ gyHold;
@@ -476,7 +511,7 @@ export class Player {
     mech.place(0, 0, this.heading); mech.boot();
   }
 
-  rollCrit() { return this.crackT > 0 || Math.random() < this.stats.crit + (this.fxCrit || 0) + (this.bk && this.bk.chronoT > 0 ? 0.25 : 0) + (this.bk && this.bk.copyCritT > 0 ? 0.2 : 0); }
+  rollCrit(extra = 0) { return this.crackT > 0 || Math.random() < this.stats.crit + extra + (this.fxCrit || 0) + (this.bk && this.bk.chronoT > 0 ? 0.25 : 0) + (this.bk && this.bk.copyCritT > 0 ? 0.2 : 0); }
   dmgMul() { return (this.topDmg || 1) * (this.ext.overdrive ? 1 + 0.4 * clamp(this.heat / this.heatCap, 0, 1) : 1) * (1 + (this.growK || 0)) * (this.sigDmg || 1) * (this.limbDmg || 1) * (this.fxDmgAll || 1) * (this.tmDmg || 1) * (bkInRing(this) ? 1.15 : 1); }
   rateMul() { return (1 + this.combo * 0.06) * (this.coldT > 0 ? 1.25 : 1) * (this.overT > 0 ? 1.35 : 1) * (this.flourT > 0 ? 1.25 : 1) * ((this._clockRushT || 0) > 0 ? 1.25 : 1) * (this.tmRof || 1) * (bkOnPicnic(this) ? 1.15 : 1); }
 
@@ -673,7 +708,7 @@ export class Player {
         this.dashT = 0; g.audio.play('jump'); fx.dust(this.x, this.z, 10, 0.5, 4);
         break;
       }
-      case 'p_seal': this.heat = 0; this.overheated = false; this.ventT = 0; this.coldT = 5; g.audio.play('vent'); fx.ring(this.x, this.z, 0.5, 4, 0.4, 0x9ae8ff, 2); for (let i = 0; i < 14; i++) fx.lit.spawn(this.x + rand(-1, 1), rand(0.5, 2.5), this.z + rand(-1, 1), rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.5, 1), 0.2, 0.6, 0xe8faff, 0xbfefff, -0.3, 1.5); break;
+      case 'p_seal': this.heat = 0; this.overheated = false; this.ventT = 0; this.coldT = 5; epShedPips(this); g.audio.play('vent'); fx.ring(this.x, this.z, 0.5, 4, 0.4, 0x9ae8ff, 2); for (let i = 0; i < 14; i++) fx.lit.spawn(this.x + rand(-1, 1), rand(0.5, 2.5), this.z + rand(-1, 1), rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.5, 1), 0.2, 0.6, 0xe8faff, 0xbfefff, -0.3, 1.5); break;
       case 'p_newt': this.regrowT = 5; g.audio.play('repair'); break;
       case 'p_giraffe': g.spawnDecoy(this.x, this.z, this.heading, 6); g.audio.play('glitch', { vol: 0.4 }); break;
       case 'p_lobster': this.crackT = 5; g.audio.play('crit'); g.audio.play('equip'); fx.ring(this.x, this.z, 0.5, 3.4, 0.3, 0xffd84a, 2.2); break;
@@ -789,7 +824,9 @@ export class Player {
     g.fx.shake(clamp(d / 120, 0.08, 0.4));
     g.onPlayerHurt(d);
     g.audio.play('hurt', { vol: clamp(0.4 + d / 60, 0.4, 1) });
-    if (this.hp <= 0 && this.lastStand) {
+    if (this.hp <= 0 && g.bare) {
+      this.hp = 1;
+    } else if (this.hp <= 0 && this.lastStand) {
       this.lastStand = false; this.hp = 1; this.invulnT = 3;
       g.explode(this.x, this.z, 8, 160, 0, { big: true }); g.proj.clearTeam(1);
       g.banner(['Doggy bag! Still standing!', 'EMERGENCY PROTOCOL'], 'warn', 2); g.hitstop(0.12); g.px.fx.flash = 0.5;
@@ -815,6 +852,7 @@ export class Player {
   update(dt, input, px) {
     const g = this.game, fx = g.fx, S = this.stats, mech = this.mech;
     if (!this.alive) return;
+    if (this.spritzT > 0) this.spritzT = Math.max(0, this.spritzT - dt);
     if (this.fx) fxPre(this);
     const ctl = this.control;
     // ---- aim ----
@@ -858,6 +896,7 @@ export class Player {
       if (this.moving) { this.dashX = ix; this.dashZ = iz; } else { this.dashX = Math.sin(this.aim); this.dashZ = Math.cos(this.aim); }
       if (this.fx) fxDashStart(this, ix, iz); // a strafe goes across the aim; a hop is briefly untouchable; a light frame may go twice; a kinetic core dumps heat
       exoDashStart(this);
+      seasonDash(this);
       this.ramHit.clear();
       if (dash.type === 'jump') g.audio.play('jump');
       else if (dash.type === 'skate') g.audio.play('skate');
@@ -871,6 +910,7 @@ export class Player {
       this.sprinting = false;
       this.dashT -= dt; this.dashHold += dt;
       exoDashStep(this, dt);
+      ewDashTick(this);
       if ((this.sg.sticky_lane || this.legK('wake')) && (this.stickyT = (this.stickyT || 0) - dt) <= 0) { this.stickyT = 0.25; if (this.legK('wake')) this.cue('wake'); g.zones.add({ x: this.x, z: this.z, r: 1.4 + 0.3 * (this.sg.sticky_lane || 1), t: 3, type: 'slow' }); if (this.sg.sticky_lane) this.sigFire('sticky_lane', this.x, this.z, 0xc8802a, true); }
       // skid marks behind a dashing frame
       if (dash.type !== 'jump' && dash.type !== 'glide' && dash.type !== 'burrow' && (this.skidT = (this.skidT || 0) - dt) <= 0) { this.skidT = 0.05; const a = Math.atan2(this.dashX, this.dashZ), ox = this.dashZ * 0.55, oz = -this.dashX * 0.55; fx.skid(this.x + ox, this.z + oz, a); fx.skid(this.x - ox, this.z - oz, a); }
@@ -1132,6 +1172,7 @@ export class Player {
     if (this.overheated && !Theme.idx && Math.random() < dt * 22) fx.lit.spawn(this.x + rand(-0.6, 0.6), mech.height * 0.86, this.z + rand(-0.6, 0.6), rand(-1.5, 1.5), rand(2, 4), rand(-1.5, 1.5), 0.6, 0.2, 0.6, 0xffffff, 0xffd8d8, -0.3, 1.5); // too spicy: steam from the ears
     this.specCd -= dt; this.shellT -= dt; this.coldT -= dt; this.crackT -= dt; this.invulnT -= dt; this.sinceHit += dt;
     defTick(this, dt);
+    epPlayerTick(this, dt);
     if (ctl && !this.leap && input.hit('KeyF') && this.specCd <= 0) this.special();
     if (this.regrowT > 0) { this.regrowT -= dt; this.hp = Math.min(this.maxHp, this.hp + (0.25 * this.maxHp / 5) * dt); if (Math.random() < dt * 20) fx.glow.spawn(this.x + rand(-1, 1), rand(0.4, 2.6), this.z + rand(-1, 1), 0, rand(1, 3), 0, 0.5, 0.14, 0.03, 0x8dff6a, 0x8dff6a, 0, 0, 0, 2); }
     if (this.pilot.id === 'p_newt' && this.sinceHit > 4 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.006 * dt);
@@ -1164,7 +1205,7 @@ export class Player {
     if (this.overheated && this.heat <= this.heatCap * 0.3) this.overheated = false;
     this._bkT = Math.max(0, (this._bkT || 0) - dt);
     if (this.hasBk('cool') && this._bkT <= 0 && !this.overheated && this.heat > this.heatCap * 0.75) {
-      this._bkT = 14; this.heat -= this.heatCap * 0.25; fx.ring(this.x, this.z, 0.6, 6, 0.4, 0x9fe8ff, 2.2, 0.6); fx.sparks(this.x, 2.4, this.z, 10, 0xbfefff, 7); g.audio.play('vent', { pitch: 1.5, vol: 0.6 });
+      this._bkT = 14; this.heat -= this.heatCap * 0.25; epShedPips(this); fx.ring(this.x, this.z, 0.6, 6, 0.4, 0x9fe8ff, 2.2, 0.6); fx.sparks(this.x, 2.4, this.z, 10, 0xbfefff, 7); g.audio.play('vent', { pitch: 1.5, vol: 0.6 });
       for (const e of g.enemyTargets) if (e.alive && Math.hypot(e.x - this.x, e.z - this.z) < 6 + (e.radius || 1)) control(e, 'slow', 2);
       g.floatText(this.x, 4.4, this.z, Theme.idx ? 'CRYO DUMP' : 'Ice bucket!', Theme.idx ? 'grim' : 'cozy');
     }

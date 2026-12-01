@@ -117,7 +117,7 @@ declare namespace HP {
     // carried through to each hostile's own options
     squad?: string | Squad;
     noSquad?: boolean;
-    mod?: 'fast' | 'armoured' | 'volatile' | 'shielded' | 'regen';
+    mod?: 'fast' | 'armoured' | 'volatile' | 'shielded' | 'regen' | 'ricochet' | 'cluster';
     noMod?: boolean;
     [more: string]: any;
   }

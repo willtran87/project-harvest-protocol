@@ -11,6 +11,8 @@ import { Theme } from '../core/theme.js';
 import { clamp, lerp, smooth } from '../core/util.js';
 import {
   pushSweptTube,
+  pushPaintedGeo,
+  lerpHex,
   smoother,
   addGourmetRamenBowl,
   createDynamicBrothMesh,
@@ -80,17 +82,180 @@ export function buildRamenBowlPiece(layerOverride) {
     const spinGroup = new THREE.Group();
     leanGroup.add(spinGroup);
 
-    const vessel = piece((b) => addGourmetRamenBowl(b, war, false));
+    const vessel = piece((b) => {
+      if (!war) {
+        addGourmetRamenBowl(b, false, false);
+        // Hand-gilded foot-ring collar & 12 embossed exterior ceramic Seigaiha/petal medallions around the donburi belly
+        setMatClass(2); setDetail(0);
+        b.torus(0xe2b454, 0.64, 0.014, 0, -0.25, 0, Math.PI / 2, 0, 0, 48);
+        for (let m = 0; m < 12; m++) {
+          const ma = (m / 12) * TAU;
+          const mx = Math.cos(ma), mz = Math.sin(ma);
+          b.torus(m % 2 === 0 ? 0xdca84c : 0xc44b36, 0.068, 0.008, mx * 1.03, 0.16, mz * 1.03, -0.38, ma + Math.PI / 2, 0, 16);
+          b.ball(0xf6e6c4, 0.015, 1, mx * 1.04, 0.16, mz * 1.04);
+        }
+        setMatClass(-1);
+        return;
+      }
+      // Larder Nine 12-Sided Cryo-Reactor Containment Vat (matches the Mecha-Newt's dorsal cryo-reactor!)
+      const rProf = [
+        [0.002, -0.34], [0.64, -0.34], [0.68, -0.22], [0.92, -0.02], [1.08, 0.24],
+        [1.16, 0.42], [1.20, 0.48], [1.08, 0.48], [1.00, 0.20], [0.84, -0.02], [0.002, -0.06],
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      pushPaintedGeo(
+        b,
+        new THREE.LatheGeometry(rProf, 24),
+        (x, y, z, nx, _ny, nz) => {
+          if (y > 0.44) return 0x8ea8c6;
+          const out = (nx * x + nz * z) > 0;
+          if (!out) return y > 0.14 ? 0x243042 : 0x141c28;
+          if (y > 0.28 && y < 0.35) return Math.sin(Math.atan2(z, x) * 16) > 0 ? 0xe2a234 : 0x18202c;
+          return y > 0.10 ? 0x4c6482 : 0x2c3b50;
+        },
+        { matClass: 1, detail: 0 }
+      );
+      setMatClass(1); setDetail(0);
+      b.torus(0xd47c38, 1.02, 0.022, 0, 0.14, 0, Math.PI / 2, 0, 0, 36);
+      b.torus(0x7692b4, 1.15, 0.024, 0, 0.38, 0, Math.PI / 2, 0, 0, 36);
+      for (let fn = 0; fn < 12; fn++) {
+        const fa = (fn / 12) * TAU;
+        const cx = Math.cos(fa), cz = Math.sin(fa);
+        b.cbox(0x6c86a6, 0.048, 0.38, 0.11, cx * 1.05, 0.20, cz * 1.05, 0.006, 0.32, -fa, 0);
+        b.ball(0xc8dcf2, 0.022, 1, cx * 1.13, 0.49, cz * 1.13);
+        if (fn % 2 === 1) {
+          b.cyl(0x3a4d66, 0.036, 0.042, 0.04, 10, cx * 0.96, 0.04, cz * 0.96, 0, 0, -Math.PI / 2);
+        }
+      }
+      for (let cl = 0; cl < 4; cl++) {
+        const ca = (cl / 4) * TAU + 0.65;
+        const cx = Math.cos(ca), cz = Math.sin(ca);
+        b.cbox(0x526a88, 0.15, 0.38, 0.19, cx * 1.08, 0.24, cz * 1.08, 0.012, 0.22, -ca, 0);
+        b.cbox(0xe2a234, 0.12, 0.055, 0.21, cx * 1.06, 0.49, cz * 1.06, 0.005, 0, -ca, 0);
+        // Exterior copper purge handwheel on alternating quadrant manifolds
+        if (cl % 2 === 0) {
+          b.torus(0xd8823c, 0.056, 0.009, cx * 1.22, 0.24, cz * 1.22, 0, ca + Math.PI / 2, 0, 14);
+          b.cyl(0x98b4d4, 0.012, 0.012, 0.06, 8, cx * 1.18, 0.24, cz * 1.18, Math.PI / 2, 0, -ca + Math.PI / 2);
+        }
+        pushSweptTube(
+          b,
+          [[cx * 1.16, 0.28, cz * 1.16], [cx * 1.28, 0.06, cz * 1.28], [cx * 0.96, -0.22, cz * 0.96]],
+          () => 0.025,
+          { tubularSegs: 12, radialSegs: 8, color: 0x202c3c, matClass: 1, detail: 0 }
+        );
+      }
+      // Front analog pressure dial & sight-glass on exterior wall
+      b.cyl(0xdca032, 0.095, 0.10, 0.05, 18, 0, 0.18, 1.08, Math.PI / 2, 0, 0);
+      setMatClass(2);
+      b.cyl(0xf4eee0, 0.074, 0.074, 0.056, 18, 0, 0.18, 1.086, Math.PI / 2, 0, 0);
+      b.cbox(0xc4362c, 0.008, 0.052, 0.012, 0.01, 0.19, 1.116, 0.001, 0, 0, -0.55);
+      setMatClass(-1);
+      b.torus(0x62d8ff, 0.88, 0.011, 0, 0.42, 0, Math.PI / 2, 0, 0, 44);
+      for (let st = 0; st < 6; st++) {
+        const sa = (st / 6) * TAU + 0.52;
+        b.gball(st % 2 === 0 ? 0x62d8ff : 0xff78dc, 2.05, 0.015, 1, Math.cos(sa) * 1.17, 0.39, Math.sin(sa) * 1.17);
+      }
+    });
     const dynamicBroth = createDynamicBrothMesh(war, mat);
     disposables.push(dynamicBroth.geo);
 
-    const skein0 = piece((b) => addContinuousWavyRamenSkein(b, war, 0));
-    const skein1 = piece((b) => addContinuousWavyRamenSkein(b, war, 1));
-    const skein2 = piece((b) => addContinuousWavyRamenSkein(b, war, 2));
-    const skein3 = piece((b) => addContinuousWavyRamenSkein(b, war, 3));
-    const heroCurl = piece((b) => addHeroCurlingNoodle(b, war));
-    const naruPart = piece((b) => addNarutomakiTopping(b, war));
-    const eggPart = piece((b) => addEggAndGarnishToppings(b, war));
+    /** @param {Builder} b @param {number} qIdx */
+    const addWarStatorQuadrant = (b, qIdx) => {
+      const a0 = (qIdx / 4) * TAU;
+      setMatClass(1); setDetail(0);
+      /** @type {Array<[number, number, number]>} */
+      const arcPts = [];
+      for (let k = 0; k <= 12; k++) {
+        const a = a0 + (k / 12) * (TAU * 0.22);
+        const r = 0.56 + Math.sin((k / 12) * Math.PI * 3) * 0.06;
+        arcPts.push([Math.cos(a) * r, 0.26 + (k % 2) * 0.015, Math.sin(a) * r]);
+      }
+      pushSweptTube(b, arcPts, () => 0.026, {
+        tubularSegs: 18, radialSegs: 8, color: qIdx % 2 === 0 ? 0xd8823c : 0x7c98b8, matClass: 1, detail: 0,
+      });
+      const ma = a0 + TAU * 0.11;
+      b.cbox(0x88a4c6, 0.055, 0.048, 0.52, Math.cos(ma) * 0.44, 0.25, Math.sin(ma) * 0.44, 0.006, 0, -ma, 0);
+      setMatClass(-1);
+      b.gball(qIdx % 2 === 0 ? 0x62d8ff : 0xff78dc, 2.15, 0.026, 1, Math.cos(ma) * 0.68, 0.29, Math.sin(ma) * 0.68);
+    };
+
+    const skein0 = piece((b) => (!war ? addContinuousWavyRamenSkein(b, false, 0) : addWarStatorQuadrant(b, 0)));
+    const skein1 = piece((b) => (!war ? addContinuousWavyRamenSkein(b, false, 1) : addWarStatorQuadrant(b, 1)));
+    const skein2 = piece((b) => (!war ? addContinuousWavyRamenSkein(b, false, 2) : addWarStatorQuadrant(b, 2)));
+    const skein3 = piece((b) => (!war ? addContinuousWavyRamenSkein(b, false, 3) : addWarStatorQuadrant(b, 3)));
+    const heroCurl = piece((b) => {
+      if (!war) { addHeroCurlingNoodle(b, false); return; }
+      // Articulated Rear Radome & Twin Sensor Whip Antennas docking into the reactor rim!
+      setMatClass(1); setDetail(0);
+      b.cyl(0x5c7696, 0.16, 0.07, 0.07, 16, -0.32, 0.52, -0.68, -0.55, 0.3, 0);
+      for (const s of [-1, 1]) {
+        pushSweptTube(
+          b,
+          [[s * 0.44, 0.42, -0.62], [s * 0.54, 0.88, -0.82]],
+          (u) => lerp(0.018, 0.006, u),
+          { tubularSegs: 10, radialSegs: 6, color: 0xb4cce8, matClass: 1, detail: 0 }
+        );
+      }
+      setMatClass(-1);
+      b.gball(0xffa43e, 2.25, 0.028, 1, 0.54, 0.88, -0.82);
+    });
+    const naruPart = piece((b) => {
+      if (!war) { addNarutomakiTopping(b, false); return; }
+      // 12-Pin Caged Micro-Capacitor Ring & Plasma Containment Halo!
+      setMatClass(1); setDetail(0);
+      b.torus(0x5c7696, 0.64, 0.022, 0, 0.25, 0, Math.PI / 2, 0, 0, 36);
+      for (let cp = 0; cp < 12; cp++) {
+        const ca = (cp / 12) * TAU + 0.26;
+        const px = Math.cos(ca) * 0.64, pz = Math.sin(ca) * 0.64;
+        b.cyl(0x465c78, 0.038, 0.042, 0.09, 10, px, 0.29, pz);
+        b.torus(0x98b4d4, 0.040, 0.005, px, 0.34, pz, 0, ca, 0, 10);
+      }
+      setMatClass(-1);
+      b.torus(0xff78dc, 0.42, 0.013, 0, 0.28, 0, Math.PI / 2, 0, 0, 36);
+      for (let cp = 0; cp < 12; cp++) {
+        const ca = (cp / 12) * TAU + 0.26;
+        b.gball(cp % 2 === 0 ? 0x62d8ff : 0xff78dc, 2.25, 0.025, 1, Math.cos(ca) * 0.64, 0.345, Math.sin(ca) * 0.64);
+      }
+    });
+    const eggPart = piece((b) => {
+      if (!war) {
+        addEggAndGarnishToppings(b, false);
+        // Toasted white & black sesame seeds, crisp scallion rings & crimson chili threads floating on the garnish raft
+        setMatClass(6); setDetail(0);
+        for (let sc = 0; sc < 6; sc++) {
+          const sa = sc * 1.05 + 0.35;
+          const sr = 0.24 + (sc % 3) * 0.16;
+          b.torus(sc % 2 === 0 ? 0x52b638 : 0xa8e46a, 0.038, 0.009, Math.cos(sa) * sr, 0.245, Math.sin(sa) * sr, Math.PI / 2 + 0.10, sa, 0, 14);
+        }
+        for (let ss = 0; ss < 18; ss++) {
+          const sa = ss * 2.39996;
+          const sr = 0.16 + ((ss * 19) % 13) * 0.044;
+          b.ball(ss % 4 === 0 ? 0x221a16 : 0xfbf0d4, 0.011, 1, Math.cos(sa) * sr, 0.242, Math.sin(sa) * sr, 1.45, 0.55, 0.85);
+        }
+        setMatClass(2);
+        for (let ct = 0; ct < 4; ct++) {
+          const ca = (ct / 4) * TAU + 0.8;
+          pushSweptTube(
+            b,
+            [
+              [Math.cos(ca) * 0.20, 0.252, Math.sin(ca) * 0.20],
+              [Math.cos(ca + 0.28) * 0.31, 0.270, Math.sin(ca + 0.28) * 0.31],
+              [Math.cos(ca + 0.52) * 0.38, 0.248, Math.sin(ca + 0.52) * 0.38],
+            ],
+            () => 0.0045,
+            { tubularSegs: 10, radialSegs: 5, color: 0xd83226, matClass: 2, detail: 0 }
+          );
+        }
+        setMatClass(-1);
+        return;
+      }
+      // Stepped Central Neural Turbine Rotor Core & Copper Induction Collar!
+      setMatClass(1); setDetail(0);
+      b.cyl(0x36485e, 0.27, 0.32, 0.18, 20, 0, 0.22, 0);
+      b.cyl(0x7c98b8, 0.16, 0.20, 0.14, 18, 0, 0.34, 0);
+      b.torus(0xd47c38, 0.22, 0.018, 0, 0.31, 0, Math.PI / 2, 0, 0, 28);
+      setMatClass(-1);
+      b.gball(0x62d8ff, 2.45, 0.115, 2, 0, 0.42, 0, 1.15, 0.65, 1.15);
+    });
     spinGroup.add(vessel, dynamicBroth.mesh, skein0, skein1, skein2, skein3, heroCurl, naruPart, eggPart);
 
     // 8 Slow-Expanding Concentric Broth Ripple Rings across the liquid surface!

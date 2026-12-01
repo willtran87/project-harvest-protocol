@@ -2,6 +2,7 @@
 import './data/economy-apply.js'; // shop prices are set before anything reads one
 import { nextTopping } from './data/toppings.js';
 import { ECONOMY, CARDS, grantRewards, scoreCards, firstClear, noteClear, fieldFloor, diffFor, secondOn } from './data/economy.js';
+import { grantTrophyStyle } from './game/flairfx.js';
 import { setTiers, tierOf, tierCost } from './mech/species-data.js';
 import './ui/tunepanel.js';
 // Latin only: the game has no Cyrillic or extended-Latin text, and the full stylesheets ship those subsets too
@@ -101,6 +102,9 @@ class App {
   /** @type {number} */ titleFade = 1;
   /** @type {number} */ _titleCalm = 0;
   /** @type {boolean} */ _snapHubCam = false;
+  /** @type {number} */ _doorPush = 0;
+  /** @type {number} */ _mechHideT = 0;
+  /** @type {boolean} */ _wasMechOff = false;
   /** @type {any} */ photo = null;
   /** @type {any} */ _photoReturn = null;
   /** @type {number} */ bleedN = 0;
@@ -241,6 +245,12 @@ class App {
     this.saveNow();
     setSlot(n);
     if (this.state === 'title') {
+      const ti = Theme.idx;
+      const card = {
+        cls: 'vc-slot',
+        head: ti ? `◈ SLOT 0${n + 1}` : `✦ Table #${n + 1} ✦`,
+        sub: ti ? 'MOUNTING ARCHIVE RECORD…' : 'Turning to your table…',
+      };
       this.ui.dipTo(() => {
         this.save = loadSave();
         setTheme(this.save.theme);
@@ -249,7 +259,7 @@ class App {
         this._mechTheme = '';
         this.applySettings(true);
         this.gotoTitle({ returning: true });
-      });
+      }, card);
       return;
     }
     location.reload();
@@ -357,6 +367,7 @@ class App {
   }
   gotoTitle(opts) {
     const fromIntro = !!(opts && opts.fromIntro), returning = !fromIntro && !!(opts && opts.returning);
+    this._doorPush = 0;
     this._endBattle();
     if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
     this.state = 'title';
@@ -373,7 +384,9 @@ class App {
     this.titleFade = 1;
     this.px.fx.fade = 1;
     this.camShift = this.ui.settingsOpen ? 3.8 : 2.65;
-    this.px.viewHeight = this.diorama ? 11.45 : 8.4;
+    const baseVh = this.diorama ? 11.45 : 8.4;
+    const noMotion = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.px.viewHeight = !this.hold && !noMotion ? baseVh * (fromIntro ? 1.07 : 1.042) : baseVh;
     this.camY = 2.1;
     this.ui.hideHud();
     this.ui.showTitle(fromIntro, returning);
@@ -383,9 +396,11 @@ class App {
   startGame() {
     this.audio.init();
     this.audio.play('doorIn');
+    this._doorPush = 1;
     if (this.showMech) this.showMech.sq = 0.12;
     if (this.diorama && this.diorama.flourish) this.diorama.flourish();
     this.ui.doorTransition('in', () => {
+      this._doorPush = 0;
       this.titleFade = 1;
       this.px.fx.fade = 1;
       if (!this.save.started) {
@@ -401,6 +416,9 @@ class App {
     });
   }
   gotoHub(tab) {
+    this._doorPush = 0;
+    this.rangeMode = false; this.skipCine = false;
+    if (this.ui && this.ui.build && this.ui.build.rangeClearDom) this.ui.build.rangeClearDom();
     this._endBattle();
     if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
     this.titleFade = 1;
@@ -546,6 +564,30 @@ class App {
     s.builds[i] = { loadout: { ...s.loadout }, paint: { ...s.paint }, pilot: s.pilot, exts: [...s.exts] };
     this.audio.play('buy'); this.saveNow(); this.ui.toast(tx(['Outfit ' + (i + 1) + ' kept.', 'BUILD ' + (i + 1) + ' SAVED'])); this.ui.renderHub();
   }
+  outfitFlourish() {
+    const m = this.showMech;
+    if (!m || !this.hangar) return;
+    m.sq = 0.16;
+    m.flP = 0.24;
+    this.fitT = 0.7;
+    this.fitSlot = 'core';
+    if (!this.dragging) this.turn += 0.48;
+    this.hangar.flourish(1);
+    const hy = m.legs.hipY;
+    if (this.hangarFx) {
+      if (Theme.idx) {
+        this.hangarFx.sparks(0, hy + 1.1, 0, 16, m.pal.G, 7.5);
+        this.hangarFx.ring(0, 0, 0.5, 3.8, 0.34, m.pal.G, 2.2, 0.32);
+        this.hangarFx.ring(0, 0, 0.4, 2.6, 0.28, m.pal.G, 1.5, hy + 1.2);
+      } else {
+        this.hangarFx._stars(0, hy + 1.2, 0, 11, 1.45);
+        this.hangarFx._confetti(0, hy + 1.6, 0, 10, 4.4);
+        this.hangarFx.ring(0, 0, 0.5, 3.8, 0.34, 0xffc0dc, 1.8, 0.32);
+        this.hangarFx.ring(0, 0, 0.4, 2.5, 0.28, 0xffdfa0, 1.4, hy + 1.2);
+      }
+    }
+    this.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: Theme.idx ? 0.52 : 0.32 });
+  }
   loadBuild(i) {
     const s = this.save, b = s.builds && s.builds[i];
     if (!b) { this.audio.play('error'); this.ui.toast(tx(['Nothing kept there yet.', 'BUILD ' + (i + 1) + ' EMPTY'])); return; }
@@ -554,6 +596,7 @@ class App {
     if (PILOTS[b.pilot] && s.owned.includes(b.pilot)) s.pilot = b.pilot;
     s.exts = (b.exts || []).filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
     this.previewKey = ''; slices.clear('preview'); this.showMech.setPaint(s.paint); this.showMech.setLoadout(s.loadout); this.showMech.flash = 0.4;
+    this.outfitFlourish();
     this.audio.play('equip'); this.saveNow(); this.ui.toast(tx(['Outfit ' + (i + 1) + ' on.', 'BUILD ' + (i + 1) + ' LOADED'])); this.ui.renderHub();
   }
 
@@ -593,7 +636,7 @@ class App {
     // the camera and the view closes on it; then it slides home, then the clamp and the lamp
     try { boltOn(this.showMech, slot); this.showMech.stwRelax = 0; } catch (e) { report('hangar:boltOn', e); /* pose only */ }
     this.equipHold = { slot, t: 0, at: -1 };
-    if (['bl', 'br', 'tail', 'mantle'].includes(slot)) this.userSpin = false;
+    if (['bl', 'br', 'tail', 'mantle', 'flair'].includes(slot)) this.userSpin = false;
     const m = this.showMech, hy = m.legs.hipY;
     m.sq = 0.14;
     if (slot === 'wl' || slot === 'wr') { const sd = slot === 'wl' ? 1 : -1; m.kick(sd, 1.3); m.spin(sd, 44); }
@@ -676,10 +719,38 @@ class App {
       this.ui.dialogue(id, () => { this.save.seen[id] = true; this.saveNow(); this._startBattle(m); });
     } else this._startBattle(m);
   }
-  _startBattle(m) {
-    this._autoDeploy = !!this._fromTestStart || !!(m && m.bare);
+  _startBattle(m, opts) {
+    this._autoDeploy = !!this._fromTestStart || !!(m && m.bare) || !!(opts && opts.retry);
     this._fromTestStart = false;
+    const viaDoor = !!(opts && opts.viaDoor && !this.hold && this.ui && this.ui.doorTransition);
+    const retryMode = opts && opts.retry ? (opts.boss ? 'retry-boss' : 'retry') : '';
+    if (this.ui && !viaDoor) {
+      this.ui._dwId = (this.ui._dwId || 0) + 1;
+      const dw = this.ui.root && this.ui.root.querySelector('#door-wipe');
+      if (dw) dw.remove();
+    }
     const token = (this._loadN = (this._loadN || 0) + 1);
+    this.state = 'loading';
+    this.ready = false;
+    if (viaDoor) {
+      this.ui.doorTransition('range-in', () => {
+        if (token === this._loadN) this._loadBattle(m, token, { viaDoor: true }).catch((err) => this._loadFailed(err));
+      }, { holdOpen: true });
+      return;
+    }
+    if (retryMode && !this.hold && this.ui && this.ui.passPreFade) {
+      for (const n of this.ui.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
+      this.ui.passPreFade(retryMode);
+      setTimeout(() => {
+        if (token !== this._loadN) return;
+        this.ui.fade(true, true);
+        openLoading(this, m);
+      }, 175);
+      setTimeout(() => {
+        if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err));
+      }, 420);
+      return;
+    }
     // the frame on the hangar floor folds into its packed form before the screen goes (the same sequence it unfolds from on landing)
     const fold = this.state === 'hub' && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
     if (fold) {
@@ -704,9 +775,7 @@ class App {
       this.ui.fade(true, true);
       openLoading(this, m);
     }
-    this.state = 'loading';
-    this.ready = false;
-    setTimeout(() => { if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err)); }, 380 + fold);
+    setTimeout(() => { if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err)); }, (m && m.bare && this.skipCine ? 30 : 380) + fold);
   }
   // The loading bar inside the fade screen (ui/loading.js, loading.css): real progress through the set-up steps, with the step's line.
   _loadBar(frac, key) {
@@ -717,7 +786,7 @@ class App {
   // Mission set-up, a step at a time behind the loading screen (docs/PERFORMANCE.md, rule 10): the page is handed back to the
   // browser between steps, the bar shows where it has got to, and the opening cannot begin until the level is built and
   // everything the mission can show has been compiled, uploaded and drawn once (core/warm.js).
-  async _loadBattle(m, token) {
+  async _loadBattle(m, token, loadOpts) {
     this.loading = true; // from here until the screen opens nothing else draws: the hangar would take the light pool back (gfx/lights.js)
     const t0 = performance.now(), times = (this.loadTimes = /** @type {any} */ ({ steps: {} }));
     if (this.launchFold) { this.launchFold = null; try { stowClear(this.showMech); } catch (e) { report('launch:stowClear', e); /* already clear */ } }
@@ -778,7 +847,13 @@ class App {
     this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
     const closed = closeLoading(this); // the hand-off: card away, pod launches, the loading bed fades under the music
     this.ui.fade(false);
-    if (!this.skipCine && !this.hold) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); followBattle(this.audio, b, 1 / 120, this.px); this.px.render(b.scene, 1 / 60, null); await closed; for (let i = 0; i < 4; i++) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); this.px.render(b.scene, 1 / 120, null); await paint(); } if (token !== this._loadN) { b.dispose(); warm.release(); return; } }
+    if (loadOpts && loadOpts.viaDoor && !this.hold) {
+      b.update(1 / 120, this.input);
+      this.ui.updateHud(b, 1 / 120);
+      if (this.rangeMode && this.ui.build && this.ui.build._rangeTick) this.ui.build._rangeTick(1 / 120);
+      this.px.render(b.scene, 1 / 60, null);
+      if (this.ui.releaseDoor) this.ui.releaseDoor();
+    } else if (!this.skipCine && !this.hold) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); followBattle(this.audio, b, 1 / 120, this.px); this.px.render(b.scene, 1 / 60, null); await closed; for (let i = 0; i < 4; i++) { b.update(1 / 120, this.input); this.ui.updateHud(b, 1 / 120); this.px.render(b.scene, 1 / 120, null); await paint(); } if (token !== this._loadN) { b.dispose(); warm.release(); return; } }
     this.loading = false;
     if (this.query.get('god')) { this.battle.player.maxHp = this.battle.player.hp = 99999; }
     times.total = Math.round(performance.now() - t0);
@@ -797,6 +872,7 @@ class App {
     this.loading = false; this._loading = null; this._settleReady(false);
     try { warm.release(); } catch (e) { /* nothing held */ }
     try { dropLoading(); } catch (e) { /* nothing up */ }
+    try { if (this.ui && this.ui.releaseDoor) this.ui.releaseDoor(); } catch (e) { /* nothing up */ }
     try { this.ui.fade(false); this.gotoHub('missions'); toast(w('That order could not be set up. Nothing was lost; try it again.', 'MISSION SET-UP FAILED. NOTHING WAS LOST. TRY AGAIN.')); } catch (e) { report('load:recover', e); }
   }
   _endBattle() {
@@ -838,7 +914,19 @@ class App {
     this.audio.play('doorOut');
     this.ui.doorTransition('abort', () => { this.gotoHub('missions'); });
   }
-  retry(o) { const m = this.battle?.mission || this.lastMission; this.atBoss = o && o.boss && m ? m.id : null; this.paused = false; this.ui.clearScreen(); this.ui.hideHud(); this._noFlyin = true; if (m) this._startBattle(m); } // retry({ boss: true }): back in at the boss, not at the start (bosskit.js startAtBoss)
+  retry(o) {
+    if (this.rangeMode && this.battle && this.ui.build && this.ui.build.rangeReset) {
+      this.paused = false; this.ui.hidePause(); this.audio.suspend(false); this.ui.build.rangeReset(); return;
+    }
+    const m = this.battle?.mission || this.lastMission, atBoss = !!(o && o.boss && m);
+    this.atBoss = atBoss ? m.id : null;
+    this.paused = false;
+    this.audio.suspend(false);
+    if (this.hold) this.ui.clearScreen();
+    this.ui.hideHud();
+    this._noFlyin = true;
+    if (m) this._startBattle(m, { retry: true, boss: atBoss });
+  }
 
   endMission(r) {
     if (!this.battle) return;
@@ -875,6 +963,9 @@ class App {
         for (const g of got) lines.push({ k: tx(['A present: ', 'AWARDED: ']) + nameOf(g.id), v: g.dupe ? '+' + g.coins + tx([' (you had one)', ' (DUPLICATE)']) : '★', gift: g.id });
         let cards = []; try { cards = scoreCards(s, m, r, ECON.payout); } catch (e) { cards = []; }
         for (const c of cards) lines.push({ k: tx(['Card: ', 'CHALLENGE: ']) + tx(CARDS[c.id].name), v: '+' + c.coins, card: c.id });
+        { let cardTot = 0; for (const mk in s.cards || {}) if (Array.isArray(s.cards[mk])) cardTot += s.cards[mk].length;
+          const tr = grantTrophyStyle(s, m, r, cardTot);
+          for (const t of tr) lines.push({ k: tx(['Trophy hat: ', 'TROPHY ISSUED: ']) + nameOf(t.id), v: '★', gift: t.id }); }
         if (first) { const tp = nextTopping(s); if (tp) { s.tops = [...(s.tops || []), tp.id]; lines.push({ k: tx(['For the road: ', 'ISSUED: ']) + tx(tp.name), v: '★', top: tp.id }); } } // a first clear hands over one topping, drink or side (data/toppings.js)
         r.rewards = got; r.cards = cards; noteClear(s, m.id);
       }
@@ -892,7 +983,7 @@ class App {
     s.last = { id: m.id, win: !!r.win, time: Math.round(r.time), hp: +(r.hpFrac || 0).toFixed(2), kills: r.stats.kills, par: !!(r.win && m.par && r.time <= m.par), fails: r.win ? 0 : (prevLast.id === m.id && !prevLast.win ? (prevLast.fails || 1) + 1 : 1), total };
     s.totals = s.totals || { kills: 0, time: 0, sorties: 0, earned: 0 };
     s.totals.kills += r.stats.kills; s.totals.time += Math.round(r.time); s.totals.sorties++; s.totals.earned += total;
-    this.saveNow();
+    if (this.hold) this.saveNow(); else this.saveSoon();
     const sub = r.win ? tx(m.name) : tx(r.failText || ['The Cater-Frame needs a lie down.', 'War-frame lost. Pilot recovered.']);
     this.audio.mood = r.win ? 1 : -1; this.audio.setMusic(Theme.name + '-debrief'); // a slow version of the mission's tune under the result: brighter for a win, lower for a loss
     const cn = this.battle.cine;
@@ -903,7 +994,9 @@ class App {
     return !this.skipCine && !this.hold && !(typeof navigator !== 'undefined' && navigator.webdriver);
   }
   _afterResult(m, r) {
-    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) { this.ui.clearScreen(); return this._realityBreak(); }
+    if (r.win && m.breaksReality && this.save.theme === 'cozy' && !this.save.broke) {
+      return this.ui.closeOverlayThen(() => { this.ui.clearScreen(); this._realityBreak(); });
+    }
     const post = m.id + '_post';
     if (r.win && !m.final && !m.breaksReality && STORY[post] && !this.save.seen[post]) {
       this.audio.play('doorIn');
@@ -915,12 +1008,22 @@ class App {
           this.save.seen[post] = true; this.saveNow();
           if (m.id === 'm7' && !this.save.seen.vig_nursery && this._canAutoVignette()) {
             this.save.seen.vig_nursery = true; this.saveNow();
-            this.playVignette('nursery', () => this.gotoHub('hangar'));
+            const runNursery = () => this.playVignette('nursery', () => {
+              if (this.ui.reelReturn) this.ui.reelReturn(() => this.gotoHub('hangar'));
+              else this.gotoHub('hangar');
+            });
+            if (this.ui.reelTransition) this.ui.reelTransition(tx(['The Nursery', 'SECTOR 07 // NURSERY']), runNursery);
+            else runNursery();
             return;
           }
           if (m.id === 'm8' && !this.save.seen.vig_guardian && this._canAutoVignette()) {
             this.save.seen.vig_guardian = true; this.saveNow();
-            this.playVignette('guardian', () => this.gotoHub('hangar'));
+            const runGuardian = () => this.playVignette('guardian', () => {
+              if (this.ui.reelReturn) this.ui.reelReturn(() => this.gotoHub('hangar'));
+              else this.gotoHub('hangar');
+            });
+            if (this.ui.reelTransition) this.ui.reelTransition(tx(['The Last Seat', 'SECTOR 08 // GUARDIAN']), runGuardian);
+            else runGuardian();
             return;
           }
           this.gotoHub('hangar');
@@ -929,33 +1032,38 @@ class App {
       return;
     }
     if (r.win && m.final && !this.save.finished) {
-      this.ui.clearScreen();
-      this.save.finished = true; this.saveNow();
-      this._endBattle(); this.state = 'hub'; this._snapHubCam = true; this._hangarView();
-      this.audio.setMusic(Theme.name + '-hub');
-      // the lattice lets go: the war layer stutters, falls silent, and the kitchen lights come back on
-      this.px.fx.glitch = 1; this.px.fx.flash = 1; this.audio.play('glitch'); this.audio.play('rumble');
-      setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 500); setTimeout(() => { this.audio.play('win'); this.audio.play('chime'); }, 1300);
-      const openEpilogueCard = () => {
-        this.state = 'epilogue'; this.audio.setMusic(Theme.name + '-epilogue');
-        this.ui.showEpilogue(this.save, () => {
-          this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU']));
-          this.audio.play('doorIn');
-          this.ui.doorTransition('return-kitchen', () => { this.gotoHub('hangar'); });
-        });
-      };
-      this.ui.dialogue('m10_post', () => {
-        this.save.seen.m10_post = true;
-        if (!this.save.seen.vig_epilogue && this._canAutoVignette()) {
-          this.save.seen.vig_epilogue = true; this.saveNow();
-          this.playVignette('epilogue', () => {
-            this._hangarView();
-            openEpilogueCard();
+      this.ui.closeOverlayThen(() => {
+        this.ui.clearScreen();
+        this.save.finished = true; this.saveNow();
+        this._endBattle(); this.state = 'hub'; this._snapHubCam = true; this._hangarView();
+        this.audio.setMusic(Theme.name + '-hub');
+        /* the lattice lets go: the war layer stutters, falls silent, and the kitchen lights come back on */
+        this.px.fx.glitch = 1; this.px.fx.flash = 1; this.audio.play('glitch'); this.audio.play('rumble');
+        setTimeout(() => this.audio.play('glitch', { vol: 0.5 }), 500); setTimeout(() => { this.audio.play('win'); this.audio.play('chime'); }, 1300);
+        const openEpilogueCard = () => {
+          this.state = 'epilogue'; this.audio.setMusic(Theme.name + '-epilogue');
+          this.ui.showEpilogue(this.save, () => {
+            this.ui.toast(tx(['Thank you for playing!', 'PROTOCOL COMPLETE // THANK YOU']));
+            this.audio.play('doorIn');
+            this.ui.doorTransition('return-kitchen', () => { this.gotoHub('hangar'); });
           });
-          return;
-        }
-        this.saveNow();
-        openEpilogueCard();
+        };
+        this.ui.dialogue('m10_post', () => {
+          this.save.seen.m10_post = true;
+          if (!this.save.seen.vig_epilogue && this._canAutoVignette()) {
+            this.save.seen.vig_epilogue = true; this.saveNow();
+            const runEpi = () => this.playVignette('epilogue', () => {
+              const showCard = () => { this._hangarView(); openEpilogueCard(); };
+              if (this.ui.reelReturn) this.ui.reelReturn(showCard);
+              else showCard();
+            }, { layer: 1, awakening: true });
+            if (this.ui.reelTransition) this.ui.reelTransition(tx(['Morning at the Table', 'PROTOCOL // AWAKENING']), runEpi);
+            else runEpi();
+            return;
+          }
+          this.saveNow();
+          openEpilogueCard();
+        });
       });
       return;
     }
@@ -983,13 +1091,38 @@ class App {
         this.save.seen.vig_break = true;
         this.save.theme = 'horror'; this.save.broke = true; setTheme('horror'); this.saveNow();
         this._endBattle();
-        this.playVignette('break', () => enterBrokenHub(), { layer: 0 });
+        this.playVignette('break', () => {
+          if (this.ui.reelReturn) this.ui.reelReturn(() => enterBrokenHub());
+          else enterBrokenHub();
+        }, { layer: 0 });
         return;
       }
       enterBrokenHub();
     });
   }
-  resetSave() { wipeSave(); this.save = freshSave(); setTheme('cozy'); setTiers(this.save.tiers); this.showMech.setLoadout(this.save.loadout); this.showMech.setPaint(this.save.paint); this.applySettings(true); this.gotoTitle(); }
+  resetSave() {
+    const ti = Theme.idx;
+    wipeSave();
+    this.save = freshSave();
+    const finishReset = () => {
+      setTheme('cozy');
+      setTiers(this.save.tiers);
+      this.showMech.setLoadout(this.save.loadout);
+      this.showMech.setPaint(this.save.paint);
+      this._mechTheme = '';
+      this.applySettings(true);
+      this.gotoTitle({ returning: true });
+    };
+    if (this.state === 'title' && !this.hold && this.ui && this.ui.dipTo) {
+      this.ui.dipTo(finishReset, {
+        cls: 'vc-slot',
+        head: ti ? '◈ RECORD PURGED' : '✦ Fresh Tablecloth ✦',
+        sub: ti ? 'INITIALISING CLEAN SLATE…' : 'Setting a brand-new table…',
+      });
+    } else {
+      finishReset();
+    }
+  }
 
   // Tabs reacts to how the fight is going and to what you brought. One remark at a time, never back to back.
   _tabsWatch(b, dt) {
@@ -1058,11 +1191,13 @@ class App {
       this.vignette.update(dt);
     } else if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } }
+      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); if (this.state === 'battle') { this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);
       if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); } // the results postcard
+    } else if (this.state === 'battle' || this.state === 'result' || this.state === 'reveal') {
+      // battle was torn down behind an opaque door transition; gotoHub completes the swap on the next frame
     } else {
       const title = this.state === 'title', dio = title && this.diorama && this.showMech.root.parent === this.diorama.anchor ? this.diorama : null;
       slices.run();
@@ -1079,8 +1214,19 @@ class App {
       this.hangarFx.update(dt);
       const m = this.showMech;
       if (this.launchFold) this.launchFold.update(dt);
-      { const off = !title && !this.photo && !this.launchFold && this.state === 'hub' && this.ui.hubState.tab === 'missions'; // on the mission list the floor is clear: the frame is pictured in the build card, and it steps back out to fold on launch
-        if (m.root.visible === off) { m.root.visible = !off; if (m.blob) m.blob.visible = !off; if (m.footBlobs) for (const f of m.footBlobs) f.visible = !off; } }
+      {
+        const wantOff = !title && !this.photo && !this.launchFold && this.state === 'hub' && this.ui.hubState.tab === 'missions';
+        if (wantOff && !this._wasMechOff && !this.hold) this._mechHideT = 0.15;
+        else if (!wantOff) this._mechHideT = 0;
+        this._wasMechOff = wantOff;
+        if (this._mechHideT > 0) this._mechHideT = Math.max(0, this._mechHideT - dt);
+        const off = wantOff && !(this._mechHideT > 0);
+        if (m.root.visible === off) {
+          m.root.visible = !off;
+          if (m.blob) m.blob.visible = !off;
+          if (m.footBlobs) for (const f of m.footBlobs) f.visible = !off;
+        }
+      }
       const slot = !title && !this.photo && this.ui.hubState.tab === 'hangar' ? this.ui.hubState.slot : null;
       const Q = Math.PI / 4;
       // where the camera looks, how close, and which side of the frame faces it, for each slot
@@ -1088,7 +1234,7 @@ class App {
       const VT = { head: [hy + m.core.head[1] + 0.5, 7.2, Q + 0.3], core: [hy + 1.0, 8.4, Q + 0.4], arms: [hy + 0.9, 8.8, Q], legs: [hy * 0.5 + 0.6, 8.4, Q + 0.5],
         wl: [hy + 0.8, 8.6, -Q + 0.5], wr: [hy + 0.8, 8.6, 3 * Q - 0.5], bl: [hy + 1.1, 8.8, Q + Math.PI - 0.7], br: [hy + 1.1, 8.8, Q + Math.PI - 0.1], pilot: [hy + m.core.head[1] + 0.3, 7.6, Q + 0.2],
         // the slots that had no view of their own: tail and mantle from behind, shoulders and weapon fittings from their own side, the dash drive at the legs
-        tail: [hy + 0.6, 8.8, Q + Math.PI - 0.4], mantle: [hy + 1.4, 8.8, Q + Math.PI - 0.4], sl: [hy + 1.2, 8.6, -Q + 0.5], sr: [hy + 1.2, 8.6, 3 * Q - 0.5], ml: [hy + 0.8, 8.6, -Q + 0.5], mr: [hy + 0.8, 8.6, 3 * Q - 0.5], dash: [hy * 0.5 + 0.6, 8.4, Q + 0.5] };
+        tail: [hy + 0.6, 8.8, Q + Math.PI - 0.4], mantle: [hy + 1.4, 8.8, Q + Math.PI - 0.4], hat: [hy + m.core.head[1] + 0.65, 6.8, Q + 0.25], flair: [hy + 1.45, 8.6, Q + Math.PI - 0.55], sl: [hy + 1.2, 8.6, -Q + 0.5], sr: [hy + 1.2, 8.6, 3 * Q - 0.5], ml: [hy + 0.8, 8.6, -Q + 0.5], mr: [hy + 0.8, 8.6, 3 * Q - 0.5], dash: [hy * 0.5 + 0.6, 8.4, Q + 0.5] };
       const V = VT[slot] || (this.photo ? [this.photo.y, this.photo.vh, null] : !title && this.ui.hubState.tab === 'missions' ? [5.6, 15.5, null] : [2.6, 11.5, null]); // on the mission list the frame stands smaller and lower, under the level preview
       if (this.photo) { const ks = this.input.keys; if (ks.has('KeyW')) this.photo.y = Math.min(7, this.photo.y + dt * 2.4); if (ks.has('KeyS')) this.photo.y = Math.max(0.4, this.photo.y - dt * 2.4); }
       if (slot !== this.lastSlot) { this.lastSlot = slot; if (V[2] !== null && Math.abs(angDiff(this.turn, V[2])) > 1.35) this.userSpin = false; this.spinIdle = 9; }
@@ -1127,12 +1273,13 @@ class App {
       const noMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       const eqA = EQ && hf && this.ui.build && !noMotion ? this.ui.build.anchor(EQ.slot, this._eqA || (this._eqA = px.target.clone())) : null, camK = eqA ? 9 : 5;
       const gShift = title ? (this.ui.settingsOpen ? 3.8 : 2.65) : hf ? hf.shift - (eqA ? eqA.dot(px.right) : 0) : 0;
-      const gVh = title ? (dio ? 11.45 : 8.4) : eqA ? Math.max(6.2, hf.vh * 0.64) : whole ? hf.vh : this.viewTarget[1];
+      const titleVh = (dio ? 11.45 : 8.4) * (this._doorPush && !noMotion ? 0.915 : 1);
+      const gVh = title ? titleVh : eqA ? Math.max(6.2, hf.vh * 0.64) : whole ? hf.vh : this.viewTarget[1];
       const gY = title ? 2.1 : (eqA ? eqA.y : whole ? hf.cy : this.viewTarget[0]) + (hf ? hf.lift : 0);
       if (this._snapHubCam) {
         this._snapHubCam = false;
         this.camShift = gShift;
-        px.viewHeight = gVh;
+        px.viewHeight = !this.hold && !noMotion ? gVh * 1.065 : gVh;
         this.camY = gY;
       } else {
         this.camShift = Math.abs(this.camShift - gShift) < 0.002 ? gShift : damp(this.camShift, gShift, camK, dt);
@@ -1182,7 +1329,7 @@ const app = MISSING.length ? null : new App();
 if (app && !app.loading && !app.dead && !app.ctxLost) {
   try { app.step(1 / 60); app.last = performance.now(); } catch (e) { report('boot:warm', e); }
 }
-{ const boot = document.getElementById('boot'); if (boot) requestAnimationFrame(() => { boot.classList.add('out'); setTimeout(() => boot.remove(), 420); }); } // the boot screen from index.html fades over an already-rendered first frame
+{ const boot = document.getElementById('boot'); if (boot) requestAnimationFrame(() => { boot.classList.add('out'); setTimeout(() => boot.remove(), 480); }); } // the boot screen from index.html fades over an already-rendered first frame
 // build id and credits, bottom-left of the title and pause screens
 if (app) buildTag(typeof __BUILD__ !== 'undefined' ? __BUILD__ : null, () => app.state === 'title' || (app.paused && app.state === 'battle'));
 

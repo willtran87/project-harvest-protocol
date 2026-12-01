@@ -72,7 +72,7 @@ export async function warmCss(ui, ms = 700) {
     // first shown mid-mission stalled a frame about 430 ms the same way.
     if (ui.cineEl) {
       const c = ui.cineEl.cloneNode(true); box.appendChild(c);
-      const set = (k) => { c.className = k; const q = (s, t) => { const n = c.querySelector(s); if (n) n.textContent = t; }; q('.cn', 'Aa Bb'); q('.cs', 'Aa bb cc'); q('.lab', 'Aa bb'); const l = c.querySelector('.lab'); if (l) l.classList.add('in'); };
+      const set = (k) => { c.className = k; const q = (s, t) => { const n = c.querySelector(s); if (n) n.textContent = t; }; q('.cn', 'Aa Bb'); q('.cs', 'Aa bb cc'); q('.lab', 'Aa bb'); const l = c.querySelector('.lab'); if (l) l.classList.add('in'); const sh = c.querySelector('.shutter'); if (sh) sh.classList.add('cut'); };
       for (const [k, d] of /** @type {const} */ ([['boss inset', 300], ['boss inset out', 120], ['boss', 300], ['open', 250], ['open out', 120]])) { set(k); void c.offsetWidth; const t2 = performance.now(); while (performance.now() - t2 < d) await frame(); } // long enough for each card to be drawn past its 0.15 s delay
     }
   } finally { box.remove(); for (const c of held) B.add(c); }

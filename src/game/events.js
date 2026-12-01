@@ -166,8 +166,9 @@ function crosser(C, opt) {
             B.body.rotation.z = Math.sin(d * 0.9) * 0.03; if (opt.skid && left < opt.skid) { const k = 1 - left / opt.skid; c.m.rotation.y = dir + k * k * 0.5 * (c.slew || (c.slew = Math.random() < 0.5 ? 1 : -1)); for (const t of B.lights.tail) t.visible = true; if (fx.skid && Math.random() < dt * 40) for (const s of [-1, 1]) fx.skid(x - dx * 2 + dz * s, z - dz * 2 - dx * s, dir, 0.24, 1.3); } } }
         if (Math.random() < dt * 20) fx.dust(x, z, 2, 0.5, 2);
         { const own = c.ob && c.ob.alive; if (own) c.ob.alive = false; C.wreck(x, z, opt.w + 0.6, 999); if (own) c.ob.alive = true; } // it flattens what is in the road, not itself
-        for (const t of [...g.enemyTargets, g.player]) {
-          if (!t.alive || t.untargetable || t.isBoss || t.static) continue;
+        for (let ti = -1, tl = g.enemyTargets.length; ti < tl; ti++) {
+          const t = ti < 0 ? g.player : g.enemyTargets[ti];
+          if (!t || !t.alive || t.untargetable || t.isBoss || t.static) continue;
           { const rx = t.x - x, rz = t.z - z, rr = t.radius || 1; if (Math.abs(rx * dz - rz * dx) > opt.w + rr || Math.abs(rx * dx + rz * dz) > hull(c).hz + rr + 0.3) continue; } // the marked lane's width, the hull's length: it lands as the nose arrives, before the hull shoves them clear
           const last = hitAt.get(t) ?? -9; if (g.time - last < 0.9) continue; hitAt.set(t, g.time);
           C.hurt(t, t === g.player ? opt.dmg * 0.35 : opt.dmg, x, z); C.shove(t, -dz * (Math.random() < 0.5 ? 1 : -1) * 3 + dx * 2, dx * (Math.random() < 0.5 ? 1 : -1) * 3 + dz * 2);
@@ -312,8 +313,9 @@ export const HAZARDS = {
           if (!onK) continue;
           const dx = Math.sin(h.a), dz = Math.cos(h.a);
           if (Math.random() < dt * 40) { const q = rand(1, 9.8); if (C.war) g.fx.fire(h.x + dx * q, 0.8, h.z + dz * q, 1, 0.5); else g.fx.smoke(h.x + dx * q, 0.8, h.z + dz * q, 1, 0.6, 0xffffff); }
-          for (const t of [g.player, ...g.enemies]) {
-            if (!t.alive || t.isBoss) continue; const rx = t.x - h.x, rz = t.z - h.z, u = rx * dx + rz * dz; if (u < 0.8 || u > 10) continue;
+          for (let ti = -1, tl = g.enemies.length; ti < tl; ti++) {
+            const t = ti < 0 ? g.player : g.enemies[ti];
+            if (!t || !t.alive || t.isBoss) continue; const rx = t.x - h.x, rz = t.z - h.z, u = rx * dx + rz * dz; if (u < 0.8 || u > 10) continue;
             if (Math.abs(rx * dz - rz * dx) < 0.8 + (t.radius || 1) * 0.5) { if (t === g.player) { C.hurt(t, 34 * dt, h.x, h.z); t.heat = Math.min(t.heatCap, t.heat + 26 * dt); } else { t.takeDamage(60 * dt, { kind: 'burn' }); t._acc = (t._acc || 0) + 60 * dt; } }
           }
         }
@@ -496,34 +498,58 @@ export const MECHANICS = {
   ovens(C) {
     const g = C.g, spots = [0, 1, 2].map(() => C.spot(10, 28, g.player)), props = [], col = C.war ? 0x4ad8ff : 0x8fdcff;
     for (const p of spots) {
-      const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0, b = new Builder(C.P);
+      const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0, pb = new Builder(C.P), cb = new Builder(C.P), cz = p.z - 1.65;
+      pb.cyl(C.war ? 0x262c34 : 0xdff6ff, 1.35, 1.45, 0.09, 12, 0, 0.045, 0);
       if (C.war) {
-        b.cyl(0x262c34, 1.35, 1.45, 0.1, 12, 0, 0.05, 0);
-        b.cbox(0x2e3540, 1.35, 2.05, 0.9, 0, 1.08, -1.75, 0.06);
+        cb.cbox(0x2e3540, 1.35, 2.05, 0.9, 0, 1.08, -0.1, 0.06);
         for (const sx of [-0.36, 0.36]) {
-          b.cyl(0x4a5564, 0.24, 0.24, 1.65, 10, sx, 1.08, -1.22);
-          b.gcyl(col, 2.2, 0.25, 0.25, 0.32, 10, sx, 1.15, -1.22);
+          cb.cyl(0x4a5564, 0.24, 0.24, 1.65, 10, sx, 1.08, 0.43);
+          cb.gcyl(col, 2.2, 0.25, 0.25, 0.32, 10, sx, 1.15, 0.43);
         }
-        b.gbox(col, 2.0, 0.92, 0.14, 0.06, 0, 1.88, -1.28);
+        cb.gbox(col, 2.0, 0.92, 0.14, 0.06, 0, 1.88, 0.37);
       } else {
-        b.cyl(0xdff6ff, 1.35, 1.45, 0.08, 14, 0, 0.04, 0);
-        b.cbox(0xfffbe8, 1.42, 2.15, 0.96, 0, 1.12, -1.75, 0.08);
-        b.cbox(0x9adcf0, 1.22, 1.78, 0.08, 0, 1.08, -1.25, 0.04);
-        b.box(0xc8ccd4, 0.08, 0.36, 0.1, 0.44, 1.1, -1.18);
-        for (const hy of [0.55, 1.62]) b.box(0xc8ccd4, 0.18, 0.06, 0.08, -0.54, hy, -1.2);
-        b.cyl(0x3a4a58, 0.16, 0.16, 0.08, 10, 0, 1.82, -1.2, H);
-        b.gbox(0xbfefff, 1.9, 0.88, 0.22, 0.22, 0, 0.22, -1.02);
+        cb.cbox(0xfffbe8, 1.42, 2.15, 0.96, 0, 1.12, -0.1, 0.08);
+        cb.cbox(0x9adcf0, 1.22, 1.78, 0.08, 0, 1.08, 0.4, 0.04);
+        cb.box(0xc8ccd4, 0.08, 0.36, 0.1, 0.44, 1.1, 0.47);
+        for (const hy of [0.55, 1.62]) cb.box(0xc8ccd4, 0.18, 0.06, 0.08, -0.54, hy, 0.45);
+        cb.cyl(0x3a4a58, 0.16, 0.16, 0.08, 10, 0, 1.82, 0.45, H);
+        cb.gbox(0xbfefff, 1.9, 0.88, 0.22, 0.22, 0, 0.22, 0.63);
       }
-      const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
-      m.position.set(p.x, gy, p.z); g.scene.add(m);
+      const pad = pb.build(undefined, { shadow: false }), cm = cb.build();
+      cm.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      pad.position.set(p.x, gy, p.z); cm.position.set(p.x, gy, cz);
+      g.scene.add(pad, cm);
       const ring = C.marker(p.x, p.z, 3.2, col, 0.38); ring.position.y = gy + 0.06;
       const tag = C.addLabel ? C.addLabel(p.x, p.z, 3.2, 2.75, ['Cold locker · step in to cool off', 'COOLANT BAY · VENT HEAT'], col) : null;
-      props.push({ m, ring, tag });
+      const rec = { p, pad, cm, ring, tag, vented: false, dead: false };
+      if (C.inside(p.x, cz)) {
+        C.W.addObstacle({
+          x: p.x, z: cz, hx: 0.74, hz: 0.52, h: 2.15, y0: gy, alive: true, hp: 280, sturdy: true, _adopted: true, kind: 'dlocker', mesh: cm, sparks: true,
+          colors: C.war ? [0x2e3540, 0x4ad8ff] : [0xfffbe8, 0x9adcf0, 0xc8ccd4], scrap: 10,
+          onHit: (d, o2) => {
+            if (!rec.vented && o2.hp - d < 170) {
+              rec.vented = true;
+              g.zones.add({ x: p.x, z: p.z, r: 4.4, t: 7, type: 'cool' });
+              g.fx.ring(p.x, p.z, 0.4, 4.4, 0.45, col, 2.2, gy + 0.2);
+              g.fx.sparks(p.x, gy + 1.2, cz, 10, col, 7);
+              g.floatText(p.x, gy + 2.8, cz, C.war ? 'COOLANT VENTED' : 'Frost burst!', C.war ? 'grim' : 'cozy');
+            }
+            return false;
+          },
+          onBreak: () => {
+            rec.dead = true; ring.visible = false; if (tag) tag.live = false;
+            g.zones.add({ x: p.x, z: p.z, r: 5.5, t: 9, type: 'cool' });
+            g.fx.ring(p.x, p.z, 0.5, 5.5, 0.5, col, 2.4, gy + 0.2);
+            g.floatText(p.x, gy + 3.0, cz, C.war ? 'CRYO TANK RUPTURED' : 'Freezer burst!', C.war ? 'grim' : 'cozy');
+          },
+        });
+      }
+      props.push(rec);
     }
     let t = 0.5;
     return { name: ['Hot Kitchen', 'Reactor Hall'], tip: ['It is hot in here: spice builds on its own. Cold lockers cool you off.', 'Ambient heat rises on its own. Coolant bays shed it.'],
-      update(dt) { const pl = g.player; if (pl.alive && pl.heat < pl.heatCap * 0.85) pl.heat += 2.4 * dt; t -= dt; if (t <= 0) { t = 5.6; for (const p of spots) g.zones.add({ x: p.x, z: p.z, r: 3.2, t: 6, type: 'cool' }); } return true; },
-      dispose() { for (const q of props) { g.scene.remove(q.m); g.scene.remove(q.ring); C.drop(q.m); C.drop(q.ring); if (q.tag) q.tag.live = false; } } };
+      update(dt) { const pl = g.player; if (pl.alive && pl.heat < pl.heatCap * 0.85) pl.heat += 2.4 * dt; t -= dt; if (t <= 0) { t = 5.6; for (const q of props) if (!q.dead) g.zones.add({ x: q.p.x, z: q.p.z, r: 3.2, t: 6, type: 'cool' }); } return true; },
+      dispose() { for (const q of props) { if (q.pad.parent) g.scene.remove(q.pad); if (q.cm.parent) g.scene.remove(q.cm); g.scene.remove(q.ring); C.drop(q.pad); if (q.cm.parent) C.drop(q.cm); C.drop(q.ring); if (q.tag) q.tag.live = false; } } };
   },
   // m9: last orders. Every so often the bell goes: you fire faster, and a few more turn up for it.
   lastorders(C) {

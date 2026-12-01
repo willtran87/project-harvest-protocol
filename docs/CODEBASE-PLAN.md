@@ -6,7 +6,7 @@ every open change.
 
 ## Why
 
-- The code is about 6.3 MB across 210 `src/` files (269 `.js`/`.mjs` files including `tests/`), with older modules
+- The code is about 7.1 MB across 247 `src/` files (290 `.js`/`.mjs` files including `tests/`), with older modules
   written in dense one-line statements so line counts understate size: the largest files are 80–160 KB each
   (src/game/remains.js, world.js, player.js, battle.js; src/mech/animal.js, species-build.js, builders.js, mech.js;
   src/ui/hangar-ui.js, ui.js).

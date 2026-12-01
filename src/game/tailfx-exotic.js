@@ -49,16 +49,9 @@ export function tmExoticUpdate(p, dt, g, ctl, T, mt) {
   const venting = (p.ventT || 0) > 0, ventEdge = venting && !tm.wasVent;
   const sp = Math.hypot(p.vx || 0, p.vz || 0), fast = sp > (p.stats.speed || 9) * 0.62;
 
-  /* reset per-frame dynamic multipliers unless sustained below */
-  p.tmSpeed = 1;
-  p.tmRof = 1;
-  p.tmDmg = 1;
-  p.tmSpread = 1;
-  p.tmHeat = 1;
-
   if (tm.hopWinT > 0) tm.hopWinT -= dt;
-  if (tm.forageT > 0) { tm.forageT -= dt; p.tmDmg = v.dmgMul || 1.18; }
-  if (tm.skidBoostT > 0) { tm.skidBoostT -= dt; p.tmSpeed = v.spd || 1.28; }
+  if (tm.forageT > 0) { tm.forageT -= dt; p.tmDmg = (p.tmDmg || 1) * (v.dmgMul || 1.18); }
+  if (tm.skidBoostT > 0) { tm.skidBoostT -= dt; p.tmSpeed = (p.tmSpeed || 1) * (v.spd || 1.28); }
 
   /* delayed mortar sticky splash for tl_mantis */
   if (tm.lobLand) {

@@ -157,16 +157,64 @@ export class Structures {
     const B = { x, z, hx, hz, kind, k: 0, name: at && at.name ? at.name[war ? 1 : 0] : war ? ['DEPOT', 'GALLEY', 'STORES'][i % 3] : ['Market Hall', 'Kitchen', 'Pantry'][i % 3], color: C.roof, walls: [], lintels: [], C };
     // floor
     { const b = new Builder(); b.box(C.floor, hx * 2 - 0.2, 0.06, hz * 2 - 0.2, 0, 0.03, 0); for (let k = -1; k <= 1; k++) b.box(C.trim, hx * 2 - 1.2, 0.02, 0.18, 0, 0.07, k * hz * 0.55); const m = b.build(); m.position.set(x, 0, z); this.game.scene.add(m); }
-    // the room itself: a rug, shelves and lamps along the back wall, and whatever the place is for. One merged mesh, nothing to walk into.
-    { const b = new Builder(), wz = -hz + 0.55;
+    // the room itself: a patterned rug on the floor, and breakable shelves, lamps and room fixtures you can smash through
+    { const b = new Builder();
       b.box(war ? 0x3a4250 : [0xd8442f, 0x3f8f7a, 0xb06a2a][i % 3], hx * 1.1, 0.02, hz * 0.9, 0, 0.075, 0); b.box(war ? C.glow : 0xfff4e0, hx * 1.1 - 0.5, 0.022, hz * 0.9 - 0.5, 0, 0.08, 0); b.box(war ? 0x3a4250 : C.floor, hx * 1.1 - 0.8, 0.024, hz * 0.9 - 0.8, 0, 0.085, 0);
-      for (let k = -1; k <= 1; k += 2) { const sx = k * hx * 0.55; // tall shelves either side of the back door, stocked
-        b.box(war ? 0x565e6e : 0x9a6a3c, 2.6, 2.6, 0.5, sx, 1.3, wz); for (let r = 0; r < 3; r++) { b.box(war ? 0x2a2f38 : 0x7a4e2a, 2.5, 0.08, 0.56, sx, 0.5 + r * 0.8, wz); for (let q = 0; q < 4; q++) { if (war) b.gbox(q % 2 ? C.glow : 0x8a94a8, q % 2 ? 1.5 : 0, 0.4, 0.5, 0.36, sx - 0.9 + q * 0.6, 0.84 + r * 0.8, wz); else b.cyl([0xffd84a, 0xff8ab0, 0x8dd0ff, 0x9ae06a][(q + r) % 4], 0.18, 0.2, 0.5, 7, sx - 0.9 + q * 0.6, 0.82 + r * 0.8, wz); } } }
-      for (const [lx, lz] of [[-hx + 0.5, hz * 0.5], [hx - 0.5, -hz * 0.5], [-hx + 0.5, -hz * 0.5], [hx - 0.5, hz * 0.5]]) { b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.05, 0.05, 2.4, 5, lx, 1.2, lz); b.gball(war ? C.glow : 0xffe08a, war ? 2.4 : 1.8, 0.22, 0, lx, 2.5, lz); } // standing lamps in the corners
-      if (kind === 'hall') { b.box(war ? 0x565e6e : 0xb07a44, hx * 0.9, 0.12, 1.3, 0, 0.9, hz * 0.45); for (let q = -2; q <= 2; q++) { b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.07, 0.07, 0.9, 5, q * hx * 0.2, 0.45, hz * 0.45); if (war) b.gbox(C.glow, 1.6, 0.5, 0.04, 0.3, q * hx * 0.18, 0.98, hz * 0.45); else { b.cyl(0xffffff, 0.3, 0.3, 0.04, 9, q * hx * 0.18, 0.98, hz * 0.45); b.ball([0xd8442f, 0xffd84a, 0x9ae06a][Math.abs(q) % 3], 0.14, 0, q * hx * 0.18, 1.1, hz * 0.45); } } }
-      else if (kind === 'kitchen') { b.box(war ? 0x565e6e : 0xd8dde4, hx * 0.8, 1.0, 1.0, 0, 0.5, hz * 0.5); b.gbox(war ? C.glow : 0xffa040, war ? 2.2 : 1.6, hx * 0.5, 0.3, 0.06, 0, 0.5, hz * 0.5 + 0.5); for (let q = -1; q <= 1; q++) b.cyl(war ? 0x2a2f38 : 0x3a3a44, 0.34, 0.3, 0.4, 9, q * hx * 0.22, 1.2, hz * 0.5); }
-      else { for (let q = 0; q < 5; q++) b.ball(war ? 0x6a7060 : 0xe6c890, 0.5, 0, -hx * 0.4 + (q % 3) * 0.8, 0.4 + (q > 2 ? 0.6 : 0), hz * 0.5 + (q > 2 ? 0.2 : 0), 1.3, 0.8, 1); b.box(war ? 0x565e6e : 0xc98a4a, 1.4, 1.2, 1.2, hx * 0.4, 0.6, hz * 0.5); }
-      const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); m.userData.dyn = true; m.matrixAutoUpdate = false; m.updateMatrix(); this.game.scene.add(m); } // (dyn: the room is never cut up as part of the level, whatever is set down in it later)
+      const m = b.build(undefined, { shadow: false }); m.position.set(x, 0, z); m.userData.dyn = true; m.matrixAutoUpdate = false; m.updateMatrix(); this.game.scene.add(m); }
+    { const wz = -hz + 0.58, sw = Math.min(1.2, Math.max(0.75, hx * 0.22));
+      for (let k = -1; k <= 1; k += 2) {
+        const sx = k * Math.max(DOOR + sw + 0.35, hx * 0.58);
+        if (Math.abs(sx) + sw > hx - 0.35) continue;
+        this._ob({ x: x + sx, z: z + wz, hx: sw, hz: 0.3, h: 2.6, hp: 130, kind: 'dshelf', sparks: war, colors: war ? [0x565e6e, 0x2a2f38] : [0x9a6a3c, 0x7a4e2a, 0xffd84a], scrap: 3 }, (b) => {
+          b.box(war ? 0x565e6e : 0x9a6a3c, sw * 2, 2.6, 0.5, 0, 1.3, 0);
+          for (let r = 0; r < 3; r++) {
+            b.box(war ? 0x2a2f38 : 0x7a4e2a, sw * 2 - 0.08, 0.08, 0.56, 0, 0.5 + r * 0.8, 0);
+            for (let q = 0; q < 3; q++) {
+              const qx = (q - 1) * sw * 0.58;
+              if (war) b.gbox(q % 2 ? C.glow : 0x8a94a8, q % 2 ? 1.5 : 0, 0.36, 0.48, 0.34, qx, 0.84 + r * 0.8, 0);
+              else b.cyl([0xffd84a, 0xff8ab0, 0x8dd0ff, 0x9ae06a][(q + r) % 4], 0.16, 0.18, 0.48, 7, qx, 0.82 + r * 0.8, 0);
+            }
+          }
+        });
+      }
+      for (const [lx, lz] of [[-hx + 0.65, hz * 0.52], [hx - 0.65, -hz * 0.52], [-hx + 0.65, -hz * 0.52], [hx - 0.65, hz * 0.52]]) {
+        this._ob({ x: x + lx, z: z + lz, hx: 0.24, hz: 0.24, h: 2.5, hp: 45, kind: 'dlantern', sparks: war, colors: war ? [0x2a2f38, C.glow] : [0x7a4e2a, 0xffe08a], scrap: 1 }, (b) => {
+          b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.16, 0.2, 0.12, 6, 0, 0.06, 0);
+          b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.05, 0.05, 2.4, 5, 0, 1.2, 0);
+          b.gball(war ? C.glow : 0xffe08a, war ? 2.4 : 1.8, 0.22, 0, 0, 2.5, 0);
+        });
+      }
+      if (!at) {
+        const fz = hz * 0.34;
+        if (kind === 'hall') {
+          const tw = Math.min(2.6, hx * 0.38);
+          this._ob({ x, z: z + fz, hx: tw, hz: 0.62, h: 1.05, hp: 130, kind: 'dtable', sparks: war, colors: war ? [0x565e6e, 0x2a2f38] : [0xb07a44, 0xffffff, 0xd8442f], scrap: 4 }, (b) => {
+            b.box(war ? 0x565e6e : 0xb07a44, tw * 2, 0.12, 1.24, 0, 0.9, 0);
+            for (const sx of [-tw + 0.25, tw - 0.25]) for (const sz of [-0.48, 0.48]) b.cyl(war ? 0x2a2f38 : 0x7a4e2a, 0.07, 0.07, 0.9, 5, sx, 0.45, sz);
+            for (let q = -2; q <= 2; q++) {
+              const px = q * tw * 0.38;
+              if (war) b.gbox(C.glow, 1.6, 0.46, 0.04, 0.3, px, 0.98, 0);
+              else { b.cyl(0xffffff, 0.28, 0.28, 0.04, 9, px, 0.98, 0); b.ball([0xd8442f, 0xffd84a, 0x9ae06a][Math.abs(q) % 3], 0.14, 0, px, 1.1, 0); }
+            }
+          });
+        } else if (kind === 'kitchen') {
+          const kw = Math.min(2.2, hx * 0.34);
+          this._ob({ x, z: z + fz, hx: kw, hz: 0.52, h: 1.35, hp: 160, kind: 'dfryer', leaves: 'burn', sparks: true, colors: war ? [0x565e6e, 0x2a2f38] : [0xd8dde4, 0x3a3a44, 0xffa040], scrap: 5 }, (b) => {
+            b.box(war ? 0x565e6e : 0xd8dde4, kw * 2, 1.0, 1.0, 0, 0.5, 0);
+            b.gbox(war ? C.glow : 0xffa040, war ? 2.2 : 1.6, kw * 1.25, 0.3, 0.06, 0, 0.5, 0.5);
+            for (let q = -1; q <= 1; q++) b.cyl(war ? 0x2a2f38 : 0x3a3a44, 0.32, 0.28, 0.4, 9, q * kw * 0.55, 1.2, 0);
+          });
+        } else {
+          this._ob({ x: x - hx * 0.28, z: z + fz, hx: 0.95, hz: 0.55, h: 1.05, hp: 75, kind: 'dflour', leaves: 'cloud', colors: war ? [0x6a7060, 0x4c5462] : [0xe6c890, 0xfff4e0], scrap: 3 }, (b) => {
+            for (let q = 0; q < 5; q++) b.ball(war ? 0x6a7060 : 0xe6c890, 0.46, 0, -0.55 + (q % 3) * 0.55, 0.38 + (q > 2 ? 0.52 : 0), (q > 2 ? 0.14 : -0.05), 1.3, 0.8, 1);
+          });
+          this._ob({ x: x + hx * 0.32, z: z + fz, hx: 0.7, hz: 0.6, h: 1.2, hp: 90, kind: 'dcrate', colors: war ? [0x565e6e, C.trim] : [0xc98a4a, C.trim], scrap: 3 }, (b) => {
+            b.box(war ? 0x565e6e : 0xc98a4a, 1.4, 1.2, 1.2, 0, 0.6, 0);
+            b.box(C.trim, 1.44, 0.1, 1.24, 0, 0.6, 0);
+          });
+        }
+      }
+    }
     // walls: doors front and back, one in a side wall; each run is cut into sections that break on their own
     const sideDoor = sideOpen || (R0() < 0.5 ? 1 : -1), doors = /** @type {Record<string, number | undefined>} */ ({ zp: 0, zn: 0, [sideDoor > 0 ? 'xp' : 'xn']: 0 });
     B.doors = [{ x, z: z + hz, nx: 0, nz: 1 }, { x, z: z - hz, nx: 0, nz: -1 }, { x: x + sideDoor * hx, z, nx: sideDoor, nz: 0 }];
@@ -202,8 +250,8 @@ export class Structures {
     // a little furniture, all breakable (the border building keeps its floor for the strongbox: content.js)
     const n = at ? 1 : kind === 'hall' ? 4 : 3;
     for (let j = 0; j < n; j++) {
-      const fx = (j % 2 ? 1 : -1) * hx * rand(0.45, 0.7), fz = (j < 2 ? 1 : -1) * hz * rand(0.35, 0.6), cw = rand(0.8, 1.3);
-      this._ob({ x: x + fx, z: z + fz, hx: cw, hz: 0.55, h: 1.0, hp: 55, colors: [C.trim, C.wall] }, (b) => {
+      const fx = (j % 2 ? 1 : -1) * hx * rand(0.55, 0.72), fz = (j < 2 ? -1 : 1) * hz * (j < 2 ? rand(0.12, 0.32) : rand(0.62, 0.72)), cw = rand(0.75, 1.15);
+      this._ob({ x: x + fx, z: z + fz, hx: cw, hz: 0.52, h: 1.0, hp: 55, kind: 'dcrate', colors: [C.trim, C.wall] }, (b) => {
         if (kind === 'store') { b.box(war ? 0x5a5f48 : 0xc98a4a, cw * 2, 1.0, 1.1, 0, 0.5, 0); b.box(C.trim, cw * 2 + 0.05, 0.1, 1.15, 0, 0.5, 0); }
         else { b.box(C.wall, cw * 2, 0.8, 1.0, 0, 0.4, 0); b.box(C.trim, cw * 2 + 0.1, 0.12, 1.1, 0, 0.86, 0); if (!war) for (let q = 0; q < 3; q++) b.cyl([0xffd84a, 0xff8ab0, 0x8dd0ff][q], 0.16, 0.2, 0.22, 7, (q - 1) * cw * 0.6, 1.03, 0); else b.gbox(C.glow, 1.6, cw, 0.06, 0.3, 0, 0.95, 0); }
       });
@@ -486,17 +534,13 @@ export class Structures {
   }
   _pads(extra) { // more bounce pads, out at the far ends of the long routes (extra: points the director wants one at, on the long legs to the objective)
     const Z = this.game.zones; if (!Z || !Z.pads) return;
-    const b = this.b, war = this.war, pts = extra || [[b.x0 * 0.78, b.z0 * 0.78], [b.x1 * 0.78, b.z1 * 0.78], [b.x0 * 0.78, b.z1 * 0.78], [b.x1 * 0.78, b.z0 * 0.78], [b.x0 * 0.5, (W_AV(this.world))], [b.x1 * 0.5, -(W_AV(this.world))]];
+    const b = this.b, pts = extra || [[b.x0 * 0.78, b.z0 * 0.78], [b.x1 * 0.78, b.z1 * 0.78], [b.x0 * 0.78, b.z1 * 0.78], [b.x1 * 0.78, b.z0 * 0.78], [b.x0 * 0.5, (W_AV(this.world))], [b.x1 * 0.5, -(W_AV(this.world))]];
     for (const [px, pz] of pts) {
       let x = px, z = pz, ok = false;
       for (let i = 0; i < 12 && !ok; i++) { ok = this.in(x, z) && this._clear(x, z, 1.5, 1.5) && !this.buildingAt(x, z, 2) && this.heightAt(x, z, 99) === 0 && !(this.world.plan && (this.world.plan.hit({ x, z, r: 1.7 }, 0, 2 | 4 | 8 | 16 | 32) || this.world.plan.hit({ x, z, r: 15 }, 0, 4))); if (!ok) { x = px + rand(-6, 6); z = pz + rand(-6, 6); } }
       if (!ok) continue;
       this._sweep(x, z, 1.5, 1.5); if (this.world.plan) this.world.plan.claim('OBJ', { x, z, r: 1.7 }, 0, 'bounce pad');
-      const bb = new Builder();
-      if (war) { bb.cyl(0x3c4148, 1.3, 1.4, 0.14, 12, 0, 0.07, 0); bb.gcyl(0x4affc8, 2, 1.0, 1.0, 0.03, 12, 0, 0.15, 0); }
-      else { bb.cyl(0xfffbe8, 1.3, 1.4, 0.14, 14, 0, 0.07, 0); for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; bb.box(k % 2 ? 0xff5a7a : 0x6fd0ff, 0.5, 0.03, 0.9, Math.cos(a) * 0.7, 0.15, Math.sin(a) * 0.7, 0, -a + 1.57, 0); } }
-      const m = bb.build(); m.position.set(x, 0, z); this.game.scene.add(m); if (Z.props) Z.props.push(m);
-      Z.pads.push({ x, z, m, cd: 0, sq: 0 });
+      Z.addPad(x, z);
     }
   }
 

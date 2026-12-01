@@ -123,12 +123,18 @@ try {
     const t1 = performance.now();
     app.ui.renderHub();
     const journalCourseClickMs = +(performance.now() - t1).toFixed(2);
+    app.save.met = { ...app.save.met, grunt: 1, a_brawl: 1, mb_m1: 1, v_bike: 1, sq_line: 1 };
+    app.ui.hubState.jsec = 'bestiary';
+    const t2 = performance.now();
+    app.ui.renderHub();
+    const journalBestiaryClickMs = +(performance.now() - t2).toFixed(2);
     await sleep(260);
     return {
       progsBeforeSlip,
       progsAfterSlip,
       journalFilmsClickMs,
       journalCourseClickMs,
+      journalBestiaryClickMs,
     };
   });
 
@@ -138,9 +144,9 @@ try {
     `${titleAndJournal.progsAfterSlip - titleAndJournal.progsBeforeSlip} late Title reality-slip shader program(s) (${titleAndJournal.progsBeforeSlip} -> ${titleAndJournal.progsAfterSlip})`
   );
   check(
-    titleAndJournal.journalFilmsClickMs <= 25 && titleAndJournal.journalCourseClickMs <= 25,
-    `cold Journal tab open stays instant: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms (<= 25 ms)`,
-    `cold Journal tab open stalled: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms (budget <= 25 ms)`
+    titleAndJournal.journalFilmsClickMs <= 25 && titleAndJournal.journalCourseClickMs <= 25 && titleAndJournal.journalBestiaryClickMs <= 25,
+    `cold Journal tab open stays instant: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms, bestiary=${titleAndJournal.journalBestiaryClickMs} ms (<= 25 ms)`,
+    `cold Journal tab open stalled: films=${titleAndJournal.journalFilmsClickMs} ms, courses=${titleAndJournal.journalCourseClickMs} ms, bestiary=${titleAndJournal.journalBestiaryClickMs} ms (budget <= 25 ms)`
   );
 
   // Check offscreen thumbnail deferral during active pointer input.

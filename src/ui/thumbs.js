@@ -83,12 +83,12 @@ export function warmThumbRenderer() {
 
 const paintKey = (paint) => (Theme.idx ? (paint.A ?? '') + (paint.B ?? '') + (paint.G ?? '') : 'cozy');
 /** True when a part id has a 3D thumbnail builder. */
-export const hasThumb = (id) => !!id && id !== 'b_none' && !!(BUILDERS[id] || tmBuilder(id));
+export const hasThumb = (id) => !!id && id !== 'b_none' && id !== 'm_none' && !!(BUILDERS[id] || tmBuilder(id));
 /** A thumbnail already made by thumb(), or '' (never renders: the loading screen and fast tab switches use it). */
 export const madeThumb = (id, paint = {}) => cache.get(id + '|' + Theme.idx + '|' + paintKey(paint)) || '';
 export function thumb(id, paint = {}) {
   const fn = BUILDERS[id] || tmBuilder(id);
-  if (!fn || id === 'b_none') return '';
+  if (!fn || id === 'b_none' || id === 'm_none') return '';
   const key = id + '|' + Theme.idx + '|' + paintKey(paint);
   if (cache.has(key)) return cache.get(key);
   let url = '';

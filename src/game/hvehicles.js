@@ -228,7 +228,7 @@ class HVeh {
     this.name = def.name[Theme.idx]; this.pal = def.pal[Theme.idx];
     this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0; this.spd = 0;
     this.radius = def.radius; const tk = opts.hpMul ? 1 : toughOf(type, def); // a tuned set-piece (the crawler boss) keeps its own numbers
-    this.maxHp = this.hp = def.hp * tk * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.035) * (opts.dmgMul || 1) * (tk > 1 ? TOUGH.dmg : 1);
+    this.maxHp = this.hp = def.hp * tk * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.045) * (opts.dmgMul || 1) * ((g.diff && g.diff.dmg) || 1) * (TOUGH.off ? 1 : tk > 1 ? 1.3 : 2.2);
     this.alive = true; this.isBoss = false; this.los = true; this.stunT = 0; this.slowT = 0; this.weakT = 0; this.shredT = 0; this.tellT = 0;
     const pl = g.player; this.heading = this.aim = Math.atan2((pl ? pl.x : 0) - x, (pl ? pl.z : 0) - z);
     this.t = rand(6); this.cd = rand(3, 5); this.cd2 = 0; this.st = 'go'; this.mv = /** @type {any} */ (null); this.M = /** @type {any} */ (null);

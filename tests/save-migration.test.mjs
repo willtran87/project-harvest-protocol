@@ -115,6 +115,17 @@ t('tail and mantle slots: older saves get empty mounts, owned ones are kept, uno
   assert.ok(freshSave().owned.includes('tl_none') && freshSave().owned.includes('mt_none'));
 });
 
+t('hat and flair split: older saves wearing a hat in flair move it to hat and keep ownership', () => {
+  const old = migrate({ v: 5, owned: ['f_chef', 'f_flag'], loadout: { ...DEFAULT_LOADOUT, hat: undefined, flair: 'f_chef' }, builds: [{ loadout: { ...DEFAULT_LOADOUT, hat: undefined, flair: 'f_straw' } }] });
+  validLoadout(old.loadout);
+  assert.equal(old.loadout.hat, 'f_chef');
+  assert.equal(old.loadout.flair, 'f_none');
+  assert.ok(old.owned.includes('f_chef') && old.owned.includes('h_none'));
+  const b0 = /** @type {any} */ (old.builds[0]);
+  assert.equal(b0.loadout.hat, 'f_straw');
+  assert.equal(b0.loadout.flair, 'f_none');
+});
+
 t('toppings: older saves get the three starters and no picks; picks are limited to three owned, known ones', () => {
   const old = migrate({ v: 5 }); assert.deepEqual(old.topPick, []); assert.ok(old.tops.includes('tp_egg') && old.tops.includes('dr_brew') && old.tops.includes('sd_cracker'));
   const s = migrate({ v: 5, tops: ['tp_butter', 'nope'], topPick: ['tp_butter', 'tp_butter', 'tp_truffle', 'dr_brew', 'sd_cracker', 'tp_egg'] });

@@ -91,19 +91,26 @@ export class Destruct {
     // sail on a mast, the top of a carousel. Those are only ever taken whole, and only looked at when the level is first built
     // (later on the scene is full of things that move).
     const meshes = [], whole = [], mine = this.game.player && this.game.player.mech && this.game.player.mech.root;
-    scene.traverse((m) => {
-      if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || !m.geometry || !m.geometry.attributes.position) return;
-      if (m.material && (m.material.transparent || Array.isArray(m.material))) return;
-      let depth = 0, out = false; for (let p = m; p && p !== scene; p = p.parent) { if (p.userData.dyn || taken.has(p) || !p.visible) return; if (p.userData.keepOutside || p === mine) out = true; depth++; }
-      m.updateWorldMatrix(true, false); const e = m.matrixWorld.elements;
-      // (a small mesh is a prop of its own, unless it is one of the level's own tiles: a tile with three lamps in it)
-      if ((m.geometry.attributes.position.count < 150 && !(m.parent && m.parent.userData.cx !== undefined)) || depth > 3 || Math.abs(e[0] - 1) > 1e-4 || Math.abs(e[5] - 1) > 1e-4 || Math.abs(e[10] - 1) > 1e-4 || Math.abs(e[1]) > 1e-4 || Math.abs(e[2]) > 1e-4 || Math.abs(e[8]) > 1e-4) {
-        if (first && !out && (m.layers.mask & 1) && !(m.material && m.material.depthWrite === false) && !m.geometry.attributes.position.isInterleavedBufferAttribute) whole.push(m);
-        return;
+    const walkStatic = (node, depth, out) => {
+      if (node !== scene) {
+        if (node.userData.dyn || taken.has(node) || !node.visible) return;
+        if (node.userData.keepOutside || node === mine) out = true;
       }
-      if (!first && !near(m)) return;
-      meshes.push(m);
-    });
+      if (node.isMesh && !node.isInstancedMesh && !node.isSkinnedMesh && node.geometry && node.geometry.attributes.position) {
+        if (!node.material || (!node.material.transparent && !Array.isArray(node.material))) {
+          node.updateWorldMatrix(true, false); const e = node.matrixWorld.elements;
+          // (a small mesh is a prop of its own, unless it is one of the level's own tiles: a tile with three lamps in it)
+          if ((node.geometry.attributes.position.count < 150 && !(node.parent && node.parent.userData.cx !== undefined)) || depth > 3 || Math.abs(e[0] - 1) > 1e-4 || Math.abs(e[5] - 1) > 1e-4 || Math.abs(e[10] - 1) > 1e-4 || Math.abs(e[1]) > 1e-4 || Math.abs(e[2]) > 1e-4 || Math.abs(e[8]) > 1e-4) {
+            if (first && !out && (node.layers.mask & 1) && !(node.material && node.material.depthWrite === false) && !node.geometry.attributes.position.isInterleavedBufferAttribute) whole.push(node);
+          } else if (first || near(node)) {
+            meshes.push(node);
+          }
+        }
+      }
+      const kids = node.children;
+      for (let i = 0; i < kids.length; i++) walkStatic(kids[i], node === scene ? 1 : depth + 1, out);
+    };
+    walkStatic(scene, 0, false);
     if (!first) yield;
     const buckets = new Map(); // obstacle -> Map(mesh -> [tri...])
     let since = 0;
@@ -111,7 +118,7 @@ export class Destruct {
       const geo = m.geometry, pos = geo.attributes.position, idx = geo.index, e = m.matrixWorld.elements, ox = e[12], oy = e[13], oz = e[14];
       const n = (idx ? idx.count : pos.count) / 3;
       for (let t = 0; t < n; t++) {
-        if (!first && ++since > 6000) { since = 0; yield; }
+        if (!first && ++since > 500) { since = 0; yield; }
         const a = idx ? idx.getX(t * 3) : t * 3, b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
         if (a === b && b === c) continue;
         const ya = pos.getY(a) + oy, yb = pos.getY(b) + oy, yc = pos.getY(c) + oy;
@@ -434,6 +441,7 @@ export class Destruct {
     o.mesh = null; this._clearCracks(o);
     if (!o._q0) { o._q0 = m.quaternion.clone(); o._sy = m.scale.y; }
     w.removeObstacle(o);
+    if (o.onBreak) o.onBreak(o);
     if (w.navDirty) w.navDirty();
     const hh = clamp(o.top || o.h || 2, 1.5, 9);
     this.falling.push({ o, m, tall, t: 0, T: tall ? 0.8 + hh * 0.1 : 0.7, hh, fx: o._fx ?? 0, fz: o._fz ?? 1, y0: m.position.y, px: m.position.x, wid: Math.max(o.hx, o.hz) * 2 + 0.7 });

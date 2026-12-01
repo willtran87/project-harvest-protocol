@@ -319,6 +319,17 @@ export const PROJ_ARCH = {
   w_melon:    { arch: 'orb_core', lob: 'lob_melon', spin: 'tumble', streak: 0xff5a78, prof: 'sauce' },
   w_siegegun: { arch: 'heavy_slug', lob: 'lob_melon', spin: 'roll', streak: 0xe6c08c, prof: 'flour' },
 
+  // Exotic spatial weapons
+  w_clacker:   { arch: 'orb_core', spin: 'tumble', streak: 0xf6dc96, prof: 'sauce' },
+  w_onionring: { arch: 'disc_saw', lob: 'lob_dumpling', spin: 'flat', streak: 0xf5c862, prof: 'flour' },
+  w_yoyo:      { arch: 'disc_saw', spin: 'flat', streak: 0xff8ac4, prof: 'festive' },
+  w_snowball:  { arch: 'orb_core', spin: 'roll', streak: 0xdff8ff, prof: 'cryo' },
+  w_puck:      { arch: 'disc_saw', spin: 'flat', streak: 0xf5d484, prof: 'flour' },
+  w_tripwire:  { arch: 'globule', lob: 'lob_vessel', spin: 'tumble', streak: 0xffcf48, prof: 'honey' },
+  w_kettle:    { arch: 'rocket_stick', spin: 'roll', streak: 0xdff6ff, prof: 'cryo' },
+  w_ribbon:    { arch: 'dart_fin', spin: 'roll', streak: 0xffd888, prof: 'flour' },
+  w_mole:      { arch: 'heavy_slug', spin: 'roll', streak: 0xc89658, prof: 'flour' },
+
   // Back-unit ordnance
   b_missile:   { arch: 'rocket_stick', spin: 'roll', streak: 0xff9ad0, prof: 'festive' },
   b_swarm:     { arch: 'rocket_stick', spin: 'roll', streak: 0xffd868, prof: 'festive' },

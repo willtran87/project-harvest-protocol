@@ -15,7 +15,7 @@ import { bossArena, bossPipes } from './bossstage.js';
 import { Finale } from './finale.js';
 import { ink, MARK_LABEL } from './marks.js';
 import { MISSIONS } from '../data/missions.js';
-import { fewer } from '../data/tough.js';
+import { TOUGH, fewer } from '../data/tough.js';
 import { Theme, tx } from '../core/theme.js';
 import { clamp, lerp, rand, damp } from '../core/util.js';
 import { Mech } from '../mech/mech.js';
@@ -188,10 +188,12 @@ export class Battle {
   }
   *_build(app, mission) {
     this.app = app; this.px = app.px; this.audio = app.audio; this.mission = mission;
-    this.tier = MISSIONS.indexOf(mission);
+    this.bare = !!(mission && mission.bare);
+    const rawTier = MISSIONS.indexOf(mission);
+    this.tier = rawTier >= 0 ? rawTier : 0;
     const horror = (this.horror = Theme.idx === 1);
     this.diff = diffFor(DIFFICULTY, app.save); // the setting's row, with second service on top and `pay` for every coin source (data/economy.js) // settings: scales counts (director caps), damage dealt and hostile hull
-    this.dmgMul = (1 + this.tier * 0.035) * this.diff.dmg;
+    this.dmgMul = (TOUGH.off ? 1 : 2.15) * (1 + this.tier * 0.045) * this.diff.dmg;
     this.shotColor = horror ? 0xff5a2a : 0xff6aa8;
     const scene = (this.scene = new THREE.Scene());
     const cfg = mission.obj;
@@ -206,7 +208,7 @@ export class Battle {
     if (cfg.type === 'escort') keep.push({ x: 0, z: half0 - 14, r: 6 });
     const offCenter = cfg.type === 'defend' || cfg.type === 'giraffe' || cfg.type === 'overmind' || cfg.type === 'escort';
     this.spawnAt = cfg.type === 'escort' ? [0, half0 - 21] : cfg.type === 'giraffe' ? [0, 14] : cfg.type === 'overmind' ? [0, 22] : cfg.type === 'defend' ? [0, 7.5] : [0, 12.5];
-    this.worldOpts = { noTram: cfg.type === 'escort', keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 };
+    this.worldOpts = { noTram: cfg.type === 'escort' || this.bare, keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 };
     Object.assign(this.worldOpts, { layout: mission.layout, shape: mission.shape, pal: mission.pal, bg: mission.bg, sets: mission.sets, place: mission.place });
     if (!horror) this.worldOpts.tod = ['morning', 'noon', 'evening', 'lantern', 'dusk'][this.tier];
     yield 'world';
@@ -233,8 +235,8 @@ export class Battle {
     this.stats = { kills: 0, dmgTaken: 0, scrap: 0, mess: 0, tidy: 100 };
     yield 'player';
     this.player = new Player(this, app.save);
-    this.flow = this.world.makeFlow(); this.flowT = 0; this.goalFlow = null;
-    this.world.onDistrict = (d) => { if (this.time > 1.5 && this.floatText && this.player) this.floatText(this.player.x, 4.4, this.player.z, Theme.idx ? d.nameWar : d.name, Theme.idx ? 'grim' : 'cozy'); };
+    this.flow = this.bare ? null : this.world.makeFlow(); this.flowT = 0; this.goalFlow = null;
+    this.world.onDistrict = (d) => { if (!this.bare && this.time > 1.5 && this.floatText && this.player) this.floatText(this.player.x, 4.4, this.player.z, Theme.idx ? d.nameWar : d.name, Theme.idx ? 'grim' : 'cozy'); };
     this.state = 'intro'; this.introT = 0; this.time = 0; this.endT = 0; this.hitstopT = 0; this.numT = 0;
     this.cam = new THREE.Vector3();
     this.failText = null;
@@ -248,8 +250,10 @@ export class Battle {
     this._setupObjective(cfg);
     this.content = new Content(this); this.content.setup();
     yield 'dressing';
-    try { this.parked = new Parked(this); } catch (e) { report('battle:parked', e); this.parked = null; } // parked vans, food trucks and carts (parked.js)
-    try { this.cozy = new Cozy(this); } catch (e) { report('battle:cozy', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
+    if (!this.bare) {
+      try { this.parked = new Parked(this); } catch (e) { report('battle:parked', e); this.parked = null; } // parked vans, food trucks and carts (parked.js)
+      try { this.cozy = new Cozy(this); } catch (e) { report('battle:cozy', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
+    } else { this.parked = null; this.cozy = null; }
     if (this.world.plan) { // with everything standing, the routes are walked again and whatever breakable crept onto them goes
       { const P0 = this.world.plan; P0.routes = []; P0.pinch = []; P0.planRoutes(this.world.obstacles, this.world.districts, this.world.stages, (o) => !(/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) || !!o.wall || !!o.xmesh); }
       let n = 0; this.world.plan.enforce(this.world.obstacles, (o) => { o.alive = false; if (o.mesh) this.scene.remove(o.mesh); n++; }, (o) => (/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) && !o.wall && !o.xmesh); if (n) this.world.rebuildNav();
@@ -258,30 +262,37 @@ export class Battle {
       for (const c of (D && D.cables) || []) { if (!c.live) continue; let bad = !c.a.alive || !c.b.alive; for (let k = 1; k < 48 && !bad; k++) { const x = c.a.x + (c.b.x - c.a.x) * k / 48, z = c.a.z + (c.b.z - c.a.z) * k / 48, m = PL.at(x, z); if (m & (32 | 2)) bad = true; } if (bad) { c.live = false; this.scene.remove(c.mesh); c.mesh.traverse((q) => q.geometry && q.geometry.dispose()); } } }
     yield 'vehicles';
     try { this.drops = new Drops(this); } catch (e) { report('battle:drops', e); this.drops = null; } // packed arrivals from above: the player, drop-ins, the wingmate, supplies, lift-off
-    try { this.vehFriendly = new FriendlyVehicles(this); } catch (e) { report('battle:vehFriendly', e); this.vehFriendly = null; } // supply drone, recovery skiff, boats, ferry, cable car, traffic, gun truck, scooter
-    try { this.vehMissions = new VehMissions(this); } catch (e) { report('battle:vehMissions', e); this.vehMissions = null; } // vehicle set-pieces: crawler centrepiece, convoy ambush, express run
-    try { this.hveh = new HostileVehicles(this); } catch (e) { report('battle:hveh', e); this.hveh = null; } // hostile vehicles: carrier, crawler, relay truck, harvester, outriders, gunship, ram truck, swarm van
-    try { if (this.vehMissions && this.hveh) this.vehMissions.prepare(); } catch (e) { report('battle:vehPrepare', e); } // (the m9 crawler's hull made now, not as it rolls in)
-    try { initVehicleField(this); } catch (e) { report('battle:vehField', e); }
+    if (!this.bare) {
+      try { this.vehFriendly = new FriendlyVehicles(this); } catch (e) { report('battle:vehFriendly', e); this.vehFriendly = null; } // supply drone, recovery skiff, boats, ferry, cable car, traffic, gun truck, scooter
+      try { this.vehMissions = new VehMissions(this); } catch (e) { report('battle:vehMissions', e); this.vehMissions = null; } // vehicle set-pieces: crawler centrepiece, convoy ambush, express run
+      try { this.hveh = new HostileVehicles(this); } catch (e) { report('battle:hveh', e); this.hveh = null; } // hostile vehicles: carrier, crawler, relay truck, harvester, outriders, gunship, ram truck, swarm van
+      try { if (this.vehMissions && this.hveh) this.vehMissions.prepare(); } catch (e) { report('battle:vehPrepare', e); } // (the m9 crawler's hull made now, not as it rolls in)
+      try { initVehicleField(this); } catch (e) { report('battle:vehField', e); }
+    } else { this.vehFriendly = null; this.vehMissions = null; this.hveh = null; }
     yield 'crowd';
-    try { this.swarm = new Swarm(this); } catch (e) { report('battle:swarm', e); this.swarm = null; } // the small hostiles that come in dozens, their surges (this.horde) and nests, and the far detail level of full frames
+    if (!this.bare) {
+      try { this.swarm = new Swarm(this); } catch (e) { report('battle:swarm', e); this.swarm = null; } // the small hostiles that come in dozens, their surges (this.horde) and nests, and the far detail level of full frames
+    } else this.swarm = null;
     this.armour = new Armour(this); // reward caps and squad events for armour and guard meters (armour.js)
     try { this.tactics = new Tactics(this); } catch (e) { report('battle:tactics', e); this.tactics = null; } // squads, cover and flanks, modifiers, the mission's mini-boss
-    try { this.trunks = new Trunks(this); } catch (e) { report('battle:trunks', e); this.trunks = null; } // war layer: the Chorus's cabling (ground lines, tap lines to frames, boss trunks)
-    try { this.director = new Director(this); this.director.setup(); } catch (e) { report('battle:director', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
-    try { this.entries = new Entries(this); if (this.world._navDirty) this.world.rebuildNav(); } catch (e) { report('battle:entries', e); this.entries = null; } // how every hostile comes in: the entry methods, the chooser, parked garrisons (entries.js)
-    if (this.vehFriendly && !this.vehFriendly.ready && this.vehFriendly._init) { try { this.vehFriendly._init(); } catch (e) { report('battle:vehFriendlyInit', e); } } // boats, the ferry, the cable car and traffic are built here, behind the loading screen; they used to be built on the first frame of the opening (34 ms)
+    if (!this.bare) {
+      try { this.trunks = new Trunks(this); } catch (e) { report('battle:trunks', e); this.trunks = null; } // war layer: the Chorus's cabling (ground lines, tap lines to frames, boss trunks)
+      try { this.director = new Director(this); this.director.setup(); } catch (e) { report('battle:director', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
+      try { this.entries = new Entries(this); if (this.world._navDirty) this.world.rebuildNav(); } catch (e) { report('battle:entries', e); this.entries = null; } // how every hostile comes in: the entry methods, the chooser, parked garrisons (entries.js)
+      if (this.vehFriendly && !this.vehFriendly.ready && this.vehFriendly._init) { try { this.vehFriendly._init(); } catch (e) { report('battle:vehFriendlyInit', e); } } // boats, the ferry, the cable car and traffic are built here, behind the loading screen; they used to be built on the first frame of the opening (34 ms)
+    } else { this.trunks = null; this.director = null; this.entries = null; }
     if (this.frames && this.player && app.save && app.save.loadout) {
       const lo = app.save.loadout;
       const mayDecoy = !!(this.player.sg && (this.player.sg.ginger_decoy || this.player.sg.decoy)) || lo.pilot === 'p_giraffe' || lo.bl === 'b_decoy' || lo.br === 'b_decoy';
       if (mayDecoy) this.frames.stock('decoy', lo, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1);
     }
     if (this.frames) { yield 'frames'; try { for (const k of this.frames.prebuildSteps()) yield 'frames'; } catch (e) { report('battle:framesPrebuild', e); } } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, one per turn of the page
-    if (this.tactics && !this.tactics.miniMade) { this.tactics.miniMade = true; try { this.tactics.spawnMini(); } catch (e) { report('battle:spawnMini', e); } } // the mission's sleeping mini-boss and its berth, built here rather than 0.3 s into the fly-over
+    if (!this.bare && this.tactics && !this.tactics.miniMade) { this.tactics.miniMade = true; try { this.tactics.spawnMini(); } catch (e) { report('battle:spawnMini', e); } } // the mission's sleeping mini-boss and its berth, built here rather than 0.3 s into the fly-over
     if (this.remains && this.remains.prepSteps) { try { for (const k of this.remains.prepSteps()) yield 'frames'; } catch (e) { report('battle:remainsPrep', e); } } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
-    this.player.y = 36;
+    const fastStart = this.bare && !!this.app.skipCine;
+    this.player.y = fastStart ? 0 : 36;
     for (let k = 0; k < 5; k++) {
-      this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: 36, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
+      this.player.mech.update(0, { x: this.player.x, z: this.player.z, y: this.player.y, heading: this.player.heading, aim: this.player.aim, vx: 0, vz: 0 });
     }
     this.cam.set(this.player.x, 0, this.player.z);
     if (app.atBoss) { const at = app.atBoss; app.atBoss = null; if (at === mission.id) { try { startAtBoss(this); } catch (e) { report('battle:atBoss', e); } } } // "retry at the boss" (bosskit.js): the mission begins at its boss
@@ -295,7 +306,8 @@ export class Battle {
     overlayBias(this.scene); if (this._flipPre) overlayBias(this._flipPre.sb); this._biasT = 0; // flat see-through floor layers never fight a solid at their own height: everything above is already in the scene
     yield 'warm'; // everything above exists: the caller compiles and draws it all once before the opening starts
     this.cine = new Cine(this); // fly-in, boss cards, finishing beats, the closer (last: its name card and timers start the moment it is made)
-    if (this.cine.flying) this.state = 'flyin'; else this.audio.play('drop');
+    if (fastStart) { this.state = 'play'; this.player.control = true; }
+    else if (this.cine.flying) this.state = 'flyin'; else this.audio.play('drop');
   }
 
   // ------------------------------------------------------------------
@@ -669,6 +681,7 @@ export class Battle {
     if (o.vehicle) { o.vehicle.damage(d >= 900 ? 0 : d); return; } // a vehicle takes its own damage, in stages (vehkit.js)
     if (o.trigger) { this.level.trigger(o); return; }
     if (o.sturdy && d >= 900) return; // a wall shrugs off being run into
+    if (o.onHit && o.onHit(d, o)) return;
     if (this.level.destruct && this.level.destruct.hit(o, d)) return; // damage stages; big things topple or collapse
     o.hp -= d;
     // a stall that takes a knock hands out samples once
@@ -682,6 +695,7 @@ export class Battle {
       if (cloud) for (let i = 0; i < 26; i++) this.fx.lit.spawn(o.x + rand(-1.5, 1.5), rand(0.3, 2.4), o.z + rand(-1.5, 1.5), rand(-2, 2), rand(0.5, 2.5), rand(-2, 2), rand(1.2, 2.4), 0.5, 1.4, 0xffffff, 0xf4ece0, -0.2, 1.2);
     }
     this.world.removeObstacle(o);
+    if (o.onBreak) o.onBreak(o);
     if (this.player && this.player.tm) tmProp(this.player);
     if (!o.explosive) this.level.onBreak(o); else { this.level.broken++; this.level._addMess(2); }
     if (this.goalFlow && this.convoy && this.obj.type !== 'escort') this._goalFlowDirty = true;
@@ -744,6 +758,7 @@ export class Battle {
       if (o.vehicle) { if (!o.vehicle._asTarget && !o.vehicle._skipBlast && (team === -1 || o.vehicle.team !== team)) o.vehicle.damage(dmg * (1 - 0.55 * clamp(d / Math.max(0.5, r), 0, 1))); continue; }
       if (o.trigger) { if (this.level) this.level.trigger(o); continue; }
       if (o.hp >= 1e8) continue;
+      if (o.onHit && o.onHit(dmg, o)) continue;
       o.hp -= dmg; if (o.hp <= 0) this._chain.push(o); else if (this.level && this.level.destruct) this.level.destruct.sync(o, x, z);
     }
   }
@@ -785,7 +800,7 @@ export class Battle {
       .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n);
   }
 
-  dropScrap(x, z, v, raw) { this.pickups.drop(x, z, fieldCoins(this, v, ECON.field, raw)); } // raw: a bounty, paid in full. Ordinary drops are thinned and budgeted per mission (data/economy.js) // ECON.field: there are many more defeats on the larger levels; coins per defeat come down so a mission pays about what it did
+  dropScrap(x, z, v, raw) { if (this.bare) return; this.pickups.drop(x, z, fieldCoins(this, v, ECON.field, raw)); } // raw: a bounty, paid in full. Ordinary drops are thinned and budgeted per mission (data/economy.js) // ECON.field: there are many more defeats on the larger levels; coins per defeat come down so a mission pays about what it did
   collectScrap(v, x, z) { this.stats.scrap += v * this.player.stats.scrapMul; this.audio.play('coin'); this.app.ui.pulseScrap(); if (x !== undefined) { if (this.horror) this.fx.sparks(x, 1.3, z, 2, 0x9fffc8, 4); else this.fx._stars(x, 1.2, z, 2, 0.4); } }
 
   spawnGroup(list, opts = {}) {
@@ -859,7 +874,7 @@ export class Battle {
     const gy = this.levelAt ? this.levelAt(x, z, false, this.player) : 0;
     this.scene.add(m.root); m.place(x, z, heading, gy);
     m.update(0, { x, z, y: gy, gy, heading, aim: heading, vx: 0, vz: 0 });
-    this.decoy = { x, z, y: 0, gy, radius: 1.1, alive: true, team: 0, hp: 600, t: T, mech: m, vx: 0, vz: 0,
+    this.decoy = { x, z, y: 0, gy, radius: 1.1, alive: true, team: 0, hp: 1300, t: T, mech: m, vx: 0, vz: 0,
       takeDamage: (d) => { this.decoy.hp -= d; this.fx.sparks(x, 1.6 + gy, z, 2, 0x2ee6ff, 5); if (this.decoy.hp <= 0) this._endDecoy(); return d; } };
     this.fx.spawnBeam(x, z, 0x2ee6ff);
   }
@@ -1051,8 +1066,10 @@ export class Battle {
     if (this.px.setTimeOfDay) { const m = this.mission, a = m.tod0 ?? ((this.tier || 0) % 4) * 0.12, b = m.tod1 ?? 1; this.px.setTimeOfDay(a + (b - a) * Math.min(1, this.time / (m.todLen || 210)), this.horror); }
 
     this.world.update(wdt, this.cam, fx, this.level.hot, this);
-    this.flowT -= dt;
-    if (this.flowT <= 0) { this.flowT = 0.35; this.world.computeFlow(this.flow, pl.x, pl.z); }
+    if (this.flow) {
+      this.flowT -= dt;
+      if (this.flowT <= 0) { this.flowT = 0.35; this.world.computeFlow(this.flow, pl.x, pl.z); }
+    }
     this.refreshTargets();
     pl.update(dt, input, px);
 
@@ -1102,7 +1119,7 @@ export class Battle {
     if (this.swarm) guard('swarm', () => this.swarm && this.swarm.update(wdt));
     if (this.hveh) guard('vehicles-hostile', () => this.hveh && this.hveh.update(wdt));
     if (this.vehMissions) guard('vehicle-missions', () => this.vehMissions && this.vehMissions.update(wdt));
-    guard('vehicle-field', () => tickVehicleField(this, wdt));
+    if (!this.bare) guard('vehicle-field', () => tickVehicleField(this, wdt));
     if (this.drops) guard('drops', () => this.drops && this.drops.update(wdt, rawDt));
     if (this.director) guard('director', () => this.director && this.director.update(wdt));
     if (this.entries) guard('entries', () => this.entries && this.entries.update(wdt));
@@ -1225,14 +1242,14 @@ export class Battle {
     const low = pl.hp / pl.maxHp < 0.25 && pl.alive ? 0.12 + Math.sin(this.time * 6) * 0.06 : 0;
     px.fx.hurt = Math.max(low, pl.hurtFlash * 0.45);
     px.fx.flash = Math.max(0, px.fx.flash - rawDt * 2.2);
-    if (!this.horror && this.state === 'play' && !this.flip) { this.tabsT = (this.tabsT ?? rand(12, 20)) - rawDt; if (this.tabsT <= 0 && !this.tabsDue && !this.bannerQuiet()) { const L = TABS[Math.min(4, this.tier)]; this.tabsDue = 'Tabs: ' + L[(Math.random() * L.length) | 0]; this.tabsWait = 0; this.tabsCalm = 0; }
+    if (!this.horror && !this.bare && this.state === 'play' && !this.flip) { this.tabsT = (this.tabsT ?? rand(12, 20)) - rawDt; if (this.tabsT <= 0 && !this.tabsDue && !this.bannerQuiet()) { const L = TABS[clamp(this.tier, 0, TABS.length - 1)]; if (L && L.length) { this.tabsDue = 'Tabs: ' + L[(Math.random() * L.length) | 0]; this.tabsWait = 0; this.tabsCalm = 0; } }
       // a line that breaks the dream waits for a quiet moment: nothing hostile within 25 for a second and a half (after 40 s it is said anyway, undimmed)
       if (this.tabsDue) { let near = false; for (const e of this.enemies) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 25) { near = true; break; }
         this.tabsWait += rawDt; this.tabsCalm = near ? 0 : this.tabsCalm + rawDt;
         if (this.tabsCalm > 1.5 || this.tabsWait > 40) { const calm = this.tabsCalm > 1.5; this.banner(this.tabsDue, 'good', calm ? 3.4 : 2.4, 'fluff'); this.tabsSaid = this.tabsDue; this.tabsDue = null; this.tabsT = rand(24, 38); if (calm) { this.tabsHush = 3.4; if (this.audio._duck) this.audio._duck(0.4, 0.4); } } }
       if (this.tabsHush > 0) { this.tabsHush -= rawDt; if (this.audio.setHush) this.audio.setHush(0.85); } } // the market holds its breath while Tabs says it
     // the other layer leaks through: war under the market before the break, market over the war near the end
-    if (this.state === 'play' && !this.flip) {
+    if (this.state === 'play' && !this.bare && !this.flip) {
       const pre = !this.horror && this.tier >= 2 && this.tier <= 4, post = this.horror && this.tier >= 7;
       if (pre || post) {
         this.leakT = (this.leakT ?? rand(8, 14)) - rawDt;

@@ -294,6 +294,14 @@ for (const idx of LAYERS) {
     const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group)); for (const a of m.arms) fs.push(field(a.pauld));
     const f = fit(fs, points(m.flairG)); if (f.gap > FLOAT) fault('flair', what, f.gap, 'flair pole floats');
   }
+  // worn hats on heads (measured against skull, neck collar, and torso)
+  if (want('hat')) for (const ht of by('hat')) { if (ht.id === 'h_none') continue; for (const hd of (QUICK ? heads.slice(0, 6) : heads.slice(0, 12))) {
+    const what = `${LN[idx]} ${ht.id} on ${hd.id}`, m = tryFrame('hat', what, { hat: ht.id, head: hd.id }, idx); rec('hat'); if (!m) continue;
+    const hw = m.head.group.getObjectByName('headWear'); if (!hw) { fault('hat', what, 9, 'hat missing'); continue; }
+    const fs = [field(m.head.group, (o) => o === hw), bodyField(m, m.loadout.core + idx)];
+    for (const col of m.torso.children.filter((o) => o.name === 'neckCollar')) fs.push(field(col));
+    const f = fit(fs, points(hw)); if (f.gap > FLOAT) fault('hat', what, f.gap, 'hat floats off the head'); else if (f.sunk > 0.85) fault('hat', what, f.sunk, 'hat buried in the head');
+  } }
   // tails and mantles: each seats on every body (and, for the mantle, on the body with a pack fitted) without floating or being buried
   if (want('tail')) for (const tl of by('tail')) { if (tl.id === 'tl_none') continue; for (const c of cores) {
     const what = `${LN[idx]} ${tl.id} on ${c.id}`, m = tryFrame('tail', what, { tail: tl.id, core: c.id }, idx); rec('tail'); if (!m) continue; if (!m.tail) { fault('tail', what, 9, 'tail missing'); continue; }
@@ -327,8 +335,9 @@ for (const idx of LAYERS) {
         if (gap > FLOAT) fault('cable', what + ' ' + e.key, gap, 'cable end off the surface');
       }
     };
+    const mantlesC = by('mantle').filter((p) => p.id !== 'mt_none');
     for (let k = 0; k < K; k++) cores.forEach((c, i) => {
-      const lo = { core: c.id, head: at(heads, i + k * 11), arms: at(armsL, i + k * 7), legs: at(legsL, i + k * 3), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 4 === 1 ? at(backs, i + k * 9) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5) };
+      const lo = { core: c.id, head: at(heads, i + k * 11), arms: at(armsL, i + k * 7), legs: at(legsL, i + k * 3), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 4 === 1 ? at(backs, i + k * 9) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5), mantle: k % 2 === 0 && mantlesC.length ? at(mantlesC, i + k * 3) : 'mt_none' };
       one(`war ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl}`, lo, {});
       if (k % 2 === 0) one(`war held ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.wl}`, lo, { sleeper: true, scale: 1 });
     });

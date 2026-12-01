@@ -22,19 +22,19 @@ import { Theme } from '../core/theme.js';
 import { report, DEBUG } from '../core/report.js';
 import { slices } from '../core/slices.js';
 import { toonMat } from '../gfx/build.js';
-import { skinSteps, unskinMech, planAhead, unstrip } from '../mech/bake.js';
+import { skinSteps, unskinMech, planAhead, unstrip, lodMech } from '../mech/bake.js';
 import { dressArch } from './archetype-models.js';
 import { wireFrame, wireTick } from '../mech/wires.js';
 import { dressMiniFrame } from './miniboss.js';
 import { MINI_CALLS } from '../data/minicalls.js';
 import { BOSSES } from '../data/bosses.js';
 
-export const FRAMES = { on: true, perType: 12, total: 56, spare: 0, wait: 8, rush: 4 }; // perType / total: most frames held; spare: extra of each kind made at load; wait: seconds an arrival is held for its frame before one is built on the spot; rush: ms a frame given, over the shared allowance, to a frame an arrival is being held for (still in small steps)
+export const FRAMES = { on: true, perType: 24, total: 112, spare: 0, wait: 12, rush: 2.0 }; // perType / total: most frames held; spare: extra of each kind made at load; wait: seconds an arrival is held for its frame before one is built on the spot; rush: ms a frame given, over the shared allowance, to a frame an arrival is being held for (still in small steps)
 if (DEBUG && typeof window !== 'undefined') window.__hpFrames = FRAMES;
 
 const REST = { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0, alert: false, aimDist: 12 };
 // never walked into and never put back: the pool, the scene, and what is rebuilt by hand below
-const SKIP = new Set(['game', 'fx', 'world', 'scene', 'app', 'px', 'audio', 'battle', 'owner', 'mat', 'pal', 'stats', 'loadout', 'paint', 'root', '_skin', 'wires', 'chorusWires', '_pool', 'dispose', '_wseed', '_lodS']);
+const SKIP = new Set(['game', 'fx', 'world', 'scene', 'app', 'px', 'audio', 'battle', 'owner', 'mat', 'pal', 'stats', 'loadout', 'paint', 'root', '_skin', 'wires', 'chorusWires', '_pool', 'dispose', '_wseed', '_lodS', '_lodW']);
 const isMath = (v) => v.isVector3 || v.isVector2 || v.isVector4 || v.isQuaternion || v.isEuler || v.isColor || v.isMatrix4 || v.isMatrix3;
 const opaque = (v) => v.isObject3D || v.isMaterial || v.isBufferGeometry || v.isTexture || v.isBufferAttribute || v.isSkeleton || v instanceof Map || v instanceof Set || v instanceof WeakMap || v instanceof WeakRef;
 
@@ -47,14 +47,17 @@ function snapNodes(m) {
     flag[i] = (o.visible ? 1 : 0) | (o.castShadow ? 2 : 0); mask[i] = o.layers.mask; par[i] = o.parent; }
   return { list, num, flag, mask, par, set: new Set(list) };
 }
-function snapState(m) {
-  const recs = [], seen = new Set(); let budget = 30000;
+function* snapStateSteps(m, slice) {
+  const recs = [], seen = new Set(); let budget = 30000, since = 0;
   // only the rig's own records are gone into: lists, plain records, and the frame, its walk and its animation state. Anything
   // else a field points at (a part's shared definition, something of the game's) is put back as the same reference, untouched.
   const own = new Set([m.constructor, m.anim && m.anim.constructor, m.walker && m.walker.constructor]);
   const mine = (v) => { if (Array.isArray(v)) return true; const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null || own.has(v.constructor); };
-  const walk = (X, depth) => {
-    if (seen.has(X) || budget-- <= 0) return; seen.add(X);
+  const stack = /** @type {Array<[any, number]>} */ ([[m, 0]]);
+  while (stack.length) {
+    const item = /** @type {[any, number]} */ (stack.pop()), X = item[0], depth = item[1];
+    if (seen.has(X) || budget-- <= 0) continue; seen.add(X);
+    if (slice && ++since > 45) { since = 0; yield; }
     const arr = Array.isArray(X), keys = arr ? [] : Object.keys(X), n = arr ? X.length : keys.length, vals = new Array(n), kind = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       const k = arr ? i : keys[i], ks = String(k); if (!arr && depth === 0 && SKIP.has(ks)) { kind[i] = 9; continue; }
@@ -62,11 +65,10 @@ function snapState(m) {
       if (v === null || typeof v !== 'object') { vals[i] = v; continue; }                 // a number, a flag, a function: put back as it is
       if (isMath(v)) { vals[i] = v; kind[i] = 1; recs.push({ math: v, copy: v.clone() }); continue; }
       if (ArrayBuffer.isView(v)) { const tv = /** @type {any} */ (v); vals[i] = v; if (tv.length <= 4096) recs.push({ view: tv, copy: tv.slice() }); continue; }
-      vals[i] = v; if (!opaque(v) && mine(v) && depth < 9 && !SKIP.has(ks) && k !== 'def') walk(v, depth + 1);
+      vals[i] = v; if (!opaque(v) && mine(v) && depth < 9 && !SKIP.has(ks) && k !== 'def') stack.push([v, depth + 1]);
     }
     recs.push({ X, arr, keys, vals, kind });
-  };
-  walk(m, 0);
+  }
   return recs;
 }
 function snapMat(mat) {
@@ -78,9 +80,12 @@ function putMat(S, mat) {
   if (S.color && mat.color) mat.color.copy(S.color); if (S.emissive && mat.emissive) mat.emissive.copy(S.emissive);
   const U = mat.userData || {}; for (const k in S.u) { if (!U[k]) continue; if (typeof S.u[k] === 'number') U[k].value = S.u[k]; else U[k].value.copy(S.u[k]); }
 }
-function snapshot(F) {
+function* snapshotSteps(F, slice) {
   const m = F.mech, S = m._skin;
-  F.snap = { nodes: snapNodes(m), state: snapState(m), mat: snapMat(m.mat), dark: m.chorusWires ? m.chorusWires.dark : 0 };
+  const nodes = snapNodes(m);
+  if (slice) yield;
+  const state = yield* snapStateSteps(m, slice);
+  F.snap = { nodes, state, mat: snapMat(m.mat), dark: m.chorusWires ? m.chorusWires.dark : 0 };
   F.skinned = !!S; if (S) { F.bones = S.bones; F.geos = S.geos; }
 }
 // put it all back. skin / wires false: those meshes are gone (the frame was unskinned, its harness released) and are made again afterwards
@@ -140,7 +145,8 @@ function missionNeeds(g) {
   if (need.has('sniper')) add('sniper', 2); // wall and nest formations
   if (need.has('charger')) add('charger', 2); // pack formations take 2+ chargers
   if (need.has('flak')) add('flak', 3); // mini-boss escorts and breach pairs
-  if (need.has('grunt')) add('grunt', 6); // line formations, dropships and level ways
+  if (need.has('grunt')) add('grunt', 20); // line formations, dropships and level ways
+  for (const t of g.roster || []) if (t.startsWith('x_') && ENEMY_DEFS[t]) add(t, 2);
   if ((g.tier || 0) >= 1) for (const t of [...need.keys()]) if (!t.startsWith('x_') && ENEMY_DEFS['x_' + t]) add('x_' + t, 1); // eliteRoll upgrades base types on tier >= 1
   return need;
 }
@@ -164,11 +170,23 @@ export class FramePool {
   _count(def, ...states) { let n = 0; for (const F of this._list(def)) if (F.theme === Theme.idx && states.includes(F.state)) n++; return n; }
   ready(t) { const def = this._def(t); return !this.ok(def) || this._count(def, 'free') > 0; }
   sample(t) { const def = this._def(t); if (!def) return null; const F = this._list(def).find((q) => q.state === 'free' && q.theme === Theme.idx); return F ? F.mech : null; }
+  _evictIdle(keepDef) {
+    let best = null, bestN = 1;
+    for (const [d, L] of this.by) {
+      if (d === keepDef || this._expect.has(d) || (this._urgent && this._urgent.has(d))) continue;
+      let free = 0, cand = null;
+      for (const F of L) if (F.state === 'free' && F.theme === Theme.idx) { free++; if (!cand) cand = F; }
+      if (free > bestN && cand) { bestN = free; best = cand; }
+    }
+    if (!best) return false;
+    this._free(best);
+    return true;
+  }
   // the type an arrival record will really ask for is its own; the elite roll in Enemy is covered by keeping one of each elite ready
   want(t, n = 1) {
     const def = this._def(t); if (!this.ok(def)) return;
     let have = this._count(def, 'free', 'build', 'fix'), tot = this._list(def).length;
-    while (have < n && tot < FRAMES.perType && this.all.length < FRAMES.total) { this._start(def); have++; tot++; }
+    while (have < n && tot < FRAMES.perType && (this.all.length < FRAMES.total || (!this.loading && this._evictIdle(def)))) { this._start(def); have++; tot++; }
   }
   // Other frames made ahead and used again by the same means: the wingmate and called-in allies (allies.js). `name` is what
   // takeStock asks for; such a frame comes back to the pool when whoever holds it calls mech.dispose().
@@ -215,10 +233,12 @@ export class FramePool {
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
-    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.5); i++) yield;
+    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.0); i++) yield;
+    if (!this.loading) yield;
     m.update(1 / 60, REST);
+    if (!this.loading) yield;
     (/** @type {any} */ (m))._pool = F; m.dispose = () => this.give(m);
-    snapshot(F); F.state = 'free'; this.stats.built++;
+    yield* snapshotSteps(F, !this.loading); F.state = 'free'; this.stats.built++;
     if (this.loading) { this._prime(F); if (this.park.parent) this.park.add(m.root); }
   }
   // behind the loading screen, once per kind: the pod this kind comes down in, and what is seen packed inside it (drops.js)
@@ -256,7 +276,7 @@ export class FramePool {
       yield;
       for (let i = 0; i < 400 && !planAhead(m, 1.5); i++) yield;
     } else unstrip(m);
-    if (deadW || lostSkin) snapshot(F);
+    if (deadW || lostSkin) yield* snapshotSteps(F, !this.loading);
     F.e = null; F.state = 'free'; this.stats.recycled++;
   }
   _whole(F) { // still in one piece? (a frame broken up for wreckage, Mech.shatter, is not put back together)
@@ -278,7 +298,7 @@ export class FramePool {
     const m = F.mech; F.state = 'out'; F.e = e; this.stats.taken++;
     if (m.root.parent) m.root.parent.remove(m.root);
     if (e) { if (m.arc) e._arc = true; if (m.fullG) e._full = true; } // Enemy._pose adds these to a new frame; this one has them
-    m.time = Math.random() * 10; m.root.visible = true;
+    m.off = false; m._fbOff = false; m._lodS = null; m._lodW = null; lodMech(m, 0); m.time = Math.random() * 10; m.root.visible = true;
     return m;
   }
   give(m) {
@@ -335,11 +355,13 @@ export class FramePool {
     if (this.loading) { this.loading = false; if (this.park.parent) this.park.parent.remove(this.park); for (const F of this.jobs.slice()) { const i = this.jobs.indexOf(F); this.jobs.splice(i, 1); this._queue(F, 3); } } // play has begun: whatever was still being made carries on a slice per frame
     if (g.state === 'won' || g.state === 'lost') return;
     // arrivals that are announced but not yet here: their frames are made while the announcement runs
-    if (g.pending.length || (g.director && g.director.queue.length) || this._expect.size) {
+    const waysRuns = g.ways && g.ways.runs;
+    if (g.pending.length || (g.director && g.director.queue.length) || (waysRuns && waysRuns.length) || this._expect.size) {
       const n = this._need || (this._need = new Map()); n.clear();
       for (const [d, c] of this._expect) n.set(d, c);
       for (const s of g.pending) if (!s.pre) { const d = ENEMY_DEFS[s.type]; if (d && d.lo) n.set(d, (n.get(d) || 0) + 1); }
       if (g.director) for (const q of g.director.queue) { const d = ENEMY_DEFS[q.type]; if (d && d.lo) n.set(d, (n.get(d) || 0) + 1); }
+      if (waysRuns) for (const r of waysRuns) for (const u of r.q) if (u.state === 'wait' && !u.swarm) { const d = u.def || ENEMY_DEFS[u.type]; if (d && d.lo) n.set(d, (n.get(d) || 0) + 1); }
       for (const [d, c] of n) this.want(d, c);
     }
     // an arrival is being held for its frame (hold, below): the frames of its kind still being made get a little more of this frame

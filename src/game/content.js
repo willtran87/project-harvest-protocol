@@ -359,23 +359,26 @@ export class Content {
       const gy = g.levelAt ? g.levelAt(p.x, p.z) : 0;
       const disc = new THREE.Mesh(new THREE.CircleGeometry(4, 28).rotateX(-H), UNLIT(col, 0.12, true)); disc.position.set(p.x, gy + 0.065, p.z); disc.layers.set(1); g.scene.add(disc);
       const ring = this.marker(p.x, p.z, 4, col, 0.55); ring.position.y = gy + 0.06;
-      const pb = new Builder(this.P);
+      const pb = new Builder(this.P), sb = new Builder(this.P);
+      let sx = 0, sz = 0;
       if (this.war) {
+        sx = 0.2; sz = -0.15;
         for (let k = 0; k < 5; k++) { const a = k * 1.256 + 0.3, d = 0.55 + (k % 2) * 0.45; pb.cbox(k % 2 ? 0xfff2d8 : 0xe89a72, 0.85, 0.08, 0.85, Math.cos(a) * d, 0.04, Math.sin(a) * d, 0.02, 0, a * 0.5, 0); }
-        pb.cyl(0x7a5234, 0.08, 0.1, 0.68, 6, -0.45, 0.36, 0.15);
-        pb.cyl(0xfff6dc, 0.46, 0.42, 0.08, 12, -0.45, 0.72, 0.15);
-        pb.cyl(0xd8442f, 0.1, 0.08, 0.14, 8, -0.42, 0.82, 0.18);
-        pb.cbox(0x8a5a36, 0.44, 0.08, 0.44, 0.35, 0.44, 0.25, 0.02);
-        pb.cbox(0x8a5a36, 0.44, 0.48, 0.08, 0.35, 0.68, 0.45, 0.02);
-        for (const sx of [-0.18, 0.18]) for (const sz of [-0.18, 0.18]) pb.box(0x7a5234, 0.06, 0.42, 0.06, 0.35 + sx, 0.22, 0.25 + sz);
-        pb.cbox(0xb87a4b, 0.68, 0.32, 0.36, -0.1, 0.18, -0.68, 0.03);
-        for (let k = -1; k <= 1; k++) { pb.ball(0x6ab85a, 0.16, 0, -0.1 + k * 0.2, 0.4, -0.68); pb.ball([0xff8ab0, 0xffd84a, 0xfff6dc][k + 1], 0.1, 0, -0.1 + k * 0.2, 0.52, -0.68); }
-        pb.cyl(0x7a5234, 0.055, 0.075, 2.35, 6, 0.55, 1.18, -0.45);
-        pb.box(0x7a5234, 0.62, 0.06, 0.06, 0.28, 2.32, -0.45);
-        pb.gball(0xffe69a, 2.4, 0.24, 1, 0.02, 2.02, -0.45, 0.9, 1.18, 0.9);
+        sb.cyl(0x7a5234, 0.08, 0.1, 0.68, 6, -0.65, 0.36, 0.3);
+        sb.cyl(0xfff6dc, 0.46, 0.42, 0.08, 12, -0.65, 0.72, 0.3);
+        sb.cyl(0xd8442f, 0.1, 0.08, 0.14, 8, -0.62, 0.82, 0.33);
+        sb.cbox(0x8a5a36, 0.44, 0.08, 0.44, 0.15, 0.44, 0.4, 0.02);
+        sb.cbox(0x8a5a36, 0.44, 0.48, 0.08, 0.15, 0.68, 0.6, 0.02);
+        for (const qx of [-0.18, 0.18]) for (const qz of [-0.18, 0.18]) sb.box(0x7a5234, 0.06, 0.42, 0.06, 0.15 + qx, 0.22, 0.4 + qz);
+        sb.cbox(0xb87a4b, 0.68, 0.32, 0.36, -0.3, 0.18, -0.53, 0.03);
+        for (let k = -1; k <= 1; k++) { sb.ball(0x6ab85a, 0.16, 0, -0.3 + k * 0.2, 0.4, -0.53); sb.ball([0xff8ab0, 0xffd84a, 0xfff6dc][k + 1], 0.1, 0, -0.3 + k * 0.2, 0.52, -0.53); }
+        sb.cyl(0x7a5234, 0.055, 0.075, 2.35, 6, 0.35, 1.18, -0.3);
+        sb.box(0x7a5234, 0.62, 0.06, 0.06, 0.08, 2.32, -0.3);
+        sb.gball(0xffe69a, 2.4, 0.24, 1, -0.18, 2.02, -0.3, 0.9, 1.18, 0.9);
       } else {
-        // Cozy Market Spice Kettle & Chili Hearth: tiled terracotta rug, glowing brick brazier, bubbling copper-enamel chili pot, spice table & lantern post
+        // Cozy Market Spice Kettle & Chili Hearth: tiled terracotta rug + kettle stay as the buff hearth; spice rack & lantern post can smash
         const wood = 0x7a4a28, oak = 0xb87c48, cream = 0xfff4de, chili = 0xd94436, copper = 0xd88246, gold = 0xf2be4e, leaf = 0x62b456;
+        sx = 0.62; sz = -0.15;
         pb.cyl(0xd9a66b, 1.48, 1.54, 0.05, 16, 0, 0.025, -0.08);
         pb.torus(0xc4884c, 1.48, 0.055, 0, 0.055, -0.08, H, 0, 0, 16);
         for (let k = 0; k < 6; k++) {
@@ -407,37 +410,46 @@ export class Content {
         pb.ball(0xfffaf2, 0.13, 1, kx + 0.04, 1.34, kz - 0.02);
         pb.ball(0xfffaf2, 0.105, 1, kx - 0.1, 1.58, kz + 0.06);
         pb.ball(0xfffaf2, 0.085, 1, kx + 0.08, 1.8, kz - 0.04);
-        // Honey-oak spice rack table with gingham cloth & 3 colorful spice jars
-        const tx0 = 0.66, tz0 = 0.26;
-        pb.cbox(oak, 0.66, 0.44, 0.46, tx0, 0.24, tz0, 0.04);
-        pb.cbox(cream, 0.7, 0.07, 0.5, tx0, 0.47, tz0, 0.03);
-        pb.cbox(chili, 0.72, 0.04, 0.2, tx0, 0.48, tz0, 0.02);
-        pb.cyl(0xffe8a6, 0.095, 0.095, 0.22, 8, tx0 - 0.18, 0.61, tz0 - 0.04);
-        pb.cyl(chili, 0.105, 0.105, 0.05, 8, tx0 - 0.18, 0.74, tz0 - 0.04);
-        pb.cyl(0xe85a3c, 0.09, 0.09, 0.2, 8, tx0 + 0.02, 0.6, tz0 + 0.06);
-        pb.cyl(oak, 0.075, 0.085, 0.06, 8, tx0 + 0.02, 0.72, tz0 + 0.06);
-        pb.cyl(copper, 0.07, 0.085, 0.26, 8, tx0 + 0.2, 0.63, tz0 - 0.05);
-        pb.ball(gold, 0.045, 0, tx0 + 0.2, 0.78, tz0 - 0.05);
+        // Honey-oak spice rack table with gingham cloth & 3 colorful spice jars (in side mesh)
+        const tx0 = 0.04, tz0 = 0.41;
+        sb.cbox(oak, 0.66, 0.44, 0.46, tx0, 0.24, tz0, 0.04);
+        sb.cbox(cream, 0.7, 0.07, 0.5, tx0, 0.47, tz0, 0.03);
+        sb.cbox(chili, 0.72, 0.04, 0.2, tx0, 0.48, tz0, 0.02);
+        sb.cyl(0xffe8a6, 0.095, 0.095, 0.22, 8, tx0 - 0.18, 0.61, tz0 - 0.04);
+        sb.cyl(chili, 0.105, 0.105, 0.05, 8, tx0 - 0.18, 0.74, tz0 - 0.04);
+        sb.cyl(0xe85a3c, 0.09, 0.09, 0.2, 8, tx0 + 0.02, 0.6, tz0 + 0.06);
+        sb.cyl(oak, 0.075, 0.085, 0.06, 8, tx0 + 0.02, 0.72, tz0 + 0.06);
+        sb.cyl(copper, 0.07, 0.085, 0.26, 8, tx0 + 0.2, 0.63, tz0 - 0.05);
+        sb.ball(gold, 0.045, 0, tx0 + 0.2, 0.78, tz0 - 0.05);
         // Turned oak festival post with hanging chili ristra, braided garlic & warm spice paper lantern
-        const px0 = 0.56, pz0 = -0.56;
-        pb.cyl(wood, 0.06, 0.08, 2.28, 8, px0, 1.16, pz0);
-        pb.axle(wood, 0.045, 0.78, 6, px0 - 0.3, 2.24, pz0);
-        pb.ball(gold, 0.07, 0, px0, 2.34, pz0);
+        const px0 = -0.06, pz0 = -0.41;
+        sb.cyl(wood, 0.06, 0.08, 2.28, 8, px0, 1.16, pz0);
+        sb.axle(wood, 0.045, 0.78, 6, px0 - 0.3, 2.24, pz0);
+        sb.ball(gold, 0.07, 0, px0, 2.34, pz0);
         for (let k = 0; k < 4; k++) {
-          pb.cone(chili, 0.065, 0.2, 6, px0 - 0.14 + (k % 2) * 0.05, 1.92 - k * 0.16, pz0 + 0.04, Math.PI, 0, (k % 2 ? 1 : -1) * 0.28);
-          pb.ball(cream, 0.068, 0, px0 + 0.12, 1.96 - k * 0.14, pz0 + 0.05);
+          sb.cone(chili, 0.065, 0.2, 6, px0 - 0.14 + (k % 2) * 0.05, 1.92 - k * 0.16, pz0 + 0.04, Math.PI, 0, (k % 2 ? 1 : -1) * 0.28);
+          sb.ball(cream, 0.068, 0, px0 + 0.12, 1.96 - k * 0.14, pz0 + 0.05);
         }
-        pb.ball(leaf, 0.07, 0, px0 - 0.12, 2.04, pz0 + 0.04);
-        pb.cyl(wood, 0.02, 0.02, 0.18, 5, px0 - 0.6, 2.14, pz0);
-        pb.cyl(chili, 0.13, 0.15, 0.06, 10, px0 - 0.6, 2.04, pz0);
-        pb.gball(0xffd878, 2.3, 0.22, 1, px0 - 0.6, 1.84, pz0, 0.92, 1.15, 0.92);
-        pb.cyl(chili, 0.14, 0.11, 0.06, 10, px0 - 0.6, 1.64, pz0);
-        pb.cone(gold, 0.045, 0.14, 6, px0 - 0.6, 1.54, pz0, Math.PI);
+        sb.ball(leaf, 0.07, 0, px0 - 0.12, 2.04, pz0 + 0.04);
+        sb.cyl(wood, 0.02, 0.02, 0.18, 5, px0 - 0.6, 2.14, pz0);
+        sb.cyl(chili, 0.13, 0.15, 0.06, 10, px0 - 0.6, 2.04, pz0);
+        sb.gball(0xffd878, 2.3, 0.22, 1, px0 - 0.6, 1.84, pz0, 0.92, 1.15, 0.92);
+        sb.cyl(chili, 0.14, 0.11, 0.06, 10, px0 - 0.6, 1.64, pz0);
+        sb.cone(gold, 0.045, 0.14, 6, px0 - 0.6, 1.54, pz0, Math.PI);
       }
-      const prop = pb.build();
+      const prop = pb.build(), sideProp = sb.build();
       prop.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+      sideProp.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
       prop.position.set(p.x, gy, p.z);
-      g.scene.add(prop); this.meshes.push(prop);
+      sideProp.position.set(p.x + sx, gy, p.z + sz);
+      g.scene.add(prop, sideProp); this.meshes.push(prop, sideProp);
+      if (this.inside(p.x + sx, p.z + sz)) {
+        this.W.addObstacle({
+          x: p.x + sx, z: p.z + sz, hx: 0.45, hz: 0.45, h: 2.35, y0: gy, alive: true, hp: 75, _adopted: true, kind: 'dtable',
+          mesh: sideProp, colors: [0xb87c48, 0xfff4de, 0xd94436], scrap: 2,
+          onBreak: () => { const idx = this.meshes.indexOf(sideProp); if (idx >= 0) this.meshes.splice(idx, 1); },
+        });
+      }
       const lbl = this.war ? ['Market bleed · mends & cools', 'MARKET BLEED · REPAIRS & COOLS'] : ['Spice kettle · quickens hands, builds spice', 'ARK BLEED · OVERCLOCKS, +HEAT'];
       const tag = this.addLabel(p.x, p.z, 4, 3.05, lbl, col);
       this.bleeds.push({ x: p.x, z: p.z, gy, disc, ring, prop, tag, col, in: false });

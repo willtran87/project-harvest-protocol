@@ -22,6 +22,8 @@ import { Theme } from '../core/theme.js';
 import { clamp, rand } from '../core/util.js';
 import { inflict } from './status.js';
 import { rmTick, rmReady } from './rangedmech.js';
+import { seasonVent } from './seasonfx.js';
+import { ewGunTick, ewReady } from './exoticweapons.js';
 
 const war = () => Theme.idx === 1;
 const say = (g, P, cozy, horror, cls) => g.floatText(P.x, 3.8 + (P.gy || 0), P.z, Theme.idx ? horror : cozy, Theme.idx ? cls || 'grim' : 'cozy');
@@ -45,6 +47,7 @@ export function wmTick(P, gun, dt, held, can) {
     g.audio.play('lock', { pitch: 1.5, vol: 0.36 });
     return true;
   }
+  if (ewGunTick(P, gun, dt, held, can, fresh)) return true;
   if (rmTick(P, gun, dt, held, can, fresh)) return true;
   if (d.lobCharge) {
     const LC = d.lobCharge, chgMul = (P.stats && P.stats.chargeMul) || 1;
@@ -76,11 +79,12 @@ export function wmTick(P, gun, dt, held, can) {
     if (inWin && !gun.winCue) { gun.winCue = true; g.audio.play('reloadWin', { vol: 0.38 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 1.3, 0.3, M.reload * (M.win[1] - M.win[0]), war() ? d.color : 0xffffff, 2, m.y); }
     if (fresh && !gun.tried) {
       gun.tried = true;
-      if (inWin) { gun.reloadT = 0; gun.magK = M.bonus; say(g, P, 'Topped up just right!', 'PERFECT RELOAD', 'crit'); g.audio.play('reloadOk', { vol: 0.5 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 0.2, 2, 0.25, 0xffffff, 2.2, m.y); g.fx.sparks(m.x, m.y, m.z, 8, d.color, 8); }
+      if (inWin) { gun.reloadT = 0; gun.magK = M.bonus; seasonVent(P, d); say(g, P, 'Topped up just right!', 'PERFECT RELOAD', 'crit'); g.audio.play('reloadOk', { vol: 0.5 }); const m = P.mech.muzzle(gun.side, _m); g.fx.ring(m.x, m.z, 0.2, 2, 0.25, 0xffffff, 2.2, m.y); g.fx.sparks(m.x, m.y, m.z, 8, d.color, 8); }
       else { gun.reloadT += M.fumble || 0.3; say(g, P, 'Fumbled it', 'FUMBLED'); g.audio.play('fumble', { vol: 0.45 }); }
     }
     if (gun.reloadT > 0) { gun.reloadT -= dt * (P.bk && P.bk.chronoT > 0 ? 1.4 : 1); if (gun.reloadT > 0) return true; }
     gun.mag = M.n; gun.reloadT = 0; gun.cd = Math.min(gun.cd, 0);
+    seasonVent(P, d);
     g.audio.play('click', { vol: 0.4, pitch: 1.2 });
   }
   return false;
@@ -139,8 +143,9 @@ export function wmCharge(P, gun, dt, held, can) {
 }
 function release(P, gun, k) {
   const d = gun.def, O = d.over, g = P.game;
-  P.addHeat(d.heat * (1 + (O.heat - 1) * k) * (gun.fxH || 1));
+  if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (1 + (O.heat - 1) * k) * (gun.fxH || 1));
   const d0 = gun.fxD || 1; gun.fxD = d0 * (1 + (O.mul - 1) * k); gun.overK = k; gun.fireOne(); gun.fxD = d0; gun.overK = 0;
+  seasonVent(P, d);
   if (k >= 0.99) { say(g, P, 'Extra strong!', 'OVERCHARGED', 'crit'); g.fx.shake(0.2); }
   gun.charge = 0; gun.rdy = false; gun.cd = 1 / gun.rate();
 }
@@ -172,6 +177,7 @@ export function wmBeam(P, gun, d, t, dealt, m, crit) {
       fx.beam(px, m.y, pz, best.x, m.y, best.z, d.color, 0.1, 0.11, 3);
       g.damage(best, dealt * F.k, { x: best.x, z: best.z, y: m.y, crit, kind: 'laser' });
       if (d.status) for (const k in d.status) inflict(g, best, k, d.status[k]);
+      if (d.rider && d.rider.status) for (const k in d.rider.status) inflict(g, best, k, d.rider.status[k]);
       used.push(best); px = best.x; pz = best.z; n++;
     }
   }
@@ -187,13 +193,14 @@ export function wmBeamIdle(gun, dt) {
 function releaseLob(P, gun, k) {
   const d = gun.def, LC = d.lobCharge, g = P.game;
   if (P.mech.cock) P.mech.cock(gun.side, 'slam', 0);
-  P.addHeat(d.heat * (1 + 0.35 * k) * (gun.fxH || 1));
+  if (!(d.modSpritz && (P.dashT > 0 || (P.spritzT || 0) > 0))) P.addHeat(d.heat * (1 + 0.35 * k) * (gun.fxH || 1));
   const d0 = gun.fxD || 1;
   gun.fxD = d0 * (1 + (LC.mul - 1) * k);
   gun._lcK = k;
   gun.fireOne();
   gun.fxD = d0;
   gun._lcK = 0;
+  seasonVent(P, d);
   if (k >= 0.9 && !(gun._lcSay > g.time)) {
     gun._lcSay = g.time + 3.5;
     say(g, P, 'Jumbo melon!', 'FULL DRAW', 'crit');
@@ -205,6 +212,8 @@ function releaseLob(P, gun, k) {
 
 // How full the hand's meter is on the HUD while a mechanic owns it (null = the usual rule).
 export function wmReady(gun) {
+  const ew = ewReady(gun);
+  if (ew !== null) return ew;
   const rm = rmReady(gun);
   if (rm !== null) return rm;
   const d = gun.def;

@@ -68,7 +68,7 @@ export function inflict(g, e, kind, v = 0) {
       control(e, 'slow', STATUS.chill.slow); S.chillT = t + STATUS.chill.hold;
       if (e.def && !e.static) {
         e.chill = (e.chill || 0) + (v || 0.1);
-        if (e.chill >= 1) { const f = control(e, 'freeze', STATUS.chill.freeze); if (f > 0) { e.chill = 0; S.frozenT = t + f; frozenFx(g, e); } else e.chill = 0.85; }
+        if (e.chill >= 1) { const f = control(e, 'freeze', STATUS.chill.freeze); if (f > 0) { e.chill = 0; S.frozenT = t + f; S.frozeAt = t; frozenFx(g, e); } else e.chill = 0.45; }
       }
       break; }
     case 'shock': S.shockT = Math.max(S.shockT, t + (v || STATUS.shock.t) * k); break;
@@ -97,24 +97,29 @@ function comboFx(g, e, k, col) {
 
 function combo(g, e, t, S) {
   if (t < S.lock || !e.alive) return;
-  const C = STATUS.combo, lock = () => { S.lock = t + C.lock / rk(e); };
+  const pl = g.player, bin = !!(pl && pl.stats && pl.stats.pairing && pl.stats.pairing.id === 'binary');
+  const dmK = bin ? 1.25 : 1, rK = bin ? 1.2 : 1;
+  const C = STATUS.combo, lock = () => {
+    S.lock = t + C.lock / rk(e);
+    if (bin && pl && pl.heat > 0) pl.heat = Math.max(0, pl.heat - 10);
+  };
   if (e.burnT > 0 && S.chillT > t) { // thermal crack
     lock(); e.burnT = 0; e.burnDps = 0; S.chillT = 0; e.chill = 0; S.frozenT = 0;
-    e.shredT = Math.max(e.shredT || 0, C.crack * rk(e)); comboFx(g, e, 'crack', war() ? 0xd8dce4 : 0xffffff);
+    e.shredT = Math.max(e.shredT || 0, C.crack * dmK * rk(e)); comboFx(g, e, 'crack', war() ? 0xd8dce4 : 0xffffff);
     return;
   }
   if (S.stickyT > t && e.burnT > 0) { // flare-up
     lock(); S.stickyT = 0; comboFx(g, e, 'flare', COL.burn);
-    g.explode(e.x, e.z, C.flare.r, C.flare.dmg, 0, { color: COL.burn, silent: true, gy: e.gy });
+    g.explode(e.x, e.z, C.flare.r * rK, C.flare.dmg * dmK, 0, { color: COL.burn, silent: true, gy: e.gy });
     return;
   }
   if (S.stickyT > t && S.shockT > t) { // conduct
     lock(); S.stickyT = 0; comboFx(g, e, 'conduct', COL.shock);
     if (e.def && !e.static) control(e, 'stun', C.conduct.stun);
     const L = g.enemyTargets;
-    for (let i = 0; i < L.length; i++) { const o = L[i]; if (o === e || !o.alive || o.untargetable) continue; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d > C.conduct.r + (o.radius || 1)) continue;
-      g.fx.beam(e.x, 1.7, e.z, o.x, 1.7, o.z, COL.shock, 0.1, 0.16, 3); st(o).shockT = Math.max(st(o).shockT, t + STATUS.shock.t * rk(o)); g.damage(o, C.conduct.dmg, { x: o.x, z: o.z, y: 1.6, kind: 'arc' }); }
-    g.damage(e, C.conduct.dmg, { x: e.x, z: e.z, y: 1.6, kind: 'arc' });
+    for (let i = 0; i < L.length; i++) { const o = L[i]; if (o === e || !o.alive || o.untargetable) continue; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d > C.conduct.r * rK + (o.radius || 1)) continue;
+      g.fx.beam(e.x, 1.7, e.z, o.x, 1.7, o.z, COL.shock, 0.1, 0.16, 3); st(o).shockT = Math.max(st(o).shockT, t + STATUS.shock.t * rk(o)); g.damage(o, C.conduct.dmg * dmK, { x: o.x, z: o.z, y: 1.6, kind: 'arc' }); }
+    g.damage(e, C.conduct.dmg * dmK, { x: e.x, z: e.z, y: 1.6, kind: 'arc' });
   }
 }
 
@@ -129,10 +134,12 @@ export function statusHit(g, e, dealt, raw, info) {
   if (!S) return;
   const kind = info.kind;
   if (kind === 'arc' || kind === 'burn') return;
-  if (S.frozenT > t && t >= S.lock && (kind === 'blade' || raw >= STATUS.combo.heavy)) { // shatter
+  if (S.frozenT > t && t > (S.frozeAt ?? -9) && t >= S.lock && (kind === 'blade' || raw >= STATUS.combo.heavy)) { // shatter
+    const pl = g.player, bin = !!(pl && pl.stats && pl.stats.pairing && pl.stats.pairing.id === 'binary');
     S.lock = t + STATUS.combo.lock / rk(e); S.frozenT = 0; S.chillT = 0; e.chill = 0;
+    if (bin && pl && pl.heat > 0) pl.heat = Math.max(0, pl.heat - 10);
     comboFx(g, e, 'shatter', COL.chill);
-    g.damage(e, dealt * STATUS.combo.shatter, { x: e.x, z: e.z, y: 1.6, kind: 'arc' });
+    g.damage(e, dealt * STATUS.combo.shatter * (bin ? 1.25 : 1), { x: e.x, z: e.z, y: 1.6, kind: 'arc' });
     if (!e.alive) return;
   }
   if (S.shockT > t && raw >= STATUS.shock.min && t - S.arcAt > STATUS.shock.gap) { // the arc

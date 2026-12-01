@@ -10,6 +10,7 @@ import { Theme } from '../core/theme.js';
 import { clamp, lerp, smooth } from '../core/util.js';
 import {
   pushSweptTube,
+  pushPaintedGeo,
   lerpHex,
   smoother,
   addGourmetRamenBowl,
@@ -108,7 +109,13 @@ function createFlexingNoodleNewtTorso(war, mat) {
         }
         _c.setHex(hex);
       } else {
-        _c.setHex(sa < -0.55 && Math.abs(ca) < 0.22 ? 0xff78dc : sa < -0.20 ? 0x1e2530 : 0x303946);
+        const rib = Math.sin(u * Math.PI * 16);
+        let hex = 0x38495e;
+        if (sa < -0.55 && Math.abs(ca) < 0.22) hex = 0xff78dc;
+        else if (sa < -0.22) hex = rib > 0.55 ? 0x182230 : 0x263344;
+        else if (rib > 0.72) hex = Math.abs(sa) < 0.35 ? 0xd8823c : 0x1e2836;
+        else hex = sa > 0.30 ? 0x627c9c : 0x465a74;
+        _c.setHex(hex);
       }
       col[idx * 3] = _c.r;
       col[idx * 3 + 1] = _c.g;
@@ -227,8 +234,110 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
     bowlCarapace.rotation.set(0, 0.04, 0);
     bowlCarapace.scale.setScalar(0.71);
     bowlCarapace.add(piece((b) => {
-      addGourmetRamenBowl(b, war);
-      addGourmetRamenToppings(b, war);
+      if (!war) {
+        addGourmetRamenBowl(b, false);
+        addGourmetRamenToppings(b, false);
+        // Woven-bamboo & gilded-silk harness collar + exterior ceramic medallions cradling the donburi carapace
+        setMatClass(3); setDetail(0);
+        b.torus(0xc89652, 0.68, 0.028, 0, -0.18, 0, Math.PI / 2, 0, 0, 48);
+        setMatClass(4);
+        b.torus(0xc44834, 0.72, 0.018, 0, -0.12, 0, Math.PI / 2, 0, 0, 48);
+        setMatClass(2);
+        for (let m = 0; m < 12; m++) {
+          const ma = (m / 12) * TAU;
+          const mx = Math.cos(ma), mz = Math.sin(ma);
+          b.torus(m % 2 === 0 ? 0xe2b454 : 0xc44b36, 0.058, 0.007, mx * 1.03, 0.16, mz * 1.03, -0.38, ma + Math.PI / 2, 0, 14);
+          b.ball(0xfff4dc, 0.013, 1, mx * 1.04, 0.16, mz * 1.04);
+        }
+        // Extra crisp scallion rings & toasted sesame seeds nestled atop the broth
+        for (let sc = 0; sc < 6; sc++) {
+          const sa = sc * 1.08 + 0.4;
+          const sr = 0.28 + (sc % 3) * 0.14;
+          b.torus(sc % 2 === 0 ? 0x58b83c : 0xa6e268, 0.036, 0.009, Math.cos(sa) * sr, 0.255, Math.sin(sa) * sr, Math.PI / 2 + 0.12, sa, 0, 14);
+        }
+        for (let ss = 0; ss < 14; ss++) {
+          const sa = ss * 2.39996;
+          const sr = 0.18 + ((ss * 19) % 11) * 0.048;
+          b.ball(ss % 4 === 0 ? 0x241c18 : 0xfaf0d2, 0.011, 1, Math.cos(sa) * sr, 0.252, Math.sin(sa) * sr, 1.45, 0.55, 0.85);
+        }
+        setMatClass(-1);
+      } else {
+        // Bespoke 12-Sided Robotic Dorsal Cryo-Reactor & Neural Turbine Turret (matches Chapter 4 Scene 3 War Mecha-Newt!)
+        const rProf = [
+          [0.002, -0.22], [0.58, -0.22], [0.74, -0.06], [0.86, 0.16], [0.92, 0.30],
+          [0.95, 0.35], [0.84, 0.35], [0.78, 0.12], [0.68, -0.04], [0.002, -0.04],
+        ].map(([r, y]) => new THREE.Vector2(r, y));
+        pushPaintedGeo(
+          b,
+          new THREE.LatheGeometry(rProf, 24),
+          (x, y, z, nx, _ny, nz) => {
+            if (y > 0.32) return 0x8ea8c6;
+            const out = (nx * x + nz * z) > 0;
+            if (!out) return y > 0.08 ? 0x243042 : 0x141c28;
+            if (y > 0.18 && y < 0.23) return Math.sin(Math.atan2(z, x) * 16) > 0 ? 0xe2a234 : 0x18202c;
+            return y > 0.08 ? 0x4c6482 : 0x2c3b50;
+          },
+          { matClass: 1, detail: 0 }
+        );
+        setMatClass(1); setDetail(0);
+        b.torus(0xd47c38, 0.81, 0.018, 0, 0.08, 0, Math.PI / 2, 0, 0, 36);
+        b.torus(0x7692b4, 0.92, 0.020, 0, 0.28, 0, Math.PI / 2, 0, 0, 36);
+        for (let fn = 0; fn < 12; fn++) {
+          const fa = (fn / 12) * TAU;
+          const cx = Math.cos(fa), cz = Math.sin(fa);
+          b.cbox(0x6c86a6, 0.042, 0.30, 0.095, cx * 0.84, 0.14, cz * 0.84, 0.006, 0.32, -fa, 0);
+          b.ball(0xc8dcf2, 0.020, 1, cx * 0.90, 0.36, cz * 0.90);
+        }
+        for (let cl = 0; cl < 4; cl++) {
+          const ca = (cl / 4) * TAU + 0.65;
+          const cx = Math.cos(ca), cz = Math.sin(ca);
+          b.cbox(0x526a88, 0.13, 0.32, 0.16, cx * 0.86, 0.18, cz * 0.86, 0.012, 0.22, -ca, 0);
+          b.cbox(0xe2a234, 0.10, 0.048, 0.18, cx * 0.84, 0.37, cz * 0.84, 0.004, 0, -ca, 0);
+          if (cl % 2 === 0) {
+            b.torus(0xd8823c, 0.048, 0.008, cx * 0.98, 0.18, cz * 0.98, 0, ca + Math.PI / 2, 0, 12);
+          }
+          pushSweptTube(
+            b,
+            [[cx * 0.92, 0.22, cz * 0.92], [cx * 1.04, 0.04, cz * 1.04], [cx * 0.78, -0.18, cz * 0.78]],
+            () => 0.022,
+            { tubularSegs: 12, radialSegs: 8, color: 0x202c3c, matClass: 1, detail: 0 }
+          );
+        }
+        // Bolted titanium saddle-collar ring anchoring the cryo-reactor into the dorsal chassis
+        b.torus(0x465c78, 0.66, 0.024, 0, -0.14, 0, Math.PI / 2, 0, 0, 32);
+        b.cyl(0x36485e, 0.22, 0.26, 0.18, 16, 0, 0.08, 0);
+        b.cyl(0x7c98b8, 0.13, 0.16, 0.12, 16, 0, 0.22, 0);
+        b.torus(0xd47c38, 0.18, 0.016, 0, 0.19, 0, Math.PI / 2, 0, 0, 24);
+        b.torus(0x5c7696, 0.52, 0.020, 0, 0.14, 0, Math.PI / 2, 0, 0, 32);
+        for (let sp = 0; sp < 6; sp++) {
+          const sa = (sp / 6) * TAU;
+          b.cbox(0x88a4c6, 0.048, 0.042, 0.56, Math.cos(sa) * 0.38, 0.14, Math.sin(sa) * 0.38, 0.005, 0, -sa, 0);
+        }
+        for (let cp = 0; cp < 12; cp++) {
+          const ca = (cp / 12) * TAU + 0.26;
+          const px = Math.cos(ca) * 0.52, pz = Math.sin(ca) * 0.52;
+          b.cyl(0x465c78, 0.032, 0.036, 0.08, 10, px, 0.18, pz);
+          b.torus(0x98b4d4, 0.034, 0.004, px, 0.23, pz, 0, ca, 0, 10);
+        }
+        b.cyl(0x5c7696, 0.14, 0.06, 0.06, 16, -0.28, 0.42, -0.58, -0.55, 0.3, 0);
+        for (const s of [-1, 1]) {
+          pushSweptTube(
+            b,
+            [[s * 0.38, 0.36, -0.52], [s * 0.46, 0.74, -0.68]],
+            (u) => lerp(0.016, 0.005, u),
+            { tubularSegs: 10, radialSegs: 6, color: 0xb4cce8, matClass: 1, detail: 0 }
+          );
+        }
+        setMatClass(-1);
+        b.gball(0x62d8ff, 2.35, 0.095, 2, 0, 0.28, 0, 1.1, 0.65, 1.1);
+        b.torus(0xff78dc, 0.34, 0.012, 0, 0.17, 0, Math.PI / 2, 0, 0, 32);
+        b.torus(0x62d8ff, 0.64, 0.010, 0, 0.20, 0, Math.PI / 2, 0, 0, 36);
+        for (let cp = 0; cp < 12; cp++) {
+          const ca = (cp / 12) * TAU + 0.26;
+          b.gball(cp % 2 === 0 ? 0x62d8ff : 0xff78dc, 2.25, 0.022, 1, Math.cos(ca) * 0.52, 0.235, Math.sin(ca) * 0.52);
+        }
+        b.gball(0xffa43e, 2.25, 0.024, 1, 0.46, 0.74, -0.68);
+      }
     }));
     /** @type {THREE.Group[]} */
     const bowlPlumes = [];
@@ -241,7 +350,34 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
 
     const headGrp = new THREE.Group();
     headGrp.position.set(0, 0.17, 0.88);
-    headGrp.add(piece((b) => addHighDetailNewtHead(b, war)));
+    headGrp.add(piece((b) => {
+      addHighDetailNewtHead(b, war);
+      if (war) {
+        // Multi-Layered Brushed-Titanium Mecha Cranial Plates, Forehead V-Crest, Optic Bezels & Cheek Jaw Pistons!
+        setMatClass(1); setDetail(0);
+        b.cbox(0x5c7696, 0.62, 0.085, 0.34, 0, 0.275, -0.06, 0.014, 0.08, 0, 0);
+        b.cbox(0x7692b4, 0.50, 0.075, 0.30, 0, 0.245, 0.24, 0.014, 0.22, 0, 0);
+        b.cbox(0x88a4c6, 0.34, 0.062, 0.26, 0, 0.175, 0.46, 0.012, 0.34, 0, 0);
+        b.cbox(0xe2a234, 0.08, 0.055, 0.36, 0, 0.32, 0.06, 0.006, 0.14, 0, 0);
+        b.cbox(0x36485e, 0.18, 0.058, 0.16, 0, 0.295, 0.28, 0.008, 0.22, 0, 0);
+        for (const s of [-1, 1]) {
+          b.cbox(0xdca032, 0.028, 0.085, 0.22, s * 0.18, 0.31, 0.02, 0.004, 0.16, 0, -s * 0.42);
+          b.cbox(0x161e2c, 0.075, 0.022, 0.048, s * 0.11, 0.145, 0.56, 0.003, 0.35, s * 0.2, 0);
+          b.torus(0x8ea8c6, 0.175, 0.020, s * 0.31, 0.055, 0.33, 0.12, s * 0.52, 0, 24);
+          b.cyl(0x7c98b8, 0.078, 0.078, 0.09, 16, s * 0.50, -0.01, -0.06, 0, 0, Math.PI / 2);
+          b.cyl(0xd47c38, 0.042, 0.042, 0.105, 12, s * 0.50, -0.01, -0.06, 0, 0, Math.PI / 2);
+          b.cbox(0x465c78, 0.095, 0.115, 0.38, s * 0.46, -0.10, 0.16, 0.010, 0.08, s * 0.22, 0);
+          pushSweptTube(
+            b,
+            [[s * 0.51, 0.04, -0.04], [s * 0.44, -0.09, 0.28]],
+            () => 0.018,
+            { tubularSegs: 8, radialSegs: 8, color: 0xdceaf8, matClass: 1, detail: 0 }
+          );
+        }
+        setMatClass(-1);
+        b.gbox(0x62d8ff, 2.25, 0.12, 0.022, 0.03, 0, 0.295, 0.365, 0.22, 0, 0);
+      }
+    }));
 
     // Living gular throat breathing cushion beneath the chin!
     const gularGrp = new THREE.Group();
@@ -302,10 +438,22 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
               }
             );
           } else {
-            setMatClass(1); setDetail(15);
-            b.cyl(0x28323e, 0.044, 0.032, L * 0.65, 10, side * L * 0.26, L * 0.14, -0.04, 0, 0, -side * 1.12);
-            b.gbox(0xff78dc, 2.0, L * 0.55, 0.028, 0.038, side * L * 0.56, L * 0.29, -0.08, 0, 0, side * 0.45);
-            setMatClass(-1); setDetail(-1);
+            // 4-Blade Stacked Copper & Titanium Heatsink Radiator Gill Rack!
+            setMatClass(1); setDetail(0);
+            b.cyl(0x7692b4, 0.052, 0.052, 0.072, 12, 0, 0, 0, Math.PI / 2, 0, 0);
+            b.cbox(0x4c6482, L * 0.92, 0.082, 0.052, side * L * 0.45, L * 0.22, -0.05, 0.008, 0, 0, side * 0.45);
+            for (let fn = 1; fn <= 4; fn++) {
+              const fu = fn / 4.5;
+              b.cbox(
+                fn % 2 === 0 ? 0xd47c38 : 0x98b4d4,
+                0.024, 0.105, 0.064,
+                side * L * fu * 0.88, L * fu * 0.44, -0.05 - fu * 0.03,
+                0.003, 0, 0, side * 0.45
+              );
+            }
+            b.cbox(0xe2a234, 0.065, 0.078, 0.062, side * L * 0.90, L * 0.45, -0.08, 0.006, 0, 0, side * 0.45);
+            setMatClass(-1);
+            b.gbox(gi === 0 ? 0x62d8ff : 0xff78dc, 2.15, L * 0.72, 0.022, 0.026, side * L * 0.48, L * 0.26, -0.02, 0, 0, side * 0.45);
           }
         }));
         const baseZ = side * fanAngles[gi];
@@ -348,10 +496,19 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
           b.ball(0xe5ad42, 0.022, 1, s * 0.20, 0.018, 0.078);
           setMatClass(-1); setDetail(-1);
         } else {
-          setMatClass(1); setDetail(9);
-          b.rbox(0x36404e, 0.28, 0.22, 0.24, s * 0.13, -0.05, 0.03, 0.06, 0, 0, -s * 0.35);
-          b.gball(0xff78dc, 1.9, 0.055, 1, s * 0.25, -0.11, 0.06);
-          setMatClass(-1); setDetail(-1);
+          // Multi-Piston Mecha Shoulder Pauldron + Amber Bearing Hub + Chrome Upper Hydraulic Ram!
+          setMatClass(1); setDetail(0);
+          b.cyl(0x526a88, 0.13, 0.13, 0.18, 16, s * 0.04, 0, 0, 0, 0, Math.PI / 2);
+          b.cbox(0x6c86a6, 0.28, 0.18, 0.22, s * 0.14, -0.04, 0.03, 0.016, 0, 0, -s * 0.35);
+          b.cbox(0xe2a234, 0.18, 0.038, 0.23, s * 0.14, 0.045, 0.03, 0.004, 0, 0, -s * 0.35);
+          pushSweptTube(
+            b,
+            [[s * 0.06, -0.08, 0.11], [s * 0.25, -0.14, 0.12]],
+            () => 0.022,
+            { tubularSegs: 6, radialSegs: 8, color: 0xe6f2ff, matClass: 1, detail: 0 }
+          );
+          setMatClass(-1);
+          b.gball(0x62d8ff, 2.05, 0.042, 1, s * 0.25, -0.10, 0.08);
         }
       }));
 
@@ -375,9 +532,23 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
             }
           );
         } else {
-          setMatClass(1); setDetail(9);
-          b.cyl(0x242c36, 0.105, 0.125, 0.28, 12, s * 0.03, -0.14, 0.05, 0.32, 0, -s * 0.20);
-          setMatClass(-1); setDetail(-1);
+          // Bolted Knee Gear-Drum + Exposed Chrome Coil-Over Shock Cylinder + Beveled Shin Armor!
+          setMatClass(1); setDetail(0);
+          b.cyl(0x7c98b8, 0.095, 0.095, 0.20, 16, 0, 0, 0, 0, 0, Math.PI / 2);
+          b.cyl(0xf0b242, 0.054, 0.054, 0.22, 12, 0, 0, 0, 0, 0, Math.PI / 2);
+          b.cbox(0x526a88, 0.16, 0.24, 0.16, s * 0.05, -0.14, 0.04, 0.012, 0.28, 0, -s * 0.18);
+          pushSweptTube(
+            b,
+            [[s * 0.01, -0.02, 0.09], [s * 0.04, -0.26, 0.15]],
+            () => 0.024,
+            { tubularSegs: 6, radialSegs: 8, color: 0xeef6ff, matClass: 1, detail: 0 }
+          );
+          for (let sp = 0; sp < 4; sp++) {
+            const su = 0.25 + sp * 0.16;
+            b.torus(0xd8823c, 0.036, 0.008, lerp(s * 0.01, s * 0.04, su), lerp(-0.02, -0.26, su), lerp(0.09, 0.15, su), Math.PI / 2 - 0.25, 0, 0, 12);
+          }
+          setMatClass(-1);
+          b.gbox(0x62d8ff, 2.15, 0.024, 0.14, 0.024, s * 0.13, -0.14, 0.06, 0.28, 0, -s * 0.18);
         }
       }));
       shoulder.add(elbow);
@@ -411,13 +582,15 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
             );
           }
         } else {
-          setMatClass(1); setDetail(9);
-          b.cbox(0x2e3642, 0.28, 0.09, 0.28, 0, -0.03, 0.05, 0.03);
+          setMatClass(1); setDetail(0);
+          b.cbox(0x283648, 0.28, 0.065, 0.28, 0, -0.035, 0.05, 0.012);
+          b.cyl(0x7c98b8, 0.085, 0.095, 0.055, 14, 0, 0.01, 0.03);
           for (let ti = 0; ti < 4; ti++) {
             const ta = (ti - 1.5) * 0.40 + s * 0.16;
-            b.box(ti === 1 ? 0xff78dc : 0x465262, 0.062, 0.055, 0.14, Math.sin(ta) * 0.19, -0.04, 0.04 + Math.cos(ta) * 0.19, 0, ta, 0);
+            b.cbox(ti === 1 || ti === 2 ? 0xf0b242 : 0x7c98b8, 0.056, 0.045, 0.14, Math.sin(ta) * 0.20, -0.04, 0.04 + Math.cos(ta) * 0.20, 0.006, 0.16, ta, 0);
           }
-          setMatClass(-1); setDetail(-1);
+          setMatClass(-1);
+          b.gbox(0xff78dc, 2.05, 0.12, 0.016, 0.024, 0, -0.002, 0.16);
         }
       }));
       elbow.add(paw);
@@ -475,12 +648,17 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
         }
         setMatClass(-1); setDetail(-1);
       } else {
-        pushSweptTube(b, tailCurve, (u) => lerp(0.24, 0.075, u), {
-          tubularSegs: 36,
-          radialSegs: 12,
-          color: 0x2c3440,
+        pushSweptTube(b, tailCurve, (u) => lerp(0.24, 0.082, u) * (1 + Math.sin(u * Math.PI * 16) * 0.065), {
+          tubularSegs: 44,
+          radialSegs: 14,
+          color: (u, ang) => {
+            const seg = Math.sin(u * Math.PI * 16);
+            if (seg < -0.65) return 0x16202e;
+            if (seg > 0.78 && Math.abs(u - 0.5) < 0.25) return 0xd8823c;
+            return Math.sin(ang) < -0.3 ? 0x243042 : 0x566e8c;
+          },
           matClass: 1,
-          detail: 9,
+          detail: 0,
         });
       }
     }));
@@ -518,9 +696,16 @@ export function buildNoodleNewtEmergingPiece(layerOverride) {
           );
         }
       } else {
-        b.gbox(0xff78dc, 2.0, 0.038, 0.38, 0.075, 0, 0.20, 0.05, 0.24, 0, 0);
-        for (const s of [-1, 1]) {
-          b.gbox(0xff78dc, 1.85, 0.032, 0.28, 0.065, s * 0.14, 0.14, 0.03, 0.22, 0, -s * 0.48);
+        // 5-Vane Tail Plasma Thruster & Heatsink Stabilizer Assembly!
+        setMatClass(1); setDetail(0);
+        b.cyl(0x6c86a6, 0.076, 0.092, 0.12, 12, 0, 0.04, 0);
+        b.torus(0xdca032, 0.086, 0.011, 0, 0.06, 0, Math.PI / 2, 0, 0, 14);
+        for (const [vx, vy, rotZ] of [[0, 0.24, 0], [-0.12, 0.20, 0.42], [0.12, 0.20, -0.42], [-0.22, 0.15, 0.82], [0.22, 0.15, -0.82]]) {
+          b.cbox(0x465c78, 0.030, 0.28, 0.10, vx, vy, 0.02, 0.005, 0, 0, rotZ);
+        }
+        setMatClass(-1);
+        for (const [vx, vy, rotZ] of [[0, 0.26, 0], [-0.13, 0.21, 0.42], [0.13, 0.21, -0.42], [-0.23, 0.16, 0.82], [0.23, 0.16, -0.82]]) {
+          b.gbox(Math.abs(rotZ) < 0.2 ? 0x62d8ff : 0xff78dc, 2.15, 0.018, 0.24, 0.038, vx, vy, 0.058, 0, 0, rotZ);
         }
       }
     }));

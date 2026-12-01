@@ -91,31 +91,27 @@ export class Zones {
     this.game = game; this.horror = horror; this.ti = horror ? 1 : 0;
     this.list = []; this.sentries = []; this.orbs = [];
     this.dishes = []; this.pending = []; this.hot = null; this.hotT = 16; this.hazT = 9; this.rain = 0;
-    this.pads = []; this.bits = /** @type {any[]} */ ([]); this.got = 0; this.props = [];
+    this.pads = []; this.padTpl = null; this.bits = /** @type {any[]} */ ([]); this.got = 0; this.props = [];
     this.tram = null; this.tramT = rand(18, 28);
     const half = game.world.half;
     // bounce pads on the avenues: step on one to be thrown the way you are heading
     for (let i = 0; i < 6; i++) {
       let along = [-0.7, -0.3, 0.5, -0.5, 0.3, 0.72][i] * half + rand(-2.5, 2.5), off = rand(-2.6, 2.6), x = i < 3 ? along : off, z = i < 3 ? off : along; // spread out from the middle, then moved to open ground
       { const PL = game.world.plan; if (PL) { const q = PL.nearestFree(x, z, 1.8, { maxD: 70 }); if (!q || PL.hit({ x: q.x, z: q.z, r: 15 }, 0, 4)) continue; x = q.x; z = q.z; PL.claim('OBJ', { x, z, r: 1.8 }, 0, 'bounce pad'); } }
-      const b = new Builder();
-      if (horror) { b.cyl(0x3c4148, 1.3, 1.4, 0.14, 12, 0, 0.07, 0); b.gcyl(0x4affc8, 2, 1.0, 1.0, 0.03, 12, 0, 0.15, 0); b.torus(0x6a707a, 1.3, 0.07, 0, 0.14, 0); }
-      else { b.cyl(0xfffbe8, 1.3, 1.4, 0.14, 14, 0, 0.07, 0); for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; b.box(k % 2 ? 0xff5a7a : 0x6fd0ff, 0.5, 0.03, 0.9, Math.cos(a) * 0.7, 0.15, Math.sin(a) * 0.7, 0, -a + 1.57, 0); } b.torus(0xd8442f, 1.3, 0.08, 0, 0.14, 0); }
-      const m = b.build(); m.position.set(x, 0, z); game.scene.add(m); this.props.push(m);
-      this.pads.push({ x, z, m, cd: 0, sq: 0 });
+      this.addPad(x, z);
     }
     // the pick-up models (pickart.js): a lunch tin, an espresso, an ice-cream cone (war: med-kit, ammo can, coolant), made and
     // put in the scene now so the warm-up uploads them; a power-up only turns one on
     this.pick = new PickPool(game.scene, horror, { mend: 4, rapid: 3, cool: 3 });
     // five ingredients tucked around the market (a tomato, a lemon, garlic, a mushroom, a carrot; war: data drives): find them all to finish the recipe
-    for (let i = 0; i < 5; i++) {
+    if (!game.bare) for (let i = 0; i < 5; i++) {
       let a = (i / 5) * 6.283 + rand(0.8), d = rand(half * 0.45, half * 0.8), x = Math.cos(a) * d, z = Math.sin(a) * d;
       { const PL = game.world.plan; if (PL) { const q = PL.place('OBJ', x, z, 1.4, { maxD: 90, tag: 'ingredient' }); x = q.x; z = q.z; } }
       const kind = RECIPE[i], m = this.pick.get(kind, x, 0.7, z);
       this.bits.push({ x, z, m, kind, ph: rand(6), tag: this._tag(x, z, kind) });
     }
     // pre-built 3D Hot Table (market) / Field Uplink (war) + hold progress disc, warmed behind the loading screen
-    {
+    if (!game.bare) {
       const hc = horror ? 0x4affc8 : 0x3ad89a, hb = new Builder(), ht = new Builder(), grp = new THREE.Group();
       if (horror) {
         hb.cyl(0x282c34, 1.05, 1.18, 0.14, 6, 0, 0.07, 0);
@@ -163,6 +159,104 @@ export class Zones {
       /** @type {any} */
       this.hotProp = { grp, top: topM, fill: fillM, fillGeo, fillMat, baseY: topM.position.y, col: hc };
     }
+  }
+
+  _ensurePadTpl() {
+    if (this.padTpl) return this.padTpl;
+    const H = Math.PI / 2, baseB = new Builder(), bedB = new Builder(), arrB = new Builder();
+    if (this.horror) {
+      const cyan = 0x4affc8, ice = 0x9affea, dark = 0x252a32, mid = 0x3c4452, steel = 0x768294, haz = 0xf2bc30;
+      baseB.cyl(dark, 1.56, 1.7, 0.18, 8, 0, 0.09, 0);
+      baseB.torus(0x464f5e, 1.48, 0.11, 0, 0.28, 0, H, 0, 0, 8);
+      baseB.gtorus(cyan, 2.0, 1.62, 0.032, 0, 0.05, 0, H, 0, 0, 8);
+      for (let k = 0; k < 4; k++) {
+        const a = k * H, ca = Math.cos(a), sa = Math.sin(a);
+        baseB.cbox(mid, 0.68, 0.12, 0.34, sa * 1.54, 0.09, ca * 1.54, 0.03, 0.26, a, 0);
+        for (const s of [-0.18, 0, 0.18]) baseB.box(s === 0 ? 0x181b20 : haz, 0.14, 0.13, 0.3, sa * 1.54 + ca * s, 0.1, ca * 1.54 - sa * s, 0.26, a, 0);
+        const da = a + 0.7854, sx = Math.sin(da) * 1.48, sz = Math.cos(da) * 1.48;
+        baseB.cyl(0x303742, 0.17, 0.2, 0.44, 8, sx, 0.22, sz);
+        baseB.cyl(steel, 0.09, 0.09, 0.26, 8, sx, 0.48, sz);
+        baseB.gcyl(cyan, 2.3, 0.185, 0.185, 0.07, 8, sx, 0.34, sz);
+        baseB.gball(cyan, 2.5, 0.085, 0, sx, 0.64, sz);
+      }
+      bedB.cyl(mid, 1.18, 1.1, 0.13, 8, 0, 0, 0);
+      bedB.gcyl(cyan, 2.2, 0.94, 0.94, 0.04, 12, 0, 0.055, 0);
+      for (let k = 0; k < 4; k++) bedB.box(dark, 0.1, 0.05, 1.88, 0, 0.065, 0, 0, (k * H) / 2, 0);
+      bedB.gcyl(ice, 2.6, 0.3, 0.3, 0.055, 8, 0, 0.07, 0);
+      bedB.gtorus(cyan, 2.2, 1.12, 0.038, 0, 0.06, 0, H, 0, 0, 8);
+      arrB.gtorus(cyan, 2.2, 0.68, 0.036, 0, -0.14, 0, H, 0, 0, 8);
+      for (const ry of [0, H]) {
+        for (const [yy, col, w] of [[0.12, cyan, 0.52], [0.46, ice, 0.38]]) {
+          for (const s of [-1, 1]) {
+            const ox = Math.cos(ry) * s * (w * 0.37), oz = -Math.sin(ry) * s * (w * 0.37);
+            arrB.gbox(col, 2.5, w, 0.082, 0.082, ox, yy, oz, 0, ry, s * -0.66);
+          }
+        }
+      }
+    } else {
+      const wood = 0x7a4c2e, red = 0xe04848, cream = 0xfff8e8, gold = 0xffcf48, pink = 0xff5a7a, sky = 0x5cc8ff;
+      baseB.torus(0xd8b484, 1.54, 0.045, 0, 0.035, 0, H, 0, 0, 18);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        baseB.cyl(0x3a3230, 0.11, 0.12, 0.06, 8, sa * 1.46, 0.03, ca * 1.46);
+        baseB.cyl(wood, 0.055, 0.062, 0.4, 6, sa * 1.46, 0.22, ca * 1.46);
+        baseB.box(wood, 0.1, 0.06, 0.26, sa * 1.36, 0.06, ca * 1.36, 0, a, 0);
+      }
+      baseB.torus(red, 1.46, 0.145, 0, 0.4, 0, H, 0, 0, 18);
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        baseB.cbox(k % 2 ? cream : gold, 0.28, 0.075, 0.22, sa * 1.46, 0.46, ca * 1.46, 0.025, 0, a, 0);
+        baseB.cyl(gold, 0.036, 0.036, 0.24, 6, sa * 1.25, 0.38, ca * 1.25, H, a, 0);
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.0944 + 0.52, sx = Math.sin(a) * 1.58, sz = Math.cos(a) * 1.58;
+        baseB.cyl(gold, 0.028, 0.034, 0.32, 6, sx, 0.54, sz);
+        baseB.gball([pink, gold, sky][k], 1.8, 0.105, 1, sx, 0.72, sz);
+      }
+      bedB.cyl(cream, 1.15, 1.1, 0.11, 16, 0, 0, 0);
+      bedB.torus(gold, 1.13, 0.045, 0, 0.05, 0, H, 0, 0, 16);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        bedB.cbox(k % 2 ? pink : sky, 0.38, 0.035, 0.68, Math.sin(a) * 0.64, 0.052, Math.cos(a) * 0.64, 0.015, 0, a, 0);
+      }
+      bedB.cyl(gold, 0.36, 0.38, 0.04, 12, 0, 0.058, 0);
+      bedB.gball(0xfff6c8, 1.9, 0.2, 1, 0, 0.078, 0, 1, 0.26, 1);
+      arrB.gtorus(0xffe27a, 2.0, 0.64, 0.036, 0, -0.14, 0, H, 0, 0, 14);
+      for (const ry of [0, H]) {
+        for (const [yy, col, w] of [[0.12, gold, 0.5], [0.46, 0xfff6c8, 0.36]]) {
+          for (const s of [-1, 1]) {
+            const ox = Math.cos(ry) * s * (w * 0.37), oz = -Math.sin(ry) * s * (w * 0.37);
+            arrB.gbox(col, 2.1, w, 0.085, 0.085, ox, yy, oz, 0, ry, s * -0.66);
+          }
+        }
+      }
+    }
+    const base = baseB.build(), bed = bedB.build(), arrow = arrB.build(undefined, { shadow: false });
+    for (const part of [base, bed]) part.traverse((/** @type {any} */ o) => { if (o.isMesh) o.castShadow = true; });
+    this.props.push(base, bed, arrow);
+    return (this.padTpl = { base, bed, arrow });
+  }
+
+  addPad(x, z) {
+    const g = this.game, T = this._ensurePadTpl(), grp = new THREE.Group();
+    const base = lite(T.base), bed = lite(T.bed), arrow = lite(T.arrow);
+    bed.position.y = 0.38;
+    arrow.position.y = 0.96;
+    grp.add(base, bed, arrow);
+    const gy = g.levelAt ? g.levelAt(x, z) : 0;
+    grp.position.set(x, gy, z);
+    g.scene.add(grp);
+    const L = g.markLabels || (g.markLabels = []);
+    const tag = {
+      x, z, r: 1.7, y: 2.15,
+      label: ['Trampoline · step on to leap ahead', 'JUMP PAD · STEP ON TO LAUNCH'],
+      css: this.horror ? '#4affc8' : '#ff6e88',
+      live: true,
+    };
+    L.push(tag);
+    const pad = { x, z, gy, m: grp, bed, arrow, tag, cd: 0, sq: 0, ph: rand(6.283) };
+    this.pads.push(pad);
+    return pad;
   }
 
   // o: { x, z, r, t, type: 'slow' | 'burn' | 'heal', dmg?, team? (0 = hurts hostiles, 2 = hurts everyone) }
@@ -308,17 +402,35 @@ export class Zones {
     }
     // ---- bounce pads ----
     for (const p of this.pads) {
-      p.cd -= dt; p.sq = Math.max(0, p.sq - dt * 4);
-      p.m.scale.set(1 + p.sq * 0.2, 1 - p.sq * 0.6, 1 + p.sq * 0.2);
-      if (p.cd <= 0 && pl.alive && !pl.leap && pl.y < 0.3 && pl.control && Math.hypot(pl.x - p.x, pl.z - p.z) < 1.5) {
+      p.cd -= dt; p.sq = Math.max(0, p.sq - dt * 2.8); p.ph += dt;
+      if (p.bed) {
+        const boing = p.sq > 0 ? Math.sin(p.sq * 9.42) * p.sq : 0;
+        const idle = Math.sin(p.ph * 3.2) * 0.035;
+        p.bed.position.y = 0.38 - boing * 0.22 + idle;
+        p.bed.scale.set(1 + boing * 0.18, Math.max(0.45, 1 - boing * 0.28), 1 + boing * 0.18);
+      }
+      if (p.arrow) {
+        const u = (p.ph * 0.85) % 1;
+        p.arrow.position.y = 0.86 + u * 0.42 + (p.sq > 0 ? p.sq * 0.35 : 0);
+        p.arrow.rotation.y = p.ph * 1.35;
+        const ak = p.cd > 0.2 ? 0.55 : 0.88 + Math.sin(u * 3.1416) * 0.18;
+        p.arrow.scale.setScalar(ak);
+      }
+      if (Math.random() < dt * 2.6) {
+        const mc = hz ? 0x4affc8 : 0xffe27a;
+        fx.glow.spawn(p.x + rand(-0.85, 0.85), (p.gy || 0) + 0.48, p.z + rand(-0.85, 0.85), 0, rand(1.1, 2.3), 0, 0.55, 0.11, 0.02, 0xffffff, mc, 0, 0, 0, 2);
+      }
+      if (p.cd <= 0 && pl.alive && !pl.leap && pl.y < 0.3 && pl.control && Math.hypot(pl.x - p.x, pl.z - p.z) < 1.75) {
         p.cd = 1.5; p.sq = 1;
         let dx = pl.vx, dz = pl.vz; const sp = Math.hypot(dx, dz);
         if (sp < 1) { dx = Math.sin(pl.heading); dz = Math.cos(pl.heading); } else { dx /= sp; dz /= sp; }
         const lim = g.world.half - 3, cl = (v) => Math.max(-lim, Math.min(lim, v));
         pl.leap = { x0: pl.x, z0: pl.z, x1: cl(pl.x + dx * 12), z1: cl(pl.z + dz * 12), t: 0, T: 0.6 };
         pl.dashT = 0;
-        fx.ring(p.x, p.z, 0.4, 3, 0.3, hz ? 0x4affc8 : 0xffffff, 2, 0.3); fx.dust(p.x, p.z, 8, 0.5, 4); g.audio.play('jump');
-        if (!hz) g.floatText(p.x, 2.4, p.z, 'Boing!', 'cozy');
+        const lc = hz ? 0x4affc8 : 0xffd85a;
+        fx.ring(p.x, p.z, 0.4, 3.2, 0.32, lc, 2.2, 0.3); fx.dust(p.x, p.z, 8, 0.5, 4); g.audio.play('jump');
+        for (let k = 0; k < 10; k++) fx.glow.spawn(p.x + rand(-0.9, 0.9), (p.gy || 0) + 0.5, p.z + rand(-0.9, 0.9), dx * 2 + rand(-1.8, 1.8), rand(3.5, 6.5), dz * 2 + rand(-1.8, 1.8), 0.5, 0.16, 0.03, 0xffffff, lc, -5, 1, 0, 2.2);
+        g.floatText(p.x, 2.5 + (p.gy || 0), p.z, hz ? 'LAUNCH!' : 'Boing!', hz ? 'warn' : 'cozy');
       }
     }
     // ---- recipe ingredients ----
@@ -531,9 +643,10 @@ export class Zones {
     for (const s of this.sentries) { g.scene.remove(s.built.group); s.built.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); s.mat.dispose(); }
     for (const o of this.orbs) this._untag(o.tag);
     for (const b of this.bits) this._untag(b.tag);
+    for (const p of this.pads) { if (p.m) g.scene.remove(p.m); this._untag(p.tag); }
     if (this.pick) this.pick.dispose();
     for (const m of this.props) { g.scene.remove(m); m.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); }); }
-    this.props.length = 0; this.pads.length = 0; this.bits.length = 0;
+    this.props.length = 0; this.pads.length = 0; this.padTpl = null; this.bits.length = 0;
     if (this.tramSvc) { this.tramSvc.dispose(); this.tramSvc = null; } this.tram = null;
     for (const d of this.dishes) this._dropDish(d);
     if (this.dishStore) { g.scene.remove(this.dishStore); this.dishStore = null; } dishClear();
