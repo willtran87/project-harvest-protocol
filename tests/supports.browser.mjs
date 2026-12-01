@@ -45,7 +45,7 @@ function install() {
       for (let t = 0; t < n; t++) { const a = idx ? idx.getX(t * 3) : t * 3, q = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2; tri(X(a), Y(a), Z(a), X(q), Y(q), Z(q), X(c), Y(c), Z(c)); }
     };
     const walk = (o) => { // (what is drawn on the main layer and is solid: no overlays, no glows, nothing that is someone's frame or flies outside the level)
-      if ((!o.visible && o.userData.cx === undefined && !(o.userData.hp_culled)) || o === skip || goals.has(o) || o.userData.keepOutside) return; // (a chunk of the level hidden for being far from the player is still there)
+      if ((!o.visible && o.userData.cx === undefined && !(o.userData.hp_culled)) || o === skip || goals.has(o) || o.userData.keepOutside || o.userData.pick) return; // (a chunk of the level hidden for being far from the player is still there; a pooled floating pick-up holds nothing up)
       if (o.isMesh && o.geometry && o.geometry.attributes.position && !o.isSkinnedMesh && !o.isInstancedMesh && (o.layers.mask & 1)) { const mat = Array.isArray(o.material) ? o.material[0] : o.material; if (!(mat && ((mat.transparent && mat.opacity < 0.5) || mat.depthWrite === false))) { o.updateWorldMatrix(true, false); curM = o.parent && o.parent.userData.cx !== undefined ? 0 : o.id; geo(o.geometry, o.matrixWorld.elements); } }
       for (const c of o.children) walk(c);
     };
