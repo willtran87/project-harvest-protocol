@@ -20,7 +20,7 @@ body[data-theme='horror'] #fade:empty {
 }
 #fade.veil-in { transition: opacity 0.165s cubic-bezier(0.4, 0, 0.72, 1) !important; }
 #fade.veil-out { transition: opacity 0.34s var(--ease-silk) !important; }
-#fade.veil-dawn { transition: opacity 0.86s var(--ease-silk) !important; }
+#fade.veil-dawn { transition: opacity 0.52s var(--ease-silk) !important; }
 #fade.veil-snap { transition: none !important; }
 #fade.defeat-dip { transition: opacity 0.48s cubic-bezier(0.35, 0, 0.55, 1) !important; }
 

@@ -39,8 +39,9 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
   culling (`mech/bake.js`, `mech/wires.js`, `mech/mech.js`, `game/enemies.js`); shared sprite/FX geometries and
   `addUpdateRange` sub-buffer uploads (`gfx/sprites.js`, `gfx/fx.js`, `game/combat.js`, `game/cozy.js`, `game/hpbars.js`,
   `game/events.js`); spatial-grid `forEachObInBox` lob queries, sliced `bigPieces` & `snapStateSteps`, cached welded unit
-  organs, pre-warmed `#cine .shutter.cut` + zero-reflow Web Animations restarts, Hangar CSS containment, and custom
-  Cozy chef-cat / War headset-cat favicons (`ui/ui.js`, `index.html`).
+  organs, pre-warmed `#cine .shutter.cut` + zero-reflow Web Animations restarts, Hangar CSS containment, off-thread
+  `compileSceneAsync` Title diorama/Hangar pre-warming + snappier post-prologue arrival (`main.js`, `core/pixel.js`,
+  `ui/vignette.css`, `ui/title.css`), and custom Cozy chef-cat / War headset-cat favicons (`ui/ui.js`, `index.html`).
 
 ### Exotic parts, ranged & back overhauls, chapters, journal, audio score and Hub/reel perf (after `9400db8`)
 - **Exotic chassis, heads, tails, and snug monowheel:** twelve bespoke non-walking chassis across four waves — Archimedes

@@ -788,6 +788,79 @@ export class PixelRenderer {
     } finally { cam.layers.set(0); cam.layers.enable(1); r.setRenderTarget(null); }
   }
 
+  /** Compile colour-pass (and skinned shadow-depth) programs for `scene` off the main thread against `rtColor` (`LinearSRGBColorSpace` + MRT)
+   *  and pre-upload its textures without mutating the currently active scene or `LightRig`. */
+  compileSceneAsync(scene) {
+    const r = this.renderer, cam = this.camera;
+    if (!r || !scene || typeof r.compileAsync !== 'function') return Promise.resolve();
+    this._sweep(scene);
+    scene.updateMatrixWorld(true);
+    /** @type {any} */ let firstSkinned = null;
+    scene.traverse((/** @type {any} */ o) => {
+      if (o.isSkinnedMesh && o.skeleton) {
+        if (!firstSkinned) firstSkinned = o;
+        if (!o.skeleton.boneTexture && typeof o.skeleton.computeBoneTexture === 'function') o.skeleton.computeBoneTexture();
+        o.skeleton.update();
+        if (o.skeleton.boneTexture) r.initTexture(o.skeleton.boneTexture);
+      }
+      const m = o.material;
+      if (!m) return;
+      const list = Array.isArray(m) ? m : [m];
+      for (let i = 0; i < list.length; i++) {
+        const mat = list[i];
+        if (!mat) continue;
+        if (mat.map && mat.map.isTexture) r.initTexture(mat.map);
+        if (mat.uniforms) {
+          for (const k in mat.uniforms) {
+            const v = mat.uniforms[k] && mat.uniforms[k].value;
+            if (v && v.isTexture) r.initTexture(v);
+          }
+        }
+      }
+    });
+    const prevRt = r.getRenderTarget(), prevMask = cam.layers.mask;
+    const pBefore = r.info.programs ? r.info.programs.length : 0;
+    /** @type {Promise<any>[]} */ const waits = [];
+    cam.layers.set(0); cam.layers.enable(1);
+    try {
+      r.setRenderTarget(this.rtColor);
+      waits.push(r.compileAsync(scene, cam).catch(() => {}));
+      if (firstSkinned && !this._skinnedDepthCompiled) {
+        this._skinnedDepthCompiled = true;
+        const shScene = new THREE.Scene();
+        const dBack = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.BackSide });
+        const dFront = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.FrontSide });
+        const sm1 = new THREE.SkinnedMesh(firstSkinned.geometry, dBack);
+        const sm2 = new THREE.SkinnedMesh(firstSkinned.geometry, dFront);
+        sm1.bind(firstSkinned.skeleton, firstSkinned.bindMatrix);
+        sm2.bind(firstSkinned.skeleton, firstSkinned.bindMatrix);
+        sm1.frustumCulled = sm2.frustumCulled = false;
+        shScene.add(sm1, sm2);
+        shScene.updateMatrixWorld(true);
+        r.setRenderTarget(this.rtComp);
+        waits.push(r.compileAsync(shScene, cam).catch(() => {}));
+      }
+    } catch (e) { /* fallback to first-render compile */ }
+    finally { r.setRenderTarget(prevRt); cam.layers.mask = prevMask; }
+    /** @type {any[]} */ const newProgs = r.info.programs ? r.info.programs.slice(pBefore) : [];
+    return Promise.all(waits).then(() => new Promise((res) => {
+      let tries = 0;
+      const poll = () => {
+        if (++tries < 240) {
+          for (let i = 0; i < newProgs.length; i++) {
+            const pg = newProgs[i];
+            if (pg && typeof pg.isReady === 'function' && !pg.isReady()) {
+              setTimeout(poll, 16);
+              return;
+            }
+          }
+        }
+        res(undefined);
+      };
+      poll();
+    }));
+  }
+
   // Frames that are standing or moving slowly are drawn on whole art pixels, so their outlines do not crawl.
   // Positions are put back after the frame is drawn; nothing else ever sees the snapped value.
   _snapModels(scene, dt) {

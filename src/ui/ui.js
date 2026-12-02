@@ -267,7 +267,7 @@ export class UI {
       case 'mission': this.hubState.mission = v; this.renderHub(); break;
       case 'launch': app.launch(this.hubState.mission); break;
       case 'totitle': { const fromJ = !!this._journalFromTitle; this._journalFromTitle = false; app.audio.play('doorOut'); this.doorTransition(fromJ ? 'journal-out' : 'out', () => app.gotoTitle({ returning: true })); break; }
-      case 'intro': app.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }))); break;
+      case 'intro': app.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: 0.55 }); this.prologueTransition(() => app.playVignette('intro', () => app.gotoTitle({ fromIntro: true }), { prewarmTitle: true })); break;
       case 'skipintro': if (app.vignette) app.vignette.finish(); break;
       case 'skip': this._endDialogue(); break;
       case 'resume': app.togglePause(false); break;
@@ -542,7 +542,7 @@ export class UI {
             f.classList.remove('veil-dawn');
             if (!f.classList.contains('on') && !f.querySelector('.hpl')) f.innerHTML = '';
           }
-        }, 900);
+        }, 580);
       });
     });
   }
