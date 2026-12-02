@@ -49,7 +49,7 @@ class Job {
 }
 
 export const slices = {
-  budget: 3,        // ms a frame during play
+  budget: 2.2,      // ms a frame during play
   stepMs: 4,        // a single step longer than this is recorded in `slow` (the 4 ms action budget)
   /** @type {Job[]} */
   jobs: [],

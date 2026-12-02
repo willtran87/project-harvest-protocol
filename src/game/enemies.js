@@ -174,8 +174,8 @@ export function holoMat(mul = 1.4) {
 
 // A hostile's frame, dressed for its rank (type: the base type). frameSteps is the build a stage at a time, for the held-frame
 // pool (framepool.js), which makes frames ahead of need a slice per rendered frame; buildFrame runs it through in one go.
-export function* frameSteps(def, pal, type, horror) {
-  const m = new Mech(def.lo, pal, { scale: def.scale, sleeper: true, capless: !!(def.boss || def.elite), defer: true, ...(def.holo ? { mat: holoMat(1.4), noWires: true, noShadow: true } : {}) });
+export function* frameSteps(def, pal, type, horror, extraOpts) {
+  const m = new Mech(def.lo, pal, { scale: def.scale, sleeper: true, capless: !!(def.boss || def.elite), defer: true, ...(def.holo ? { mat: holoMat(1.4), noWires: true, noShadow: true } : {}), ...(extraOpts || {}) });
   yield* m.buildSteps();
   if ((def.boss || def.elite) && !def.holo) { yield; }
   if ((def.boss || def.elite) && !def.holo) { try { yield* dressRankSteps(m, type, def, horror); } catch (e) { report('enemies:dressRank', e); /* decoration only */ } }
@@ -183,7 +183,7 @@ export function* frameSteps(def, pal, type, horror) {
 }
 // The roll that turns an ordinary arrival into its elite variant (opts.plain: no roll, or it has been made already).
 export const eliteRoll = (game, type, opts) => !opts.plain && !opts.goal && !!ENEMY_DEFS['x_' + type] && game.tier >= 2 && Math.random() < 0.04 + game.tier * 0.012;
-export function buildFrame(def, pal, type, horror) { const it = frameSteps(def, pal, type, horror); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+export function buildFrame(def, pal, type, horror, extraOpts) { const it = frameSteps(def, pal, type, horror, extraOpts); for (;;) { const r = it.next(); if (r.done) return r.value; } }
 
 export class Enemy {
   /** @type {string | undefined} */ rtype;

@@ -14,7 +14,7 @@ import { headSigText, headSig } from '../mech/head-sigs.js';
 import { frameText, dashName, OPTIC, REACTOR, WEIGHT_PERK } from '../mech/frame-data.js';
 import { DEFENCE, DEF_TEXT, RES_TEXT, RES_KEYS } from '../mech/defence-data.js';
 import { REF } from '../mech/species-ref.js';
-import { thumb, madeThumb, hasThumb, warmThumbRenderer, frameThumb, objThumb } from './thumbs.js';
+import { thumb, madeThumb, hasThumb, warmThumbRenderer, frameThumb, objThumb, shootSwatch } from './thumbs.js';
 import { pilotThumb, madePilotThumb } from './portraits.js';
 import { Builder, toonMat, BASE_PAL, setSkinPat } from '../gfx/build.js';
 import { clamp } from '../core/util.js';
@@ -421,18 +421,9 @@ export class BuildScreen {
       setSkinPat((/** @type {any} */ (PARTS[id]) || {}).pat ?? -1);
       const b = new Builder({ ...BASE_PAL, ...((m && m.pal) || {}) }), mat = this._swMat || (this._swMat = toonMat());
       b.box('S', 1, 0.2, 1, 0, 0, 0);
-      u = objThumb(b.build(mat), { size: 174, yaw: 0, pitch: 1.5 }) || '';
+      u = shootSwatch(b.build(mat), 3.2) || '';
     } catch (e) { report('hangarUi:swatch', e); } finally { setSkinPat(-1); }
     this.thumbs.set(k, u);
-    if (u) { const img = new Image(); img.onload = () => { try {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d', { willReadFrequently: true }); if (!g) return; g.imageSmoothingEnabled = false; g.drawImage(img, 27, 27, 120, 120, 0, 0, 64, 64);
-      const d = g.getImageData(0, 0, 64, 64), p = d.data; let n = 0; const mean = [0, 0, 0];
-      for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 200) { mean[0] += p[i]; mean[1] += p[i + 1]; mean[2] += p[i + 2]; n++; }
-      if (!n) return; for (let j = 0; j < 3; j++) mean[j] /= n;
-      for (let i = 0; i < p.length; i += 4) { for (let j = 0; j < 3; j++) p[i + j] = clamp(mean[j] + (p[i + j] - mean[j]) * 3.2, 0, 255); p[i + 3] = 255; }
-      g.putImageData(d, 0, 0); const out = c.toDataURL('image/png'); this.thumbs.set(k, out);
-      for (const e of document.querySelectorAll(`img[data-sw="${id}"]`)) /** @type {HTMLImageElement} */ (e).src = out;
-    } catch (e) { report('hangarUi:swatchBoost', e); } }; img.src = u; }
     return u;
   }
   pic(it) { return it.type === 'pilot' ? pilotThumb(it.id) : it.type !== 'part' ? '' : it.p.kind === 'pattern' ? this.swatch(it.id) : thumb(it.id, this.app.save.paint); }

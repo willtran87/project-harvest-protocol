@@ -700,6 +700,15 @@ export function forceBoss(b, key) { bossMoves(b, 0); if (b._bm) { b._bm.force = 
 
 // Other modules (archetypes.js) add their own kinds' moves to the table, and a once-a-frame tick of their own.
 // The same budget, gap, punish window and forceMove then apply to them. `mvKit` is the toolkit the moves above are written with.
+/** @type {boolean} */ var _movesReady = false;
+/** @type {any[] | null | undefined} */ var _regMoves;
+/** @type {any[] | null | undefined} */ var _regTicks;
 const TICKS = [kitTick]; // (bosskit.js: a boss's marks, strikes and meters, once a frame; costs nothing in a battle with no boss on the kit)
-export function registerMoves(m, tick) { Object.assign(MOVES, m); if (tick) TICKS.push(tick); }
+_movesReady = true;
+if (_regMoves) { for (const m of _regMoves) Object.assign(MOVES, m); _regMoves = null; }
+if (_regTicks) { for (const t of _regTicks) TICKS.push(t); _regTicks = null; }
+export function registerMoves(m, tick) {
+  if (_movesReady) { Object.assign(MOVES, m); if (tick) TICKS.push(tick); }
+  else { (_regMoves || (_regMoves = [])).push(m); if (tick) (_regTicks || (_regTicks = [])).push(tick); }
+}
 export const mvKit = { strike, sched, land, wind, face, hold, aimAt, inCircle, inLane, inCone, say, cam, begin };

@@ -4,7 +4,6 @@ import { nextTopping } from './data/toppings.js';
 import { ECONOMY, CARDS, grantRewards, scoreCards, firstClear, noteClear, fieldFloor, diffFor, secondOn } from './data/economy.js';
 import { grantTrophyStyle } from './game/flairfx.js';
 import { setTiers, tierOf, tierCost } from './mech/species-data.js';
-import './ui/tunepanel.js';
 // Latin only: the game has no Cyrillic or extended-Latin text, and the full stylesheets ship those subsets too
 import './ui/fonts.css'; // woff2 only (the Fontsource stylesheets also pull in a woff copy of each face)
 import { PixelRenderer } from './core/pixel.js';
@@ -16,9 +15,7 @@ import { AudioSys } from './core/audio.js';
 import { loadSave, writeSave, wipeSave, freshSave, ECON, DIFFICULTY, SAVE_STATUS, currentSlot, setSlot, exportSave, importSave } from './core/save.js';
 import { STORY } from './data/story.js';
 import { setTheme, Theme, LOOKS, tx, w } from './core/theme.js';
-import { followBattle } from './core/music.js';
 import { buildHangar, buildDiorama } from './game/hangar.js';
-import { Battle } from './game/battle.js';
 import { Mech } from './mech/mech.js';
 import { applyLoadoutFast, canLoadoutFast } from './mech/quick-swap.js';
 import { Unfold, stowClear, boltOn } from './mech/stow.js';
@@ -27,12 +24,12 @@ import { MODS, PILOT_LIST, EXT_LIST, EXT_SLOTS, PILOTS, EXTS } from './mech/mods
 import { extSlots, SLOTS as ALL_SLOTS } from './mech/parts.js';
 import { MISSIONS, MISSION_BY_ID } from './data/missions.js';
 import { UI } from './ui/ui.js';
+import { warmThumbAsync } from './ui/thumbs.js';
+import { captions } from './ui/hudx.js';
 import { fmtTime, damp, angDiff, rand, clamp } from './core/util.js';
 import { Fx } from './gfx/fx.js';
-import { toggleOverlay } from './game/layout.js';
 import { warm } from './core/warm.js';
 import { warmCss } from './core/warmcss.js';
-import './game/warmlist.js'; // the warm-up list: what a mission builds on demand, made once behind the loading screen
 import { slices } from './core/slices.js';
 import { ENEMY_DEFS } from './game/enemies.js';
 import { HORDES, NESTS } from './data/hordes.js';
@@ -43,6 +40,26 @@ import './ui/loading.css';
 import './ui/vignette.css';
 import { VignetteStage } from './game/vignette.js';
 import { openLoading, loadProgress, loadGate, closeLoading, dropLoading } from './ui/loading.js'; // the loading screen's content: mission card, roster, map, pod, tips
+
+if (DEBUG) import('./ui/tunepanel.js').catch(() => {});
+
+/** @type {Promise<{ Battle: typeof import('./game/battle.js').Battle, followBattle: typeof import('./core/music.js').followBattle }> | null} */
+let _battleDepsP = null;
+/** @type {typeof import('./core/music.js').followBattle | null} */
+let _followBattle = null;
+function loadBattleDeps() {
+  if (!_battleDepsP) {
+    _battleDepsP = Promise.all([
+      import('./game/battle.js'),
+      import('./game/warmlist.js'),
+      import('./core/music.js'),
+    ]).then(([B, , M]) => {
+      _followBattle = M.followBattle;
+      return { Battle: B.Battle, followBattle: M.followBattle };
+    });
+  }
+  return _battleDepsP;
+}
 
 // Mission set-up steps (game/battle.js _build yields these names): where each one starts on the loading bar. (The words the
 // bar shows now come from ui/loading-data.js STEP_LINES; the pairs here are the plain names.) [market, war]
@@ -65,7 +82,7 @@ class App {
   /** @type {UI} */ ui;
   /** @type {string} */ state = 'title';
   /** @type {boolean} */ paused = false;
-  /** @type {Battle | null} */ battle = null;
+  /** @type {import('./game/battle.js').Battle | null} */ battle = null;
   /** @type {number} */ t = 0;
   /** @type {number} */ camShift = 2.6;
   /** @type {string} */ previewKey = '';
@@ -87,6 +104,9 @@ class App {
   /** @type {number} */ hangarProg = 0;
   /** @type {number} */ hangarRec = 0;
   /** @type {string} */ hangarTheme = '';
+  /** @type {Record<string, { hangar: any, fx: any, prog: number, rec: number }>} */ _hangars = {};
+  /** @type {Record<string, { m: any, key: string }>} */ _mechs = {};
+  /** @type {boolean} */ _altLayerWarming = false;
   /** @type {any} */ showMech = null;
   /** @type {any} */ diorama = null;
   /** @type {string} */ dioTheme = '';
@@ -126,8 +146,8 @@ class App {
   /** @type {string} */ loadStep = '';
   /** @type {number} */ loadFrac = 0;
   /** @type {any} */ loadTimes = null;
-  /** @type {Battle | null} */ _loading = null;
-  /** @type {Battle | null} */ _hudFor = null;
+  /** @type {import('./game/battle.js').Battle | null} */ _loading = null;
+  /** @type {import('./game/battle.js').Battle | null} */ _hudFor = null;
   /** @type {boolean} */ _readGate = false;
   /** @type {Array<(ok: boolean) => void> | null} */ _readyWait = null;
   /** @type {any} */ lastMission = null;
@@ -191,7 +211,7 @@ class App {
       if (this.input.logical(e.code) === 'Escape' && this.state === 'battle' && this.battle && this.battle.state === 'play') this.togglePause(); // pause is an action like any other: whichever key it is bound to
       if (e.code === 'Escape' && this.photo) this.photoMode(false);
       if (e.code === 'F9') { e.preventDefault(); if (this.state !== 'title') this.toggleLayer(); }
-      if (e.code === 'F8') { e.preventDefault(); toggleOverlay(this); } // the level plan: routes, reserved ground, faults
+      if (e.code === 'F8') { e.preventDefault(); import('./game/battle.js').then((B) => B.toggleOverlay(this)).catch(() => {}); } // the level plan: routes, reserved ground, faults
       if (e.code === 'Tab') e.preventDefault();
     });
     // gamepad: Start pauses, A advances dialogue or confirms the obvious button, B backs out of pause
@@ -203,7 +223,7 @@ class App {
       else if (b === 'b' && this.paused) this.togglePause(false);
     };
     // sound cues that carry information go to the optional caption strip (ui/hudx.js) only after passing audio gating
-    import('./ui/hudx.js').then((H) => { if (H.captions) this.audio.caption = (text, name) => H.captions.show(name, text || undefined); }).catch(() => {});
+    if (captions) this.audio.caption = (text, name) => captions.show(name, text || undefined);
     const wake = () => this.audio.init();
     window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this._saveTimer) this.saveNow(); if (document.hidden && this.state === 'battle' && !this.paused && this.battle && this.battle.state === 'play') this.togglePause(true); });
@@ -261,7 +281,7 @@ class App {
         this.save = loadSave();
         setTheme(this.save.theme);
         setTiers(this.save.tiers);
-        this.showMech.setPaint(this.save.paint);
+        for (const k in this._mechs) this._mechs[k].key = '';
         this._mechTheme = '';
         this.applySettings(true);
         this.gotoTitle({ returning: true });
@@ -313,22 +333,134 @@ class App {
     if (!silent) this.saveSoon();
   }
 
-  _buildHangar() {
-    if (this.hangarFx && this.hangarFx.sp && this.hangarFx.sp.dispose) this.hangarFx.sp.dispose(); // its sprite sheet is a texture of its own
-    if (this.hangar) { if (this.showMech) this.hangar.anchor.remove(this.showMech.root); this.hangar.dispose(); }
-    this.hangarProg = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
-    this.hangarRec = this.save.recovered || 0;
-    this.hangar = buildHangar(this.hangarProg, this.hangarRec);
-    if (!this.showMech) {
-      this.showMech = new Mech(this.save.loadout, this.save.paint);
-      this.showMech.deferWires = true; // a part swap shows at once; its wiring follows two frames later
-      this._mechTheme = Theme.name;
+  _mechKey() {
+    return JSON.stringify([this.save.loadout, this.save.paint, this.save.tiers]);
+  }
+  _syncShowMech() {
+    const th = Theme.name, key = this._mechKey();
+    let rec = this._mechs[th];
+    if (!rec) {
+      const m = new Mech(this.save.loadout, this.save.paint);
+      m.deferWires = true; // a part swap shows at once; its wiring follows two frames later
+      rec = this._mechs[th] = { m, key };
+    } else if (rec.key !== key) {
+      if (canLoadoutFast(rec.m, this.save.loadout)) applyLoadoutFast(rec.m, this.save.loadout);
+      else rec.m.setLoadout(this.save.loadout);
+      rec.m.setPaint(this.save.paint);
+      rec.key = key;
+    } else if (this.previewKey) {
+      applyLoadoutFast(rec.m, this.save.loadout);
     }
-    this.hangar.anchor.add(this.showMech.root);
-    this.showMech.place(0, 0, 0);
+    this.showMech = rec.m;
+    this._mechTheme = th;
+    return rec.m;
+  }
+  _buildHangar() {
+    const th = Theme.name;
+    const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
+    const rec = this.save.recovered || 0;
+    let cached = this._hangars[th];
+    if (!cached) {
+      const hangar = buildHangar(prog, rec);
+      const fx = new Fx(hangar.scene, { horror: Theme.idx === 1, maxLit: 300, maxGlow: 400, lights: false, px: this.px });
+      cached = this._hangars[th] = { hangar, fx, prog, rec };
+    } else if (cached.prog !== prog || cached.rec !== rec) {
+      cached.prog = prog;
+      cached.rec = rec;
+      if (cached.hangar.setProgress) cached.hangar.setProgress(prog, rec);
+      this.px._shSeen.delete(cached.hangar.scene);
+      if (this.px.renderer) this.px.renderer.shadowMap.needsUpdate = true;
+    }
+    this.hangar = cached.hangar;
+    this.hangarFx = cached.fx;
+    this.hangarProg = cached.prog;
+    this.hangarRec = cached.rec;
+    this.hangarTheme = th;
+    this._syncShowMech();
+    if (this.showMech.root.parent !== this.hangar.anchor) {
+      this.hangar.anchor.add(this.showMech.root);
+      this.showMech.place(0, 0, 0);
+    }
     setTiers(this.save.tiers);
-    this.hangarTheme = Theme.name;
-    this.hangarFx = new Fx(this.hangar.scene, { horror: Theme.idx === 1, maxLit: 300, maxGlow: 400, lights: false, px: this.px });
+  }
+  _scheduleAltLayerWarm() {
+    if (this.hold || this._altLayerWarming || !(this.save.broke || this.save.finished || this.save.theme === 'horror')) return;
+    const other = Theme.idx ? 'cozy' : 'horror';
+    const existing = this._hangars[other];
+    if (existing && existing.hangar._compiled && this._mechs[other]) return;
+    this._altLayerWarming = true;
+    const gen = this._prewarmGen, app = this;
+    const stale = () => gen !== app._prewarmGen || (app.state !== 'hub' && app.state !== 'title') || app.hold;
+    if (this._altWarmT) clearTimeout(this._altWarmT);
+    this._altWarmT = setTimeout(() => {
+      app._altWarmT = 0;
+      if (stale()) {
+        app._altLayerWarming = false;
+        return;
+      }
+      slices.add(function* () {
+        if (stale()) {
+          app._altLayerWarming = false;
+          return;
+        }
+        const otherIdx = other === 'horror' ? 1 : 0;
+        const withAlt = (fn) => {
+          const kn = Theme.name, ki = Theme.idx;
+          Theme.name = other; Theme.idx = otherIdx;
+          try { return fn(); } finally { Theme.name = kn; Theme.idx = ki; setTiers(app.save.tiers); }
+        };
+        let altH = null;
+        try {
+          if (!app._hangars[other]) {
+            const prog = MISSIONS.filter((q) => app.save.missions[q.id]?.cleared).length;
+            const rec = app.save.recovered || 0;
+            withAlt(() => {
+              const hangar = buildHangar(prog, rec);
+              const fx = new Fx(hangar.scene, { horror: otherIdx === 1, maxLit: 300, maxGlow: 400, lights: false, px: app.px });
+              app._hangars[other] = { hangar, fx, prog, rec };
+            });
+            yield;
+            if (stale()) { app._altLayerWarming = false; return; }
+          }
+          altH = app._hangars[other].hangar;
+          if (!app._mechs[other]) {
+            const m = withAlt(() => new Mech(app.save.loadout, app.save.paint, { defer: true, noWires: otherIdx === 0 }));
+            const it = m.buildSteps();
+            for (;;) {
+              const r = withAlt(() => it.next());
+              if (r.done) break;
+              yield;
+              if (stale()) { m.dispose(); app._altLayerWarming = false; return; }
+            }
+            m.deferWires = true;
+            app._mechs[other] = { m, key: app._mechKey() };
+            yield;
+            if (stale()) { app._altLayerWarming = false; return; }
+          }
+          const om = app._mechs[other].m;
+          if (om.root.parent !== altH.anchor) {
+            altH.anchor.add(om.root);
+            om.place(0, 0, 0);
+            for (let k = 0; k < 4; k++) {
+              withAlt(() => om.update(0, { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0 }));
+              yield;
+              if (stale()) { app._altLayerWarming = false; return; }
+            }
+          }
+        } catch (e) { report('hub:altWarm', e); app._altLayerWarming = false; return; }
+        if (stale()) { app._altLayerWarming = false; return; }
+        if (altH && !altH._compiled && app.px && app.px.compileSceneAsync) {
+          if (app.px.lights && app.px.lights.twin) app.px.lights.twin(altH.scene);
+          app.px.compileSceneAsync(altH.scene).then(() => {
+            altH._compiled = true;
+            if (app.px.renderer) warm.pin(app.px.renderer);
+            app._altLayerWarming = false;
+          }, () => { app._altLayerWarming = false; });
+        } else {
+          app._altLayerWarming = false;
+        }
+      }, { label: 'alt-layer-warm', owner: 'alt-layer-warm', priority: 0 });
+    }, 650);
   }
   _hangarView() {
     const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
@@ -338,10 +470,13 @@ class App {
     } else if (this.hangarProg !== prog || this.hangarRec !== rec) {
       this.hangarProg = prog;
       this.hangarRec = rec;
+      const cached = this._hangars[Theme.name];
+      if (cached) { cached.prog = prog; cached.rec = rec; }
       if (this.hangar.setProgress) this.hangar.setProgress(prog, rec);
       this.px._shSeen.delete(this.hangar.scene);
       this.px.renderer.shadowMap.needsUpdate = true;
     }
+    this._syncShowMech();
     if (this.showMech.root.parent !== this.hangar.anchor) { this.hangar.anchor.add(this.showMech.root); this.showMech.place(0, 0, 0); }
     this._photoReturn = null;
     if (this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; }
@@ -358,12 +493,14 @@ class App {
     if (this.px.renderer) warm.pin(this.px.renderer);
     if (this.hangar && !this.hangar._compiled && this.px.renderer) {
       this.hangar._compiled = true;
-      for (let k = 0; k < 5; k++) {
+      this.hangar._psoWarmed = true;
+      for (let k = 0; k < 4; k++) {
         this.showMech.update(0, { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
       }
       this.hangar.scene.updateMatrixWorld(true);
       if (this.px.warmDraw) this.px.warmDraw(this.hangar.scene, -1, false, false);
     }
+    this._scheduleAltLayerWarm();
   }
 
   // ---------------- flow ----------------
@@ -467,6 +604,21 @@ class App {
         this._dioAltReady = true;
         if (this.px.renderer) warm.pin(this.px.renderer);
       }
+      if (gen !== this._prewarmGen) return;
+      if (atBoot && this.hangar && !this.hangar._psoWarmed) {
+        const h = this.hangar, prevP = this.showMech.root.parent;
+        h.anchor.add(this.showMech.root);
+        await this._warmHangarAsync();
+        if (gen === this._prewarmGen && this.px.warmDraw) {
+          const savedLook = this.px._look;
+          this.px.warmDraw(h.scene, -1, false, true);
+          if (savedLook) this.px.applyLook(savedLook);
+          h._psoWarmed = true;
+        }
+        if (prevP && this.showMech.root.parent === h.anchor) prevP.add(this.showMech.root);
+      }
+      if (gen !== this._prewarmGen) return;
+      if (atBoot) await warmThumbAsync();
       setTimeout(() => {
         if (gen === this._prewarmGen && (this.state === 'vignette' || this.state === 'title') && !this.hold) {
           this._warmHangarAsync();
@@ -483,17 +635,17 @@ class App {
   }
   gotoTitle(opts) {
     const fromIntro = !!(opts && opts.fromIntro), returning = !fromIntro && !!(opts && opts.returning);
+    const atBoot = !this.hold && !fromIntro && !returning && !this._bootReady && typeof document !== 'undefined' && !!document.getElementById('boot');
+    if (atBoot) this._bootHold = true;
     this._prewarmGen++;
     this._doorPush = 0;
     this._endBattle();
     if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
     this.state = 'title';
-    if (this._mechTheme !== Theme.name) {
-      this._mechTheme = Theme.name;
-      this.showMech.setLoadout(this.save.loadout);
-      this.previewKey = '';
-      if (this.diorama) this.diorama._settled = false;
-    }
+    const prevMech = this.showMech;
+    this._syncShowMech();
+    this.previewKey = '';
+    if (this.showMech !== prevMech && this.diorama) this.diorama._settled = false;
     this._photoReturn = null;
     if (this.photo) { this.px.setAngles(this.photo.yaw0, this.photo.elev0); this.photo = null; }
     else this.px.setAngles(Math.PI / 4, (30 * Math.PI) / 180);
@@ -501,11 +653,40 @@ class App {
     this.px._todFresh = 0;
     this.px.fx.hurt = 0;
     if (this.px.renderer) warm.pin(this.px.renderer);
-    this._titleScene({ fromIntro, returning });
-    if (!this.hold && this.hangar && !this.hangar._compiled) {
+    this._titleScene({ fromIntro, returning, atBoot });
+    if (atBoot) {
+      const gen = this._prewarmGen;
+      this._bootReady = (async () => {
+        await new Promise((r) => setTimeout(r, 16));
+        if (gen !== this._prewarmGen || this.state !== 'title') return;
+        if (this.diorama && !this.diorama._psoWarmed && this.px.compileSceneAsync) {
+          await this.px.compileSceneAsync(this.diorama.scene);
+          if (this.px.warmDraw) this.px.warmDraw(this.diorama.scene, -1, false, true);
+          this.diorama._compiled = true;
+          this.diorama._psoWarmed = true;
+        }
+        if (this.hangar && !this.hangar._psoWarmed) {
+          const h = this.hangar, prevP = this.showMech.root.parent;
+          h.anchor.add(this.showMech.root);
+          await this._warmHangarAsync();
+          if (this.px.warmDraw) {
+            const savedLook = this.px._look;
+            this.px.warmDraw(h.scene, -1, false, true);
+            if (savedLook) this.px.applyLook(savedLook);
+            h._psoWarmed = true;
+          }
+          if (prevP) prevP.add(this.showMech.root);
+        }
+        await warmThumbAsync();
+        if (this.px.renderer) warm.pin(this.px.renderer);
+      })().catch((e) => report('boot:titleWarm', e)).finally(() => {
+        if (this._bootHold) { this._bootHold = false; this.last = performance.now(); }
+      });
+    } else if (!this.hold && this.hangar && !this.hangar._compiled) {
       const gen = this._prewarmGen;
       setTimeout(() => { if (gen === this._prewarmGen && this.state === 'title') this._warmHangarAsync(); }, 400);
     }
+    this._scheduleAltLayerWarm();
     this._titleCalm = 3.0;
     this.px.fx.flash = 0;
     if (!returning) this.px.fx.glitch = 0;
@@ -544,6 +725,7 @@ class App {
     });
   }
   gotoHub(tab) {
+    this._prewarmGen++;
     this._doorPush = 0;
     this.rangeMode = false; this.skipCine = false;
     if (this.ui && this.ui.build && this.ui.build.rangeClearDom) this.ui.build.rangeClearDom();
@@ -553,12 +735,7 @@ class App {
     this.px.fx.fade = 1;
     this.state = 'hub';
     this._snapHubCam = true;
-    if (this._mechTheme !== Theme.name) {
-      this._mechTheme = Theme.name;
-      this.showMech.setLoadout(this.save.loadout);
-    } else {
-      applyLoadoutFast(this.showMech, this.save.loadout);
-    }
+    this._syncShowMech();
     this._hangarView();
     this.showMech.hurt = 0;
     this.showMech.flash = 0;
@@ -572,7 +749,18 @@ class App {
     const fromIntro = !!(opts && opts.fromIntro), returning = !!(opts && opts.returning);
     const broke = !!this.save.broke;
     const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
-    if (!this.diorama || this.dioTheme !== Theme.name || this.dioBroke !== broke || this.dioProg !== prog) {
+    // Fast swap when toggling layer on Title and `dioAlt` already holds the target layer's plaza at the same progress!
+    if (broke && this.diorama && this.dioAlt && this.dioTheme !== Theme.name && this.dioBroke === broke && this.dioProg === prog) {
+      if (this.showMech && this.diorama.anchor === this.showMech.root.parent) this.diorama.anchor.remove(this.showMech.root);
+      if (this.altMech && this.dioAlt.anchor === this.altMech.root.parent) this.dioAlt.anchor.remove(this.altMech.root);
+      const tmp = this.diorama;
+      this.diorama = this.dioAlt;
+      this.dioAlt = tmp;
+      this.dioTheme = Theme.name;
+      this.diorama._settled = false;
+      this.diorama._compiled = true;
+      this._altKey = '';
+    } else if (!this.diorama || this.dioTheme !== Theme.name || this.dioBroke !== broke || this.dioProg !== prog) {
       if (this.diorama) this.diorama.dispose();
       if (this.dioAlt) { this.dioAlt.dispose(); this.dioAlt = null; this._dioAltReady = false; this._altKey = ''; }
       this.diorama = buildDiorama(prog); this.dioTheme = Theme.name; this.dioBroke = broke; this.dioProg = prog;
@@ -613,9 +801,14 @@ class App {
       this.diorama._settled = true;
     }
     if (!this.diorama._compiled) {
-      this.diorama._compiled = true;
-      if ((this.hold || returning || !fromIntro) && this.px.warmDraw) {
-        this.px.warmDraw(this.diorama.scene, -1, false, false);
+      if (opts && opts.atBoot) {
+        // Defer GLSL + PSO warm to the async `_bootReady` pipeline behind `#boot`
+      } else {
+        this.diorama._compiled = true;
+        this.diorama._psoWarmed = true;
+        if ((this.hold || returning || !fromIntro) && this.px.warmDraw) {
+          this.px.warmDraw(this.diorama.scene, -1, false, false);
+        }
       }
     }
     this.px.renderer.shadowMap.needsUpdate = true;
@@ -736,6 +929,7 @@ class App {
     if (PILOTS[b.pilot] && s.owned.includes(b.pilot)) s.pilot = b.pilot;
     s.exts = (b.exts || []).filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
     this.previewKey = ''; slices.clear('preview'); this.showMech.setPaint(s.paint); this.showMech.setLoadout(s.loadout); this.showMech.flash = 0.4;
+    if (this._mechs[Theme.name]) this._mechs[Theme.name].key = this._mechKey();
     this.outfitFlourish();
     this.audio.play('equip'); this.saveNow(); this.ui.toast(tx(['Outfit ' + (i + 1) + ' on.', 'BUILD ' + (i + 1) + ' LOADED'])); this.ui.renderHub();
   }
@@ -768,6 +962,7 @@ class App {
     slices.clear('preview');
     if (grew) this.showMech.setLoadout(s.loadout);
     else applyLoadoutFast(this.showMech, s.loadout);
+    if (this._mechs[Theme.name]) this._mechs[Theme.name].key = this._mechKey();
     this.showMech.flash = 0.4;
     this.hangar.flourish(1); this.audio.play(Theme.idx ? 'tabsAck' : 'chime', { vol: Theme.idx ? 0.55 : 0.3 }); if (!Theme.idx) this.audio.play('purr', { vol: 0.5 });
     // fit check: the frame tries out whatever was just bolted on
@@ -838,13 +1033,16 @@ class App {
         par.add(m.root);
       }
       if (old) old.dispose();
+      m.deferWires = true;
       app.showMech = m;
+      app._mechs[Theme.name] = { m, key: '' };
     }, { label: 'preview', owner: 'preview', priority: 2 });
   }
   setPaint(k, c) {
     this.save.paint[k] = c;
     this.saveNow();
     this.showMech.setPaint(this.save.paint);
+    if (this._mechs[Theme.name]) this._mechs[Theme.name].key = this._mechKey();
     this.audio.play('equip');
   }
 
@@ -860,6 +1058,10 @@ class App {
     } else this._startBattle(m);
   }
   _startBattle(m, opts) {
+    this._prewarmGen++;
+    if (this._altWarmT) { clearTimeout(this._altWarmT); this._altWarmT = 0; }
+    slices.clear('alt-layer-warm');
+    this._altLayerWarming = false;
     this._autoDeploy = !!this._fromTestStart || !!(m && m.bare) || !!(opts && opts.retry);
     this._fromTestStart = false;
     const viaDoor = !!(opts && opts.viaDoor && !this.hold && this.ui && this.ui.doorTransition);
@@ -934,11 +1136,13 @@ class App {
     this.ui.clearScreen();
     this._loadBar(0, 'start');
     await paint();
+    const { Battle, followBattle } = await loadBattleDeps();
+    if (token !== this._loadN) { this.loading = false; this._settleReady(false); return; }
     const b = new Battle(this, m, { stepped: true });
     this._loading = b;
     const bossData = BOSSES[m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : ''))];
     b.roster = warm.rosterOf(m, ENEMY_DEFS, [m.threats, HORDES[m.id], NESTS[m.id], MINI_CALLS[m.id], MINIBOSSES[m.id] && MINIBOSSES[m.id].base, bossData]);
-    let key = 'start';
+    let key = 'start', prevEarlyKey = '';
     for (;;) {
       const ts = performance.now(), r = b.steps.next();
       times.steps[key] = Math.round(performance.now() - ts + (times.steps[key] || 0));
@@ -946,8 +1150,11 @@ class App {
       key = r.value;
       const st = LOAD_STEPS[key] || [this.loadFrac || 0];
       this._loadBar(st[0], key);
-      // what the step just finished built is drawn once now, so the GPU compiles for it while the next step runs (core/warm.js early)
-      if (key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) times.early = (times.early || 0) + warm.early({ battle: b, scene: b.scene, px: this.px });
+      // what the step just finished built is drawn once now, once per stage transition, so the GPU compiles while the next stage runs (core/warm.js early)
+      if (key !== prevEarlyKey && key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) {
+        prevEarlyKey = key;
+        times.early = (times.early || 0) + warm.early({ battle: b, scene: b.scene, px: this.px });
+      }
       await paint();
       if (key === 'warm') {
         const tw = performance.now();
@@ -1247,9 +1454,9 @@ class App {
     const finishReset = () => {
       setTheme('cozy');
       setTiers(this.save.tiers);
-      this.showMech.setLoadout(this.save.loadout);
-      this.showMech.setPaint(this.save.paint);
+      for (const k in this._mechs) this._mechs[k].key = '';
       this._mechTheme = '';
+      this._syncShowMech();
       this.applySettings(true);
       this.gotoTitle({ returning: true });
     };
@@ -1332,7 +1539,7 @@ class App {
       this.vignette.update(dt);
     } else if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); if (this.state === 'battle') { this.ui.updateHud(b, dt); followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } } }
+      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); /* work spread over frames (core/slices.js): about 3 ms a frame */ b.update(dt * (this.save.settings.speed || 1), this.input); if (this.state === 'battle') { this.ui.updateHud(b, dt); if (_followBattle) _followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);
@@ -1473,6 +1680,7 @@ const dismissBoot = () => {
   }
   const boot = document.getElementById('boot');
   if (boot) requestAnimationFrame(() => { boot.classList.add('out'); setTimeout(() => boot.remove(), 480); });
+  setTimeout(() => { loadBattleDeps().catch(() => {}); }, 900);
 };
 if (app && app._bootReady) {
   Promise.race([app._bootReady, new Promise((r) => setTimeout(r, 3500))]).finally(dismissBoot);

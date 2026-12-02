@@ -38,17 +38,19 @@ export function ewState(g) {
       /** @type {any[]} */ posts: [],
       /** @type {any[]} */ tags: [],
       /** @type {any[]} */ cocoons: [],
+      /** @type {any[]} */ pucks: [],
     };
   }
   return host._ew;
 }
 
 /** Apply weapon + Seasoning riders/statuses/crunch/glaze to a direct exotic hit on `e`.
- * @param {any} g @param {any} src @param {any} e @param {number} rawDmg @param {boolean} crit @param {string} kind @param {number} [dx] @param {number} [dz] */
-function dealExoticHit(g, src, e, rawDmg, crit, kind, dx = 0, dz = 0) {
+ * @param {any} g @param {any} src @param {any} e @param {number} rawDmg @param {boolean} crit @param {string} kind
+ * @param {number} [dx] @param {number} [dz] @param {boolean} [apOverride] @param {number} [breachOverride] */
+function dealExoticHit(g, src, e, rawDmg, crit, kind, dx = 0, dz = 0, apOverride = false, breachOverride = 0) {
   if (!e || !e.alive) return 0;
   const now = g.time || 0, modId = src.modId, rd = src.rider || src;
-  if (src.ap || rd.ap) e.apT = Math.max(e.apT || 0, now + 0.25);
+  if (apOverride || src.ap || rd.ap) e.apT = Math.max(e.apT || 0, now + 0.25);
   const sf = seasonHitFactor(g, modId, e);
   const isCrit = !!(crit || (sf.crit > 0 && Math.random() < sf.crit));
   const dmg = rawDmg * sf.dmg * (isCrit && !crit && g.player ? g.player.stats.critMul : 1);
@@ -60,7 +62,8 @@ function dealExoticHit(g, src, e, rawDmg, crit, kind, dx = 0, dz = 0) {
   if (rd.lock) e.jamT = Math.max(e.jamT || 0, rd.lock);
   if (rd.status) for (const k in rd.status) inflict(g, e, k, rd.status[k]);
   if (src.modMarkN && src.gun) seasonMarkTick(g, src.gun, src.modMarkN, e);
-  if (src.breach && g.proj && g.proj._breach) g.proj._breach(e, src.breach);
+  const br = breachOverride || src.breach;
+  if (br && g.proj && g.proj._breach) g.proj._breach(e, br);
   seasonImpactFx(g, modId, e.x, 1.4 + (e.gy || 0), e.z);
   if (!e.alive) seasonOnKill(g, modId, e);
   if (g.player) g.player.onHit(e, isCrit, !e.alive);
@@ -305,14 +308,17 @@ export function ewFire(P, gun, d, m, ang0, dmg, crit, encore, spread, R, bo, spl
   }
 
   if (ex === 'puck') {
+    const ew = ewState(g);
     const maxOut = (EXO.maxOut || 2) + (split ? 1 : 0);
-    const active = g.proj.list.filter((q) => q.team === 0 && q.exoPuck && !q.dead);
-    while (active.length >= maxOut) {
-      const old = active.shift();
-      if (old) popPuck(g, old);
+    for (let i = ew.pucks.length - 1; i >= 0; i--) {
+      if (ew.pucks[i].dead) ew.pucks.splice(i, 1);
+    }
+    while (ew.pucks.length >= maxOut) {
+      const old = ew.pucks.shift();
+      if (old && !old.dead) popPuck(g, old);
     }
     const spawnPuck = (a, dm) => {
-      g.proj.spawn({
+      const pkProj = g.proj.spawn({
         ...base, noHit: true, kind: 'plasma', ang: a, speed: d.speed,
         life: EXO.hoverLife || 4.6,
         dmg: dmg * dm, aoe: (d.aoe || 1.6) * aoeM,
@@ -324,6 +330,7 @@ export function ewFire(P, gun, d, m, ang0, dmg, crit, encore, spread, R, bo, spl
           baseDmg: dmg * dm, batCd: 0.1, hitSet: new Set(), ringT: 0,
         },
       });
+      if (pkProj) ew.pucks.push(pkProj);
     };
     spawnPuck(ang0, 1);
     if (split) spawnPuck(ang0 + 0.28, 0.55);
@@ -521,10 +528,13 @@ function snapRibbon(P, gun, d, endPt) {
 export function ewProjStep(g, p, dt) {
   const fx = g.fx, P = g.player;
 
-  // Off-hand player projectiles can slap-shot hovering Biscuit Pucks!
-  if (!p.exoPuck && !p.ghost && p.kind !== 'flame') {
-    for (const q of g.proj.list) {
-      if (q === p || q.team !== 0 || !q.exoPuck || q.dead || q.exoPuck.batCd > 0) continue;
+  // Off-hand player projectiles can slap-shot hovering Biscuit Pucks! (O(pucks) instead of O(proj.list))
+  const ew0 = g.proj && g.proj._ew;
+  if (ew0 && ew0.pucks.length && !p.exoPuck && !p.ghost && p.kind !== 'flame') {
+    for (let pi = ew0.pucks.length - 1; pi >= 0; pi--) {
+      const q = ew0.pucks[pi];
+      if (!q || q.dead) { ew0.pucks.splice(pi, 1); continue; }
+      if (q === p || q.exoPuck.batCd > 0) continue;
       if (p.gun && q.gun === p.gun) continue; // off-hand synergy!
       if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 <= 2.9) {
         if (!p.pierce && !(p.pierceLeft > 0)) { p.dead = true; p.life = -1; }
@@ -591,7 +601,7 @@ export function ewProjStep(g, p, dt) {
           if (now < nextAt) continue;
           ys.hitAt.set(e, now + ys.tickDt);
           ys.hits++;
-          dealExoticHit(g, { ...p, ap: true }, e, p.dmg * ys.tickK * whipBonus, p.crit, 'blade', ys.vx / (sp || 1), ys.vz / (sp || 1));
+          dealExoticHit(g, p, e, p.dmg * ys.tickK * whipBonus, p.crit, 'blade', ys.vx / (sp || 1), ys.vz / (sp || 1), true);
           fx.sparks(e.x, p.y, e.z, 4, p.color, 8);
         }
       }
@@ -609,7 +619,7 @@ export function ewProjStep(g, p, dt) {
       if (Math.hypot(e.x - cx, e.z - cz) <= p.r * 1.15 + (e.radius || 0.9)) {
         ys.recallSet.add(e);
         ys.hits++;
-        dealExoticHit(g, { ...p, ap: true, breach: 1.8 }, e, p.dmg * ys.recallK, p.crit, 'blade', ux, uz);
+        dealExoticHit(g, p, e, p.dmg * ys.recallK, p.crit, 'blade', ux, uz, true, 1.8);
         fx.ring(e.x, e.z, 0.2, 1.5, 0.18, 0xffffff, 2.1, p.y);
         fx.sparks(e.x, p.y, e.z, 7, p.color, 11, ux, uz);
         if (p.encore && !p._encDone) { p._encDone = true; fireEncoreBurst(g, e.x, p.y, e.z, p.dmg * 0.6, p.crit); }
@@ -778,7 +788,7 @@ export function ewProjStep(g, p, dt) {
         if (Math.hypot(e.x - cx, e.z - cz) <= p.r + (e.radius || 0.9)) {
           pk.hitSet.add(e);
           const mul = 1 + pk.rally * pk.rallyAdd;
-          dealExoticHit(g, { ...p, ap: true, breach: 2.2 }, e, pk.baseDmg * mul, p.crit, 'plasma', dx, dz);
+          dealExoticHit(g, p, e, pk.baseDmg * mul, p.crit, 'plasma', dx, dz, true, 2.2);
           if (e.knock) e.knock(dx * 10, dz * 10);
           fx.ring(e.x, e.z, 0.25, 1.8, 0.2, 0xffffff, 2.2, p.y);
           fx.sparks(e.x, p.y, e.z, 8, p.color, 13, dx, dz);
@@ -995,10 +1005,12 @@ function popPuck(g, p) {
 
 /** Dash-through batting hook (called from Player.update while dashing). @param {any} P */
 export function ewDashTick(P) {
-  const g = P.game;
-  if (!g || !g.proj) return;
-  for (const p of g.proj.list) {
-    if (p.team !== 0 || !p.exoPuck || p.dead || p.exoPuck.batCd > 0) continue;
+  const g = P.game, ew = g && g.proj && g.proj._ew;
+  if (!ew || !ew.pucks.length) return;
+  for (let i = ew.pucks.length - 1; i >= 0; i--) {
+    const p = ew.pucks[i];
+    if (!p || p.dead) { ew.pucks.splice(i, 1); continue; }
+    if (!p.exoPuck || p.exoPuck.batCd > 0) continue;
     if (Math.hypot(p.x - P.x, p.z - P.z) <= (P.radius || 1.1) + 1.75) {
       slapshotPuck(g, p, Math.atan2(P.aimPoint.x - p.x, P.aimPoint.z - p.z));
     }
@@ -1007,10 +1019,12 @@ export function ewDashTick(P) {
 
 /** Melee swing batting hook (called from runMelee). @param {any} P @param {number} ang @param {number} range @param {number} arc */
 export function ewBatByMelee(P, ang, range, arc) {
-  const g = P.game;
-  if (!g || !g.proj) return;
-  for (const p of g.proj.list) {
-    if (p.team !== 0 || !p.exoPuck || p.dead || p.exoPuck.batCd > 0) continue;
+  const g = P.game, ew = g && g.proj && g.proj._ew;
+  if (!ew || !ew.pucks.length) return;
+  for (let i = ew.pucks.length - 1; i >= 0; i--) {
+    const p = ew.pucks[i];
+    if (!p || p.dead) { ew.pucks.splice(i, 1); continue; }
+    if (!p.exoPuck || p.exoPuck.batCd > 0) continue;
     const dx = p.x - P.x, dz = p.z - P.z, d = Math.hypot(dx, dz);
     if (d <= range + 1.2 && Math.abs(angDiff(ang, Math.atan2(dx, dz))) <= arc * 0.65 + 0.45) {
       slapshotPuck(g, p, Math.atan2(P.aimPoint.x - p.x, P.aimPoint.z - p.z));
@@ -1020,10 +1034,13 @@ export function ewBatByMelee(P, ang, range, arc) {
 
 /** Beam / Rail line batting hook (called from rmLaser / rmRail). @param {any} g @param {number} x0 @param {number} z0 @param {number} x1 @param {number} z1 @param {string} srcId */
 export function ewBatByLine(g, x0, z0, x1, z1, srcId) {
-  if (!g || !g.proj) return;
+  const ew = g && g.proj && g.proj._ew;
+  if (!ew || !ew.pucks.length) return;
   const P = g.player;
-  for (const p of g.proj.list) {
-    if (p.team !== 0 || !p.exoPuck || p.dead || p.exoPuck.batCd > 0 || p.style === srcId) continue;
+  for (let i = ew.pucks.length - 1; i >= 0; i--) {
+    const p = ew.pucks[i];
+    if (!p || p.dead) { ew.pucks.splice(i, 1); continue; }
+    if (!p.exoPuck || p.exoPuck.batCd > 0 || p.style === srcId) continue;
     const u = segU(p.x, p.z, x0, z0, x1, z1);
     const cx = x0 + (x1 - x0) * u, cz = z0 + (z1 - z0) * u;
     if ((p.x - cx) ** 2 + (p.z - cz) ** 2 <= 2.6) {
@@ -1404,7 +1421,7 @@ export function ewBattleTick(g, dt) {
           B.hitCd.set(e, now + 0.6);
           A.trips++;
           const side = ((e.x - cx) * nx + (e.z - cz) * nz) >= 0 ? 1 : -1;
-          dealExoticHit(g, { ...A, ap: true, breach: 1.5 }, e, A.dmg * 0.95, A.crit, 'plasma', nx * side, nz * side);
+          dealExoticHit(g, A, e, A.dmg * 0.95, A.crit, 'plasma', nx * side, nz * side, true, 1.5);
           control(e, 'stun', 0.48);
           inflict(g, e, 'sticky', 3.5);
           if (e.knock) e.knock(nx * side * 9, nz * side * 9);
@@ -1422,7 +1439,7 @@ export function ewBattleTick(g, dt) {
           if (!e.alive || e.untargetable) continue;
           const u = segU(e.x, e.z, A.x, A.z, B.x, B.z);
           if (Math.hypot(e.x - (A.x + sdx * u), e.z - (A.z + sdz * u)) <= 1.65 + (e.radius || 0.9)) {
-            dealExoticHit(g, { ...A, ap: true, breach: 2.0 }, e, snapD, A.crit, 'blade');
+            dealExoticHit(g, A, e, snapD, A.crit, 'blade', 0, 0, true, 2.0);
           }
         }
         say(g, (A.x + B.x) * 0.5, 2.2, (A.z + B.z) * 0.5, 'Cheese Snap!', 'WIRE SNAP');
@@ -1470,7 +1487,7 @@ export function ewBattleTick(g, dt) {
           const u = segU(e.x, e.z, A.e.x, A.e.z, B.e.x, B.e.z);
           const cx = A.e.x + (B.e.x - A.e.x) * u, cz = A.e.z + (B.e.z - A.e.z) * u;
           if (e === A.e || e === B.e || Math.hypot(e.x - cx, e.z - cz) <= 0.7 + (e.radius || 0.85)) {
-            dealExoticHit(g, { ...A, ap: true }, e, tickDmg, A.crit, 'laser');
+            dealExoticHit(g, A, e, tickDmg, A.crit, 'laser', 0, 0, true);
             inflict(g, e, 'shock', 2.0);
           }
         }

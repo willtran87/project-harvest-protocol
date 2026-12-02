@@ -185,10 +185,10 @@ export function toonMat(opts = {}) {
     sh.uniforms.uPat = { value: PATTERNS }; sh.uniforms.uTime = FX_TIME;
     sh.uniforms.uShade = SHADE.cfg; sh.uniforms.uCool = SHADE.cool; sh.uniforms.uWarm = SHADE.warm; sh.uniforms.uShadeOff = SHADE.off;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aFx;\nvarying vec4 vFx;\nvarying vec2 vHpW;\nuniform vec3 uSway;\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aFx;\nvarying vec4 vFx;\nvarying vec2 vHpW;\nuniform vec3 uSway;\nuniform vec4 uWar;\nuniform float uTime;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vFx = aFx;
-        vHpW = vec2(normal.y, (modelMatrix * vec4(transformed, 1.0)).y);
+        vHpW = uWar.x > 0.5 ? vec2(normal.y, (modelMatrix * vec4(transformed, 1.0)).y) : vec2(0.0);
         if (aFx.w > 0.0) {
           float ph = uTime * 4.2 + position.x * 3.1 + position.z * 2.3;
           vec3 wv = uSway * aFx.w + vec3(sin(ph), sin(ph * 1.3) * 0.4, cos(ph * 0.8)) * (aFx.w * 0.03);

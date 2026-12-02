@@ -146,7 +146,7 @@ uniform vec3 tint; uniform vec3 lift; uniform float sat; uniform float contrast;
 uniform float levels; uniform float ditherAmt;
 uniform float sticker; uniform vec3 stickerColor;
 uniform vec3 atmo; uniform vec3 atmoColor; uniform vec2 camOff; uniform float atime; uniform float ppuV;
-uniform float outlineSoft; uniform float cloud; uniform vec4 shaft; uniform vec3 shaftSw; uniform vec3 todTint;
+uniform float outlineSoft; uniform float cloud; uniform vec4 shaft; uniform vec3 shaftSw; uniform vec4 shaftDir; uniform vec3 todTint;
 uniform vec2 pixOff; uniform vec3 outlineHue; uniform float innerAmt; uniform vec2 bgK; uniform float creaseK;
 varying vec2 vUv;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -164,19 +164,27 @@ void main(){
   float d = gd(vUv); vec3 n = gn(vUv);
   float dsum = 0.0; float nsum = 0.0; float isum = 0.0; float csum = 0.0; float lapx = -2.0 * d; float lapy = -2.0 * d;
   float isChar = step(c0.a, 0.75);
-  float m0 = max(c0.r, max(c0.g, c0.b)); vec3 h0 = c0.rgb / max(m0, 0.02);
+  bool innerOn = innerAmt > 0.0 && isChar > 0.5;
+  float m0 = 0.0; vec3 h0 = vec3(0.0);
+  if (innerOn) { m0 = max(c0.r, max(c0.g, c0.b)); h0 = c0.rgb / max(m0, 0.02); }
   vec2 o[4];
   o[0] = vec2(texel.x, 0.0); o[1] = vec2(-texel.x, 0.0); o[2] = vec2(0.0, texel.y); o[3] = vec2(0.0, -texel.y);
+  float dnArr[4];
   for (int i = 0; i < 4; i++) {
     float dn = gd(vUv + o[i]);
-    vec3 nn = gn(vUv + o[i]);
+    dnArr[i] = dn;
     dsum += clamp(dn - d, 0.0, 1.0);
-    float side = smoothstep(-0.02, 0.02, dot(n - nn, vec3(0.61, 1.0, 0.37)));
-    nsum += (1.0 - dot(n, nn)) * side * step(abs(dn - d), 0.3);
-    csum += (1.0 - dot(n, nn)) * (1.0 - side) * step(abs(dn - d), 0.3); // the far side of a hard crease, for the inner line below
+    float dd = abs(dn - d);
+    if (dd <= 0.3) {
+      vec3 nn = gn(vUv + o[i]);
+      float side = smoothstep(-0.02, 0.02, dot(n - nn, vec3(0.61, 1.0, 0.37)));
+      float nd = 1.0 - dot(n, nn);
+      nsum += nd * side;
+      csum += nd * (1.0 - side); // the far side of a hard crease, for the inner line below
+    }
     if (i < 2) lapx += dn; else lapy += dn;
     // inner line: where two differently coloured parts of one frame meet, the darker side gets a line
-    if (innerAmt > 0.0 && isChar > 0.5) { vec4 cn = texture2D(tColor, vUv + o[i]); float mn = max(cn.r, max(cn.g, cn.b)); if (cn.a < 0.75 && abs(dn - d) < 0.25 && m0 < mn) isum += step(0.3, distance(h0, cn.rgb / max(mn, 0.02))); }
+    if (innerOn && dd < 0.25) { vec4 cn = texture2D(tColor, vUv + o[i]); float mn = max(cn.r, max(cn.g, cn.b)); if (cn.a < 0.75 && m0 < mn) isum += step(0.3, distance(h0, cn.rgb / max(mn, 0.02))); }
   }
   float dEdge = smoothstep(0.22, 0.34, dsum);
   float nEdge = smoothstep(0.25, 0.7, nsum) * (1.0 - dEdge);
@@ -192,22 +200,24 @@ void main(){
     col = mix(col, mix(col * outlineColor, oc, 0.5) * 1.5, max(min(1.0, isum), cEdge * 0.55) * (1.0 - dEdge) * innerAmt);
   }
   col += col * nEdge * creaseAmt;
-  // sticker rim: a warm-white border just outside every character silhouette
+  // sticker rim: a warm-white border just outside every character silhouette (rtColor uses NearestFilter: k=1 & k=2 diagonals share (±1,±1))
   if (sticker > 0.0 && abs(c0.a - 0.5) > 0.1) {
-    const vec2 DIRS[8] = vec2[8](
-      vec2(1.0, 0.0), vec2(0.70710678, 0.70710678), vec2(0.0, 1.0), vec2(-0.70710678, 0.70710678),
-      vec2(-1.0, 0.0), vec2(-0.70710678, -0.70710678), vec2(0.0, -1.0), vec2(0.70710678, -0.70710678)
-    );
     float rim = 0.0;
-    for (int i = 0; i < 8; i++) {
-      vec2 dir = DIRS[i] * texel;
-      for (int k = 1; k <= 2; k++) {
-        vec2 uv2 = vUv + dir * float(k);
+    float dThr = d - 0.4;
+    for (int i = 0; i < 4; i++) {
+      if (dnArr[i] < dThr && abs(texture2D(tColor, vUv + o[i]).a - 0.5) < 0.1) { rim = 1.0; break; }
+    }
+    if (rim < 0.5) {
+      const vec2 OFF8[8] = vec2[8](
+        vec2(2.0, 0.0), vec2(-2.0, 0.0), vec2(0.0, 2.0), vec2(0.0, -2.0),
+        vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0)
+      );
+      for (int i = 0; i < 8; i++) {
+        vec2 uv2 = vUv + OFF8[i] * texel;
         if (abs(texture2D(tColor, uv2).a - 0.5) < 0.1) {
-          if (gd(uv2) < d - 0.4) { rim = 1.0; break; }
+          if (gd(uv2) < dThr) { rim = 1.0; break; }
         }
       }
-      if (rim > 0.5) break;
     }
     col = mix(col, stickerColor, rim * sticker);
   }
@@ -257,17 +267,23 @@ void main(){
         for (int i = 0; i < 2; i++) {
           float fi = float(i);
           vec2 dv2 = (vUv - vec2(-0.2 + fi * 1.4, 1.25)) * vec2(asp, 1.0);
-          float r2 = dot(dv2, dv2);
-          if (r2 < 2.89) {
-            float an = atan(dv2.x, -dv2.y);
-            float sw = i == 0 ? shaftSw.x : shaftSw.y;
-            float beam = 1.0 - smoothstep(0.0, 0.1, abs(an - sw));
-            if (beam > 0.0) col += vec3(0.75, 0.9, 1.0) * beam * shaft.x * 0.5 * (1.0 - smoothstep(0.2, 1.7, sqrt(r2)));
+          vec2 sd = i == 0 ? shaftDir.xy : shaftDir.zw;
+          float along = dot(dv2, sd);
+          if (along > 0.0 && abs(dv2.x * sd.y - dv2.y * sd.x) < along * 0.101) {
+            float r2 = dot(dv2, dv2);
+            if (r2 < 2.89) {
+              float an = atan(dv2.x, -dv2.y);
+              float sw = i == 0 ? shaftSw.x : shaftSw.y;
+              float beam = 1.0 - smoothstep(0.0, 0.1, abs(an - sw));
+              if (beam > 0.0) col += vec3(0.75, 0.9, 0.85 + 0.15) * beam * shaft.x * 0.5 * (1.0 - smoothstep(0.2, 1.7, sqrt(r2)));
+            }
           }
         }
         float nz = vnoise(wp * 0.05 + vec2(atime * 0.02, 0.0));
-        float nh = smoothstep(0.55, 0.9, nz);
-        if (nh > 0.0) col += mix(vec3(1.0, 0.15, 0.5), vec3(0.1, 0.8, 1.0), vnoise(wp * 0.03 + 7.0)) * nh * shaft.x * 0.22;
+        if (nz > 0.55) {
+          float nh = smoothstep(0.55, 0.9, nz);
+          col += mix(vec3(1.0, 0.15, 0.5), vec3(0.1, 0.8, 1.0), vnoise(wp * 0.03 + 7.0)) * nh * shaft.x * 0.22;
+        }
       }
     }
   }
@@ -486,7 +502,7 @@ export class PixelRenderer {
     for (const t of this.rtColor.textures) t.generateMipmaps = false; // [0] colour (+ frame mask in alpha), [1] view-space normal
     this.rtColor.depthTexture = new THREE.DepthTexture(4, 4);
     this.rtColor.depthTexture.type = THREE.UnsignedIntType;
-    this.rtNormal = mk(THREE.UnsignedByteType, THREE.NearestFilter, true);
+    this.rtNormal = mk(THREE.UnsignedByteType, THREE.NearestFilter, false);
     this.rtComp = mk(THREE.UnsignedByteType, THREE.LinearFilter, false); // linear so the sharp-scaling filter can blend exactly one screen pixel on each seam
     this.rtCompB = mk(THREE.UnsignedByteType, THREE.LinearFilter, false);
     this.rtB1 = mk(THREE.HalfFloatType, THREE.LinearFilter, false);
@@ -505,7 +521,7 @@ export class PixelRenderer {
       sat: { value: 1 }, contrast: { value: 1 }, levels: { value: 40 }, ditherAmt: { value: 0.45 },
       sticker: { value: 0 }, stickerColor: { value: new THREE.Color(1.0, 0.94, 0.84) },
       atmo: { value: new THREE.Vector3() }, atmoColor: { value: new THREE.Color(0x3a5a50) }, camOff: { value: new THREE.Vector2() }, atime: { value: 0 }, ppuV: { value: 20 },
-      outlineSoft: { value: 1 }, cloud: { value: 0 }, shaft: { value: new THREE.Vector4(0, 1, 0, 0) }, shaftSw: { value: new THREE.Vector3(0.45, -0.45, 1.78) }, todTint: { value: new THREE.Color(1, 1, 1) },
+      outlineSoft: { value: 1 }, cloud: { value: 0 }, shaft: { value: new THREE.Vector4(0, 1, 0, 0) }, shaftSw: { value: new THREE.Vector3(0.45, -0.45, 1.78) }, shaftDir: { value: new THREE.Vector4(Math.sin(0.45), -Math.cos(0.45), Math.sin(-0.45), -Math.cos(-0.45)) }, todTint: { value: new THREE.Color(1, 1, 1) },
       pixOff: { value: new THREE.Vector2() }, outlineHue: { value: new THREE.Color(0.42, 0.2, 0.3) }, innerAmt: { value: 0.6 }, bgK: { value: new THREE.Vector2(0.92, 0.95) }, creaseK: { value: 1 },
     });
     this.finalMat = sm(FINAL_FRAG, {
@@ -558,9 +574,9 @@ export class PixelRenderer {
     this.renderer.setSize(W, H, false);
     const w = this.iw + 2, h = this.ih + 2;
     this.rtColor.setSize(w, h);
-    this.rtNormal.setSize(w, h);
+    if (!this.fxFlags.mrt) this.rtNormal.setSize(w, h);
     this.rtComp.setSize(w, h);
-    this.rtCompB.setSize(w, h);
+    if (this._hasUsedAlt) this.rtCompB.setSize(w, h);
     const bw = Math.max(2, w >> 1), bh = Math.max(2, h >> 1);
     this.rtB1.setSize(bw, bh);
     this.rtB2.setSize(bw, bh);
@@ -668,6 +684,11 @@ export class PixelRenderer {
       r.render(scene, cam);
 
       if (!this.fxFlags.mrt) { // the old second pass, kept for comparison
+        if (this.rtNormal.width !== this.rtColor.width || this.rtNormal.height !== this.rtColor.height || !this.rtNormal.depthBuffer) {
+          this.rtNormal.dispose();
+          this.rtNormal = new THREE.WebGLRenderTarget(this.rtColor.width, this.rtColor.height, { type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false });
+          this.rtNormal.texture.generateMipmaps = false;
+        }
         const bg = scene.background;
         scene.background = null;
         scene.overrideMaterial = this.normalMat;
@@ -723,6 +744,10 @@ export class PixelRenderer {
     if (alt && alt.r > 0) this._snapModels(alt.scene, dt);
     const fu = this.finalMat.uniforms;
     if (alt && alt.r > 0) {
+      this._hasUsedAlt = true;
+      if (this.rtCompB.width !== this.rtComp.width || this.rtCompB.height !== this.rtComp.height) {
+        this.rtCompB.setSize(this.rtComp.width, this.rtComp.height);
+      }
       const keep = this._look;
       this.applyLook(alt.look);
       this._scenePasses(alt.scene, this.rtCompB, false, 1);
@@ -948,7 +973,9 @@ export class PixelRenderer {
       cu.shaft.value.set(war ? 0.5 : 0.09 + 0.15 * L.todK, (sx + 0.0001) / sl, sy / sl, war ? 1 : 0);
       if (war) {
         const at = this.fx.time, tx = cu.texel.value;
-        cu.shaftSw.value.set(Math.sin(at * 0.23) * 0.6 + 0.45, Math.sin(at * 0.34 + 2.1) * 0.6 - 0.45, tx.x > 0 ? tx.y / tx.x : 1.78);
+        const sw0 = Math.sin(at * 0.23) * 0.6 + 0.45, sw1 = Math.sin(at * 0.34 + 2.1) * 0.6 - 0.45;
+        cu.shaftSw.value.set(sw0, sw1, tx.x > 0 ? tx.y / tx.x : 1.78);
+        cu.shaftDir.value.set(Math.sin(sw0), -Math.cos(sw0), Math.sin(sw1), -Math.cos(sw1));
       }
     } else cu.shaft.value.x = 0;
     L.update(dt, this.fx.time, t.x, t.y, t.z);

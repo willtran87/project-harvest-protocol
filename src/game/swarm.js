@@ -468,7 +468,7 @@ export class Swarm {
       if (e.mech.off) { lodMech(e.mech, 2); continue; }
       L.push(e);
     }
-    const near = this.war && LOD.near === 8 ? 2 : LOD.near, full = this.war && LOD.full === 10 ? 3 : LOD.full, mid = this.war && LOD.mid === 16 ? 6 : LOD.mid;
+    const near = this.war && LOD.near === 8 ? 2 : LOD.near, full = this.war && LOD.full === 10 ? 1 : LOD.full, mid = this.war && LOD.mid === 16 ? 4 : LOD.mid;
     if (!LOD.on || L.length <= full) { for (const e of L) lodMech(e.mech, 0); return; }
     for (const e of L) e._ld = (e.x - pl.x) * (e.x - pl.x) + (e.z - pl.z) * (e.z - pl.z) - (e.mech.lod ? 0 : 9); // a little stickiness, so two frames at the same range do not swap every pass
     L.sort((a, b) => a._ld - b._ld);

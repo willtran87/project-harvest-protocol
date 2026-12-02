@@ -25,8 +25,12 @@ export async function warmCss(ui, ms = 700) {
   if (done.has(key)) return 0;
   done.add(key);
   const t0 = performance.now(), box = document.createElement('div');
+  box.id = 'warmcss-box';
   box.setAttribute('aria-hidden', 'true');
   box.style.cssText = 'position:absolute;inset:0;opacity:0.004;pointer-events:none;z-index:2147483647;overflow:hidden';
+  const fastStyle = document.createElement('style');
+  fastStyle.textContent = '#warmcss-box, #warmcss-box *, #warmcss-box *::before, #warmcss-box *::after { animation-delay: 0s !important; animation-duration: 0.036s !important; transition-delay: 0s !important; transition-duration: 0.036s !important; }';
+  box.appendChild(fastStyle);
   // the opening (game/cine.js) has already put `flyover` on the body, which hides #hud outright (opacity 0): the copy would
   // then draw nothing and warm nothing. Lifted for the warm-up only; the loading screen still covers the real HUD.
   const B = document.body.classList, held = ['flyover', 'bosscard'].filter((c) => B.contains(c));
@@ -56,24 +60,26 @@ export async function warmCss(ui, ms = 700) {
     FLOATS.forEach((c, i) => { const d = document.createElement('div'); d.className = 'ft ' + c; d.textContent = '+12'; d.style.transform = `translate(${200 + i * 70}px, 300px) translate(-50%, -50%) scale(${0.7 + i * 0.1})`; d.style.opacity = '1'; fl.appendChild(d); });
     box.appendChild(fl);
     // the results overlay card (ui.showResult), so endMission at the close of a fight does not build its pipelines cold
-    const res = document.createElement('div'); res.className = 'overlay';
-    res.innerHTML = '<div class="panel card result thanks"><h1 class="h">Aa</h1><div class="subt">Bb</div><div class="thankrow"><div class="notes"><div class="stamp">Cc</div><div class="tnote"><i>Dd</i><span>Ee</span></div></div><div class="tipjar"><div class="jar"><div class="fill" style="height:50%"></div><span>+9</span></div></div></div><div class="rgot"><span class="rg new"><b>Aa</b>Bb</span><span class="rg gift"><b>Cc</b>Dd</span><span class="rg shop"><b>1</b>Ee</span></div><div class="lines"><span>Aa</span><span class="a">+9</span><span class="tot">Bb</span><span class="a tot">+9</span></div><div class="lines notes"><span class="mute">Cc</span><span class="a mute">1</span></div><div class="btns"><button class="btn">Dd</button></div></div>';
+    const res = document.createElement('div'); res.className = 'overlay res-ov win';
+    res.innerHTML = '<div class="panel card result thanks"><div class="res-kicker"><span>Aa</span><span>Bb</span></div><h1 class="h">Aa</h1><div class="subt">Bb</div><div class="war-brief"><b>Aa</b><span>Bb</span></div><div class="thankrow"><div class="notes"><div class="stamp">Cc</div><div class="tnote"><i>Dd</i><span>Ee</span></div></div><div class="tipjar"><div class="jar"><div class="fill" style="height:50%"></div><span>+9</span></div></div></div><div class="rgot"><span class="rg new"><b>Aa</b>Bb</span><span class="rg gift"><b>Cc</b>Dd</span><span class="rg shop"><b>1</b>Ee</span></div><div class="lines"><span>Aa</span><span class="a">+9</span><span class="tot">Bb</span><span class="a tot">+9</span></div><div class="lines notes"><span class="mute">Cc</span><span class="a mute">1</span></div><div class="btns"><button class="btn">Dd</button></div></div>';
     box.appendChild(res);
     ui.root.appendChild(box);
-    while (performance.now() - t0 < ms * 0.45) await frame();
+    const fast = ms >= 600;
+    const waitMs = (d) => { const start = performance.now(); return (async () => { while (performance.now() - start < d) await frame(); })(); };
+    await waitMs(fast ? 55 : ms * 0.45);
     // then the way play shows it: a slot that was recharging (not ready, meter part full) turns ready and flares in the same
     // frame. Measured: the dash slot doing exactly this stalled a frame 330-430 ms even after the flare above had been played.
     const slots = [...hud.querySelectorAll('.wslot')], meter = (s, w) => { const i = s.querySelector('.meter i'); if (i) i.style.width = w; };
     for (const s of slots) { s.classList.remove('ready', 'flare'); meter(s, '40%'); }
     await frame(); await frame();
     for (const s of slots) { s.classList.add('ready', 'flare'); meter(s, '100%'); }
-    const t1 = performance.now(); while (performance.now() - t1 < Math.max(450, ms * 0.55)) await frame();
+    await waitMs(fast ? 65 : Math.max(450, ms * 0.55));
     // last, the name cards over the play (ui.nameCard: a leader or boss coming into view, the district labels). A boss card
     // first shown mid-mission stalled a frame about 430 ms the same way.
     if (ui.cineEl) {
       const c = ui.cineEl.cloneNode(true); box.appendChild(c);
       const set = (k) => { c.className = k; const q = (s, t) => { const n = c.querySelector(s); if (n) n.textContent = t; }; q('.cn', 'Aa Bb'); q('.cs', 'Aa bb cc'); q('.lab', 'Aa bb'); const l = c.querySelector('.lab'); if (l) l.classList.add('in'); const sh = c.querySelector('.shutter'); if (sh) sh.classList.add('cut'); };
-      for (const [k, d] of /** @type {const} */ ([['boss inset', 300], ['boss inset out', 120], ['boss', 300], ['open', 250], ['open out', 120]])) { set(k); void c.offsetWidth; const t2 = performance.now(); while (performance.now() - t2 < d) await frame(); } // long enough for each card to be drawn past its 0.15 s delay
+      for (const [k, d] of /** @type {const} */ ([['boss inset', 48], ['boss inset out', 36], ['boss', 48], ['open', 48], ['open out', 36]])) { set(k); void c.offsetWidth; await waitMs(fast ? d : d * 5); }
     }
   } finally { box.remove(); for (const c of held) B.add(c); }
   return Math.round(performance.now() - t0);

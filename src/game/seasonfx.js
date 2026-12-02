@@ -15,10 +15,12 @@ export function hasAnyStatus(g, t) {
   return has(t, 'burn', now) || has(t, 'chill', now) || has(t, 'frozen', now) || has(t, 'shock', now) || has(t, 'sticky', now) || has(t, 'marked', now);
 }
 
+const _sfOut = { dmg: 1, crit: 0 };
+
 /** Multiplier & crit bonus for a hit from `modId` against `t`, accounting for `m_crunch` and `Prep & Plate` (`primer`) pairing.
  * @param {any} g @param {string | undefined} modId @param {any} t @param {boolean} [setGuardDrain] */
 export function seasonHitFactor(g, modId, t, setGuardDrain = true) {
-  if (!t || !t.alive) return { dmg: 1, crit: 0 };
+  if (!t || !t.alive) { _sfOut.dmg = 1; _sfOut.crit = 0; return _sfOut; }
   const pl = g.player, now = g.time || 0;
   let dmg = 1, crit = 0;
   if (modId === 'm_crunch') {
@@ -35,7 +37,9 @@ export function seasonHitFactor(g, modId, t, setGuardDrain = true) {
       crit += 0.08;
     }
   }
-  return { dmg, crit };
+  _sfOut.dmg = dmg;
+  _sfOut.crit = crit;
+  return _sfOut;
 }
 
 /** Cadence MARKED trigger for `m_umami` on rapid weapons & continuous beams.

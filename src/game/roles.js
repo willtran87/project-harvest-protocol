@@ -25,7 +25,7 @@ import { epLobOpts } from './enemyproj.js';
 
 // ?roles=off in the address plays as it did before these jobs existed, for before-and-after measurement on one build
 export const ROLES_OFF = typeof window !== 'undefined' && !!window.location && /[?&]roles=off/.test(window.location.search);
-if (DEBUG && typeof window !== 'undefined') /** @type {any} */ (window).__hpRoles = { SIEGE, SUPPRESS, SNIPE, ROLE }; // on localhost or with ?debug: the knob tables, for tests and captures
+if (DEBUG && typeof window !== 'undefined') /** @type {any} */ (window).__hpRoles = { get SIEGE() { return SIEGE; }, get SUPPRESS() { return SUPPRESS; }, get SNIPE() { return SNIPE; }, get ROLE() { return ROLE; } }; // on localhost or with ?debug: the knob tables, for tests and captures
 const war = () => Theme.idx === 1;
 const hyp = Math.hypot;
 const _v = new THREE.Vector3(), _o = { x: 0, z: 0 };

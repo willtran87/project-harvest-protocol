@@ -30,7 +30,13 @@ if (DEBUG && typeof window !== 'undefined') window.__hpSep = sepStats; // read b
 
 const isFrame = (o) => { for (let p = o; p; p = p.parent) if (p.userData && p.userData.mech) return true; return false; };
 
-// every flat top of one mesh, by height: { y, area, cells:Set, mesh, ... }
+const GRID = 512, HALF_G = 256;
+const _cellStamp = new Int32Array(GRID * GRID);
+const _topY = new Float32Array(GRID * GRID);
+const _topStamp = new Int32Array(GRID * GRID);
+let _stampSeq = 1;
+
+// every flat top of one mesh, by height: { y, area, cells:number[], info }
 function tops(o, both, out, info) {
   const g = o.geometry, pos = g.attributes.position, idx = g.index, e = o.matrixWorld.elements, tri = idx ? idx.count / 3 : pos.count / 3;
   if (tri > 300000) return;
@@ -43,12 +49,26 @@ function tops(o, both, out, info) {
     const ar = ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])) / 2; // > 0 faces up
     if ((both ? Math.abs(ar) : ar) < 1e-5) continue;
     const k = Math.round(a[1] * 2e4); let h = H.get(k);
-    if (!h) H.set(k, (h = { y: k / 2e4, area: 0, cells: new Set(), info }));
+    if (!h) H.set(k, (h = { y: k / 2e4, area: 0, cells: /** @type {number[]} */ ([]), stamp: ++_stampSeq, info }));
     h.area += Math.abs(ar);
-    if (h.cells.size < 120000) {
+    if (h.cells.length < 120000) {
       const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / CELL), x1 = Math.floor((Math.max(a[0], b[0], c[0]) - 1e-6) / CELL);
       const z0 = Math.floor(Math.min(a[2], b[2], c[2]) / CELL), z1 = Math.floor((Math.max(a[2], b[2], c[2]) - 1e-6) / CELL);
-      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) h.cells.add((x + 2048) * 4096 + (z + 2048));
+      const st = h.stamp;
+      for (let x = x0; x <= x1; x++) {
+        const gx = x + HALF_G;
+        if (gx < 0 || gx >= GRID) continue;
+        const row = gx * GRID;
+        for (let z = z0; z <= z1; z++) {
+          const gz = z + HALF_G;
+          if (gz < 0 || gz >= GRID) continue;
+          const ci = row + gz;
+          if (_cellStamp[ci] !== st) {
+            _cellStamp[ci] = st;
+            h.cells.push(ci);
+          }
+        }
+      }
     }
   }
   for (const h of H.values()) out.push(h);
@@ -59,7 +79,10 @@ export function separateFlats(scene) {
   const t0 = performance.now();
   scene.updateMatrixWorld(true);
   const entries = [];
+  /** @type {Map<THREE.BufferGeometry, number>} */
+  const geoUsers = new Map();
   scene.traverse((o) => {
+    if (o.geometry) geoUsers.set(o.geometry, (geoUsers.get(o.geometry) || 0) + 1);
     if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isSprite || !o.geometry || !o.geometry.attributes.position || o.layers.mask === 0) return;
     for (let p = o; p; p = p.parent) if (p.visible === false) return;
     if (isFrame(o)) return; // frames move and are rebuilt; they are not floor
@@ -69,14 +92,21 @@ export function separateFlats(scene) {
   });
   // order: by height; on a tie a see-through layer first (under), then the larger first (the smaller sits on top)
   entries.sort((p, q) => (p.y - q.y) || ((p.info.solid ? 1 : 0) - (q.info.solid ? 1 : 0)) || (q.area - p.area));
-  const top = new Map(); // ground cell -> highest new height of anything placed there so far
+  const passStamp = ++_stampSeq;
   let maxRaise = 0;
   for (const h of entries) {
     let ny = h.y;
-    for (const c of h.cells) { const t = top.get(c); if (t !== undefined && t + GAP > ny) ny = t + GAP; }
+    const cells = h.cells, clen = cells.length;
+    for (let i = 0; i < clen; i++) {
+      const c = cells[i];
+      if (_topStamp[c] === passStamp && _topY[c] + GAP > ny) ny = _topY[c] + GAP;
+    }
     if (ny - h.y > MAXRAISE) ny = h.y + MAXRAISE;
     if (ny > h.y + 1e-7) { h.info.raise.set(Math.round(h.y * 2e4), ny - h.y); maxRaise = Math.max(maxRaise, ny - h.y); }
-    for (const c of h.cells) { const t = top.get(c); if (t === undefined || ny > t) top.set(c, ny); }
+    for (let i = 0; i < clen; i++) {
+      const c = cells[i];
+      if (_topStamp[c] !== passStamp || ny > _topY[c]) { _topStamp[c] = passStamp; _topY[c] = ny; }
+    }
   }
   // move the vertices: each vertex sitting at a raised height of its mesh goes up by that mesh's raise for that height
   const done = new Set(); let raised = 0, meshes = 0;
@@ -85,8 +115,8 @@ export function separateFlats(scene) {
     const info = h.info; if (!info.raise.size || done.has(info)) continue; done.add(info);
     const o = info.o; let g = o.geometry;
     if (g.userData.__sharedChecked !== o) { // a geometry used by more than one mesh is copied before it is changed
-      let users = 0; scene.traverse((q) => { if (q.geometry === g) users++; });
-      if (users > 1) { g = g.clone(); o.geometry = g; }
+      const users = geoUsers.get(g) || 0;
+      if (users > 1) { geoUsers.set(g, users - 1); g = g.clone(); o.geometry = g; geoUsers.set(g, 1); }
       g.userData.__sharedChecked = o;
     }
     const pos = g.attributes.position, e = o.matrixWorld.elements;

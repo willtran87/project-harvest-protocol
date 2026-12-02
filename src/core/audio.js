@@ -71,6 +71,7 @@ export class AudioSys {
     /** @type {DelayNode} */ this.delay = /** @type {any} */ (undefined);
     /** @type {AudioBuffer} */ this.noiseBuf = /** @type {any} */ (undefined);
     /** @type {StereoPannerNode[] | null} */ this.pans = /** @type {any} */ (undefined);
+    /** @type {Map<string, BiquadFilterNode>} */ this._musFilters = new Map();
     /** @type {any[] | null} */ this.bedNodes = /** @type {any} */ (undefined);
     /** @type {GainNode | null} */ this.murG = /** @type {any} */ (undefined);
     /** @type {GainNode | null} */ this.ambG = /** @type {any} */ (undefined);
@@ -238,6 +239,33 @@ export class AudioSys {
     g.gain.linearRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
+  _takePan(pan, dest) {
+    const ctx = this.ctx;
+    if (!ctx || !this.pans || !ctx.createStereoPanner) return null;
+    const pn = this.pans.pop() || ctx.createStereoPanner();
+    pn.pan.value = pan;
+    pn.connect(dest);
+    return pn;
+  }
+  _freePan(/** @type {StereoPannerNode | null} */ pn) {
+    if (!pn || !this.pans) return;
+    try { pn.disconnect(); } catch { /* disconnected */ }
+    if (this.pans.length < 32) this.pans.push(pn);
+  }
+  _musFilter(/** @type {BiquadFilterType} */ type, /** @type {number} */ freq) {
+    const ctx = /** @type {AudioContext} */ (this.ctx);
+    const k = type + ':' + Math.round(freq);
+    let f = this._musFilters.get(k);
+    if (!f) {
+      f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.connect(this.mus);
+      this._musFilters.set(k, f);
+    }
+    return f;
+  }
+
   /** @param {OscillatorType} type @param {number} f0 @param {number} f1 @param {number} dur @param {number} gain
    *  @param {{ t?: number, dest?: AudioNode | null, attack?: number, lp?: number, wet?: number }} [opts] */
   tone(type, f0, f1, dur, gain, { t = 0, dest, attack = 0.004, lp, wet = 0 } = {}) {
@@ -249,7 +277,6 @@ export class AudioSys {
     }
     const at = ctx.currentTime + t;
     const o = ctx.createOscillator(); o.type = type;
-    if (isSfx) { this.live++; o.onended = () => { this.live--; }; }
     o.frequency.setValueAtTime(Math.max(20, f0), at);
     if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
     const g = ctx.createGain();
@@ -258,11 +285,19 @@ export class AudioSys {
     const effLp = isSfx && this._distLp > 0 ? (lp ? Math.min(lp, this._distLp) : this._distLp) : lp;
     if (effLp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = effLp; o.connect(f); node = f; }
     node.connect(g);
-    if (isSfx && this._pan !== null && ctx.createStereoPanner) {
-      const pn = ctx.createStereoPanner(); pn.pan.value = this._pan;
-      g.connect(pn); pn.connect(dest || this.sfx);
+    /** @type {StereoPannerNode | null} */
+    let pn = null;
+    const outDest = dest || this.sfx;
+    if (isSfx && this._pan !== null) {
+      pn = this._takePan(this._pan, outDest);
+      if (pn) g.connect(pn);
+      else g.connect(outDest);
     } else {
-      g.connect(dest || this.sfx);
+      g.connect(outDest);
+    }
+    if (isSfx) {
+      this.live++;
+      o.onended = () => { this.live--; if (pn) this._freePan(pn); };
     }
     if (wet > 0 && this.delay) {
       const wg = ctx.createGain(); wg.gain.value = wet;
@@ -281,7 +316,6 @@ export class AudioSys {
     }
     const at = ctx.currentTime + t;
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
-    if (isSfx) { this.live++; s.onended = () => { this.live--; }; }
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
     const c0 = isSfx && this._distLp > 0 && type === 'lowpass' ? Math.min(f0, this._distLp) : f0;
     f.frequency.setValueAtTime(c0, at);
@@ -294,11 +328,19 @@ export class AudioSys {
       f.connect(air); tail = air;
     }
     s.connect(f); tail.connect(g);
-    if (isSfx && this._pan !== null && ctx.createStereoPanner) {
-      const pn = ctx.createStereoPanner(); pn.pan.value = this._pan;
-      g.connect(pn); pn.connect(dest || this.sfx);
+    /** @type {StereoPannerNode | null} */
+    let pn = null;
+    const outDest = dest || this.sfx;
+    if (isSfx && this._pan !== null) {
+      pn = this._takePan(this._pan, outDest);
+      if (pn) g.connect(pn);
+      else g.connect(outDest);
     } else {
-      g.connect(dest || this.sfx);
+      g.connect(outDest);
+    }
+    if (isSfx) {
+      this.live++;
+      s.onended = () => { this.live--; if (pn) this._freePan(pn); };
     }
     if (wet > 0 && this.delay) {
       const wg = ctx.createGain(); wg.gain.value = wet;
@@ -658,8 +700,8 @@ export class AudioSys {
     this._mnote('sine', midi + 19, t, 0.25, gain * 0.2, { attack: 0.002 });
   }
   _reed(midi, t, dur, gain) {
-    const ctx = /** @type {AudioContext} */ (this.ctx);
-    for (const det of [-5, 6]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(f); f.connect(g); g.connect(this.mus); o.start(t); o.stop(t + dur + 0.05); }
+    const ctx = /** @type {AudioContext} */ (this.ctx), f = this._musFilter('lowpass', 1100);
+    for (const det of [-5, 6]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(f); o.start(t); o.stop(t + dur + 0.05); }
   }
   _horn(midi, t, dur, gain) {
     const ctx = /** @type {AudioContext} */ (this.ctx), o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(midi);
@@ -681,19 +723,23 @@ export class AudioSys {
     const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(midi);
     const g = ctx.createGain();
     this._env(g, t, attack, dur, gain);
-    /** @type {AudioNode} */ let n = o;
-    if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
-    n.connect(g); g.connect(this.mus);
-    if (wet) g.connect(this.delay);
+    if (lp && !wet) {
+      o.connect(g);
+      g.connect(this._musFilter('lowpass', lp));
+    } else {
+      /** @type {AudioNode} */ let n = o;
+      if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
+      n.connect(g); g.connect(this.mus);
+      if (wet) g.connect(this.delay);
+    }
     o.start(t); o.stop(t + dur + attack + 0.1);
   }
   /** @param {number} t @param {number} dur @param {number} gain @param {number} f0 @param {BiquadFilterType} [type] */
   _mnoise(t, dur, gain, f0, type = 'highpass') {
     const ctx = /** @type {AudioContext} */ (this.ctx);
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = f0;
     const g = ctx.createGain(); this._env(g, t, 0.002, dur, gain);
-    s.connect(f); f.connect(g); g.connect(this.mus);
+    s.connect(g); g.connect(this._musFilter(type, f0));
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
   _schedule() { scheduleMusic(this); }

@@ -17,7 +17,38 @@ const mix = (a, b, t) => {
 
 export const TEX_UNITS = 8; // world units covered by one texture repeat
 
+const MAX_TEX_CACHE = 160;
+/** @type {Map<string, { tex: THREE.CanvasTexture, origDispose: () => void }>} */
+const _texCache = new Map();
+
+/** @param {string} key @param {() => THREE.CanvasTexture} make */
+function cachedTex(key, make) {
+  const hit = _texCache.get(key);
+  if (hit) {
+    _texCache.delete(key);
+    _texCache.set(key, hit);
+    return hit.tex;
+  }
+  const tex = make();
+  const origDispose = tex.dispose.bind(tex);
+  tex.dispose = () => {};
+  if (_texCache.size >= MAX_TEX_CACHE) {
+    const oldestKey = _texCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const old = _texCache.get(oldestKey);
+      _texCache.delete(oldestKey);
+      if (old) old.origDispose();
+    }
+  }
+  _texCache.set(key, { tex, origDispose });
+  return tex;
+}
+
 export function groundTexture(style, cols, seed = 1) {
+  return cachedTex(`g|${style}|${cols.join(',')}|${seed}`, () => _groundTexture(style, cols, seed));
+}
+
+function _groundTexture(style, cols, seed = 1) {
   const S = 128;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
@@ -155,6 +186,9 @@ function inkTexture(cv, repeat) {
 }
 export const FLOOR_KINDS = ['herring', 'hex', 'checker', 'plank', 'mosaic', 'brick', 'grate', 'hazard', 'scallop', 'star'];
 export function floorPattern(kind, cols, seed = 1) {
+  return cachedTex(`fp|${kind}|${cols.join(',')}|${seed}`, () => _floorPattern(kind, cols, seed));
+}
+function _floorPattern(kind, cols, seed = 1) {
   const S = 64, [cv, g] = inkCanvas(S), rng = makeRng(seed * 4093 + 3), [a, b] = cols;
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
   const A = css(a), B = css(b);
@@ -171,6 +205,9 @@ export function floorPattern(kind, cols, seed = 1) {
   return inkTexture(cv, true);
 }
 export function decalTexture(kind, cols, seed = 1) {
+  return cachedTex(`dc|${kind}|${cols.join(',')}|${seed}`, () => _decalTexture(kind, cols, seed));
+}
+function _decalTexture(kind, cols, seed = 1) {
   const S = 32, [cv, g] = inkCanvas(S), rng = makeRng(seed * 2221 + 9), [a, b] = cols;
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
   const A = css(a), B = css(b);

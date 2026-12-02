@@ -27,7 +27,7 @@ const mapThumbCache = new Map();
 const portraitUrlCache = new Map();
 /** @type {HTMLCanvasElement | null} */
 let portCanvas = null;
-/** @type {Array<() => boolean>} */
+/** @type {Array<() => boolean | 'more'>} */
 const jThumbQueue = [];
 let jThumbRaf = 0;
 
@@ -35,18 +35,26 @@ function pumpJournalThumbs() {
   if (jThumbRaf || !jThumbQueue.length) return;
   jThumbRaf = requestAnimationFrame(() => {
     jThumbRaf = 0;
+    const t0 = performance.now();
     while (jThumbQueue.length) {
-      const job = jThumbQueue.shift();
-      if (job && job()) break;
+      const job = jThumbQueue[0];
+      if (!job) { jThumbQueue.shift(); continue; }
+      const res = job();
+      if (res === 'more') {
+        if (performance.now() - t0 >= 4.0) break;
+        continue;
+      }
+      jThumbQueue.shift();
+      if (res || performance.now() - t0 >= 4.0) break;
     }
     if (jThumbQueue.length) pumpJournalThumbs();
   });
 }
 
 /**
- * Enqueue a progressive 1-per-rAF thumbnail render job by unique key.
+ * Enqueue a progressive 1-per-rAF (or time-sliced) thumbnail render job by unique key.
  * @param {string} qk
- * @param {() => boolean} fn
+ * @param {() => boolean | 'more'} fn
  * @param {boolean} [priority=false]
  */
 function enqueueJournalThumb(qk, fn, priority = false) {
@@ -95,7 +103,7 @@ function buildStillThumbNow(pieceKey, layer) {
         }
       });
       for (const o of prune) { if (o.parent) o.parent.remove(o); }
-      url = objThumb(built.root, { size: 156, yaw: 0.58, pitch: 0.36, bg: '#06040b' });
+      url = objThumb(built.root, { size: 156, yaw: 0.58, pitch: 0.36, bg: '#06040b', fmt: 'image/webp', q: 0.9 });
       built.dispose();
     }
   } catch {

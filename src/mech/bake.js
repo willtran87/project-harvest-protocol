@@ -149,11 +149,11 @@ export function lodMech(mech, lod) {
   for (const sm of S.meshes) {
     const U = sm.userData; if (U.cs0 === undefined) { U.cs0 = sm.castShadow; U.aux = !sm.castShadow && sm.material !== mech.mat && !!sm.material.isMeshToonMaterial; }
     sm.castShadow = lod || mech.off ? false : U.cs0;
-    if (U.aux) sm.visible = !lod;
+    sm.visible = !mech.off && (!U.aux || !lod);
   }
   if (W) {
-    if (W.mesh) W.mesh.visible = !lod;
-    if (W.glow) W.glow.visible = !lod;
+    if (W.mesh) W.mesh.visible = !mech.off && !lod;
+    if (W.glow) W.glow.visible = !mech.off && !lod;
   }
 }
 

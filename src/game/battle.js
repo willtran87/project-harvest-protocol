@@ -1,5 +1,6 @@
 // @ts-check
 // One mission in play: world, player, hostiles, objectives, camera.
+export { toggleOverlay } from './layout.js';
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
 import { ECON, DIFFICULTY } from '../core/save.js';
@@ -286,9 +287,25 @@ export class Battle {
       const mayDecoy = !!(this.player.sg && (this.player.sg.ginger_decoy || this.player.sg.decoy)) || lo.pilot === 'p_giraffe' || lo.bl === 'b_decoy' || lo.br === 'b_decoy';
       if (mayDecoy) this.frames.stock('decoy', lo, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1);
     }
-    if (this.frames) { yield 'frames'; try { for (const k of this.frames.prebuildSteps()) yield 'frames'; } catch (e) { report('battle:framesPrebuild', e); } } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, one per turn of the page
+    if (this.frames) {
+      yield 'frames';
+      try {
+        let tf = performance.now();
+        for (const _k of this.frames.prebuildSteps()) {
+          if (performance.now() - tf > 18) { yield 'frames'; tf = performance.now(); }
+        }
+      } catch (e) { report('battle:framesPrebuild', e); }
+    } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, batched per frame
     if (!this.bare && this.tactics && !this.tactics.miniMade) { this.tactics.miniMade = true; try { this.tactics.spawnMini(); } catch (e) { report('battle:spawnMini', e); } } // the mission's sleeping mini-boss and its berth, built here rather than 0.3 s into the fly-over
-    if (this.remains && this.remains.prepSteps) { try { for (const k of this.remains.prepSteps()) yield 'frames'; } catch (e) { report('battle:remainsPrep', e); } } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
+    if (this.remains && this.remains.prepSteps) {
+      try {
+        let tf = performance.now();
+        for (const _k of this.remains.prepSteps()) {
+          if (performance.now() - tf > 18) { yield 'frames'; tf = performance.now(); }
+        }
+      } catch (e) { report('battle:remainsPrep', e); }
+    } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
+    if (this.world && this.world.flushNav) this.world.flushNav();
     const fastStart = this.bare && !!this.app.skipCine;
     this.player.y = fastStart ? 0 : 36;
     for (let k = 0; k < 5; k++) {
@@ -535,7 +552,19 @@ export class Battle {
           for (const o of W.obstacles) if (o.alive && o !== cv.ob && o.hp !== undefined && Math.abs(o.x - cv.x) < o.hx + 2.2 && Math.abs(o.z - cv.z) < o.hz + 2.4) { if (o.explosive || o.trigger) { if (o.hp < 1e8) W.removeObstacle(o); } else g.damageObstacle(o, 999); }
           if (Math.random() < dt * 10) g.fx.dust(cv.x - q.dx * 2.4 + rand(-1.2, 1.2), cv.z - q.dz * 2.4, 1, 0.3, 1.5);
         }
-        O.navT -= dt; if (O.navT <= 0) { O.navT = 0.8; const q = O.dir || segs[0]; W.rebuildNav(); W.computeFlow(this.goalFlow, cv.x - q.dz * 2.6, cv.z + q.dx * 2.6); }
+        O.navT -= dt;
+        if (O.navT <= 0) {
+          O.navT = 0.8;
+          const q = O.dir || segs[0];
+          const fx0 = cv.x - q.dz * 2.6, fz0 = cv.z + q.dx * 2.6;
+          const cellKey = ((Math.round(fx0 * 0.5) + 512) << 11) | (Math.round(fz0 * 0.5) + 512);
+          if (W.navWant) { W.rebuildNav(); O.flowKey = -1; }
+          if (O.flowKey !== cellKey || this._goalFlowDirty) {
+            O.flowKey = cellKey;
+            this._goalFlowDirty = false;
+            W.computeFlow(this.goalFlow, fx0, fz0);
+          }
+        }
         { const want = go ? 0 : foe ? 1 : 2; O.sayT = (O.sayT || 0) - dt; if (want !== O.say && O.sayT <= 0) { O.say = want; O.sayT = 1.5; } } // the panel holds a line at least 1.5 s (it used to flip several times a second: guide-fix)
         O.text = tx(O.say === 1 ? ['Clear the float!', 'CONVOY BLOCKED'] : O.say === 2 ? ['Stay beside the float', 'CONVOY HALTED // CLOSE UP'] : this.mission.goal);
         O.progress = O.d / total; O.sub = Math.round(O.progress * 100) + '%';
@@ -767,22 +796,48 @@ export class Battle {
     const sx = Math.sin(ang), sz = Math.cos(ang);
     let dist = this.world.rayHit(x, z, sx, sz, range);
     let ob = this.world.ray.ob;
-    let wallE = null; if (team === 0 && this.tactics && this.tactics.wallHit) { const wb = this.tactics.wallHit(x, z, sx, sz, dist); if (wb) { dist = Math.max(0.2, wb.t); ob = null; wallE = wb.e; } } // seam (cmb-squads): a linked shield wall stops a straight beam from its front; it lands on the nearest bearer (formations.js)
+    let wallE = null; if (team === 0 && this.tactics && this.tactics.wallHit) { const wb = this.tactics.wallHit(x, z, sx, sz, dist); if (wb) { dist = Math.max(0.2, wb.t); ob = null; wallE = wb.e; } }
     const w = opts.width ?? 0.3;
     const list = team === 0 ? this.enemyTargets : this.allyTargets;
-    const found = [];
-    for (const t of list) {
+    if (!opts.pierce) {
+      let bestT = null, bestU = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t.alive || t.untargetable) continue;
+        const tx_ = t.x - x, tz_ = t.z - z;
+        const u = tx_ * sx + tz_ * sz;
+        if (u < -t.radius || u > dist + t.radius || u >= bestU) continue;
+        const cx = tx_ - sx * u, cz = tz_ - sz * u;
+        if (cx * cx + cz * cz < (t.radius + w) ** 2) { bestU = u; bestT = t; }
+      }
+      /** @type {any[]} */
+      const hits = [];
+      if (bestT) { dist = Math.max(0.2, bestU - bestT.radius * 0.6); hits.push(bestT); ob = null; }
+      else if (wallE) hits.push(wallE);
+      return { dist, hits, ob };
+    }
+    const found = this._hsFound || (this._hsFound = []);
+    const pool = this._hsPool || (this._hsPool = []);
+    found.length = 0;
+    let pi = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
       if (!t.alive || t.untargetable) continue;
       const tx_ = t.x - x, tz_ = t.z - z;
       const u = tx_ * sx + tz_ * sz;
       if (u < -t.radius || u > dist + t.radius) continue;
       const cx = tx_ - sx * u, cz = tz_ - sz * u;
-      if (cx * cx + cz * cz < (t.radius + w) ** 2) found.push({ t, u });
+      if (cx * cx + cz * cz < (t.radius + w) ** 2) {
+        let rec = pool[pi++];
+        if (!rec) pool.push(rec = { t: null, u: 0 });
+        rec.t = t; rec.u = u;
+        found.push(rec);
+      }
     }
     found.sort((a, b) => a.u - b.u);
-    let hits = found.map((f) => f.t);
-    if (!opts.pierce && found.length) { dist = Math.max(0.2, found[0].u - found[0].t.radius * 0.6); hits = [found[0].t]; ob = null; }
-    if (wallE && !hits.includes(wallE) && (opts.pierce || !hits.length)) hits.push(wallE);
+    const hits = new Array(found.length);
+    for (let i = 0; i < found.length; i++) hits[i] = found[i].t;
+    if (wallE && !hits.includes(wallE)) hits.push(wallE);
     return { dist, hits, ob };
   }
 
@@ -796,8 +851,16 @@ export class Battle {
     return best;
   }
   enemiesNear(x, z, r, n) {
-    return this.enemyTargets.filter((t) => t.alive && !t.untargetable && Math.hypot(t.x - x, t.z - z) < r)
-      .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n);
+    const r2 = r * r, tmp = this._nearTmp || (this._nearTmp = []);
+    tmp.length = 0;
+    for (let i = 0; i < this.enemyTargets.length; i++) {
+      const t = this.enemyTargets[i];
+      if (!t.alive || t.untargetable) continue;
+      const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+      if (d2 < r2) { t._nd2 = d2; tmp.push(t); }
+    }
+    if (tmp.length > 1) tmp.sort((a, b) => a._nd2 - b._nd2);
+    return n !== undefined ? tmp.slice(0, n) : tmp.slice();
   }
 
   dropScrap(x, z, v, raw) { if (this.bare) return; this.pickups.drop(x, z, fieldCoins(this, v, ECON.field, raw)); } // raw: a bounty, paid in full. Ordinary drops are thinned and budgeted per mission (data/economy.js) // ECON.field: there are many more defeats on the larger levels; coins per defeat come down so a mission pays about what it did

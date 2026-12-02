@@ -30,19 +30,26 @@ function build() {
   for (const ev of ['pointerdown', 'mousedown', 'keydown']) el.addEventListener(ev, (e) => e.stopPropagation());
 }
 
+let raf = 0;
 function tick() {
+  raf = 0;
+  if (!el || el.style.display === 'none') return;
   const now = performance.now();
   worst = Math.max(worst, now - prev); prev = now; frames++;
   if (now - last >= 500) {
-    if (el && el.style.display !== 'none') fpsEl.textContent = `${Math.round((frames * 1000) / (now - last))} fps / worst ${worst.toFixed(0)} ms`;
+    if (fpsEl) fpsEl.textContent = `${Math.round((frames * 1000) / (now - last))} fps / worst ${worst.toFixed(0)} ms`;
     frames = 0; last = now; worst = 0;
   }
-  requestAnimationFrame(tick);
+  raf = requestAnimationFrame(tick);
 }
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Backquote') return;
   if (!el) build();
-  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  const open = el.style.display === 'none';
+  el.style.display = open ? 'block' : 'none';
+  if (open && !raf) {
+    frames = 0; worst = 0; last = prev = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
 });
-requestAnimationFrame(tick);

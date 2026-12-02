@@ -8,7 +8,7 @@ import { report } from '../core/report.js';
 import { MISSIONS, THREAT_NAMES } from '../data/missions.js';
 import { ARENAS } from '../game/arenas.js';
 import { ENEMY_DEFS } from '../game/enemies.js';
-import { makeShape, SHAPE_OF, DISTRICT_NAMES } from '../game/world.js';
+import { makeShape, SHAPE_OF, DISTRICT_NAMES } from '../game/world-shapes.js';
 import { borderFor } from '../data/borders.js';
 import { PARTS, computeStats } from '../mech/parts.js';
 import { PILOTS, applyMods } from '../mech/mods.js';
@@ -17,7 +17,7 @@ import { ECON, DIFFICULTY } from '../core/save.js';
 import { ECONOMY, SLOT_NAME, diffFor, rewardsFor, cardsFor, goalsOf, secondOpen, secondOn, setSecond } from '../data/economy.js';
 import { MODS } from '../mech/mods.js';
 import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
-import { thumb, frameThumb, objThumb, shootSpinStrip } from './thumbs.js';
+import { thumb, madeThumb, frameThumb, objThumb, shootSpinStrip, shootSpinStripSteps } from './thumbs.js';
 import { Mech } from '../mech/mech.js';
 import { enemyPal } from '../game/enemies.js';
 import { buildHostile } from '../game/hvehicles.js';
@@ -112,23 +112,48 @@ function optsOf(m) { // the same options a battle builds its level with (src/gam
 }
 // the quarter names a level build would give (src/game/world.js): [market name, war name] per district of the footprint
 function quarterNames(m, n) { const names = DISTRICT_NAMES[m.place] || DISTRICT_NAMES[m.arena] || DISTRICT_NAMES.patio, out = []; for (let i = 0; i < n; i++) { const nm = names[i === 0 ? 0 : 1 + ((i - 1 + m.seed) % (names.length - 1))] || names[i % names.length]; out.push([nm[0], nm[1]]); } return out; }
+const previewN = 168;
+/** @type {HTMLCanvasElement | null} */
+let previewCv = null;
+/** @type {CanvasRenderingContext2D | null} */
+let previewCx = null;
+/** @type {ImageData | null} */
+let previewImg = null;
+/** @type {Uint8Array | null} */
+let previewLand = null;
+
 export function levelPreview(m, sv, rec) {
   const ti = Theme.idx ? 1 : 0, key = m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
   if (mapCache.has(key)) return mapCache.get(key);
   let out = { url: '', kind: '', edge: 'town', spans: 0, quarters: /** @type {any[]} */ ([]), pins: /** @type {any[]} */ ([]), bar: 20, goals: 0, gates: {}, tram: false };
   try {
     const A = ARENAS[m.arena], half = A.half, opts = optsOf(m), kind = opts.shape || SHAPE_OF[opts.layout] || 'trail';
-    const S = makeShape(kind, half, m.seed, opts), P = PAL[ti], N = 168, R = half + 16, cv = document.createElement('canvas');
-    cv.width = cv.height = N; const cx = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d')), img = cx.createImageData(N, N), d = img.data, land = new Uint8Array(N * N);
-    const sdL = S.sdLand || S.sd, D = S.districts || [];
-    const put = (i, c, k = 1) => { d[i * 4] = c[0] * k; d[i * 4 + 1] = c[1] * k; d[i * 4 + 2] = c[2] * k; d[i * 4 + 3] = 255; };
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = ((i + 0.5) / N * 2 - 1) * R, z = ((j + 0.5) / N * 2 - 1) * R, s = S.sd(x, z), l = sdL(x, z), q = j * N + i, chk = ((i >> 1) + (j >> 1)) & 1;
-      if (l > 0.6) { let c = P.land; for (let n = 0; n < D.length; n++) { const dq = D[n]; if ((x - dq.x) * (x - dq.x) + (z - dq.z) * (z - dq.z) < dq.r * dq.r) { c = P.tint[n % P.tint.length]; break; } } put(q, c, chk ? 1 : 0.965); land[q] = 1; }
-      else if (s > 0.6) { put(q, P.span, (i + j) % 3 ? 1 : 0.8); land[q] = 2; }
-      else if (S.edge === 'water') put(q, l > -5 ? P.shallow : P.water, ((i * 3 + j * 5) % 11) ? 1 : 1.12);
-      else if (S.edge === 'town') put(q, ((i >> 2) + (j >> 2)) % 3 === 0 && l < -3 ? P.roof : P.town, chk ? 1 : 0.94);
-      else put(q, P.cliff, (i + j) % 4 ? 1 : 0.85);
+    const S = makeShape(kind, half, m.seed, opts), P = PAL[ti], N = previewN, R = half + 16;
+    if (!previewCv) {
+      previewCv = document.createElement('canvas');
+      previewCv.width = previewCv.height = N;
+      previewCx = /** @type {CanvasRenderingContext2D} */ (previewCv.getContext('2d'));
+      previewImg = previewCx.createImageData(N, N);
+      previewLand = new Uint8Array(N * N);
+    }
+    const cv = previewCv, cx = /** @type {CanvasRenderingContext2D} */ (previewCx), img = /** @type {ImageData} */ (previewImg), d = img.data, land = /** @type {Uint8Array} */ (previewLand);
+    land.fill(0);
+    const sdL = S.sdLand || S.sd, sameSd = sdL === S.sd, D = S.districts || [], dLen = D.length;
+    const put = (i, c, k = 1) => { const idx = i * 4; d[idx] = c[0] * k; d[idx + 1] = c[1] * k; d[idx + 2] = c[2] * k; d[idx + 3] = 255; };
+    const invN = (2 * R) / N;
+    for (let j = 0; j < N; j++) {
+      const z = (j + 0.5) * invN - R, jChk = j >> 1, jTown = j >> 2;
+      for (let i = 0; i < N; i++) {
+        const x = (i + 0.5) * invN - R, s = S.sd(x, z), l = sameSd ? s : sdL(x, z), q = j * N + i, chk = ((i >> 1) + jChk) & 1;
+        if (l > 0.6) {
+          let c = P.land;
+          for (let n = 0; n < dLen; n++) { const dq = D[n], dx = x - dq.x, dz = z - dq.z; if (dx * dx + dz * dz < dq.r * dq.r) { c = P.tint[n % P.tint.length]; break; } }
+          put(q, c, chk ? 1 : 0.965); land[q] = 1;
+        } else if (s > 0.6) { put(q, P.span, (i + j) % 3 ? 1 : 0.8); land[q] = 2; }
+        else if (S.edge === 'water') put(q, l > -5 ? P.shallow : P.water, ((i * 3 + j * 5) % 11) ? 1 : 1.12);
+        else if (S.edge === 'town') put(q, ((i >> 2) + jTown) % 3 === 0 && l < -3 ? P.roof : P.town, chk ? 1 : 0.94);
+        else put(q, P.cliff, (i + j) % 4 ? 1 : 0.85);
+      }
     }
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const q = j * N + i; if (!land[q] && (land[q - 1] || land[q + 1] || land[q - N] || land[q + N])) put(q, P.line, ti ? 0.6 : 1); } // the edge
     cx.putImageData(img, 0, 0);
@@ -166,7 +191,7 @@ export function levelPreview(m, sv, rec) {
       pinAt(px, py, 'side', gNm);
     }
     { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); pinAt(sx, sz, 'you', `${tx(['Starting spot', 'DROP POINT'])}${qNames[0] ? ' · ' + tx(qNames[0]) : ''}`); }
-    out = { ...out, url: cv.toDataURL(), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: qNames, pins };
+    out = { ...out, url: cv.toDataURL('image/webp', 0.92), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: qNames, pins };
   } catch (e) { report('orders:preview', e); }
   mapCache.set(key, out); return out;
 }
@@ -203,96 +228,160 @@ function meetList(m, sv) {
 function glyphOf(id) { const D = ENEMY_DEFS[id] || {}; return D.vehicle || /^v_/.test(id) ? (D.fly || /gunship/.test(id) ? IC.wing : IC.van) : D.swarm ? IC.dots : D.fly ? IC.wing : D.boss || /^mb_/.test(id) ? IC.crown : IC.cog; }
 // one picture of a hostile at a given turn: a frame, a vehicle, a small machine or one of the swarm
 let hostMat = null;
-function shootHostile(id, size, yaw) {
+function* shootHostileSteps(id, size, yaw) {
   const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
   const mat = hostMat || (hostMat = toonMat());
-  if (D.swarm && D.kind) { const g = swarmModels(D.kind, war)[0].build(mat); return objThumb(g, { size, yaw, pitch: 0.4 }) || ''; }
-  if (D.lo) return frameThumb(D.lo, { size, yaw, frames: 3, opts: { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite) } }) || '';
-  if (D.vehicle) { const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat); return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45 }) || ''; }
-  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); return objThumb(b.group, { size, yaw }) || ''; }
+  if (D.swarm && D.kind) { const g = swarmModels(D.kind, war)[0].build(mat); return objThumb(g, { size, yaw, pitch: 0.4, fmt: 'image/webp', q: 0.9 }) || ''; }
+  if (D.lo) {
+    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: !war });
+    yield* m.buildSteps();
+    yield;
+    for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+    if (m.blob) m.blob.visible = false;
+    if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
+    if (m.mat.userData.char) m.mat.userData.char.value = 1;
+    yield;
+    const u = objThumb(m.root, { size, yaw, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+    if (m.dispose) m.dispose();
+    return u;
+  }
+  if (D.vehicle) { const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat); return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || ''; }
+  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); return objThumb(b.group, { size, yaw, fmt: 'image/webp', q: 0.9 }) || ''; }
   return '';
 }
 const canShoot = (id) => { const D = ENEMY_DEFS[id]; return !!(D && (D.lo || D.vehicle || (D.swarm && D.kind) || /^(drone|roller|turret)$/.test(D.model || ''))); };
 const skin = () => (Theme.idx ? 1 : 0);
 const SPIN = 8, SPIN_PX = 104; // the newcomer's turntable: eight turns of the same picture, stepped through by the style sheet
-const spinParts = new Map();
-function shootHostileSpin(id) {
+function* shootHostileSpinSteps(id) {
   const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
   const mat = hostMat || (hostMat = toonMat());
   if (D.swarm && D.kind) {
     const g = swarmModels(D.kind, war)[0].build(mat);
-    const u = shootSpinStrip(g, SPIN, SPIN_PX, 0.78, 0.4);
+    const u = yield* shootSpinStripSteps(g, SPIN, SPIN_PX, 0.78, 0.4, 3);
     g.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   if (D.lo) {
-    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite) });
+    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: !war });
+    yield* m.buildSteps();
+    yield;
     for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
     if (m.blob) m.blob.visible = false;
     if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
     if (m.mat.userData.char) m.mat.userData.char.value = 1;
-    const u = shootSpinStrip(m.root, SPIN, SPIN_PX, 0.78, 0.45);
+    yield;
+    const u = yield* shootSpinStripSteps(m.root, SPIN, SPIN_PX, 0.78, 0.45, 2);
     if (m.dispose) m.dispose();
     return u;
   }
   if (D.vehicle) {
     const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
-    const u = shootSpinStrip(b.group, SPIN, SPIN_PX, 0.90, 0.45);
+    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.90, 0.45, 3);
     b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') {
     const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal };
     const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat);
-    const u = shootSpinStrip(b.group, SPIN, SPIN_PX, 0.78, 0.5);
+    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.78, 0.5, 3);
     b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   return '';
 }
+function* meThumbSteps(s) {
+  const m = new Mech(s.loadout, s.paint || {}, { defer: true, noBake: true, noWear: true, noShadow: true, noWires: !Theme.idx });
+  yield* m.buildSteps();
+  yield;
+  for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+  if (m.blob) m.blob.visible = false;
+  if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
+  if (m.mat.userData.char) m.mat.userData.char.value = 1;
+  yield;
+  const u = objThumb(m.root, { size: 112, yaw: 0.78, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+  if (m.dispose) m.dispose();
+  return u;
+}
+
+/** @type {{ job: any, gen: Generator<any, string, any>, skin0: number } | null} */
+let activeIconTask = null;
 
 function pumpIcons(ui) {
-  if (iconBusy || !iconQueue.length) return; iconBusy = true;
+  if (iconBusy || (!iconQueue.length && !activeIconTask)) return;
+  iconBusy = true;
   const run = () => {
     iconBusy = false;
-    if (ui.app.state !== 'hub') { iconQueue = []; return; }
+    if (ui.app.state !== 'hub') { iconQueue = []; activeIconTask = null; return; }
     const f = ui.fadeEl;
     const hangarBusy = ui.hubState.tab === 'hangar' && ui.build && (ui.build._thRaf || ui.app.dragging || (ui.build.isBusy && ui.build.isBusy()));
-    if ((f && (f.classList.contains('veil-in') || f.classList.contains('veil-out'))) || document.getElementById('layer-wipe') || hangarBusy) {
+    if ((f && (f.classList.contains('veil-in') || f.classList.contains('veil-out'))) || document.getElementById('layer-wipe') || document.getElementById('door-wipe') || hangarBusy) {
       iconBusy = true;
-      setTimeout(run, 420);
+      setTimeout(run, 260);
       return;
     }
-    const job = iconQueue.shift(); if (!job) return;
+    const t0 = performance.now();
     try {
-      if (job.k === 'icon') {
-        const key = job.id + '|' + skin();
-        if (!iconCache.has(key)) { let url = ''; try { url = shootHostile(job.id, 72, 0.78); } catch (e) { url = ''; } iconCache.set(key, url); }
-        const url = iconCache.get(key);
-        if (url) for (const n of document.querySelectorAll(`.meet [data-pic="${job.id}"] .pic`)) n.innerHTML = `<img src="${url}" alt="">`;
-      } else if (job.k === 'spin') {
-        const key = 'spin:' + job.id + '|' + skin();
-        if (!iconCache.has(key)) {
-          let url = '';
-          try { url = shootHostileSpin(job.id); } catch (e) { url = ''; }
-          iconCache.set(key, url);
-        }
-        const url = iconCache.get(key);
-        if (url) {
-          for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) {
-            n.style.backgroundImage = `url(${url})`;
-            n.classList.add('on');
+      while (performance.now() - t0 < 3.4) {
+        if (activeIconTask && activeIconTask.skin0 !== skin()) activeIconTask = null;
+        if (!activeIconTask) {
+          const job = iconQueue.shift();
+          if (!job) break;
+          if (job.k === 'part') {
+            if (!madeThumb(job.id, job.paint)) thumb(job.id, job.paint);
+            continue;
+          }
+          if (job.k === 'icon') {
+            const key = job.id + '|' + skin();
+            if (iconCache.has(key)) {
+              const url = iconCache.get(key);
+              if (url) for (const n of document.querySelectorAll(`.meet [data-pic="${job.id}"] .pic`)) n.innerHTML = `<img src="${url}" alt="">`;
+              continue;
+            }
+            activeIconTask = { job, gen: shootHostileSteps(job.id, 72, 0.78), skin0: skin() };
+          } else if (job.k === 'spin') {
+            const key = 'spin:' + job.id + '|' + skin();
+            if (iconCache.has(key)) {
+              const url = iconCache.get(key);
+              if (url) for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); }
+              continue;
+            }
+            activeIconTask = { job, gen: shootHostileSpinSteps(job.id), skin0: skin() };
+          } else if (job.k === 'me') {
+            if (iconCache.has(job.key)) {
+              const url = iconCache.get(job.key);
+              if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
+              continue;
+            }
+            activeIconTask = { job, gen: meThumbSteps(ui.app.save), skin0: skin() };
           }
         }
-      } else if (job.k === 'me') {
-        if (!iconCache.has(job.key)) { let url = ''; try { const s = ui.app.save; url = frameThumb(s.loadout, { paint: s.paint, size: 112, frames: 3 }) || ''; } catch (e) { url = ''; } iconCache.set(job.key, url); }
-        const url = iconCache.get(job.key);
-        if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
+        if (!activeIconTask) break;
+        const r = activeIconTask.gen.next();
+        if (r.done) {
+          const { job } = activeIconTask;
+          activeIconTask = null;
+          const url = r.value || '';
+          if (job.k === 'icon') {
+            iconCache.set(job.id + '|' + skin(), url);
+            if (url) for (const n of document.querySelectorAll(`.meet [data-pic="${job.id}"] .pic`)) n.innerHTML = `<img src="${url}" alt="">`;
+          } else if (job.k === 'spin') {
+            iconCache.set('spin:' + job.id + '|' + skin(), url);
+            if (url) for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); }
+          } else if (job.k === 'me') {
+            iconCache.set(job.key, url);
+            if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
+          }
+        }
       }
-    } catch (e) { report('orders:picture', e); }
-    pumpIcons(ui);
+    } catch (e) { activeIconTask = null; report('orders:picture', e); }
+    if (iconQueue.length || activeIconTask) {
+      iconBusy = true;
+      if (ui.hubState.tab === 'missions') requestAnimationFrame(run);
+      else setTimeout(run, 80);
+    }
   };
-  (window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 1600 }) : (f) => setTimeout(f, 240))(run);
+  if (ui.hubState.tab === 'missions') requestAnimationFrame(run);
+  else setTimeout(run, 140);
 }
 
 // ---- the build you are taking: a proper card beside the launch button, with the way back to change it ----
@@ -316,6 +405,9 @@ export function madePics(m, s) {
 export function warmOrderPics(ui) {
   if (!ui || !ui.app || ui.app.state !== 'hub') return;
   const s = ui.app.save, mId = ui.hubState.mission || ui.app.nextMissionId(), m = MISSIONS.find((q) => q.id === mId) || MISSIONS[0];
+  if (m) {
+    try { levelPreview(m, (s.survey || {})[m.id] || null, s.missions[m.id]); } catch (e) { /* warm only */ }
+  }
   if (!iconCache.has(meKey(s)) && !iconQueue.some((j) => j.k === 'me' && j.key === meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
   if (m) {
     const newcomer = [m.intro, ...(m.newcomers || [])].filter((n) => n && n.type && ENEMY_DEFS[n.type])[0] || null;
@@ -473,7 +565,9 @@ export function ordersScreen(ui) {
       <div class="segnote">${esc(tx(DIFFS[diff][1]))}</div>
     </div>`;
   const bar = `<div class="deploybar obar">${buildSummary(s, st)}<button class="btn go" data-a="launch" ${st.valid ? '' : 'disabled'}>${esc(w('deploy'))}</button></div>`;
-  setTimeout(() => { try { const lo = s.loadout || {}; for (const k of ['wl', 'wr', 'bl', 'br']) if (lo[k] && lo[k] !== 'b_none') thumb(lo[k], s.paint || {}); } catch (e) { /* idle warm */ } pumpIcons(ui); }, 60);
+  const lo = s.loadout || {};
+  for (const k of ['wl', 'wr', 'bl', 'br']) if (lo[k] && lo[k] !== 'b_none' && !madeThumb(lo[k], s.paint || {})) iconQueue.push({ k: 'part', id: lo[k], paint: s.paint || {} });
+  setTimeout(() => pumpIcons(ui), 32);
   return left + `<div class="ocol">${mid}${spot}${guests}</div>` + right + bar;
 }
 

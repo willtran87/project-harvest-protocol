@@ -612,10 +612,10 @@ export class UI {
         const finishSwap = () => {
           if (id !== this._dwId || !node.isConnected) return;
           swapFn();
-          let rem = 6;
+          let rem = 3;
           const settle = () => {
             if (id !== this._dwId || !node.isConnected) return;
-            if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(22)) {
+            if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(9)) {
               requestAnimationFrame(settle);
               return;
             }
@@ -675,10 +675,10 @@ export class UI {
       node.classList.remove('shut');
       node.classList.add('held');
       swapFn();
-      let rem = 5;
+      let rem = 2;
       const settle = () => {
         if (id !== this._lwId || !node.isConnected) return;
-        if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(22)) {
+        if (rem-- > 0 && this.build && this.build.on && this.build.prewarmStep && this.build.prewarmStep(8)) {
           requestAnimationFrame(settle);
           return;
         }

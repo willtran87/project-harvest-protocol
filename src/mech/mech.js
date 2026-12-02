@@ -262,6 +262,8 @@ export class Mech {
     this.mat = opts.mat || toonMat();
     this.noWires = !!opts.noWires;
     this.noShadow = !!opts.noShadow;
+    this.noBake = !!opts.noBake;
+    this.noWear = !!opts.noWear;
     this.root = new THREE.Group(); this.root.userData.mech = true; // marks a frame for whole-scene passes that leave frames alone (overlaybias.js)
     this.scale = opts.scale || 1;
     this._hostile = !!opts.sleeper;
@@ -697,10 +699,15 @@ export class Mech {
     // market paws: soft round toes on every foot
     if (!Theme.idx && !this.sleeper && L.walker) { try { for (const leg of L.walker.legs) { const tb = new Builder(legsPal); for (let i = -1; i <= 1; i++) tb.ball('S', 0.085, 0, i * 0.13, 0.07, 0.2 - Math.abs(i) * 0.03, 1, 0.8, 1.2); leg.foot.add(tb.build(mat)); } } catch (e) { report('mech:pawToes', e); /* decoration only */ } }
     // wear that shows with damage
-    yield;
-    const wc = bodyCloud();
-    yield;
-    this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: wc }); for (const g of this.wear) torso.add(g);
+    if (!this.noWear) {
+      yield;
+      const wc = bodyCloud();
+      yield;
+      this.wear = wearMarks(lo.core, cb, pal, mat, { P: BP, seat, cloud: wc });
+      for (const g of this.wear) torso.add(g);
+    } else {
+      this.wear = [];
+    }
     yield;
     // a completed set shows on the frame: parts of one species, or parts sharing a trait
     { let n = 0, key = null; const sp = PARTS[lo.core]?.species;
@@ -716,7 +723,7 @@ export class Mech {
     // a small shadow under every foot as well: it stays on the ground and shrinks as the foot lifts.
     // Placed in onBeforeRender from the foot's own position, so the walk code needs to know nothing about it.
     this.footBlobs = [];
-    if (this.walker) for (const leg of this.walker.legs) {
+    if (this.walker && !this.noBake) for (const leg of this.walker.legs) {
       const fm = new THREE.Mesh(BLOB_GEO, BLOB_MAT), fv = new THREE.Vector3(), size = (0.36 + (leg.L2 || 0.6) * 0.22);
       fm.layers.set(1); fm.matrixAutoUpdate = false; fm.frustumCulled = false; fm.name = 'footBlob';
       fm.onBeforeRender = () => {
@@ -775,15 +782,17 @@ export class Mech {
       this._fbOff = isOff;
       if (this.footBlobs) for (let i = 0; i < this.footBlobs.length; i++) this.footBlobs[i].visible = !isOff;
       if (this.blob) this.blob.visible = !isOff;
-      if (this._skin) for (const sm of this._skin.meshes) { const U = sm.userData; if (U.cs0 === undefined) U.cs0 = sm.castShadow; sm.castShadow = !isOff && !this.lod && U.cs0; }
+      if (this.arc) this.arc.visible = !isOff;
+      if (this._skin) for (const sm of this._skin.meshes) { const U = sm.userData; if (U.cs0 === undefined) { U.cs0 = sm.castShadow; U.aux = !sm.castShadow && sm.material !== this.mat && !!sm.material.isMeshToonMaterial; } sm.castShadow = !isOff && !this.lod && U.cs0; sm.visible = !isOff && (!U.aux || !this.lod); }
+      if (this.wires) { if (this.wires.mesh) this.wires.mesh.visible = !isOff && !this.lod; if (this.wires.glow) this.wires.glow.visible = !isOff && !this.lod; }
     }
     const rest = isOff ? 5 : wasOff ? 0 : this.lod;
     if (rest > 0 && this._skin && dt > 0) { this._lodAcc = (this._lodAcc || 0) + dt; if ((this._lodN = (this._lodN || 0) + 1) % (rest + 1)) { this.root._hpHold = (THREE.Object3D._hpFrame || 0) + 1; this._lag = true; this._hx = s.x; this._hy = s.y || 0; this._hz = s.z; return; } dt = Math.min(0.1, this._lodAcc); this._lodAcc = 0; }
     this._lag = false;
     // once the rig has run a few frames, merge everything it does not move into a handful of meshes
-    if (!this._baked && (this._bakeN = (this._bakeN || 0) + 1) > 3) { this._baked = true; try { bakeMech(this); this._smallShadows(); } catch (e) { report('mech:bake', e); } }
+    if (!this.noBake && !this._baked && (this._bakeN = (this._bakeN || 0) + 1) > 3) { this._baked = true; try { bakeMech(this); this._smallShadows(); } catch (e) { report('mech:bake', e); } }
     // frames other than the player's own are drawn as one skinned mesh per material (see bake.js)
-    if (this._skin) { if (this._skinNew) this._skinNew = false; else skinTick(this); } else if (this._baked && BAKE.skin && !this.useTiers && !this._skinOff && --this._skinWait < 0) { try { skinMech(this); } catch (e) { report('mech:skin', e); this._skinOff = true; } if (!this._skin) this._skinWait = 600; }
+    if (this._skin) { if (this._skinNew) this._skinNew = false; else skinTick(this); } else if (!this.noBake && this._baked && BAKE.skin && !this.useTiers && !this._skinOff && --this._skinWait < 0) { try { skinMech(this); } catch (e) { report('mech:skin', e); this._skinOff = true; } if (!this._skin) this._skinWait = 600; }
     if (this._wirePend && --this._wirePend.n <= 0) { const w = this._wirePend; this._wirePend = null; try { wireFrame(this, w.pal, w.mat); } catch (e) { report('mech:wiresDeferred', e); } }
     if (this.wires) wireTick(this, dt);
     this.time += dt;
@@ -804,7 +813,7 @@ export class Mech {
     root.scale.set(this.scale * (1 + sq * 0.7), this.scale * (1 - sq), this.scale * (1 + sq * 0.7));
     if (this.blob) { const hgt = Math.max(0, airY) / this.scale; this.blob.position.y = 0.045 - hgt; this.blob.visible = !isOff && hgt < 14; }
     this.heading = hd; this.aim = aim;
-    root.updateMatrixWorld(true);
+    root.updateWorldMatrix(true, false);
     _inv.copy(root.matrixWorld).invert();
     const sh = Math.sin(hd), ch = Math.cos(hd);
     const inv = 1 / this.scale;
@@ -1256,7 +1265,7 @@ export class Mech {
     if (this.tail || this.mantle) tmTick(this, dt, s); // tail sway and counter-swing, wings, crests
     if (this.flairG) flairTick(this, dt, s); // pinwheel spin, lantern/kettle swing, windsock stream
     if (this.stw) stowApply(this); // packed form and unfold, laid over the finished pose
-    root.updateMatrixWorld(true);
+    root.updateMatrixWorld();
   }
 
   // Shut down or badly hurt, an arm hangs: a long weapon (a blade, a lance, a rail) used to go straight through the floor.

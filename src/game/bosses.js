@@ -443,7 +443,8 @@ export class Giraffe {
     const root = this.root;
     root.position.set(this.x, this.y + (this.gy || 0), this.z);
     root.rotation.y = this.heading;
-    root.updateMatrixWorld(true);
+    root.updateMatrix();
+    root.matrixWorld.copy(root.matrix);
     _inv.copy(root.matrixWorld).invert();
     const sh = Math.sin(this.heading), ch = Math.cos(this.heading);
     let mvx = this.vx, mvz = this.vz;
@@ -457,7 +458,10 @@ export class Giraffe {
     const bob = this.walker.update(dt, root, _inv, vlx * wsc, vlz * wsc, wsp, this.y > 0.1, (pos) => { g.fx.dust(pos.x, pos.z, 5, 0.6, 3); g.fx.shake(0.12); g.audio.play('step', { pitch: 0.5, vol: 1 }); });
     this.body.position.y = bob + Math.sin(this.t * 1.7) * 0.06 + (this.lift || 0);
     this.neck.rotation.y = clamp(angDiff(this.heading, this.aim), -1.55, 1.55);
-    if (this.dish && this.bk) { const ap = this.bk.parts.find((p) => p.id === 'array'); if (ap && !ap.alive) this.dish.visible = false; }
+    if (this.dish && this.bk) {
+      const ap = this._arrayPart !== undefined ? this._arrayPart : (this._arrayPart = this.bk.parts.find((p) => p.id === 'array') || null);
+      if (ap && !ap.alive) this.dish.visible = false;
+    }
     { const sp = wsp; this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish && this.dish.visible) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
     const e = this.mat.emissive;
     if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));

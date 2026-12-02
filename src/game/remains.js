@@ -407,7 +407,7 @@ function* spillGen(o) {
   }
   // --- a body left in it, if there was one and it did not make it
   let dead = null;
-  if (o.deadHead) { const g = critterGeo(yield* critterGen(o.deadHead, fp)), z = Rm * rand(-0.15, 0.45), x = Rm * rand(-0.3, 0.3), yaw = rand(-0.8, 0.8); _m.compose(_v.set(x, hAt(x, z) * 0.72, z), _q.setFromEuler(new THREE.Euler(1.15, yaw, rand(0.5, 1.2) * (Math.random() < 0.5 ? 1 : -1), 'YXZ')), new V3(o.deadS, o.deadS, o.deadS)); g.applyMatrix4(_m); const c = g.attributes.color.array; for (let i = 0; i < c.length; i += 3) { c[i] *= 0.62; c[i + 1] *= 0.56; c[i + 2] *= 0.5; } tag({ solid: [g] }, 0, mouth.x, mouth.y, mouth.z, 0.12, 1, 0); dead = g; yield; }
+  if (o.deadHead) { const C = yield* critterGen(o.deadHead, fp); yield; const g = critterGeo(C), z = Rm * rand(-0.15, 0.45), x = Rm * rand(-0.3, 0.3), yaw = rand(-0.8, 0.8); _m.compose(_v.set(x, hAt(x, z) * 0.72, z), _q.setFromEuler(new THREE.Euler(1.15, yaw, rand(0.5, 1.2) * (Math.random() < 0.5 ? 1 : -1), 'YXZ')), new V3(o.deadS, o.deadS, o.deadS)); g.applyMatrix4(_m); const c = g.attributes.color.array; for (let i = 0; i < c.length; i += 3) { c[i] *= 0.62; c[i + 1] *= 0.56; c[i + 2] *= 0.5; } tag({ solid: [g] }, 0, mouth.x, mouth.y, mouth.z, 0.12, 1, 0); dead = g; yield; }
   // --- the hull's own ribs, bared where the plates came away
   yield; m0 = b.solid.length;
   if (o.ribs) for (let i = 0; i < N(5); i++) { const z = -back * lerp(0.35, 1.5, i / 4), rr = Math.min(Rm * 0.85, back * 0.8) * rand(0.85, 1.05); b.torus(i & 1 ? 0xaeb4bc : 0x8a8f96, rr, 0.035 * k, 0, Hb * 0.3, z, 0, 0, rand(-0.12, 0.12), 9); if (i < 3) b.cyl(0x6a7078, 0.03 * k, 0.03 * k, Hb * 0.7, 5, rr * rand(-0.6, 0.6), Hb * 0.4, z, rand(-0.3, 0.3), 0, rand(-0.3, 0.3)); }
@@ -548,12 +548,12 @@ function* pileGen(D, gnd, deadHead) {
     for (let gi = 0; gi < all.length; gi++) {
       const ia = ix[gi].map, kq = gi < pile.length ? B.keep[gi] : null;
       for (let t = 0, n = ia.length / 3; t < n; t++) { const f = t * 3; if (!kq || kq[t]) { index[ob] = ia[f] + base; index[ob + 1] = ia[f + 1] + base; index[ob + 2] = ia[f + 2] + base; ob += 3; } else { index[oc] = ia[f] + base; index[oc + 1] = ia[f + 1] + base; index[oc + 2] = ia[f + 2] + base; oc += 3; } }
-      base += ix[gi].n; if ((since += ia.length) > 1500) { since = 0; yield; }
+      base += ix[gi].n; if ((since += ia.length) > 750) { since = 0; yield; }
     }
     yield; since = 0;
     for (const k of PILE_ATTR) {
       const sz = all[0].attributes[k].itemSize, arr = new Float32Array(nv * sz); let o = 0;
-      for (let gi = 0; gi < all.length; gi++) { const a = all[gi].attributes[k].array, m = ix[gi], fr = m.first; for (let j = 0; j < m.n; j++, o += sz) { const f = fr[j] * sz; for (let q = 0; q < sz; q++) arr[o + q] = a[f + q]; } if ((since += m.n * sz) > 4000) { since = 0; yield; } }
+      for (let gi = 0; gi < all.length; gi++) { const a = all[gi].attributes[k].array, m = ix[gi], fr = m.first; for (let j = 0; j < m.n; j++, o += sz) { const f = fr[j] * sz; for (let q = 0; q < sz; q++) arr[o + q] = a[f + q]; } if ((since += m.n * sz) > 2000) { since = 0; yield; } }
       attrs[k] = new THREE.BufferAttribute(arr, sz); yield;
     }
     const indexAttr = new THREE.BufferAttribute(index, 1); V.nv = nv;
@@ -606,6 +606,7 @@ function* critterGen(headKey, fp0) {
   if (has('claws')) { b.ball('tomato', 0.11, 0, 0.36, 0.32, 0.2, 1, 0.8, 1.3); b.ball('tomato', 0.11, 0, -0.36, 0.32, 0.2, 1, 0.8, 1.3); }
   if (has('fin')) b.cone('SD', 0.1, 0.24, 4, 0, 0.56, -0.12, -0.3, 0, 0);
   for (let i = 0; i < 4; i++) b._push(organ(0.07, 0, 0.3, 1.3, 0.5, 1.1), i & 1 ? SLIME : BILE, 0, rand(-0.2, 0.2), rand(0.3, 0.55), rand(-0.2, 0.15), 0, rand(6.28), 0); // what it is coated in
+  yield;
   const body = b.build(mat, { shadow: false }).userData.solid;
   yield;
   const h = new Builder(fp); h.ao = 0.16;
@@ -631,6 +632,7 @@ function* critterGen(headKey, fp0) {
   if (has('horn')) h.cone('eyeW', 0.05, 0.18, 5, 0, 0.02, 0.34, 0.9, 0, 0);
   if (has('teeth')) h.rbox('eyeW', 0.07, 0.07, 0.03, 0, -0.14, 0.27, 0.01);
   h.torus('K', 0.2, 0.025, 0, 0.17, 0, Math.PI / 2, 0, 0, 10); h.cyl('M', 0.035, 0.045, 0.07, 6, 0.12, 0.25, -0.08); h.cyl(0x8a2222, 0.012, 0.012, 0.3, 4, 0.16, 0.2, -0.2, 1.2, 0, 0.4); // the band the Chorus held it by, its lamp out
+  yield;
   const head = h.build(mat, { shadow: false }).userData.solid;
   const g = new THREE.Group(), hg = new THREE.Group(); hg.position.set(0, 0.6 + neck, 0.03); hg.add(head); g.add(body, hg); g.rotation.order = 'YXZ';
   body.geometry.computeBoundingSphere(); head.geometry.computeBoundingSphere();
@@ -946,7 +948,7 @@ export class Remains {
   }
 
   _new(x, y, z, r, plan, o) {
-    if (!this._dry) for (const q of this.list) if (!q.sink && !q.wait && !q.boss && (!q.an || q.t > 0.5) && Math.hypot(q.x - x, q.z - z) < (q.r + r) * 1.3) q.sink = 1.4; // bury an older heap on the same spot so spills do not stack deep
+    if (!this._dry) for (const q of this.list) if (!q.sink && !q.wait && !q.boss && (!q.an || q.t > 0.5) && Math.hypot(q.x - x, q.z - z) < (q.r + r) * 1.65) q.sink = 1.4; // bury an older heap on the same spot so spills do not stack deep
     while (this._live() >= this.max) if (!this._evict()) break;
     const grp = new THREE.Group(); grp.position.set(x, y, z); grp.userData.dyn = true; this.g.scene.add(grp);
     const rem = { id: ID++, x, y, z, r, t: 0, grp, plan, hp0: 780 + 690 * r, stage: 0, small: !!o.small, boss: !!o.boss, mat: null, glowMat: null, husk: null, huskGlow: null, pile: null, sp: null, wires: null, beadMesh: null, beads: null, an: null, sink: 0, smokeT: 0, sparkT: 0, dripT: 1, bubT: rand(2.5, 4), pulse: 0, life: o.small ? rand(18, 24) : Infinity, foodCols: null, H: 0.6, rupt: o.rupt ?? RUPT, slow: o.slow || 1 };
@@ -1021,6 +1023,8 @@ export class Remains {
   }
   *_prep(ms) {
     const F = this.g.frames, tmp = [];
+    if (!ORGAN_BASE[0]) organ(0.1, 0, 0).dispose();
+    if (!ORGAN_BASE[1]) organ(0.1, 1, 0).dispose();
     if (POOL.husk.length < 4) { const made = []; for (let i = 0; i < 4; i++) made.push(huskMatFrom(plainMat()), takeSpill(true), takeGlow(false), takeGlow(false), takeGlow(false), takeGlow(true)); made.forEach(giveMat); } // the first few remains' materials, so the first defeat makes none
     if (HUSKS[0].length < 4) { const hs = [takeHusk(false, 2000), takeHusk(false, 4000), takeHusk(false, 6000), takeHusk(true, 2000), takeHusk(true, 4000)]; hs.forEach(giveHusk); }
     if (F && F.all) for (const fr of F.all) { const d = fr.def, m = fr.mech; if (fr.state !== 'free' || !m || !d || !d.lo || d.stock || d.holo) continue; const type = d.base || fr.key; this.want({ type, def: d, mech: m, root: m.root, pal: m.pal, radius: d.radius, state: 'fight' }, enemyPal(type, false)); }
@@ -1034,7 +1038,7 @@ export class Remains {
       this.want({ type, def: d, mat, root: built.group, radius: d.radius || 0.6, x: 0, z: 0, gy: 0, aim: 0, alive: true, state: 'fight' }, enemyPal(type, false));
     }
     let t = performance.now();
-    while (!this.gone && this._step1(4)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
+    while (!this.gone && this._step1(5)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
     for (const grp of tmp) grp.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
     if (!this._rehearsed && this._rehearse()) { this._rehearsed = true; yield; }
   }
@@ -1110,6 +1114,7 @@ export class Remains {
     try { if (mech.chorusWires) mech.chorusWires.dim(1); if (mech.wires && mech.wires.release && !mech._pool) mech.wires.release(); } catch (err) { report('remains:wires', err); } // (a frame from the pool keeps its harness: it leaves the field whole, with the frame)
     if (mech.blob) mech.blob.visible = false; if (mech.footBlobs) for (const f of mech.footBlobs) f.visible = false;
     root.position.x = e.x; root.position.z = e.z; root.visible = true; // a frame hidden by smog or distance has a stale root
+    if (mech._skin) for (const sm of mech._skin.meshes) sm.visible = true;
     root.updateMatrixWorld(true);
     const plan = e._rm || this.plan(e), r = e.radius || 1, x = e.x, y = e.gy || 0, z = e.z;
     const rem = this._new(x, y, z, r, plan, { boss: !!(e.def && e.def.boss) });
@@ -1185,9 +1190,9 @@ export class Remains {
     }
     const plateAt = (p) => plates[idOf(p.x, Math.min(p.y, yRoof - 0.01), p.z)].n, pivotOf = (pl) => _v.copy(pl.position).add(bp).clone();
     const arms = [];
-    [[a0, S.limbs.arm0], [a1, S.limbs.arm1]].forEach(([pv, geos]) => { if (!pv || !shown(pv, root)) return; rigid(pv.matrixWorld, mP); const p = new V3(_p3.x - x, _p3.y - y, _p3.z - z); mP.setPosition(p.x, p.y, p.z); const par = plateAt(p); arms.push({ n: node(geos, p, par, pivotOf(par), mP), k: rand(0.85, 1.25), tw: rand(-0.3, 0.3) }); });
+    [[a0, S.limbs.arm0], [a1, S.limbs.arm1]].forEach(([pv, geos]) => { if (!pv || !shown(pv, root)) return; rigid(pv.matrixWorld, mP); const p = new V3(_p3.x - x, _p3.y - y, _p3.z - z); mP.setPosition(p.x, p.y, p.z); const par = plateAt(p); arms.push({ n: node(geos, p, par, pivotOf(par), mP, false), k: rand(0.85, 1.25), tw: rand(-0.3, 0.3) }); });
     let head = null;
-    if (hd && shown(hd, root)) { rigid(hd.matrixWorld, mP); const p = new V3(_p3.x - x, _p3.y - y, _p3.z - z); mP.setPosition(p.x, p.y, p.z); const par = plates[NS + (Math.random() < 0.5 ? 1 : 0)].n; head = node(S.limbs.head, p, par, pivotOf(par), mP); }
+    if (hd && shown(hd, root)) { rigid(hd.matrixWorld, mP); const p = new V3(_p3.x - x, _p3.y - y, _p3.z - z); mP.setPosition(p.x, p.y, p.z); const par = plates[NS + (Math.random() < 0.5 ? 1 : 0)].n; head = node(S.limbs.head, p, par, pivotOf(par), mP, false); }
     // the pose
     const cause = this._cause(e, hx, hz), sgF = new V3(-s.z, 0, s.x).dot(f) >= 0 ? 1 : -1, hl = Math.hypot(hx, hz), vl = Math.hypot(e.vx || 0, e.vz || 0);
     let ax = s.clone(), lean = rand(0.38, 0.55) * sgF, slide = new V3(), roll = rand(-0.15, 0.15), armK = 1, legTilt = 0, headK = 0.8;
@@ -1513,12 +1518,13 @@ export class Remains {
     // the colour drains for a moment when one goes
     if (this._sat > 0) { const u = g.px && g.px.composeMat && g.px.composeMat.uniforms && g.px.composeMat.uniforms.sat; if (u) { if (this._sat0 === undefined || this._satDone) { this._sat0 = u.value; this._satDone = false; } this._sat -= dt; u.value = this._sat0 * (1 - 0.5 * clamp01(this._sat / 0.55)); if (this._sat <= 0) { u.value = this._sat0; this._satDone = true; } } else this._sat = 0; }
     for (let i = this.pilots.length - 1; i >= 0; i--) { const P = this.pilots[i]; if (P.st < 5) this._pilot(P, dt); if (P.st >= 5) this.pilots.splice(i, 1); }
-    const shots = g.proj && g.proj.list;
+    const shots = g.proj && g.proj.list, cam = g.cam;
     let liveAn = 0;
     for (let k = 0; k < list.length; k++) if (list[k].an && !list[k].sink) liveAn++;
     for (let i = list.length - 1; i >= 0; i--) {
       const rem = list[i];
       if (rem.wait) { if (rem.sink) { this._free(rem); list.splice(i, 1); } continue; } // not raised yet: what was defeated stands as it is, and its clock has not started
+      if (rem.grp && !rem.boss && cam) rem.grp.visible = Math.abs(rem.x - cam.x) < 34 && Math.abs(rem.z - cam.z) < 34;
       if (rem.pileWait) { const Tp = rem.pileWait, V = Tp.failed ? null : this._pickPile(Tp, rem.D); if (V || Tp.failed || Tp.spills[rem.D.gore].length) { Tp.rush = Math.max(0, Tp.rush - 1); rem.pileWait = null; if (V) { this._hangPile(rem, V); this.stat.shared++; } else if (!Tp.failed) { this.stat.built++; this._job({ rush: 1 }, 1, this._ownPile(rem, rem.D, null), 'pile'); this._kick(); } } } // its kind's spill has just been finished
       rem.t += dt; const t = rem.t, an = rem.an, R0 = rem.rupt;
       if (rem.asleep && !rem.sink) {
@@ -1605,7 +1611,7 @@ export class Remains {
           fx.sparks(wx, rem.y + B[1] + 0.08, wz, 2, this.gore >= 2 ? pick([SLIME, BILE, 0xe8c896]) : 0xc8c0a0, 1.4); if (fx.ring) fx.ring(wx, wz, 0.04, 0.2 + rem.r * 0.06, 0.3, 0xd8dc9a, 1.2, rem.y + B[1] + 0.04); snd(g.audio, 'drip', 0.7);
         }
       }
-      if (!rem.baked && !an && rem.cracked && (rem.dark || !rem.glowMat) && tr > (OOZE + 4) * rem.slow && !rem.beadMesh && !rem.sink) this._bake(rem);
+      if (!rem.baked && !an && rem.cracked && (rem.dark || !rem.glowMat) && (!rem.smat || rem.smat.userData.grow.value >= 1.3) && tr > 6.5 * rem.slow && !rem.beadMesh && !rem.sink) this._bake(rem);
       // shots pass through and chew at it; they are never stopped
       if (shots && !an && rem.stage < 3 && !rem.sink) {
         const rr = (rem.r * 0.7) * (rem.r * 0.7);

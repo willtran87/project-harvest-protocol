@@ -166,11 +166,12 @@ export function buildScenery(scene, W, C) {
   if (F.tufts !== false) {
     const MAX = 1500, pts = [];
     const patches = []; for (let i = 0; i < 14; i++) { const p = spot(2.5, 99); if (p) patches.push([p[0], p[1], rng.range(2.5, 5)]); }
+    const sameLand = !W.sdLand || W.sdLand === sdf;
     for (let i = 0; i < 36000 && pts.length < MAX; i++) {
       const x = rng.range(-half, half), z = rng.range(-half, half), s = sdf(x, z);
       if (s < 0.5) continue;
       // nothing grows on bridge decks, plank piers or jetties: only on drawn land at ground level
-      if ((W.sdLand && W.sdLand(x, z) < 0.8) || (W.heightAt && Math.abs(W.heightAt(x, z) || 0) > 0.12)) { rng(); continue; }
+      if ((sameLand ? s < 0.8 : W.sdLand(x, z) < 0.8) || (W.heightAt && Math.abs(W.heightAt(x, z) || 0) > 0.12)) { rng(); continue; }
       let ok = s < 2.4 && rng() < 0.5; // verges along every edge
       if (!ok) for (const p of patches) if (Math.hypot(x - p[0], z - p[1]) < p[2]) { ok = true; break; }
       if (ok) pts.push([x, z]);

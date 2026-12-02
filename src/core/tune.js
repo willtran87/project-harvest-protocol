@@ -8,7 +8,7 @@ export const TUNE_DEFAULTS = {
   // effects: how many cosmetic particles a busy fight may hold before they are thinned
   fxDensity: 1,
   // war layer: how many remains may lie on the field at once; past that the oldest sinks away, out of sight first (game/remains.js)
-  remainsMax: 12,
+  remainsMax: 9,
 };
 export const TUNE_RANGE = { twist: [0.8, 3.14], moveSnap: [0.6, 2.5], stopGrip: [0.6, 3], reverseGrip: [0.6, 3], turnSnap: [0.6, 2], aimSnap: [0.6, 2.5], aimEase: [0.05, 0.6], dashBuffer: [0, 0.4], fxDensity: [0.3, 2], remainsMax: [6, 30] };
 export const TUNE = { ...TUNE_DEFAULTS };

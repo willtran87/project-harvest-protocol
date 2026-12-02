@@ -29,7 +29,7 @@ import { dressMiniFrame } from './miniboss.js';
 import { MINI_CALLS } from '../data/minicalls.js';
 import { BOSSES } from '../data/bosses.js';
 
-export const FRAMES = { on: true, perType: 24, total: 112, spare: 0, wait: 12, rush: 2.0 }; // perType / total: most frames held; spare: extra of each kind made at load; wait: seconds an arrival is held for its frame before one is built on the spot; rush: ms a frame given, over the shared allowance, to a frame an arrival is being held for (still in small steps)
+export const FRAMES = { on: true, perType: 24, total: 112, spare: 0, wait: 12, rush: 1.5 }; // perType / total: most frames held; spare: extra of each kind made at load; wait: seconds an arrival is held for its frame before one is built on the spot; rush: ms a frame given, over the shared allowance, to a frame an arrival is being held for (still in small steps)
 if (DEBUG && typeof window !== 'undefined') window.__hpFrames = FRAMES;
 
 const REST = { x: 0, z: 0, y: 0, heading: 0, aim: 0, vx: 0, vz: 0, alert: false, aimDist: 12 };
@@ -146,6 +146,7 @@ function missionNeeds(g) {
   if (need.has('charger')) add('charger', 2); // pack formations take 2+ chargers
   if (need.has('flak')) add('flak', 3); // mini-boss escorts and breach pairs
   if (need.has('grunt')) add('grunt', 20); // line formations, dropships and level ways
+  add((g.tier || 0) >= 6 ? 'x_heavy' : 'x_grunt', 2); // level machines (machines.js) and finales (finales.js) expect one from mission 1 on
   for (const t of g.roster || []) if (t.startsWith('x_') && ENEMY_DEFS[t]) add(t, 2);
   if ((g.tier || 0) >= 1) for (const t of [...need.keys()]) if (!t.startsWith('x_') && ENEMY_DEFS['x_' + t]) add('x_' + t, 1); // eliteRoll upgrades base types on tier >= 1
   return need;
@@ -233,7 +234,7 @@ export class FramePool {
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
-    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 1.0); i++) yield;
+    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 0.6); i++) yield;
     if (!this.loading) yield;
     m.update(1 / 60, REST);
     if (!this.loading) yield;

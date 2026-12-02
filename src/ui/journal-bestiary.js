@@ -6,7 +6,7 @@
 //   - Course Log cross-links showing logged vs. unlogged visitors and side-order guard per course
 import { Theme, tx } from '../core/theme.js';
 import { MISSIONS } from '../data/missions.js';
-import { ENEMY_DEFS, buildFrame, enemyPal } from '../game/enemies.js';
+import { ENEMY_DEFS, buildFrame, frameSteps, enemyPal } from '../game/enemies.js';
 import { dressMiniFrame } from '../game/miniboss.js';
 import { dressArch } from '../game/archetype-models.js';
 import { buildHostile } from '../game/hvehicles.js';
@@ -34,12 +34,12 @@ const enemyThumbCache = new Map();
 let sharedThumbMat = null;
 
 /**
- * Render and cache a dressed 3D thumbnail for any hostile frame, archetype, guard, vehicle, drone, or swarm kind.
- * Disposes temporary geometries immediately so zero GPU resources leak.
+ * Time-sliceable generator to build and render a dressed 3D thumbnail for any hostile frame, archetype, guard, vehicle, drone, or swarm kind.
+ * Yields between Mech assembly stages so main-thread slices stay under 4ms.
  * @param {string} defId
  * @param {0 | 1} layer
  */
-function buildEnemyThumbNow(defId, layer) {
+function* buildEnemyThumbSteps(defId, layer) {
   const key = `${defId}|${layer}`;
   const hit = enemyThumbCache.get(key);
   if (hit !== undefined) return hit;
@@ -50,57 +50,81 @@ function buildEnemyThumbNow(defId, layer) {
     return '';
   }
 
-  const prevIdx = Theme.idx;
   const war = layer === 1;
+  const mat = sharedThumbMat || (sharedThumbMat = toonMat());
+  const bg = war ? '#0a0f12' : '#261820';
+  const withLayer = (fn) => {
+    const prevIdx = Theme.idx;
+    Theme.idx = layer;
+    try { return fn(); } finally { Theme.idx = prevIdx; }
+  };
+
   let url = '';
   try {
-    Theme.idx = layer;
-    const mat = sharedThumbMat || (sharedThumbMat = toonMat());
-    const bg = war ? '#0a0f12' : '#261820';
-
     if (D.swarm && D.kind) {
-      const g = swarmModels(D.kind, war)[0].build(mat);
-      url = objThumb(g, { size: 132, yaw: 0.72, pitch: 0.4, bg }) || '';
-      g.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+      url = withLayer(() => {
+        const g = swarmModels(D.kind, war)[0].build(mat);
+        const u = objThumb(g, { size: 132, yaw: 0.72, pitch: 0.4, bg, fmt: 'image/webp', q: 0.9 }) || '';
+        g.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+        return u;
+      });
     } else if (D.lo) {
       const baseType = D.base || defId;
-      const pal = enemyPal(defId, war);
-      const m = buildFrame(D, pal, baseType, war);
-      if (defId.startsWith('mb_')) {
-        try { dressMiniFrame(m, defId); } catch { /* cosmetic */ }
+      const pal = withLayer(() => enemyPal(defId, war));
+      const it = withLayer(() => frameSteps(D, pal, baseType, war, { noBake: true, noWear: true, noShadow: true, noWires: !war }));
+      let m = null;
+      for (;;) {
+        const r = withLayer(() => it.next());
+        if (r.done) { m = r.value; break; }
+        yield;
       }
-      if (D.arch) {
-        try { dressArch({ def: D, mech: m }, war); } catch { /* cosmetic */ }
+      if (m) {
+        withLayer(() => {
+          if (defId.startsWith('mb_')) {
+            try { dressMiniFrame(m, defId); } catch { /* cosmetic */ }
+          }
+          if (D.arch) {
+            try { dressArch({ def: D, mech: m }, war); } catch { /* cosmetic */ }
+          }
+        });
+        yield;
+        url = withLayer(() => {
+          for (let i = 0; i < 3; i++) {
+            m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
+          }
+          if (m.blob) m.blob.visible = false;
+          if (m.mat && m.mat.userData && m.mat.userData.char) m.mat.userData.char.value = 1;
+          const u = objThumb(m.root, { size: 132, yaw: 0.68, pitch: 0.34, bg, fmt: 'image/webp', q: 0.9 }) || '';
+          if (m.dispose) m.dispose();
+          return u;
+        });
       }
-      for (let i = 0; i < 3; i++) {
-        m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
-      }
-      if (m.blob) m.blob.visible = false;
-      if (m.mat && m.mat.userData && m.mat.userData.char) m.mat.userData.char.value = 1;
-      url = objThumb(m.root, { size: 132, yaw: 0.68, pitch: 0.34, bg }) || '';
-      if (m.dispose) m.dispose();
     } else if (D.vehicle) {
-      const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
-      url = objThumb(b.group, { size: 132, yaw: 0.84, pitch: 0.42, bg }) || '';
-      b.group.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+      url = withLayer(() => {
+        const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
+        const u = objThumb(b.group, { size: 132, yaw: 0.84, pitch: 0.42, bg, fmt: 'image/webp', q: 0.9 }) || '';
+        b.group.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+        return u;
+      });
     } else if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') {
-      const pal = enemyPal(defId, war);
-      const fp = { ...foodPal(pal), ...pal };
-      const b = D.model === 'drone'
-        ? buildDrone(fp, mat)
-        : D.model === 'roller'
-          ? buildRoller(fp, mat)
-          : buildTurret(fp, mat);
-      if (D.arch) {
-        try { dressArch({ def: D, pal: fp, mat, model: b, root: b.group }, war); } catch { /* cosmetic */ }
-      }
-      url = objThumb(b.group, { size: 132, yaw: 0.76, pitch: 0.4, bg }) || '';
-      b.group.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+      url = withLayer(() => {
+        const pal = enemyPal(defId, war);
+        const fp = { ...foodPal(pal), ...pal };
+        const b = D.model === 'drone'
+          ? buildDrone(fp, mat)
+          : D.model === 'roller'
+            ? buildRoller(fp, mat)
+            : buildTurret(fp, mat);
+        if (D.arch) {
+          try { dressArch({ def: D, pal: fp, mat, model: b, root: b.group }, war); } catch { /* cosmetic */ }
+        }
+        const u = objThumb(b.group, { size: 132, yaw: 0.76, pitch: 0.4, bg, fmt: 'image/webp', q: 0.9 }) || '';
+        b.group.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+        return u;
+      });
     }
   } catch {
     url = '';
-  } finally {
-    Theme.idx = prevIdx;
   }
 
   enemyThumbCache.set(key, url);
@@ -108,10 +132,20 @@ function buildEnemyThumbNow(defId, layer) {
 }
 
 /**
- * Progressive thumbnail HTML for a bestiary entry (cached `<img>` or async 1-per-rAF placeholder).
+ * Render and cache synchronously when needed.
+ * @param {string} defId
+ * @param {0 | 1} layer
+ */
+function buildEnemyThumbNow(defId, layer) {
+  const it = buildEnemyThumbSteps(defId, layer);
+  for (;;) { const r = it.next(); if (r.done) return r.value || ''; }
+}
+
+/**
+ * Progressive thumbnail HTML for a bestiary entry (cached `<img>` or async time-sliced placeholder).
  * @param {import('../data/bestiary-data.js').BestiaryEntry} e
  * @param {0 | 1} layer
- * @param {{ enqueueThumb: (qk: string, fn: () => boolean, priority?: boolean) => void, stillThumbHtml: (pk: string, l: 0 | 1, pr?: boolean) => string }} hooks
+ * @param {{ enqueueThumb: (qk: string, fn: () => boolean | 'more', priority?: boolean) => void, stillThumbHtml: (pk: string, l: 0 | 1, pr?: boolean) => string }} hooks
  * @param {boolean} [priority=false]
  */
 function entryThumbHtml(e, layer, hooks, priority = false) {
@@ -128,16 +162,27 @@ function entryThumbHtml(e, layer, hooks, priority = false) {
     return hit ? `<img src="${hit}" alt="">` : `<span class="jlock">❖</span>`;
   }
   const qk = 'e:' + k;
+  /** @type {Generator<any, string, any> | null} */
+  let gen = null;
   hooks.enqueueThumb(qk, () => {
     if (typeof document === 'undefined') return false;
     const sel = `[data-jhost="${CSS.escape ? CSS.escape(k) : k}"]`;
     const targets = document.querySelectorAll(sel);
-    if (!targets.length) return false;
-    const u = buildEnemyThumbNow(defId, layer);
-    if (u) {
-      for (const el of targets) el.innerHTML = `<img src="${u}" alt="">`;
+    if (!targets.length) { gen = null; return false; }
+    if (!gen) gen = buildEnemyThumbSteps(defId, layer);
+    const t0 = performance.now();
+    for (;;) {
+      const r = gen.next();
+      if (r.done) {
+        gen = null;
+        const u = r.value;
+        if (u) {
+          for (const el of targets) el.innerHTML = `<img src="${u}" alt="">`;
+        }
+        return true;
+      }
+      if (performance.now() - t0 >= 3.2) return 'more';
     }
-    return true;
   }, priority);
   return `<span data-jhost="${esc(k)}" style="display:contents"></span>`;
 }
@@ -158,7 +203,7 @@ export function bestiaryProgress(save) {
  * Render the Guest Book / Threat Index left list, category filter bar, and right detail pane.
  * @param {any} ui
  * @param {any} hs
- * @param {{ enqueueThumb: (qk: string, fn: () => boolean, priority?: boolean) => void, stillThumbHtml: (pk: string, l: 0 | 1, pr?: boolean) => string }} hooks
+ * @param {{ enqueueThumb: (qk: string, fn: () => boolean | 'more', priority?: boolean) => void, stillThumbHtml: (pk: string, l: 0 | 1, pr?: boolean) => string }} hooks
  */
 export function renderBestiarySection(ui, hs, hooks) {
   const s = ui.app.save;
