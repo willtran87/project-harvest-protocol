@@ -22,6 +22,7 @@ function install() {
   T.run = (n) => { const a = window.__hp.app; a.hold = true; a.px.render = () => {}; for (let i = 0; i < n; i++) a.step(1 / 60); }; // (nothing is drawn: the level is read from its meshes)
   T.quiet = () => { // no fight, no ending: only the level
     const b = B(); b.player.hp = b.player.maxHp = 1e7; b.pending.length = 0; b._win = () => {}; b._lose = () => {}; if (b.director) b.director.update = () => {};
+    if (b.entries) { if (b.entries.standDown) b.entries.standDown(() => true); b.entries.update = () => {}; }
     for (const e of b.enemies) { e.alive = false; const r = e.mech ? e.mech.root : e.root; if (r) r.visible = false; } b.enemies.length = 0;
   };
   // every drawn triangle inside the level, as cells; then the cells the ground does not reach, in connected groups

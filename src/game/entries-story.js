@@ -52,7 +52,7 @@ export function registerStory(W) {
         base: (b) => { b.cyl(0xfff1d6, 2.3, 2.3, 0.95, 18, 0, 0.48, 0); b.cyl(0xff8ab0, 2.36, 2.36, 0.22, 18, 0, 0.98, 0); b.cyl(0xfff1d6, 1.7, 1.7, 0.85, 16, 0, 1.5, 0); b.cyl(0xff8ab0, 1.76, 1.76, 0.2, 16, 0, 1.95, 0); for (let k = 0; k < 10; k++) { const a = (k / 10) * 6.283; b.ball(0xd8442f, 0.2, 1, Math.cos(a) * 2.05, 1.18, Math.sin(a) * 2.05); } },
         lid: (b) => { b.cyl(0xfff1d6, 1.15, 1.15, 0.7, 14, 0, 0.3, 0); b.cyl(0xff8ab0, 1.2, 1.2, 0.18, 14, 0, 0.7, 0); for (let k = 0; k < 5; k++) { const a = (k / 5) * 6.283; b.cyl(0xffd84a, 0.05, 0.05, 0.5, 5, Math.cos(a) * 0.7, 1.0, Math.sin(a) * 0.7); b.gball(0xffb02e, 2.2, 0.09, 1, Math.cos(a) * 0.7, 1.32, Math.sin(a) * 0.7); } },
       }), L.cake.hp, war ? [0x2a2c30, 0x596170] : [0xfff1d6, 0xff8ab0, 0xd8442f]);
-      for (const q of this.pts) { const lid = q.F.group.userData.parts.lid; q.F.lidY = war ? 2.48 : 2.05; lid.position.set(war ? -0.3 : 0, q.F.lidY, 0); }
+      for (let k = 0; k < this.pts.length; k++) { const q = this.pts[k], lid = q.F.group.userData.parts.lid; q.F.lidY = war ? 2.48 : k % 3 === 1 ? 1.18 : k % 3 === 2 ? 1.78 : 2.05; lid.position.set(war ? -0.3 : 0, q.F.lidY, 0); }
       if (!this.pts.length) throw new Error('nowhere for a ' + (war ? 'hulk' : 'cake'));
     },
     points(Wy, pl) { for (const q of this.pts) toward(q, pl); return this.pts; },
@@ -61,7 +61,7 @@ export function registerStory(W) {
     tell(run, k, dt) { const F = run.pt.F, lid = F.group.userData.parts.lid; if (F.open || !F.ob.alive) { if (Math.random() < dt * 6) g.fx.dust(run.pt.x + jit(2), run.pt.z + jit(2), 1, 0.3, 1); return; } if (((run.kn = (run.kn || 0.3) - dt)) <= 0) { run.kn = 0.5; lid.position.y = F.lidY + 0.3; snd(g, war ? 'clank' : 'thump', run.pt.x, run.pt.z, { vol: 0.6 }); } else lid.position.y += (F.lidY - lid.position.y) * 0.2; lid.rotation.z = Math.sin(run.t * 26) * 0.04 * k; },
     opening(run) { const pt = run.pt; if (!pt.F.open) { run.pop = 1; snd(g, 'break', pt.x, pt.z, { vol: 0.8, pitch: 1.3 }); if (war) g.fx.sparks(pt.x, 2.6, pt.z, 14, 0xffd27a, 9); else if (g.fx._confetti) g.fx._confetti(pt.x, 2.8, pt.z, 30, 9); g.fx.shake(0.1); } },
     open(run, k) { const F = run.pt.F, lid = F.group.userData.parts.lid; if (!run.pop || !F.ob.alive) return; lid.position.y = F.lidY + Math.sin(Math.PI * Math.min(1, k * 0.9)) * 3.2 + k * 0.4; lid.position.x += 0.06; lid.rotation.z = k * 2.4; if (k >= 1) { lid.visible = false; F.open = true; } },
-    place(run, i) { const pt = run.pt, s = W.spot(pt, i, pt.F.r + 2.2), top = pt.F.lidY - 0.5; return { sx: pt.x, sz: pt.z, x: s.x, z: s.z, T: L.cake.climb + WAYS.hop, pose: 'crawl', arc: 1, path(k, o) { const a = Math.min(1, k / 0.5), c = Math.max(0, (k - 0.5) / 0.5); o.x = pt.x + (s.x - pt.x) * ease(c); o.z = pt.z + (s.z - pt.z) * ease(c); o.y = top * (0.35 + 0.65 * ease(a)) * (1 - c * c) + Math.sin(Math.PI * c) * 1.3; } }; },
+    place(run, i) { const pt = run.pt, s = W.spot(pt, i, pt.F.r + 2.2), top = Math.max(0.9, pt.F.lidY - 0.5); return { sx: pt.x, sz: pt.z, x: s.x, z: s.z, T: L.cake.climb + WAYS.hop, pose: 'crawl', arc: 1, path(k, o) { const a = Math.min(1, k / 0.5), c = Math.max(0, (k - 0.5) / 0.5); o.x = pt.x + (s.x - pt.x) * ease(c); o.z = pt.z + (s.z - pt.z) * ease(c); o.y = top * (0.35 + 0.65 * ease(a)) * (1 - c * c) + Math.sin(Math.PI * c) * 1.3; } }; },
   });
 
   // ------------------------------------------------------------------ 34 the fabricator (market: the big hamper that keeps handing them out): one at a time, slowly, until it is broken
