@@ -50,7 +50,7 @@ const el = (html) => { const t = document.createElement('template'); t.innerHTML
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 // the goal pointer (guide-fix): badge size, the label's reach below its centre, and the clamp's margins (side, top, bottom: as the hostile arrows)
-export const GOALPTR = { size: 30, label: 38, side: 46, top: 84, bottom: 150 };
+export const GOALPTR = { size: 30, label: 38, half: 30, side: 46, top: 84, bottom: 150 }; /* half: half the width kept clear of the panels, wide enough for the distance label in any font */
 // a five-point star path on the minimap (the goal filled gold, a side objective outlined lilac)
 const mapStar = (g, x, y, R, r) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r : R; if (i) g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); else g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); };
 const L = (cozy, war) => (Theme.idx ? war : cozy);
@@ -1283,7 +1283,7 @@ export class UI {
     for (let it = 0; it < 3; it++) {
       let hit = false;
       for (const b of this._gpR || []) {
-        const x0 = ax - r - 4, x1 = ax + r + 4, y0 = ay - r - 4, y1 = ay + r + GOALPTR.label;
+        const x0 = ax - GOALPTR.half, x1 = ax + GOALPTR.half, y0 = ay - r - 4, y1 = ay + r + GOALPTR.label;
         if (x1 < b.left || x0 > b.right || y1 < b.top || y0 > b.bottom) continue;
         hit = true; let bx = 0, by = 0, bd = 1e9;
         for (const [ox, oy] of [[0, b.top - y1 - 2], [0, b.bottom - y0 + 2], [b.left - x1 - 2, 0], [b.right - x0 + 2, 0]]) { const nx = ax + ox, ny = ay + oy, d = Math.abs(ox) + Math.abs(oy); if (nx > r + 6 && nx < W - r - 6 && ny > r + 6 && ny < H - r - GOALPTR.label && d < bd) { bd = d; bx = ox; by = oy; } }
