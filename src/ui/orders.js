@@ -7,7 +7,7 @@ import { Theme, tx, w } from '../core/theme.js';
 import { report } from '../core/report.js';
 import { MISSIONS, THREAT_NAMES } from '../data/missions.js';
 import { ARENAS } from '../game/arenas.js';
-import { ENEMY_DEFS } from '../game/enemies.js';
+import { ENEMY_DEFS, enemyPal, MINIBOSSES, VEHM } from '../data/enemy-defs.js';
 import { makeShape, SHAPE_OF, DISTRICT_NAMES } from '../game/world-shapes.js';
 import { borderFor } from '../data/borders.js';
 import { PARTS, computeStats } from '../mech/parts.js';
@@ -19,14 +19,25 @@ import { MODS } from '../mech/mods.js';
 import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
 import { thumb, madeThumb, frameThumb, objThumb, shootSpinStrip, shootSpinStripSteps } from './thumbs.js';
 import { Mech } from '../mech/mech.js';
-import { enemyPal } from '../game/enemies.js';
-import { buildHostile } from '../game/hvehicles.js';
 import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
 import { toonMat, BASE_PAL } from '../gfx/build.js';
 import { foodPal } from '../mech/animal.js';
-import { models as swarmModels } from '../game/swarm.js';
-import { MINIBOSSES } from '../game/miniboss.js';
-import { VEHM } from '../game/vehmissions.js';
+import { planTexture, planGlyphs } from './orders-map.js';
+
+/** @type {{ buildHostile: typeof import('../game/hvehicles.js').buildHostile, swarmModels: typeof import('../game/swarm.js').models } | null} */
+let _hostileBuilders = null;
+/** @type {Promise<any> | null} */
+let _hostileBuildersP = null;
+function ensureHostileBuilders() {
+  if (_hostileBuilders) return null;
+  if (!_hostileBuildersP) {
+    _hostileBuildersP = Promise.all([import('../game/hvehicles.js'), import('../game/swarm.js')]).then(([hv, sw]) => {
+      _hostileBuilders = { buildHostile: hv.buildHostile, swarmModels: sw.models };
+      return _hostileBuilders;
+    });
+  }
+  return _hostileBuildersP;
+}
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const svg = (d, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="${d}"/></svg>`;
@@ -121,6 +132,7 @@ let previewCx = null;
 let previewImg = null;
 /** @type {Uint8Array | null} */
 let previewLand = null;
+const previewSd = new Float32Array(previewN * previewN); // the land distance per pixel, for the drawn plan (orders-map.js)
 
 export function levelPreview(m, sv, rec) {
   const ti = Theme.idx ? 1 : 0, key = m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
@@ -145,6 +157,7 @@ export function levelPreview(m, sv, rec) {
       const z = (j + 0.5) * invN - R, jChk = j >> 1, jTown = j >> 2;
       for (let i = 0; i < N; i++) {
         const x = (i + 0.5) * invN - R, s = S.sd(x, z), l = sameSd ? s : sdL(x, z), q = j * N + i, chk = ((i >> 1) + jChk) & 1;
+        previewSd[q] = l;
         if (l > 0.6) {
           let c = P.land;
           for (let n = 0; n < dLen; n++) { const dq = D[n], dx = x - dq.x, dz = z - dq.z; if (dx * dx + dz * dz < dq.r * dq.r) { c = P.tint[n % P.tint.length]; break; } }
@@ -156,7 +169,9 @@ export function levelPreview(m, sv, rec) {
       }
     }
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const q = j * N + i; if (!land[q] && (land[q - 1] || land[q + 1] || land[q - N] || land[q + N])) put(q, P.line, ti ? 0.6 : 1); } // the edge
+    try { planTexture({ d, land, sdv: previewSd, N, R, S, P, ti, seed: m.seed | 0 }); } catch (e) { report('orders:planTexture', e); }
     cx.putImageData(img, 0, 0);
+    try { planGlyphs({ cx, land, N, R, S, P, ti, seed: m.seed | 0, centre: opts.center || null, avoid: [opts.spawn, ...opts.keep.map((k) => [k.x, k.z]), ...((sv && sv.o) || []), ...(sv && sv.s ? [sv.s] : []), ...(sv && sv.mb ? [sv.mb] : []), ...((sv && sv.g) || [])] }); } catch (e) { report('orders:planGlyphs', e); }
     const at = (x, z) => [Math.round((x / R + 1) / 2 * N), Math.round((z / R + 1) / 2 * N)];
     const box = (x, y, wd, ht, c) => { cx.fillStyle = css(c); cx.fillRect(x, y, wd, ht); };
     const mark = (x, z, ch, c) => { const [px, py] = at(x, z); box(px - 4, py - 5, 9, 11, P.ink); box(px - 3, py - 4, 7, 9, c); cx.fillStyle = css(P.ink); cx.font = 'bold 9px monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(ch, px + 0.5, py + 1); };
@@ -231,7 +246,11 @@ let hostMat = null;
 function* shootHostileSteps(id, size, yaw) {
   const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
   const mat = hostMat || (hostMat = toonMat());
-  if (D.swarm && D.kind) { const g = swarmModels(D.kind, war)[0].build(mat); return objThumb(g, { size, yaw, pitch: 0.4, fmt: 'image/webp', q: 0.9 }) || ''; }
+  if (D.swarm && D.kind) {
+    if (!_hostileBuilders) return '';
+    const g = _hostileBuilders.swarmModels(D.kind, war)[0].build(mat);
+    return objThumb(g, { size, yaw, pitch: 0.4, fmt: 'image/webp', q: 0.9 }) || '';
+  }
   if (D.lo) {
     const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: !war });
     yield* m.buildSteps();
@@ -245,7 +264,11 @@ function* shootHostileSteps(id, size, yaw) {
     if (m.dispose) m.dispose();
     return u;
   }
-  if (D.vehicle) { const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat); return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || ''; }
+  if (D.vehicle) {
+    if (!_hostileBuilders) return '';
+    const b = _hostileBuilders.buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
+    return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+  }
   if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); return objThumb(b.group, { size, yaw, fmt: 'image/webp', q: 0.9 }) || ''; }
   return '';
 }
@@ -256,7 +279,8 @@ function* shootHostileSpinSteps(id) {
   const D = ENEMY_DEFS[id], war = Theme.idx === 1; if (!D) return '';
   const mat = hostMat || (hostMat = toonMat());
   if (D.swarm && D.kind) {
-    const g = swarmModels(D.kind, war)[0].build(mat);
+    if (!_hostileBuilders) return '';
+    const g = _hostileBuilders.swarmModels(D.kind, war)[0].build(mat);
     const u = yield* shootSpinStripSteps(g, SPIN, SPIN_PX, 0.78, 0.4, 3);
     g.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
@@ -275,7 +299,8 @@ function* shootHostileSpinSteps(id) {
     return u;
   }
   if (D.vehicle) {
-    const b = buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
+    if (!_hostileBuilders) return '';
+    const b = _hostileBuilders.buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
     const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.90, 0.45, 3);
     b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
@@ -324,6 +349,19 @@ function pumpIcons(ui) {
       while (performance.now() - t0 < 3.4) {
         if (activeIconTask && activeIconTask.skin0 !== skin()) activeIconTask = null;
         if (!activeIconTask) {
+          const nextJob = iconQueue[0];
+          if (!nextJob) break;
+          if ((nextJob.k === 'icon' || nextJob.k === 'spin') && !_hostileBuilders) {
+            const d0 = ENEMY_DEFS[nextJob.id];
+            if (d0 && (d0.vehicle || (d0.swarm && d0.kind))) {
+              const p = ensureHostileBuilders();
+              if (p) {
+                iconBusy = true;
+                p.then(run, () => { iconBusy = false; });
+                return;
+              }
+            }
+          }
           const job = iconQueue.shift();
           if (!job) break;
           if (job.k === 'part') {
@@ -447,6 +485,10 @@ function buildSummary(s, st) {
 }
 
 // a row's name without its "Course 4 // " lead-in: the number, then the title, so the long ones fit a narrow list whole
+// a row's level colours (its arena's ground, roofs or glow, and sky), so ten rows are not ten identical bars
+const hex6 = (n) => '#' + ((n >>> 0) & 0xffffff).toString(16).padStart(6, '0');
+const swatchOf = (m) => { const T = ((ARENAS[m.arena] || {}).themes || [])[Theme.idx ? 1 : 0] || {}, p = T.pal || {}; return `--lv-g:${hex6(T.g ? T.g[0] : 0x888888)};--lv-a:${hex6(Theme.idx ? (p.glow ?? 0x3ddc84) : (p.roof ?? 0xd8553a))};--lv-b:${hex6(Theme.idx ? (p.glow2 ?? 0x1c1d20) : (T.bg ?? 0x9fd08a))}`; };
+let todoOpen = false; // the "still to do here" list on the detail card: folded until asked for
 const shortName = (m, i) => { const full = tx(m.name), cut = full.indexOf(' // '); return cut > 0 ? `${i + 1}. ${full.slice(cut + 4)}` : full; };
 // what a cleared mission still has to offer: the reasons to come back
 function leftToDo(m, rec, sv) {
@@ -474,7 +516,7 @@ export function ordersScreen(ui) {
       <span class="mi pay" title="${esc(w('payout'))}">${IC.coin}${payOf(m, rec)}</span>
       ${done && todo.length ? `<span class="mi todo" title="${esc((ti ? 'Still open: ' : 'Still to do: ') + todo.map((q) => q.t).join('; '))}">${todo.map((q) => q.ic).join('')}<b>${todo.length} ${ti ? 'open' : 'to go'}</b></span>` : ''}`;
     return `<button class="mission mrow ${hs.mission === m.id ? 'on' : ''}" data-a="mission" data-v="${m.id}" aria-pressed="${hs.mission === m.id}">
-      <span class="ic" title="${esc(K[1 + ti])}">${IC[K[0]]}</span>
+      <span class="ic lv" style="${swatchOf(m)}" title="${esc(K[1 + ti] + ' · ' + tx(ARENAS[m.arena].name))}">${IC[K[0]]}</span>
       <span class="nm" title="${esc(tx(m.name))}">${esc(shortName(m, i))}</span>${state}
       <span class="meta">${meta}</span></button>`;
   }).join('');
@@ -552,14 +594,14 @@ export function ordersScreen(ui) {
   const guests = `<div class="panel oguests ${meet.length > 13 ? 'many' : ''}"><div class="og-h">${ti ? 'Contacts' : 'Guests'} <small>${ti ? 'pips: how many to expect' : 'pips: how many to expect'}</small></div><div class="og-b">${group(ti ? 'Regulars' : 'Regulars', regs, 9, 'regs')}${group(ti ? 'New' : 'Newcomers', news, 5)}${group(ti ? 'Heavy' : 'Big ones', bigs, 5)}</div></div>`;
   const right = `<div class="panel right detail odetail">
       <h2 class="h">${esc(tx(M.name))}</h2>
-      <p class="mood">${esc(tx(A.mood))}</p><p class="brief">${esc(tx(M.brief))}</p>
-      <div class="kv">
-        <span>${esc(w('objective'))}</span><span>${esc(tx(M.goal))}</span>
-        <span>Type</span><span class="kt">${IC[K[0]]}${esc(K[1 + ti])}${M.obj.time ? ` · ${fmtTime(M.obj.time)}` : ''}</span>
-        <span>${esc(w('payout'))}</span><span><b class="gold">${payFirst(M)}</b> ${ti ? 'first clear' : 'first time'} · <b class="gold">${payAgain(M)}</b> ${ti ? 'repeat' : 'again'}${rec && rec.cleared ? '' : ''}</span>
-        ${M.par ? `<span>${ti ? 'Par' : 'Par time'}</span><span>${fmtTime(M.par)}${rec && rec.best ? ` · ${ti ? 'best' : 'your best'} ${fmtTime(rec.best)}${rec.best <= M.par ? ' ★' : ''}` : ''}</span>` : ''}
+      <p class="mood">${esc(tx(A.mood))}</p>
+      <div class="ofront">
+        <div class="of obj"><small>${esc(w('objective'))}</small><b>${esc(tx(M.goal))}</b><span class="kt">${IC[K[0]]}${esc(K[1 + ti])}${M.obj.time ? ` · ${fmtTime(M.obj.time)}` : ''}</span></div>
+        <div class="of pay"><small>${esc(w('payout'))}</small><b class="gold">${IC.coin}${rec && rec.cleared ? payAgain(M) : payFirst(M)}</b><span>${rec && rec.cleared ? `${ti ? 'repeat' : 'again'} · ${payFirst(M)} ${ti ? 'first clear' : 'first time'}` : `${ti ? 'first clear' : 'first time'} · ${payAgain(M)} ${ti ? 'repeat' : 'again'}`}</span></div>
+        ${M.par ? `<div class="of par"><small>${ti ? 'Par' : 'Par time'}</small><b>${IC.timer}${fmtTime(M.par)}</b><span>${rec && rec.best ? `${ti ? 'best' : 'your best'} ${fmtTime(rec.best)}${rec.best <= M.par ? ' ★' : ''}` : (ti ? 'no time logged' : 'not timed yet')}</span></div>` : ''}
       </div>
-      ${rec && rec.cleared ? `<div class="lbl2">${ti ? 'Still open here' : 'Still to do here'}</div><ul class="todo">${todo.length ? todo.map((q) => `<li>${q.ic}<span>${esc(q.t)}</span></li>`).join('') : `<li class="none">${IC.star}<span>${ti ? 'Nothing. All objectives complete.' : 'Nothing at all. A clean plate.'}</span></li>`}</ul>` : ''}
+      <p class="brief">${esc(tx(M.brief))}</p>
+      ${rec && rec.cleared ? `<button class="otodo-t ${todoOpen ? 'on' : ''}" data-a="otodo" aria-expanded="${todoOpen}"><i aria-hidden="true">${todoOpen ? '▾' : '▸'}</i>${ti ? 'Still open here' : 'Still to do here'}<b>${todo.length || '✓'}</b></button>${todoOpen ? `<ul class="todo">${todo.length ? todo.map((q) => `<li>${q.ic}<span>${esc(q.t)}</span></li>`).join('') : `<li class="none">${IC.star}<span>${ti ? 'Nothing. All objectives complete.' : 'Nothing at all. A clean plate.'}</span></li>`}</ul>` : ''}` : ''}
       <div class="lbl2">Difficulty</div>
       <div class="seg" role="radiogroup" aria-label="Difficulty">${DIFFS.map((D, v) => `<button class="sg ${diff === v ? 'on' : ''}" role="radio" aria-checked="${diff === v}" data-a="odiff" data-v="${v}">${diff === v ? IC.tick : ''}${esc(tx(D[0]))}</button>`).join('')}</div>
       <div class="segnote">${esc(tx(DIFFS[diff][1]))}</div>
@@ -613,7 +655,7 @@ function askOk(ui) {
   const q = ui._ask; if (!q) return;
   const ta = q.n.querySelector('textarea'), text = ta ? ta.value : '';
   try { if (q.o.onOk) q.o.onOk(text); if (ui._ask === q) closeAsk(ui); }
-  catch (err) { const e = q.n.querySelector('.askerr'); if (e) e.textContent = (err && err.message) || 'That did not work.'; ui.app.audio.play('error'); if (ta) ta.focus(); }
+  catch (err) { const e = q.n.querySelector('.askerr'); if (e) e.textContent = (err instanceof Error && err.message) || 'That did not work.'; ui.app.audio.play('error'); if (ta) ta.focus(); }
 }
 
 export function ordersAction(ui, a, v, t) {
@@ -628,6 +670,7 @@ export function ordersAction(ui, a, v, t) {
     return false; // the hub selects it and redraws
   }
   if (a === 'osecond') { setSecond(app.save, +v === 1); app.applySettings(); app.saveNow(); app.audio.play('beep'); ui.renderHub(); return true; }
+  if (a === 'otodo') { todoOpen = !todoOpen; app.audio.play('click'); ui.renderHub(); return true; }
   if (a === 'odiff') { app.save.settings.diff = +v; app.applySettings(); app.saveNow(); app.audio.play('beep'); ui.renderHub(); return true; }
   if (a === 'launch') { if (t.disabled) { app.audio.play('error'); return true; } app.audio.play('buy'); return false; }
   return false;
@@ -675,12 +718,10 @@ export function installNav(ui) {
     fit(); }
   const app = ui.app, root = ui.root;
   // chart each level as it is visited: once when the battle is up, again as it comes down (who was met, what the extra turned out to be)
-  { const sh = ui.showHud.bind(ui); ui.showHud = (g) => { const r = sh(g); try { chart(app, g); } catch (e) { report('orders:chart', e); } return r; };
-    if (typeof app._endBattle === 'function') { const eb = app._endBattle.bind(app); app._endBattle = (...a) => { if (app.battle) { try { chart(app, app.battle); } catch (e) { report('orders:chart', e); } } return eb(...a); }; } }
-  // Settings changed while a battle is up (the pause menu): difficulty, the remains setting and arrival sequences were read once when
-  // the mission started, so a change did nothing until the next one. Now it reaches the running battle: the hostiles on the field hit
-  // as the new setting says (their hull stays as it was built), new arrivals and the director's caps follow it, and remains and pods too.
-  { const as = app.applySettings.bind(app); app.applySettings = (...a) => { const r = as(...a); try { liveSettings(app); } catch (e) { report('orders:liveSettings', e); } return r; }; }
+  ui.onShowHud.push((g) => { try { chart(app, g); } catch (e) { report('orders:chart', e); } });
+  if (Array.isArray(app.onEndBattle)) app.onEndBattle.push((b) => { try { chart(app, b); } catch (e) { report('orders:chart', e); } });
+  // Settings changed while a battle is up (the pause menu): difficulty, the remains setting and arrival sequences reach the running battle.
+  if (Array.isArray(app.onApplySettings)) app.onApplySettings.push(() => { try { liveSettings(app); } catch (e) { report('orders:liveSettings', e); } });
   const live = () => !ui.dlg && !ui.rebind && !app.photo && (app.state === 'title' || (app.state === 'hub'));
   const scopeOk = () => { if (app.state === 'title') return true; if (ui.hubState.tab === 'missions' || ui.hubState.tab === 'journal') return true; const f = /** @type {any} */ (document.activeElement); return !!(f && f.closest && f.closest('.topbar')); };
   const items = () => [...(ui._ask ? ui._ask.n : root).querySelectorAll(ui._ask ? 'button:not([disabled])' : FOCUSABLE)].filter(/* while a question is up, only its own buttons */(e) => { if (e.offsetParent === null) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
@@ -716,17 +757,32 @@ export function installNav(ui) {
     if (dir) { if (!scopeOk() && !(app.state === 'hub' && ui.hubState.tab === 'missions')) return; if (typing && dir[0]) return; /* left / right change the control itself */ if (move(dir[0], dir[1])) e.preventDefault(); return; }
     if (e.code === 'Escape' && scopeOk()) { if (typing) f.blur(); else if (back()) e.preventDefault(); }
   });
-  // keep the keyboard focus where it was when the screen is redrawn
+  // keep the keyboard focus where it was when the screen is redrawn, and place the title settings panel beside the logo
   const keyOf = (e) => (e && e.dataset && e.dataset.a ? e.dataset.a + '|' + (e.dataset.v ?? '') + '|' + (e.dataset.k ?? '') : e && e.dataset && e.dataset.set ? 'set|' + e.dataset.set : null);
-  const wrap = (name) => { const orig = ui[name].bind(ui); ui[name] = (...args) => { const f = /** @type {any} */ (document.activeElement), k = root.contains(f) ? keyOf(f) : null; const r = orig(...args); if (k) { const [a, v, kk] = k.split('|'); const n = k.startsWith('set|') ? root.querySelector(`[data-set="${k.slice(4)}"]`) : [...root.querySelectorAll(`[data-a="${a}"]`)].find((e) => (e.dataset.v ?? '') === v && (e.dataset.k ?? '') === kk) || (a === 'mission' ? root.querySelector('.mission.on') : null); if (n && !n.disabled) n.focus({ preventScroll: true }); } return r; }; };
-  wrap('renderHub'); wrap('showTitle');
-  // opening the settings puts the focus on its first control (the panel sits beside the menu, not under the button)
-  { const st = ui.showTitle; let was = false; ui.showTitle = (...a) => { const r = st(...a), now = !!ui.settingsOpen, f = /** @type {any} */ (document.activeElement); if (now && !was && f && f.dataset && f.dataset.a === 'settings') { const n = root.querySelector('.setwrap select, .setwrap input, .setwrap button'); if (n) n.focus({ preventScroll: true }); } was = now; if (now) placeSettings(root); return r; }; }
+  let wasSettings = false;
+  ui._aroundRedraw.push((kind) => {
+    const f = /** @type {any} */ (document.activeElement), k = root.contains(f) ? keyOf(f) : null;
+    return () => {
+      if (k) {
+        const [a, v, kk] = k.split('|');
+        const n = /** @type {any} */ (k.startsWith('set|') ? root.querySelector(`[data-set="${k.slice(4)}"]`) : [...root.querySelectorAll(`[data-a="${a}"]`)].find((e) => (/** @type {HTMLElement} */ (e).dataset.v ?? '') === v && (/** @type {HTMLElement} */ (e).dataset.k ?? '') === kk) || (a === 'mission' ? root.querySelector('.mission.on') : null));
+        if (n && !n.disabled) n.focus({ preventScroll: true });
+      }
+      if (kind === 'title') {
+        const now = !!ui.settingsOpen;
+        if (now && !wasSettings && f && f.dataset && f.dataset.a === 'settings') {
+          const first = /** @type {HTMLElement | null} */ (root.querySelector('.setwrap select, .setwrap input, .setwrap button'));
+          if (first) first.focus({ preventScroll: true });
+        }
+        wasSettings = now;
+        if (now) placeSettings(root);
+      }
+    };
+  });
   window.addEventListener('resize', () => { if (app.state === 'title' && ui.settingsOpen) placeSettings(root); });
-  // gamepad: polled only while a menu is up
+  // gamepad: polled from UI.update(dt) on App's single rAF loop while a menu is up
   let prev = [], rep = 0, heldDir = '';
-  const tick = (t) => {
-    requestAnimationFrame(tick);
+  ui._navTick = (t) => {
     if (!live() || (ui.build && ui.build.padOwner())) { prev = []; return; } // the build screen reads the pad itself while the focus is inside it
     const pads = navigator.getGamepads ? navigator.getGamepads() : []; let gp = null; for (const p of pads) if (p && p.connected) { gp = p; break; }
     if (!gp) return;
@@ -743,5 +799,4 @@ export function installNav(ui) {
     if (hit(4)) tabStep(-1); if (hit(5)) tabStep(1);
     prev = gp.buttons.map((q) => q.pressed);
   };
-  requestAnimationFrame(tick);
 }

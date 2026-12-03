@@ -34,6 +34,14 @@ const CENTER = {
       b.gbox(0xe8a04a, 1.3, 0.2, 2.6, 0.2, 3.5, 2.2, 0, 0, 0, 0.14);
       b.cyl(P.cloth2, 0.9, 0.6, 0.7, 12, 3.6, 0.96, 0); b.gcyl(0xe8a04a, 1.2, 0.8, 0.8, 0.05, 12, 3.6, 1.3, 0); b.torus(P.cloth2, 0.4, 0.09, 4.5, 0.96, 0, 0, 0, 0, 8);
       ring(6, 3.3, (x, z, a, i) => { if (i === 0) return; b.cyl(P.stone, 0.3, 0.36, 0.5, 8, x, 0.86, z); b.ball(P.plant, 0.44, 1, x, 1.3, z, 1, 0.8, 1); b.ball([P.food1, P.cloth3][i % 2], 0.12, 0, x + 0.2, 1.6, z); });
+      // the square's clock, on the basin's rim beside the teapot: a lit face turned to the camera that reads from the drop point
+      // (the level's other clock, the Clock House, stands at the far edge of town)
+      b.at(-3.0, 0, 3.0, Math.PI / 4);
+      b.cbox(P.stoneD, 0.9, 0.5, 0.9, 0, 0.9, 0, 0.06); b.cyl(P.woodD, 0.1, 0.14, 3.6, 8, 0, 2.95, 0); b.torus(P.cloth1, 0.2, 0.05, 0, 1.3, 0);
+      b.cyl(P.cloth1, 0.82, 0.82, 0.3, 14, 0, 5.4, 0, H, 0, 0); b.gcyl(0xfff2c8, 1.25, 0.66, 0.66, 0.34, 14, 0, 5.4, 0, H, 0, 0);
+      for (const s of [1, -1]) { b.box(0x2a2024, 0.07, 0.44, 0.03, 0, 5.58, s * 0.19); b.box(0x2a2024, 0.32, 0.07, 0.03, 0.13 * s, 5.4, s * 0.19); }
+      b.cone(P.cloth2, 0.5, 0.4, 8, 0, 6.42, 0); b.ball(P.cloth3, 0.12, 0, 0, 6.72, 0);
+      b.at();
     } else {
       b.cyl(P.metalD, 1.6, 2.2, 2.0, 8, 0, 1.4, 0); b.cyl(P.metal, 1.2, 1.5, 5.0, 8, 0, 4.9, 0); b.cyl(P.metalD, 1.7, 1.2, 0.6, 8, 0, 7.6, 0);
       ring(8, 1.4, (x, z, a, i) => { b.box(P.metalD, 0.2, 5.0, 0.2, x, 4.9, z); b.gbox(P.glow, i % 2 ? 2.4 : 0.4, 0.3, 0.14, 0.06, x * 1.08, 3.2 + (i % 3) * 1.2, z * 1.08, 0, -a + H, 0); });
@@ -179,6 +187,7 @@ const CENTER = {
       b.cyl(P.metalD, 3.2, 3.4, 1.0, 12, 0, 1.1, 0); b.cyl(P.metal, 2.6, 2.8, 5.0, 12, 0, 4.1, 0); b.ball(P.metal, 2.6, 2, 0, 6.6, 0, 1, 0.6, 1);
       for (let i = 0; i < 4; i++) b.torus(P.metalD, 2.74, 0.12, 0, 2.2 + i * 1.3, 0); ring(16, 2.78, (x, z, a, i) => bolts8(b, P, x, z, i));
       b.gbox(P.glow, 2.4, 1.2, 0.8, 0.1, 0, 2.4, 2.8); for (let i = 0; i < 4; i++) b.box(P.metalD, 0.08, 0.84, 0.14, -0.45 + i * 0.3, 2.4, 2.84);
+      ring(8, 2.7, (x, z, a, i) => { if (i % 2) b.gbox(P.glow, 2.0, 0.7, 0.4, 0.12, x, 4.15, z, 0, -a + H, 0); }, 0.39); // lit sight glasses round the drum: the boiler reads as lit from the drop point
       ring(3, 1.2, (x, z) => { b.cyl(P.metalD, 0.44, 0.5, 3.6, 8, x, 9.2, z); b.torus(P.metal, 0.5, 0.06, x, 10.9, z); });
       for (const [x, z, s] of [[3.4, 1, 1], [-3.4, -1, -1]]) { b.cyl(P.metalD, 0.26, 0.26, 4.0, 6, x, 2.6, z); b.cyl(P.metalD, 0.26, 0.26, 1.4, 6, x - s * 0.6, 4.6, z, 0, 0, H); b.torus(P.accent, 0.34, 0.06, x, 1.6, z + 0.4, 0, 0, 0, 8); }
       ring(5, 2.86, (x, z, a) => { b.cyl(P.cloth2, 0.3, 0.3, 0.06, 10, x, 4.6, z, H, -a + H, 0); b.box(P.glow2 ?? 0xff3b2a, 0.03, 0.2, 0.03, x * 1.02, 4.66, z * 1.02); }, 0.6);

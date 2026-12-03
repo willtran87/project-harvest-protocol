@@ -20,7 +20,7 @@
     "strictFunctionTypes": true,
     "noImplicitThis": true,
     "noImplicitAny": false, // off for now: an unannotated parameter is `any`, so a file can opt in before every function is typed
-    "useUnknownInCatchVariables": false,
+    "useUnknownInCatchVariables": true,
     "noFallthroughCasesInSwitch": true,
     // allowUnreachableCode left at its default (an editor hint, not an error): the code switches pieces off with `if (false)`
     "forceConsistentCasingInFileNames": true // CI is Linux, development is Windows

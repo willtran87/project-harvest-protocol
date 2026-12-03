@@ -70,7 +70,10 @@ export function stowState(mech, k = 1) {
       S.splay = clamp(sp, 0.16, 0.78);
       S.drop = clamp((hb.max.y - hb.min.y) * 0.3, 0.06, STOW.head);
     } catch (e) { S.drop = 0.14; }
-    if (MEASURED.size > 400) MEASURED.clear();
+    if (MEASURED.size > 400) {
+      const oldest = MEASURED.keys().next().value;
+      if (oldest !== undefined) MEASURED.delete(oldest);
+    }
     MEASURED.set(key, { splay: S.splay, drop: S.drop, lm: S.lm });
   } else { S.legs = k; S.arms[0] = S.arms[1] = k; S.weap[0] = S.weap[1] = k; S.head = k; S.back = k; S.tail = k; S.rise = undefined; S.lift = 0; S.up = 0; }
   return S;

@@ -35,7 +35,7 @@ for (const horror of [false, true]) {
     console.log(horror ? 'war   ' : 'market', 'ok', JSON.stringify(fx.stats));
     if (!fx.stats.thinned) { console.log('thinning never engaged'); bad++; }
     fx.clear();
-  } catch (e) { console.log(horror ? 'war' : 'market', 'FAIL', e.stack.split('\n').slice(0, 3).join(' | ')); bad++; }
+  } catch (e) { console.log(horror ? 'war' : 'market', 'FAIL', (e instanceof Error ? e.stack || e.message : String(e)).split('\n').slice(0, 3).join(' | ')); bad++; }
 }
 console.log(bad ? 'FAILED' : 'smoke ok');
 if (bad) process.exit(1);

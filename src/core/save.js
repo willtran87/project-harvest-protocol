@@ -133,6 +133,7 @@ export function migrate(raw) {
   s.tut = obj(r.tut) || {};
   s.met = obj(r.met) || {};
   { const st = s.settings; for (const k of ['cb', 'fringe', 'captions', 'toggleDash', 'toggleFire', 'autoFire', 'assist', 'bigMap', 'padInvert', 'padSwap']) st[k] = +st[k] ? 1 : 0; // comfort switches are 0 or 1
+    if (st.deployKey !== undefined) { if (st.deployKey === 0 || st.deployKey === 1 || st.deployKey === '0' || st.deployKey === '1' || typeof st.deployKey === 'boolean') st.deployKey = +st.deployKey ? 1 : 0; else delete st.deployKey; } // unset follows !app._autoDeploy (loading.js)
     st.rumble = [0, 0.5, 1].includes(+st.rumble) ? +st.rumble : 1; st.padDz = Number.isFinite(+st.padDz) ? Math.min(0.5, Math.max(0.05, +st.padDz)) : 0.22; st.padSens = Number.isFinite(+st.padSens) ? Math.min(1.6, Math.max(0.5, +st.padSens)) : 1;
     const pb = obj(st.padBinds) || {}; st.padBinds = {}; for (const k of Object.keys(pb)) if (Number.isInteger(pb[k]) && pb[k] >= 0 && pb[k] <= 15) st.padBinds[k] = pb[k]; }
   s.paint = { ...DEFAULT_PAINT, ...(obj(r.paint) || {}) };
@@ -217,7 +218,22 @@ export function slotInfo() {
   _slotCache = out;
   return out;
 }
-const B64 = { enc: (t) => (typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(t))) : Buffer.from(t, 'utf8').toString('base64')), dec: (t) => (typeof atob === 'function' ? decodeURIComponent(escape(atob(t))) : Buffer.from(t, 'base64').toString('utf8')) };
+const _te = new TextEncoder(), _td = new TextDecoder('utf-8', { fatal: true });
+const B64 = {
+  enc: (t) => {
+    const bytes = _te.encode(t);
+    if (typeof btoa !== 'function') return Buffer.from(bytes).toString('base64');
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(bin);
+  },
+  dec: (t) => {
+    if (typeof atob !== 'function') return _td.decode(Buffer.from(t, 'base64'));
+    const bin = atob(t), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return _td.decode(bytes);
+  },
+};
 // The save as one copyable line ("HP1:" + base64 of the JSON). Nothing but the save is in it.
 /** @param {HP.Save} s */
 export function exportSave(s) { return 'HP1:' + B64.enc(JSON.stringify(s)); }

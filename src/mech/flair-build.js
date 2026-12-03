@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp, angDiff } from '../core/util.js';
+import { buildExoticFlair, flairExoticTick } from './flair-exotic.js';
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const CREAM = 0xfff6e8, GOLD = 0xffd84a;
@@ -21,6 +22,11 @@ export function buildFlair(kind, pal, mat) {
   /** @type {any[]} */
   const movers = [];
   const b = mkB(pal);
+  if (buildExoticFlair(kind, { root, movers, b, pal, mat, war, pole, col })) {
+    for (let i = 0; i < movers.length; i++) if (movers[i].node) movers[i].node.name = 'flairMover';
+    root.userData.flairMovers = movers;
+    return { group: root };
+  }
 
   switch (kind) {
     case 'flag': {
@@ -370,12 +376,14 @@ export function buildFlair(kind, pal, mat) {
       break;
     }
   }
+  for (let i = 0; i < movers.length; i++) if (movers[i].node) movers[i].node.name = 'flairMover';
   root.userData.flairMovers = movers;
   return { group: root };
 }
 
 /** Per-frame articulated motion for shoulder-pole Banners / Flairs (zero allocation). */
 export function flairTick(mech, dt, s) {
+  if (mech._flairDemoT > 0) mech._flairDemoT = Math.max(0, mech._flairDemoT - dt);
   const F = mech.flairG;
   const movers = F && F.userData && F.userData.flairMovers;
   if (!movers || !movers.length) return;
@@ -390,6 +398,7 @@ export function flairTick(mech, dt, s) {
   const st = mech.flairState || null;
   for (let i = 0; i < movers.length; i++) {
     const m = movers[i], n = m.node;
+    if (flairExoticTick(m, n, dt, t, sp, turn, mech, s, st)) continue;
     switch (m.kind) {
       case 'pinwheel':
         m.ang = (m.ang || 0) + dt * (1.8 + sp * 16);

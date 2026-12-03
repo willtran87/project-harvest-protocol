@@ -127,6 +127,7 @@ declare namespace HP {
     sigs: Record<string, number>;
     kit: string | null; optic: string | null; reactor: string | null;
     pairing?: { id: string; n: [string, string]; d: [string, string] } | null;
+    outfitDuo?: { id: string; hat: string; flair: string; n: [string, string]; d: [string, string] } | null;
     wperk: 'light' | 'heavy' | null;
     headSig?: { id: string; k: string; v: number; n: [string, string]; d: [string, string] };
     limbs: Array<{ id: string; k: string; [more: string]: any }>;

@@ -4,13 +4,14 @@ import * as THREE from 'three';
 import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
-import { ARENAS } from './arenas.js';
+import { ARENAS, arenaTheme } from './arenas.js';
 import { PROPS, explosiveBarrel, rimDecor, propDetail } from './props.js';
 import { buildCenterpiece, SETPIECES, BREAKABLES, arch, lowWall, plinth, bridge } from './landmarks.js';
 import { addLights } from './hangar.js';
 import { Theme, LOOKS } from '../core/theme.js';
 import { makeRng, rand } from '../core/util.js';
 import { buildScenery } from './scenery.js';
+import { stepDress } from './setdress.js';
 import { Plan, R } from './layout.js';
 import { PLACES, PLACE_KIND, PLACE_CENTER, buildSignature, signpost } from './places.js';
 import { cellQuads, uvQuadMesh, buildEdge, buildGateways, hidesFloor, contours, Strip } from './edge.js';
@@ -39,7 +40,7 @@ void main(){
   // rings from shots, feet and rising fish
   for (int i = 0; i < 8; i++) { vec4 r = uRip[i]; if (r.w > 0.0) { vec2 dr = p - r.xy; float rm = r.z + 0.16 + 0.06 * r.w, q2 = dot(dr, dr); if (q2 < rm * rm) { float q = sqrt(q2); if (abs(q - r.z) < 0.16 + 0.06 * r.w) col = mix(col, c3, clamp(r.w * 1.4, 0.0, 1.0)); else if (q < r.z && r.z < 0.9) col = mix(col, c3, r.w * 0.6); } } }
   // flashes from the fight, broken up on the chop
-  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { vec2 dl = p - L.xy; float lr = L.z * 1.6, q2 = dot(dl, dl); if (q2 < lr * lr) { float g = L.w * (1.0 - smoothstep(0.0, lr, sqrt(q2))); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } } }
+  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w <= 0.0) break; vec2 dl = p - L.xy; float lr = L.z * 1.6, q2 = dot(dl, dl); if (q2 < lr * lr) { float g = L.w * (1.0 - smoothstep(0.0, lr, sqrt(q2))); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } }
   // stars on the water at night; neon glints on the oil in the war layer
   float h = fract(sin(dot(floor(vW.xz * 2.0), vec2(127.1, 311.7))) * 43758.5453);
   if (h > 0.991 && sin(time * 2.0 + h * 90.0) > 0.1) col = mix(col, uWar > 0.5 ? c3 * 1.3 : vec3(1.0, 0.97, 0.85), max(uNight * 0.9, uWar * 0.85));
@@ -70,7 +71,7 @@ export { SHAPE_OF, makeShape, DISTRICT_NAMES };
 for (const k in PLACES) if (PLACES[k].names) DISTRICT_NAMES[k] = PLACES[k].names;
 const DISTRICT_KIND = { // props that dress it, floor tint in the market, floor tint in the war layer
   garden: [['planter', 'pine', 'lamp', 'balloons'], 0x8fd070, 0x2f6a3a], court: [['umbrella', 'stall', 'counter'], 0xffc070, 0x7a4a20], plaza: [['pillar', 'lamp', 'barrier'], 0xe0c8ff, 0x4a4a7a],
-  kitchen: [['wok', 'steamer', 'vat', 'counter'], 0xff9a7a, 0x6a2a22], dock: [['fishcrate', 'barrel', 'crates'], 0x7ad0e8, 0x1f5a66], yard: [['container', 'crates', 'barrel'], 0xc8a878, 0x4a4030],
+  kitchen: [['wok', 'steamer', 'vat', 'counter'], 0x9fe0d4, 0x6a2a22], dock: [['fishcrate', 'barrel', 'crates'], 0x7ad0e8, 0x1f5a66], yard: [['container', 'crates', 'barrel'], 0xc8a878, 0x4a4030],
   bazaar: [['spice', 'booth', 'brazier'], 0xffb04a, 0x6a4412], ice: [['iceblock', 'parfait', 'pine'], 0xbfe8ff, 0x255a7a],
 };
 // One flat mesh from a list of [x0, x1, z0, z1] cells.
@@ -90,7 +91,7 @@ function warWorldMat() { if (!WAR_WORLD) { WAR_WORLD = toonMat(); WAR_WORLD.user
 export function buildWorld(scene, arenaId, seed, opts = {}) {
   const A = ARENAS[arenaId];
   const ti = Theme.idx, horror = ti === 1;
-  const T = A.themes[ti];
+  const T = arenaTheme(A, ti, opts.place);
   const P = { ...T.pal, ...((opts.pal && opts.pal[ti]) || {}), bgc: T.bg };
   // the war layer's props were near-black on a dark floor: what things are made of is lifted to mid-dark values (the floor stays put)
   if (horror) { const c = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 }; for (const k of ['metal', 'metalD', 'stone', 'stoneD', 'wood', 'woodD', 'cloth1', 'cloth2', 'cloth3', 'plant']) { if (typeof P[k] !== 'number') continue; c.set(P[k]).getHSL(hsl); if (hsl.l < 0.34) { c.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), Math.min(0.36, hsl.l * 1.45 + 0.05)); P[k] = c.getHex(); } } }
@@ -119,7 +120,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // ---------- ground ----------
   const tex = groundTexture(A.ground[ti], T.g, seed);
   disposables.push(tex);
-  { const gm = texturedPlane(half * 2 + 1.2, tex, 0); gm.material.color.set(horror ? 0xa9abba : 0xe4ded8);
+  { const gm = texturedPlane(half * 2 + 1.2, tex, 0); gm.material.color.set(horror ? 0xa9abba : 0xe4ded8).multiplyScalar(T.gk ?? 1);
     if (CUT) { const cut = uvQuadMesh(cellQuads(half, (x, z) => sdL(x, z) >= 1.0), 0, gm.material, half + 0.6, TEX_UNITS); cut.receiveShadow = true; gm.geometry.dispose(); scene.add(cut); } else scene.add(gm); }
   let water = null;
   if (A.rimGround[ti] === 'water') {
@@ -771,6 +772,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
         hb.box(side, s.hx * 2, s.rise, s.hz * 2, s.x, s.y - s.rise / 2, s.z); hb.box(s.y === f.y ? topc : tread, s.hx * 2 - 0.5, 0.06, s.hz * 2 - 0.5, s.x, s.y - 0.018, s.z);
         if (horror) for (const q of [1, -1]) { hb.gbox(line, 1.5, s.hx * 2 - 0.3, 0.05, 0.1, s.x, s.y + 0.03, s.z + q * (s.hz - 0.12)); hb.gbox(line, 1.5, 0.1, 0.05, s.hz * 2 - 0.3, s.x + q * (s.hx - 0.12), s.y + 0.03, s.z); }
       }
+      stepDress(hb, f, P, horror, tint);
       const pts = court ? [[-6.4, f.hz + 3], [6.4, f.hz + 3], [-6.4, -f.hz - 3], [6.4, -f.hz - 3]] : [[f.hx - 0.5, f.hz - 0.5], [-f.hx + 0.5, f.hz - 0.5], [f.hx - 0.5, -f.hz + 0.5], [-f.hx + 0.5, -f.hz + 0.5]];
       for (const [ox, oz] of pts) {
         const x = f.x + ox, z = f.z + oz;
@@ -819,6 +821,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       for (let t = 0; t < 60; t++) {
         const a = t < 14 ? base + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 0.42 : dr.range(0, 6.283), q = d.r * (t < 8 ? 0.5 : t < 14 ? 0.32 : dr.range(0.2, 0.8)), x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
         if (!fits(x, z, t < 30 ? 3.4 : 2.4) || sdf(x, z) < (t < 30 ? 6 : 4.5) || districtAt(x, z) !== d) continue;
+        // (the camera looks along -x and -z: a tall piece on the near side of its quarter stands up in front of whatever happens in
+        // the middle of it, a boss fight included. The fixed tries take the far and the side spots first.)
+        if (t < 14 && Math.cos(a) + Math.sin(a) > 0.35) continue;
         b.at(x, hAt(x, z), z, 0); const sg = buildSignature(b, P, dr, horror, d); b.at(0, 0, 0, 0);
         addStatic(sg.fp, x, z, 0); d.sig = { x, z, kind: sg.kind, h: sg.fp.h }; lightPool(x, z, 7, d.tint, horror ? 0.4 : 0.2);
         break;
@@ -840,6 +845,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     for (let t = 0; t < 120 && made < want; t++) {
       const a = dr.range(0, 6.283), q = Math.sqrt(dr.range(0.05, 1)) * d.r * 0.85, x = d.x + Math.cos(a) * q, z = d.z + Math.sin(a) * q;
       if (!fits(x, z, 1.8) || districtAt(x, z) !== d) continue;
+      if (LAY === 'parade' && Math.abs(x) < 10) continue; /* the parade's avenue: the float is what is looked at there, so a quarter's loose dressing stands back from it */
       if (made % 2 && brk.length) { addBreakable(dr.pick(brk), x, z, dr.int(0, 3)); made++; continue; }
       const name = dr.pick(d.props); if (!PROPS[name]) continue;
       addProp(name, x, z, dr.int(0, 3)); made++;
@@ -1006,8 +1012,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       if (filter && CUT && g.boundingBox.max.y < 0.15) { const bb = g.boundingBox, q = big ? 9 : Math.max(sz.x, sz.z) > 6 ? 4 : 2; let off = false; for (let i = 0; i <= q && !off; i++) for (let j = 0; j <= q; j++) if (sdL(bb.min.x + (sz.x * i) / q, bb.min.z + (sz.z * j) / q) < 0.3) { off = true; break; } if (off) { g.dispose(); continue; } }
       if (filter && feats.length && !big) { const hy = hAt(c.x, c.z); if (hy > 0 && g.boundingBox.min.y < hy - 0.3) { g.dispose(); continue; } } // whatever was laid on the flat plan under raised ground (kerbs, paint, a bed of flowers) is not built
       if (filter && mx <= half + 1.3 && ((sdf(c.x, c.z) < -0.4 && !big) || mx > half - 0.4 || (!big && g.boundingBox.max.y > 0.35 && SHP.corridor(c.x, c.z, 0)))) { g.dispose(); continue; }
-      const k = big || mx > half + 2 ? 'all' : Math.floor((c.x + 440) / CH) + ',' + Math.floor((c.z + 440) / CH);
-      let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: k === 'all' }));
+      const isAlways = big || mx > half + 2;
+      const k = big ? 'all' : isAlways ? 'q:' + (c.x < 0 ? 0 : 1) + (c.z < 0 ? 0 : 1) : Math.floor((c.x + 440) / CH) + ',' + Math.floor((c.z + 440) / CH);
+      let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: isAlways }));
       e[key].push(g); e.x += c.x; e.z += c.z; e.n++;
     }
     for (const e of groups.values()) { const cb = new Builder(P); cb.solid = e.solid; cb.glow = e.glow; const m = cb.build(WMAT); m.userData.cx = e.x / e.n; m.userData.cz = e.z / e.n; m.userData.always = e.always; chunks.push(m); grp.add(m); }
@@ -1152,16 +1159,16 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   }
   // ---------- navigation grid ----------
   const N = half * 2;
-  const blocked = new Uint8Array(N * N), maskG = new Uint8Array(N * N), comp = new Int16Array(N * N);
-  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) maskG[z * N + x] = sdf(x + 0.5 - half, z + 0.5 - half) > 0.6 ? 1 : 0;
+  const blocked = new Uint8Array(N * N), maskG = new Uint8Array(N * N), comp = new Int16Array(N * N), sdfG = new Float32Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const sv = sdf(x + 0.5 - half, z + 0.5 - half); sdfG[z * N + x] = sv; maskG[z * N + x] = sv > 0.6 ? 1 : 0; }
   const queue = new Int32Array(N * N);
-  let navVer = 0, fullNavStale = false, compStale = false;
+  let navVer = 0, fullNavStale = false, compStale = false, flowBuiltFrame = -1;
   const rebuildComp = () => {
     comp.fill(0); let label = 0;
     for (let s = 0; s < blocked.length; s++) {
       if (blocked[s] || comp[s]) continue;
       label++; let head = 0, tail = 0; comp[s] = label; queue[tail++] = s;
-      while (head < tail) { const c = queue[head++], x = c % N, z = (c / N) | 0;
+      while (head < tail) { const c = queue[head++], z = (c / N) | 0, x = c - z * N;
         if (x > 0 && !blocked[c - 1] && !comp[c - 1]) { comp[c - 1] = label; queue[tail++] = c - 1; }
         if (x < N - 1 && !blocked[c + 1] && !comp[c + 1]) { comp[c + 1] = label; queue[tail++] = c + 1; }
         if (z > 0 && !blocked[c - N] && !comp[c - N]) { comp[c - N] = label; queue[tail++] = c - N; }
@@ -1205,17 +1212,21 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const cellOf = (x, z) => Math.min(N - 1, Math.max(0, Math.floor(z + half))) * N + Math.min(N - 1, Math.max(0, Math.floor(x + half)));
   const compAt = (x, z) => { if (fullNavStale) rebuildNav(); else if (compStale) rebuildComp(); const c = cellOf(x, z); if (comp[c]) return comp[c]; for (const d of [1, -1, N, -N, N + 1, N - 1, -N + 1, -N - 1, 2, -2, 2 * N, -2 * N]) { const k = c + d; if (k >= 0 && k < comp.length && comp[k]) return comp[k]; } return 0; };
   const reachable = (x0, z0, x1, z1) => { const a = compAt(x0, z0), q = compAt(x1, z1); return !a || !q || a === q; };
-  const makeFlow = () => ({ dist: new Uint16Array(N * N).fill(65535) });
+  const makeFlow = () => ({ dist: new Uint16Array(N * N).fill(65535), cx: -1, cz: -1, ver: -1 });
   const computeFlow = (flow, tx, tz) => {
     if (fullNavStale) rebuildNav();
+    const cx = Math.min(N - 1, Math.max(0, Math.floor(tx + half))), cz = Math.min(N - 1, Math.max(0, Math.floor(tz + half)));
+    if (flow.cx === cx && flow.cz === cz && flow.ver === navVer) return;
+    if (navFrame > 0 && flow.ver >= 0 && flowBuiltFrame === navFrame) return;
+    flowBuiltFrame = navFrame;
+    flow.cx = cx; flow.cz = cz; flow.ver = navVer;
     const d = flow.dist;
     d.fill(65535);
-    let cx = Math.min(N - 1, Math.max(0, Math.floor(tx + half))), cz = Math.min(N - 1, Math.max(0, Math.floor(tz + half)));
     let head = 0, tail = 0;
     d[cz * N + cx] = 0; queue[tail++] = cz * N + cx;
     while (head < tail) {
       const c = queue[head++];
-      const x = c % N, z = (c / N) | 0, nd = d[c] + 1;
+      const z = (c / N) | 0, x = c - z * N, nd = d[c] + 1;
       if (x > 0 && !blocked[c - 1] && d[c - 1] > nd) { d[c - 1] = nd; queue[tail++] = c - 1; }
       if (x < N - 1 && !blocked[c + 1] && d[c + 1] > nd) { d[c + 1] = nd; queue[tail++] = c + 1; }
       if (z > 0 && !blocked[c - N] && d[c - N] > nd) { d[c - N] = nd; queue[tail++] = c - N; }
@@ -1280,6 +1291,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   };
   const checkMovedObs = () => {
     syncObGrid();
+    if ((navFrame & 15) !== 0) return;
     for (let i = 0; i < obstacles.length; i++) {
       const o = obstacles[i];
       if (!o.alive || o._dynOb) continue;
@@ -1328,12 +1340,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   };
   // Ray vs. shot-blocking obstacles. Returns distance (or maxT) and sets ray.ob.
   /** @type {{ ob: any }} */ const ray = { ob: null }, edgeOb = { x: 0, z: 0, hx: 0.6, hz: 0.6, h: 9, alive: true, edge: true, sturdy: true };
-  const rayHit = (x, z, dx, dz, maxT) => {
+  const rayHit = (x, z, dx, dz, maxT, minTopY = 0) => {
     if (obIndexed < obstacles.length) syncObGrid();
     let best = maxT; ray.ob = null;
     const st = ++obStamp;
+    const minH = Math.max(1.2, minTopY);
     const testRay = (o) => {
-      if (!o.alive || o.h < 1.2 || o._st === st) return;
+      if (!o.alive || ((o.y0 || 0) + (o.h || 0)) < minH || o._st === st) return;
       o._st = st;
       if (o.roofSkip && Math.abs(x - o.x) <= o.hx + 0.4 && Math.abs(z - o.z) <= o.hz + 0.4) return;
       let t0 = 0, t1 = best;
@@ -1354,13 +1367,23 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       }
     }
     for (let k = 0; k < dynObs.length; k++) testRay(dynObs[k]);
-    if (SHP.edge !== 'water') for (let t = 0.5; t < best; t += 1) { const px = x + dx * t, pz = z + dz * t; if (sdf(px, pz) < -0.9) { best = t; edgeOb.x = px + dx * 0.6; edgeOb.z = pz + dz * 0.6; ray.ob = edgeOb; break; } }
+    if (SHP.edge !== 'water') {
+      for (let t = 0.5; t < best;) {
+        const px = x + dx * t, pz = z + dz * t, ix = Math.floor(px + half), iz = Math.floor(pz + half);
+        if (ix >= 0 && ix < N && iz >= 0 && iz < N) {
+          const gs = sdfG[iz * N + ix];
+          if (gs >= 0.8) { t += Math.max(1, (gs - 0.5) * 0.65); continue; }
+        }
+        if (sdf(px, pz) < -0.9) { best = t; edgeOb.x = px + dx * 0.6; edgeOb.z = pz + dz * 0.6; ray.ob = edgeOb; break; }
+        t += 1;
+      }
+    }
     return best;
   };
-  const los = (x0, z0, x1, z1) => {
+  const los = (x0, z0, x1, z1, minTopY = 0) => {
     const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
     if (l < 0.01) return true;
-    return rayHit(x0, z0, dx / l, dz / l, l) >= l - 0.01;
+    return rayHit(x0, z0, dx / l, dz / l, l, minTopY) >= l - 0.01;
   };
   const forEachObInBox = (bx0, bz0, bx1, bz1, fn) => {
     if (obIndexed < obstacles.length) syncObGrid();
@@ -1462,12 +1485,13 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
     return y;
   };
+  let cullT = 0, cullX = 1e9, cullZ = 1e9, curDistrict = null, gateHold = 0;
   // Skip what the camera cannot see: static chunks and prop meshes far from the focus.
   const cull = (cx, cz) => {
-    for (const m of chunks) m.visible = m.userData.always || (Math.abs(m.userData.cx - cx) < 104 && Math.abs(m.userData.cz - cz) < 104);
-    for (const o of obstacles) { if (!o.mesh || !o.alive) continue; const far = Math.abs(o.x - cx) > 86 || Math.abs(o.z - cz) > 86; if (far && o.mesh.visible) { o.mesh.visible = false; o._culled = true; } else if (!far && o._culled) { o.mesh.visible = true; o._culled = false; } }
+    cullX = cx; cullZ = cz;
+    for (const m of chunks) m.visible = m.userData.always || (Math.abs(m.userData.cx - cx) < 92 && Math.abs(m.userData.cz - cz) < 92);
+    for (const o of obstacles) { if (!o.mesh || !o.alive) continue; const far = Math.abs(o.x - cx) > 70 || Math.abs(o.z - cz) > 70; if (far && o.mesh.visible) { o.mesh.visible = false; o._culled = true; } else if (!far && o._culled) { o.mesh.visible = true; o._culled = false; } }
   };
-  let cullT = 0, curDistrict = null, gateHold = 0;
   const openGate = (i) => {
     const st = stages[i], g = st && st.gate;
     if (!g || !g.alive) return false;
@@ -1504,7 +1528,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     if (water) water.material.uniforms.time.value = time;
     for (const wm of waterMats) wm.uniforms.time.value = time;
     BR.update(dt, game); if (W.waterLife) W.waterLife.update(dt, focus, fx);
-    if ((cullT -= dt) <= 0) { cullT = 0.2; cull(focus.x, focus.z);
+    if ((cullT -= dt) <= 0 || Math.abs(focus.x - cullX) > 12 || Math.abs(focus.z - cullZ) > 12) { cullT = 0.2; cull(focus.x, focus.z);
       const d = districtAt(focus.x, focus.z); if (d && d !== curDistrict) { curDistrict = d; W.district = d; if (W.onDistrict) W.onDistrict(d); } }
     if (!W.stageLock) { let near = false; for (let i = 0; i < stages.length; i++) { const g = stages[i].gate; if (!g || !g.alive) continue; if (Math.abs(focus.x - g.x) < g.hx + 3.2 && Math.abs(focus.z - g.z) < g.hz + 3.2) { near = true; gateHold += dt; if (gateHold > 0.7) { gateHold = 0; openGate(i); } } break; } if (!near) gateHold = 0; }
     live.cheer = Math.max(0, live.cheer - dt * 1.2);

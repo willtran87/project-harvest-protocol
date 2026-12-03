@@ -104,7 +104,7 @@
     let want = [0, 0], dash = false;
     const oa = inp.axis.bind(inp), oh = inp.hit.bind(inp), od = inp.down ? inp.down.bind(inp) : null;
     inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : oh(...k));
-    const step = () => { try { hazards(g); g.update(dt, inp); } catch (e) { errs.push(String(e.message).slice(0, 140)); return false; } return true; };
+    const step = () => { try { hazards(g); g.update(dt, inp); } catch (e) { errs.push((e instanceof Error ? e.message : String(e)).slice(0, 140)); return false; } return true; };
 
     // ---- to the boss ----
     const cfg = g.mission.obj, O = g.obj; let skipT = 0, boss = null;
@@ -157,7 +157,7 @@
         for (const e of g.enemies) if (e.alive && !e.untargetable && !(e.post && e.post.asleep)) { const q = (e.x - pl.x) ** 2 + (e.z - pl.z) ** 2; if (q < q0 && (!W.los || (e.def && e.def.fly) || W.los(pl.x, pl.z, e.x, e.z))) { q0 = q; tg = e; } }
         for (const s of g.structures || []) if (s.alive && s.team !== 0 && s !== g.convoy && s.kind !== 'convoy') { const q = (s.x - pl.x) ** 2 + (s.z - pl.z) ** 2; if (q < q0) { q0 = q; tg = s; } }
         for (const r of g.runners || []) if (r.alive && (r.x - pl.x) ** 2 + (r.z - pl.z) ** 2 < 28 * 28) tg = r;
-        if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1; const wh = tg.def && g.tactics && g.tactics.wallHit ? g.tactics.wallHit(pl.x, pl.z, dx / l, dz / l, l) : null; if (wh && wh.e && wh.e !== tg && wh.e.alive && wh.t < l - 0.6) tg = wh.e; const ex = tg.x - pl.x, ez = tg.z - pl.z, el = Math.hypot(ex, ez) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (ex / el) * r, z: tg.z - (ez / el) * r, y: 1.5, dx: ex / el, dz: ez / el, kind: 'bullet', bot: true }); } catch (e) { errs.push('dmg ' + String(e.message).slice(0, 100)); } }
+        if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1; const wh = tg.def && g.tactics && g.tactics.wallHit ? g.tactics.wallHit(pl.x, pl.z, dx / l, dz / l, l) : null; if (wh && wh.e && wh.e !== tg && wh.e.alive && wh.t < l - 0.6) tg = wh.e; const ex = tg.x - pl.x, ez = tg.z - pl.z, el = Math.hypot(ex, ez) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (ex / el) * r, z: tg.z - (ez / el) * r, y: 1.5, dx: ex / el, dz: ez / el, kind: 'bullet', bot: true }); } catch (e) { errs.push('dmg ' + (e instanceof Error ? e.message : String(e)).slice(0, 100)); } }
       }
       pre = { t: Math.round(g.time), lost: Math.round(100 * lostP / pl.maxHp), hpIn: Math.round(100 * pl.hp / pl.maxHp) };
       want = [0, 0];
@@ -307,7 +307,7 @@
         if (w || near) tg = w || near;
       }
       if (!tg) { let q0 = 28 * 28; const cand = []; for (const e of g.enemies) if (e.alive && !e.untargetable && e !== boss) cand.push(e); for (const s of g.structures || []) if (s.alive && s.team !== 0 && s !== g.convoy) cand.push(s); if (boss.nodes) for (const nd of boss.nodes) if (nd.alive && !cand.includes(nd)) cand.push(nd); for (const e of cand) { const q = (e.x - pl.x) ** 2 + (e.z - pl.z) ** 2; if (q < q0) { q0 = q; tg = e; } } }
-      if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (dx / l) * r, z: tg.z - (dz / l) * r, y: 1.5, dx: dx / l, dz: dz / l, kind: 'bullet', bot: true }); } catch (e) { errs.push('dmg ' + String(e.message).slice(0, 100)); state = 'error'; break; } }
+      if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (dx / l) * r, z: tg.z - (dz / l) * r, y: 1.5, dx: dx / l, dz: dz / l, kind: 'bullet', bot: true }); } catch (e) { errs.push('dmg ' + (e instanceof Error ? e.message : String(e)).slice(0, 100)); state = 'error'; break; } }
     }
     pl.takeDamage = realTake; inp.axis = oa; inp.hit = oh; hp.hold(false);
     const K = g.bk && g.bk.stats ? g.bk.stats : null, atk = {};

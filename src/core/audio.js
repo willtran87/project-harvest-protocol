@@ -101,12 +101,13 @@ export class AudioSys {
     }
     return v;
   }
+  _clock() { return this.ctx ? this.ctx.currentTime : performance.now() * 0.001; }
   // Music dips under a big hit. The dip is clamped: never below 45% of the music, and a deep one at most every 2.5 s,
   // so a run of blasts cannot hold the music under for a whole fight.
   _duck(amt, hold = 0.25) {
     if (!this.ctx) return;
-    const now = performance.now(); let a = Math.min(0.55, amt);
-    if (a > 0.36) { if (now - this._deepT < 2500) a = 0.3; else this._deepT = now; }
+    const ct = this._clock(); let a = Math.min(0.55, amt);
+    if (a > 0.36) { if (this._deepT > 0 && ct - this._deepT < 2.5) a = 0.3; else this._deepT = ct; }
     const g = this.duck.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(1 - a, t, 0.015); g.setTargetAtTime(1, t + Math.min(0.4, hold), 0.3);
   }
   // Where the listener is (the player) and which way is screen-right, for playAt().
@@ -203,6 +204,17 @@ export class AudioSys {
     this.timer = setInterval(() => this._schedule(), 60);
   }
 
+  dispose() {
+    this.stopLoops();
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    const old = this.bedNodes; this.bedNodes = null; this.bedMode = '';
+    if (old) for (const n of old) { try { n.stop(); } catch { /* not a source */ } try { n.disconnect(); } catch { /* gone */ } }
+    for (const f of this._musFilters.values()) { try { f.disconnect(); } catch { /* gone */ } }
+    this._musFilters.clear();
+    const c = this.ctx; this.ctx = null;
+    if (c && c.state !== 'closed') { try { c.close(); } catch { /* closed */ } }
+  }
+
   // v: overall, m: music, fx: effects (each 0..1; 0.7 / 0.6 / 0.7 are the defaults the mix was balanced at).
   setVolumes(v, m, fx) {
     this.vol = v; this.musicVol = m; if (fx != null) this.fxVol = fx;
@@ -282,8 +294,9 @@ export class AudioSys {
     const g = ctx.createGain();
     this._env(g, at, attack, dur, gain);
     /** @type {AudioNode} */ let node = o;
+    /** @type {BiquadFilterNode | null} */ let flt = null;
     const effLp = isSfx && this._distLp > 0 ? (lp ? Math.min(lp, this._distLp) : this._distLp) : lp;
-    if (effLp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = effLp; o.connect(f); node = f; }
+    if (effLp) { flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = effLp; o.connect(flt); node = flt; }
     node.connect(g);
     /** @type {StereoPannerNode | null} */
     let pn = null;
@@ -295,14 +308,20 @@ export class AudioSys {
     } else {
       g.connect(outDest);
     }
-    if (isSfx) {
-      this.live++;
-      o.onended = () => { this.live--; if (pn) this._freePan(pn); };
-    }
+    /** @type {GainNode | null} */
+    let wg = null;
     if (wet > 0 && this.delay) {
-      const wg = ctx.createGain(); wg.gain.value = wet;
+      wg = ctx.createGain(); wg.gain.value = wet;
       g.connect(wg); wg.connect(this.delay);
     }
+    if (isSfx) this.live++;
+    o.onended = () => {
+      if (isSfx) { this.live--; if (pn) this._freePan(pn); }
+      o.disconnect();
+      if (flt) flt.disconnect();
+      g.disconnect();
+      if (wg) wg.disconnect();
+    };
     o.start(at); o.stop(at + dur + attack + 0.05);
   }
   /** @param {number} dur @param {number} gain
@@ -323,8 +342,9 @@ export class AudioSys {
     const g = ctx.createGain();
     this._env(g, at, attack, dur, gain);
     /** @type {AudioNode} */ let tail = f;
+    /** @type {BiquadFilterNode | null} */ let air = null;
     if (isSfx && this._distLp > 0 && type !== 'lowpass') {
-      const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = this._distLp;
+      air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = this._distLp;
       f.connect(air); tail = air;
     }
     s.connect(f); tail.connect(g);
@@ -338,14 +358,22 @@ export class AudioSys {
     } else {
       g.connect(outDest);
     }
-    if (isSfx) {
-      this.live++;
-      s.onended = () => { this.live--; if (pn) this._freePan(pn); };
-    }
+    /** @type {GainNode | null} */
+    let wg = null;
     if (wet > 0 && this.delay) {
-      const wg = ctx.createGain(); wg.gain.value = wet;
+      wg = ctx.createGain(); wg.gain.value = wet;
       g.connect(wg); wg.connect(this.delay);
     }
+    if (isSfx) this.live++;
+    s.onended = () => {
+      if (isSfx) { this.live--; if (pn) this._freePan(pn); }
+      s.disconnect();
+      s.buffer = null;
+      f.disconnect();
+      if (air) air.disconnect();
+      g.disconnect();
+      if (wg) wg.disconnect();
+    };
     s.start(at, Math.random() * 1.5); s.stop(at + dur + 0.08);
   }
 
@@ -423,7 +451,7 @@ export class AudioSys {
     if (playExtraVoice(this, name, o, v, p, cozy)) return;
     if (this._extra(name, o, v, p, cozy)) return;
     if (name === 'talk' && o.who && /chorus/i.test(o.who)) { // the Chorus: several soft voices, slightly out of step
-      this.chorusT = now + 5000;
+      this.chorusT = this._clock() + 5;
       const f = (o.f ? o.f * (cozy ? 0.93 : 0.62) : cozy ? 392 : 262) * (0.97 + Math.random() * 0.06);
       for (const [k, dt, g] of [[1, 0, 0.03], [1.26, 0.012, 0.022], [1.5, 0.026, 0.018], [0.75, 0.018, 0.02]]) this.tone('sine', f * k, f * k * 0.985, 0.07, g * v, { t: dt, attack: 0.012 });
       return;
@@ -511,7 +539,7 @@ export class AudioSys {
         case 'hover': this.tone('sine', 1250 * p, 1250, 0.02, 0.035 * v); return;
         case 'equip': this.tone('sine', 220, 120, 0.1, 0.26 * v); this.noise(0.06, 0.1 * v, { type: 'bandpass', f0: 2000, q: 2 }); [0, 7].forEach((n, i) => this.tone('sine', mtof(84 + n), 0, 0.2, 0.06 * v, { t: 0.06 + i * 0.05 })); return; // lid on, ting
         case 'buy': [0, 4, 7, 12].forEach((s, i) => this.tone('sine', mtof(79 + s), 0, 0.22, 0.09 * v, { t: i * 0.06, attack: 0.003 })); return; // till bell
-        case 'coin': { if (now - this.coinT > 700) this.coinChain = 0; this.coinT = now; this.coinChain = Math.min(12, this.coinChain + 1); const f = mtof(76 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28][this.coinChain]); this.tone('sine', f, f, 0.09, 0.09 * v, { attack: 0.003 }); this.tone('triangle', f * 2, f * 2, 0.06, 0.03 * v, { t: 0.02 }); return; }
+        case 'coin': { const ct = this._clock(); if (this.coinT > 0 && ct - this.coinT > 0.7) this.coinChain = 0; this.coinT = ct; this.coinChain = Math.min(12, this.coinChain + 1); const f = mtof(76 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28][this.coinChain]); this.tone('sine', f, f, 0.09, 0.09 * v, { attack: 0.003 }); this.tone('triangle', f * 2, f * 2, 0.06, 0.03 * v, { t: 0.02 }); return; }
         case 'error': this.tone('sine', 300, 220, 0.12, 0.14 * v); this.tone('sine', 240, 180, 0.14, 0.12 * v, { t: 0.12 }); return; // uh-oh
         case 'glitch': if (o.soft) { this.tone('sine', 700, 500, 0.2, 0.08 * v); return; } break; // the dream slipping is allowed to sound wrong
         case 'win': [0, 4, 7, 12, 16, 19].forEach((s, i) => { this.tone('sine', mtof(72 + s), 0, 0.4, 0.1 * v, { t: i * 0.1, attack: 0.003 }); this.tone('triangle', mtof(60 + s), 0, 0.2, 0.05 * v, { t: i * 0.1 }); }); return;
@@ -574,8 +602,9 @@ export class AudioSys {
       case 'vent': this.noise(0.9, 0.3 * v, { type: 'highpass', f0: 3000, f1: 1200, attack: 0.05 }); break;
       case 'overheat': this.tone('square', 880, 880, 0.09, 0.2 * v); this.tone('square', 660, 660, 0.09, 0.2 * v, { t: 0.12 }); this.tone('square', 880, 880, 0.09, 0.2 * v, { t: 0.24 }); break;
       case 'coin': {
-        if (now - this.coinT > 700) this.coinChain = 0;
-        this.coinT = now; this.coinChain = Math.min(12, this.coinChain + 1);
+        const ct = this._clock();
+        if (this.coinT > 0 && ct - this.coinT > 0.7) this.coinChain = 0;
+        this.coinT = ct; this.coinChain = Math.min(12, this.coinChain + 1);
         const f = mtof(76 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28][this.coinChain]);
         this.tone('square', f, f, 0.05, 0.08 * v); this.tone('square', f * 1.5, f * 1.5, 0.09, 0.07 * v, { t: 0.04 });
         break;
@@ -619,17 +648,28 @@ export class AudioSys {
     const ctx = this.ctx, L = this.loops[name];
     if (!ctx || !L) return;
     const t = ctx.currentTime;
+    const hold = (/** @type {AudioParam} */ p) => {
+      const a = /** @type {any} */ (p);
+      if (a.cancelAndHoldAtTime) a.cancelAndHoldAtTime(t);
+      else p.cancelScheduledValues(t);
+    };
     if (mod.pitch !== undefined && L.mainOsc && L.baseF && Math.abs((L._pm ?? 1) - mod.pitch) > 0.01) {
       L._pm = mod.pitch;
+      hold(L.mainOsc.frequency);
       L.mainOsc.frequency.setTargetAtTime(L.baseF * mod.pitch, t, 0.055);
-      if (L.subOsc && L.subRatio) L.subOsc.frequency.setTargetAtTime(L.baseF * L.subRatio * mod.pitch, t, 0.055);
+      if (L.subOsc && L.subRatio) {
+        hold(L.subOsc.frequency);
+        L.subOsc.frequency.setTargetAtTime(L.baseF * L.subRatio * mod.pitch, t, 0.055);
+      }
     }
     if (mod.filter !== undefined && L.filt && L.baseCut && Math.abs((L._fm ?? 1) - mod.filter) > 0.015) {
       L._fm = mod.filter;
+      hold(L.filt.frequency);
       L.filt.frequency.setTargetAtTime(Math.max(60, Math.min(14000, L.baseCut * mod.filter)), t, 0.06);
     }
     if (mod.gain !== undefined && Math.abs((L._gm ?? 1) - mod.gain) > 0.015) {
       L._gm = mod.gain;
+      hold(L.g.gain);
       L.g.gain.setTargetAtTime(L.peak * mod.gain, t, 0.055);
     }
   }
@@ -701,13 +741,21 @@ export class AudioSys {
   }
   _reed(midi, t, dur, gain) {
     const ctx = /** @type {AudioContext} */ (this.ctx), f = this._musFilter('lowpass', 1100);
-    for (const det of [-5, 6]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(f); o.start(t); o.stop(t + dur + 0.05); }
+    for (const det of [-5, 6]) {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = mtof(midi); o.detune.value = det;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + dur * 0.3); g.gain.setValueAtTime(gain, t + dur * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(f);
+      o.onended = () => { o.disconnect(); g.disconnect(); };
+      o.start(t); o.stop(t + dur + 0.05);
+    }
   }
   _horn(midi, t, dur, gain) {
     const ctx = /** @type {AudioContext} */ (this.ctx), o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(midi);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1300, t + dur * 0.4); f.frequency.linearRampToValueAtTime(500, t + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.12, dur * 0.3)); g.gain.linearRampToValueAtTime(0.0001, t + dur);
-    o.connect(f); f.connect(g); g.connect(this.mus); g.connect(this.delay); o.start(t); o.stop(t + dur + 0.05);
+    o.connect(f); f.connect(g); g.connect(this.mus); g.connect(this.delay);
+    o.onended = () => { o.disconnect(); f.disconnect(); g.disconnect(); };
+    o.start(t); o.stop(t + dur + 0.05);
   }
   _ambience(dt) {
     if (this.hush >= 0.5 && !this.mode.endsWith('hub')) return;
@@ -723,15 +771,17 @@ export class AudioSys {
     const o = ctx.createOscillator(); o.type = type; o.frequency.value = mtof(midi);
     const g = ctx.createGain();
     this._env(g, t, attack, dur, gain);
+    /** @type {BiquadFilterNode | null} */ let flt = null;
     if (lp && !wet) {
       o.connect(g);
       g.connect(this._musFilter('lowpass', lp));
     } else {
       /** @type {AudioNode} */ let n = o;
-      if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
+      if (lp) { flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = lp; o.connect(flt); n = flt; }
       n.connect(g); g.connect(this.mus);
       if (wet) g.connect(this.delay);
     }
+    o.onended = () => { o.disconnect(); if (flt) flt.disconnect(); g.disconnect(); };
     o.start(t); o.stop(t + dur + attack + 0.1);
   }
   /** @param {number} t @param {number} dur @param {number} gain @param {number} f0 @param {BiquadFilterType} [type] */
@@ -740,6 +790,7 @@ export class AudioSys {
     const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
     const g = ctx.createGain(); this._env(g, t, 0.002, dur, gain);
     s.connect(g); g.connect(this._musFilter(type, f0));
+    s.onended = () => { s.disconnect(); s.buffer = null; g.disconnect(); };
     s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
   _schedule() { scheduleMusic(this); }

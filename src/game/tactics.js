@@ -281,13 +281,15 @@ export class Tactics {
       }
       if (e.role === 'front' && ai !== 'charger' && !e.mv && e.cd > T.cover.minCd && dist < range * 1.25 && dist > 5) { // between attacks: put something solid in the way
         if (c.mode === 'cover') break decide;
-        let best = null, bs = 1e9; const obs = W.obstacles, R = T.cover.reach;
-        for (let i = 0; i < obs.length; i++) {
-          const o = obs[i]; if (!o.alive || (o.h || 2) < 1.3 || o.explosive) continue;
-          const ex = o.x - e.x, ez = o.z - e.z; if (ex > R || ex < -R || ez > R || ez < -R) continue;
-          const ux = o.x - tgt.x, uz = o.z - tgt.z, l = hyp(ux, uz); if (l < 4) continue;
+        let best = /** @type {{ x: number, z: number } | null} */ (null), bs = 1e9; const R = T.cover.reach;
+        const scanCover = (/** @type {any} */ o) => {
+          if (!o.alive || (o.h || 2) < 1.3 || o.explosive) return;
+          const ex = o.x - e.x, ez = o.z - e.z; if (ex > R || ex < -R || ez > R || ez < -R) return;
+          const ux = o.x - tgt.x, uz = o.z - tgt.z, l = hyp(ux, uz); if (l < 4) return;
           const hf = Math.max(o.hx || 0.5, o.hz || 0.5) + e.radius + 0.5, x = o.x + (ux / l) * hf, z = o.z + (uz / l) * hf, s = hyp(x - e.x, z - e.z); if (s < bs && s < R) { bs = s; best = { x, z }; }
-        }
+        };
+        if (W.forEachObInBox) W.forEachObInBox(e.x - R, e.z - R, e.x + R, e.z + R, scanCover);
+        else for (let i = 0; i < W.obstacles.length; i++) scanCover(W.obstacles[i]);
         if (best && W.inside(best.x, best.z) && !W.los(best.x, best.z, tgt.x, tgt.z)) { set('cover', best.x, best.z, T.cover.w, 0.9, T.cover.hold); e.covers = (e.covers || 0) + 1; break decide; }
       }
       if (sq && sq.flanker === e && sq.flankWp) { set('flank', sq.flankWp.x, sq.flankWp.z, T.flank.w, 2.5); break decide; }

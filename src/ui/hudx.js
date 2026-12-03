@@ -7,7 +7,7 @@ import './hud.css';
 import { report } from '../core/report.js';
 import { Theme, tx } from '../core/theme.js';
 import { tele } from '../game/telegraph.js';
-import { ENEMY_DEFS } from '../game/enemies.js';
+import { ENEMY_DEFS } from '../data/enemy-defs.js';
 import { PAD_DEFAULTS, PAD_NAMES } from '../core/input.js';
 import { BIND_ACTIONS, DEFAULT_BINDS } from '../core/save.js';
 import { GUIDE, GUIDE_MODS, GUIDE_ARMOUR, GUIDE_MARKS, GUIDE_ITEMS, MOMENTS, CAPTIONS, TIPS } from './guide-data.js';
@@ -15,6 +15,8 @@ import { inkCss, NEUTRAL_INK } from '../game/marks.js';
 import { TOP_BY } from '../data/toppings.js';
 import { SquadMark } from './squadmark.js';
 import { MarkLabels } from './marklabels.js';
+import { tagBox, setBox, liftClear, floatSize, slotFloat } from './tagboxes.js';
+import { TURN, mayBanner, wingAsk, wingTick, wingYield, tipHeld } from './talkturn.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (a, b) => (Theme.idx ? b : a);
@@ -74,19 +76,42 @@ export class HudX {
     this.statEl = /** @type {HTMLElement | null} */ (null); this.ventEl = /** @type {HTMLElement | null} */ (null); this.useEl = /** @type {HTMLElement | null} */ (null);
     this.wardEl = /** @type {HTMLElement | null} */ (null); this.tri = /** @type {Element | null} */ (null);
     this.app.input.onDevice = () => { this.devDirty = true; };
+    // tags worn in the world keep clear of each other (ui/tagboxes.js): the status tag, the newcomer's nameplate, two squad chips
+    this.stB = tagBox(); this.stR = tagBox(); this.mkB = tagBox(); this.sqB = [tagBox(), tagBox()];
+    /** @type {(import('./tagboxes.js').TagBox | null)[]} what a new float steps over */ this.fixed = [this.stB, this.mkB];
+    /** @type {any[]} Line 22 lines waiting their turn (ui/talkturn.js) */ this.wingQ = []; this.wingCur = /** @type {any} */ (null);
+    this.holdUntil = -1e9; /* when a tip's hold on the banner strip ends (ui/talkturn.js) */
+    this.bnBox = /** @type {DOMRect | null} */ (null); this.wgBox = /** @type {DOMRect | null} */ (null);
   }
+  // Line 22's card takes its turn with the banner strip and the tip panel (ui/talkturn.js)
+  wing(key, text) { wingAsk(this, key, text); }
   get st() { return this.app.save.settings; }
   pad() { return this.app.input.lastDev === 'pad'; }
   // the glyph for an action on whichever device was touched last
   key(action) {
-    const st = this.st;
-    if (this.pad()) { const t = { ...PAD_DEFAULTS, ...(st.padBinds || {}) }; return action === 'move' ? 'L stick' : action === 'aim' ? 'R stick' : PAD_NAMES[t[action]] || '?'; }
-    const b = { ...DEFAULT_BINDS, ...(st.binds || {}) };
-    if (action === 'move') return keyName(b.up) + keyName(b.left) + keyName(b.down) + keyName(b.right);
-    if (action === 'aim') return 'Mouse';
-    return keyName(b[action]);
+    const isPad = this.pad();
+    if (!this._keyMap || this._keyPad !== isPad) {
+      const st = this.st;
+      this._keyPad = isPad;
+      /** @type {Record<string, string>} */
+      const m = {};
+      if (isPad) {
+        const t = { ...PAD_DEFAULTS, ...(st.padBinds || {}) };
+        for (const k of Object.keys(t)) m[k] = PAD_NAMES[t[k]] || '?';
+        m.move = 'L stick';
+        m.aim = 'R stick';
+      } else {
+        const b = { ...DEFAULT_BINDS, ...(st.binds || {}) };
+        for (const k of Object.keys(b)) m[k] = keyName(b[k]);
+        m.move = keyName(b.up) + keyName(b.left) + keyName(b.down) + keyName(b.right);
+        m.aim = 'Mouse';
+      }
+      this._keyMap = m;
+    }
+    return this._keyMap[action] || '?';
   }
   applySettings() {
+    this._keyMap = null;
     const st = this.st, inp = this.app.input;
     inp.setPad({ binds: st.padBinds, dz: st.padDz, sens: st.padSens, invert: st.padInvert, swap: st.padSwap, rumble: st.rumble });
     inp.setToggles(st.toggleDash, st.toggleFire);
@@ -140,12 +165,13 @@ export class HudX {
       let i = this.q.findIndex((x) => can(x) && x.tag === 'fluff'); if (i < 0) i = this.q.findIndex((x) => can(x) && x.kind === 'info'); if (i < 0) i = this.q.findIndex(can);
       if (i < 0) break; if (this.q[i] === b) this.why = 'drop'; this.q.splice(i, 1);
     }
-    if (!this.cur && this.gapT <= 0) this._nextBanner();
+    if (!this.cur && this.gapT <= 0 && mayBanner(this)) this._nextBanner();
   }
   // the mission is won (outro.js): what was queued is old news, and a warning on screen goes now; a 'good' line (a boss's last words) may finish
   clearBanners() { this.q.length = 0; if (this.cur && this.cur.kind !== 'good') { this.cur.d.remove(); this.cur = null; this.gapT = 0; } }
   _nextBanner() {
     const b = this.q.shift(); if (!b) return;
+    wingYield(this);
     const ui = this.ui, d = document.createElement('div'); d.className = 'panel bn ' + b.kind; d.textContent = b.text;
     if (!Theme.idx && /^Tabs\b/.test(b.text)) this.app.audio.play('tabs', { mood: b.kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
     ui.bannerEl.innerHTML = ''; ui.bannerEl.append(d);
@@ -155,8 +181,9 @@ export class HudX {
   }
   _bannerTick(dt) {
     if (this.cur) { this.curT -= dt; if (this.curT <= 0) { const d = this.cur.d; d.classList.add('out'); setTimeout(() => d.remove(), 320); this.cur = null; this.gapT = this.q.length && (this.q[0].tag || '').startsWith('obj') ? HUDX.objGap : HUDX.bannerGap; } }
-    else if (this.gapT > 0) { this.gapT -= dt; if (this.gapT <= 0) this._nextBanner(); }
-    else if (this.q.length) this._nextBanner();
+    else if (this.gapT > 0) { this.gapT -= dt; if (this.gapT <= 0 && mayBanner(this)) this._nextBanner(); }
+    else if (this.q.length && mayBanner(this)) this._nextBanner();
+    wingTick(this);
   }
 
   // ---- floating text: merge repeats, cap the count, and take [G] prompts off the play area ----
@@ -171,7 +198,7 @@ export class HudX {
       if (f.life <= 0) continue; live++;
       if (f.cls !== cls || f.life < f.T * 0.25) continue;
       const d = Math.abs(f.x - x) + Math.abs(f.z - z);
-      if (num && f.num && d < HUDX.mergeR) { f.sum += parseFloat(text); f.x = (f.x + x) / 2; f.z = (f.z + z) / 2; f.life = f.T; f.d.textContent = (f.sum < 0 ? '' : '') + Math.round(f.sum) + (/!$/.test(text) ? '!' : ''); f.d.classList.add('merged'); return true; }
+      if (num && f.num && d < HUDX.mergeR) { f.sum += parseFloat(text); f.x = (f.x + x) / 2; f.z = (f.z + z) / 2; f.life = f.T; f.d.textContent = (f.sum < 0 ? '' : '') + Math.round(f.sum) + (/!$/.test(text) ? '!' : ''); f.d.classList.add('merged'); this._slot(f, f.d.textContent + '0', String(cls)); return true; } // (it starts its climb again from the bottom: a new row, and a little wider for the larger face)
       if (!num && !f.num && f.txt === text && d < 9) { f.n++; f.life = Math.max(f.life, f.T * 0.6); return true; } // the same word again nearby: the one already showing stays up a little longer
       if (!num && !f.num && d < 2.2 && f.life > f.T * 0.5) return true; // a different word on the very same spot would only overprint it
     }
@@ -182,6 +209,13 @@ export class HudX {
     f.txt = String(text); f.cls = cls; f.n = 1; f.num = NUM.test(f.txt); f.sum = f.num ? parseFloat(f.txt) : 0; f.d.classList.remove('merged');
     // words that would land on your own frame are set to one side of it, alternating, so the frame stays visible
     const p = this.game && this.game.player; if (p && !f.num && Math.abs(f.x - p.x) + Math.abs(f.z - p.z) < 1.6) { this.side = -(this.side || 1); f.x += this.side * 2.4; f.y += 0.8; }
+    // and whatever it would print over (another float, the status tag, a nameplate, a ground label), it takes the row above
+    this._slot(f, f.txt, String(cls));
+  }
+  // a float's row: where it starts on screen, clear of the other floats and of the tags it would climb through (ui/tagboxes.js)
+  _slot(f, text, cls) {
+    const V3 = this.ui._tmpV, S3 = this.ui._tmpS, px = this.app.px; f.lift = 0; f.hw = undefined;
+    if (V3 && px && this.game) { V3.set(f.x, f.y + 1.6, f.z); px.worldToScreen(V3, S3); const top = S3.y; V3.set(f.x, f.y, f.z); px.worldToScreen(V3, S3); floatSize(f, text, cls); slotFloat(f, S3.x, S3.y, this.ui.ftPool, this.fixed, Math.max(0, S3.y - top)); }
   }
 
   // ---- the interact prompt: one fixed slot beside the ability bar ----
@@ -199,7 +233,9 @@ export class HudX {
     this.cap = add('<div class="capstrip"></div>'); captions.el = this.cap;
     this.markEl = add('<div class="newmark hidden"><i></i><span></span></div>');
     if (!this.sqm) this.sqm = new SquadMark(this); this.sqm.mount(hud);
-    if (!this.mkl) this.mkl = new MarkLabels(); this.mkl.mount(hud); // what a ring on the ground is, when you are near it (marklabels.js) // the squad marker: what a formation is, who is left, whether its leader stands (squadmark.js)
+    this.holdUntil = -1e9;
+    this.stB.on = this.stR.on = this.mkB.on = this.sqB[0].on = this.sqB[1].on = false; this.wingQ.length = 0; this.wingCur = null; this.bnBox = this.wgBox = null;
+    if (!this.mkl) this.mkl = new MarkLabels(); this.mkl.mount(hud, [this.stB, this.mkB, this.sqB[0], this.sqB[1]]); this.fixed = [this.stB, this.mkB, this.stR, ...this.mkl.box]; // what a ring on the ground is, when you are near it (marklabels.js) // the squad marker: what a formation is, who is left, whether its leader stands (squadmark.js)
     this.statEl = add('<div class="pstat hidden"></div>'); // what is wrong with your frame right now, worn on the frame itself
     const arms = hud.querySelector('.arms');
     if (arms) {
@@ -213,7 +249,7 @@ export class HudX {
     { const row = hud.querySelector('#h-hp'); if (row && game.player.wardMax > 0) { const d = document.createElement('div'); d.className = 'wardbar'; d.innerHTML = '<i></i>'; d.title = L('Glaze: soaks up knocks, sets again after a quiet moment', 'Shield layer: absorbs, refills after a few seconds unhit'); row.append(d); this.wardEl = d; } }
     this.devDirty = true; this.applySettings();
   }
-  hide() { captions.el = null; this.game = null; this.bnY = null; if (this.ui.bannerEl) this.ui.bannerEl.style.top = ''; this.q.length = 0; this.cur = null; if (this.tut && this.tut.tele) { this.tut.tele.cancel(); } this.app.input.autoFire(false); }
+  hide() { captions.el = null; this.game = null; this.bnY = null; this.wingQ.length = 0; this.wingCur = null; if (this.ui.bannerEl) this.ui.bannerEl.style.top = ''; this.q.length = 0; this.cur = null; if (this.tut && this.tut.tele) { this.tut.tele.cancel(); } this.app.input.autoFire(false); }
 
   // labels on the ability bar follow the device in hand
   _glyphs() {
@@ -227,16 +263,30 @@ export class HudX {
     if (help) help.innerHTML = `<b>${esc(K('move'))}</b> move · <b>${esc(K('aim'))}</b> aim<br><b>${esc(K('fireL'))} / ${esc(K('fireR'))}</b> ${L('utensils', 'weapons')} · <b>${esc(K('sprint'))}</b> ${L('hustle', 'sprint')} · <b>${esc(K('dash'))}</b> dash<br><b>${esc(K('special'))}</b> ${L('driver', 'pilot')} special · <b>${esc(K('packL'))}</b> / <b>${esc(K('packR'))}</b> ${L('packs', 'back units')}<br><b>${esc(K('vent'))}</b> ${L('cool off', 'vent heat')} · <b>${esc(K('interact'))}</b> use · <b>${esc(K('pause'))}</b> pause`;
   }
 
+  measureObj(dt) {
+    // Read objective panel height BEFORE updateHud mutates DOM styles (avoids forced synchronous reflow)
+    this.bnT = (this.bnT || 0) - dt;
+    if (this.bnT <= 0) {
+      this.bnT = 0.3;
+      // where the banner and Line 22's card are, so a ground label is not drawn across them (marklabels.js)
+      this.bnBox = this.cur && this.cur.d.isConnected ? this.cur.d.getBoundingClientRect() : null; this.wgBox = this.ui.wingEl ? this.ui.wingEl.getBoundingClientRect() : null;
+      const ob = this._objEl || (this._objEl = /** @type {HTMLElement | null} */ (this.ui.hudEl.querySelector('.obj')));
+      if (ob && !ob.isConnected) this._objEl = null;
+      else if (ob && ob.offsetHeight) {
+        const y = ob.offsetTop + ob.offsetHeight + 8;
+        if (y !== this.bnY) { this.bnY = y; this.ui.bannerEl.style.top = y + 'px'; }
+      }
+    }
+  }
+
   update(game, dt) {
     const ui = this.ui, h = ui.h, p = game.player, inp = this.app.input, st = this.st;
     if (!h || !p) return;
     this.t += dt;
-    if (this.devDirty) { this.devDirty = false; this._glyphs(); }
+    if (this.devDirty) { this.devDirty = false; this._keyMap = null; this._glyphs(); }
     // toppings, drinks and sides taken on this order: small dots by the vitals, named on hover (data/toppings.js)
     if (p.top && this._topFor !== p) { this._topFor = p; let el = this.tri && this.tri.querySelector('.tops'); if (this.tri && !el) { el = document.createElement('div'); el.className = 'tops'; this.tri.appendChild(el); } if (el) el.innerHTML = p.top.ids.map((id) => { const t = TOP_BY[id]; return t ? `<span title="${esc(t.name[Theme.idx] + ': ' + t.desc[Theme.idx])}"><i style="background:#${t.ic.toString(16).padStart(6, '0')}"></i>${esc(t.name[Theme.idx])}</span>` : ''; }).join(''); }
     this._bannerTick(dt);
-    // the banner strip sits just under the objective panel, however tall that has grown (a side goal on two lines used to push the panel into it)
-    this.bnT = (this.bnT || 0) - dt; if (this.bnT <= 0) { this.bnT = 0.3; const ob = ui.hudEl.querySelector('.obj'); if (ob && ob.offsetHeight) { const y = ob.offsetTop + ob.offsetHeight + 8; if (y !== this.bnY) { this.bnY = y; ui.bannerEl.style.top = y + 'px'; } } }
     // low health: a red edge that breathes, a pulsing bar and a slow repeating cue
     const f = p.hp / p.maxHp, low = p.alive && f < HUDX.lowHp && game.state === 'play';
     if (this.vig) { this.vig.classList.toggle('on', low); if (low) this.vig.style.setProperty('--k', String(1 - f / HUDX.lowHp)); }
@@ -245,17 +295,31 @@ export class HudX {
     this.hpPrev = p.hp;
     if (this.wardEl) { const k = Math.round((100 * p.ward) / p.wardMax); if (k !== this.wardK) { this.wardK = k; const wi = /** @type {HTMLElement | null} */ (this.wardEl.firstChild); if (wi) wi.style.width = k + '%'; this.wardEl.classList.toggle('down', k <= 0); this.wardEl.classList.toggle('full', k >= 100); } }
     // vent slot: heat as a bar, ready when venting would do something
-    if (this.ventEl) { const k = p.heat / p.heatCap, vi = this.ventEl.querySelector('i'), vc = this.ventEl.querySelector('.cdn'); if (vi) vi.style.width = Math.round(k * 100) + '%'; this.ventEl.classList.toggle('ready', k > 0.45 && !p.overheated); if (vc) vc.textContent = p.overheated ? '!' : p.ventT > 0 ? '…' : ''; }
+    if (this.ventEl) {
+      const ve = /** @type {any} */ (this.ventEl), k = p.heat / p.heatCap;
+      const vi = ve._vi || (ve._vi = this.ventEl.querySelector('i'));
+      const vc = ve._vc || (ve._vc = this.ventEl.querySelector('.cdn'));
+      const w = Math.round(k * 100) + '%';
+      if (vi && ve._w !== w) { ve._w = w; vi.style.width = w; }
+      this.ventEl.classList.toggle('ready', k > 0.45 && !p.overheated);
+      const ct = p.overheated ? '!' : p.ventT > 0 ? '…' : '';
+      if (vc && ve._ct !== ct) { ve._ct = ct; vc.textContent = ct; }
+    }
     // interact slot: whatever can be used right now, else the resupply call with its uses and cooldown
     if (this.useEl) {
-      const V = game.vehFriendly; let nm = '', cd = '', ready = false, k = 0;
+      const ue = /** @type {any} */ (this.useEl), V = game.vehFriendly; let nm = '', cd = '', ready = false, k = 0;
       { const cp = game.content && game.content.promptText; if (cp && /^\[G\]/.test(cp)) this.prompt(cp.replace(/^\[G\]\s*/, ''), 0.35); } // machines, rides and stalls announce themselves in the objective panel: they belong in this slot too
       if (this.pT > 0) { this.pT -= dt; nm = this.pText; ready = true; k = 1; }
       else if (V && V.supplyLeft !== undefined && !V.ride) { nm = tx(['Hamper', 'Resupply']) + ' ×' + V.supplyLeft; if (V.supplyLeft > 0) { ready = V.supplyCd <= 0; cd = ready ? '' : Math.ceil(V.supplyCd) + 's'; k = ready ? 1 : 1 - Math.min(1, V.supplyCd / 70); } }
       else if (V && V.ride) { nm = tx(['Hop off', 'Dismount']); ready = true; k = 1; }
       this.useEl.classList.toggle('hidden', !nm); this.useEl.classList.toggle('ready', ready); this.useEl.classList.toggle('live', this.pT > 0);
-      const n = this.useEl.querySelector('.nm'), uc = this.useEl.querySelector('.cdn'), ui2 = this.useEl.querySelector('i'); if (n && n.textContent !== nm) n.textContent = nm;
-      if (uc) uc.textContent = cd; if (ui2) ui2.style.width = Math.round(k * 100) + '%';
+      const n = ue._nm || (ue._nm = this.useEl.querySelector('.nm'));
+      const uc = ue._uc || (ue._uc = this.useEl.querySelector('.cdn'));
+      const ui2 = ue._ui || (ue._ui = this.useEl.querySelector('i'));
+      if (n && n.textContent !== nm) n.textContent = nm;
+      if (uc && ue._cd !== cd) { ue._cd = cd; uc.textContent = cd; }
+      const w = Math.round(k * 100) + '%';
+      if (ui2 && ue._w !== w) { ue._w = w; ui2.style.width = w; }
     }
     // comfort: auto-fire while something is in reach, and a light pull of a stick-aimed cursor towards the nearest thing
     if (st.autoFire) { const R = Math.max(10, Math.min(p.stats.range || 26, 34)); let on = false; if (game.state === 'play' && p.control !== false) for (const e of game.enemies) if (e.alive && !(e.post && e.post.asleep) && Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < R * 1.3 && Math.hypot(e.x - p.x, e.z - p.z) < R) { on = true; break; } inp.autoFire(on); this._auto = true; }
@@ -301,14 +365,15 @@ export class HudX {
     }
     this._marker(game, dt);
     if (this.sqm) this.sqm.update(game, dt);
-    if (this.mkl) this.mkl.update(game, this.app.px);
+    if (this.mkl) this.mkl.update(game, this.app.px, ui._gpR, this.cur ? this.bnBox : null, ui.wingEl ? this.wgBox : null);
     { // status on the frame: slowed, held, overheated, with the time left
       const S = this.statEl, V3 = ui._tmpV, S3 = ui._tmpS; let txt = '';
       if ((p.slowT || 0) > 0.1) txt = tx(['Sticky', 'SLOWED']) + ' ' + p.slowT.toFixed(1);
       else if ((p.tetherT || p.leashT || 0) > 0.1) txt = tx(['Held', 'LEASHED']);
       else if (p.overheated) txt = tx(['Too hot!', 'OVERHEAT']);
       else if ((p.stunT || 0) > 0.1) txt = tx(['Dizzy', 'STUNNED']);
-      if (S && V3) { if (!txt) { if (!S.classList.contains('hidden')) S.classList.add('hidden'); } else { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); S.classList.remove('hidden'); if (S.textContent !== txt) S.textContent = txt; S.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`; } }
+      if (V3) { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); setBox(this.stR, S3.x, S3.y, 130, 24); } /* the tag's place is kept clear of floats even while it is empty: it may fill a frame later */
+      if (S && V3) { if (!txt) { this.stB.on = false; if (!S.classList.contains('hidden')) S.classList.add('hidden'); } else { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); setBox(this.stB, S3.x, S3.y, txt.length * 9.5 + 22, 24); S.classList.remove('hidden'); if (S.textContent !== txt) S.textContent = txt; S.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`; } }
     }
     // the minimap grows while Tab is held, or stays large with M
     if (inp.hit('KeyM')) { st.bigMap = st.bigMap ? 0 : 1; document.body.classList.toggle('bigmap', !!st.bigMap); if (this.app.saveSoon) this.app.saveSoon(); else if (this.app.saveNow) this.app.saveNow(); }
@@ -340,13 +405,15 @@ export class HudX {
   }
   _marker(game, dt) {
     const m = this.mark, el = this.markEl; if (!el) return;
-    const e = m && m.I && m.I.e, hide = () => { if (!el.classList.contains('hidden')) el.classList.add('hidden'); };
+    const e = m && m.I && m.I.e, hide = () => { this.mkB.on = false; if (!el.classList.contains('hidden')) el.classList.add('hidden'); };
     if (!m || m.t <= 0 || (m.life -= dt) <= 0 || (e && e.alive === false)) { hide(); this.mark = null; return; }
     if (!e || !this.ui._tmpV) return;
     const V3 = this.ui._tmpV, S3 = this.ui._tmpS; V3.set(e.x, 3.7 + (e.radius || 1) * 1.5 + (e.gy || 0) + (e.y || 0), e.z); this.app.px.worldToScreen(V3, S3); // just above its hull pips
     // a newcomer walks in from out of sight: its nine seconds are counted only while it is on the screen, so the marker is actually seen
     if (!(S3.x > 40 && S3.x < window.innerWidth - 40 && S3.y > 90 && S3.y < window.innerHeight - 120)) { hide(); return; }
+    { const R = this.ui._gpR; if (R) for (let i = 0; i < R.length; i++) if (S3.x > R[i].left - 30 && S3.x < R[i].right + 30 && S3.y > R[i].top && S3.y - 44 < R[i].bottom) { hide(); return; } } /* nor across a HUD panel */
     m.t -= dt;
+    { const w = String(m.name).length * 8.6 + 26; S3.y -= liftClear(S3.x, S3.y, w, 46, this.fixed, 1); setBox(this.mkB, S3.x, S3.y, w, 46); } /* the nameplate stands above the frame's status tag, never across it */
     el.classList.remove('hidden'); if (el.lastChild && el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
   }
 
@@ -359,11 +426,14 @@ export class HudX {
     if (T.doneT > 0) { T.doneT -= dt; if (T.doneT <= 0) { hide(); T.wait = 1.2; } return; }
     if (game.state !== 'play') { node.classList.add('hidden'); return; }
     T.gap -= dt;
+    const held = tipHeld(this, T, node, dt); // one talking panel at a time (ui/talkturn.js): a tip waits behind a banner or Line 22's card
+    if (!T.id) { T.wait -= dt; if (T.wait > 0 || held) return; }
     const mi = +String(game.mission.id || 'm1').replace(/\D/g, '') || 1, basics = mi <= HUDX.basicsUntil && !game.bare;
     const packs = p.backs.filter((b) => b.bk !== 'none' && b.cd).length, usable = (i) => p.backs[i].bk !== 'none' && p.backs[i].cd && p.backCds[i] <= 0;
     const one = packs === 1 ? (p.backs[0].bk !== 'none' ? 0 : 1) : 0, V = game.vehFriendly, K = (a) => this.key(a);
     const near = (fn, r) => game.enemies.some((e) => e.alive && Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < r && fn(e));
     // [id, basic?, can it be shown now, has the player done it, key glyph, text]
+    /** @type {any[][]} */
     const steps = [
       ['move', 1, () => true, () => T.moved > 5, K('move'), ['Walk about. The ' + (this.pad() ? 'other stick' : 'mouse') + ' points your mitts.', 'MOVE. THE ' + (this.pad() ? 'OTHER STICK' : 'MOUSE') + ' AIMS.']],
       ['tele', 1, () => mi === 1, () => { // a harmless marked circle under you: step out of it. It is laid again (three times at most) if it runs out first.
@@ -388,15 +458,15 @@ export class HudX {
       ['map', 0, () => mi >= 2 && this.t > 40, () => inp.hit('KeyM') || inp.down('Tab'), this.pad() ? 'M' : 'M / Tab', MOMENTS.map],
     ];
     if (T.id) {
-      const s = steps.find((x) => x[0] === T.id); T.t += dt;
-      const done = s && s[3](), late = T.t > (s && s[1] ? HUDX.promptT : HUDX.momentT);
+      const s = steps.find((x) => x[0] === T.id); if (held && s) return; /* off screen behind a banner: its clock stands still, and it is not ticked off unseen */
+      T.t += dt;
+      const done = s && s[3]() && T.t > TURN.tipMin, late = T.t > (s && s[1] ? HUDX.promptT : HUDX.momentT);
       if (done || late || !s) { save.tut[T.id] = true; if (this.app.saveSoon) this.app.saveSoon(); else if (this.app.saveNow) this.app.saveNow(); node.classList.add('done'); T.doneT = done ? 0.7 : 0.4; T.gap = s && s[1] ? 1.5 : HUDX.momentGap; if (done) this.app.audio.play('beep', { pitch: 1.6 }); }
       return;
     }
-    T.wait -= dt; if (T.wait > 0) return;
     const next = steps.find((x) => !save.tut[x[0]] && (x[1] ? basics : T.gap <= 0 && !game.bare) && x[2]());
     if (!next) return;
-    T.id = next[0]; T.hold = 0; T.moved = 0; T.t = 0;
+    T.id = next[0]; T.hold = 0; T.moved = 0; T.t = 0; T.turn = TURN.tip; T.held = false;
     if (next[0] === 'tele') { try { T.tele = tele(game).circle(p.x, p.z, 4.2, 3.4, 'blast'); } catch (e) { T.tele = null; T.teleN = 3; } }
     node.className = 'panel tut' + (next[1] ? '' : ' moment'); node.innerHTML = `<span class="kcap">${esc(next[4])}</span><span>${esc(next[5][ti])}</span>`;
     if (!next[1] || save.tut.fire) this.ui.helpT = Math.min(this.ui.helpT, 0.5); // the controls card stays beside the first two prompts (move, marked ground, fire), then makes way

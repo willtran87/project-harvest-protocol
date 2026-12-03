@@ -2,8 +2,8 @@
 
 How to work here without breaking the game or other people's work. Written from what went wrong and what worked across a
 day of many agents editing the same tree at once. Read it with `CLAUDE.md`, `docs/SYSTEMS.md`, `docs/PERFORMANCE.md` and
-`docs/TYPES.md`. The guide at the top of each data file (`src/data/missions.js`, `src/data/bosses.js`,
-`src/data/squads.js`, `src/data/entryways.js`) documents its table shape.
+`docs/TYPES.md`. The guide at the top of each data file (`src/data/missions.js`, `src/data/enemy-defs.js`,
+`src/data/bosses.js`, `src/data/squads.js`, `src/data/entryways.js`) documents its table shape.
 
 ## Editing
 
@@ -35,10 +35,12 @@ Every visible thing exists in the market layer (theme `'cozy'`) and the war laye
   `npx vite build --outDir <your temp folder> --emptyOutDir` then `HP_DIST=<that folder> npm test`.
 - Build into your own temp folder; never delete files you did not create, and never stop processes you did not start
   (check a server's log and PID before using or stopping it).
-- `npm test` is the fast suite (run on every push by CI, without a graphics card); `npm run test:long` is the nightly
-  set; `npm run test:perf` is the frame budget and the no-late-compile rule (needs a real GPU and a quiet machine;
-  numbers from a busy machine find causes but do not sign anything off). A browser test that needs real drawing or takes
-  more than about a minute without a GPU belongs in the long suite.
+- `npm test` is the fast suite (run on every push by CI without a graphics card; starts with `lint.mjs` and
+  `typecheck.mjs`, quick Node checks including `report-slices.test.mjs`, and fast browser checks); `npm run test:long`
+  is the nightly set (run alongside full attachment/layout audits, 20-cycle soak, and the 10-mission playthrough bot in
+  `nightly.yml`); `npm run test:perf` is the frame budget and the no-late-compile rule (needs a real GPU and a quiet
+  machine; numbers from a busy machine find causes but do not sign anything off). A browser test that needs real drawing
+  or takes more than about a minute without a GPU belongs in the long suite.
 - Both Node and `open()` in `tests/lib/headless.mjs` seed `Math.random` from `HP_SEED` / `--seed=N` (printed on
   failure), though un-held rAF timing can still introduce run-to-run variation. A check that fails once and passes on
   re-run is a flake to fix, not to retry away.

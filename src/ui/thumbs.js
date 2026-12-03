@@ -15,7 +15,7 @@ const SIZE = 72, MAX_SIZE = 256;
 let R = null, scene, cam, holder, thumbMat = null, RReady = false, RWarming = false, RWarmP = null, cropCv = null, cropCx = null, swCv = null, swCx = null;
 const cache = new Map(), _p = new THREE.Vector3(), _c = new THREE.Vector3(), _s = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _box = new THREE.Box3();
 
-function snapCrop(sz, fmt = 'image/png', q = undefined) {
+function snapCrop(sz, fmt = 'image/webp', q = 0.95) {
   if (!R) return '';
   if (sz === MAX_SIZE) return R.domElement.toDataURL(fmt, q);
   if (!cropCv) { cropCv = document.createElement('canvas'); cropCx = cropCv.getContext('2d'); }

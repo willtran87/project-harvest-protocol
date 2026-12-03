@@ -128,10 +128,38 @@ const skinnable = (m, mech) => m.isMesh && !m.isSkinnedMesh && !m.isInstancedMes
 
 // three skins normals with the bone matrix itself, which is only right for rotation and even scale. Parts here are
 // stretched and squashed unevenly, so the normal goes through the inverse transpose, exactly as an unskinned mesh's does.
+// Rigid skinMech binds 1 bone per vertex (and wires at most 2), so zero-weight bone fetches and multiplies are skipped.
 {
+  const C = THREE.ShaderChunk;
+  if (C.skinbase_vertex && C.skinbase_vertex.indexOf('skinWeight.y > 0.0') < 0) {
+    C.skinbase_vertex = `#ifdef USE_SKINNING
+\tmat4 boneMatX = getBoneMatrix( skinIndex.x );
+\tmat4 boneMatY = mat4( 0.0 );
+\tmat4 boneMatZ = mat4( 0.0 );
+\tmat4 boneMatW = mat4( 0.0 );
+\tif ( skinWeight.y > 0.0 ) boneMatY = getBoneMatrix( skinIndex.y );
+\tif ( skinWeight.z > 0.0 ) boneMatZ = getBoneMatrix( skinIndex.z );
+\tif ( skinWeight.w > 0.0 ) boneMatW = getBoneMatrix( skinIndex.w );
+#endif`;
+  }
+  if (C.skinning_vertex && C.skinning_vertex.indexOf('if ( skinWeight.y > 0.0 )') < 0) {
+    C.skinning_vertex = `#ifdef USE_SKINNING
+\tvec4 skinVertex = bindMatrix * vec4( transformed, 1.0 );
+\tvec4 skinned = boneMatX * skinVertex * skinWeight.x;
+\tif ( skinWeight.y > 0.0 ) skinned += boneMatY * skinVertex * skinWeight.y;
+\tif ( skinWeight.z > 0.0 ) skinned += boneMatZ * skinVertex * skinWeight.z;
+\tif ( skinWeight.w > 0.0 ) skinned += boneMatW * skinVertex * skinWeight.w;
+\ttransformed = ( bindMatrixInverse * skinned ).xyz;
+#endif`;
+  }
   const from = 'objectNormal = vec4( skinMatrix * vec4( objectNormal, 0.0 ) ).xyz;';
   const to = '{ mat3 hpSkinM = mat3( skinMatrix ); vec3 hpC0 = cross( hpSkinM[1], hpSkinM[2] ); float hpDet = dot( hpSkinM[0], hpC0 ); objectNormal = abs( hpDet ) > 1e-12 ? mat3( hpC0, cross( hpSkinM[2], hpSkinM[0] ), cross( hpSkinM[0], hpSkinM[1] ) ) * ( ( hpDet < 0.0 ? -1.0 : 1.0 ) * objectNormal ) : objectNormal; }';
-  if (THREE.ShaderChunk.skinnormal_vertex.indexOf(from) >= 0) THREE.ShaderChunk.skinnormal_vertex = THREE.ShaderChunk.skinnormal_vertex.replace(from, to);
+  if (C.skinnormal_vertex.indexOf(from) >= 0) {
+    C.skinnormal_vertex = C.skinnormal_vertex
+      .replace('mat4 skinMatrix = mat4( 0.0 );\n\tskinMatrix += skinWeight.x * boneMatX;\n\tskinMatrix += skinWeight.y * boneMatY;\n\tskinMatrix += skinWeight.z * boneMatZ;\n\tskinMatrix += skinWeight.w * boneMatW;',
+        'mat4 skinMatrix = skinWeight.x * boneMatX;\n\tif ( skinWeight.y > 0.0 ) skinMatrix += skinWeight.y * boneMatY;\n\tif ( skinWeight.z > 0.0 ) skinMatrix += skinWeight.z * boneMatZ;\n\tif ( skinWeight.w > 0.0 ) skinMatrix += skinWeight.w * boneMatW;')
+      .replace(from, to);
+  }
 }
 
 // Far level of detail for a skinned frame (set by the swarm's field pass, src/game/swarm.js): with many frames on the field, the
@@ -140,11 +168,12 @@ const skinnable = (m, mech) => m.isMesh && !m.isSkinnedMesh && !m.isInstancedMes
 // Past `mid` in the ranking the rig runs on every third frame.
 export const LOD = { on: true, near: 8, full: 10, mid: 16 };
 if (DEBUG && typeof window !== 'undefined') window.__hpLod = LOD;
+let _lodSeq = 0;
 export function lodMech(mech, lod) {
   const S = mech._skin, W = mech.wires || null;
   if (!S) { mech.lod = 0; return; }
   if (mech.lod === lod && mech._lodS === S && mech._lodW === W) return;
-  if (lod && !mech.lod) mech._lodN = (Math.random() * 6) | 0; // spread the held frames across the field
+  if (lod && !mech.lod) mech._lodN = (_lodSeq = (_lodSeq + 1) % 6); // spread the held frames evenly across phases
   mech.lod = lod; mech._lodS = S; mech._lodW = W;
   for (const sm of S.meshes) {
     const U = sm.userData; if (U.cs0 === undefined) { U.cs0 = sm.castShadow; U.aux = !sm.castShadow && sm.material !== mech.mat && !!sm.material.isMeshToonMaterial; }
@@ -154,6 +183,10 @@ export function lodMech(mech, lod) {
   if (W) {
     if (W.mesh) W.mesh.visible = !mech.off && !lod;
     if (W.glow) W.glow.visible = !mech.off && !lod;
+  }
+  if (mech.footBlobs) {
+    const showF = !mech.off && !lod;
+    for (let i = 0; i < mech.footBlobs.length; i++) mech.footBlobs[i].visible = showF;
   }
 }
 
@@ -203,16 +236,38 @@ export function* skinSteps(mech) {
   const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
   const hidden = new Uint8Array(bones.length);
   const base = THREE.Skeleton.prototype.update;
-  let uploaded = false, lx = NaN, ly = NaN, lz = NaN, lastRid = 0;
+  const prevW = new Float32Array(bones.length * 13);
+  let uploaded = false, lastRid = 0;
   skeleton.update = function () {
     const rid = /** @type {any} */ (THREE.Skeleton)._hpRenderId || 0;
     if (rid > 0 && rid === lastRid) return;
-    const re = root.matrixWorld.elements;
-    if (mech._lag && uploaded && re[12] === lx && re[13] === ly && re[14] === lz) { lastRid = rid; return; }
+    if (uploaded) {
+      let same = true;
+      for (let i = 0, o = 0; i < bones.length; i++, o += 13) {
+        const e = bones[i].matrixWorld.elements;
+        if (
+          prevW[o] !== e[0] || prevW[o + 1] !== e[1] || prevW[o + 2] !== e[2] ||
+          prevW[o + 3] !== e[4] || prevW[o + 4] !== e[5] || prevW[o + 5] !== e[6] ||
+          prevW[o + 6] !== e[8] || prevW[o + 7] !== e[9] || prevW[o + 8] !== e[10] ||
+          prevW[o + 9] !== e[12] || prevW[o + 10] !== e[13] || prevW[o + 11] !== e[14] ||
+          prevW[o + 12] !== hidden[i]
+        ) {
+          same = false;
+          break;
+        }
+      }
+      if (same) { lastRid = rid; return; }
+    }
     base.call(this);
-    uploaded = true; lx = re[12]; ly = re[13]; lz = re[14]; lastRid = rid;
+    uploaded = true; lastRid = rid;
     const bm = this.boneMatrices;
-    for (let i = 0; i < hidden.length; i++) {
+    for (let i = 0, p = 0; i < hidden.length; i++, p += 13) {
+      const e = bones[i].matrixWorld.elements;
+      prevW[p] = e[0]; prevW[p + 1] = e[1]; prevW[p + 2] = e[2];
+      prevW[p + 3] = e[4]; prevW[p + 4] = e[5]; prevW[p + 5] = e[6];
+      prevW[p + 6] = e[8]; prevW[p + 7] = e[9]; prevW[p + 8] = e[10];
+      prevW[p + 9] = e[12]; prevW[p + 10] = e[13]; prevW[p + 11] = e[14];
+      prevW[p + 12] = hidden[i];
       const o = i * 16, s = bm[o] + bm[o + 1] + bm[o + 2] + bm[o + 4] + bm[o + 5] + bm[o + 6] + bm[o + 8] + bm[o + 9] + bm[o + 10] + bm[o + 12] + bm[o + 13] + bm[o + 14];
       if (hidden[i] || s !== s) bm.fill(0, o, o + 16);
     }

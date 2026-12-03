@@ -17,7 +17,7 @@ const PAR = +(process.env.PAR || 4);
 const { browser, page: first, errors, close } = await open(`http://127.0.0.1:${PORT}/${process.env.QS || ''}`);
 const mk = async () => { const p = await browser.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message).slice(0, 200))); await p.goto(`http://127.0.0.1:${PORT}/${process.env.QS || ''}`); await p.waitForFunction(() => window.__hp, null, { timeout: 30000 }); await p.addScriptTag({ path: harness }); return p; };
 await first.close();
-const pool = async (items, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: Math.min(PAR, items.length) }, async () => { const p = await mk(); while (i < items.length) { const it = items[i++]; try { out.push(await fn(p, it)); } catch (e) { out.push({ it, err: String(e.message).slice(0, 200) }); } } await p.close(); })); return out; };
+const pool = async (items, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: Math.min(PAR, items.length) }, async () => { const p = await mk(); while (i < items.length) { const it = items[i++]; try { out.push(await fn(p, it)); } catch (e) { out.push({ it, err: (e instanceof Error ? e.message : String(e)).slice(0, 200) }); } } await p.close(); })); return out; };
 try {
   if (cmd === 'threat') {
     const modes = a2 ? a2.split(',').map(Number) : [0, 1];

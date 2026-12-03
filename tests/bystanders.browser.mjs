@@ -106,7 +106,7 @@ for (const id of MISSIONS) for (const th of LAYERS) {
     if (war) { const A = await ev(() => __by.podAlarm()), mv = await ev(() => __by.podMoved()); say(A.amber === 0 && mv < 0.001, `${tag}: pods calm and exactly where they were afterwards (${A.amber} amber, moved ${mv} m)`); }
     const errs = errors.filter((e) => !/favicon|GPU stall|WebGL|deprecated/i.test(e));
     say(errs.length === 0, `${tag}: no page errors${errs.length ? ' — ' + errs.slice(0, 3).join(' | ') : ''}`);
-  } catch (e) { say(false, `${tag}: ${String(e.message || e).slice(0, 400)}`); } finally { await close(); }
+  } catch (e) { say(false, `${tag}: ${(e instanceof Error ? e.message : String(e)).slice(0, 400)}`); } finally { await close(); }
 }
 await site.close();
 console.log(failed ? `bystanders: ${failed} failed` : 'bystanders: all passed');

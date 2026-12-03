@@ -538,8 +538,11 @@ export class FriendlyVehicles {
         if (o.gone && o.gone()) { o.tag.live = false; return; }
         o.tag.x = o.x; o.tag.z = o.z;
         const st = o.state ? o.state() : '';
-        o.tag.label[0] = o.label[0] + (st ? ' · ' + st : '');
-        o.tag.label[1] = o.label[1] + (st ? ' · ' + st : '');
+        if (o._lastSt !== st) {
+          o._lastSt = st;
+          o.tag.label[0] = o.label[0] + (st ? ' · ' + st : '');
+          o.tag.label[1] = o.label[1] + (st ? ' · ' + st : '');
+        }
       }
     };
     C.machines.push(o); this.mach.push(o); return o;
@@ -552,6 +555,11 @@ export class FriendlyVehicles {
 
   _init() {
     this.ready = true; const g = this.g;
+    this.safe(() => {
+      const dm = this.mk('drone'); dm.visible = false; this._dronePool = [dm];
+      const sm = this.mk('skiff'); sm.visible = false; this._skiff = sm;
+      if (this.W && this.W.half >= FRIENDLY.wing.minHalf) { const wm = this.mk('sled', true); wm.visible = false; this._sled = wm; }
+    });
     this.safe(() => this._boats()); this.safe(() => this._ferry()); this.safe(() => this._cable()); this.safe(() => this._traffic());
     this.safe(() => this._truck());
     if (!this.war) { const od = g.onEnemyDeath; if (od && !g._vfDeath) { g._vfDeath = true; g.onEnemyDeath = (e) => { if (e && e.mech && !(e.def && e.def.swarm) && this.woken.length < 12) this.woken.push({ x: e.x, z: e.z }); return od.call(g, e); }; } }
@@ -829,7 +837,9 @@ export class FriendlyVehicles {
     const C = g.content, free = !C || !C.promptText;
     if (free && !this.ride && p.alive && this.supplyLeft > 0 && this.supplyCd <= 0 && input && input.hit && input.hit('KeyG')) {
       this.supplyLeft--; if (g.stats) g.stats.supply = (g.stats.supply || 0) + 1; this.supplyCd = S.cd; const tx = p.x + Math.sin(p.heading || 0) * 3.2, tz = p.z + Math.cos(p.heading || 0) * 3.2, a = Math.random() * 6.28;
-      this.flights.push({ m: this.mk('drone'), t: 0, x0: tx + Math.cos(a) * 46, z0: tz + Math.sin(a) * 46, tx, tz, a, dropped: false });
+      const dm = (this._dronePool && this._dronePool.length) ? this._dronePool.pop() : this.mk('drone');
+      dm.visible = true;
+      this.flights.push({ m: dm, t: 0, x0: tx + Math.cos(a) * 46, z0: tz + Math.sin(a) * 46, tx, tz, a, dropped: false });
       g.banner(['Tabs is sending a hamper', 'T.A.B.S.: RESUPPLY INBOUND'], 'info', 2); g.audio.play('chime', { pitch: 1.5 });
     } else if (free && !this.ride && this.supplyCd <= 0 && this.supplyLeft > 0 && !this._tip && this.t > 25 && p.hp < p.maxHp * 0.5) { this._tip = true; g.floatText(p.x, 3.6, p.z, this.tx(['[G] call a hamper', '[G] CALL RESUPPLY']), this.war ? 'grim' : 'cozy'); }
     for (let i = this.flights.length - 1; i >= 0; i--) {
@@ -837,7 +847,7 @@ export class FriendlyVehicles {
       const x = f.x0 + (f.tx - f.x0) * e - Math.cos(f.a + 2) * out * out * 50, z = f.z0 + (f.tz - f.z0) * e - Math.sin(f.a + 2) * out * out * 50;
       f.m.position.set(x, 8.5 + Math.sin(this.t * 6) * 0.12 + out * 6, z); f.m.rotation.y = Math.atan2(f.tx - f.x0, f.tz - f.z0); f.m.rotation.x = (1 - k) * 0.25;
       if (k >= 1 && !f.dropped) { f.dropped = true; const give = () => { S.orbs.forEach((o, j) => g.zones.orb(f.tx + (j ? 1.2 : -1.2), f.tz, o)); }; if (g.drops && g.drops.supply) { try { g.drops.supply(f.tx, f.tz, give); } catch (err) { give(); } } else give(); }
-      if (out >= 1) { g.scene.remove(f.m); f.m.traverse((q) => q.geometry && q.geometry.dispose()); this.meshes.splice(this.meshes.indexOf(f.m), 1); this.flights.splice(i, 1); }
+      if (out >= 1) { f.m.visible = false; (this._dronePool || (this._dronePool = [])).push(f.m); this.flights.splice(i, 1); }
     }
   }
 
@@ -847,7 +857,8 @@ export class FriendlyVehicles {
     if (!this.amb) {
       if (this.t < A.delay || this._ambDone) return; const jobs = this.war ? (g.remains && g.remains.survivors ? g.remains.survivors() : []) : this.woken; if (!jobs.length) return;
       const e = W.edgePoint ? W.edgePoint(p.x, p.z, 26) : null, x = e ? e.x : p.x + 30, z = e ? e.z : p.z;
-      const a = this.amb = /** @type {any} */ ({ m: this.mk('skiff'), x, z, y: 9, vx: 0, vz: 0, radius: 1.3, alive: true, hp: A.hp, maxHp: A.hp, team: 0, job: null, hold: 0, carried: 0, yaw: 0, flash: 0 });
+      const sm = this._skiff || this.mk('skiff'); this._skiff = null; sm.visible = true;
+      const a = this.amb = /** @type {any} */ ({ m: sm, x, z, y: 9, vx: 0, vz: 0, radius: 1.3, alive: true, hp: A.hp, maxHp: A.hp, team: 0, job: null, hold: 0, carried: 0, yaw: 0, flash: 0 });
       a.takeDamage = (d) => { if (!a.alive) return; a.hp -= d; a.flash = 0.12; if (a.hp <= 0) { a.alive = false; this._ambDone = true; if (a.job) releaseSurvivor(g, a.job, a); g.fx.dust(a.x, a.z, 12, 0.6, 3); g.fx.sparks(a.x, 2, a.z, 10, 0xffd84a, 5); g.banner(['The tea trolley went home early', 'RECOVERY SKIFF LOST'], 'warn', 2.4); g.scene.remove(a.m); } };
       a.active = true; a.cost = A.load; this._fleet(a);
       this.targetsList.push(a); g.banner(['The tea trolley is doing its rounds', 'RECOVERY SKIFF INBOUND // KEEP IT ALIVE'], 'info', 2.6); return;
@@ -868,7 +879,8 @@ export class FriendlyVehicles {
     const W = this.W, g = this.g, K = FRIENDLY.wing, p = g.player; if (!W || W.half < K.minHalf || this.wing || !W.edgePoint) return false;
     const e = W.edgePoint(p.x, p.z, 26); if (!e) return false;
     ally.x = e.x; ally.z = e.z; ally.y = 0;
-    const w = this.wing = /** @type {any} */ ({ ally, m: this.mk('sled', true), x: e.x, z: e.z, yaw: 0, riding: true, cd: 0, mv: null, alive: true, hp: 460, flash: 0 });
+    const wm = this._sled || this.mk('sled', true); this._sled = null; wm.visible = true;
+    const w = this.wing = /** @type {any} */ ({ ally, m: wm, x: e.x, z: e.z, yaw: 0, riding: true, cd: 0, mv: null, alive: true, hp: 460, flash: 0 });
     w.ob = W.addObstacle && W.addObstacle({ x: e.x, z: e.z, hx: 0.95, hz: 1.35, h: 1.2, alive: false, hp: 1e9, kind: 'vehicle', obb: true, nonav: true, moving: true, vehicle: {
       team: -1,
       damage: (d) => {

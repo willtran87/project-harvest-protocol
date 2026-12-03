@@ -26,6 +26,7 @@ export function addLights(scene, def, shadowSize = 30) {
 }
 
 // recovered: pilots brought back alive so far (the war bay's cots)
+const KEY_WAR = 19; // the war bay's key light over the turntable (was 10: the frame read darker than the bay around it)
 export function buildHangar(progress = 0, recovered = 0) { // progress: orders cleared so far; each leaves something on the back wall
   const horror = Theme.idx === 1;
   const scene = new THREE.Scene();
@@ -151,7 +152,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
     rigGain = rig.gain || 5.5;
     rimA = rig.add(5.2, 2.6, 0, horror ? 0x2ee6ff : 0xff9ab8, (horror ? 16 : 3.6) / rigGain, 13, 0);
     rimB = rig.add(-5.2, 3.4, 0, horror ? 0xff5a1a : 0x8fd8ff, (horror ? 14 : 3.2) / rigGain, 13, 0);
-    key = rig.add(1.5, 7.5, 1.5, horror ? 0xcfe6d8 : 0xfff2c8, (horror ? 10 : 2.6) / rigGain, 16, 0);
+    key = rig.add(1.5, 7.5, 1.5, horror ? 0xe6f4e4 : 0xfff2c8, (horror ? KEY_WAR : 2.6) / rigGain, 16, 0);
     tabsLamp = horror ? rig.add(-0.95, 1.95, -4.15, 0x49ff8a, 2.4 / rigGain, 8, 0) : null;
     if (horror) rig.add(0.55, 2.75, -3.85, 0xffdfba, 4.4 / rigGain, 8.5, 0);
   };
@@ -170,7 +171,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
       if (rimA) { rimA.x = Math.cos(a) * 5.2; rimA.y = 2.6 + Math.sin(t * 0.7) * 0.6; rimA.z = Math.sin(a) * 5.2; }
       if (rimB) { rimB.x = Math.cos(a + Math.PI) * 5.2; rimB.y = 3.4 + Math.cos(t * 0.6) * 0.6; rimB.z = Math.sin(a + Math.PI) * 5.2; }
       pop = Math.max(0, pop - dt * 2.6);
-      if (key) key.i = ((horror ? 10 : 2.6) * (1 + Math.sin(t * 0.9) * 0.12 + pop * 1.6)) / rigGain;
+      if (key) key.i = ((horror ? KEY_WAR : 2.6) * (1 + Math.sin(t * 0.9) * 0.12 + pop * 1.6)) / rigGain;
       if (tabsLamp) tabsLamp.i = (2.4 + Math.sin(t * 2.2) * 0.45 + pop * 14) / rigGain;
       const s = 1 + Math.sin(Math.min(1, pop) * Math.PI) * 0.07; anchor.scale.set(s, 1 + Math.sin(Math.min(1, pop) * Math.PI) * 0.11, s);
       back.update(dt, t);

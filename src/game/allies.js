@@ -36,8 +36,8 @@ export const wingNumber = (g) => { const id = g && g.mission && g.mission.id; re
 export const wingStanding = (g) => !!g && !g.bare && !(g.mission && g.mission.bare) && wingNumber(g) >= WING.from;
 
 const LOADOUTS = [
-  { legs: 'legs_biped', core: 'core_berry', head: 'head_std', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle', mantle: 'mt_bat', flair: 'f_pennants' },
-  { legs: 'legs_rj', core: 'core_light', head: 'head_radar', arms: 'arms_light', wl: 'w_burst', wr: 'w_auto', hat: 'f_tea_towel_head', mantle: 'mt_fin' },
+  { legs: 'legs_biped', core: 'core_berry', head: 'head_std', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle', hat: 'h_propeller', mantle: 'mt_bat', flair: 'f_pennants' },
+  { legs: 'legs_rj', core: 'core_light', head: 'head_radar', arms: 'arms_light', wl: 'w_burst', wr: 'w_auto', hat: 'h_colander', flair: 'f_sashimono', mantle: 'mt_fin' },
 ];
 const _v = new THREE.Vector3();
 

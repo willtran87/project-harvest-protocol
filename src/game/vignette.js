@@ -4,7 +4,8 @@
 // (including permanent layer shifts), and macro eye zoom bookends (awakening push-in on 'intro', peaceful pull-back on 'epilogue').
 import * as THREE from 'three';
 import { Builder, SHADE, FX_TIME } from '../gfx/build.js';
-import { STILL_LIFE } from '../gfx/still-life.js';
+import { STILL_LIFE, ensureStillLifeChapter, isStillLifeChapterLoaded } from '../gfx/still-life.js';
+export { ensureStillLifeChapter, isStillLifeChapterLoaded };
 import { smoother } from '../gfx/still-life-sculpt.js';
 import { VIGNETTES } from '../data/vignettes.js';
 import { VignetteScore } from './vignette-score.js';
@@ -528,6 +529,12 @@ export class VignetteStage {
       this.acts[i].pivot.visible = on && drawPrimary;
       this.acts[i].altPivot.visible = on && drawAlt;
     }
+    if (this._lastAct !== actIdx || this._lastPrim !== drawPrimary || this._lastAlt !== drawAlt) {
+      this._lastAct = actIdx;
+      this._lastPrim = drawPrimary;
+      this._lastAlt = drawAlt;
+      this.px.renderer.shadowMap.needsUpdate = true;
+    }
 
     const localT = Math.max(0, t - A.t0);
     const actSpan = Math.max(0.01, A.t1 - A.t0);
@@ -577,15 +584,24 @@ export class VignetteStage {
       eyeOpen: eyeOpenK,
       zoom: zoomK,
     };
+    const curA = /** @type {any} */ (cur);
     if (drawPrimary) {
       cur.pivot.position.set(0, bobY, 0);
       cur.pivot.rotation.set(rx, yaw, rz);
-      cur.model.update(objT, poseOpts);
+      const lp = curA._lp || (curA._lp = { t: -1, s: -1, e: -1, o: -1, z: -1 });
+      if (Math.abs(lp.t - objT) > 1e-6 || Math.abs(lp.s - poseOpts.spread) > 1e-6 || Math.abs(lp.e - poseOpts.emerge) > 1e-6 || Math.abs(lp.o - poseOpts.eyeOpen) > 1e-6 || Math.abs(lp.z - poseOpts.zoom) > 1e-6) {
+        lp.t = objT; lp.s = poseOpts.spread; lp.e = poseOpts.emerge; lp.o = poseOpts.eyeOpen; lp.z = poseOpts.zoom;
+        cur.model.update(objT, poseOpts);
+      }
     }
     if (drawAlt) {
       cur.altPivot.position.set(0, bobY, 0);
       cur.altPivot.rotation.set(rx, yaw, rz);
-      cur.altModel.update(objT, poseOpts);
+      const lp = curA._lap || (curA._lap = { t: -1, s: -1, e: -1, o: -1, z: -1 });
+      if (Math.abs(lp.t - objT) > 1e-6 || Math.abs(lp.s - poseOpts.spread) > 1e-6 || Math.abs(lp.e - poseOpts.emerge) > 1e-6 || Math.abs(lp.o - poseOpts.eyeOpen) > 1e-6 || Math.abs(lp.z - poseOpts.zoom) > 1e-6) {
+        lp.t = objT; lp.s = poseOpts.spread; lp.e = poseOpts.emerge; lp.o = poseOpts.eyeOpen; lp.z = poseOpts.zoom;
+        cur.altModel.update(objT, poseOpts);
+      }
     }
 
     // Velvet cross-dissolve envelope between acts
@@ -639,6 +655,7 @@ export class VignetteStage {
       if (Math.abs(sc.right - shHalf) > 0.01) {
         sc.left = -shHalf; sc.right = shHalf; sc.top = shHalf; sc.bottom = -shHalf;
         sc.updateProjectionMatrix();
+        this.px.renderer.shadowMap.needsUpdate = true;
       }
       const rimAz = sunAz + Math.PI * 0.88;
       rig.rim.position.set(this.px.target.x + Math.cos(rimAz) * 20, this.px.target.y + 10, this.px.target.z + Math.sin(rimAz) * 20);
@@ -681,7 +698,6 @@ export class VignetteStage {
     };
     if (drawPrimary) updateRig(this.lights);
     if (drawAlt) updateRig(this.altLights);
-    if (this.id === 'intro') this.px.renderer.shadowMap.needsUpdate = true;
 
     const skipFade = this._closing ? 1 - smooth(this._closing) : 1;
     this.px.fx.fade = fadeIn * fadeOut * cutDip * skipFade;

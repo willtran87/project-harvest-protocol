@@ -1,8 +1,13 @@
 // @ts-check
 // Headwear & neckwear geometry (`hat` slot and Market villagers/sleepers).
-// Drawn directly into the passed Builder so hats merge cleanly into the head/villager mesh with zero extra draw calls.
+// Drawn directly into the passed Builder so static hats merge cleanly into the head/villager mesh with zero extra draw calls;
+// kinetic hats attach optional `hatMover` child groups via `buildHatGroup`.
 // Every style has a distinct silhouette in both Market (`!war`) and War (`war`) layers.
 // o = { ty: top of skull, cz: skull centre z, r: skull radius, ny: neck height, nz?: neck z, nr: neck radius, col, alt, war }
+import * as THREE from 'three';
+import { Builder } from '../gfx/build.js';
+import { wearExoticOn, buildHatMovers, hatTick } from './wear-exotic.js';
+export { hatTick };
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const CREAM = 0xfff6e8, STRAW = 0xe8c878, STRAW_D = 0xc8a050, GOLD = 0xffd84a, GOLD_D = 0xd89a28;
@@ -49,6 +54,7 @@ function warWrap(b, o, long) {
 }
 
 export function wearOn(b, kind, o) {
+  if (wearExoticOn(b, kind, o)) return;
   const { ty, cz, r, col, alt = CREAM, war } = o, nz = o.nz ?? cz;
   if (war) {
     switch (kind) {
@@ -293,4 +299,22 @@ export function wearOn(b, kind, o) {
       scarf(b, o, true);
       break;
   }
+}
+
+/** Build a complete `headWear` object (single Mesh for static hats, or Group with `hatMovers` for kinetic hats).
+ * @param {string} kind @param {any} o @param {any} pal @param {any} mat */
+export function buildHatGroup(kind, o, pal, mat) {
+  const wb = new Builder(pal);
+  wearOn(wb, kind, o);
+  const base = wb.build(mat);
+  const { children, movers } = buildHatMovers(kind, o, pal, mat);
+  if (!movers.length) {
+    base.name = 'headWear';
+    return base;
+  }
+  const g = new THREE.Group();
+  g.name = 'headWear';
+  g.add(base, ...children);
+  g.userData.hatMovers = movers;
+  return g;
 }

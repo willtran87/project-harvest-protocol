@@ -20,10 +20,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Theme } from '../core/theme.js';
 
-const gradTex = new THREE.DataTexture(new Uint8Array([96, 158, 214, 255]), 4, 1, THREE.RedFormat);
-gradTex.minFilter = gradTex.magFilter = THREE.NearestFilter;
-gradTex.needsUpdate = true;
-
 // ---- surface pattern atlas: 16 tiles of 32px greyscale modulation (128 = neutral) ----
 // 1 crumb (bread), 2 hide (scales/fur), 3 plate (armour), 4 wood grain, 5 leaf, 6 soft grain, 7 worn (props), 8 weave
 function makePatterns() {
@@ -88,6 +84,8 @@ export const setDetail = (v) => { DETAIL_ALL = v; };
 export const MAT_CLASS = { M: 1, L: 1, A: 2, B: 2, P: 1, PD: 1, PL: 1, W: 2, R: 2, pot: 1, K: 9, nail: 2, wood: 3, woodD: 3, pick: 3, toast: 5, crust: 5, bun: 5, cake: 5, taco: 5, cream: 6, icing: 6, butter: 6, cheese: 6, tomato: 7, berry: 7, berryD: 7, avo: 7, avoD: 7, lettuce: 4, leaf: 4, eye: 8, G: 8 };
 let CLASS_ALL = -1;
 export const setMatClass = (v) => { CLASS_ALL = v; };
+export const saveBuildCtx = () => ({ sym: SYM_ONE, pat: SKIN_PAT, soft: SOFT, det: DETAIL_ALL, cls: CLASS_ALL });
+export const restoreBuildCtx = (c) => { SYM_ONE = c.sym; SKIN_PAT = c.pat; SOFT = c.soft; DETAIL_ALL = c.det; CLASS_ALL = c.cls; };
 // In the market the hide keys are fur and cloth, not plate; plain numeric colours are classed by what they look like.
 const CLASS_COZY = { S: 4, SD: 4, SL: 4, P: 4, PD: 4, PL: 4, A: 4, B: 4, W: 6, R: 7, K: 9 };
 const PAT_WAR = { P: 9, PD: 15, PL: 3, S: 9, SD: 15, SL: 3, M: 15, L: 15, A: 3, B: 9, W: 7, R: 3, K: 0, pot: 15, wood: 4, woodD: 4, nail: 15 };
@@ -173,7 +171,7 @@ const WAR_SURFACE = `
 
 // Toon material with: surface patterns, spring sway on flexible vertices, damage (scorch + holes), character mask in alpha.
 export function toonMat(opts = {}) {
-  const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex, ...opts });
+  const mat = new THREE.MeshToonMaterial({ vertexColors: true, ...opts });
   // A geometry without the aFx attribute (floors, paving, anything not made by the Builder) must read it as all zeros. WebGL's
   // own default for a missing attribute is (0, 0, 0, 1), and w is the sway weight: every such mesh was bobbing and sliding by
   // up to 0.03 on a timer, so floors rose through the tints and patterns lying on them and tiles appeared to pulse and change.
@@ -211,7 +209,7 @@ export function toonMat(opts = {}) {
           if (dh < uDamage * 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, uDmgColor, 0.72);
         }`)
       .replace('#include <opaque_fragment>', `
-        vec3 hpN = normalize(normal);
+        vec3 hpN = normal;
         if (uShade.x > 0.5) { // stepped ramp with a hue shift; the painted pattern goes on afterwards so it stays crisp
           float hpL = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
           if (hpL > 0.0001) {
@@ -221,20 +219,21 @@ export function toonMat(opts = {}) {
             float hpQ = sqrt(min(hpL, 4.0)) * hpS + hpBy * uShade.z * (uChar < 0.75 ? 1.0 : 0.3); // the world gets only a whisper of dither: big flat floors must not stipple
             float hpSpec = 0.0; float hpSoft = 0.0;
             if (hpCls > 0.5) {
-              #if NUM_DIR_LIGHTS > 0
-                float hpNH = dot(hpN, normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0)));
-                if (hpCls < 1.5) hpSpec = step(0.955, hpNH) * 1.3;                       // metal: broad hard glint
-                else if (hpCls < 2.5) hpSpec = step(0.972, hpNH) * 1.6;                  // enamel / glaze: small bright spot
-                else if (hpCls < 3.5) hpSoft = step(0.9, hpNH) * step(0.42, fract(vFx.x * 1.5 + vFx.y * 0.25)); // wood: a waxed sheen broken into streaks along the grain
-                else if (hpCls < 4.5) hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8; // fabric: no glint at all, a nap of light where the cloth turns away
-                else if (hpCls < 5.5) hpSoft = step(0.86 + hpBy * 0.16, hpNH);           // bread: a broad oven-top bloom with a floury, stippled edge
-                else if (hpCls < 6.5) hpSpec = step(0.975, hpNH) * 1.0;                  // icing
-                else if (hpCls < 7.5) hpSpec = step(0.968, hpNH) * 1.2;                  // fruit
-                else if (hpCls < 8.5) hpSpec = step(0.95, hpNH) * 2.0;                   // glass
-                else hpSpec = step(0.985, hpNH) * 0.7;                                   // rubber
-              #else
-                if (hpCls > 3.5 && hpCls < 4.5) hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8;
-              #endif
+              if (hpCls > 3.5 && hpCls < 4.5) {
+                hpSoft = step(0.8, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(-0.25, hpN.y) * 0.8;
+              } else {
+                #if NUM_DIR_LIGHTS > 0
+                  float hpNH = dot(hpN, normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0)));
+                  if (hpCls < 1.5) hpSpec = step(0.955, hpNH) * 1.3;
+                  else if (hpCls < 2.5) hpSpec = step(0.972, hpNH) * 1.6;
+                  else if (hpCls < 3.5) hpSoft = step(0.9, hpNH) * step(0.42, fract(vFx.x * 1.5 + vFx.y * 0.25));
+                  else if (hpCls < 5.5) hpSoft = step(0.86 + hpBy * 0.16, hpNH);
+                  else if (hpCls < 6.5) hpSpec = step(0.975, hpNH) * 1.0;
+                  else if (hpCls < 7.5) hpSpec = step(0.968, hpNH) * 1.2;
+                  else if (hpCls < 8.5) hpSpec = step(0.95, hpNH) * 2.0;
+                  else hpSpec = step(0.985, hpNH) * 0.7;
+                #endif
+              }
             }
             float hpRim = uChar < 0.75 ? step(0.74, 1.0 - clamp(hpN.z, 0.0, 1.0)) * step(0.15, hpN.y) * uShade.w : 0.0; // a lit edge along the top of every frame
             hpQ = floor(hpQ + 0.5 + hpSpec + max(hpRim, hpSoft)) / hpS;
@@ -246,8 +245,8 @@ export function toonMat(opts = {}) {
           outgoingLight *= 1.0 + (hpPat - 1.0) * (uChar < 0.75 ? 1.9 : 1.0); // painted detail reads stronger on frames than on floors
         }
         outgoingLight += hpEmV;
-        if (uWar.x > 0.5) outgoingLight += diffuseColor.rgb * (uWar.x > 1.5 ? 0.26 : 0.1); // war layer: a little fill so a frame's shadow side never sinks to black (held frames more: they must separate from the dark ground)
-        if (uRim > 0.0) { float rf = 1.0 - clamp(hpN.z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25); }
+        if (uWar.x > 0.5) outgoingLight += diffuseColor.rgb * (uWar.x > 1.5 ? 0.48 : 0.1); // war layer: a little fill so a frame's shadow side never sinks to black (held frames more: they must separate from the dark ground)
+        if (uRim > 0.0) { float rf = 1.0 - clamp(hpN.z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25) + (uWar.x > 1.5 ? uRimColor * (step(0.62, rf) * uRim * 0.1) : vec3(0.0)); }
 #include <opaque_fragment>`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = uChar;');
   };

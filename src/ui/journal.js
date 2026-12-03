@@ -72,8 +72,9 @@ function enqueueJournalThumb(qk, fn, priority = false) {
   pumpJournalThumbs();
 }
 
+const STILL_PX = 224; // one still, drawn once and shown at this size on the reading page (a film frame) and smaller in the list
 /**
- * Render and cache a crisp 3D still-life thumbnail for a piece + layer (rendered once at 156px so all list/triptych sizes share one cache entry).
+ * Render and cache a crisp 3D still-life thumbnail for a piece + layer (rendered once at STILL_PX so all list/triptych sizes share one cache entry).
  * @param {string} pieceKey
  * @param {0 | 1} layer
  */
@@ -103,7 +104,7 @@ function buildStillThumbNow(pieceKey, layer) {
         }
       });
       for (const o of prune) { if (o.parent) o.parent.remove(o); }
-      url = objThumb(built.root, { size: 156, yaw: 0.58, pitch: 0.36, bg: '#06040b', fmt: 'image/webp', q: 0.9 });
+      url = objThumb(built.root, { size: STILL_PX, yaw: 0.58, pitch: 0.36, bg: '#06040b', fmt: 'image/webp', q: 0.9 });
       built.dispose();
     }
   } catch {

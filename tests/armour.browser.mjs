@@ -37,7 +37,7 @@ for (const theme of /** @type {const} */ (['horror', 'cozy'])) {
       // 1 + 2: one hostile per kind, with its hull, guard and plates reset before every sample
       for (const type of ['shield', 'heavy', 'charger', 'flamer', 'a_wall', 'a_hook', 'grunt', 'sniper', 'medic', 'x_shield', 'x_heavy']) {
         const F = {};
-        let e; try { e = mk(type); } catch (err) { out.low.push(type + ': ' + String(err.message).slice(0, 60)); continue; }
+        let e; try { e = mk(type); } catch (err) { out.low.push(type + ': ' + (err instanceof Error ? err.message : String(err)).slice(0, 60)); continue; }
         step(2);
         for (const [kind, d] of KINDS) for (const side of [1, 0, -1]) {
           e.hp = e.maxHp = 1e6; if (e.gd) { e.gd.v = e.gd.max = 1e6; e.gd.openUntil = 0; e.gd.brokeAt = -99; }

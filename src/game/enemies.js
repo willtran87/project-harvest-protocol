@@ -13,10 +13,10 @@ import { bossPhase } from './bossphase.js';
 import { sigMove, moveDamage, forceMove } from './moves.js';
 import { impact } from './drops.js';
 import { wearOn } from '../mech/wear.js';
-import { SWARM_KINDS } from '../data/hordes.js';
-import { ARCH_DEFS, archInit, archTick, archDamage, archDeath } from './archetypes.js';
-import { HVEH_DEFS } from './hvehicles.js';
+import { ENEMY_DEFS, enemyPal } from '../data/enemy-defs.js';
+import { archInit, archTick, archDamage, archDeath } from './archetypes.js';
 import { TOUGH, toughOf, liftOf, payOf, dmgLiftOf } from '../data/tough.js';
+export { ENEMY_DEFS, enemyPal };
 import { offScreen } from './view.js';
 import { control, shoveK, slowMul } from './control.js';
 import { roleTick, roleSteer } from './roles.js';
@@ -34,77 +34,6 @@ export const FIRE = { rate: 0.7, slots: 3, hold: 1.3 };
 const MINI_CAP = 0.1; // share of a mini-boss's hull that can be taken per second at full value (the rest lands at 15%)
 const GUNNER = { grunt: 1, flak: 1, heavy: 1, drone: 1, turret: 1, shield: 1, flamer: 1, carrier: 1, elite: 1, warden: 1 };
 const TURNS = { grunt: 1, flak: 1, heavy: 1, drone: 1, turret: 1, shield: 1, flamer: 1, carrier: 1 };
-
-/** @type {Record<string, HP.EnemyDef>} */
-export const ENEMY_DEFS = {
-  drone: { name: ['Fruit Fly', 'Scout Drone'], hp: 34, speed: 8.5, radius: 0.65, ai: 'drone', scrap: 5, model: 'drone', fly: true, cost: 1 },
-  grunt: { name: ['Crumb', 'Raider Frame'], hp: 105, speed: 5.4, radius: 0.95, ai: 'grunt', scrap: 14, scale: 0.8, cost: 2, range: 18,
-    lo: { legs: 'legs_biped', core: 'core_berry', head: 'head_radar', arms: 'arms_light', wl: 'w_auto', wr: 'w_needle' } },
-  flak: { name: ['Popper', 'Breach Frame'], hp: 150, speed: 6.4, radius: 1.0, ai: 'flak', scrap: 18, scale: 0.84, cost: 3, range: 11,
-    lo: { legs: 'legs_rj', core: 'core_taco', head: 'head_heavy', arms: 'arms_heavy', wl: 'w_flak', wr: 'w_flak' } },
-  roller: { name: ['Meatball', 'Breacher Mine'], hp: 46, speed: 11.5, radius: 0.7, ai: 'rusher', scrap: 6, model: 'roller', cost: 1.5 },
-  sniper: { name: ['Toothpick', 'Lancer Frame'], hp: 125, speed: 6.2, radius: 0.95, ai: 'sniper', scrap: 22, scale: 0.82, cost: 3.5, range: 34,
-    lo: { legs: 'legs_rj', core: 'core_light', head: 'head_giraffe', arms: 'arms_gyro', wl: 'w_rail', wr: 'w_rail' } },
-  heavy: { name: ['Casserole', 'Siege Frame'], hp: 540, speed: 3.3, radius: 1.5, ai: 'heavy', scrap: 60, scale: 0.98, cost: 7, range: 22,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_tread', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_cannon', wr: 'w_chain', back: 'b_armor' }) },
-  mortar: { name: ['Ladle', 'Mortar Frame'], hp: 230, speed: 3.9, radius: 1.3, ai: 'artillery', scrap: 30, scale: 0.84, cost: 4.5, range: 36,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hex', core: 'core_reactor', head: 'head_newt', arms: 'arms_noodle', wl: 'w_micro', wr: 'w_micro', back: 'b_mortar' }) },
-  turret: { name: ['Salt Shaker', 'Sentry Turret'], hp: 190, speed: 0, radius: 0.95, ai: 'turret', scrap: 20, model: 'turret', cost: 2.5, range: 24 },
-  // swarm tier (swarm, scuttler, hopper): numbers in src/data/hordes.js, drawn and steered together by src/game/swarm.js
-  ...Object.fromEntries(Object.entries(SWARM_KINDS).map(([k, v]) => [k, /** @type {HP.EnemyDef} */ (/** @type {unknown} */ ({ ai: 'swarm', swarm: true, model: 'drone', scale: 0.6, ...v }))])),
-  shield: { name: ['Pie Guard', 'Bulwark Frame'], hp: 250, speed: 4.3, radius: 1.15, ai: 'shield', scrap: 26, scale: 0.86, cost: 4, range: 13,
-    lo: { legs: 'legs_trot', core: 'core_burrito', head: 'head_boar', arms: 'arms_shield', wl: 'w_grater', wr: 'w_grater' } },
-  bomber: { name: ['Egg Tosser', 'Grenadier Frame'], hp: 150, speed: 4.7, radius: 1.0, ai: 'bomber', scrap: 22, scale: 0.82, cost: 3.5, range: 25,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_biped', core: 'core_bao', head: 'head_badger', arms: 'arms_std', wl: 'w_grenade', wr: 'w_egg', back: 'b_mortar' }) },
-  flamer: { name: ['Chili Breath', 'Purifier Frame'], hp: 290, speed: 5.1, radius: 1.2, ai: 'flamer', scrap: 28, scale: 0.86, cost: 4.5, range: 11,
-    lo: { legs: 'legs_salamander', core: 'core_avocado', head: 'head_salamander', arms: 'arms_heavy', wl: 'w_chili', wr: 'w_chili' }, fxSpecies: 'caesar_salamander' }, // its own body: it used to share the mortar's (shot effects stay as they were)
-  medic: { name: ['Tea Lady', 'Fabricator Frame'], hp: 120, speed: 6.6, radius: 1.0, ai: 'medic', scrap: 30, scale: 0.8, cost: 4, range: 20,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hover', core: 'core_parfait', head: 'head_capybara', arms: 'arms_tongs', wl: 'w_needle', wr: 'w_needle', back: 'b_medic' }) },
-  charger: { name: ['Stampede', 'Ram Frame'], hp: 240, speed: 5.2, radius: 1.2, ai: 'charger', scrap: 26, scale: 0.9, cost: 4, range: 19,
-    lo: { legs: 'legs_wheel', core: 'core_heavy', head: 'head_boar', arms: 'arms_claw', wl: 'w_lance', wr: 'w_lance' }, fxSpecies: 'taco_tiger' }, // its own body: it used to share the breacher's (shot effects stay as they were)
-  blinker: { name: ['Sugar Rush', 'Phantom Frame'], hp: 110, speed: 7, radius: 0.95, ai: 'blinker', scrap: 24, scale: 0.8, cost: 3.5, range: 18,
-    lo: { legs: 'legs_slither', core: 'core_churros', head: 'head_cheetah', arms: 'arms_churro', wl: 'w_pop', wr: 'w_burst' } },
-  carrier: { name: ['Mother Hen', 'Carrier Frame'], hp: 380, speed: 4.0, radius: 1.4, ai: 'carrier', scrap: 44, scale: 0.98, cost: 6, range: 22,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hover', core: 'core_bagel', head: 'head_radar', arms: 'arms_light', wl: 'w_needle', wr: 'w_needle', back: 'b_drone' }) },
-  holo: { name: ['Mirage', 'Holo Decoy'], hp: 40, speed: 6.5, radius: 0.95, ai: 'grunt', scrap: 0, scale: 0.86, cost: 1, range: 16, holo: true,
-    lo: { legs: 'legs_biped', core: 'core_bagel', head: 'head_beaver', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto' } },
-  elite: { name: ['The Sous Chef', 'ACE // Lancer Prime'], hp: 2500, speed: 8.2, radius: 1.3, ai: 'elite', scrap: 260, scale: 1.08, cost: 20, range: 26, boss: true,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hover', core: 'core_boba', head: 'head_cheetah', arms: 'arms_churro', wl: 'w_plasma', wr: 'w_plasma', back: 'b_missile', sl: 'sh_egg', sr: 'sh_spark' }) },
-  warden: { name: ['The Stockpot', 'WARDEN // Furnace Hull'], hp: 3600, speed: 3.6, radius: 2.0, ai: 'warden', scrap: 340, scale: 1.38, cost: 30, range: 30, boss: true,
-    lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_quad', core: 'core_bao', head: 'head_lobster', arms: 'arms_claw', wl: 'w_cannon', wr: 'w_flame', back: 'b_mortar', sl: 'sh_plate', sr: 'sh_skillet' }) },
-};
-
-// Elite variants: every frame type has a bigger, tougher version that chains a second, larger move (see moves.js).
-const ELITE_SH = /** @type {Record<string, string>} */ ({ shield: 'sh_plate', bomber: 'sh_pod', flamer: 'sh_skillet', charger: 'sh_spike', sniper: 'sh_egg', heavy: 'sh_stack', mortar: 'sh_syrup', carrier: 'sh_fluff' });
-const ELITE_ARM = /** @type {Record<string, string>} */ ({ bomber: 'arms_mortar', flamer: 'arms_siphon', mortar: 'arms_mortar', shield: 'arms_shell', heavy: 'arms_duelist' });
-for (const k of Object.keys(ENEMY_DEFS)) {
-  const d = ENEMY_DEFS[k]; if (!d.lo || d.boss || d.holo) continue;
-  const sh = ELITE_SH[k], arm = ELITE_ARM[k];
-  ENEMY_DEFS['x_' + k] = { ...d, lo: sh || arm ? { ...d.lo, ...(arm ? { arms: arm } : {}), ...(sh ? { sl: sh, sr: sh } : {}) } : d.lo, name: ['Head ' + d.name[0], d.name[1].replace(' Frame', '') + ' PRIME'], hp: d.hp * 2.3, scrap: d.scrap * 2.6, cost: d.cost * 2.2, scale: (d.scale || 1) * 1.16, radius: d.radius * 1.12, elite: true, base: k };
-}
-
-Object.assign(ENEMY_DEFS, ARCH_DEFS); // the new kinds (archetypes.js)
-Object.assign(ENEMY_DEFS, HVEH_DEFS); // hostile vehicles: spawnable by id, built and driven by hvehicles.js, not by Enemy
-// Elite variants for the five that make sense as a bigger, tougher one; the rest (pairs, emplacements, drones, the unseen and the
-// Chorus support kinds) have none, so the elite roll in Enemy passes them by.
-for (const k of ['a_hook', 'a_jump', 'a_split', 'a_miner', 'a_conduct', 'a_brawl', 'a_trapper', 'a_laser', 'a_lobber']) {
-  const d = ENEMY_DEFS[k]; if (!d) continue;
-  ENEMY_DEFS['x_' + k] = { ...d, name: ['Head ' + d.name[0], d.name[1].replace(' Frame', '') + ' PRIME'], hp: d.hp * 2.3, scrap: d.scrap * 2.6, cost: d.cost * 2.2, scale: (d.scale || 1) * 1.16, radius: d.radius * 1.12, elite: true, base: k };
-}
-
-export function enemyPal(type, horror) {
-  if (ENEMY_DEFS[type].pal) return { ...ENEMY_DEFS[type].pal[horror ? 1 : 0] };
-  const elite = !!ENEMY_DEFS[type].elite; type = ENEMY_DEFS[type].base || type;
-  if (elite) { const p = enemyPal(type, horror); p.B = horror ? 0xe9b22a : 0xffd84a; return p; }
-  if (ENEMY_DEFS[type].holo) return { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff };
-  if (horror) {
-    // values sit well above the night ground so a frame reads as a lit shape, not a hole in the picture
-    const A = { drone: 0x727a88, grunt: 0x96705a, flak: 0x7e6a54, roller: 0x5e6874, sniper: 0x66727e, heavy: 0x80705e, mortar: 0x6e7a66, turret: 0x6c727e, elite: 0x525866, warden: 0x685244 }[type] || 0x727a88;
-    return { A, B: type === 'elite' || type === 'warden' ? 0xf2bc30 : 0xb83c2c, M: 0x474c56, L: 0x949cab, K: 0x25282e, G: 0xff4a32 };
-  }
-  const A = { drone: 0xbfe3c0, grunt: 0xf6c9d4, flak: 0xf7e1a0, roller: 0xf2a08a, sniper: 0xc8d8f4, heavy: 0xe8b890, mortar: 0xc8e8c0, turret: 0xf4f0e6, elite: 0xfaf3e4, warden: 0xd8a070 }[type] || 0xf6c9d4;
-  return { A, B: type === 'elite' ? 0x3f7fb5 : type === 'warden' ? 0x8a3a2a : 0xffffff, M: 0x9a8f98, L: 0xd8d2dc, K: 0x5a4a55, G: 0xff5a9a };
-}
 
 // Rank you can read from across the street. Elites and the two frame bosses are dressed for their job: one piece on the head
 // and one on the body, each left unnamed so the frame merges it into the mesh it sits on (no extra draw calls).
@@ -167,7 +96,7 @@ function* dressRankSteps(m, type, def, horror) {
 }
 
 export function holoMat(mul = 1.4) {
-  const m = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false });
+  const m = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false, transparent: true, opacity: 0.36 }); /* see-through, so a projection never hides the frame or the boss behind it */
   m.color.multiplyScalar(mul);
   return m;
 }
@@ -308,11 +237,12 @@ export class Enemy {
     const x0 = this.x, z0 = this.z, bx = -Math.sin(this.aim) * r * 1.1, bz = -Math.cos(this.aim) * r * 1.1;
     if (m.mat.emissive) m.mat.emissive.setScalar(0); m.flash = 0; if (m.setDamage) m.setDamage(1);
     m.wakeSit(this.isBoss ? 3.4 : 2.8);
-    let last = performance.now(), t = 0;
+    let t = 0;
     const vw = { x: this.x, z: this.z, y: 0, gy: 0, radius: r, mech: m };
-    const tick = () => {
+    const tick = (/** @type {number} */ simDt) => {
       if (!m.root.parent) return;
-      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      const dt = Math.min(0.05, Math.max(0.0005, g._wdt ?? simDt ?? 1 / 60));
+      t += dt;
       const k = Math.min(1, t / 0.45), e = k * k * (3 - 2 * k), v = k < 1 ? (6 * k * (1 - k)) / 0.45 : 0;
       st.x = x0 + bx * e; st.z = z0 + bz * e; st.vx = bx * v; st.vz = bz * v;
       vw.x = st.x; vw.z = st.z; vw.gy = st.y; m.off = offScreen(g, vw); // out of the picture, the sitting-down rig rests five frames in six like any other (view.js)
@@ -472,6 +402,17 @@ export class Enemy {
     this.alive = false;
     archDeath(this, silent);
     if (this.beam) { this.beam.release(); this.beam = null; }
+    if (silent && !this.isBoss && offScreen(g, this)) {
+      if (g.tactics) g.tactics.onDeath(this);
+      g.onEnemyDeath(this);
+      if (this.mech) this.mech.dispose();
+      else if (this.root) {
+        this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
+        if (this.mat) this.mat.dispose();
+        g.scene.remove(this.root);
+      }
+      return;
+    }
     const r = this.radius;
     if (this.def.holo) { fx.sparks(this.x, 1.5, this.z, 18, 0x2ee6ff, 9); fx.ring(this.x, this.z, 0.4, 2.5, 0.25, 0x2ee6ff, 2); }
     else {
@@ -491,7 +432,7 @@ export class Enemy {
     if (!silent) { g.stats.kills++; const v = this.def.scrap * (1 + g.tier * 0.06) * armourBounty(this) * (this.soft ? 1 : payOf(this.type, this.def)); if (this.mech && !g.horror && !this.def.holo && g.zones) this._dishV = v; else { const rp = g.remains && !this.def.holo && (this.mech || this.def.model !== 'drone' || this.type === 'drone') ? (this._rm || g.remains.plan(this)) : null; g.dropScrap(rp ? rp.dx : this.x, rp ? rp.dz : this.z, v); } }
     if (g.tactics) g.tactics.onDeath(this);
     g.onEnemyDeath(this);
-    if (this.mech && !this.def.holo && !g.horror && g.zones) { g.zones.dish(this, this._dishV || 0); this._wakeUp(); }
+    if (this.mech && !this.def.holo && !g.horror && g.zones) { g.zones.dish(this, this._dishV || 0, !!silent); this._wakeUp(); }
     else if (this.mech && !this.def.holo && g.remains && (this.palFood = enemyPal(this.type, false))) g.remains.addMech(this, this.lastDx || 0, this.lastDz || 0); // war layer: the husk stays, split open
     else if (this.mech && !this.def.holo && g.wrecks) this.mech.shatter(g, this.lastDx || 0, this.lastDz || 0);
     else if (this.mech) this.mech.dispose();
@@ -557,7 +498,7 @@ export class Enemy {
     { const fx = this.game.fx, top = this.def.fly ? 3.5 : this.mech ? (this.mech.height || 2.6) * (this.def.scale || 1) + 0.9 : 2.3; if (this.state !== 'drop') { const n = fx.statusIcons(this, top + this.y); if (this.tellT > 0) { this.tellT -= dt; fx.icon('warn', this.x, top + this.y + (n ? 0.5 : 0), this.z, 1.2); } } }
     if (this.mech && !this._arc && !this.def.holo) { this._arc = true; this.mech.addRearArc(); }
     if (this.mech && !Theme.idx) { this.hp0 = this.hp0 || this.hp; this.mech.coreK = (this.mech.coreBase || 1) * (1 + clamp(1 - this.hp / this.hp0, 0, 1) * 0.32); if (!this._full && !this.def.holo) { this._full = true; this.mech.addFullness(); } this.mech.setFullness(clamp(1 - this.hp / this.hp0, 0, 1)); } // market guests visibly fill up
-    if (this.mech && !this.isBoss) { const m = this.mech, off = this.game.state === 'play' && offScreen(this.game, this); if (off && !m.off) m._lodN = (Math.random() * 6) | 0; m.off = off; } // well out of the picture (view.js): its rig rests five frames in six; what it does in the fight is untouched
+    if (this.mech && !this.isBoss) { const m = this.mech, off = this.game.state === 'play' && offScreen(this.game, this); if (off && !m.off) m._lodN = (this.game._offSeq = ((this.game._offSeq || 0) + 1) % 6); m.off = off; } // well out of the picture (view.js): its rig rests five frames in six; what it does in the fight is untouched
     if (this.mech) this.mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), gy: this.gy || 0, heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, alert: this.state !== 'drop', aimDist: 12 });
     else {
       const m = this.model;
@@ -885,7 +826,10 @@ export class Enemy {
           this.aimT -= dt;
           const ox = this.x, oz = this.z;
           this.x += sx * 24 * dt; this.z += sz * 24 * dt; this.vx = sx * 24; this.vz = sz * 24; this.heading = this.aim = this.lockAng;
-          for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && Math.abs(o.x - this.x) < o.hx + this.radius + 0.3 && Math.abs(o.z - this.z) < o.hz + this.radius + 0.3) g.damageObstacle(o, 999);
+          const cr = this.radius + 0.3;
+          const smashOb = (/** @type {any} */ o) => { if (o.alive && o.hp !== undefined && Math.abs(o.x - this.x) < o.hx + cr && Math.abs(o.z - this.z) < o.hz + cr) g.damageObstacle(o, 999); };
+          if (g.world.forEachObInBox) g.world.forEachObInBox(this.x - cr - 0.5, this.z - cr - 0.5, this.x + cr + 0.5, this.z + cr + 0.5, smashOb);
+          else for (const o of g.world.obstacles) smashOb(o);
           const hit = g.world.collide(this);
           const moved = Math.hypot(this.x - ox, this.z - oz);
           if (Math.random() < dt * 30) fx.dust(this.x, this.z, 1, 0.5, 2);
@@ -991,10 +935,14 @@ export class Enemy {
     if (g.tactics) { const s = g.tactics.steer(this, dt, mx, mz); mx = s.x; mz = s.z; } // formation, cover, flank, fall back (tactics.js)
     if (this.def.speed > 0) { _d.x = mx; _d.z = mz; roleSteer(this, dt, _d); mx = _d.x; mz = _d.z; } // seam (roles workstream): a lancer or mortar relocating, the back line stepping behind its front (roles.js)
 
-    // separation
+    // separation (against non-swarm frames/vehicles only so tiny swarmers never shove multi-ton hulls)
     if (this.def.speed > 0) {
-      for (const o of g.enemies) {
-        if (o === this || !o.alive || o.def.fly !== this.def.fly || o.state === 'drop') continue;
+      const peers = (g.frameGrid && g.frameEnemies && g.frameEnemies.length > 12)
+        ? g.frameGrid.queryBox(this.x - 4.5, this.z - 4.5, this.x + 4.5, this.z + 4.5)
+        : (g.frameEnemies || g.enemies);
+      for (let pi = 0; pi < peers.length; pi++) {
+        const o = peers[pi];
+        if (o === this || !o.alive || o.isSwarm || (o.def && o.def.swarm) || o.def.fly !== this.def.fly || o.state === 'drop') continue;
         const dx = this.x - o.x, dz = this.z - o.z, rr = this.radius + o.radius + 0.3;
         if (Math.abs(dx) >= rr || Math.abs(dz) >= rr) continue;
         const d2 = dx * dx + dz * dz;

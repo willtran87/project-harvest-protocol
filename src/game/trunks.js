@@ -360,7 +360,7 @@ export class Trunks {
     this.scanT -= dt;
     if (this.scanT <= 0) {
       this.scanT = 0.3;
-      try { this._bossTick(); this._linkTick(); } catch (e) { if (!this._warned) { this._warned = true; this._err = String(e && e.stack || e); report('trunks:tick', e); } }
+      try { this._bossTick(); this._linkTick(); } catch (e) { if (!this._warned) { this._warned = true; this._err = e instanceof Error ? String(e.stack || e.message) : String(e); report('trunks:tick', e); } }
       // a riser goes with whatever it was climbing
       if (this.net) { let dirty = false; for (const r of this.risers) if (!r.gone && (!r.o.alive || r.o._fell || r.o.falling)) { r.gone = true; this.net.geometry.attributes.position.array.fill(0, r.start * 3, (r.start + r.count) * 3); dirty = true; } if (dirty) this.net.geometry.attributes.position.needsUpdate = true; }
     }

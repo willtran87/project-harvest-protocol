@@ -8,7 +8,7 @@ export async function runScenario(o) {
   const P = window.__probe, app = window.__hp.app, K = o.k || 1;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms * K));
   const phase = (n) => { P.phase = n; };
-  const tryDo = (fn, tag) => { try { return fn(); } catch (e) { P.errors.push(P.phase + (tag ? ' ' + tag : '') + ': ' + String(e && e.message).slice(0, 160)); return null; } };
+  const tryDo = (fn, tag) => { try { return fn(); } catch (e) { P.errors.push(P.phase + (tag ? ' ' + tag : '') + ': ' + (e instanceof Error ? e.message : String(e)).slice(0, 160)); return null; } };
   window.__hp.unlockAll(); window.__hp.theme(o.theme);
   await new Promise((r) => setTimeout(r, 300));
   phase('load'); const t0 = performance.now();

@@ -104,7 +104,7 @@ async function layer(theme) {
     say(end.mid > 0 && !end.left && !end.pending && !end.props && !end.targets, `${theme}: mission won with ${end.mid} entrance(s) under way: ${end.left} left running, ${end.pending} pending, ${end.props} props out, ${end.targets} targets left (${end.state})`);
     const errs = [...new Set(errors)].filter((e) => !/GL_|WebGL|GPU stall|deprecat/i.test(e));
     say(!errs.length, `${theme}: no page errors${errs.length ? ': ' + errs.slice(0, 4).join(' | ').slice(0, 700) : ''}`);
-  } catch (e) { say(false, `${theme}: ${String(e.stack || e).slice(0, 600)}`); } finally { await close(); }
+  } catch (e) { say(false, `${theme}: ${(e instanceof Error ? e.stack || e.message : String(e)).slice(0, 600)}`); } finally { await close(); }
 }
 // A boss fight: whatever ordinary group is still on its way in when the fight begins never lands (entries.js standDown,
 // called by bosskit.js), and nothing ordinary arrives in the fight's first 25 s. m4 started at its boss; ordinary groups are
@@ -133,7 +133,7 @@ async function bossHold(theme, mid) {
     say(r.kit && r.calls === 1 && r.onWay > 0 && r.cut === r.onWay && !r.ord.length && !r.left && !r.none, `${theme} ${mid}: the boss fight began with ${r.onWay} ordinary hostile(s) on their way in, ${r.cut} stood down (${r.calls} call); ordinary arrivals in its first 25 s: ${r.ord ? r.ord.length : '?'}${r.ord && r.ord.length ? ' (' + r.ord.join(', ') + ')' : ''}; left waiting ${r.left}`);
     const errs = errors.filter((e) => !/favicon/.test(String(e)));
     say(!errs.length, `${theme} ${mid} boss hold: no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ').slice(0, 500) : ''}`);
-  } catch (e) { say(false, `${theme} ${mid} boss hold: ${String(e.stack || e).slice(0, 400)}`); } finally { await close(); }
+  } catch (e) { say(false, `${theme} ${mid} boss hold: ${(e instanceof Error ? e.stack || e.message : String(e)).slice(0, 400)}`); } finally { await close(); }
 }
 for (const th of LAYERS) await layer(th);
 if (!QUICK) for (const th of LAYERS) await bossHold(th, arg('boss', 'm4'));

@@ -227,14 +227,36 @@ class Harness {
 function attach(m, mat, D, bones, own) {
   const root = m.root, skeleton = new THREE.Skeleton(bones, D.inv.map((x) => x.clone()));
   const baseUp = THREE.Skeleton.prototype.update;
-  let uploaded = false, lx = NaN, ly = NaN, lz = NaN, lastRid = 0;
+  const prevW = new Float32Array(bones.length * 12);
+  let uploaded = false, lastRid = 0;
   skeleton.update = function () {
     const rid = /** @type {any} */ (THREE.Skeleton)._hpRenderId || 0;
     if (rid > 0 && rid === lastRid) return;
-    const re = root.matrixWorld.elements;
-    if (m._lag && uploaded && re[12] === lx && re[13] === ly && re[14] === lz) { lastRid = rid; return; }
+    if (uploaded) {
+      let same = true;
+      for (let i = 0, o = 0; i < bones.length; i++, o += 12) {
+        const e = bones[i].matrixWorld.elements;
+        if (
+          prevW[o] !== e[0] || prevW[o + 1] !== e[1] || prevW[o + 2] !== e[2] ||
+          prevW[o + 3] !== e[4] || prevW[o + 4] !== e[5] || prevW[o + 5] !== e[6] ||
+          prevW[o + 6] !== e[8] || prevW[o + 7] !== e[9] || prevW[o + 8] !== e[10] ||
+          prevW[o + 9] !== e[12] || prevW[o + 10] !== e[13] || prevW[o + 11] !== e[14]
+        ) {
+          same = false;
+          break;
+        }
+      }
+      if (same) { lastRid = rid; return; }
+    }
     baseUp.call(this);
-    uploaded = true; lx = re[12]; ly = re[13]; lz = re[14]; lastRid = rid;
+    uploaded = true; lastRid = rid;
+    for (let i = 0, o = 0; i < bones.length; i++, o += 12) {
+      const e = bones[i].matrixWorld.elements;
+      prevW[o] = e[0]; prevW[o + 1] = e[1]; prevW[o + 2] = e[2];
+      prevW[o + 3] = e[4]; prevW[o + 4] = e[5]; prevW[o + 5] = e[6];
+      prevW[o + 6] = e[8]; prevW[o + 7] = e[9]; prevW[o + 8] = e[10];
+      prevW[o + 9] = e[12]; prevW[o + 10] = e[13]; prevW[o + 11] = e[14];
+    }
   };
   const mk = (src, material) => {
     const geo = own ? src : src.clone(), sm = new THREE.SkinnedMesh(geo, material); sm.bind(skeleton, IDENT); sm.castShadow = false; sm.receiveShadow = true; sm.name = 'wireHarness'; sm.userData.hpWires = true;

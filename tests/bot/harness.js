@@ -36,7 +36,7 @@
       if (b.swarm && b.swarm.nests) b.swarm.nests.length = 0;
       b.pending.length = 0; b.obj = Object.assign(b.obj || {}, { waves: [], wave: 99 });
       const range = 12, d0 = 9; let err = null;
-      try { for (let i = 0; i < count; i++) { const a = (i / count) * 6.283 + 0.7, x = p.x + Math.sin(a) * d0, z = p.z + Math.cos(a) * d0; let e; if (type === 'swarm' || type === 'scuttler' || type === 'hopper') { for (let k = 0; k < 4; k++) { e = b.swarm.add(type, x + k * 0.5, z, {}); if (e) mine.add(e); } } else { e = new Enemy(b, type, x, z, { plain: true, noMod: true, noSquad: true }); b.enemies.push(e); mine.add(e); } } } catch (e) { err = String(e.message); }
+      try { for (let i = 0; i < count; i++) { const a = (i / count) * 6.283 + 0.7, x = p.x + Math.sin(a) * d0, z = p.z + Math.cos(a) * d0; let e; if (type === 'swarm' || type === 'scuttler' || type === 'hopper') { for (let k = 0; k < 4; k++) { e = b.swarm.add(type, x + k * 0.5, z, {}); if (e) mine.add(e); } } else { e = new Enemy(b, type, x, z, { plain: true, noMod: true, noSquad: true }); b.enemies.push(e); mine.add(e); } } } catch (e) { err = (e instanceof Error ? e.message : String(e)); }
       let want = [0, 0], dash = false, inT = 0; const oa = inp.axis.bind(inp), oh = inp.hit.bind(inp);
       inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : oh(...k));
       const px0 = p.x, pz0 = p.z, base = b.stats.dmgTaken, steps = Math.round(seconds * 60);
@@ -45,7 +45,7 @@
         if (!mode) { p.x = px0; p.z = pz0; p.vx = p.vz = 0; want = [0, 0]; }
         else { const ev = escape(b, p.x, p.z); if (ev) { want = toAxis(px, ev[0], ev[1]); inT += 1 / 60; if (inT > 0.3) { dash = true; inT = 0; } } else { want = [0, 0]; inT = 0; } }
         for (const e of mine) if (e.alive && e.maxHp) e.hp = e.maxHp;
-        try { b.update(1 / 60, inp); } catch (e) { err = String(e.message); }
+        try { b.update(1 / 60, inp); } catch (e) { err = (e instanceof Error ? e.message : String(e)); }
         if (b.state !== 'play') b.state = 'play';
       }
       inp.axis = oa; inp.hit = oh;
@@ -98,12 +98,12 @@
     const px0 = p.x, pz0 = p.z;
     for (const type of types) {
       let e = null;
-      try { if (type === 'swarm' || type === 'scuttler' || type === 'hopper') e = b.swarm.add(type, p.x, p.z + 9, {}); else { e = new Enemy(b, type, p.x, p.z + 9, { plain: true, noMod: true, noSquad: true, noDrop: true }); b.enemies.push(e); } } catch (err) { out[type] = 'err ' + String(err.message).slice(0, 60); continue; }
+      try { if (type === 'swarm' || type === 'scuttler' || type === 'hopper') e = b.swarm.add(type, p.x, p.z + 9, {}); else { e = new Enemy(b, type, p.x, p.z + 9, { plain: true, noMod: true, noSquad: true, noDrop: true }); b.enemies.push(e); } } catch (err) { out[type] = 'err ' + (err instanceof Error ? err.message : String(err)).slice(0, 60); continue; }
       if (!e) { out[type] = 'none'; continue; }
       let t = 0;
       for (let i = 0; i < 90 * 60 && e.alive; i++) {
         p.hp = p.maxHp; p.alive = true; p.x = px0; p.z = pz0; p.vx = p.vz = 0; if (keepOne) { keepOne.hp = keepOne.maxHp; keepOne.alive = true; }
-        try { b.update(1 / 60, inp); } catch (err) { out[type + '_err'] = String(err.message).slice(0, 80); break; }
+        try { b.update(1 / 60, inp); } catch (err) { out[type + '_err'] = (err instanceof Error ? err.message : String(err)).slice(0, 80); break; }
         if (b.state !== 'play') b.state = 'play';
         if (!e.alive) break;
         if (e.untargetable) continue;
@@ -161,7 +161,7 @@
       const dt = 1 / 60;
       for (let k = 0; k < K; k++) {
         if (app.battle !== g || g.state === 'won' || g.state === 'lost') return true;
-        try { g.update(dt, inp); } catch (e) { errs.push(String(e.message).slice(0, 140)); return true; }
+        try { g.update(dt, inp); } catch (e) { errs.push((e instanceof Error ? e.message : String(e)).slice(0, 140)); return true; }
         if (g.state !== 'play') continue;
         if (pl.hp < lastHp) lost += lastHp - pl.hp; lastHp = pl.hp; minHp = Math.min(minHp, pl.hp / pl.maxHp);
         if (!pl.alive || pl.hp <= 0) { deaths++; return true; }
@@ -213,7 +213,7 @@
           if (best) tg = best;
         }
         lastTg = tg;
-        if (tg && tg.takeDamage) { try { fire(tg, dt); } catch (e) { errs.push('dmg ' + String(e.message).slice(0, 100)); return true; } }
+        if (tg && tg.takeDamage) { try { fire(tg, dt); } catch (e) { errs.push('dmg ' + (e instanceof Error ? e.message : String(e)).slice(0, 100)); return true; } }
         if (Win.__dbgChase) { const D2 = Win.__dbgChase; if (D2.sx === undefined || Math.hypot(pl.x - D2.sx, pl.z - D2.sz) >= 1.5) { D2.sx = pl.x; D2.sz = pl.z; D2.still = 0; } else D2.still = (D2.still || 0) + dt; if (D2.still > 25 && !D2.stuck && (want[0] || want[1])) { const near = []; for (const ob of W.obstacles || []) if (ob.alive !== false && Math.abs(ob.x - pl.x) < (ob.hx || 1) + 4 && Math.abs(ob.z - pl.z) < (ob.hz || 1) + 4) near.push({ k: ob.kind, x: +ob.x.toFixed(1), z: +ob.z.toFixed(1), hx: ob.hx, hz: ob.hz, h: ob.h, mv: !!ob.moving, veh: ob.vehicle ? (ob.vehicle.kind || 1) : 0, hp: ob.hp > 1e8 ? 'inf' : Math.round(ob.hp || 0) }); const fd = { x: 0, z: 0 }; const hasF = W.flowDir(flow, pl.x, pl.z, fd); D2.stuck = { t: Math.round(g.time), px: +pl.x.toFixed(1), pz: +pl.z.toFixed(1), v: [+(pl.vx || 0).toFixed(2), +(pl.vz || 0).toFixed(2)], ctl: pl.control, stun: +(pl.stunT || 0).toFixed(1), root: +(pl.rootT || 0).toFixed(1), slow: +(pl.slowT || 0).toFixed(1), riding: !!pl.riding, tether: !!(pl.tether || pl.leash || pl.tetherT), state: g.state, flow: hasF ? [+fd.x.toFixed(2), +fd.z.toFixed(2)] : null, gl: gl ? [Math.round(gl.x), Math.round(gl.z)] : null, obs: near.slice(0, 8), allies: (g.allies && g.allies.list || []).map((a) => [+a.x.toFixed(1), +a.z.toFixed(1)]), ens: g.enemies.filter((e) => e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 6).map((e) => [e.rtype || e.type, +e.x.toFixed(1), +e.z.toFixed(1), !!(e.post && e.post.asleep)]), keys: Object.keys(pl).filter((k) => /T$|lock|hold|ride|tether|grab|root|pin|stuck/i.test(k) && pl[k] && typeof pl[k] !== 'function').map((k) => k + '=' + (typeof pl[k] === 'number' ? +pl[k].toFixed(2) : typeof pl[k])).slice(0, 30) }; } }
         moved += Math.hypot(pl.x - lastX, pl.z - lastZ); stuckT += dt; if (stuckT > 3) { if (moved < 1.2 && (want[0] || want[1])) { dash = true; sideT = 1.2; sideS = -sideS; } stuckT = 0; moved = 0; }
         lastX = pl.x; lastZ = pl.z;

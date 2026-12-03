@@ -174,10 +174,17 @@ t('a current save round-trips unchanged', () => { const f = freshSave(); assert.
     S.wipeSave(0); assert.equal(mem.has(KEY), false); assert.equal(mem.has('hp.ui.mission'), false); assert.equal(S.loadSave(2).scrap, 222);
   });
 
-  t('export and import round-trip; junk is refused with a message', () => {
+  t('export and import round-trip; UTF-8 outfit names and deployKey survive; junk is refused with a message', () => {
     const f = freshSave(); f.scrap = 777; f.missions.m2 = { cleared: true, best: 61 };
+    f.builds[0] = { loadout: { ...DEFAULT_LOADOUT }, paint: { ...f.paint }, pilot: DEFAULT_PILOT, exts: [], name: 'Crème Brûlée ★' };
+    f.settings.deployKey = 0;
     const line = S.exportSave(f); assert.ok(line.startsWith('HP1:'));
-    assert.deepEqual(S.importSave(line), migrate(JSON.parse(JSON.stringify(f))));
+    const round = S.importSave(line);
+    assert.deepEqual(round, migrate(JSON.parse(JSON.stringify(f))));
+    assert.equal(round.builds[0]?.name, 'Crème Brûlée ★');
+    assert.equal(round.settings.deployKey, 0);
+    assert.equal(migrate({ settings: { deployKey: 'nope' } }).settings.deployKey, undefined);
+    assert.equal(migrate({ settings: { deployKey: 1 } }).settings.deployKey, 1);
     assert.equal(S.importSave(JSON.stringify(f)).scrap, 777); // plain JSON is accepted too
     for (const bad of ['', 'hello', 'HP1:not-base64!!', '[1,2,3]', '{"x":1}']) assert.throws(() => S.importSave(bad), /save|import/i);
   });

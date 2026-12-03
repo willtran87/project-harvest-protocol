@@ -111,7 +111,7 @@ async function scene(theme, { short = false, skip = false } = {}) {
     }
     const bad = errors.filter((e) => /NaN|pageerror|computeBoundingSphere/i.test(e));
     say(!bad.length, `${tag}: no NaN warnings or page errors${bad.length ? ' — ' + bad.slice(0, 2).join(' | ').slice(0, 260) : ''}`);
-  } catch (e) { say(false, `${tag}: ${String(e.message).slice(0, 240)}`); } finally { await close(); }
+  } catch (e) { say(false, `${tag}: ${(e instanceof Error ? e.message : String(e)).slice(0, 240)}`); } finally { await close(); }
 }
 
 for (const theme of LAYERS) { await scene(theme); await scene(theme, { short: true }); }

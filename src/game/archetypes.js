@@ -15,80 +15,12 @@ import { paintTick, jamTick, decoyTick } from './roles.js';
 import { ink } from './marks.js';
 import { epLobOpts, epSpawnSimmerOrb, epIgniteSnares, epFindPrismWall, epPrismWallValid, epConductorBeat, epConductorInterrupt } from './enemyproj.js';
 
+import { ARCH_DEFS, ARCH_TABLE } from '../data/enemy-defs.js';
+export { ARCH_DEFS, ARCH_TABLE };
+
 const war = () => Theme.idx === 1;
 const hyp = Math.hypot;
 const O = { x: 0, z: 0 };
-const P = (mA, mB, mG, wA, wB, wG) => [
-  { A: mA, B: mB, M: 0x9a8f98, L: 0xe6e0ea, K: 0x5a4a55, G: mG },
-  { A: wA, B: wB, M: 0x474c56, L: 0x9aa2b0, K: 0x24272d, G: wG },
-];
-
-// name: [market, war]. `arch` picks the behaviour and the bold piece; frames are mixes of existing parts.
-export const ARCH_DEFS = {
-  a_burrow: { name: ['Truffle Pig', 'Borer Frame'], arch: 'burrow', ai: 'a_burrow', hp: 170, speed: 5.2, radius: 1.05, scrap: 24, scale: 0.84, cost: 4, range: 20, pal: P(0xd8b890, 0x8a5a3a, 0xffb04a, 0x7a6a56, 0xd0782a, 0xff9a2a),
-    lo: { legs: 'legs_crab', core: 'core_churros', head: 'head_boar', arms: 'arms_light', wl: 'w_mole', wr: 'w_bunker' } },
-  a_tether: { name: ['Taffy Puller', 'Leash Frame'], arch: 'tether', ai: 'a_tether', hp: 150, speed: 5.0, radius: 1.0, scrap: 22, scale: 0.82, cost: 3.5, range: 16, pal: P(0xf4b8d8, 0xe2579a, 0xff8ad0, 0x6a5a72, 0xd43ab0, 0xff4ad8),
-    lo: { legs: 'legs_tripod', core: 'core_bento', head: 'head_frog', arms: 'arms_noodle', wl: 'w_taffy', wr: 'w_spool' } },
-  a_miner: { name: ['Crumb Dropper', 'Sapper Frame'], arch: 'miner', ai: 'a_miner', hp: 160, speed: 5.6, radius: 1.0, scrap: 22, scale: 0.82, cost: 3.5, range: 18, pal: P(0xf2dca0, 0xe2a23d, 0xffd84a, 0x76704e, 0xd8b020, 0xffd020),
-    lo: { legs: 'legs_rj', core: 'core_waffle', head: 'head_badger', arms: 'arms_noodle', wl: 'w_cracker', wr: 'w_grenade' } },
-  a_mine: { name: ['Hot Crumb', 'Timed Charge'], arch: 'mine', ai: 'a_mine', hp: 20, speed: 0, radius: 0.5, scrap: 0, model: 'roller', scale: 0.6, cost: 0.3, base: 'swarm', pal: P(0xf2dca0, 0xe2a23d, 0xffd84a, 0x5e5a48, 0xd8b020, 0xffd020) },
-  a_jump: { name: ['Popcorn Hopper', 'Vault Frame'], arch: 'jump', ai: 'a_jump', hp: 140, speed: 6.4, radius: 0.95, scrap: 22, scale: 0.8, cost: 3.5, range: 24, pal: P(0xfff0b8, 0x3fa0c8, 0x7ad8e8, 0x5e7080, 0x2ab0d8, 0x4ad8ff),
-    lo: { legs: 'legs_hopper', core: 'core_caprese', head: 'head_rooster', arms: 'arms_light', wl: 'w_kernel', wr: 'w_pop' } },
-  a_wall: { name: ['Tray Twin', 'Phalanx Frame'], arch: 'wall', ai: 'a_wall', hp: 260, speed: 4.2, radius: 1.15, scrap: 20, scale: 0.88, cost: 3.5, range: 13, pal: P(0xcfd8f0, 0x6a7ac8, 0xc9a8ff, 0x62687a, 0x8a4ad8, 0xc04aff),
-    lo: { legs: 'legs_slab', core: 'core_heavy', head: 'head_rhino', arms: 'arms_shield', wl: 'w_grater', wr: 'w_lance' } },
-  a_hook: { name: ['Noodle Lasso', 'Grapnel Frame'], arch: 'hook', ai: 'a_hook', hp: 220, speed: 4.0, radius: 1.25, scrap: 28, scale: 0.9, cost: 4.5, range: 18, pal: P(0xf6d0a8, 0xe2573d, 0xffb04a, 0x80665a, 0xe0482a, 0xff6a2a),
-    lo: { legs: 'legs_tread', core: 'core_benedict', head: 'head_lobster', arms: 'arms_tongs', wl: 'w_lash', wr: 'w_cleaver' } },
-  a_stalk: { name: ['Shy Soufflé', 'Wraith Frame'], arch: 'stalk', ai: 'a_stalk', hp: 110, speed: 7.4, radius: 0.9, scrap: 26, scale: 0.78, cost: 4, range: 8, pal: P(0xd8d0e8, 0x7a5ab0, 0xc9a8ff, 0x4c5262, 0x3ad8c8, 0x4affe0),
-    lo: { legs: 'legs_slither', core: 'core_pie', head: 'head_owl', arms: 'arms_light', wl: 'w_slicer', wr: 'w_skewer' } },
-  a_spot: { name: ['Bell Ringer', 'Spotter Drone'], arch: 'spot', ai: 'a_spot', hp: 42, speed: 8, radius: 0.65, scrap: 12, model: 'drone', fly: true, cost: 2.5, range: 26, pal: P(0xfff0b8, 0xe2a23d, 0xffd84a, 0x6a7280, 0xe0c020, 0xffe040) },
-  a_split: { name: ['Big Dumpling', 'Fission Frame'], arch: 'split', ai: 'a_split', hp: 230, speed: 5.0, radius: 1.2, scrap: 20, scale: 0.92, cost: 4.5, range: 6, pal: P(0xfff4e0, 0x6ab04a, 0x9ae86a, 0x767a6a, 0x6ad02a, 0x8aff3a),
-    lo: { legs: 'legs_ball', core: 'core_dumpling', head: 'head_axolotl', arms: 'arms_mitt', wl: 'w_dimsum', wr: 'w_dimsum' } },
-  a_split_s: { name: ['Little Dumpling', 'Fission Shard'], arch: 'splitS', ai: 'a_split', hp: 80, speed: 6.6, radius: 0.75, scrap: 8, scale: 0.58, cost: 1.5, range: 5, small: true, pal: P(0xfff4e0, 0x6ab04a, 0x9ae86a, 0x767a6a, 0x6ad02a, 0x8aff3a),
-    lo: { legs: 'legs_ball', core: 'core_dumpling', head: 'head_axolotl', arms: 'arms_mitt', wl: 'w_pea', wr: 'w_pea' } },
-  a_hazard: { name: ['Spill Sprite', 'Saboteur Frame'], arch: 'hazard', ai: 'a_hazard', hp: 170, speed: 5.4, radius: 1.0, scrap: 24, scale: 0.82, cost: 4, range: 22, pal: P(0xf8c8a0, 0xe27a2a, 0xffb04a, 0x7a6252, 0xe86a1a, 0xff7a2a),
-    lo: { legs: 'legs_wheel', core: 'core_parfait', head: 'head_salamander', arms: 'arms_cannoli', wl: 'w_fondue', wr: 'w_salsa' } },
-  a_conduct: { name: ['Bandleader', 'Conductor Frame'], arch: 'conduct', ai: 'a_conduct', hp: 210, speed: 5.6, radius: 1.05, scrap: 34, scale: 0.86, cost: 5, range: 16, chorus: true, pal: P(0xfff6e8, 0xd8a020, 0xffd84a, 0x70687a, 0xf0c8f0, 0xffb8ff),
-    lo: { legs: 'legs_hover', core: 'core_boba', head: 'head_giraffe', arms: 'arms_gyro', wl: 'w_whisk', wr: 'w_ribbon' } },
-  a_relink: { name: ['Table Setter', 'Relink Frame'], arch: 'relink', ai: 'a_relink', hp: 190, speed: 5.8, radius: 1.05, scrap: 34, scale: 0.84, cost: 5, range: 16, chorus: true, pal: P(0xd8f0f4, 0x3f9ab5, 0x9ae8ff, 0x5e7078, 0x9ae8ff, 0x9ae8ff),
-    lo: { legs: 'legs_hover', core: 'core_bagel', head: 'head_radar', arms: 'arms_bao', wl: 'w_straw', wr: 'w_honey' } },
-  // two small machines that fight what you can read, not you (roles.js): a patch of the minimap, and marks that mean nothing
-  a_jam: { name: ['Steam Kettle', 'Jammer Drone'], arch: 'jam', ai: 'a_jam', hp: 46, speed: 6.5, radius: 0.65, scrap: 12, model: 'drone', fly: true, cost: 2, range: 26, pal: P(0xd8ecf4, 0x4a9ab8, 0xffffff, 0x5a6a78, 0x3ab8d8, 0x9ae8ff) },
-  a_decoy: { name: ['Trickster', 'Spoof Drone'], arch: 'decoy', ai: 'a_decoy', hp: 34, speed: 7.5, radius: 0.6, scrap: 10, model: 'drone', fly: true, cost: 1.5, range: 24, pal: P(0xf4d8f0, 0xb86ad8, 0xffc8f4, 0x6a5a7a, 0xb04ad8, 0xe08aff) },
-  a_lull: { name: ['Music Box', 'Lull Emitter'], arch: 'lull', ai: 'a_lull', hp: 150, speed: 2.4, radius: 0.95, scrap: 22, model: 'turret', cost: 3, range: 8, chorus: true, pal: P(0xe8d8f8, 0x9a7ad8, 0xc9a8ff, 0x625a7a, 0xa080ff, 0xb090ff) },
-  a_brawl: { name: ['Meat Mallet', 'Berserker Frame'], arch: 'brawl', ai: 'a_brawl', hp: 175, speed: 6.7, radius: 1.05, scrap: 26, scale: 0.88, cost: 4, range: 8, pal: P(0xf6c0b0, 0xd8442f, 0xff8a6a, 0x6e4a46, 0xd83a28, 0xff5a32),
-    lo: { legs: 'legs_trot', core: 'core_heavy', head: 'head_boar', arms: 'arms_claw', wl: 'w_tender', wr: 'w_cleaver' } },
-  a_trapper: { name: ['Syrup Slinger', 'Snare Frame'], arch: 'trapper', ai: 'a_trapper', hp: 165, speed: 5.8, radius: 1.0, scrap: 24, scale: 0.84, cost: 3.5, range: 20, pal: P(0xf6d898, 0xc8781e, 0xffb84a, 0x685648, 0xb84ad8, 0xe050ff),
-    lo: { legs: 'legs_crab', core: 'core_waffle', head: 'head_newt', arms: 'arms_tongs', wl: 'w_syrup', wr: 'w_tripwire' } },
-  a_snare: { name: ['Sticky Tart', 'Jaw Snare'], arch: 'snare', ai: 'a_snare', hp: 26, speed: 0, radius: 0.55, scrap: 0, model: 'roller', scale: 0.55, cost: 0.25, base: 'swarm', pal: P(0xf6d898, 0xc8781e, 0xf09020, 0x58485e, 0xb84ad8, 0xe050ff) },
-  a_laser: { name: ['Crème Torch', 'Prism Frame'], arch: 'laser', ai: 'a_laser', hp: 155, speed: 5.5, radius: 1.0, scrap: 24, scale: 0.84, cost: 3.5, range: 28, pal: P(0xfff2d6, 0x28a8d8, 0x6ef0ff, 0x4e6072, 0x1ec8ff, 0x5af4ff),
-    lo: { legs: 'legs_rj', core: 'core_parfait', head: 'head_owl', arms: 'arms_light', wl: 'w_brule', wr: 'w_prism' } },
-  a_lobber: { name: ['Custard Pitcher', 'Saturation Frame'], arch: 'lobber', ai: 'a_lobber', hp: 165, speed: 4.9, radius: 1.05, scrap: 24, scale: 0.86, cost: 4, range: 28, pal: P(0xfff0b8, 0xe87828, 0xffbe3a, 0x62584c, 0xe86418, 0xff8a24),
-    lo: { legs: 'legs_crab', core: 'core_bao', head: 'head_badger', arms: 'arms_mortar', wl: 'w_custard', wr: 'w_egg' } },
-};
-
-// For the balance pass: what each kind is for, where it could first appear, and its threat per second (the sim's unit: what a
-// standing player takes from one of them). `spawn` is the id to hand to battle.spawnGroup.
-export const ARCH_TABLE = [
-  { id: 'a_brawl', first: 'm1', threat: 8.5, role: 'fast plated melee brawler; lunges into a wide cleave and overhead slam' },
-  { id: 'a_laser', first: 'm1', threat: 8, role: 'mobile prism backliner; projects telegraphed tracking lances and twin scissor-sweep beams' },
-  { id: 'a_lobber', first: 'm1', threat: 8, role: 'saturation area lobber; arcs telegraphed shell fans and ring-cage barrages over cover' },
-  { id: 'a_trapper', first: 'm2', threat: 7, role: 'flings predictive jaw snares ahead of the player that pin and lock out dash' },
-  { id: 'a_split', first: 'm2', threat: 6, role: 'melee slam; divides into two when stopped' },
-  { id: 'a_jump', first: 'm2', threat: 7, role: 'leaps over cover onto a marked circle' },
-  { id: 'a_miner', first: 'm3', threat: 7, role: 'rings the player with timed charges that can be popped' },
-  { id: 'a_burrow', first: 'm3', threat: 7, role: 'travels under the ground and comes up beneath the player' },
-  { id: 'a_tether', first: 'm3', threat: 5, role: 'leashes the player in place for the others' },
-  { id: 'a_hook', first: 'm4', threat: 8, role: 'drags the player along a marked lane into a close sweep' },
-  { id: 'a_wall', first: 'm4', threat: 9, role: 'a linked pair that blocks from the front and shoves down a lane (one id spawns both)' },
-  { id: 'a_spot', first: 'm5', threat: 6, role: 'marks the player for a strike from above; stopping it cancels the strike. While it has the player in sight they are painted: siege fire comes faster and closer' },
-  { id: 'a_jam', first: 'm5', threat: 0, role: 'hides a patch of the minimap, roughly where it is, until it is stopped' },
-  { id: 'a_decoy', first: 'm4', threat: 0, role: 'draws false marks near the player (hollow, flickering, nothing lands) until it is stopped' },
-  { id: 'a_hazard', first: 'm5', threat: 7, role: 'breaks scenery near the player and leaves a burning or snare patch' },
-  { id: 'a_stalk', first: 'm7', threat: 8, role: 'unseen but for a shimmer until it strikes from behind' },
-  { id: 'a_lull', first: 'm7', threat: 4, role: 'Chorus: a slow field around it' },
-  { id: 'a_conduct', first: 'm8', threat: 6, role: 'Chorus: nearby sleepers act sooner on its beat; they stagger when it stops' },
-  { id: 'a_relink', first: 'm9', threat: 2, role: 'Chorus: clears stuns and brings small machines back' },
-];
 
 // District kind (world.districts[i].floor) -> the local threat there, with a small twist. Pass a district or its kind.
 const LOCAL = {

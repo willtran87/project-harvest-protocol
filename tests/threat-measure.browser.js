@@ -21,7 +21,7 @@ window.measureThreat = async function measureThreat(types, seconds = 20, count =
     for (let i = 0; i < steps; i++) {
       p.x = px; p.z = pz; p.vx = p.vz = 0; p.hp = p.maxHp; p.barrier = 0; p.alive = true;
       for (const e of mine) if (e.alive) e.hp = e.maxHp; // the hostiles under test never die; anything they launch stays in play
-      try { b.update(1 / 60); } catch (e) { err = e.message; break; }
+      try { b.update(1 / 60); } catch (e) { err = e instanceof Error ? e.message : String(e); break; }
     }
     out[type] = +(((b.stats.dmgTaken - base) / seconds / count)).toFixed(1); if (err) out[type + '_error'] = err.slice(0, 80);
   }

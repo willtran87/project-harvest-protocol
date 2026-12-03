@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { Theme } from '../core/theme.js';
 import { TOUGH } from '../data/tough.js';
 import { ccImmune } from './control.js';
+import { BLOB_GEO, BLOB_MAT } from '../mech/mech.js';
 
-const MAX = 40;
+const MAX = 40, MAX_BLOBS = 256;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color();
 const upRange = (attr, cnt) => { attr.clearUpdateRanges(); attr.addUpdateRange(0, cnt); attr.needsUpdate = true; };
 
@@ -17,6 +18,38 @@ export class HpBars {
     const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0.5, 0, 0); // grows from its left edge
     const mk = (order) => { const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }); const m = new THREE.InstancedMesh(geo, mat, MAX * (order ? 5 : 2)); m.frustumCulled = false; m.renderOrder = 60 + order; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3); game.scene.add(m); return m; };
     this.back = mk(0); this.fill = mk(1);
+    const bm = new THREE.InstancedMesh(BLOB_GEO, BLOB_MAT.clone(), MAX_BLOBS);
+    bm.layers.set(1); bm.frustumCulled = false; bm.count = 0; bm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    game.scene.add(bm); this.blobs = bm;
+  }
+  _pushBlobs(m, n) {
+    if (!m || !m.root || n >= MAX_BLOBS) return n;
+    if (!m._batchedBlobs) {
+      m._batchedBlobs = true;
+      if (m.blob) m.blob.layers.mask = 0;
+      if (m.footBlobs) for (let i = 0; i < m.footBlobs.length; i++) { const f = m.footBlobs[i]; f.layers.mask = 0; f.onBeforeRender = THREE.Object3D.prototype.onBeforeRender; }
+    }
+    if (!m.root.visible || m.off) return n;
+    const rp = m.root.position, sc = m.scale || 1;
+    if (m.blob && m.blob.visible && n < MAX_BLOBS) {
+      const bs = m.blob.scale.x * sc;
+      _m.makeScale(bs, 1, bs).setPosition(rp.x, rp.y + m.blob.position.y * sc, rp.z);
+      this.blobs.setMatrixAt(n++, _m);
+    }
+    if (!m.lod && m.footBlobs && m.footBlobs.length && n < MAX_BLOBS) {
+      m.root.updateMatrixWorld();
+      const gy = m._gy !== undefined ? m._gy : rp.y;
+      for (let i = 0; i < m.footBlobs.length && n < MAX_BLOBS; i++) {
+        const f = m.footBlobs[i]; if (!f.visible) continue;
+        const leg = f.userData.leg; if (!leg || !leg.foot) continue;
+        leg.foot.getWorldPosition(_v);
+        const up = Math.max(0, _v.y - gy - (leg.homeV ? leg.homeV.y : 0.2) * sc - 0.02);
+        const s = (f.userData.size || 0.45) * sc * Math.max(0.35, 1 - up * 1.3);
+        _m.makeScale(s, 1, s).setPosition(_v.x, gy + 0.05, _v.z);
+        this.blobs.setMatrixAt(n++, _m);
+      }
+    }
+    return n;
   }
   update() {
     const g = this.g, cam = g.px && g.px.camera; if (!cam) return;
@@ -66,6 +99,16 @@ export class HpBars {
     this.back.material.opacity = 0.85; // a solid dark backing: the empty part of the bar has to read as empty, on pale floors too
     if (nb) { upRange(this.back.instanceMatrix, nb * 16); if (this.back.instanceColor) upRange(this.back.instanceColor, nb * 3); }
     if (nf) { upRange(this.fill.instanceMatrix, nf * 16); if (this.fill.instanceColor) upRange(this.fill.instanceColor, nf * 3); }
+    let nbl = 0;
+    if (g.player && g.player.mech) nbl = this._pushBlobs(g.player.mech, nbl);
+    if (g.allies && g.allies.list) for (let i = 0; i < g.allies.list.length; i++) { const a = g.allies.list[i]; if (a && a.alive && a.mech) nbl = this._pushBlobs(a.mech, nbl); }
+    for (let i = 0; i < g.enemies.length && nbl < MAX_BLOBS; i++) { const e = g.enemies[i]; if (e && e.alive && e.mech) nbl = this._pushBlobs(e.mech, nbl); }
+    this.blobs.count = nbl;
+    if (nbl) upRange(this.blobs.instanceMatrix, nbl * 16);
   }
-  dispose() { for (const m of [this.back, this.fill]) { if (m.parent) m.parent.remove(m); m.material.dispose(); m.dispose(); } this.back.geometry.dispose(); }
+  dispose() {
+    for (const m of [this.back, this.fill]) { if (m.parent) m.parent.remove(m); m.material.dispose(); m.dispose(); }
+    this.back.geometry.dispose();
+    if (this.blobs) { if (this.blobs.parent) this.blobs.parent.remove(this.blobs); this.blobs.material.dispose(); this.blobs.dispose(); }
+  }
 }

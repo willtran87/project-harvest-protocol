@@ -29,7 +29,7 @@ window.__layoutSeeds = async function ({ seeds = 25, from = 1, missions = null, 
           app._endBattle(); app.skipCine = true; app.battle = new Battle(app, MISSION_BY_ID[id]); app.state = 'battle'; app.paused = false;
           for (let k = 0, n = Math.ceil(settle / (1000 / 60)); k < n; k++) app.battle.update(1 / 60, app.input); // the battle only: drawing each step would take most of the time
           F = hp.layout(); out.narrowest = Math.min(out.narrowest, app.battle.world.plan.routeWidth().min);
-        } catch (e) { F = ['start failed: ' + String((e && e.stack) || e).split('\n').slice(0, 2).join(' | ')]; }
+        } catch (e) { F = ['start failed: ' + (e instanceof Error ? e.stack || e.message : String(e)).split('\n').slice(0, 2).join(' | ')]; }
         out.runs++;
         if (F.length) {
           out.failed++; /** @type {any} */ const rec = { layer, id, seed: s, faults: F.slice(0, 6) }; out.fails.push(rec);

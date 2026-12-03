@@ -108,7 +108,7 @@ for (const layer of LAYERS) for (const mid of MISSIONS) {
     }
     const errs = errors.slice(e0).filter((e) => !/favicon/.test(String(e)));
     say(!errs.length, `${mid} ${layer}: no errors or faults` + (errs.length ? ': ' + errs.slice(0, 5).map((e) => String(e).slice(0, 240)).join(' | ') : ''));
-  } catch (e) { say(false, `${mid} ${layer}: ` + String((e && e.stack) || e).slice(0, 500)); }
+  } catch (e) { say(false, `${mid} ${layer}: ` + (e instanceof Error ? e.stack || e.message : String(e)).slice(0, 500)); }
 }
 await close();
 await site.close();

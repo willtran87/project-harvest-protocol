@@ -299,7 +299,7 @@ export class FramePool {
     const m = F.mech; F.state = 'out'; F.e = e; this.stats.taken++;
     if (m.root.parent) m.root.parent.remove(m.root);
     if (e) { if (m.arc) e._arc = true; if (m.fullG) e._full = true; } // Enemy._pose adds these to a new frame; this one has them
-    m.off = false; m._fbOff = false; m._lodS = null; m._lodW = null; lodMech(m, 0); m.time = Math.random() * 10; m.root.visible = true;
+    m.off = false; m._fbOff = false; m._lodS = null; m._lodW = null; lodMech(m, 0); m._lodN = this.stats.taken % 6; m.time = Math.random() * 10; m.root.visible = true;
     return m;
   }
   give(m) {

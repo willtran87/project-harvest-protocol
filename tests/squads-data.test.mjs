@@ -9,7 +9,9 @@ import { MISSIONS } from '../src/data/missions.js';
 
 const fails = [], ok = (c, what) => { if (!c) fails.push(what); };
 // the kinds that exist: ids in the definitions (enemies.js needs a browser to import, so its text is read instead)
-const src = ['enemies.js', 'archetypes.js'].map((f) => readFileSync(new URL('../src/game/' + f, import.meta.url), 'utf8')).join('\n') + readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8');
+const src = ['enemies.js', 'archetypes.js'].map((f) => readFileSync(new URL('../src/game/' + f, import.meta.url), 'utf8')).join('\n')
+  + readFileSync(new URL('../src/data/enemy-defs.js', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8');
 const exists = (k) => new RegExp('(^|[\\s{,])' + k + ': \\{', 'm').test(src);
 const ROLES = ['wall', 'front', 'siege', 'ranged', 'overwatch', 'guard', 'support', 'flank', 'screen'];
 const WAR = /\b(weapons?|kill(s|ed|ing)?|enem(y|ies)|damag(e|ed|ing)|targets?|hull|fir(e|es|ed|ing)|shoot(s|ing)?|shots?|guns?|attack(s|ed|ing)?|destroy(s|ed|ing)?|dead|hostiles?|strike)\b/i;

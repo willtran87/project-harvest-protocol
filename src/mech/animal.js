@@ -61,6 +61,8 @@ function crownHat(grp, pal, mat, fn) {
 }
 let SLEEPY = false;
 export const setSleepy = (v) => { SLEEPY = !!v; };
+export const saveAnimalCtx = () => ({ eyes: EYES, mouths: MOUTHS, neck: NECK, limb: LIMB_OUT, sleepy: SLEEPY });
+export const restoreAnimalCtx = (c) => { EYES = c.eyes; MOUTHS = c.mouths; NECK = c.neck; LIMB_OUT = c.limb; SLEEPY = c.sleepy; };
 export function buildEye(pal, mat, s) {
   const p = nb(pal); p.ao = 0;
   if (hz()) p.gbox('G', 2.8, 0.17 * s, 0.085 * s, 0.06, 0, 0, 0);

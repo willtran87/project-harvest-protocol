@@ -167,8 +167,8 @@ export class Fx {
       sg.setIndex(idx);
       const smat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.94 : 0.9, ...slashBlend });
       const smax = 64, sm = new THREE.InstancedMesh(sg, smat, smax);
-      sm.layers.set(1); sm.frustumCulled = false; sm.count = smax; sm.renderOrder = 6; sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (sm.instanceColor).setUsage(THREE.DynamicDrawUsage);
-      const sit = []; for (let i = 0; i < smax; i++) { sit.push({ x: 0, y: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 1, r0: -1, ang: 0, spin: 0, tilt: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); sm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      sm.layers.set(1); sm.frustumCulled = false; sm.count = 0; sm.renderOrder = 6; sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); sm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (sm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const sit = []; for (let i = 0; i < smax; i++) sit.push({ x: 0, y: 0, z: 0, vx: 0, vz: 0, rx: 1, rz: 1, r0: -1, ang: 0, spin: 0, tilt: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 });
       scene.add(sm); this.sl = { m: sm, it: sit, i: 0, max: smax, live: false, e: new THREE.Euler(0, 0, 0, 'YXZ'), q: new THREE.Quaternion(), s: new THREE.Vector3(), mat: new THREE.Matrix4() };
     }
     { // 3D scalloped splash coronets (liquid/honey/sauce/acid eruptions) & 3D shockwave shells (blast domes & void implosions)
@@ -188,8 +188,8 @@ export class Fx {
       cg.setIndex(cIdx);
       const cmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.84 : 0.74, ...addBlend });
       const cmax = 22, cm = new THREE.InstancedMesh(cg, cmat, cmax);
-      cm.layers.set(1); cm.frustumCulled = false; cm.count = cmax; cm.renderOrder = 5; cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); cm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (cm.instanceColor).setUsage(THREE.DynamicDrawUsage);
-      const cit = []; for (let i = 0; i < cmax; i++) { cit.push({ x: 0, y: 0, z: 0, r: 1, h: 1, ang: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 }); cm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      cm.layers.set(1); cm.frustumCulled = false; cm.count = 0; cm.renderOrder = 5; cm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); cm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (cm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const cit = []; for (let i = 0; i < cmax; i++) cit.push({ x: 0, y: 0, z: 0, r: 1, h: 1, ang: 0, t: 1, T: 0, c0: new THREE.Color(1, 1, 1), c1: new THREE.Color(1, 1, 1), k: 1 });
       scene.add(cm); this.crowns = { m: cm, it: cit, i: 0, max: cmax, live: false, q: new THREE.Quaternion(), s: new THREE.Vector3(), mat: new THREE.Matrix4(), yAxis: new THREE.Vector3(0, 1, 0) };
 
       const dRing = 5, dSeg = 20, dPos = [], dCol = [], dIdx = [];
@@ -209,8 +209,8 @@ export class Fx {
       dg.setIndex(dIdx);
       const dmat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: this.horror ? 0.5 : 0.38, ...addBlend });
       const dmax = 20, dm = new THREE.InstancedMesh(dg, dmat, dmax);
-      dm.layers.set(1); dm.frustumCulled = false; dm.count = dmax; dm.renderOrder = 5; dm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); dm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (dm.instanceColor).setUsage(THREE.DynamicDrawUsage);
-      const dit = []; for (let i = 0; i < dmax; i++) { dit.push({ x: 0, y: 0, z: 0, r: 1, t: 1, T: 0, col: new THREE.Color(1, 1, 1), k: 1, imp: false }); dm.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+      dm.layers.set(1); dm.frustumCulled = false; dm.count = 0; dm.renderOrder = 5; dm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); dm.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (dm.instanceColor).setUsage(THREE.DynamicDrawUsage);
+      const dit = []; for (let i = 0; i < dmax; i++) dit.push({ x: 0, y: 0, z: 0, r: 1, t: 1, T: 0, col: new THREE.Color(1, 1, 1), k: 1, imp: false });
       scene.add(dm); this.domes = { m: dm, it: dit, i: 0, max: dmax, live: false, mat: new THREE.Matrix4() };
     }
     { // impact frames: flat shapes that face the camera for a few frames
@@ -222,8 +222,8 @@ export class Fx {
       const G = { burst: shape(star), splat: shape(blob), slash: shape([[-1.1, 0], [0, 0.16], [1.1, 0], [0, -0.16]]), starburst: shape(sburst), nova: shape(nova) };
       this.hf = {};
       for (const k in G) { const max = 16, m = new THREE.InstancedMesh(G[k], new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }), max);
-        m.layers.set(1); m.frustumCulled = false; m.count = max; m.renderOrder = 9; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1));
-        const it = []; for (let i = 0; i < max; i++) { it.push({ x: 0, y: 0, z: 0, s: 0, t: 1, T: 0, rot: 0 }); m.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+        m.layers.set(1); m.frustumCulled = false; m.count = 0; m.renderOrder = 9; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color(1, 1, 1)); /** @type {THREE.InstancedBufferAttribute} */ (m.instanceColor).setUsage(THREE.DynamicDrawUsage);
+        const it = []; for (let i = 0; i < max; i++) it.push({ x: 0, y: 0, z: 0, s: 0, t: 1, T: 0, rot: 0, r: 1, g: 1, b: 1 });
         scene.add(m); this.hf[k] = { m, it, i: 0, max, live: false }; }
       this._hq = new THREE.Quaternion(); this._hq2 = new THREE.Quaternion(); this._hs = new THREE.Vector3(); this._hm = new THREE.Matrix4(); this._zAxis = new THREE.Vector3(0, 0, 1);
     }
@@ -416,8 +416,11 @@ export class Fx {
   // Danger marker: static outer ring + closing inner ring.
   telegraph(x, z, r, T, color = 0xff4030) {
     // colour-blind palette (comfort setting): your own marks are pale cyan; anything hostile is yellow in the war layer and navy in the market, never red
-    if (typeof document !== 'undefined' && document.body.classList.contains('cb')) color = CB_OWN.has(color) ? 0x6ff2ff : this.horror ? 0xffd21a : 0x10245a;
+    const cb = typeof document !== 'undefined' && document.body.classList.contains('cb'), own = CB_OWN.has(color);
+    if (cb) color = own ? 0x6ff2ff : this.horror ? 0xffd21a : 0x10245a;
     if (!this.horror) color = cozyCol(color);
+    // market: every hostile ring asked for in a red, pink or orange is drawn in the one coral of game/telegraph.js, so a fight has one danger colour (your own marks, supply rings and cold blue keep theirs)
+    if (!this.horror && !cb && !own && ((color >> 16) & 255) >= 220 && ((color >> 8) & 255) < 200 && (color & 255) < 200) color = 0xff6a4a;
     this.ring(x, z, r, r, T, color, 1.5, 0.08, false);
     this.ring(x, z, 0.05, r, T, color, 2.2, 0.09, false);
   }
@@ -461,10 +464,12 @@ export class Fx {
   decal(x, z, r, color) {
     const i = this.decalI++ % 70;
     this.decals.setColorAt(i, _c.set(color ?? (this.horror ? 0x08060a : SPLATS[i % SPLATS.length])));
-    /** @type {THREE.InstancedBufferAttribute} */ (this.decals.instanceColor).needsUpdate = true;
+    const ic = /** @type {THREE.InstancedBufferAttribute} */ (this.decals.instanceColor);
+    ic.addUpdateRange(i * 3, 3); ic.needsUpdate = true;
     this._dm.makeScale(r, 1, r).setPosition(x, 0.035 + (i % 7) * 0.002, z);
     this.decals.setMatrixAt(i, this._dm);
     this.decals.count = Math.min(70, Math.max(this.decals.count, i + 1));
+    this.decals.instanceMatrix.addUpdateRange(i * 16, 16);
     this.decals.instanceMatrix.needsUpdate = true;
   }
   shake(a) { a *= TUNE.shake * (this.horror ? 1 : 0.65); const u = Math.min(a, this.feel.shake); this.feel.shake -= u; this.trauma = Math.min(1, this.trauma + u); }
@@ -750,7 +755,7 @@ export class Fx {
     const H = this.hf[kind || (this.horror ? 'burst' : 'splat')]; if (!H) return;
     const i = H.i++ % H.max, o = H.it[i];
     o.x = x; o.y = y; o.z = z; o.s = size * (0.75 + 0.25 * this._keep('flash')); o.t = 0; o.T = T; o.rot = rand(6.28);
-    H.m.setColorAt(i, _c.set(color).multiplyScalar(this.horror ? 2.2 : 1.5)); H.m.instanceColor.needsUpdate = true; H.live = true;
+    _c.set(color).multiplyScalar(this.horror ? 2.2 : 1.5); o.r = _c.r; o.g = _c.g; o.b = _c.b; H.live = true;
   }
 
   // ---------- ribbons, crowns & shock domes ----------
@@ -937,7 +942,7 @@ export class Fx {
   }
 
   update(dt) {
-    if (this.sched.length) { const S = this.sched; for (let i = S.length - 1; i >= 0; i--) { const e = S[i]; e.t -= dt; if (e.t <= 0) { S[i] = S[S.length - 1]; S.pop(); e.fn(); } } }
+    if (this.sched.length) { const S = this.sched; for (let i = S.length - 1; i >= 0; i--) { const e = S[i]; e.t -= dt; if (e.t <= 0) { S[i] = S[S.length - 1]; S.pop(); e.fn(dt); } } }
     this.lit.update(dt);
     this.glow.update(dt);
     { const p = this.px, cam = p && p.camera; // sprites snap to whole art pixels: tell them how big one is
@@ -950,48 +955,48 @@ export class Fx {
     this.sp.update(dt, this.px && this.px.camera);
     { const l = this._load(); if (l > this.bud.peak) this.bud.peak = l; }
     { const S = this.st; S.m.count = S.n; if (S.n) { upInst(S.m.instanceMatrix, S.n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor), S.n * 3); } S.n = 0; }
-    { const S = this.sl; if (S && S.live) { let any = false;
+    { const S = this.sl; if (S && S.live) { let n = 0;
       for (let i = 0; i < S.max; i++) { const o = S.it[i];
         if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
-          if (u < 1) { any = true;
+          if (u < 1) {
             const out = o.r0 >= 0, e = 1 - (1 - u) * (1 - u);
             const pop = u > 0.74 ? Math.max(0.02, (1 - u) / 0.26) : 1;
             const sc = (out ? o.r0 + (1 - o.r0) * e : u < 0.25 ? 0.65 + u * 1.4 : Math.max(0.02, 1 - (u - 0.25) * 0.52)) * pop;
             const sz = sc * (out && u > 0.6 ? 0.55 + 0.45 * pop : 1);
             S.e.set(0, o.ang + o.spin * (out ? u * 0.45 : u - 0.4), o.tilt); S.q.setFromEuler(S.e);
-            S.mat.compose(_v.set(o.x + o.vx * o.t, o.y, o.z + o.vz * o.t), S.q, S.s.set(o.rx * sc, 1, o.rz * sz)); S.m.setMatrixAt(i, S.mat);
-            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u * 0.16)); S.m.setColorAt(i, _c);
-            continue; } }
-        S.mat.makeScale(0, 0, 0); S.m.setMatrixAt(i, S.mat); }
-      S.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor).needsUpdate = true; S.live = any; } }
-    { const C = this.crowns; if (C && C.live) { let any = false;
+            S.mat.compose(_v.set(o.x + o.vx * o.t, o.y, o.z + o.vz * o.t), S.q, S.s.set(o.rx * sc, 1, o.rz * sz)); S.m.setMatrixAt(n, S.mat);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u * 0.16)); S.m.setColorAt(n, _c);
+            n++; } } }
+      S.m.count = n; if (n) { upInst(S.m.instanceMatrix, n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor), n * 3); } S.live = n > 0; } }
+    { const C = this.crowns; if (C && C.live) { let n = 0;
       for (let i = 0; i < C.max; i++) { const o = C.it[i];
         if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
-          if (u < 1) { any = true;
+          if (u < 1) {
             const sr = o.r * (0.36 + u * 0.88), sh = o.h * (u < 0.34 ? 0.32 + u * 2.0 : Math.max(0.02, 1 - (u - 0.34) * 0.72));
             C.q.setFromAxisAngle(C.yAxis, o.ang + u * 0.45);
-            C.mat.compose(_v.set(o.x, o.y, o.z), C.q, C.s.set(sr, sh, sr)); C.m.setMatrixAt(i, C.mat);
-            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u)); C.m.setColorAt(i, _c);
-            continue; } }
-        C.mat.makeScale(0, 0, 0); C.m.setMatrixAt(i, C.mat); }
-      C.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (C.m.instanceColor).needsUpdate = true; C.live = any; } }
-    { const D = this.domes; if (D && D.live) { let any = false;
+            C.mat.compose(_v.set(o.x, o.y, o.z), C.q, C.s.set(sr, sh, sr)); C.m.setMatrixAt(n, C.mat);
+            _c.copy(o.c0).lerp(o.c1, Math.min(1, u * 1.35)).multiplyScalar(o.k * (1 - u)); C.m.setColorAt(n, _c);
+            n++; } } }
+      C.m.count = n; if (n) { upInst(C.m.instanceMatrix, n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (C.m.instanceColor), n * 3); } C.live = n > 0; } }
+    { const D = this.domes; if (D && D.live) { let n = 0;
       for (let i = 0; i < D.max; i++) { const o = D.it[i];
         if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
-          if (u < 1) { any = true;
+          if (u < 1) {
             const e = 1 - (1 - u) * (1 - u), sc = o.r * (o.imp ? 1.28 - e * 1.18 : 0.22 + e * 0.96);
-            D.mat.makeScale(sc, sc * (o.imp ? 0.92 : 0.72 + u * 0.28), sc).setPosition(o.x, o.y, o.z); D.m.setMatrixAt(i, D.mat);
-            _c.copy(o.col).multiplyScalar(o.k * (o.imp ? (0.35 + u * 1.05) * (1 - u * 0.35) : 1 - u)); D.m.setColorAt(i, _c);
-            continue; } }
-        D.mat.makeScale(0, 0, 0); D.m.setMatrixAt(i, D.mat); }
-      D.m.instanceMatrix.needsUpdate = true; /** @type {THREE.InstancedBufferAttribute} */ (D.m.instanceColor).needsUpdate = true; D.live = any; } }
+            D.mat.makeScale(sc, sc * (o.imp ? 0.92 : 0.72 + u * 0.28), sc).setPosition(o.x, o.y, o.z); D.m.setMatrixAt(n, D.mat);
+            _c.copy(o.col).multiplyScalar(o.k * (o.imp ? (0.35 + u * 1.05) * (1 - u * 0.35) : 1 - u)); D.m.setColorAt(n, _c);
+            n++; } } }
+      D.m.count = n; if (n) { upInst(D.m.instanceMatrix, n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (D.m.instanceColor), n * 3); } D.live = n > 0; } }
     { const cam = this.px && this.px.camera;
-      for (const k in this.hf) { const H = this.hf[k]; if (!H.live) continue; let any = false;
-        for (let i = 0; i < H.max; i++) { const o = H.it[i]; let s = 0;
-          if (o.t < o.T) { o.t += dt; const u = o.t / o.T; s = u < 1 ? o.s * (u < 0.5 ? 0.7 + u * 0.8 : 1.1 - (u - 0.5) * 1.2) : 0; any = any || u < 1; }
-          this._hq2.setFromAxisAngle(this._zAxis, o.rot); if (cam) this._hq.copy(cam.quaternion).multiply(this._hq2); else this._hq.copy(this._hq2);
-          this._hm.compose(_v.set(o.x, o.y, o.z), this._hq, this._hs.set(s, s, s)); H.m.setMatrixAt(i, this._hm); }
-        H.m.instanceMatrix.needsUpdate = true; H.live = any; } }
+      for (const k in this.hf) { const H = this.hf[k]; if (!H.live) continue; let n = 0;
+        for (let i = 0; i < H.max; i++) { const o = H.it[i];
+          if (o.t < o.T) { o.t += dt; const u = o.t / o.T;
+            if (u < 1) {
+              const s = o.s * (u < 0.5 ? 0.7 + u * 0.8 : 1.1 - (u - 0.5) * 1.2);
+              this._hq2.setFromAxisAngle(this._zAxis, o.rot); if (cam) this._hq.copy(cam.quaternion).multiply(this._hq2); else this._hq.copy(this._hq2);
+              this._hm.compose(_v.set(o.x, o.y, o.z), this._hq, this._hs.set(s, s, s)); H.m.setMatrixAt(n, this._hm);
+              H.m.setColorAt(n, _c.setRGB(o.r, o.g, o.b)); n++; } } }
+        H.m.count = n; if (n) { upInst(H.m.instanceMatrix, n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (H.m.instanceColor), n * 3); } H.live = n > 0; } }
     for (const b of this.balls) {
       if (!b.mesh.visible) continue;
       b.t += dt;
@@ -1066,10 +1071,10 @@ export class Fx {
 
   clear() {
     this.lit.clear(); this.glow.clear(); this.sp.clear(); this.sched.length = 0; this.st.n = 0; this.st.m.count = 0;
-    if (this.sl) { for (const o of this.sl.it) o.t = o.T = 0; this.sl.live = true; }
-    if (this.crowns) { for (const o of this.crowns.it) o.t = o.T = 0; this.crowns.live = true; }
-    if (this.domes) { for (const o of this.domes.it) o.t = o.T = 0; this.domes.live = true; }
-    for (const k in this.hf) { for (const o of this.hf[k].it) o.t = o.T = 0; this.hf[k].live = true; }
+    if (this.sl) { for (const o of this.sl.it) o.t = o.T = 0; this.sl.m.count = 0; this.sl.live = false; }
+    if (this.crowns) { for (const o of this.crowns.it) o.t = o.T = 0; this.crowns.m.count = 0; this.crowns.live = false; }
+    if (this.domes) { for (const o of this.domes.it) o.t = o.T = 0; this.domes.m.count = 0; this.domes.live = false; }
+    for (const k in this.hf) { for (const o of this.hf[k].it) o.t = o.T = 0; this.hf[k].m.count = 0; this.hf[k].live = false; }
     for (const b of this.balls) b.mesh.visible = false;
     for (const g of this.rings) { g.live = false; g.mesh.visible = false; }
     for (const b of this.beams) { b.live = false; b.held = false; b.mesh.visible = false; }

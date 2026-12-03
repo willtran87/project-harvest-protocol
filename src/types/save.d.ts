@@ -30,7 +30,8 @@ declare namespace HP {
     rumble: number; padDz: number; padSens: number;
     /** action -> pad button index 0..15 */
     padBinds: Record<string, number>;
-    [more: string]: any;
+    /** pre-mission ready gate: 1 show button, 0 go straight in, undefined = auto (!app._autoDeploy) */
+    deployKey?: 0 | 1;
   }
 
   /** A stored outfit (the hangar's four build slots; a slot may be empty). */

@@ -7,6 +7,16 @@ import { rand, clamp } from '../core/util.js';
 import { Enemy } from './enemies.js';
 import { control } from './control.js';
 import { NEUTRAL_INK } from './marks.js';
+import { BUILDERS } from '../mech/builders.js';
+import { PARTS } from '../mech/parts.js';
+import { buildHatGroup } from '../mech/wear.js';
+
+const RIVAL_OUTFITS = [
+  ['f_viking_croissant', 'f_signboard'],
+  ['h_colander', 'f_sashimono'],
+  ['h_dimmadome', 'f_tube_man'],
+  ['h_lion_mane', 'f_torii_gong'],
+];
 
 const H = Math.PI / 2, TAU = Math.PI * 2;
 const shadow = (m) => { m.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return m; };
@@ -241,6 +251,13 @@ export const NEUTRALS = {
           const type = g.tier >= 6 ? 'x_heavy' : 'x_grunt';
           try { e = new Enemy(g, type, p.x, p.z, { rival: true, plain: true }); } catch (err) { e = null; state = 3; return true; }
           e.rival = true; e.maxHp = e.hp = (e.hp || 300) * 1.9; e.hp0 = e.hp; e.name = ['Sleepwalker', 'Rogue Frame'];
+          if (e.mech && e.mech.torso && e.mech.head) {
+            try {
+              const pair = RIVAL_OUTFITS[(g.tier || 0) % RIVAL_OUTFITS.length], m = e.mech, hp = PARTS[pair[0]], hw = hp && hp.kind === 'hat' ? hp.wear : null;
+              if (hw && m._hatSeat) { const hwm = buildHatGroup(hw, { ...m._hatSeat, col: 'B', war: !!C.war }, m.headPal || m.pal, m.mat); m.head.group.add(hwm); m.hatG = hwm; }
+              if (pair[1] && BUILDERS[pair[1]] && m._flairSeat) { const F = BUILDERS[pair[1]](m.pal, m.mat).group; F.position.set(m._flairSeat[0], m._flairSeat[1], m._flairSeat[2]); F.rotation.z = 0.08; m.torso.add(F); m.flairG = F; }
+            } catch { /* rival style only */ }
+          }
           mark = neutralMark(C, (e.radius || 1.2) + 1.3, 5.2);
           return true;
         }

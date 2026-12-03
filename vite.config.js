@@ -16,12 +16,11 @@ export default defineConfig({
   server: { port: 5199, strictPort: false, host: '127.0.0.1' },
   build: {
     target: 'es2022',
-    chunkSizeWarningLimit: 3000,
+    chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'vendor-three';
-          if (id.includes('/src/gfx/still-life') || id.includes('\\src\\gfx\\still-life') || id.endsWith('/data/vignettes.js') || id.endsWith('\\data\\vignettes.js') || id.endsWith('/game/vignette-score.js') || id.endsWith('\\game\\vignette-score.js') || id.endsWith('/game/vignette.js') || id.endsWith('\\game\\vignette.js')) return 'vignette-stage';
         },
       },
     },

@@ -51,7 +51,15 @@ export const VEH = {
 };
 
 const fleets = new WeakMap();
-const fleet = (game) => { let s = fleets.get(game); if (!s) fleets.set(game, (s = new Set())); return s; };
+const fleet = (game) => {
+  let s = fleets.get(game);
+  if (!s) {
+    s = new Set();
+    fleets.set(game, s);
+    if (game) game._fleet = s;
+  }
+  return s;
+};
 // What the vehicles in play cost the frame budget right now (director.js room()).
 export function vehicleLoad(game) { const s = fleets.get(game); if (!s) return 0; let n = 0; for (const v of s) if (v.alive && v.active) n += v.cost; return n; }
 export function vehiclesOf(game) { return fleet(game); }

@@ -35,7 +35,7 @@ for (const idx of [0, 1]) {
     for (const enemy of [false, true]) {
       const r = { layer: idx ? 'war' : 'market', legs: part.id, enemy, kind: '?', slide: 0, slideMean: 0, spin: 0, steps: 0, bridgeSteps: 0, muzzle: 0, nan: 0 };
       let m;
-      try { m = new Mech({ ...DEFAULT_LOADOUT, legs: part.id }, {}, enemy ? { scale: 0.9, pal: {} } : {}); } catch (err) { bad.push(part.id + ' build: ' + err.message); continue; }
+      try { m = new Mech({ ...DEFAULT_LOADOUT, legs: part.id }, {}, enemy ? { scale: 0.9, pal: {} } : {}); } catch (err) { bad.push(part.id + ' build: ' + (err instanceof Error ? err.message : String(err))); continue; }
       r.kind = m.legs.kind + (m.walker ? m.walker.legs.length : '');
       let slideSum = 0, slideN = 0;
       for (const name of Object.keys(SCN)) {
@@ -48,7 +48,7 @@ for (const idx of [0, 1]) {
           const sh = Math.sin(hd), ch = Math.cos(hd), wx = s.vz * sh + s.vx * ch, wz = s.vz * ch - s.vx * sh;
           x += wx * DT; z += wz * DT;
           if (f % 9 === 0) m.kick(f % 18 ? 1 : -1, 0.5);
-          try { m.update(DT, { x, z, y: gy, gy, heading: hd, aim: hd, vx: wx, vz: wz, skate: s.skate, aimDist: 14, alert: true }); } catch (err) { bad.push(part.id + ' ' + name + ' f' + f + ': ' + err.message); break; }
+          try { m.update(DT, { x, z, y: gy, gy, heading: hd, aim: hd, vx: wx, vz: wz, skate: s.skate, aimDist: 14, alert: true }); } catch (err) { bad.push(part.id + ' ' + name + ' f' + f + ': ' + (err instanceof Error ? err.message : String(err))); break; }
           if (f % 20 === 0 && !finite(m)) r.nan++;
           // planted feet: a foot that is down this frame and was down last frame must not have moved
           if (m.walker && f > 4) m.walker.legs.forEach((leg, i) => {

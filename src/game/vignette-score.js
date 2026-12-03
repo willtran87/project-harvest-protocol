@@ -76,6 +76,7 @@ export class VignetteScore {
     this.prof = SCORE_PROFILES[this.id];
     this.stepDur = 60 / this.prof.bpm / 2;
     this.lastStep = -1;
+    this._stepDly = 0;
     this.wasRunning = false;
     /** @type {Record<string, boolean>} */
     this.fired = {};
@@ -102,7 +103,7 @@ export class VignetteScore {
    */
   _musNoise(dur, gain, opts = {}) {
     const a = this.a;
-    const dly = opts.t || 0, wet = opts.wet ?? 0.35;
+    const dly = this._stepDly + (opts.t || 0), wet = opts.wet ?? 0.35;
     a.noise(dur, gain, { t: dly, dest: a.mus, type: opts.type, f0: opts.f0, f1: opts.f1, q: opts.q, attack: opts.attack, wet });
   }
 
@@ -116,7 +117,7 @@ export class VignetteScore {
    */
   _musNote(type, f0, f1, dur, gain, opts = {}) {
     const a = this.a;
-    const dly = opts.t || 0;
+    const dly = this._stepDly + (opts.t || 0);
     const attack = opts.attack ?? 0.05;
     const wet = opts.wet ?? 0.55;
     a.tone(type, f0, f1, dur, gain, { t: dly, dest: a.mus, attack, lp: opts.lp, wet });
@@ -199,13 +200,23 @@ export class VignetteScore {
 
     if (t > duration - 2.4) return;
 
-    const curStep = Math.floor(t / this.stepDur);
-    if (this.lastStep < 0) this.lastStep = curStep - 1;
-    if (curStep - this.lastStep > 1) this.lastStep = curStep - 1;
+    const nowStep = Math.floor(t / this.stepDur);
+    const lookahead = Math.min(duration - 2.401, t + 0.16);
+    const targetStep = Math.max(nowStep, Math.floor(lookahead / this.stepDur));
+    if (this.lastStep < 0) this.lastStep = nowStep - 1;
+    if (nowStep - this.lastStep > 2) this.lastStep = nowStep - 1;
 
-    while (this.lastStep < curStep) {
+    while (this.lastStep < targetStep) {
       this.lastStep++;
-      this._playStep(this.lastStep, t, duration);
+      const stepT = this.lastStep * this.stepDur;
+      const dly = Math.max(0, stepT - t);
+      const prevDly = this._stepDly;
+      this._stepDly = dly;
+      try {
+        this._playStep(this.lastStep, stepT, duration, dly);
+      } finally {
+        this._stepDly = prevDly;
+      }
     }
 
     if (this.id === 'intro') this._updateIntroCues(t);
@@ -336,8 +347,8 @@ export class VignetteScore {
     }
   }
 
-  /** @param {number} step @param {number} t @param {number} duration */
-  _playStep(step, t, duration) {
+  /** @param {number} step @param {number} t @param {number} duration @param {number} [dly] */
+  _playStep(step, t, duration, dly = 0) {
     const { bars, bass, viola } = this.prof;
     const bar = Math.floor(step / 8) % bars.length;
     const s = step % 8;
@@ -368,7 +379,7 @@ export class VignetteScore {
       }
     } else if (this.id === 'nursery' && (s === 0 || s === 4)) {
       // Soft synchronized nursery heartbeat pulse
-      this.a.tone('sine', 72, 42, 0.28, 0.11 * env, { dest: this.a.mus, attack: 0.025 });
+      this.a.tone('sine', 72, 42, 0.28, 0.11 * env, { t: dly, dest: this.a.mus, attack: 0.025 });
     } else if (this.id === 'guardian' && t < 10.2 && (s === 2 || s === 6)) {
       // Cast-iron lid steam tick
       this._musNoise(0.14, 0.016 * env, { type: 'bandpass', f0: 1500, f1: 900, q: 3.0, attack: 0.01, wet: 0.25 });
@@ -385,7 +396,7 @@ export class VignetteScore {
       this._musNote('sine', bf * 0.5, bf * 0.5, 4.00, celloGain * 1.08, { attack: 0.78, wet: 0 });
       this._musNote('triangle', bf * 1.5, bf * 1.5, 3.60, celloGain * 0.42, { attack: 0.82, lp: 780, wet: 0.35 });
       if (this.id === 'intro' && (act2 || act3)) {
-        this.a.tone('sine', 64, 34, 0.38, 0.16 * env, { dest: this.a.mus, attack: 0.022 });
+        this.a.tone('sine', 64, 34, 0.38, 0.16 * env, { t: dly, dest: this.a.mus, attack: 0.022 });
       }
     }
 

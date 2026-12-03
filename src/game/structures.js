@@ -10,6 +10,7 @@ import { DEBUG, report } from '../core/report.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { clamp, damp, rand, makeRng } from '../core/util.js';
+import { terraceDress, warWall, warRoof, setDress, stageTick } from './setdress.js';
 
 const WALL_H = 3.4, WALL_T = 0.22, DOOR = 2.3; // half thickness, half door width
 const TERRACE_Y = 1.4, BRIDGE_Y = 4.2, ZIP_Y = 6.2, TRAM_Y = 2.7;
@@ -37,6 +38,7 @@ export class Structures {
     try { if (game.mission && game.mission.id === 'm4') { this.addPlatform(); this.addPlatform(); } } catch (e) { report('structures:platform', e); }
     if (W.rebuildNav) W.rebuildNav();
     try { this._borderMarks(); } catch (e) { report('structures:borderMarks', e); }
+    try { setDress(game, this); } catch (e) { report('structures:setDress', e); } // floor dressing, with everything built standing (setdress.js)
 
     // ground effects sit on whatever surface is there (near the player: the surface the player is on)
     game.fx.groundY = (x, z) => { const p = game.player; return this.heightAt(x, z, p && Math.abs(x - p.x) + Math.abs(z - p.z) < 9 ? p.gy || 0 : 0); };
@@ -227,6 +229,7 @@ export class Structures {
         B.walls.push(this._ob({ x: x + ox, z: z + oz, hx: lx / 2, hz: lz / 2, h: WALL_H, hp: 240, sturdy: true, wall: true, run: ax * 2 + (c > 0 ? 1 : 0), colors: [C.wall, C.trim] }, (b) => {
           b.box(C.wall, lx, WALL_H, lz, 0, WALL_H / 2, 0); b.box(C.trim, lx + 0.06, 0.3, lz + 0.06, 0, 0.15, 0); b.box(C.trim, lx + 0.06, 0.16, lz + 0.06, 0, WALL_H - 0.08, 0);
           if (w > 2.4) { if (war) b.gbox(C.glow, 1.6, ax ? 0.5 : 1.1, 0.3, ax ? 1.1 : 0.5, 0, 2.2, 0); else b.box(0xbfe6f5, ax ? 0.5 : 1.3, 0.9, ax ? 1.3 : 0.5, 0, 2.0, 0); }
+          if (war) warWall(b, C, lx, lz, ax, WALL_H);
         }));
       }
     };
@@ -262,7 +265,7 @@ export class Structures {
       if (kind === 'hall') { for (let k = 0; k < 5; k++) b.box(k % 2 ? C.roof : C.trim, hx * 2 + 0.5 - k * 0.1, 0.34, hz * (1.6 - k * 0.36), 0, 0.46 + k * 0.32, 0); }
       else if (kind === 'kitchen') { b.box(C.trim, hx * 1.4, 0.5, hz * 1.2, 0, 0.55, 0); b.cyl(war ? 0x2a2f38 : 0xb0563a, 0.45, 0.55, 2.2, 8, hx * 0.5, 1.4, -hz * 0.4); b.cyl(war ? 0x2a2f38 : 0xb0563a, 0.3, 0.36, 1.5, 8, -hx * 0.5, 1.05, hz * 0.3); }
       else { for (let k = -2; k <= 2; k++) b.box(C.trim, 0.3, 0.36, hz * 2 + 0.6, k * hx * 0.42, 0.42, 0); b.box(war ? 0x5a5f48 : 0xc98a4a, 1.6, 1.1, 1.6, hx * 0.5, 0.85, hz * 0.3); }
-      if (war) b.gbox(C.glow, 2, 0.5, 0.3, 0.5, -hx + 0.8, 0.5, hz - 0.8);
+      if (war) { b.gbox(C.glow, 2, 0.5, 0.3, 0.5, -hx + 0.8, 0.5, hz - 0.8); warRoof(b, C, hx, hz); }
       const m = b.build(); m.position.set(x, WALL_H, z); m.userData.dyn = true; this.game.scene.add(m); B.roof = m; }
     if (at) this._fortify(B); else this._roofHang(B);
     this.buildings.push(B); return B;
@@ -312,7 +315,7 @@ export class Structures {
   _deckMesh(d, C) {
     const b = new Builder(), w = d.hx * 2, l = d.hz * 2;
     if (d.bridge) { b.box(C.top, w, 0.3, l, 0, d.y - 0.15, 0); b.box(C.trim, w + 0.1, 0.12, l + 0.24, 0, d.y - 0.34, 0); }
-    else { b.box(C.side, w, d.y - 0.1, l, 0, (d.y - 0.1) / 2, 0); b.box(C.top, w + 0.16, 0.14, l + 0.16, 0, d.y - 0.07, 0); b.box(C.trim, w + 0.2, 0.2, l + 0.2, 0, 0.1, 0); }
+    else { b.box(C.side, w, d.y - 0.1, l, 0, (d.y - 0.1) / 2, 0); b.box(C.top, w + 0.16, 0.14, l + 0.16, 0, d.y - 0.07, 0); b.box(C.trim, w + 0.2, 0.2, l + 0.2, 0, 0.1, 0); terraceDress(b, d, C, this.war, this.game); }
     for (const r of d.ramps) { // a sloped plank with cleats
       const along = r.dir[0] ? r.hx * 2 : r.hz * 2, wid = r.dir[0] ? r.hz * 2 : r.hx * 2, len = Math.hypot(along, d.y), ang = Math.atan2(d.y, along);
       const rx = r.x - d.x, rz = r.z - d.z;
@@ -619,14 +622,17 @@ export class Structures {
 
     // --- a bridge with two posts gone comes down
     this.collT -= dt;
-    if (this.collT <= 0) { this.collT = 0.3; for (const d of this.decks) if (d.bridge && !d.dead && !d.hung && d.posts.length && d.posts.filter((q) => q.alive).length <= d.posts.length - 2) this.collapseDeck(d); }
+    if (this.collT <= 0) { this.collT = 0.3; stageTick(g); for (const d of this.decks) if (d.bridge && !d.dead && !d.hung && d.posts.length && d.posts.filter((q) => q.alive).length <= d.posts.length - 2) this.collapseDeck(d); }
 
     // --- roofs lift when you are in a building, at its door, or aiming into it
     let inB = null;
     for (const B of this.buildings) {
       const here = Math.abs(p.x - B.x) < B.hx + 2.2 && Math.abs(p.z - B.z) < B.hz + 2.2, aim = p.aimPoint && Math.abs(p.aimPoint.x - B.x) < B.hx && Math.abs(p.aimPoint.z - B.z) < B.hz && Math.hypot(p.aimPoint.x - p.x, p.aimPoint.z - p.z) < 22;
       if (Math.abs(p.x - B.x) < B.hx && Math.abs(p.z - B.z) < B.hz) inB = B;
-      B.k = damp(B.k, here || aim ? 1 : 0, here || aim ? 9 : 5, dt);
+      // ...or standing behind it: the camera looks along -x and -z, so the roof stands in front of whoever is within about its own
+      // height beyond the far walls (a point at height y covers the floor 1.2247 y further on). The roof lifts for them too.
+      const dx = p.x - B.x, dz = p.z - B.z, hid = !B.border && Math.max(0, -B.hx - 0.6 - dx, -B.hz - 0.6 - dz) < Math.min(5.8, B.hx + 0.6 - dx, B.hz + 0.6 - dz);
+      B.k = damp(B.k, here || aim || hid ? 1 : 0, here || aim || hid ? 9 : 5, dt);
       const r = B.roof, k = B.k; if (B.roofDown || !r) continue; // (the roof has come down: destruct.js has it)
       r.visible = k < 0.97; r.position.y = WALL_H + k * k * 7; r.scale.set(1 - k * 0.25, Math.max(0.05, 1 - k), 1 - k * 0.25);
     }

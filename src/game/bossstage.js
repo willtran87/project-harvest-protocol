@@ -26,7 +26,11 @@ function pylon(g, mat, war, i) {
     for (let k = 0; k < 4; k++) { const a = k * 1.5708 + 0.78; b.box(P.metalD, 0.26, 1.5, 0.26, Math.cos(a) * 1.25, 0.75, Math.sin(a) * 1.25); }
   } else { // a sundae glass taller than the frame: fluted glass, three scoops, a wafer
     const cols = [0xff8ab0, 0xfff4d8, 0x9ad8c8, 0xffd84a, 0xc48aff, 0xff9a5a];
-    b.cyl(0xe8e8f0, 1.3, 1.45, 0.3, 12, 0, 0.15, 0); b.cyl(0xd8f0ff, 0.5, 0.9, 1.1, 10, 0, 0.85, 0); b.cyl(0xd8f0ff, 1.25, 0.55, 2.4, 12, 0, 2.6, 0); b.cyl(0xffffff, 1.32, 1.32, 0.12, 12, 0, 3.84, 0);
+    // tinted glass, not grey: the glass takes its scoop's colour, the layers inside show through it as bands, and the rim is lit
+    const tint = [0xffb8cf, 0xbfe8f0, 0xa8e0d0, 0xffe48a, 0xd8b8ff, 0xffc09a][i % 6], syrup = [0xe8507a, 0x6ab8d8, 0x4ab8a0, 0xe8a82a, 0x9a6ae0, 0xf07a3a][i % 6];
+    b.cyl(0xfaf3e4, 1.3, 1.45, 0.3, 12, 0, 0.15, 0); b.torus(syrup, 1.36, 0.05, 0, 0.3, 0); b.cyl(tint, 0.5, 0.9, 1.1, 10, 0, 0.85, 0);
+    b.cyl(syrup, 0.78, 0.55, 0.8, 12, 0, 1.8, 0); b.cyl(0xfff6e8, 1.02, 0.78, 0.8, 12, 0, 2.6, 0); b.cyl(tint, 1.25, 1.02, 0.8, 12, 0, 3.4, 0);
+    b.torus(0xffffff, 0.8, 0.045, 0, 2.2, 0); b.torus(0xffffff, 1.04, 0.045, 0, 3.0, 0); b.cyl(0xffffff, 1.32, 1.32, 0.12, 12, 0, 3.84, 0); b.gcyl(0xfff2c8, 1.4, 1.35, 1.35, 0.05, 12, 0, 3.8, 0);
     b.ball(cols[i % 6], 1.02, 1, 0, 4.2, 0, 1, 0.8, 1); b.ball(cols[(i + 2) % 6], 0.74, 1, 0.3, 4.9, 0.1, 1, 0.8, 1); b.ball(0xd8442f, 0.22, 0, 0.3, 5.5, 0.1);
     b.box(0xe8b060, 0.08, 1.3, 0.6, -0.5, 4.9, -0.2, 0, 0, 0.3);
   }

@@ -29,52 +29,13 @@ import { control, shoveK, slowMul } from './control.js';
 import { claimSurvivor, releaseSurvivor } from './vehicles-friendly.js'; // a survivor goes to whichever of the harvester and the recovery skiff reaches them first
 import { LOOK_DEF, buildLook, wayDrive, riderTick, crawlerBay } from './entries-veh.js'; // transports that bring a group in on an entrance run: their looks, and how they drive while on one
 
+import { HVEH_DEFS, HVEH_TABLE, HVEH } from '../data/enemy-defs.js';
+export { HVEH_DEFS, HVEH_TABLE, HVEH };
+
 const war = () => Theme.idx === 1;
 const hyp = Math.hypot;
 const O = { x: 0, z: 0 };
-const PAL = (mA, mB, wA, wB) => [{ A: mA, B: mB, M: 0x9a8f98 }, { A: wA, B: wB, M: 0x474c56 }];
 const CH = 0xff78dc; // the Chorus's colour (war)
-
-// weight: share of the renderer's frame budget (director.js). cost/threat: for the balance pass.
-export const HVEH_DEFS = {
-  v_carrier: { name: ['Lunch Wagon', 'Troop Carrier'], ai: 'vehicle', vehicle: 'carrier', hp: 620, speed: 6.2, turn: 1.9, radius: 1.9, scrap: 40, weight: 1, cost: 5, pal: PAL(0xfff2d8, 0xe2579a, 0x565c4a, 0xd8a020) },
-  v_crawler: { name: ['Banquet Roller', 'Siege Crawler'], ai: 'vehicle', vehicle: 'crawler', hp: 2600, speed: 2.3, turn: 0.55, radius: 2.5, scrap: 160, weight: 2, cost: 16, mini: true, pal: PAL(0xf2c8a0, 0xc8553d, 0x4a4f46, 0xd84a20) },
-  v_relay: { name: ['Music Van', 'Relay Truck'], ai: 'vehicle', vehicle: 'relay', hp: 520, speed: 5.4, turn: 1.8, radius: 1.7, scrap: 45, weight: 1, cost: 6, pal: PAL(0xd8f0ff, 0x7a5ad8, 0x4c4a58, 0xff78dc) },
-  v_harvest: { name: ['Tidy Cart', 'Harvester'], ai: 'vehicle', vehicle: 'harvest', hp: 1400, speed: 3.6, turn: 1.1, radius: 2.2, scrap: 110, weight: 1.5, cost: 10, mini: true, pal: PAL(0xfff6dc, 0x58b8a8, 0x54503e, 0xd0c020) },
-  v_bike: { name: ['Delivery Scooter', 'Outrider'], ai: 'vehicle', vehicle: 'bike', hp: 95, speed: 11.5, turn: 3.4, radius: 0.75, scrap: 14, weight: 0.5, cost: 2.5, small: true, pal: PAL(0xff8ab0, 0xfff2d8, 0x50545c, 0xffd020) },
-  v_gunship: { name: ['Kite Blimp', 'Gunship'], ai: 'vehicle', vehicle: 'gunship', fly: true, hp: 460, speed: 10.5, turn: 1.2, radius: 1.8, scrap: 60, weight: 1, cost: 8, pal: PAL(0xffd84a, 0xff8ab0, 0x484c58, 0xff4030) },
-  v_ram: { name: ['Hurry Truck', 'Ram Truck'], ai: 'vehicle', vehicle: 'ram', hp: 540, speed: 5.2, turn: 2.2, radius: 1.6, scrap: 42, weight: 1, cost: 6, pal: PAL(0xff9a4a, 0xfff2d8, 0x5a4a40, 0xff6a20) },
-  v_van: { name: ['Sweet Van', 'Dispenser Van'], ai: 'vehicle', vehicle: 'van', hp: 480, speed: 4.6, turn: 1.7, radius: 1.7, scrap: 44, weight: 1, cost: 6, pal: PAL(0xffc8e0, 0x9ad8ff, 0x4a5048, 0x8ad840) },
-};
-// For the mission-uses work and the balance pass. `threat` is in the balance sim's unit; `first` is a suggestion only.
-export const HVEH_TABLE = [
-  { id: 'v_bike', names: HVEH_DEFS.v_bike.name, weight: 0.5, threat: 3, first: 'm3', missions: ['m3', 'm4', 'm6', 'm8'], note: 'spawn in threes' },
-  { id: 'v_ram', names: HVEH_DEFS.v_ram.name, weight: 1, threat: 6, first: 'm4', missions: ['m4', 'm6', 'm8', 'm9'], note: 'needs walls or other hostiles nearby to be fun' },
-  { id: 'v_carrier', names: HVEH_DEFS.v_carrier.name, weight: 1, threat: 3, first: 'm2', missions: ['m2', 'm3', 'm4', 'm6', 'm7', 'm8', 'm9'], note: 'director entry type; threat is its cargo' },
-  { id: 'v_van', names: HVEH_DEFS.v_van.name, weight: 1, threat: 5, first: 'm4', missions: ['m4', 'm6', 'm7', 'm9'], note: 'respects swarmCap' },
-  { id: 'v_relay', names: HVEH_DEFS.v_relay.name, weight: 1, threat: 4, first: 'm6', missions: ['m6', 'm7', 'm8', 'm9'], note: 'threat scales with company' },
-  { id: 'v_gunship', names: HVEH_DEFS.v_gunship.name, weight: 1, threat: 7, first: 'm6', missions: ['m6', 'm8', 'm9'], note: 'open ground' },
-  { id: 'v_harvest', names: HVEH_DEFS.v_harvest.name, weight: 1.5, threat: 5, first: 'm7', missions: ['m7', 'm9'], note: 'mission centrepiece: stop it to save who is lying out' },
-  { id: 'v_crawler', names: HVEH_DEFS.v_crawler.name, weight: 2, threat: 16, first: 'm8', missions: ['m8', 'm9'], note: 'mini-boss / mission centrepiece' },
-];
-// Data for the balance pass.
-export const HVEH = {
-  carrier: { chance: 0.14, minTier: 1, min: 3, unloadAt: 21, ramp: 1.0, rampDmg: 16, giveUp: 16 },
-  crawler: { front: 0.35, rear: 1.6, track: 0.16, trackT: 6, lane: 26, ram: 34, mortar: 24 },
-  relay: { r: 14, buff: 1.25, mast: 0.35, stun: 1.6 },
-  harvest: { scoop: 22, bonus: 3, leave: 46 },
-  bike: { orbit: 11, mine: [6, 9], lasso: [9, 13], pull: 13, dmg: 8 },
-  gunship: { lane: 34, wid: 3.4, dmg: 22, every: [7, 10], crash: 40 },
-  ram: { len: 24, wid: 3.0, dmg: 30, crush: 70, stun: 2.4, exposed: 1.8 },
-  van: { every: [7, 9], batch: 4, charge: 1.5, interrupt: 0.12 },
-  // The solid hull of each ground vehicle, on top of its kit footprint (half the spec's wid and len): how far the bold pieces reach
-  // past it at the front (glacis, plough, scoop) and rear (exhausts), and how much wider they make it. Weights are VEH.mass (vehkit.js).
-  // A pair is [market, war] where the two layers' models differ (the Banquet Roller's rolling pin, the Ram Truck's plough). Measured off the models.
-  hull: {
-    carrier: { front: [0.05, 0.2], rear: 0.2, side: [1.18, 1.2] }, crawler: { front: [1.8, 1.2], rear: 0.85, side: 1.07 }, relay: { front: 0.1, rear: 0.1, side: [1.12, 1.25] },
-    harvest: { front: 1.5, rear: 0.1, side: 1.07 }, bike: { front: 0.15, rear: 0.3, side: [1.5, 1.9] }, ram: { front: [1.1, 1.5], rear: 0.1, side: 1.24 }, van: { front: 0.1, rear: 0.15, side: [1.3, 1.1] },
-  },
-};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Models. Forward is +z. One merged body, a wheel mesh per axle, and at most two moving parts.

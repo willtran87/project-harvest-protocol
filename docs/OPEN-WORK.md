@@ -5,10 +5,11 @@ checks, finale durations, entrances & `startAtBoss` on `m9`, war-layer sleeper-p
 `1024x640` layout, frame-freeze & zero-late-compile warm-up, gamepad outro skip, browser `HP_SEED` seeding,
 swallowed-comment, hot-loop, & WebGL/`PointLight` lint guards, exotic chassis/heads/tails, sprint/hustle movement tier,
 expanded ranged & 10 exotic spatial/physics weapons, 20 3D seasonings & Chef's Pairings, 46 back units, 29 dorsal
-mantles, zero-weight hats & kinetic banners, interactive hostile ordnance, Giraffe boss overhaul, chiaroscuro campaign
-chapters, Hub Journal + 76-entry Guest Book / Threat Index bestiary, Hub tradeoff previews, stereo score/voices, War
-Frame Bay, Hub & vignette perf budgets, fast software-GL CI + GitHub Pages deploy, and 100% `checkJs` across all 290
-`.js`/`.mjs` files).
+mantles, 38 zero-weight hats & 41 kinetic banners + 12 Signature Outfit Duos (`568` parts across `16` kinds), Hangar
+Photo Mode, interactive hostile ordnance, Giraffe boss overhaul, chiaroscuro campaign chapters, Hub Journal + 76-entry
+Guest Book / Threat Index bestiary, Hub tradeoff previews, stereo score/voices, War Frame Bay, Title/Hub/vignette perf
+budgets & lazy bundle chunking, `main.js` / `enemy-defs` / `world-shapes` / `target-grid` modular splits, fast
+software-GL CI + nightly `long` suite, and 100% `checkJs` across all 299 `.js`/`.mjs` files).
 
 ## Known gaps accepted for now
 

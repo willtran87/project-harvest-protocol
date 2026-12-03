@@ -118,7 +118,7 @@ export class Destruct {
       const geo = m.geometry, pos = geo.attributes.position, idx = geo.index, e = m.matrixWorld.elements, ox = e[12], oy = e[13], oz = e[14];
       const n = (idx ? idx.count : pos.count) / 3;
       for (let t = 0; t < n; t++) {
-        if (!first && ++since > 500) { since = 0; yield; }
+        if (!first && ++since > 200) { since = 0; yield; }
         const a = idx ? idx.getX(t * 3) : t * 3, b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
         if (a === b && b === c) continue;
         const ya = pos.getY(a) + oy, yb = pos.getY(b) + oy, yc = pos.getY(c) + oy;
@@ -185,7 +185,8 @@ export class Destruct {
         else { const a = t * 3; pos.setXYZ(a + 1, pos.getX(a), pos.getY(a), pos.getZ(a)); pos.setXYZ(a + 2, pos.getX(a), pos.getY(a), pos.getZ(a)); }
       }
       touched.add(geo);
-      const nm = new THREE.Mesh(out, m.material); nm.castShadow = m.castShadow; nm.receiveShadow = m.receiveShadow; nm.layers.mask = m.layers.mask; nm.frustumCulled = false;
+      out.computeBoundingSphere();
+      const nm = new THREE.Mesh(out, m.material); nm.castShadow = m.castShadow; nm.receiveShadow = m.receiveShadow; nm.layers.mask = m.layers.mask;
       if (!out.attributes.normal) grp.userData.glow = nm;
       grp.add(nm);
     }
@@ -231,6 +232,7 @@ export class Destruct {
     p.objs = null;
   }
   _sag(p) {
+    if (p.mesh) { p.mesh.visible = true; p._culled = false; }
     this._take(p);
     const g = this.game, fx = g.fx, s = this._sides(p), ang = Math.min(0.09, (p.sagAng || 0.045) * p.sagN);
     if (p.sagPose !== false && (s.fx || s.fz)) this._pose(p, s.fz, -s.fx, ang, p.x, p.y0, p.z, Math.min(0.12, 0.04 * p.sagN));
@@ -239,6 +241,7 @@ export class Destruct {
     if (p.onSag) p.onSag(p, p.lost);
   }
   _drop(p) {
+    if (p.mesh) { p.mesh.visible = true; p._culled = false; }
     const g = this.game, fx = g.fx, s = this._sides(p);
     this._take(p);
     p.state = 1; p.t = 0; p.s = s;
@@ -330,6 +333,7 @@ export class Destruct {
   _snap(c) {
     const g = this.game, fx = g.fx;
     c.live = false;
+    if (c.mesh) c.mesh.visible = true;
     // it lands on whatever is under it
     for (const p of c.pts) for (const e of g.enemies) if (e.alive && !e.isBoss && Math.hypot(e.x - p.x, e.z - p.z) < 1.4 + (e.radius || 0.6)) { if (!e._cab || this.t - e._cab > 1) { e._cab = this.t; g.damage(e, 22, { x: e.x, z: e.z, y: 1.5, kind: 'blast' }); control(e, 'slow', 2.2); } }
     for (let i = 1; i < c.pts.length; i += 2) { const p = c.pts[i]; if (this.horror) fx.sparks(p.x, 2.4, p.z, 4, 0x9ae8ff, 7); else if (fx._confetti) fx._confetti(p.x, 2.4, p.z, 4, 4); this.level._bit(p.x + rand(-0.4, 0.4), p.z + rand(-0.4, 0.4), rand(0.12, 0.2), this.horror ? 0x3a3a40 : [0xff8ab0, 0xfff0a0, 0x9ae8ff][i % 3]); }
@@ -398,13 +402,23 @@ export class Destruct {
     this.cracks.setMatrixAt(i, this._m);
     const cols = o.colors || [0xffffff];
     this.cracks.setColorAt(i, this._c.set(horror ? (onGround ? 0x0a0a0c : 0x121216) : onGround ? 0xb89a78 : [0xfffbe8, 0xff8ab0, 0xf2b632, cols[0]][i % 4]));
-    this.cracks.count = Math.min(CRACKS, this.crN); this.cracks.instanceMatrix.needsUpdate = true; if (this.cracks.instanceColor) this.cracks.instanceColor.needsUpdate = true;
+    this.cracks.count = Math.min(CRACKS, this.crN);
+    this.cracks.instanceMatrix.addUpdateRange(i * 16, 16);
+    this.cracks.instanceMatrix.needsUpdate = true;
+    if (this.cracks.instanceColor) {
+      this.cracks.instanceColor.addUpdateRange(i * 3, 3);
+      this.cracks.instanceColor.needsUpdate = true;
+    }
     if (!onGround) { this.crOwner[i] = o; (o._cr || (o._cr = [])).push(i); } else this.crOwner[i] = null;
   }
   _clearCracks(o) {
     if (!o._cr) return;
     this._m.makeScale(0, 0, 0);
-    for (const i of o._cr) if (this.crOwner[i] === o) { this.cracks.setMatrixAt(i, this._m); this.crOwner[i] = null; }
+    for (const i of o._cr) if (this.crOwner[i] === o) {
+      this.cracks.setMatrixAt(i, this._m);
+      this.cracks.instanceMatrix.addUpdateRange(i * 16, 16);
+      this.crOwner[i] = null;
+    }
     o._cr = null; this.cracks.instanceMatrix.needsUpdate = true;
   }
   // dented (1) and broken (2)
@@ -524,8 +538,24 @@ export class Destruct {
 
   // ------------------------------------------------------------------ per frame
   update(dt) {
-    const g = this.game, fx = g.fx, pl = g.player, horror = this.horror, w = this.world;
+    const g = this.game, fx = g.fx, pl = g.player, horror = this.horror, w = this.world, cam = g.cam || pl;
     this.t += dt;
+    if (cam && ((this._cullT = (this._cullT || 0) - dt) <= 0 || Math.abs(cam.x - (this._cx ?? 1e9)) > 12 || Math.abs(cam.z - (this._cz ?? 1e9)) > 12)) {
+      this._cullT = 0.2; this._cx = cam.x; this._cz = cam.z;
+      const cx = cam.x, cz = cam.z;
+      for (let i = 0; i < this.hung.length; i++) {
+        const p = this.hung[i];
+        if (p.state !== 0 || !p.mesh) continue;
+        const far = Math.abs(p.x - cx) > 72 + (p.hx || 0) || Math.abs(p.z - cz) > 72 + (p.hz || 0);
+        if (far && p.mesh.visible) { p.mesh.visible = false; p._culled = true; }
+        else if (!far && p._culled) { p.mesh.visible = true; p._culled = false; }
+      }
+      for (let i = 0; i < this.cables.length; i++) {
+        const c = this.cables[i];
+        if (!c.live || !c.mesh) continue;
+        c.mesh.visible = Math.abs(c.mesh.position.x - cx) < 70 && Math.abs(c.mesh.position.z - cz) < 70;
+      }
+    }
     if ((this.scanT -= dt) <= 0) { this.scanT = 0.6; if (w.obstacles.length > this.seen) this.adopt(); for (const c of this.cables) if (c.live && (!c.a.alive || !c.b.alive)) this._snap(c); }
     // delayed knocks: chain reactions arrive a beat later
     for (let i = this.queue.length - 1; i >= 0; i--) {

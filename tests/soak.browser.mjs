@@ -44,7 +44,7 @@ try {
     if (med > budget) fail(`median game step ${med.toFixed(1)} ms is over the ${budget} ms budget`); else console.log(`ok    median game step ${med.toFixed(1)} ms (budget ${budget})`);
   }
   const real = errors.filter((e) => e.startsWith('pageerror')); if (real.length) fail('page errors: ' + real.slice(0, 3).join(' | '));
-} catch (err) { fail('the test itself threw: ' + (err.stack || err.message)); }
+} catch (err) { fail('the test itself threw: ' + (err instanceof Error ? err.stack || err.message : String(err))); }
 await close(); if (site) await site.close();
 if (failed) { console.log(failed + ' soak check(s) failed'); process.exit(1); }
 console.log('soak ok');

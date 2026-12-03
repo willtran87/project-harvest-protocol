@@ -3,8 +3,8 @@
 The game stays plain JavaScript. TypeScript's checker reads it (JSDoc comments + `checkJs`); nothing is compiled, nothing
 in `src/types/` or in a JSDoc comment reaches the bundle.
 
-    npm run typecheck        all .js/.mjs files in src/ and tests/ (tsc --noEmit -p .); also the first entry of `npm test`
-    node tests/typecheck.mjs the same, with a count and a hint; fails on any error (about 6-18 s)
+    npm run typecheck        all .js/.mjs files in src/ and tests/ (tsc --noEmit -p .); also runs right after lint in `npm test`
+    node tests/typecheck.mjs the same, with a count and a hint; fails on any error (about 6-22 s)
     npm run typecheck:all    breakdown report across every file (never fails; --out=<file> keeps the full output)
 
 ## The rule
@@ -14,7 +14,7 @@ in `src/types/` or in a JSDoc comment reaches the bundle.
 
 ## Settings (tsconfig.json) and why
 
-- `checkJs: true`: every `.js` and `.mjs` file in `src/` and `tests/` (100%, 290 of 290) has opted in with `// @ts-check`
+- `checkJs: true`: every `.js` and `.mjs` file in `src/` and `tests/` (100%, 299 of 299) has opted in with `// @ts-check`
   and passes cleanly, so global `checkJs` is enabled and no new file can bypass the checker.
 - `strictNullChecks: true`: the bugs that started this were "a value never saved", "a list that does not exist", "a
   spawn option without `radius`". That is exactly what this setting reports.
@@ -52,7 +52,7 @@ in `src/types/` or in a JSDoc comment reaches the bundle.
 
 ## Stage 2 status and Stage 3 next steps
 
-Stage 2 is **complete** (`100%`, `290 of 290` `.js`/`.mjs` files in `src/` and `tests/` opted in with `// @ts-check`, `"checkJs": true` enabled in `tsconfig.json`, and `tests/types/contracts.mjs` active on `PART_LIST`, `PARTS`, `computeStats`, `MISSIONS`, `freshSave`/`migrate`, `ENTRY_TEXT`, `ENEMY_DEFS`, `ARCH_DEFS`, `HVEH_DEFS`, `BOSSES`, `MINI_BOSSES`, and `SQUADS`).
+Stage 2 is **complete** (`100%`, `299 of 299` `.js`/`.mjs` files in `src/` and `tests/` opted in with `// @ts-check`, `"checkJs": true` enabled in `tsconfig.json`, and `tests/types/contracts.mjs` active on `PART_LIST`, `PARTS`, `computeStats`, `MISSIONS`, `freshSave`/`migrate`, `ENTRY_TEXT`, `ENEMY_DEFS`, `ARCH_DEFS`, `HVEH_DEFS`, `BOSSES`, `MINI_BOSSES`, and `SQUADS`).
 
 Next (`docs/CODEBASE-PLAN.md`):
 1. Split large files by responsibility (one file per change, no behaviour change).

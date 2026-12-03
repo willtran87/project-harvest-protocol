@@ -110,9 +110,7 @@ export class BuildScreen {
       else if (t.closest('[data-b="rangereset"]')) this.rangeReset();
     });
     // the test range pays nothing and always comes back here
-    const app = this.app, end = app.endMission.bind(app), ab = app.abortMission.bind(app);
-    app.endMission = (r) => (app.rangeMode ? this.rangeExit() : end(r));
-    app.abortMission = () => (app.rangeMode ? this.rangeExit() : ab());
+    this.app.onRangeExit = () => this.rangeExit();
   }
   get on() { const a = this.app; return a.state === 'hub' && this.ui.hubState.tab === 'hangar' && !this.ui.dlg && !a.photo && !!document.getElementById('bleft'); }
   hs() { const h = this.ui.hubState; if (!h.b) h.b = { sel: null, hov: null, pin: null, sort: 'price', q: '', drawer: '', scroll: {}, kb: -1, hide: false, undo: [], base: null, outfit: null, ask: false, prop: null }; return h; }
@@ -346,7 +344,7 @@ export class BuildScreen {
     const { rail, mainHtml } = this._leftParts();
     hub.append(el(`<div class="panel bleft ${B.hide ? 'away' : ''}" id="bleft"><div class="brail">${rail}</div><div class="bmain">${mainHtml}</div></div>`));
     if (B.drawer) hub.append(el(this.drawerHtml()));
-    hub.append(el(`<div class="bright ${B.hide ? 'away' : ''}" id="bright"><div class="panel bdetail" id="bdetail"></div><div class="panel bsheet sheet" id="sheet"></div></div>`));
+    hub.append(el(`<div class="bright ${B.hide ? 'away' : ''} ${B.sx ? '' : 'mini'}" id="bright"><div class="panel bdetail" id="bdetail"></div><div class="panel bsheet sheet" id="sheet"></div></div>`));
     hub.append(el(`<div class="bhint ${B.drawer ? 'under' : ''}" id="bhint">${this._hintInner()}</div>`));
     hub.append(el(`<div class="bmark hidden" id="bmark"><i></i><span></span></div>`));
     hub.append(el(`<div class="btabs panel hidden" id="btabs"></div>`));
@@ -406,6 +404,12 @@ export class BuildScreen {
     const r = a.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, cw = c.offsetWidth, ch = c.offsetHeight;
     const right = hostR.right + 12 + cw < W;
     c.style.left = clamp(right ? hostR.right + 12 : hostR.left - cw - 12, 8, W - cw - 8) + 'px'; c.style.top = clamp(r.top, 8, H - ch - 8) + 'px'; c.classList.toggle('lft', !right);
+    // Never over the frame. Beside the parts panel it keeps to the top corner of the stage (the frame stands lower and further
+    // right); for the sheet it lies inside the right-hand column, under the lines it is talking about.
+    const besideParts = (c.dataset.at === '.bslots' || c.dataset.at === '#blist') && !!bl;
+    c.classList.remove('under'); c.style.width = '';
+    if (besideParts) c.style.top = clamp(hostR.top, 8, H - ch - 8) + 'px';
+    else if (br && br.classList.contains('mini')) { c.style.width = Math.round(hostR.width) + 'px'; const ch2 = c.offsetHeight; c.style.left = clamp(hostR.left, 8, W - hostR.width - 8) + 'px'; c.style.top = clamp(r.bottom + 10, 8, H - ch2 - 8) + 'px'; c.classList.add('under'); }
     for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat'); a.classList.add('tourat');
   }
   _fillLooks() { this._kickThumbs(); }
@@ -814,7 +818,7 @@ export class BuildScreen {
     for (const [k, n] of Object.entries(cur.sigs || {})) { const src = [P.head, P.core].find((x) => x.sigKey === k); tal.push(tr(voc(src ? src.sig : k) + (n > 1 ? ' ×2' : ''), voc(SIG_DESC[k] || ''), true)); }
     { const hs0 = P.head && headSig(P.head.id); if (hs0) tal.push(tr(hs0.n[ti], hs0.d[ti], true)); }
     for (const x of [P.arms, P.legs]) { const g = x && limbSig(x.id); if (g) tal.push(tr(g.n, voc(g.d[ti]), true)); }
-    for (const q of [cur.pairing, cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true));
+    for (const q of [cur.pairing, cur.outfitDuo, cur.optic && OPTIC[cur.optic], cur.reactor && REACTOR[cur.reactor], cur.wperk && WEIGHT_PERK[cur.wperk]]) if (q) tal.push(tr(q.n[ti], q.d[ti], true));
     const bSetMap = new Map((base.sets || []).map((q) => [q.t, q.n]));
     for (const x of cur.sets.filter((q) => q.n >= 2 && TRAITS[q.t])) {
       const prevN = bSetMap.get(x.t) ?? x.n;
@@ -890,7 +894,10 @@ export class BuildScreen {
     }
     const pg = B.spage === 'kit' ? 'kit' : 'num', nT = tal.length;
     const sheetAny = /** @type {any} */ (sheet);
-    const sheetHtml = `${head}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
+    // the sheet is a short summary (room to spare, one line per block) until asked for in full: the frame keeps half the screen
+    { const brx = document.getElementById('bright'); if (brx) brx.classList.toggle('mini', !B.sx); sheet.classList.toggle('mini', !B.sx); }
+    const sxBtn = `<button class="fbtn sxp ${B.sx ? 'on' : ''}" data-b="statsx" aria-expanded="${!!B.sx}" data-tip="${L('Show every number for this frame, or just the short summary.', 'Show the full stat sheet, or the short summary.')}">${B.sx ? L('Short summary ▴', 'Summary ▴') : L('All numbers ▾', 'Full stats ▾')}</button>`;
+    const sheetHtml = `${head}${sxBtn}<div class="spages"><button class="fbtn ${pg === 'num' ? 'on' : ''}" data-b="spage" data-v="num">${L('Numbers', 'Stats')}</button><button class="fbtn ${pg === 'kit' ? 'on' : ''}" data-b="spage" data-v="kit"><span class="lg">${L('Buttons and talents', 'Controls and talents')}</span><span class="sm">${L('Buttons, talents', 'Controls, talents')}</span>${nT ? ' · ' + nT : ''}</button></div>${capB}<div class="sv num">${mid}</div><div class="sv kit">${grp === 'style' ? '' : kitB}${traits}</div>${warn.map((x) => `<div class="warnbox">⚠ ${esc(x)}</div>`).join('')}`;
     const sameSheet = sheetAny._hpHtml === sheetHtml && sheetAny._hpGrp === grp && sheetAny._hpPg === pg;
     if (!sameSheet) {
       sheetAny._hpHtml = sheetHtml; sheetAny._hpGrp = grp; sheetAny._hpPg = pg; sheetAny._hpMarked = !!best;
@@ -1096,6 +1103,7 @@ export class BuildScreen {
       case 'tournext': if ((B.tour || 0) >= 2) { (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); } else B.tour = (B.tour || 0) + 1; ui.renderHub(); break;
       case 'tourskip': (s.tut || (s.tut = {})).hangarTour = true; app.saveNow(); ui.renderHub(); break;
       case 'spage': B.spage = v; this.sheet(); break;
+      case 'statsx': B.sx = !B.sx; app.audio.play('click'); this.fitT = 0; this.sheet(); { const nb = /** @type {HTMLElement | null} */ (document.querySelector('#sheet [data-b="statsx"]')); if (nb && e.detail === 0) nb.focus(); } break;
       case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(); break;
       case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k || ''; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
       case 'undo': if (B.undo.length) this.restore(B.undo.pop()); break;
@@ -1223,8 +1231,8 @@ export class BuildScreen {
       else if (slot === 'bl' || slot === 'br') { const i = slot === 'bl' ? 0 : 1; if (m.backAct) m.backAct(i); later(260, () => { if (m.backFire) m.backFire(1, i); }); later(520, () => { if (m.backFire) m.backFire(0.6, i); }); } // the pack opens and runs its mover
       else if (slot === 'tail') { if (m.tail) { m.tail.sweepT = 1; m.tail.actT = 1; m.tail.tip.getWorldPosition(v); if (fx) { fx.sparks(v.x, v.y, v.z, 5, G, 5); if (fx.ring) fx.ring(v.x, v.z, 0.2, 1.8, 0.24, G, 1.6, 0.2); } } app.audio.play('dash', { vol: 0.28, pitch: 1.35 }); }
       else if (slot === 'mantle') { if (m.mantle) { m.mantle.flareT = 1.2; m.mantle.root.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.2, 1.7, 0.24, G, 1.5, v.y + 0.35); } app.audio.play('shield', { vol: 0.28, pitch: 1.4 }); }
-      else if (slot === 'hat') { m.flP = 0.22; if (m.anim) m.anim.joyful(0.6); m.head.group.getWorldPosition(v); if (fx && !ti && fx._stars) fx._stars(v.x, v.y + 0.7, v.z, 4, 0.8); app.audio.play('chime', { vol: 0.25, pitch: 1.3 }); }
-      else if (slot === 'flair') { m.yawKick = 0.22; if (m.flairG) { m.flairG.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.15, 1.3, 0.22, G, 1.3, v.y + 1.2); } app.audio.play('dash', { vol: 0.22, pitch: 1.5 }); }
+      else if (slot === 'hat') { m.flP = 0.22; m._hatDemoT = 1.25; if (m.anim) m.anim.joyful(0.6); m.head.group.getWorldPosition(v); if (fx && !ti && fx._stars) fx._stars(v.x, v.y + 0.7, v.z, 4, 0.8); app.audio.play('chime', { vol: 0.25, pitch: 1.3 }); }
+      else if (slot === 'flair') { m.yawKick = 0.22; m._flairDemoT = 1.25; if (m.flairG) { m.flairG.getWorldPosition(v); if (fx && fx.ring) fx.ring(v.x, v.z, 0.15, 1.3, 0.22, G, 1.3, v.y + 1.2); } app.audio.play('dash', { vol: 0.22, pitch: 1.5 }); }
       else if (slot === 'core') { m.sq = 0.1; if (m.anim) m.anim.joyful(0.8); }
     } catch (e) { report('hangarUi:fitPose', e); /* pose only */ }
   }

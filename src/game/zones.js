@@ -266,7 +266,7 @@ export class Zones {
     if (z.gy === undefined) z.gy = this.game.levelAt ? this.game.levelAt(z.x, z.z) : 0; // the surface it lies on
     const S = z.team !== 1 && z.style ? STYLE[z.style] : null; z.S = S;
     z.color = z.team === 1 ? (z.type === 'snare' ? (this.horror ? 0xe050ff : 0xf09020) : this.horror ? 0xff2a2a : 0xff5a7a) : S ? S.c[this.ti] : (LOOK[z.type] || LOOK.slow)[this.ti]; // hostile zones are red, or amber/violet for snare fields
-    const rc = z.team === 0 ? OWN_RING : z.color; // the player's own patches are outlined in white
+    const rc = z.team === 0 ? OWN_RING : z.team === 1 && !this.horror && z.type !== 'snare' ? 0xff6a4a : z.color; // the player's own patches are outlined in white; a hostile market patch in the one danger coral of telegraph.js
     z.ring = fx.ring(z.x, z.z, z.r, z.r, z.t, rc, 1.6, 0.07, false);
     z.ring2 = fx.ring(z.x, z.z, z.r * 0.55, z.r * 0.55, z.t, rc, 0.9, 0.06, false);
     fx.decal(z.x, z.z, z.r * 0.95, S ? S.decal[this.ti] : z.type === 'burn' ? (this.horror ? 0x1a0e0a : 0xf2b632) : z.type === 'snare' ? (this.horror ? 0x221030 : 0x8a5218) : z.type === 'slow' ? (this.horror ? 0x16303a : 0x7a4c22) : z.type === 'pull' ? 0x2a1a44 : 0x2c5a30);
@@ -278,18 +278,50 @@ export class Zones {
   }
   _end(z) { for (const r of [z.ring, z.ring2]) if (r) { r.live = false; if (r.mesh) r.mesh.visible = false; } }
 
+  primeSentry(pal) {
+    if (this.game.bare || this.sentryMat) return;
+    const mat = toonMat();
+    if (mat.userData.char) mat.userData.char.value = 0.5;
+    this.sentryMat = mat;
+    this._sentryPool = [];
+    if (!pal) return;
+    const built = buildTurret(pal, mat);
+    built.group.scale.setScalar(0.62);
+    built.group.visible = false;
+    built.group.userData.dyn = true;
+    built.group.traverse((/** @type {any} */ m) => { if (m.isMesh) m.castShadow = true; });
+    this.game.scene.add(built.group);
+    this._sentryPool.push({ built, pal });
+  }
+
   // A stationary gun that covers a spot for a while.
   sentry(x, z, T, dmg, rate, pal) {
     const g = this.game;
     pal = pal || (g.player && g.player.mech && g.player.mech.pal) || { A: 0x5a6068, B: 0x3c4148, M: 0x2a2c32, G: 0xffd84a }; // no palette given: the player's own colours
-    const mat = toonMat();
-    if (mat.userData.char) mat.userData.char.value = 0.5;
-    const built = buildTurret(pal, mat);
-    built.group.scale.setScalar(0.62);
+    if (!this.sentryMat) {
+      this.sentryMat = toonMat();
+      if (this.sentryMat.userData.char) this.sentryMat.userData.char.value = 0.5;
+    }
+    if (!this._sentryPool) this._sentryPool = [];
+    let built = null;
+    for (let i = this._sentryPool.length - 1; i >= 0; i--) {
+      if (this._sentryPool[i].pal === pal) {
+        built = this._sentryPool.splice(i, 1)[0].built;
+        break;
+      }
+    }
+    if (!built) {
+      built = buildTurret(pal, this.sentryMat);
+      built.group.scale.setScalar(0.62);
+      built.group.userData.dyn = true;
+      built.group.traverse((/** @type {any} */ m) => { if (m.isMesh) m.castShadow = true; });
+      g.scene.add(built.group);
+    }
+    built.group.visible = true;
     built.group.position.set(x, 6, z);
-    built.group.traverse((/** @type {any} */ m) => { if (m.isMesh) m.castShadow = true; });
-    g.scene.add(built.group);
-    this.sentries.push({ x, z, t: T, dmg, rate, cd: 0.6, built, mat, y: 6, vy: 0, ang: 0, kick: 0, color: pal.G });
+    built.head.rotation.y = 0;
+    built.head.position.set(0, 1.2, 0);
+    this.sentries.push({ x, z, t: T, dmg, rate, cd: 0.6, built, pal, y: 6, vy: 0, ang: 0, kick: 0, color: pal.G });
     g.fx.ring(x, z, 0.3, 2.2, 0.3, pal.G, 2, 0.1);
   }
 
@@ -305,10 +337,15 @@ export class Zones {
   }
 
   // A defeated market frame pops into its dish. Walk over it to collect the coins and a small treat.
-  dish(e, value) {
+  dish(e, value, fastOnly = false) {
     const g = this.game, fx = g.fx, m = e.mech;
-    const coreId = m && m.loadout ? m.loadout.core : 'core_std';
-    const T = dishOf(coreId, m ? m.pal : undefined), mat = T.mat, grp = lite(T.grp); // the plate of this kind, made once (below): this is a copy that shares its geometry
+    let coreId = m && m.loadout ? m.loadout.core : 'core_std';
+    let pal = m ? m.pal : undefined;
+    if (fastOnly) {
+      const key = coreId + '|' + (pal ? Object.keys(pal).sort().map((k) => pal[k]).join(',') : '');
+      if (!DISH.has(key)) { coreId = 'core_std'; pal = undefined; }
+    }
+    const T = dishOf(coreId, pal), mat = T.mat, grp = lite(T.grp); // the plate of this kind, made once (below): this is a copy that shares its geometry
     const k = (e.def && e.def.scale ? e.def.scale : 1) * (e.isPlayer ? 1.5 : e.def && e.def.elite ? 1.7 : 1.25);
     grp.position.set(e.x, 0, e.z); grp.scale.setScalar(0.01);
     g.scene.add(grp);
@@ -495,8 +532,12 @@ export class Zones {
         HP.top.rotation.y += dt * (1.4 + prog * 7.5);
         HP.top.position.y = HP.baseY + prog * 0.38 + Math.sin(h.age * 4) * 0.04;
         if (h.tag) {
-          h.tag.label[0] = prog > 0.02 ? `Hot table · ${pct}%` : 'Hot table · stand here for treats';
-          h.tag.label[1] = prog > 0.02 ? `SYNCING UPLINK · ${pct}%` : 'SUPPLY UPLINK · HOLD FOR DROP';
+          const showPct = prog > 0.02;
+          if (h._lastPct !== pct || h._lastShow !== showPct) {
+            h._lastPct = pct; h._lastShow = showPct;
+            h.tag.label[0] = showPct ? `Hot table · ${pct}%` : 'Hot table · stand here for treats';
+            h.tag.label[1] = showPct ? `SYNCING UPLINK · ${pct}%` : 'SUPPLY UPLINK · HOLD FOR DROP';
+          }
         }
         if (h.pulse <= 0) { h.pulse = inside ? 0.3 : 0.9; fx.ring(h.x, h.z, inside ? h.r * (1 - prog) + 0.3 : 0.4, inside ? 0.3 : h.r, 0.45, c, 2, h.gy + 0.12); if (!inside) fx.beam(h.x, h.gy, h.z, h.x, h.gy + 12, h.z, c, 0.18, 0.45, 1.4); }
         if (h.p >= 3.5 || h.t <= 0) {
@@ -616,7 +657,8 @@ export class Zones {
       if (s.t < 2 && Math.random() < dt * 10) fx.sparks(s.x, 1, s.z, 2, s.color, 5);
       if (s.t <= 0) {
         fx.explosion(s.x, 0.8, s.z, 1.4, { shake: 0.2 });
-        g.scene.remove(grp); grp.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); s.mat.dispose();
+        grp.visible = false;
+        (this._sentryPool || (this._sentryPool = [])).push({ built: s.built, pal: s.pal });
         this.sentries.splice(i, 1);
       }
     }
@@ -640,7 +682,12 @@ export class Zones {
   dispose() {
     const g = this.game;
     for (const z of this.list) this._end(z);
-    for (const s of this.sentries) { g.scene.remove(s.built.group); s.built.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); s.mat.dispose(); }
+    for (const s of this.sentries) { g.scene.remove(s.built.group); s.built.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
+    if (this._sentryPool) {
+      for (const s of this._sentryPool) { g.scene.remove(s.built.group); s.built.group.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
+      this._sentryPool.length = 0;
+    }
+    if (this.sentryMat) { this.sentryMat.dispose(); this.sentryMat = null; }
     for (const o of this.orbs) this._untag(o.tag);
     for (const b of this.bits) this._untag(b.tag);
     for (const p of this.pads) { if (p.m) g.scene.remove(p.m); this._untag(p.tag); }

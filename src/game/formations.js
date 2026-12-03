@@ -1390,7 +1390,6 @@ export class Formations {
     { const r = FORM.face * dt;
       for (const sq of this.T.all) { const st = sq.fstate; if (!sq.tpl || sq.broken || sq.ax === undefined || (st !== 'hold' && st !== 'locked' && st !== 'tell')) continue;
         for (const m of sq.members) { if (!m.alive || !m.slot || m.slot.sq !== sq || m.slot.role === 'flank' || m.mv || m.stunT > 0 || hyp(m.vx || 0, m.vz || 0) > 1.5) continue; m.heading += clamp(angDiff(m.heading, sq.fa), -r, r); } } }
-    this._draw();
     if (this.dbg && (this.dbgT = (this.dbgT || 0) - dt) <= 0) { this.dbgT = 0.4; this.dbg.textContent = this.readout(); }
   }
 

@@ -152,7 +152,7 @@ export class Ways {
   // built with the level: every prop and fixture a method can show. A method with nowhere to happen on this level drops out here.
   setup() {
     if (this.ready) return; this.ready = true;
-    for (const m of [...this.methods.values()]) { try { if (m.setup) m.setup(this); } catch (err) { this.stats.skipped[m.id] = String((err && err.message) || err); this.methods.delete(m.id); } }
+    for (const m of [...this.methods.values()]) { try { if (m.setup) m.setup(this); } catch (err) { this.stats.skipped[m.id] = err instanceof Error ? err.message : String(err); this.methods.delete(m.id); } }
   }
   // ---- pooled props ----
   // (pooled props are marked keepOutside/dyn: props in passing, not part of the level; tests/supports.browser.mjs and destruct.js skip them)

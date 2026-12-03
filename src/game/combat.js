@@ -14,6 +14,7 @@ import { rmProjStep, startBolasWrap, ruptureCanister, embedBunker, applySmartBou
 import { seasonHitFactor, seasonMarkTick, seasonOnKill, fireEncoreBurst, seasonImpactFx } from './seasonfx.js';
 import { ewOnProjHit, ewLobLand, ewBattleTick } from './exoticweapons.js';
 import { epStep, epObstacleHit, epClusterPop, epOnReflectedHit, epStickPip, epLobStep } from './enemyproj.js';
+import { TargetGrid } from './target-grid.js';
 
 // riders a blast hands to everything inside it (combat._aoeStatus)
 const aoeRider = (p) => p.weak || p.slow || p.shred || p.spread || p.status || p.stun || p.lock || p.crunch || p.glaze || p.modMarkN || p.modId;
@@ -193,6 +194,8 @@ export class Projectiles {
     this.aim = null; // landing rings for the player's lobbed weapons (made on first use)
     /** @type {Set<any>[]} */
     this._setPool = [];
+    this.enemyGrid = new TargetGrid();
+    this.playerShotGrid = new TargetGrid();
   }
 
   _takeSet() {
@@ -439,6 +442,7 @@ export class Projectiles {
     const g = this.game, fx = g.fx, world = g.world;
     const list = this.list;
     if (this.reels && this.reels.length) this._reelTick(dt); // harpooned frames being dragged in
+    let gridBuilt = false;
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
       if (p.dead) { list[i] = list[list.length - 1]; list.pop(); continue; }
@@ -485,7 +489,7 @@ export class Projectiles {
       const dx = p.vx / spdNow, dz = p.vz / spdNow;
       if (p.ghost) { p.x += dx * step; p.z += dz * step; this._trail(p, dx, dz, dt); continue; } // the look of an instant shot (ghost): it flies the line, hits nothing
       let hitT = step, hitOb = null, hitTarget = null;
-      const od = p.gy > 2.2 ? step : world.rayHit(p.x, p.z, dx, dz, step); // shots from up on a bridge clear what stands on the ground
+      const od = world.rayHit(p.x, p.z, dx, dz, step, p.gy > 2.2 ? p.gy + 1.15 : 0); // shots from up on a bridge clear ground cover while stopping on tall towers
       if (od < step) { hitT = od; hitOb = world.ray.ob; }
       // seam (cmb-squads, formations.js): a linked shield wall stops a straight shot that meets it from the front. The shot lands on the nearest linked bearer as a frontal hit (lobs are not asked: they go over)
       let wallE = null; if (p.team === 0 && !(p.gy > 2.2) && g.tactics && g.tactics.wallHit) { const wb = g.tactics.wallHit(p.x, p.z, dx, dz, hitT); if (wb) { hitT = wb.t; wallE = wb.e; hitOb = null; } }
@@ -499,10 +503,16 @@ export class Projectiles {
       }
       const targets = p.team === 0 ? g.enemyTargets : g.allyTargets;
       const pr = p.kind === 'flame' ? 0.3 + (1 - p.life / p.life0) * 0.9 : p.r;
-      for (let j = 0; j < targets.length; j++) {
-        const t = targets[j];
-        if (!t.alive || t.untargetable || t === p.skip || (p.hitSet && p.hitSet.has(t)) || (p.crushSet && p.crushSet.has(t))) continue; // skip: the target a cluster shell burst on (its fragments fly outward)
-        if (t.covered && p.gy > 2.2) continue; // under a bridge: cover from what is up on it
+      let cand = targets;
+      if (p.team === 0 && targets.length > 10) {
+        if (!gridBuilt) { this.enemyGrid.build(targets); gridBuilt = true; }
+        const ex = p.x + dx * hitT, ez = p.z + dz * hitT;
+        cand = this.enemyGrid.queryBox(Math.min(p.x, ex) - pr, Math.min(p.z, ez) - pr, Math.max(p.x, ex) + pr, Math.max(p.z, ez) + pr);
+      }
+      for (let j = 0; j < cand.length; j++) {
+        const t = cand[j];
+        if (!t.alive || t.untargetable || t === p.skip || (p.hitSet && p.hitSet.has(t)) || (p.crushSet && p.crushSet.has(t))) continue;
+        if (t.covered && p.gy > 2.2) continue;
         const tx = t.x - p.x, tz = t.z - p.z;
         const u = clamp(tx * dx + tz * dz, 0, hitT);
         const cx = tx - dx * u, cz = tz - dz * u;
@@ -669,6 +679,7 @@ export class Projectiles {
       }
     }
     ewBattleTick(g, dt);
+    if (g.remains) this.playerShotGrid.buildShots(list, 0);
     this._aimRings();
     this._draw();
   }

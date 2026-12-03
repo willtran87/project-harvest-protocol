@@ -26,7 +26,7 @@ export async function runAll({ lights = false, missions = 'm1,m5', layers = 'coz
       try {
         await page.evaluate(installProbe, { lights });
         r = await page.evaluate(runScenario, { theme, id, full: !!arg('full', false), k: +arg('k', k) });
-      } catch (e) { r = { err: 'the run threw: ' + String(e.stack || e.message).slice(0, 500) }; }
+      } catch (e) { r = { err: 'the run threw: ' + (e instanceof Error ? e.stack || e.message : String(e)).slice(0, 500) }; }
       r.theme = theme; r.id = id; r.pageErrors = errors.filter((e) => e.startsWith('pageerror')).slice(0, 5);
       out.push(r);
       await close();

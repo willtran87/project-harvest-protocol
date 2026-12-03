@@ -199,7 +199,20 @@ try {
       // Let visible weapon thumbnails finish initial fill before steady-browsing measurement.
       await sleep(450);
 
-      // Measure fast-path non-visual (ml) and handheld weapon (wl) preview swaps.
+      // Measure fast-path non-visual (dash), 3D weapon-mod (ml), and handheld weapon (wl) preview swaps.
+      __hp.app.ui.hubState.group = 'tuning';
+      __hp.app.ui.hubState.slot = 'dash';
+      __hp.app.ui.renderHub();
+      const dashIds = (__hp.app.ui.build.list || []).filter((x) => !x.eq).slice(0, 3).map((x) => x.id);
+      let nonVisMax = 0;
+      for (const id of dashIds) {
+        const t0 = performance.now();
+        __hp.app.previewPart('dash', id);
+        nonVisMax = Math.max(nonVisMax, performance.now() - t0);
+      }
+      __hp.app.previewPart(null);
+
+      __hp.app.ui.hubState.group = 'weapons';
       __hp.app.ui.hubState.slot = 'ml';
       __hp.app.ui.renderHub();
       const modIds = (__hp.app.ui.build.list || []).filter((x) => !x.eq).slice(0, 3).map((x) => x.id);
@@ -260,15 +273,16 @@ try {
         worst: +(sorted[sorted.length - 1] || 0).toFixed(1),
         over34: sorted.filter((x) => x > 34).length,
         over50: sorted.filter((x) => x > 50).length,
+        nonVisMax: +nonVisMax.toFixed(2),
         modMax: +modMax.toFixed(2),
         weapMax: +weapMax.toFixed(2),
       };
     }, skin);
 
     check(
-      res.modMax <= 3 && res.weapMax <= SWAP_MS,
-      `${skin} fast-path previewPart: non-visual max ${res.modMax} ms (<= 3 ms), weapon max ${res.weapMax} ms (<= ${SWAP_MS} ms)`,
-      `${skin} fast-path previewPart over budget: non-visual ${res.modMax} ms, weapon ${res.weapMax} ms (budget <= ${SWAP_MS} ms)`
+      res.nonVisMax <= 3 && res.modMax <= SWAP_MS && res.weapMax <= SWAP_MS,
+      `${skin} fast-path previewPart: non-visual max ${res.nonVisMax} ms (<= 3 ms), mod max ${res.modMax} ms, weapon max ${res.weapMax} ms (<= ${SWAP_MS} ms)`,
+      `${skin} fast-path previewPart over budget: non-visual ${res.nonVisMax} ms (<= 3 ms), mod ${res.modMax} ms, weapon ${res.weapMax} ms (budget <= ${SWAP_MS} ms)`
     );
     check(
       res.median <= MED_MS && res.over50 <= ALLOW,
@@ -346,7 +360,7 @@ try {
   check(!realErr.length, '0 page errors', 'page errors: ' + realErr.slice(0, 3).join(' | '));
 } catch (err) {
   bad++;
-  console.log('FAIL  hub-budget threw: ' + (err.stack || err.message));
+  console.log('FAIL  hub-budget threw: ' + (err instanceof Error ? err.stack || err.message : String(err)));
 }
 
 await close();

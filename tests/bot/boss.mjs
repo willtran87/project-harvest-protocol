@@ -23,7 +23,7 @@ for (const id of ids.split(',')) for (const mode of modes.split(',')) for (let i
 const out = []; let ji = 0, failed = 0;
 try {
   await Promise.all(Array.from({ length: Math.min(PAR, jobs.length) }, async () => {
-    while (ji < jobs.length) { const j = jobs[ji++]; let p = null; try { p = await mk(); out.push(await p.evaluate((o) => /** @type {any} */ (window).__boss(o), j)); } catch (e) { out.push({ ...j, state: 'error', errs: [String(e.message).slice(0, 200)] }); } finally { if (p) await p.close().catch(() => {}); } }
+    while (ji < jobs.length) { const j = jobs[ji++]; let p = null; try { p = await mk(); out.push(await p.evaluate((o) => /** @type {any} */ (window).__boss(o), j)); } catch (e) { out.push({ ...j, state: 'error', errs: [(e instanceof Error ? e.message : String(e)).slice(0, 200)] }); } finally { if (p) await p.close().catch(() => {}); } }
   }));
   out.sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }) || String(a.mode).localeCompare(String(b.mode)));
   if (raw) for (const r of out) console.log(JSON.stringify(r));

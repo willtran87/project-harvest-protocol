@@ -40,14 +40,30 @@ export function buildTag(build, visible) {
     b.style.cssText = `font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;padding:2px 12px;` + (war ? 'color:#3ddc84;background:transparent;border:1px solid #3ddc84;border-radius:2px' : 'color:#fff;background:#d9482f;border:2px solid #6b4a3a;border-radius:999px');
   };
   dress();
-  setInterval(() => {
-    let on = false; try { on = !!visible(); } catch { on = false; } dress(); el.style.display = on ? 'flex' : 'none';
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    let on = false; try { on = !!visible(); } catch { on = false; }
+    dress();
+    el.style.display = on ? 'flex' : 'none';
     if (!on) return;
     // a tall pause card (the guide, the settings) reaches the corner on a small window: the tag stands down rather than sit on its buttons
     const r = el.getBoundingClientRect(); let hit = false;
     for (const c of document.querySelectorAll('.overlay .card')) { const q = c.getBoundingClientRect(); if (q.left < r.right + 8 && r.left < q.right && q.top < r.bottom && r.top - 8 < q.bottom) hit = true; }
     el.style.visibility = hit ? 'hidden' : 'visible';
-  }, 400);
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(sync); };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', schedule);
+    if (window.MutationObserver) {
+      const mo = new MutationObserver(schedule);
+      if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+      const sr = document.getElementById('screenroot'), ov = document.getElementById('overlayroot');
+      if (sr) mo.observe(sr, { childList: true });
+      if (ov) mo.observe(ov, { childList: true });
+    }
+  }
+  sync();
   return el;
 }
 const skinIsWar = () => typeof document !== 'undefined' && !!document.body && document.body.dataset.theme === 'horror';

@@ -7,6 +7,7 @@ const thImg = (id, paint, cls) => { const u = thumb(id, paint); return u ? `<img
 import './style.css';
 import './transitions.css';
 import './title.css';
+import './menu-polish.css';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
@@ -18,15 +19,31 @@ import { fmtTime, clamp } from '../core/util.js';
 import { modWeapon } from '../mech/extras-data.js';
 import { dashName } from '../mech/frame-data.js';
 import { BIND_ACTIONS, DEFAULT_BINDS, SAVE_STATUS, slotInfo, currentSlot } from '../core/save.js';
-import { vehiclesOf } from '../game/vehkit.js';
 import { inkCss } from '../game/marks.js';
 import { BuildScreen } from './hangar-ui.js';
 import { vocFor } from './voc-data.js';
 import { ordersScreen, ordersAction, installNav, lastMission, ask, warmOrderPics } from './orders.js';
-import { journalScreen, journalAction } from './journal.js';
 import { HudX, hudSettingsHtml } from './hudx.js';
 import { bossHud } from './bossbar.js';
 import { rebindPad, PAD_DEFAULTS } from '../core/input.js';
+
+/** @type {typeof import('./journal.js') | null} */
+let _journalMod = null;
+/** @type {Promise<typeof import('./journal.js')> | null} */
+let _journalP = null;
+function loadJournal() {
+  if (_journalMod) return Promise.resolve(_journalMod);
+  if (!_journalP) {
+    _journalP = Promise.all([
+      import('./journal.js'),
+      import('../gfx/still-life.js').then((S) => S.ensureStillLifeChapter('all')),
+    ]).then(([J]) => {
+      _journalMod = J;
+      return J;
+    });
+  }
+  return _journalP;
+}
 
 /** @param {string} html @returns {HTMLElement} */
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
@@ -144,7 +161,6 @@ export class UI {
   /** @type {string} */ _lastHubTheme = '';
   /** @type {boolean} */ _journalFromTitle = false;
   /** @type {any} */ _cineT;
-  /** @type {any} */ _bleedT;
   /** @type {any} */ _audPrevT;
   /** @type {any} */ _warmOrdT;
   /** @type {number | undefined} */ _slTickAt;
@@ -156,7 +172,6 @@ export class UI {
   /** @type {string} */ buffKey = '';
   /** @type {any} */ _ha = {};
   /** @type {any} */ _mapBake = null;
-  /** @type {any} */ tut = null;
   /** @type {any} */ _goal = null;
   /** @type {any} */ _goalEl = null;
   /** @type {number} */ _gpT = 0;
@@ -164,6 +179,9 @@ export class UI {
   /** @type {number} */ _psT = 0;
   /** @type {any} */ wingEl = null;
   /** @type {boolean} */ _wasPaused = false;
+  /** @type {Array<(game: any) => void>} */ onShowHud = [];
+  /** @type {Array<(kind: 'title' | 'hub') => (() => void) | null>} */ _aroundRedraw = [];
+  /** @type {((now: number) => void) | null} */ _navTick = null;
   constructor(app) {
     this.app = app;
     this.root = /** @type {HTMLElement} */ (document.getElementById('ui'));
@@ -223,7 +241,18 @@ export class UI {
     const a = t.dataset.a || '', v = t.dataset.v || '', app = this.app;
     app.audio.init();
     if (ordersAction(this, a, v, t)) return; // mission list: locked rows, difficulty, launch feedback (ui/orders.js)
-    if (journalAction(this, a, v, t)) return;
+    if (a === 'titlejournal') {
+      loadJournal().catch(() => {});
+      app.audio.play('doorIn');
+      this._journalFromTitle = true;
+      this.doorTransition('journal-in', () => {
+        app.titleFade = 1;
+        app.px.fx.fade = 1;
+        app.gotoHub('journal');
+      });
+      return;
+    }
+    if (_journalMod && _journalMod.journalAction(this, a, v, t)) return;
     app.audio.play('click');
     switch (a) {
       case 'start': app.startGame(); break;
@@ -730,6 +759,7 @@ export class UI {
 
   // ---------------- title ----------------
   showTitle(fromIntro = false, returning = false) {
+    const afterRedraw = this._aroundRedraw.map((fn) => fn('title'));
     const s = this.app.save, ti = Theme.idx;
     this._lastHubTab = '';
     this.clearScreen();
@@ -787,6 +817,7 @@ export class UI {
         </div>
         <div class="foot">${(() => { const k = this.keys(); return `<span class="fk"><kbd>${esc(k.up + k.left + k.down + k.right)}</kbd> move</span><span class="fk"><kbd>LMB/RMB</kbd> ${L('utensils', 'weapons')}</span><span class="fk"><kbd>${esc(k.dash)}</kbd> dash</span><span class="fk fk-ext"><kbd>${esc(k.special)}</kbd> special</span><span class="fk fk-ext"><kbd>${esc(k.packL)}/${esc(k.packR)}</kbd> ${L('packs', 'units')}</span><span class="fk fk-ext"><kbd>${esc(k.vent)}</kbd> ${L('cool off', 'vent')}</span><span class="fk fk-spin">↻ ${L('drag to spin', 'drag frame')}</span>`; })()}</div>
       </div>`));
+    for (const r of afterRedraw) if (r) r();
   }
 
   // ---------------- staging ----------------
@@ -803,8 +834,15 @@ export class UI {
   // the district the opening pass is crossing
   cineLabel(text) { const l = this._cineLabEl || (this._cineLabEl = this.cineEl.querySelector('.lab')); if (!l) return; l.textContent = text || ''; if (l.classList.contains('in')) { const a = l.getAnimations && l.getAnimations()[0]; if (a) { a.currentTime = 0; a.play(); } else { l.classList.remove('in'); requestAnimationFrame(() => l.classList.add('in')); } } else l.classList.add('in'); }
   cineCut() { if (this.app.hold) return; const sh = this._shutterEl || (this._shutterEl = this.cineEl.querySelector('.shutter')); if (sh) this._kick(sh, 'cut'); }
-  // the war layer shows in the corners of the page for a blink
-  bleed() { this.root.classList.add('bleed'); clearTimeout(this._bleedT); this._bleedT = setTimeout(() => this.root.classList.remove('bleed'), 150); }
+  hideHubPanelsForLaunch() {
+    this.screen.querySelectorAll('.topbar, #bleft, #sheet, .left.orders, .right.odetail, .ocard, .ocol, .obar, .bgo').forEach((n) => {
+      if (n instanceof HTMLElement) {
+        n.style.transition = 'transform 0.2s ease, opacity 0.2s';
+        n.style.opacity = '0';
+        n.style.pointerEvents = 'none';
+      }
+    });
+  }
   showPhoto() {
     this.ghostHub(true);
     this.clearScreen();
@@ -823,19 +861,21 @@ export class UI {
   showHub(tab) {
     if (tab) this.hubState.tab = tab;
     const s = this.app.save;
-    if (!this.hubState.mission || !MISSIONS.find((m) => m.id === this.hubState.mission)) { const lm = lastMission(), li = MISSIONS.findIndex((m) => m.id === lm); this.hubState.mission = li >= 0 && this.unlocked(li) && this.app.save.missions[this.app.nextMissionId()]?.cleared ? lm : this.app.nextMissionId(); } // a fresh order comes first; once all are served, the last one looked at
+    if (!this.hubState.mission || !MISSIONS.find((m) => m.id === this.hubState.mission)) { const lm = lastMission(), li = MISSIONS.findIndex((m) => m.id === lm); this.hubState.mission = li >= 0 && this.unlocked(li) && s.missions[this.app.nextMissionId()]?.cleared ? lm : this.app.nextMissionId(); } // a fresh order comes first; once all are served, the last one looked at
     installNav(this);
     this.renderHub();
   }
   unlocked(i) { return i === 0 || !!this.app.save.missions[MISSIONS[i - 1].id]?.cleared; }
 
   renderHub() {
+    const afterRedraw = this._aroundRedraw.map((fn) => fn('hub'));
     const app = this.app, s = app.save, hs = this.hubState, ti = Theme.idx;
     const prevTab = this._lastHubTab, prevTheme = this._lastHubTheme;
     if (hs.tab === 'hangar' && prevTab === 'hangar' && prevTheme === Theme.name && this.screen.querySelector('#bleft') && !this.screen.querySelector('#photobar')) {
       const sc = document.getElementById('hubscrap'); if (sc) sc.innerHTML = `<i class="coin"></i>${s.scrap.toLocaleString()} <small>${esc(w('scrap'))}</small>`;
       const zm = this.screen.querySelector('.topbar [data-a="zoom"] .tbl'); if (zm) zm.textContent = 'Magnify' + (app.px.inspect > 1 ? ' ' + app.px.inspect + 'x' : '');
       this.build.refresh();
+      for (const r of afterRedraw) if (r) r();
       return;
     }
     const swap = !app.hold && (prevTab !== hs.tab || prevTheme !== Theme.name);
@@ -867,7 +907,12 @@ export class UI {
       this.build.render(hub); // the build screen: parts, stats, outfits (hangar-ui.js)
     } else if (hs.tab === 'journal') {
       const t = document.createElement('template');
-      t.innerHTML = journalScreen(this);
+      if (_journalMod) {
+        t.innerHTML = _journalMod.journalScreen(this);
+      } else {
+        t.innerHTML = `<div class="panel" style="margin:auto;padding:24px 32px">${esc(ti ? 'MOUNTING CHRONICLE…' : 'Opening the Recipe Book…')}</div>`;
+        loadJournal().then(() => { if (this.hubState.tab === 'journal' && this.app.state === 'hub') this.renderHub(); }).catch(() => {});
+      }
       hub.append(...t.content.children);
     } else {
       // the mission list: rows, level preview, who you will meet, difficulty and the build summary (ui/orders.js)
@@ -884,11 +929,12 @@ export class UI {
         this.build.fitT = 0.45;
       }
       clearTimeout(this._warmOrdT);
-      this._warmOrdT = setTimeout(() => { try { warmOrderPics(this); } catch (e) { /* idle warm only */ } }, 1800);
+      this._warmOrdT = setTimeout(() => { try { warmOrderPics(this); loadJournal().catch(() => {}); } catch (e) { /* idle warm only */ } }, 1800);
     }
     if (swap) hub.classList.add('hub-swap');
     if (enter) hub.classList.add('hub-enter');
     if (swap || enter) setTimeout(() => { if (hub.isConnected) hub.classList.remove('hub-swap', 'hub-enter'); }, 340);
+    for (const r of afterRedraw) if (r) r();
   }
 
   _renderSheet(previewId) { this.build.sheet(previewId); } // the stat sheet lives with the build screen (hangar-ui.js)
@@ -907,7 +953,10 @@ export class UI {
     else if (last && last.win && last.par) lines.push(T('Served hot and ahead of time. The regulars noticed.', 'Last sortie: under par time.'));
     else if (last && last.win && last.hp < 0.3) lines.push(T('You came back looking like a dropped trifle. Maybe something sturdier?', 'Last sortie: hull below 30% at extraction. Consider more armour.'));
     if (S.kit) lines.push(T('Head and body from the same animal. It suits you, and it is worth a little extra health.', 'Matched head and core. Full-kit bonus active.'));
-    if (s.loadout.hat === 'f_tabs_headphones') lines.push(T('Those ear-cups look remarkably familiar. Do not chew the cord.', 'C3 headset detected. Stay off my channel.'));
+    if (S.outfitDuo) lines.push(T(`${S.outfitDuo.n[0]}! Now that is a proper matching costume.`, `Signature rig ${S.outfitDuo.n[1]} logged. Distinct silhouette.`));
+    else if (s.loadout.hat === 'f_tabs_headphones') lines.push(T('Those ear-cups look remarkably familiar. Do not chew the cord.', 'C3 headset detected. Stay off my channel.'));
+    else if (s.loadout.hat === 'h_dimmadome' || s.loadout.hat === 'h_scoop_tower' || s.loadout.hat === 'h_dish_stack') lines.push(T('Duck under the awning on your way out — that lid is practically upstairs.', 'Vertical clearance warning on current headgear. Mind the gantry.'));
+    else if (s.loadout.flair === 'f_tube_man' || s.loadout.flair === 'f_vip_arrow' || s.loadout.flair === 'f_ferris_wheel') lines.push(T('Nobody in the whole market is going to miss you coming down the lane.', 'High-profile dorsal standard fitted. Subtlety set to zero.'));
     else if (s.loadout.hat && s.loadout.hat !== 'h_none' && s.loadout.flair && s.loadout.flair !== 'f_none') lines.push(T('A hat AND a banner! Somebody dressed right up for the table.', 'Headgear and unit pennant fitted. Morale noted.'));
     else if (s.loadout.hat === 'f_chef' || s.loadout.hat === 'f_gold_toque') lines.push(T('A proper tall hat at last. Mind the doorframe on the way out.', 'Command headgear noted. Mind the bulkhead.'));
     if (P.mantle && P.mantle.species && P.mantle.species === P.core.species) lines.push(T('Matching topper on that back! Very put-together.', 'Matched dorsal mantle fitted.'));
@@ -1051,11 +1100,11 @@ export class UI {
     this.helpT = this.app.save.missions.m1?.cleared ? 6 : 9;
     this.mapT = 0; this.buffT = 0; this.buffKey = ''; this._ha = {};
     if (game && game.world) this._mapBake = this._bakeMap(game.world, ti); // baked behind the loading screen rather than on Frame 1 of the fly-over
-    this.tut = /** @type {any} */ ({ id: null, hold: 0, moved: 0, lx: p.x, lz: p.z, doneT: 0, wait: 2.5 });
     this.app.save.tut = this.app.save.tut || {};
     if (this.app.save.missions.m1?.cleared || game.mission.id !== 'm1') { this.helpT = 0; this.h.help.style.display = 'none'; } // the controls box is for the very first outing only
     this.hudx.show(game);
     bossHud.mount(this.hudEl); // the boss bar's second storey: phases, stagger, parts, the attack call, the hit cue (ui/bossbar.js)
+    for (const fn of this.onShowHud) fn(game);
   }
   hideHud() {
     this.wingCard(null);
@@ -1072,8 +1121,14 @@ export class UI {
     if (this.app.px.inspect !== 1) this.app.px.inspect = 1; // the inspection zoom belongs to the hangar
     const h = this.h;
     if (!h) return;
+    // Read panel layout metrics BEFORE mutating any DOM styles to avoid forced synchronous reflows
+    if ((this._gpT = (this._gpT || 0) - 1) <= 0) {
+      this._gpT = 30;
+      this._gpR = [...this.hudEl.querySelectorAll('.obj, .tr, .vitals, .arms, #h-boss:not(.hidden), #h-mini:not(.hidden), #h-tut:not(.hidden)')].map((n) => n.getBoundingClientRect()).filter((b) => b.width > 0);
+    }
+    this.hudx.measureObj(dt);
     const p = game.player, O = game.obj, ti = Theme.idx;
-    const setW = (el, pct) => { const s = pct + '%'; if (el && el._w !== s) { el._w = s; el.style.width = s; } };
+    const setW = (el, pct) => { const s = (Math.round(pct * 5) * 0.2) + '%'; if (el && el._w !== s) { el._w = s; el.style.width = s; } };
     const setT = (el, txt) => { const s = String(txt); if (el && el._t !== s) { el._t = s; el.textContent = s; } };
     const bar = (node, frac, text) => { setW(node._i, clamp(frac * 100, 0, 100)); if (text !== undefined) setT(node._n, text); };
     bar(h.hp, p.hp / p.maxHp, Math.ceil(p.hp) + (p.barrier > 0.5 ? ' +' + Math.ceil(p.barrier) : ''));
@@ -1178,36 +1233,6 @@ export class UI {
       a.style.transform = `translate(${Math.round(ax)}px, ${Math.round(ay)}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
     }
   }
-  // First steps, one at a time: a prompt appears when the thing can be done and clears when the player does it.
-  _hudTutorial(game, dt) {
-    const T = this.tut, p = game.player, inp = this.app.input, save = this.app.save, K = this.keys(), node = this.h.tut;
-    T.moved += Math.hypot(p.x - T.lx, p.z - T.lz); T.lx = p.x; T.lz = p.z;
-    if (T.doneT > 0) { T.doneT -= dt; if (T.doneT <= 0) { node.classList.add('hidden'); T.id = null; T.wait = 1.2; } return; }
-    if (game.state !== 'play') { node.classList.add('hidden'); return; }
-    const packs = p.backs.filter((b) => b.bk !== 'none' && b.cd).length, usable = (i) => p.backs[i].bk !== 'none' && p.backs[i].cd && p.backCds[i] <= 0;
-    const one = packs === 1 ? (p.backs[0].bk !== 'none' ? 0 : 1) : 0;
-    /** @type {Array<[string, () => any, () => any, [string, string[]]]>} */
-    const steps = [
-      ['move', () => true, () => T.moved > 5, [K.up + K.left + K.down + K.right, ['Walk about. The mouse points your mitts.', 'MOVE. THE MOUSE AIMS.']]],
-      ['fire', () => true, () => { if (inp.mb[0] || inp.mb[2]) T.hold += dt; return T.hold > 0.5; }, ['LMB / RMB', ['Left click serves the left utensil, right click the right.', 'LEFT AND RIGHT MOUSE FIRE THE LEFT AND RIGHT WEAPONS.']]],
-      ['dash', () => p.energy >= p.stats.dash.cost, () => { if (p.dashT > 0) T.hold += dt; return T.hold > 0.25; }, [K.dash, ['Hold it to hustle, and steer while you slide. It dodges trouble.', 'HOLD TO DASH. STEER WHILE BOOSTING. IT COSTS ENERGY.']]],
-      ['vent', () => p.heat / p.heatCap > 0.45 && !p.overheated, () => p.ventT > 0, [K.vent, ['Getting spicy! Cool off before you boil over.', 'HEAT RISING. VENT BEFORE YOU OVERHEAT.']]],
-      ['special', () => p.specCd <= 0 && game.enemies.some((e) => e.alive), () => p.specCd > 0, [K.special, [`Your driver's trick: ${p.pilot.special[0]}. ${p.pilot.desc[0]}`, `PILOT SPECIAL: ${p.pilot.special[1]}. ${p.pilot.desc[1]}`]]],
-      ['packL', () => (packs === 1 ? usable(one) : usable(0)), () => p.backCds[packs === 1 ? one : 0] > 0, [K.packL, [`The pack on your back: ${p.backs[packs === 1 ? one : 0].name[0]}.`, `BACK UNIT: ${p.backs[packs === 1 ? one : 0].name[1]}.`]]],
-      ['packR', () => packs === 2 && usable(1), () => p.backCds[1] > 0, [K.packR, [`And the other one: ${p.backs[1].name[0]}.`, `SECOND BACK UNIT: ${p.backs[1].name[1]}.`]]],
-    ];
-    if (T.id) {
-      const st = steps.find((x) => x[0] === T.id);
-      if (st && st[2]()) { save.tut[T.id] = true; if (this.app.saveSoon) this.app.saveSoon(); else this.app.saveNow(); node.classList.add('done'); T.doneT = 0.7; this.app.audio.play('beep', { pitch: 1.6 }); }
-      return;
-    }
-    T.wait -= dt; if (T.wait > 0) return;
-    const next = steps.find((x) => !save.tut[x[0]] && x[1]());
-    if (!next) return;
-    T.id = next[0]; T.hold = 0; T.moved = 0;
-    node.className = 'panel tut'; node.innerHTML = `<span class="kcap">${esc(next[3][0])}</span><span>${esc(next[3][1][Theme.idx])}</span>`;
-    this.helpT = Math.min(this.helpT, 0.5);
-  }
   // A small top-down image of the level: where the ground is, tinted by district.
   _bakeMap(W, ti) {
     const half = W.half || 58, sb = (W.shape && W.shape.bounds) || {}, x0 = sb.x0 ?? sb.minX ?? -half, x1 = sb.x1 ?? sb.maxX ?? half, z0 = sb.z0 ?? sb.minZ ?? -half, z1 = sb.z1 ?? sb.maxZ ?? half;
@@ -1254,8 +1279,7 @@ export class UI {
     const dx = _s.x - cx, dy = _s.y - cy, ang = Math.atan2(dy, dx);
     const k = Math.min((cx - GOALPTR.side) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? GOALPTR.bottom : GOALPTR.top)) / Math.max(1, Math.abs(dy))); // the hostile arrows' clamp: clear of the bars along the bottom and the panels along the top
     let ax = cx + dx * k, ay = cy + dy * k;
-    // the panels' boxes (refreshed twice a second): pushed off any it would overlap, the shortest way that stays on screen
-    if ((this._gpT = (this._gpT || 0) - 1) <= 0) { this._gpT = 30; this._gpR = [...this.hudEl.querySelectorAll('.obj, .tr, .vitals, .arms, #h-boss:not(.hidden), #h-mini:not(.hidden), #h-tut:not(.hidden)')].map((n) => n.getBoundingClientRect()).filter((b) => b.width > 0); }
+    // the panels' boxes (refreshed at the top of updateHud before DOM mutations): pushed off any it would overlap
     for (let it = 0; it < 3; it++) {
       let hit = false;
       for (const b of this._gpR || []) {
@@ -1330,7 +1354,7 @@ export class UI {
     { const sv = game.zones && game.zones.tramSvc, TL = W.tramLine; // the tram: where it is, or how long until the next one
       if (sv && TL && !sv.wrecked) { const t = sv.tram, [ha, hb] = P(TL.ax + TL.dx * sv.haltU, TL.az + TL.dz * sv.haltU); g.fillStyle = ti ? '#ffb02a' : '#d8442f'; g.fillRect(ha - 1, hb - 1, 2, 2);
         if (t) { const [oa, ob] = P(t.x, t.z); g.fillRect(oa - 2, ob - 2, 4, 4); } else if (sv.eta() < 99) { g.font = '7px monospace'; g.fillText(Math.ceil(sv.eta()) + 's', Math.min(S - 16, ha + 3), Math.max(8, hb + 2)); } } }
-    for (const v of vehiclesOf(game)) { if (!v.alive || v.x === undefined || !v.active) continue; const [oa, ob] = P(v.x, v.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillStyle = v.team === 1 ? '#ff4a5a' : v.team === 0 ? (ti ? '#2ee6ff' : '#3aa85a') : (ti ? '#b8b8c0' : '#8a6a4a'); g.fillRect(oa - 1.5, ob - 1, 3, 2); }
+    for (const v of game._fleet || []) { if (!v.alive || v.x === undefined || !v.active) continue; const [oa, ob] = P(v.x, v.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillStyle = v.team === 1 ? '#ff4a5a' : v.team === 0 ? (ti ? '#2ee6ff' : '#3aa85a') : (ti ? '#b8b8c0' : '#8a6a4a'); g.fillRect(oa - 1.5, ob - 1, 3, 2); }
     if (W.waterLife) { g.fillStyle = ti ? '#c8fff0' : '#ffffff'; for (const bt of W.waterLife.boats) { if (bt.x === undefined) continue; const [oa, ob] = P(bt.x, bt.z); g.fillRect(oa - 1, ob - 0.5, 2, 1.5); } }
     const rim = (x, z, pad) => { let [a, b] = P(x, z); const dd = Math.hypot(a - c, b - c), lim = c - pad; if (dd > lim) { a = c + ((a - c) / dd) * lim; b = c + ((b - c) / dd) * lim; } return [a, b]; };
     { // the side objective (guide-fix): an outlined ★ in its own lilac (content.js SIDE_INK), pinned to the rim; with the sleeping mini-bosses near it once you are close
@@ -1380,7 +1404,7 @@ export class UI {
     this.app.audio.play('talk', { f: 380, wave: 'triangle' });
   }
   banner(text, kind = 'info', dur = 2, tag = '') {
-    { const wk = Object.keys(WING_LINES).find((k) => WING_LINES[k].includes(text)); if (wk) { this.wingCard(wk, text); return; } }
+    { const wk = Object.keys(WING_LINES).find((k) => WING_LINES[k].includes(text)); if (wk) { if (this.hudx && this.hudx.game) this.hudx.wing(wk, text); else this.wingCard(wk, text); return; } }
     if (this.hudx) { this.hudx.banner(text, kind, dur, tag); return; } // queued: one at a time, off the centre of the screen (ui/hudx.js)
     const b = el(`<div class="panel bn ${kind}">${esc(text)}</div>`);
     if (!Theme.idx && /^Tabs\b/.test(String(text))) this.app.audio.play('tabs', { mood: kind === 'warn' ? 'concerned' : 'warm', vol: 0.6 });
@@ -1483,9 +1507,12 @@ export class UI {
       ${thankHtml}
       ${warBrief}
       ${gotHtml}
+      <div class="res-body${r.postcard ? ' pic' : ''}">
       ${r.postcard ? `<div class="postcard"><img src="${r.postcard}" alt=""><span>${esc(r.cap || '')}</span></div>` : ''}
+      <div class="ticket"><div class="tk-h"><span>${ti ? 'DEBRIEF PRINTOUT' : 'Order ticket'}</span><span>${esc(String(r.id || '').replace(/^m/, ti ? 'OP-0' : 'No. '))}</span></div>
       <div class="lines">${lines}<span class="tot">${esc(w('payout'))}</span><span class="a tot" id="r-tot">+${r.total.toLocaleString()}</span></div>
-      ${notesHtml ? `<div class="lines notes">${notesHtml}</div>` : ''}
+      ${notesHtml ? `<div class="lines notes">${notesHtml}</div>` : ''}</div>
+      </div>
       ${r.win && gotHtml ? '' : this.hudx.resultExtras(r)}
       ${!r.win && r.bossTip ? `<div class="bosstip"><b>${esc(ti ? 'LOST TO ' + r.bossTip.boss : r.bossTip.boss + ' sent you home')}</b>${r.bossTip.line ? `<span>${esc(r.bossTip.line)}</span>` : ''}</div>` : ''}
       <div class="btns">${r.win ? '' : `${r.bossTip ? `<button class="btn" data-a="retryboss">${ti ? 'Retry at the boss' : 'Straight back to the head table'}</button>` : ''}<button class="btn${r.bossTip ? ' alt' : ''}" data-a="retry">${esc(w('retry'))}</button>${(this.app.save.settings.diff ?? 1) > 0 ? `<button class="btn alt" data-a="easier">${ti ? 'Retry, lower difficulty' : 'Try again, gentler'}</button>` : ''}`}<button class="btn ${r.win ? '' : 'alt'}" data-a="continue">${r.win ? 'Continue' : esc(w('hangar'))}</button></div>
@@ -1564,6 +1591,7 @@ export class UI {
   update(dt) {
     this.t += dt;
     this.build.tick(dt);
+    if (this._navTick) this._navTick(performance.now());
     const d = this.dlg;
     if (d) {
       const b = d.beat;
@@ -1583,7 +1611,13 @@ export class UI {
     if (this.wingEl) { // Line 22's card: its portrait keeps blinking while the card is up
       const n = this.wingEl, sv = this.app.save; n._t -= dt;
       if (n._t <= 0 || this.app.state !== 'battle') this.wingCard(null);
-      else { drawPortraitHi(n._cv, 'Line 22', n._mood, this.t, { paint: sv.paint }); n.classList.toggle('out', n._t < 0.3); }
+      else {
+        if ((n._pt = (n._pt || 0) - dt) <= 0) {
+          n._pt = 0.08;
+          drawPortraitHi(n._cv, 'Line 22', n._mood, this.t, { paint: sv.paint });
+        }
+        n.classList.toggle('out', n._t < 0.3);
+      }
     }
     const px = this.app.px;
     for (const f of this.ftPool) {
@@ -1593,6 +1627,8 @@ export class UI {
       const k = 1 - f.life / f.T;
       _v.set(f.x, f.y + k * 1.6, f.z);
       px.worldToScreen(_v, _s);
+      if (f.lift) _s.y -= f.lift; /* its row above whatever it would have printed over (ui/tagboxes.js slotFloat) */
+      f.sx = _s.x; f.sy = _s.y;
       if (!f.num && this._gpR && this.app.state === 'battle') { // words are pushed off the HUD's panels (boxes cached by _hudGoal), the shortest way (guide-fix)
         const hw = Math.min(170, (f.txt ? f.txt.length : 8) * 6 + 8), hh = 14;
         for (const b of this._gpR) { if (_s.x + hw < b.left || _s.x - hw > b.right || _s.y + hh < b.top || _s.y - hh > b.bottom) continue; const up = b.top - hh - _s.y, dn = b.bottom + hh - _s.y, lf = b.left - hw - _s.x, rt = b.right + hw - _s.x, m = Math.min(-up, dn, -lf, rt); if (m === dn) _s.y += dn; else if (m === -up) _s.y += up; else if (m === -lf) _s.x += lf; else _s.x += rt; }

@@ -1338,3 +1338,42 @@ for (const id of Object.keys(BUILDERS)) {
   BUILDERS[id] = (pal, mat) => runSteps(steps(pal, mat));
   STEPS.set(id, [BUILDERS[id], steps]);
 }
+
+const _wmodBox = new THREE.Box3();
+/**
+ * Build and seat a 3D weapon-mod (`ml` / `mr`) onto `W.group`'s measured outer receiver rail.
+ * @param {any} W
+ * @param {string | undefined} mid
+ * @param {number} side
+ * @param {any} wPal
+ * @param {(id: string, fb?: any) => any} slotPal
+ * @param {THREE.Material} mat
+ */
+export function attachWeaponMod(W, mid, side, wPal, slotPal, mat) {
+  if (!W || !W.group) return;
+  if (!W._modSeat) {
+    let mx = side * 0.22, my = 0.08, mz = 0.28;
+    try {
+      _wmodBox.makeEmpty();
+      W.group.updateMatrixWorld(true);
+      _wmodBox.setFromObject(W.group);
+      if (!_wmodBox.isEmpty()) {
+        const outX = side > 0 ? Math.max(0.08, _wmodBox.max.x) : Math.min(-0.08, _wmodBox.min.x);
+        mx = Math.max(-0.36, Math.min(0.36, outX + side * 0.045));
+        my = Math.max(0.04, Math.min(0.24, (_wmodBox.min.y + _wmodBox.max.y) * 0.5 + (_wmodBox.max.y - _wmodBox.min.y) * 0.18));
+        const zSpan = Math.max(0.2, _wmodBox.max.z - _wmodBox.min.z);
+        mz = Math.max(0.16, Math.min(0.46, Math.max(0, _wmodBox.min.z) + zSpan * 0.34));
+      }
+    } catch { /* fallback seat */ }
+    W._modSeat = [mx, my, mz];
+  }
+  if (!mid || mid === 'm_none' || !BUILDERS[mid]) return;
+  try {
+    const [mx, my, mz] = W._modSeat;
+    const MD = BUILDERS[mid](slotPal(mid, wPal), mat).group;
+    MD.scale.setScalar(0.35);
+    MD.position.set(mx, my, mz);
+    MD.name = 'wmodMount';
+    W.group.add(MD);
+  } catch (e) { report('mech:wmodPlace', e); }
+}

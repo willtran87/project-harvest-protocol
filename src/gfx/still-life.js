@@ -24,10 +24,6 @@ import {
 } from './still-life-sculpt.js';
 import { buildRealisticNewtPiece } from './still-life-newt.js';
 import { studioMat, buildNoodleNewtEmergingPiece } from './still-life-acts.js';
-import { buildParfaitReversePiece, buildSugarGiraffePiece, buildFrostedClochePiece } from './still-life-break.js';
-import { buildCandleCakePiece, buildPaperLanternsPiece, buildHatchlingCradlePiece } from './still-life-nursery.js';
-import { buildSimmeringDutchOvenPiece, buildSteadfastTortoisePiece, buildDutchOvenTortoiseRestPiece } from './still-life-guardian.js';
-import { buildUnhookingSilkPiece, buildMorningToastPiece, buildSleepingNewtCupPiece } from './still-life-epilogue.js';
 
 const TAU = Math.PI * 2;
 
@@ -475,20 +471,68 @@ export function buildRamenBowlPiece(layerOverride) {
   }
 }
 
+/** @type {Record<string, (layerOverride?: 0 | 1) => { root: THREE.Group, mat: THREE.Material, eyeAnchor?: THREE.Object3D, update(t: number, opts?: any): void, dispose(): void }>} */
 export const STILL_LIFE = {
   ramen_bowl: buildRamenBowlPiece,
   realistic_newt: buildRealisticNewtPiece,
   noodle_newt_emerging: buildNoodleNewtEmergingPiece,
-  parfait_reverse: buildParfaitReversePiece,
-  sugar_giraffe: buildSugarGiraffePiece,
-  frosted_cloche: buildFrostedClochePiece,
-  candle_cake: buildCandleCakePiece,
-  paper_lanterns: buildPaperLanternsPiece,
-  hatchling_cradle: buildHatchlingCradlePiece,
-  simmering_dutch_oven: buildSimmeringDutchOvenPiece,
-  steadfast_tortoise: buildSteadfastTortoisePiece,
-  dutch_oven_tortoise_rest: buildDutchOvenTortoiseRestPiece,
-  unhooking_silk: buildUnhookingSilkPiece,
-  morning_toast: buildMorningToastPiece,
-  sleeping_newt_cup: buildSleepingNewtCupPiece,
 };
+
+/** @type {Record<string, Promise<void> | undefined>} */
+const _chapterLoads = {};
+/** @type {Record<string, boolean>} */
+const _chapterReady = { intro: true };
+
+/** @param {string} [id] */
+export function isStillLifeChapterLoaded(id = 'intro') {
+  if (id === 'all') return !!(_chapterReady.break && _chapterReady.nursery && _chapterReady.guardian && _chapterReady.epilogue);
+  return !!(_chapterReady[id] || id === 'intro');
+}
+
+/** @param {string} [id] */
+export function ensureStillLifeChapter(id = 'all') {
+  if (id === 'intro' || isStillLifeChapterLoaded(id)) return Promise.resolve();
+  if (id === 'all') {
+    return Promise.all([
+      ensureStillLifeChapter('break'),
+      ensureStillLifeChapter('nursery'),
+      ensureStillLifeChapter('guardian'),
+      ensureStillLifeChapter('epilogue'),
+    ]).then(() => {});
+  }
+  if (_chapterLoads[id]) return /** @type {Promise<void>} */ (_chapterLoads[id]);
+  let p;
+  if (id === 'break') {
+    p = import('./still-life-break.js').then((m) => {
+      STILL_LIFE.parfait_reverse = m.buildParfaitReversePiece;
+      STILL_LIFE.sugar_giraffe = m.buildSugarGiraffePiece;
+      STILL_LIFE.frosted_cloche = m.buildFrostedClochePiece;
+      _chapterReady.break = true;
+    });
+  } else if (id === 'nursery') {
+    p = import('./still-life-nursery.js').then((m) => {
+      STILL_LIFE.candle_cake = m.buildCandleCakePiece;
+      STILL_LIFE.paper_lanterns = m.buildPaperLanternsPiece;
+      STILL_LIFE.hatchling_cradle = m.buildHatchlingCradlePiece;
+      _chapterReady.nursery = true;
+    });
+  } else if (id === 'guardian') {
+    p = import('./still-life-guardian.js').then((m) => {
+      STILL_LIFE.simmering_dutch_oven = m.buildSimmeringDutchOvenPiece;
+      STILL_LIFE.steadfast_tortoise = m.buildSteadfastTortoisePiece;
+      STILL_LIFE.dutch_oven_tortoise_rest = m.buildDutchOvenTortoiseRestPiece;
+      _chapterReady.guardian = true;
+    });
+  } else if (id === 'epilogue') {
+    p = import('./still-life-epilogue.js').then((m) => {
+      STILL_LIFE.unhooking_silk = m.buildUnhookingSilkPiece;
+      STILL_LIFE.morning_toast = m.buildMorningToastPiece;
+      STILL_LIFE.sleeping_newt_cup = m.buildSleepingNewtCupPiece;
+      _chapterReady.epilogue = true;
+    });
+  } else {
+    return Promise.resolve();
+  }
+  _chapterLoads[id] = p;
+  return p;
+}

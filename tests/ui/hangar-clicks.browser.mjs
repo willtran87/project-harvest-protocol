@@ -189,6 +189,32 @@ try {
       }
     }
 
+    // Weapon-mod fast-swap regression: equipping & clearing `ml` via pickPart must attach/remove 3D `wmodMount` immediately.
+    const wmodCheck = await page.evaluate(() => {
+      const app = __hp.app;
+      app.save.loadout.ml = 'm_none';
+      app.save.loadout.mr = 'm_none';
+      app.showMech.setLoadout(app.save.loadout);
+      const countMounts = () => {
+        let n = 0;
+        app.showMech.root.traverse((/** @type {any} */ o) => { if (o.name === 'wmodMount') n++; });
+        return n;
+      };
+      const before = countMounts();
+      app.pickPart('ml', 'm_chili');
+      const withOne = countMounts();
+      app.pickPart('mr', 'm_frost');
+      const withTwo = countMounts();
+      app.pickPart('ml', 'm_none');
+      const afterClear = countMounts();
+      return { before, withOne, withTwo, afterClear };
+    });
+    ok(wmodCheck.before === 0 && wmodCheck.withOne === 1 && wmodCheck.withTwo === 2 && wmodCheck.afterClear === 1, `${skin}: quick-swap weapon mod 3D wmodMount mismatch (${JSON.stringify(wmodCheck)})`);
+    await page.evaluate(() => {
+      __hp.app.ui.hubState.tab = 'hangar';
+      __hp.app.ui.renderHub();
+    });
+
     // Top 2px edge of #bgo .btn[data-b="go"] (verifies .btn:active::before prevents translateY(2px) from slipping under the cursor).
     const goBox = await boxOf('#bgo .btn[data-b="go"]');
     ok(!!goBox, `${skin}: #bgo .btn[data-b="go"] should exist`);
@@ -206,7 +232,7 @@ try {
   ok(!real.length, 'page errors: ' + real.slice(0, 3).join(' | '));
 } catch (err) {
   failed++;
-  console.log('FAIL  the test itself threw: ' + (err.stack || err.message));
+  console.log('FAIL  the test itself threw: ' + (err instanceof Error ? err.stack || err.message : String(err)));
 }
 
 await close();

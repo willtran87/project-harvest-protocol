@@ -113,7 +113,7 @@ const LAYERS = QUICK ? (ONLY.includes('cable') ? (ONLY.length === 1 ? [1] : [0, 
 const results = {}; // check -> { n, faults: [...] }
 const rec = (check, n = 1) => { const r = (results[check] = results[check] || { n: 0, faults: [], worst: 0 }); r.n += n; return r; };
 const fault = (check, what, val, why) => { const r = rec(check, 0); r.faults.push({ what, val: +val.toFixed(3), why }); if (val > r.worst) r.worst = val; };
-const tryFrame = (check, what, lo, idx, tier) => { try { return frame(lo, idx, tier); } catch (e) { fault(check, what, 9, 'build error: ' + e.message.slice(0, 60)); return null; } };
+const tryFrame = (check, what, lo, idx, tier) => { try { return frame(lo, idx, tier); } catch (e) { fault(check, what, 9, 'build error: ' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); return null; } };
 const box = new THREE.Box3();
 const t0 = Date.now();
 
@@ -199,7 +199,7 @@ for (const idx of LAYERS) {
           if (CORE && mx.core !== CORE) continue;
           const what = `${LN[idx]} ${lg.id} vs ${mx.arms} on ${mx.core}`; rec('legarm');
           let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, legs: lg.id, core: mx.core, arms: mx.arms, wl: mx.wl, wr: mx.wr }, {}, { useTiers: false }); }
-          catch (e) { fault('legarm', what, 9, 'build error: ' + e.message.slice(0, 60)); continue; }
+          catch (e) { fault('legarm', what, 9, 'build error: ' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); continue; }
           let worst = 0;
           for (let f = 1; f <= 66; f++) {
             const hang = f > 54, spV = hang ? 4 : 7, aimOff = f <= 36 ? 0 : f <= 45 ? 0.9 : f <= 54 ? -0.9 : (f <= 60 ? 0.42 : -0.42);
@@ -322,7 +322,7 @@ for (const idx of LAYERS) {
     const one = (what, lo, opts) => {
       rec('cable'); let m; WIRES.dry = true;
       try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, opts); if (process.env.MT) m.time = +process.env.MT; for (let i = 0; i < 6; i++) m.update(1 / 60, REST); m.root.updateMatrixWorld(true); inv.copy(m.torso.matrixWorld).invert(); }
-      catch (e) { fault('cable', what, 9, 'build error: ' + e.message.slice(0, 60)); return; } finally { WIRES.dry = false; }
+      catch (e) { fault('cable', what, 9, 'build error: ' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); return; } finally { WIRES.dry = false; }
       const W = m.wires; if (!W || !W.mesh) { fault('cable', what, 9, 'frame has no wiring'); return; }
       results.cable.ends = (results.cable.ends || 0) + W.ends.length;
       const fields = new Map();
@@ -366,7 +366,7 @@ for (const idx of LAYERS) {
       const lo = { core: c.id, head: at(heads, i + k * 11 + 3), arms: at(armsL, i + k * 7 + 1), legs: at(legsL, i + k * 3 + 2), bl: k % 3 === 2 ? 'b_none' : at(backs, i + k * 5), br: k % 2 === 1 ? at(backs, i + k * 9 + 4) : 'b_none', wl: at(weapons, i + k * 13), wr: at(weapons, i + k * 17 + 5), sl: k % 2 ? at(shoulders, i + k) : 'sh_none' };
       if (tails.length) lo.tail = at(tails, i + k * 5); if (mantles.length) lo.mantle = at(mantles, i + k * 3 + 1);
       const what = `${LN[idx]} ${c.id} + ${lo.head} ${lo.arms} ${lo.legs} ${lo.bl} ${lo.wl} ${lo.tail || ''} ${lo.mantle || ''}`; rec('stow');
-      let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, {}); for (let j = 0; j < 6; j++) m.update(1 / 60, REST); } catch (e) { fault('stow', what, 9, 'build error: ' + e.message.slice(0, 60)); return; }
+      let m; try { Theme.idx = idx; setTiers({}); m = new Mech({ ...DEFAULT_LOADOUT, ...lo }, {}, {}); for (let j = 0; j < 6; j++) m.update(1 / 60, REST); } catch (e) { fault('stow', what, 9, 'build error: ' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); return; }
       const rest = sunk(m), lowOf = () => { const rinv = new THREE.Matrix4().copy(m.root.matrixWorld).invert(), tr = collect(m.core.group, rinv); let l = Infinity; for (let j = 1; j < tr.length; j += 3) if (tr[j] < l) l = tr[j]; return l; }, low0 = lowOf();
       const tm0 = tm(m);
       new Unfold(m, 1); for (let j = 0; j < 40; j++) m.update(1 / 60, REST); // packed as a drop packs it, and held there (the unfold is never stepped)

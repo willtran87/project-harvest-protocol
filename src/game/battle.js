@@ -8,6 +8,7 @@ import { diffFor, fieldCoins } from '../data/economy.js';
 import { Fx } from '../gfx/fx.js';
 import { setWireFx } from '../mech/wires.js';
 import { Projectiles, Pickups } from './combat.js';
+import { TargetGrid } from './target-grid.js';
 import { Player } from './player.js';
 import { Enemy, ENEMY_DEFS, holoMat } from './enemies.js';
 import { FramePool } from './framepool.js';
@@ -100,6 +101,8 @@ export class Battle {
   /** @type {any[]} */ enemyTargets;
   /** @type {any[]} */ allyTargets;
   /** @type {any[]} */ blockers;
+  /** @type {any[]} */ frameEnemies;
+  /** @type {number} */ _wdt;
   /** @type {any} */ stats;
   /** @type {Player} */ player;
   /** @type {any} */ flow;
@@ -177,6 +180,9 @@ export class Battle {
   /** @type {any} */ _bkWreck;
   /** @type {any} */ _vehField;
   /** @type {any} */ _fallen;
+  /** @type {TargetGrid} */ enemyGrid;
+  /** @type {TargetGrid} */ frameGrid;
+  /** @type {number} */ _offSeq = 0;
   /** @type {Generator<string, void, unknown>} */ steps;
 
   // Set-up is a list of steps (docs/PERFORMANCE.md, rule 10). With opts.stepped the caller runs them, one a frame, behind the
@@ -232,10 +238,14 @@ export class Battle {
     this.outro = new Outro(this); // the end of a won mission: the coin stream, the pose, the pick-up, the dip to the results (outro.js)
     this.enemies = []; this.structures = []; this.pending = []; this.bosses = [];
     try { this.frames = new FramePool(this); } catch (e) { report('battle:frames', e); this.frames = null; } // hostile frames, made ahead and used again (framepool.js)
-    this.enemyTargets = []; this.allyTargets = []; this.blockers = [];
+    this.enemyTargets = []; this.allyTargets = []; this.blockers = []; this.frameEnemies = [];
+    this.enemyGrid = new TargetGrid();
+    this.frameGrid = new TargetGrid();
     this.stats = { kills: 0, dmgTaken: 0, scrap: 0, mess: 0, tidy: 100 };
     yield 'player';
     this.player = new Player(this, app.save);
+    if (this.fx && this.fx.sp) this.fx.sp.focus = this.player; /* gfx/sprites.js rations smoke and dust clouds around the player's frame */
+    if (!this.bare && this.zones && this.player.mech) this.zones.primeSentry(this.player.mech.pal);
     this.flow = this.bare ? null : this.world.makeFlow(); this.flowT = 0; this.goalFlow = null;
     this.world.onDistrict = (d) => { if (!this.bare && this.time > 1.5 && this.floatText && this.player) this.floatText(this.player.x, 4.4, this.player.z, Theme.idx ? d.nameWar : d.name, Theme.idx ? 'grim' : 'cozy'); };
     this.state = 'intro'; this.introT = 0; this.time = 0; this.endT = 0; this.hitstopT = 0; this.numT = 0;
@@ -620,9 +630,13 @@ export class Battle {
   // services used by entities
   // ------------------------------------------------------------------
   refreshTargets() {
-    const et = this.enemyTargets, at = this.allyTargets, bl = this.blockers;
-    et.length = 0; at.length = 0; bl.length = 0;
-    for (const e of this.enemies) if (e.alive) { et.push(e); if (e.static || e.isBoss) bl.push(e); }
+    const et = this.enemyTargets, at = this.allyTargets, bl = this.blockers, fe = this.frameEnemies;
+    et.length = 0; at.length = 0; bl.length = 0; fe.length = 0;
+    for (const e of this.enemies) if (e.alive) {
+      et.push(e);
+      if (!e.isSwarm && !(e.def && e.def.swarm)) fe.push(e);
+      if (e.static || e.isBoss) bl.push(e);
+    }
     for (const s of this.structures) if (s.alive) { (s.team === 1 ? et : at).push(s); }
     for (const r of this.runners) if (r.alive) et.push(r);
     if (this.decoy && this.decoy.alive) at.push(this.decoy);
@@ -631,6 +645,8 @@ export class Battle {
     if (this.vehMissions && this.vehMissions.targets) this.vehMissions.targets(et);
     if (this.content) this.content.targets(at, et);
     at.push(this.player);
+    this.enemyGrid.build(et);
+    this.frameGrid.build(fe);
   }
 
   banner(text, kind = 'info', dur = 2, tag = '') { this.app.ui.banner(tx(text), kind, dur, tag); } // tag: 'obj:<key>' / 'win' / 'fluff' / 'safe' (ui/hudx.js banner)
@@ -686,7 +702,8 @@ export class Battle {
     if (top) return S.heightAt(x, z, 99);
     let ref = 99, bd = 49;
     const chk = (e) => { if (!e || !e.alive || (e.def && e.def.fly)) return; const q = (e.x - x) * (e.x - x) + (e.z - z) * (e.z - z); if (q < bd) { bd = q; ref = e.gy || 0; } };
-    chk(this.player); for (const e of this.enemies) chk(e);
+    chk(this.player);
+    this.enemyGrid.forEachNear(x, z, 8, chk);
     return S.heightAt(x, z, ref);
   }
   // True when two heights are on different levels (bridge deck against the ground; a low terrace counts as the same level).
@@ -761,34 +778,39 @@ export class Battle {
       if (r >= 3 && this.level && !high) this.level.crater(x, z, r);
     }
     if (this.cozy && this.cozy.run && !opts.noFx) this.cozy.run.noise(x, z, r); // bystanders near a blast take cover (bystanders.js); a silent area hit is no bang
-    const hit = (list) => {
-      for (const t of list) {
-        if (!t.alive || t.untargetable) continue;
-        if (!(t.def && t.def.fly) && this.apart(t.gy, gy)) continue; // a deck is cover from a blast on the other level
-        const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz) - t.radius;
-        if (d > r) continue;
-        const k = 1 - (opts.heavy ? 0.36 : 0.55) * clamp(d / r, 0, 1);
-        const l = Math.hypot(dx, dz) || 1;
-        this.damage(t, dmg * k, { x: t.x, z: t.z, y: 1.5, dx: dx / l, dz: dz / l, crit: opts.crit, kind: 'blast', wc: opts.wc, from: opts.from }); // from: what threw it ('siege' = a hostile lobbed shell), read by the player's resistances (mech/defence-data.js)
-      }
+    const hitOne = (/** @type {any} */ t) => {
+      if (!t.alive || t.untargetable) return;
+      if (!(t.def && t.def.fly) && this.apart(t.gy, gy)) return; // a deck is cover from a blast on the other level
+      const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz) - t.radius;
+      if (d > r) return;
+      const k = 1 - (opts.heavy ? 0.36 : 0.55) * clamp(d / r, 0, 1);
+      const l = Math.hypot(dx, dz) || 1;
+      this.damage(t, dmg * k, { x: t.x, z: t.z, y: 1.5, dx: dx / l, dz: dz / l, crit: opts.crit, kind: 'blast', wc: opts.wc, from: opts.from }); // from: what threw it ('siege' = a hostile lobbed shell), read by the player's resistances (mech/defence-data.js)
     };
-    if (team === 0 || team === -1) hit(this.enemyTargets);
-    if (team === 1 || team === -1) hit(this.allyTargets);
+    if (team === 0 || team === -1) {
+      if (r <= 48 && this.enemyTargets.length > 16) this.enemyGrid.forEachNear(x, z, r + 4, hitOne);
+      else for (const t of this.enemyTargets) hitOne(t);
+    }
+    if (team === 1 || team === -1) for (const t of this.allyTargets) hitOne(t);
     if (!high && dmg > 0) {
       blastVehicles(this, x, z, r, dmg);
       if (this.world.bridges && this.world.bridges.spans.length && r >= 2.2) this.world.bridges.blast(x, z, r, dmg, this);
       if (this.world.waterLife && r >= 2) { if (this.world.waterLife.blast) this.world.waterLife.blast(x, z, r, dmg, this); else this.world.waterLife.wreck(x, z, 2); }
       if (this.cozy && this.cozy.blast && !opts.noFx) this.cozy.blast(x, z, r);
     }
-    if (!high) for (const o of this.world.obstacles) {
-      if (!o.alive || o.hp === undefined) continue;
-      const dx = Math.max(0, Math.abs(o.x - x) - o.hx), dz = Math.max(0, Math.abs(o.z - z) - o.hz), d = Math.hypot(dx, dz);
-      if (d >= r + 0.5) continue;
-      if (o.vehicle) { if (!o.vehicle._asTarget && !o.vehicle._skipBlast && (team === -1 || o.vehicle.team !== team)) o.vehicle.damage(dmg * (1 - 0.55 * clamp(d / Math.max(0.5, r), 0, 1))); continue; }
-      if (o.trigger) { if (this.level) this.level.trigger(o); continue; }
-      if (o.hp >= 1e8) continue;
-      if (o.onHit && o.onHit(dmg, o)) continue;
-      o.hp -= dmg; if (o.hp <= 0) this._chain.push(o); else if (this.level && this.level.destruct) this.level.destruct.sync(o, x, z);
+    if (!high) {
+      const hitOb = (/** @type {any} */ o) => {
+        if (!o.alive || o.hp === undefined) return;
+        const dx = Math.max(0, Math.abs(o.x - x) - o.hx), dz = Math.max(0, Math.abs(o.z - z) - o.hz), d = Math.hypot(dx, dz);
+        if (d >= r + 0.5) return;
+        if (o.vehicle) { if (!o.vehicle._asTarget && !o.vehicle._skipBlast && (team === -1 || o.vehicle.team !== team)) o.vehicle.damage(dmg * (1 - 0.55 * clamp(d / Math.max(0.5, r), 0, 1))); return; }
+        if (o.trigger) { if (this.level) this.level.trigger(o); return; }
+        if (o.hp >= 1e8) return;
+        if (o.onHit && o.onHit(dmg, o)) return;
+        o.hp -= dmg; if (o.hp <= 0) this._chain.push(o); else if (this.level && this.level.destruct) this.level.destruct.sync(o, x, z);
+      };
+      if (this.world.forEachObInBox) this.world.forEachObInBox(x - r - 1, z - r - 1, x + r + 1, z + r + 1, hitOb);
+      else for (const o of this.world.obstacles) hitOb(o);
     }
   }
 
@@ -842,22 +864,24 @@ export class Battle {
   }
 
   nearestEnemy(x, z, maxR = 1e9) {
-    let best = null, bd = maxR * maxR;
-    for (const t of this.enemyTargets) {
-      if (!t.alive || t.untargetable) continue;
-      const d = (t.x - x) ** 2 + (t.z - z) ** 2;
-      if (d < bd) { bd = d; best = t; }
-    }
-    return best;
+    return this.enemyGrid.nearest(x, z, maxR, this.enemyTargets);
   }
   enemiesNear(x, z, r, n) {
     const r2 = r * r, tmp = this._nearTmp || (this._nearTmp = []);
     tmp.length = 0;
-    for (let i = 0; i < this.enemyTargets.length; i++) {
-      const t = this.enemyTargets[i];
-      if (!t.alive || t.untargetable) continue;
-      const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
-      if (d2 < r2) { t._nd2 = d2; tmp.push(t); }
+    if (r <= 56 && this.enemyTargets.length > 16) {
+      this.enemyGrid.forEachNear(x, z, r + 2, (t) => {
+        if (!t.alive || t.untargetable) return;
+        const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+        if (d2 < r2) { t._nd2 = d2; tmp.push(t); }
+      });
+    } else {
+      for (let i = 0; i < this.enemyTargets.length; i++) {
+        const t = this.enemyTargets[i];
+        if (!t.alive || t.untargetable) continue;
+        const dx = t.x - x, dz = t.z - z, d2 = dx * dx + dz * dz;
+        if (d2 < r2) { t._nd2 = d2; tmp.push(t); }
+      }
     }
     if (tmp.length > 1) tmp.sort((a, b) => a._nd2 - b._nd2);
     return n !== undefined ? tmp.slice(0, n) : tmp.slice();
@@ -1100,7 +1124,7 @@ export class Battle {
     if (this.outro && this.outro.on && !this.outro.quick) dt = this.outro.scale(dt); // the beat of victory (outro.js)
     else if ((this.state === 'won' && this.endT > 2.9 && !this.flip) || (this.state === 'lost' && this.endT > 1.95)) dt *= 0.4;
     this.slowT = Math.max(0, (this.slowT || 0) - rawDt);
-    const wdt = this.slowT > 0 ? dt * 0.4 : dt;
+    const wdt = (this._wdt = this.slowT > 0 ? dt * 0.4 : dt);
 
     if (this.state === 'intro') {
       this.introT += dt;

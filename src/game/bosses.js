@@ -237,7 +237,7 @@ export class Giraffe {
     this.def = { ai: 'Giraffe', fly: false, speed: 3.2 };
     const horror = Theme.idx === 1;
     const pal = (this.pal = /** @type {any} */ (horror
-      ? { A: 0x3c4148, B: 0xe9b22a, M: 0x23262b, L: 0x6a707a, K: 0x121316, G: 0x4affc8, S: 0x8a2f25 }
+      ? { A: 0x4a515c, B: 0xe9b22a, M: 0x23262b, L: 0x6a707a, K: 0x121316, G: 0x4affc8, S: 0xff8a2a } /* S: its signature, hot amber running lights (a dull red did not read: the hull went dark against the peak's blue floor) */
       : { A: 0xf7d85a, B: 0x7a4a2a, M: 0xc89a3a, L: 0xfff4d8, K: 0x5a3a22, G: 0xff5a7a, S: 0xfff4d8 }));
     this.shotColor = horror ? 0x4affc8 : 0xff7ab0;
     this.mat = toonMat();
@@ -279,7 +279,7 @@ export class Giraffe {
       if (horror) {
         for (const z of [-1.3, -0.1, 1.1]) b.torus('K', 1.09, 0.06, 0, cy, z, 0, 0, 0, 14);                                                     // hoops that hold the plating on
         for (let i = 0; i < 7; i++) b.cbox(i % 2 ? 'M' : 'K', 0.5, 0.2 + (i % 2) * 0.1, 0.5, 0, cy + 1.04, -1.7 + i * 0.56, 0.05);                // a spine of plates
-        for (const sx of [1, -1]) { for (let i = 0; i < 4; i++) b.box('K', 0.06, 0.1, 0.44, sx * 1.06, cy - 0.2 - i * 0.16, 0.5); for (let i = 0; i < 8; i++) b.ball('L', 0.045, 0, sx * 1.0, cy + 0.42, -1.7 + i * 0.5); b.cyl('K', 0.07, 0.07, 2.6, 5, sx * 0.7, cy + 0.86, 0.3, 1.5708, 0, 0); b.cbox('B', 0.05, 0.3, 0.5, sx * 1.08, cy - 0.5, -1.4, 0.02); }
+        for (const sx of [1, -1]) { for (let i = 0; i < 4; i++) b.box('K', 0.06, 0.1, 0.44, sx * 1.06, cy - 0.2 - i * 0.16, 0.5); for (let i = 0; i < 8; i++) b.ball('L', 0.045, 0, sx * 1.0, cy + 0.42, -1.7 + i * 0.5); b.cyl('K', 0.07, 0.07, 2.6, 5, sx * 0.7, cy + 0.86, 0.3, 1.5708, 0, 0); b.cbox('B', 0.05, 0.3, 0.5, sx * 1.08, cy - 0.5, -1.4, 0.02); b.gbox('S', 2.4, 0.07, 0.12, 2.9, sx * 1.1, cy + 0.14, -0.1); b.gbox('S', 2.4, 0.07, 0.34, 0.12, sx * 1.08, cy - 0.12, 1.42); }
         for (let i = 0; i < 3; i++) b.box(i % 2 ? 'K' : 'B', 0.5, 0.12, 0.05, (i - 1) * 0.5, hipY - 0.66, 2.24, 0, 0, 0.5);                       // hazard marks under the emitter
         b.cyl('K', 0.2, 0.26, 0.5, 8, 0.5, cy + 1.3, -1.6); b.gcyl('S', 2.0, 0.15, 0.15, 0.04, 8, 0.5, cy + 1.56, -1.6); b.cyl('K', 0.2, 0.26, 0.5, 8, -0.5, cy + 1.3, -1.6); b.gcyl('S', 2.0, 0.15, 0.15, 0.04, 8, -0.5, cy + 1.56, -1.6);
       } else {

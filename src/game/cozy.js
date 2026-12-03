@@ -40,7 +40,7 @@ export function villager(b, war, i, small = 1) {
   b.ball(WARM.cream, 0.3 * k, 0, 0, 0.44 * k, 0.2 * k, 0.9, 0.9, 0.5); // apron
   for (const s of [1, -1]) { b.ball(body, 0.11 * k, 0, s * 0.2 * k, 1.34 * k, 0); b.ball(0x3a2a22, 0.035 * k, 0, s * 0.1 * k, 1.12 * k, 0.28 * k); b.ball(WARM.berry, 0.05 * k, 0, s * 0.18 * k, 1.02 * k, 0.24 * k, 1, 0.6, 0.4); }
   // what they put on this morning: a little cap, or one of the hats and scarves a frame can wear
-  const wk = [null, 'straw', 'bobble', null, 'beret', 'scarf', 'chef'][i % 7], wc = [WARM.tomato, WARM.berry, WARM.sage][i % 3];
+  const wk = [null, 'straw', 'bobble', null, 'beret', 'scarf', 'chef', 'dimmadome', null, 'safaripith', 'nightcap'][i % 11], wc = [WARM.tomato, WARM.berry, WARM.sage][i % 3];
   if (wk) wearOn(b, wk, { ty: 1.32 * k, cz: 0.02, r: 0.25 * k, ny: 0.84 * k, nr: 0.26 * k, col: wc, alt: WARM.cream });
   else b.ball(wc, 0.16 * k, 0, 0, 1.38 * k, -0.04, 1.2, 0.5, 1.2);
 }
@@ -291,7 +291,10 @@ export class Cozy {
     // is there a fight on, and where
     let hot = null; const en = g.enemyTargets || [];
     for (const e of en) if (e.alive && e.def && Math.hypot(e.x - pl.x, e.z - pl.z) < 30) { hot = e; break; }
-    this.cullT -= dt; const cull = this.cullT <= 0; if (cull) this.cullT = 0.4;
+    const cam = g.cam || pl;
+    this.cullT -= dt;
+    const cull = this.cullT <= 0 || Math.abs(cam.x - (this._cx ?? 1e9)) > 12 || Math.abs(cam.z - (this._cz ?? 1e9)) > 12;
+    if (cull) { this.cullT = 0.35; this._cx = cam.x; this._cz = cam.z; }
     if (cull && this.pool && this.poolSpots) {
       const M0 = this._M || (this._M = new THREE.Matrix4()); let dirty = false;
       for (let i = 0; i < this.poolSpots.length; i++) {
@@ -303,10 +306,12 @@ export class Cozy {
     for (const it of this.items) {
       if (it.ob && !it.ob.alive && !it.dead) { it.dead = true; if (it.m.parent === this.scene) it.m.visible = false; }
       if (it.dead) continue;
-      const s = it.s, m = it.m, dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
-      if (cull) m.visible = d2 < 78 * 78; if (!m.visible) continue;
+      const s = it.s, m = it.m;
+      if (cull) m.visible = Math.abs(s.x - cam.x) < 66 && Math.abs(s.z - cam.z) < 66;
+      if (!m.visible) continue;
+      const dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
       // knocked over by whoever walks through it, and put back when things calm down
-      if (it.r && !it.down) { let hit = d2 < (it.r + 0.9) * (it.r + 0.9) ? pl : null; if (!hit && d2 < 1600) for (const e of en) if (e.alive && !(e.def && e.def.fly) && Math.hypot(e.x - s.x, e.z - s.z) < it.r + (e.radius || 1) * 0.8) { hit = e; break; }
+      if (it.r && !it.down) { let hit = d2 < (it.r + 0.9) * (it.r + 0.9) ? pl : null; if (!hit && d2 < 1600) for (const e of en) if (e.alive && !(e.def && e.def.fly) && Math.abs(e.x - s.x) < 2.6 && Math.abs(e.z - s.z) < 2.6 && Math.hypot(e.x - s.x, e.z - s.z) < it.r + (e.radius || 1) * 0.8) { hit = e; break; }
         if (hit) { it.down = 1; it.calm = 0; it.dir = Math.atan2(s.x - hit.x, s.z - hit.z); if (fx && fx.dust) fx.dust(s.x, s.z, 4, 0.4, 1.6); if (!w) { this.spill(s.x, s.z, s.kind === 'display' ? 7 : 2); if (hit === pl && Math.random() < 0.25) g.floatText(s.x, 2.2, s.z, ['Oops!', 'Sorry!', 'Whoops!'][(Math.random() * 3) | 0], 'cozy'); } } }
       if (it.down) { it.tip = Math.min(1, it.tip + dt * 5); it.calm = hot && d2 < 900 ? 0 : it.calm + dt;
         if (it.calm > (w ? 1e9 : 6) && d2 > 16) { it.down = 0; if (fx && fx.ring) fx.ring(s.x, s.z, 0.3, 1.6, 0.4, 0xfff0b8, 1.6, 0.4); if (Math.random() < 0.3) g.floatText(s.x, 2.4, s.z, ['Good as new!', 'All tidy!', 'There we are.'][(Math.random() * 3) | 0], 'cozy'); } }

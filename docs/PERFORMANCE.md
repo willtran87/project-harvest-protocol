@@ -67,6 +67,13 @@ level setup still running during the opening fly-over. Each rule below is enforc
   runs, or nothing would be drawn.
 - **Slices** (`src/core/slices.js`): `slices.add(fn | generator, { priority, label, owner, ms })`; the main loop gives the
   queue about 3 ms a frame; `slices.flush()` behind a loading screen; `slices.clear(owner)` when the owner goes.
+- **Boot, Chunking & Spatial Queries** (`src/main.js`, `vite.config.js`, `src/core/pixel.js`, `src/game/target-grid.js`):
+  `three` splits into a cached `vendor-three` chunk, while `Battle`/`warmlist`/`music` (`loadBattleDeps`), `VignetteStage`,
+  and individual `still-life-*.js` chapters (`ensureStillLifeChapter`) load lazily on demand alongside pure data extracts
+  (`src/data/enemy-defs.js`, `src/game/world-shapes.js`). At boot, `PixelRenderer.compileSceneAsync` pre-warms the Title
+  diorama off-thread behind `#boot` / `intro` and warms the Hangar asynchronously in the background so `gotoTitle()` never
+  stalls. Combat projectiles, AOEs, and beams query an 8m `TargetGrid` spatial hash (`target-grid.js`) with active-cell
+  reset lists and query stamps so per-frame target queries allocate zero Sets or arrays.
 - **Hub & Kitchen** (`src/game/hangar.js`, `src/ui/thumbs.js`, `src/ui/hangar-ui.js`, `src/mech/quick-swap.js`): the Hangar
   must keep exact scene-owned `PointLight` parity (`2`) with `src/game/title-diorama.js` and route accent lights through
   `px.lights` (`LightRig`) so entering the Hub never triggers a multi-second D3D11 `NUM_POINT_LIGHTS` shader recompile;

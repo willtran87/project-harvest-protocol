@@ -107,7 +107,7 @@ for (const idx of [0, 1]) {
       const sc = new THREE.Scene();
       try { w = buildWorld(sc, m.arena, seed, opts); F = w.layoutCheck(null); F.push(...sightCheck(sc, w));
         }
-      catch (e) { F = ['build failed: ' + String(e.stack || e).split('\n').slice(0, 2).join(' | ')]; }
+      catch (e) { F = ['build failed: ' + (e instanceof Error ? e.stack || e.message : String(e)).split('\n').slice(0, 2).join(' | ')]; }
       n++;
       if (w && !F.some((f) => f.startsWith('build failed'))) F.push(...borderCheck(w));
       const width = w && w.plan ? w.plan.routeWidth() : { min: 0 };

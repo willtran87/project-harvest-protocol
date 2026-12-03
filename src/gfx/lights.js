@@ -14,8 +14,8 @@ const lerp3 = (a, b, t, out) => { out[0] = lerp(a[0], b[0], t); out[1] = lerp(a[
 // Time-of-day keys: [sun colour multiplier, sun strength, sky strength, sun elevation scale, sun swing (radians), screen tint, shadow strength]
 const TOD = {
   market: [
-    { sun: [0.96, 1.0, 1.07], sunI: 1.0, hemi: 1.0, elev: 1.0, yaw: 0.0, tint: [1.0, 1.0, 1.0], shadow: 1.0 },   // morning
-    { sun: [1.2, 0.84, 0.56], sunI: 0.92, hemi: 0.8, elev: 0.52, yaw: 0.6, tint: [1.05, 0.97, 0.9], shadow: 0.72 }, // golden hour
+    { sun: [0.96, 1.0, 1.07], sunI: 1.0, hemi: 0.84, elev: 1.0, yaw: 0.0, tint: [1.0, 1.0, 1.0], shadow: 1.0 },   // morning
+    { sun: [1.2, 0.84, 0.56], sunI: 0.92, hemi: 0.7, elev: 0.52, yaw: 0.6, tint: [1.04, 0.98, 0.91], shadow: 0.8 }, // golden hour
   ],
   war: [
     { sun: [1.08, 0.82, 0.74], sunI: 1.0, hemi: 1.0, elev: 0.85, yaw: 0.0, tint: [1.0, 1.0, 1.0], shadow: 1.0 },    // dusk
@@ -139,7 +139,7 @@ export class LightRig {
 // Named colour grades: split-toning (shadows / highlights), contrast, paper grain, outline softness.
 export const GRADES = {
   none: { shadow: [1, 1, 1], high: [1, 1, 1], amt: 0, contrast: 1, paper: 0, outline: 1 },
-  market: { shadow: [1.04, 0.96, 1.02], high: [1.05, 1.01, 0.93], amt: 0.7, contrast: 1.0, paper: 0.05, outline: 0.82 },
+  market: { shadow: [0.98, 0.93, 1.0], high: [1.05, 1.01, 0.93], amt: 0.7, contrast: 1.0, paper: 0.05, outline: 0.82 },
   war: { shadow: [0.86, 1.0, 1.08], high: [1.1, 0.95, 0.88], amt: 0.8, contrast: 1.1, paper: 0, outline: 1 },
   dawn: { shadow: [0.95, 0.98, 1.1], high: [1.08, 1.0, 0.92], amt: 0.7, contrast: 0.98, paper: 0.05, outline: 0.82 },
   noon: { shadow: [1.0, 1.0, 1.04], high: [1.03, 1.03, 0.98], amt: 0.6, contrast: 1.03, paper: 0.04, outline: 0.85 },

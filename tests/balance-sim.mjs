@@ -4,10 +4,11 @@
 //   node tests/balance-sim.mjs --check    exit 1 when a weapon is an outlier in its price band or the mission curve is not monotone
 // Hostile threat figures (THREAT) are estimates unless tests/threat-measured.json exists (see tests/threat-measure.browser.js);
 // everything else is computed here from the catalogue and mission data.
-import { PART_LIST, PARTS, computeStats, DEFAULT_LOADOUT } from '../src/mech/parts.js';
+import { PART_LIST, PARTS, computeStats, weaponDps, DEFAULT_LOADOUT } from '../src/mech/parts.js';
 import { MISSIONS } from '../src/data/missions.js';
 import { BOSSKIT } from '../src/data/bosses.js';
 import { LIMB_SIG } from '../src/mech/limb-sigs.js';
+import { ENEMY_DEFS, ARCH_DEFS, MINI, MINI_HK, MINIBOSSES } from '../src/data/enemy-defs.js';
 import { readFileSync } from 'node:fs';
 
 const BASE = computeStats({ ...DEFAULT_LOADOUT });
@@ -15,12 +16,16 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (
 const f1 = (v) => (Math.round(v * 10) / 10).toString();
 const pad = (s, n) => String(s).padEnd(n);
 
-// ---------- hostile data, read from the source text (the module itself needs a browser) ----------
+// ---------- hostile data (shared catalogue in src/data/enemy-defs.js + runtime scaling in enemies.js) ----------
 const src = readFileSync(new URL('../src/game/enemies.js', import.meta.url), 'utf8');
+const defSrc = readFileSync(new URL('../src/data/enemy-defs.js', import.meta.url), 'utf8');
 const HOST = {};
-for (const m of src.matchAll(/^  (\w+): \{ name: \[[^\]]*\], hp: ([\d.]+), speed: ([\d.]+), radius: ([\d.]+), ai: '(\w+)', scrap: ([\d.]+)[^\n]*?cost: ([\d.]+)(?:, range: ([\d.]+))?/gm)) HOST[m[1]] = { hp: +m[2], speed: +m[3], radius: +m[4], ai: m[5], scrap: +m[6], cost: +m[7], range: +(m[8] || 0), boss: /boss: true/.test(m[0]) };
+for (const [k, d] of Object.entries(ENEMY_DEFS)) {
+  if (!d || k.startsWith('x_') || k.startsWith('mb_') || k.startsWith('a_') || k.startsWith('v_') || d.swarm) continue;
+  HOST[k] = { hp: d.hp, speed: d.speed, radius: d.radius, ai: d.ai, scrap: d.scrap, cost: d.cost || 1, range: d.range || 0, boss: !!d.boss };
+}
 const hpTier = +(src.match(/1 \+ tier \* ([\d.]+)\) \* \(opts\.hpMul/) || [0, 0.11])[1], dmgTier = +(src.match(/this\.dmgMul = \(1 \+ tier \* ([\d.]+)\)/) || [0, 0.06])[1];
-const eliteHp = +(src.match(/hp: d\.hp \* ([\d.]+), scrap/) || [0, 2.3])[1];
+const eliteHp = +(defSrc.match(/hp: d\.hp \* ([\d.]+), scrap/) || [0, 2.3])[1];
 // Damage per second one hostile deals to the baseline frame at tier 0, MEASURED in the running game by stepping real fights
 // (two of the type for 20 s, war layer): STILL against a frame that never moves, DODGE against a bot that steps out of every marked
 // shape and dashes. Re-measure after touching fire rates or moves (the harness is described in tests/threat-measure.browser.js);
@@ -50,7 +55,7 @@ export const THREAT = {}; for (const k of Object.keys(STILL)) THREAT[k] = +((STI
 const threat = (t) => { const b = t.replace(/^x_/, ''); return (THREAT[b] ?? 6) * (t.startsWith('x_') ? 1.7 : 1) * (toughK(t) > 1 ? TOUGH.dmg : 1) * (ARM_DMG(b)) * LIFT_DMG(t); };
 // hull of the kinds defined outside enemies.js: the archetypes and the swarm tier
 const XHULL = {};
-try { for (const m of readFileSync(new URL('../src/game/archetypes.js', import.meta.url), 'utf8').matchAll(/^  (a_\w+): \{ name: \[[^\]]*\][^\n]*?hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2]; } catch (e) { /* none */ }
+for (const [k, d] of Object.entries(ARCH_DEFS)) if (d && d.hp) XHULL[k] = d.hp;
 const hordeSrc = (() => { try { return readFileSync(new URL('../src/data/hordes.js', import.meta.url), 'utf8'); } catch (e) { return ''; } })();
 for (const m of hordeSrc.matchAll(/^  (\w+): \{ kind: '\w+', name: \[[^\]]*\], hp: ([\d.]+)/gm)) XHULL[m[1]] = +m[2];
 const { HORDES = /** @type {Record<string, any[]>} */ ({}) } = await import('../src/data/hordes.js').catch(() => ({ HORDES: /** @type {Record<string, any[]>} */ ({}) }));
@@ -330,15 +335,15 @@ console.log('\n' + Object.keys(LIMB_SIG).length + ' limb signatures listed in sr
 // ---------- modifiers and mini-bosses (src/game/modifiers.js, miniboss.js): read from the source text, reported apart ----------
 // Neither is folded into the mission curve above: modifiers are a per-spawn chance, the mini-boss is an optional fight beside the side objective.
 try {
-  const ms = readFileSync(new URL('../src/game/modifiers.js', import.meta.url), 'utf8'), bs = readFileSync(new URL('../src/game/miniboss.js', import.meta.url), 'utf8');
+  const ms = readFileSync(new URL('../src/game/modifiers.js', import.meta.url), 'utf8');
   const MT = {}; for (const m of ms.matchAll(/^  (\w+): \{ name: \[[^\]]*\][^\n]*?threat: ([\d.]+) \}/gm)) MT[m[1]] = +m[2];
   const chance = (ms.match(/MOD_CHANCE = \[([^\]]*)\]/) || [0, ''])[1].split(',').map(Number);
   const pools = [...(ms.match(/pool: \[(.*)\] \};/) || [0, ''])[1].matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].split(',').map((s) => s.trim().replace(/'/g, '')).filter(Boolean));
-  const all = Object.keys(MT), num = (k, d) => +((bs.match(new RegExp(k + ': ([\\d.]+)')) || [0, d])[1]);
-  const mini = { hp: num('hp', 5.5), minHp: num('minHp', 1100), maxHp: num('maxHp', 1e9), threat: num('threat', 3.2) };
-  const HK = {}; for (const q of ((bs.match(/MINI_HK = \{([^}]*)\}/) || [0, ''])[1]).matchAll(/(m\d+): ([\d.]+)/g)) HK[q[1]] = +q[2]; // each mini-boss's own hull factor (miniboss.js)
+  const all = Object.keys(MT);
+  const mini = { hp: MINI.hp, minHp: MINI.minHp, maxHp: MINI.maxHp, threat: MINI.threat };
+  const HK = { ...MINI_HK };
   const miniHull = (id, kind) => Math.min(mini.maxHp, Math.max(mini.minHp, hull(kind) / toughK(kind) * mini.hp)) * (HK[id] || 1);
-  const bases = {}; for (const m of bs.matchAll(/^  (m\d+): \{ base: '(\w+)', name: \['([^']*)'/gm)) bases[m[1]] = [m[2], m[3]];
+  const bases = {}; for (const [id, d] of Object.entries(MINIBOSSES)) bases[id] = [d.base, d.name[0]];
   console.log('\n' + pad('mission', 8), pad('mod chance', 11), pad('pool', 44), pad('threat x', 9), pad('mini-boss', 18), pad('hull', 6), 'threat/s (optional)');
   MISSIONS.forEach((m, tier) => {
     const c = chance[Math.min(tier, chance.length - 1)] || 0, pool = pools[tier] || all, avg = pool.length ? pool.reduce((s, k) => s + (MT[k] || 1), 0) / pool.length : 1, mul = 1 + c * (avg - 1);
@@ -384,7 +389,7 @@ try {
     if (taken1 / base > 1.1) { console.log('  FLAG: ' + m.id + ' company costs ' + Math.round(100 * taken1 / base) + '% of hull even going straight for the leader'); bad++; }
   }
   console.log('  off (mini-boss stands alone): ' + (MISSIONS.filter((m) => !MINI_CALLS[m.id]).map((m) => m.id).join(', ') || 'none') + '.  Called hostiles pay ' + CALLS.pay * 100 + '% coins, capped at ' + CALLS.payCap * 100 + '% of the listed reward; gap x' + CALLS.diff.map((d) => d.every).join('/') + ' and counts x' + CALLS.diff.map((d) => d.n).join('/') + ' on Gentle/Standard/Spicy.');
-} catch (e) { console.log('\n(modifiers / mini-bosses not readable: ' + e.message + ')'); }
+} catch (e) { console.log('\n(modifiers / mini-bosses not readable: ' + (e instanceof Error ? e.message : String(e)) + ')'); }
 // ---------- the player's defence types (mech/defence-data.js): each the best answer to its own threats ----------
 // A minute of one threat against the three reference builds, each against itself with no defences. Hit sizes are measured
 // (ordinary hostile hits land 9-18 hull); `late`: the hit comes this long after a dodger's dash began (a graze window covers it).
@@ -422,6 +427,17 @@ try {
   for (const [k, P] of Object.entries(PROF)) { const ranked = Object.entries(byType).sort((a, b) => b[1][k] - a[1][k]); if (ranked[0][0] !== P.want) { console.log('  FLAG: ' + P.want + ' should answer ' + k + ' best; ' + ranked[0][0] + ' does (' + ranked.map((r) => r[0] + ' ' + Math.round(r[1][k] * 100) + '%').join(', ') + ')'); bad++; } }
   for (const nm in cut) if (cut[nm].boss > DEFENCE.bossCut + 1e-6) { console.log('  FLAG: ' + nm + ' takes ' + Math.round(cut[nm].boss * 100) + '% off a boss attack; the agreed most is ' + DEFENCE.bossCut * 100 + '%'); bad++; }
   console.log('  resistances capped at ' + DEFENCE.resCap * 100 + '%; a boss attack loses at most ' + DEFENCE.bossCut * 100 + '% to any build, its push likewise.');
-} catch (e) { console.log('\n(defence types not readable: ' + e.message + ')'); }
+} catch (e) { console.log('\n(defence types not readable: ' + (e instanceof Error ? e.message : String(e)) + ')'); }
+// ---------- Hangar weaponDps() sanity check against catalogue definitions ----------
+{
+  const weapons = PART_LIST.filter((p) => p.kind === 'weapon');
+  for (const w of weapons) {
+    const d = weaponDps(/** @type {any} */ (w));
+    if (!Number.isFinite(d) || d <= 15) {
+      console.log('  FLAG: weaponDps(' + w.id + ') returned invalid DPS ' + d);
+      bad++;
+    }
+  }
+}
 console.log(bad ? bad + ' flags' : 'no flags');
 if (check && bad) process.exit(1);

@@ -27,7 +27,7 @@ const N_SKIP = `#ifdef OPAQUE
 #endif
 `;
 const N_LIT = `#ifdef OPAQUE
- hpNormalOut = vec4(normalize(normal) * 0.5 + 0.5, 1.0);
+ hpNormalOut = vec4(normal * 0.5 + 0.5, 1.0);
 #else
  hpNormalOut = vec4(1.0, 1.0, 1.0, 0.0);
 #endif
@@ -65,8 +65,9 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
     L.basic.fragmentShader = N_DECL + `varying vec3 vHpN;
 ` + endMain(L.basic.fragmentShader, N_VARY);
   }
-  THREE.ShaderMaterial.prototype.onBeforeCompile = function (sh) {
-    if (/** @type {any} */ (this).isRawShaderMaterial || nPatched(sh.fragmentShader) || sh.vertexShader.indexOf(`vHpN`) >= 0) return;
+  /** @this {any} @param {any} sh */
+  const hpPatchShader = function (sh) {
+    if (this.isRawShaderMaterial || nPatched(sh.fragmentShader) || sh.vertexShader.indexOf(`vHpN`) >= 0) return;
     if (this.transparent || this.blending !== THREE.NormalBlending) {
       sh.fragmentShader = N_DECL + endMain(sh.fragmentShader, N_SKIP);
       return;
@@ -76,6 +77,22 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
     sh.fragmentShader = N_DECL + `varying vec3 vHpN;
 ` + endMain(sh.fragmentShader, N_VARY);
   };
+  Object.defineProperty(THREE.ShaderMaterial.prototype, 'onBeforeCompile', {
+    configurable: true,
+    /** @this {any} */
+    get() { return this._hpOBC || hpPatchShader; },
+    /** @this {any} @param {any} fn */
+    set(fn) {
+      if (typeof fn !== 'function' || fn === hpPatchShader) { this._hpOBC = null; return; }
+      /** @this {any} @param {any} sh @param {any} renderer */
+      const wrapped = function (sh, renderer) {
+        fn.call(this, sh, renderer);
+        hpPatchShader.call(this, sh);
+      };
+      wrapped.toString = () => fn.toString();
+      this._hpOBC = wrapped;
+    },
+  });
 }
 
 // ---- scene-graph bookkeeping ---------------------------------------------------------------------
@@ -93,6 +110,24 @@ const nPatched = (src) => src.indexOf(`hpNormalOut`) >= 0;
     // straddle its own slope and stipple the whole face instead of an edge
     const k2 = 'lights_fragment_begin', from = 'directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ]';
     if (C[k2].indexOf(from) >= 0) C[k2] = C[k2].replace(from, '( dot( geometryNormal, directLight.direction ) > 0.3 ? directionalLightShadow.shadowRadius : 1.0 ), vDirectionalShadowCoord[ i ]');
+    const plRe = /(pointLight = pointLights\[ i \];\s*)(getPointLightInfo[\s\S]+?RE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);)/;
+    if (C[k2].indexOf('hpLV') < 0 && plRe.test(C[k2])) {
+      C[k2] = C[k2].replace(plRe, `$1if ( dot( pointLight.color, pointLight.color ) > 0.0 ) { vec3 hpLV = pointLight.position - geometryPosition; if ( pointLight.distance <= 0.0 || dot( hpLV, hpLV ) < pointLight.distance * pointLight.distance ) { $2 } }`);
+    }
+    const kg = 'gradientmap_pars_fragment';
+    if (C[kg] && C[kg].indexOf('hpGradU') < 0) {
+      C[kg] = `#ifdef USE_GRADIENTMAP
+\tuniform sampler2D gradientMap;
+#endif
+vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+\tfloat hpGradU = dot( normal, lightDirection ) * 0.5 + 0.5;
+\t#ifdef USE_GRADIENTMAP
+\t\treturn vec3( texture2D( gradientMap, vec2( hpGradU, 0.0 ) ).r );
+\t#else
+\t\treturn vec3( hpGradU < 0.5 ? ( hpGradU < 0.25 ? ( 96.0 / 255.0 ) : ( 158.0 / 255.0 ) ) : ( hpGradU < 0.75 ? ( 214.0 / 255.0 ) : 1.0 ) );
+\t#endif
+}`;
+    }
   }
   const re = /shadow = texture2DCompare\( shadowMap, shadowCoord\.xy, shadowCoord\.z \);(\s*#endif\s*\}\s*return mix\( 1\.0, shadow, shadowIntensity \);)/;
   if (C[key].indexOf('hpShB') < 0 && re.test(C[key])) {
@@ -214,9 +249,7 @@ void main(){
       );
       for (int i = 0; i < 8; i++) {
         vec2 uv2 = vUv + OFF8[i] * texel;
-        if (abs(texture2D(tColor, uv2).a - 0.5) < 0.1) {
-          if (gd(uv2) < dThr) { rim = 1.0; break; }
-        }
+        if (gd(uv2) < dThr && abs(texture2D(tColor, uv2).a - 0.5) < 0.1) { rim = 1.0; break; }
       }
     }
     col = mix(col, stickerColor, rim * sticker);
@@ -275,7 +308,7 @@ void main(){
               float an = atan(dv2.x, -dv2.y);
               float sw = i == 0 ? shaftSw.x : shaftSw.y;
               float beam = 1.0 - smoothstep(0.0, 0.1, abs(an - sw));
-              if (beam > 0.0) col += vec3(0.75, 0.9, 0.85 + 0.15) * beam * shaft.x * 0.5 * (1.0 - smoothstep(0.2, 1.7, sqrt(r2)));
+              if (beam > 0.0) col += vec3(0.5, 0.8, 1.0) * beam * shaft.x * (0.07 + 0.5 * dot(col, vec3(0.3, 0.59, 0.11))) * (1.0 - smoothstep(0.2, 1.7, sqrt(r2)));
             }
           }
         }
@@ -442,7 +475,7 @@ void main(){
     float pn = hash(pp.x * 0.37 + pp.y * 91.3) * 0.6 + hash(floor(pp.x / 3.0) * 1.7 + floor(pp.y / 3.0) * 57.1) * 0.4;
     col *= 1.0 - paper * (pn - 0.5) * (1.0 - mk * 0.7);
     float pe = smoothstep(0.62, 1.05, length((vUv - 0.5) * vec2(1.0, 1.14)) * 1.5); // watercolour running out toward the edge of the page
-    col = mix(col, vec3(1.0, 0.955, 0.87) * (0.94 + 0.12 * pn), pe * 0.5 * min(1.0, paper * 14.0));
+    col = mix(col, vec3(1.0, 0.955, 0.87) * (0.94 + 0.12 * pn), pe * 0.12 * min(1.0, paper * 14.0));
   }
   if (grain > 0.0) {
     col += (hash(floor(vUv.x * screenTexels.x) * 1.13 + floor(vUv.y * screenTexels.y) * 71.7 + floor(time * 24.0) * 3.1) - 0.5) * grain * (1.0 - mk * 0.6);
@@ -455,7 +488,7 @@ void main(){
     float vg = smoothstep(0.35, 0.95, length(v * vec2(1.0, 1.15)));
     col *= 1.0 - vg * vignette;
   }
-  if (hurt > 0.0) col = mix(col, hurtColor, hurt * smoothstep(0.25, 0.8, length(v)));
+  if (hurt > 0.0) col = mix(col, hurtColor, hurt * smoothstep(0.32, 0.85, length(v)));
   if (flash > 0.0) col = mix(col, vec3(1.0), flash * flashK);
   col *= fade;
   gl_FragColor = vec4(col, 1.0);
@@ -499,6 +532,7 @@ export class PixelRenderer {
       return rt;
     };
     this.rtColor = new THREE.WebGLRenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, stencilBuffer: false });
+    this.rtColor.textures[1].type = THREE.UnsignedByteType;
     for (const t of this.rtColor.textures) t.generateMipmaps = false; // [0] colour (+ frame mask in alpha), [1] view-space normal
     this.rtColor.depthTexture = new THREE.DepthTexture(4, 4);
     this.rtColor.depthTexture.type = THREE.UnsignedIntType;
@@ -507,6 +541,11 @@ export class PixelRenderer {
     this.rtCompB = mk(THREE.UnsignedByteType, THREE.LinearFilter, false);
     this.rtB1 = mk(THREE.HalfFloatType, THREE.LinearFilter, false);
     this.rtB2 = mk(THREE.HalfFloatType, THREE.LinearFilter, false);
+    this.rtGrab = mk(THREE.UnsignedByteType, THREE.LinearFilter, false);
+    this.rtGrab.setSize(480, 270);
+    /** @type {Uint8Array | null} */
+    this._grabRaw = null;
+    this._grabWarmed = false;
     this.colorLinear = this.rtColor.texture;
 
     this.normalMat = new THREE.MeshNormalMaterial();
@@ -544,8 +583,12 @@ export class PixelRenderer {
     this._v = new THREE.Vector3();
     this.fsScene = new THREE.Scene();
     this.fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.fsQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.finalMat);
+    const fsGeo = new THREE.BufferGeometry();
+    fsGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    fsGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    this.fsQuad = new THREE.Mesh(fsGeo, this.finalMat);
     this.fsQuad.frustumCulled = false;
+    this.fsQuad.matrixAutoUpdate = false;
     this.fsScene.add(this.fsQuad);
 
     this.W = 0; this.H = 0; this.scale = 1; this.iw = 0; this.ih = 0; this.rowsK = 1; this.bloomTexel = new THREE.Vector2(); // all set by resize() just below
@@ -653,9 +696,12 @@ export class PixelRenderer {
   }
 
   _pass(mat, target) {
+    const r = this.renderer, prev = r.autoClear;
+    r.autoClear = false;
     this.fsQuad.material = mat;
-    this.renderer.setRenderTarget(target);
-    this.renderer.render(this.fsScene, this.fsCam);
+    r.setRenderTarget(target);
+    r.render(this.fsScene, this.fsCam);
+    r.autoClear = prev;
   }
 
   // Run the scene through colour, normal, (bloom) and composite passes into `comp`.
@@ -665,7 +711,7 @@ export class PixelRenderer {
     try {
       // shadows refresh every other frame per scene (staggered between main and alt so wipes never draw two 2048² shadow maps on one frame)
       const firstSh = !this._shSeen.has(scene);
-      if (firstSh || (this._frameN & 1) === shSlot || this.fxFlags.shadowEvery) {
+      if (firstSh || (!scene.userData.shadowStatic && ((this._frameN & 1) === shSlot || this.fxFlags.shadowEvery))) {
         r.shadowMap.needsUpdate = true;
         this._shSeen.set(scene, this._frameN);
       }
@@ -766,7 +812,7 @@ export class PixelRenderer {
     fu.aber.value = (this._look && this._look.aber ? this._look.aber : 0) * (this.reduce.distortion || this.noFringe ? 0 : 1);
     fu.flash.value = this.fx.flash;
     fu.bloom.value = this.fxFlags.bloom ? (this._look && this._look.bloom !== undefined ? this._look.bloom : 0.85) : 0;
-    fu.hurt.value = this.fx.hurt;
+    fu.hurt.value = this.fx.hurt * (this._look && this._look.hurtK !== undefined ? this._look.hurtK : 1);
     fu.fade.value = this.fx.fade;
     fu.inspect.value.set(this.inspectAt.x, this.inspectAt.y, this.inspect);
     this._pass(this.finalMat, null);
@@ -790,6 +836,7 @@ export class PixelRenderer {
       top.traverse((o) => {
         const m = o.material;
         if (!o.isMesh || !m || m.forceSinglePass || !m.transparent || m.side !== THREE.DoubleSide || m.userData.hpTwoPass) return;
+        if (m.blending === THREE.AdditiveBlending) { m.forceSinglePass = true; return; }
         const g = o.geometry; let flat = g.userData.hpFlat;
         if (flat === undefined) { if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, x = b.max.x - b.min.x, y = b.max.y - b.min.y, z = b.max.z - b.min.z; flat = g.userData.hpFlat = Math.min(x, y, z) <= Math.max(x, y, z) * 0.002; }
         if (flat) m.forceSinglePass = true; else m.userData.hpTwoPass = true;
@@ -805,7 +852,19 @@ export class PixelRenderer {
     this._updateCamera(); if (!second) this._preFrame(scene, 0);
     this._sweep(scene);
     try {
-      if (layer < 0) { this._shSeen.delete(scene); this._scenePasses(scene, this.rtComp, post); return; }
+      if (layer < 0) {
+        this._shSeen.delete(scene);
+        this._scenePasses(scene, this.rtComp, post);
+        if (post && !second && !this._grabWarmed) {
+          this._grabWarmed = true;
+          const fu = this.finalMat.uniforms;
+          fu.tComp.value = this.rtComp.texture;
+          fu.tCompB.value = this.rtCompB.texture;
+          fu.tBloom.value = this.rtB1.texture;
+          this._pass(this.finalMat, this.rtGrab);
+        }
+        return;
+      }
       r.shadowMap.needsUpdate = true;
       cam.layers.set(layer);
       r.setRenderTarget(this.rtColor);
@@ -1040,5 +1099,47 @@ export class PixelRenderer {
     out.x = rect.left + (sx / hw * 0.5 + 0.5) * rect.width;
     out.y = rect.top + (-sy / hh * 0.5 + 0.5) * rect.height;
     return out;
+  }
+
+  /**
+   * Blit the frame just drawn by `render()` into the 480x270 `rtGrab` GPU render target with zero CPU readback.
+   * Pixels are only read back once at mission end (`readGrab`) when the results screen opens.
+   * @returns {boolean}
+   */
+  captureGrab() {
+    const r = this.renderer;
+    if (!r || !this.rtGrab) return false;
+    const gw = 480, gh = 270;
+    const W = this.W, H = this.H, sc = this.scale;
+    let sw = W, sh = (W * 9) / 16;
+    if (sh > H) {
+      sh = H;
+      sw = (H * 16) / 9;
+    }
+    const fu = this.finalMat.uniforms;
+    const stX = fu.screenTexels.value.x, stY = fu.screenTexels.value.y;
+    const frX = fu.frac.value.x, frY = fu.frac.value.y;
+    const asp = fu.aspect.value, pxs = fu.pxScale.value;
+    fu.screenTexels.value.set(sw / sc, sh / sc);
+    fu.frac.value.set(frX + ((W - sw) * 0.5) / sc, frY + ((H - sh) * 0.5) / sc);
+    fu.aspect.value = gw / gh;
+    fu.pxScale.value = Math.max(1, gh / Math.max(1, sh / sc));
+    this._pass(this.finalMat, this.rtGrab);
+    fu.screenTexels.value.set(stX, stY);
+    fu.frac.value.set(frX, frY);
+    fu.aspect.value = asp;
+    fu.pxScale.value = pxs;
+    r.setRenderTarget(null);
+    return true;
+  }
+
+  /** @returns {{ raw: Uint8Array, w: number, h: number } | null} */
+  readGrab() {
+    const r = this.renderer;
+    if (!r || !this.rtGrab) return null;
+    const w = this.rtGrab.width, h = this.rtGrab.height;
+    const raw = this._grabRaw || (this._grabRaw = new Uint8Array(w * h * 4));
+    r.readRenderTargetPixels(this.rtGrab, 0, 0, w, h, raw);
+    return { raw, w, h };
   }
 }

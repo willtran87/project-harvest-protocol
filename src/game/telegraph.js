@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { Theme } from '../core/theme.js';
 
 const PAL = [
-  { rush: 0xff6a4a, blast: 0xff6a4a, sweep: 0xff6a4a, wall: 0xc9a8ff, heal: 0x9ae8b0, edge: 0xffffff }, // market: one coral for everything that hurts, so marked ground is never mistaken for food in the air
+  { rush: 0xff6a4a, blast: 0xff6a4a, sweep: 0xff6a4a, wall: 0xc9a8ff, heal: 0x9ae8b0, edge: 0 }, // market: one coral for everything that hurts, so marked ground is never mistaken for food in the air; the edge is the mark's own colour (a white edge made a second danger colour, and vanished on pale floors)
   { rush: 0xff7a1a, blast: 0xff2a20, sweep: 0xffc21a, wall: 0xff3ad0, heal: 0x3aff8a, edge: 0 },
 ];
 // Colour-blind safe set (comfort setting): yellow, blue and white read apart under red-green deficiency, and the edge blinks.
@@ -85,13 +85,37 @@ class Shape {
   dispose(scene) { scene.remove(this.group); this.matWar.dispose(); this.matCozy.dispose(); for (const m of [this.fill, this.edge, this.line]) m.material.dispose(); }
 }
 
+// ---- crowded ground -----------------------------------------------------------------------------------------------
+// Each live mark is reduced to a spine (a line down its middle; a point for a circle) and a reach, so two marks can be
+// asked cheaply whether they lie on the same ground. Circles count at 0.8 of their radius: rings that only kiss do not stack.
+const STACK = 2;
+const stacks = (h) => h.kind !== 'own' && h.kind !== 'fake' && h.kind !== 'heal';
+function spine(h) {
+  const sn = Math.sin(h.a || 0), cs = Math.cos(h.a || 0);
+  if (h.k === 'c') { h._ax = h._bx = h.x; h._az = h._bz = h.z; h._rr = h.r * 0.8; }
+  else if (h.k === 'r') { h._ax = h.x; h._az = h.z; h._bx = h.x + sn * h.len; h._bz = h.z + cs * h.len; h._rr = h.wid * 0.5; }
+  else { const d = h.r * 0.55; h._ax = h._bx = h.x + sn * d; h._az = h._bz = h.z + cs * d; h._rr = h.r * 0.45; }
+  h._left = h.full ? 0 : Math.max(0, h.T - h.t);
+}
+function segD2(px, pz, h) { // squared distance from a point to a mark's spine
+  const vx = h._bx - h._ax, vz = h._bz - h._az, l2 = vx * vx + vz * vz;
+  const u = l2 > 1e-6 ? Math.max(0, Math.min(1, ((px - h._ax) * vx + (pz - h._az) * vz) / l2)) : 0;
+  const dx = px - h._ax - vx * u, dz = pz - h._az - vz * u;
+  return dx * dx + dz * dz;
+}
+function touch(a, b) {
+  const R = a._rr + b._rr, R2 = R * R;
+  return segD2(a._ax, a._az, b) < R2 || segD2(a._bx, a._bz, b) < R2 || segD2((a._ax + a._bx) * 0.5, (a._az + a._bz) * 0.5, b) < R2
+    || segD2(b._ax, b._az, a) < R2 || segD2(b._bx, b._bz, a) < R2 || segD2((b._ax + b._bx) * 0.5, (b._az + b._bz) * 0.5, a) < R2;
+}
+
 export class Telegraphs {
   constructor(game) { this.game = game; this.pool = []; this.live = []; this.time = 0; }
   // Behind the loading screen (game/warmlist.js): a few shapes exist, hidden, in each of the three outlines, so the warm-up
   // compiles their programs and uploads their geometry and the first mark of a mission costs nothing.
   prewarm(n = 9) {
     const war = Theme.idx === 1;
-    while (this.pool.length < Math.min(n, MAX)) { const s = new Shape(this.game.scene, war), i = this.pool.length % 3; s.shape(i === 0 ? 'c' : i === 1 ? 'r' : 'k', 0.6, (this.pool.length === 1 ? !war : war) ? 1 : 0); this.pool.push(s); }
+    while (this.pool.length < Math.min(n, MAX)) { const s = new Shape(this.game.scene, war), i = this.pool.length % 3; s.shape(i === 0 ? 'c' : i === 1 ? 'r' : 'k', 0.6, (this.pool.length === 1 ? !war : war) ? 1 : 0); if (this.pool.length === 3) s.edge.geometry = RING; /* the thin ring an outline-only market mark wears is uploaded too */ this.pool.push(s); }
   }
   _add(h) {
     let s = this.pool.find((q) => !q.h);
@@ -118,9 +142,11 @@ export class Telegraphs {
     else { s.base.scale.setScalar(h.r); s.line.scale.setScalar(h.r); s.fill.scale.setScalar(Math.max(0.01, h.r * f)); }
     const left = h.T - h.t, blink = !h.full && h.kind !== 'fake' && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 9 + h.x);
-    s.base.material.color.set(c); s.base.material.opacity = (h.war ? 0.1 : 0.2) + (this.cb ? 0.1 : 0) + pulse * 0.05; // light fills and a strong outline: overlapping marks no longer hide the floor
+    s.base.material.color.set(c); s.base.material.opacity = (h.war ? (h.k === 'c' ? 0.1 : 0.04) : 0.2) + (this.cb ? 0.1 : 0) + pulse * (h.war && h.k !== 'c' ? 0.03 : 0.05); /* war lanes and wedges are big: their resting fill is a tint, the timing fill and the outline carry the warning */ // light fills and a strong outline: overlapping marks no longer hide the floor
     s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : (h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2) + (this.cb ? 0.14 : 0); // the colour-blind set is laid on thicker: it has to carry on lightness alone
     const ec = h.kind === 'own' ? c : P.edge || c; s.edge.material.color.set(ec); s.line.material.color.set(ec);
+    if (h.tk > 0.01 && !blink && h.t <= h.T) { s.base.material.opacity *= Math.max(0, 1 - h.tk * 2); s.fill.material.opacity *= Math.min(1, 2 - h.tk * 2); } // crowded ground (see update): the second mark on it keeps only its timing fill, a third is an outline until its turn comes
+    if (h.k === 'c' && !h.war) { const g = h.tk > 0.75 ? RING : DOILY; if (s.edge.geometry !== g) s.edge.geometry = g; } // and an outline-only market mark wears the thin ring, not the doily
     if (h.kind === 'own') { s.base.material.opacity = 0.05; s.fill.material.color.set(c); s.fill.material.opacity = 0.1 + f * 0.14; } // your own mark: an outline and a faint fill
     if (h.t > h.T) { const k = Math.max(0, 1 - (h.t - h.T) / 0.14); s.base.material.opacity *= k; s.fill.material.opacity = 0.8 * k; s.fill.material.color.set(0xffffff); s.edge.material.opacity = 0.9 * k; s.line.material.opacity = 0.9 * k; }
     else { const eo = this.cb && Math.sin(this.time * 16) < -0.2 ? 0.45 : 1; s.edge.material.opacity = eo; s.line.material.opacity = eo; }
@@ -133,6 +159,16 @@ export class Telegraphs {
       h.t += dt;
       if (h.owner && h.owner.alive === false) h.dead = true;
       if (h.dead || h.t > h.T + 0.14) { h.dead = true; if (h.s.h === h) { h.s.h = null; h.s.group.visible = false; } this.live.splice(i, 1); continue; }
+      spine(h);
+    }
+    // Where marks pile up, only the STACK that land soonest on a piece of ground keep a fill (the first all of it, the next
+    // its timing fill); the rest are outlines (full strength, so the warning is all there) and fill in as their turn comes.
+    // Timing and areas are untouched.
+    const L = this.live, n = L.length, ease = Math.min(1, dt * 10);
+    for (let i = 0; i < n; i++) {
+      const h = L[i]; let over = 0;
+      if (stacks(h)) for (let j = 0; j < n && over < STACK; j++) { const q = L[j]; if (j !== i && stacks(q) && (q._left < h._left || (q._left === h._left && j < i)) && touch(h, q)) over++; }
+      const want = over >= STACK ? 1 : over ? 0.5 : 0; h.tk = h.tk === undefined ? want : h.tk + (want - h.tk) * ease;
       this._place(h);
     }
   }

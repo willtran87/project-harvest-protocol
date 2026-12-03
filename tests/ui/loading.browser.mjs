@@ -116,7 +116,7 @@ try {
     await page.evaluate(() => __hp.app.gotoHub('missions'));
   }
   await page.evaluate(() => { __hp.app.save.settings.deployKey = 0; });
-} catch (e) { fail('threw: ' + (e && e.message)); }
+} catch (e) { fail('threw: ' + (e instanceof Error ? e.message : String(e))); }
 
 const bad = errors.filter((e) => /pageerror/.test(e));
 if (bad.length) fail('page errors:\n  ' + bad.join('\n  '));

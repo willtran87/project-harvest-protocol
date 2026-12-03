@@ -486,7 +486,7 @@ function* bigPieces(list, minD, budget = 1e9) {
     for (let t = 0; t < nt; t++) { const q0 = id ? id[t] : 0, o = q0 * 6; cnt[q0]++; for (let q = 0; q < 9; q += 3) { const x = p[t * 9 + q], y = p[t * 9 + q + 1], z = p[t * 9 + q + 2]; if (x < bb[o]) bb[o] = x; if (y < bb[o + 1]) bb[o + 1] = y; if (z < bb[o + 2]) bb[o + 2] = z; if (x > bb[o + 3]) bb[o + 3] = x; if (y > bb[o + 4]) bb[o + 4] = y; if (z > bb[o + 5]) bb[o + 5] = z; } }
     for (let i = 0; i < n; i++) units.push([Math.hypot(bb[i * 6 + 3] - bb[i * 6], bb[i * 6 + 4] - bb[i * 6 + 1], bb[i * 6 + 5] - bb[i * 6 + 2]), gi, i, cnt[i]]);
     ids.push(id); keep.push(new Uint8Array(nt)); total += nt;
-    if ((since += nt) > 400) { since = 0; yield; }
+    if ((since += nt) > 200) { since = 0; yield; }
   }
   let kept = 0;
   if (units.length < 2) { for (const kq of keep) kq.fill(1); return { keep, n: total, total }; }
@@ -543,17 +543,17 @@ function* pileGen(D, gnd, deadHead) {
     // times the size it need be, and this is held for as long as the mission runs), then they are laid end to end; the
     // order described above is the order of the INDEX, so a draw range still picks out crumbs, big pieces or cables.
     const all = pile.concat(wires), ix = []; let nv = 0, since = 0; PHASE = 'index';
-    for (let gi = 0; gi < all.length; gi++) { const m = dedupe(all[gi]); ix.push(m); nv += m.n; if ((since += all[gi].attributes.position.count) > 400) { since = 0; yield; } }
+    for (let gi = 0; gi < all.length; gi++) { const m = dedupe(all[gi]); ix.push(m); nv += m.n; if ((since += all[gi].attributes.position.count) > 220) { since = 0; yield; } }
     const index = new (nv > 65535 ? Uint32Array : Uint16Array)(nt * 3); let oc = 0, ob = crumbs * 3, base = 0;
     for (let gi = 0; gi < all.length; gi++) {
       const ia = ix[gi].map, kq = gi < pile.length ? B.keep[gi] : null;
       for (let t = 0, n = ia.length / 3; t < n; t++) { const f = t * 3; if (!kq || kq[t]) { index[ob] = ia[f] + base; index[ob + 1] = ia[f + 1] + base; index[ob + 2] = ia[f + 2] + base; ob += 3; } else { index[oc] = ia[f] + base; index[oc + 1] = ia[f + 1] + base; index[oc + 2] = ia[f + 2] + base; oc += 3; } }
-      base += ix[gi].n; if ((since += ia.length) > 750) { since = 0; yield; }
+      base += ix[gi].n; if ((since += ia.length) > 400) { since = 0; yield; }
     }
     yield; since = 0;
     for (const k of PILE_ATTR) {
       const sz = all[0].attributes[k].itemSize, arr = new Float32Array(nv * sz); let o = 0;
-      for (let gi = 0; gi < all.length; gi++) { const a = all[gi].attributes[k].array, m = ix[gi], fr = m.first; for (let j = 0; j < m.n; j++, o += sz) { const f = fr[j] * sz; for (let q = 0; q < sz; q++) arr[o + q] = a[f + q]; } if ((since += m.n * sz) > 2000) { since = 0; yield; } }
+      for (let gi = 0; gi < all.length; gi++) { const a = all[gi].attributes[k].array, m = ix[gi], fr = m.first; for (let j = 0; j < m.n; j++, o += sz) { const f = fr[j] * sz; for (let q = 0; q < sz; q++) arr[o + q] = a[f + q]; } if ((since += m.n * sz) > 1000) { since = 0; yield; } }
       attrs[k] = new THREE.BufferAttribute(arr, sz); yield;
     }
     const indexAttr = new THREE.BufferAttribute(index, 1); V.nv = nv;
@@ -714,16 +714,18 @@ function soup(glow) {
 function* hullMeasure(geos, ax, az, yLo, yHi, r, pal) {
   const NR = RING_F.length, TAU = Math.PI * 2; let n = 0; for (const g of geos) n += g.attributes.position.count;
   // its top is where its bulk ends: a pole or an aerial is not hull
-  const hist = new Uint32Array(24), span = yHi - yLo || 1; for (const g of geos) { const p = g.attributes.position.array; for (let i = 1; i < p.length; i += 3) hist[Math.min(23, Math.max(0, Math.floor(((p[i] - yLo) / span) * 24)))]++; }
+  const hist = new Uint32Array(24), span = yHi - yLo || 1;
+  let since = 0;
+  for (const g of geos) { const p = g.attributes.position.array; for (let i = 1; i < p.length; i += 3) { hist[Math.min(23, Math.max(0, Math.floor(((p[i] - yLo) / span) * 24)))]++; if ((since += 3) > 6000) { since = 0; yield; } } }
   let acc = 0, top = 23; for (; top > 5; top--) { acc += hist[top]; if (acc > n * 0.02) break; }
   const H = Math.max(0.3, ((top + 1) / 24) * span);
   const knownPal = !!(pal && pal.A !== undefined && pal.B !== undefined);
   const rad = new Float32Array(NR * N_ANG), hue = knownPal ? null : new Float32Array(4096 * 4), avg = [0, 0, 0], alt = [0, 0, 0];
-  let since = 0;
+  since = 0;
   for (const g of geos) {
     const p = g.attributes.position.array, c = g.attributes.color.array;
-    if ((since += p.length) > 4500) { since = 0; yield; }
     for (let i = 0; i < p.length; i += 3) {
+      if ((since += 3) > 1500) { since = 0; yield; }
       const f = (p[i + 1] - yLo) / H; if (f > 1.03) continue;
       let j = 0; while (j < NR - 1 && f > (RING_F[j] + RING_F[j + 1]) / 2) j++;
       const dx = p[i] - ax, dz = p[i + 2] - az, rr = Math.hypot(dx, dz), k = ((Math.floor(((Math.atan2(dx, dz) + Math.PI) / TAU) * N_ANG) % N_ANG) + N_ANG) % N_ANG, q = j * N_ANG + k;
@@ -859,10 +861,13 @@ function* stageGen(C, n, r, pal) {
   const K = { legs: [[], []], arm0: [[], []], arm1: [[], []], head: [[], []] }, body = [], minA = 0.0017 * r * r; let since = 0;
   for (const p of C.parts) {
     if (p.need > n) continue; PHASE = 'grab';
-    const cut = n ? stripCopy(C.mech, p.g, n, !p.glow) : null, g = grab(cut || p.g, p.rel, p.kind === 'body' ? false : p.glow, p.kind === 'body' ? 0 : minA);
+    if (since > 0 && p.g.attributes.position.count > 400) { since = 0; yield; }
+    const cut = n ? stripCopy(C.mech, p.g, n, !p.glow) : null;
+    if (cut && p.g.attributes.position.count > 800) yield;
+    const g = grab(cut || p.g, p.rel, p.kind === 'body' ? false : p.glow, p.kind === 'body' ? 0 : minA);
     if (cut) cut.dispose();
     if (g && g.attributes.position.count) (p.kind === 'body' ? body : K[p.kind][p.glow ? 1 : 0]).push(g);
-    if ((since += p.g.attributes.position.count * (cut ? 2 : 1)) > 400) { since = 0; yield; }
+    if ((since += p.g.attributes.position.count * (cut ? 2 : 1)) > 250) { since = 0; yield; }
   }
   // limbs and head keep only their biggest pieces, to a budget: trim, studs and fittings are gone, and so is most of the clutter
   const limbs = {};
@@ -1025,6 +1030,7 @@ export class Remains {
     const F = this.g.frames, tmp = [];
     if (!ORGAN_BASE[0]) organ(0.1, 0, 0).dispose();
     if (!ORGAN_BASE[1]) organ(0.1, 1, 0).dispose();
+    if (!ORGAN_BASE[2]) organ(0.1, 2, 0).dispose();
     if (POOL.husk.length < 4) { const made = []; for (let i = 0; i < 4; i++) made.push(huskMatFrom(plainMat()), takeSpill(true), takeGlow(false), takeGlow(false), takeGlow(false), takeGlow(true)); made.forEach(giveMat); } // the first few remains' materials, so the first defeat makes none
     if (HUSKS[0].length < 4) { const hs = [takeHusk(false, 2000), takeHusk(false, 4000), takeHusk(false, 6000), takeHusk(true, 2000), takeHusk(true, 4000)]; hs.forEach(giveHusk); }
     if (F && F.all) for (const fr of F.all) { const d = fr.def, m = fr.mech; if (fr.state !== 'free' || !m || !d || !d.lo || d.stock || d.holo) continue; const type = d.base || fr.key; this.want({ type, def: d, mech: m, root: m.root, pal: m.pal, radius: d.radius, state: 'fight' }, enemyPal(type, false)); }
@@ -1518,7 +1524,7 @@ export class Remains {
     // the colour drains for a moment when one goes
     if (this._sat > 0) { const u = g.px && g.px.composeMat && g.px.composeMat.uniforms && g.px.composeMat.uniforms.sat; if (u) { if (this._sat0 === undefined || this._satDone) { this._sat0 = u.value; this._satDone = false; } this._sat -= dt; u.value = this._sat0 * (1 - 0.5 * clamp01(this._sat / 0.55)); if (this._sat <= 0) { u.value = this._sat0; this._satDone = true; } } else this._sat = 0; }
     for (let i = this.pilots.length - 1; i >= 0; i--) { const P = this.pilots[i]; if (P.st < 5) this._pilot(P, dt); if (P.st >= 5) this.pilots.splice(i, 1); }
-    const shots = g.proj && g.proj.list, cam = g.cam;
+    const shots = g.proj && g.proj.list, shotGrid = g.proj && g.proj.playerShotGrid, cam = g.cam;
     let liveAn = 0;
     for (let k = 0; k < list.length; k++) if (list[k].an && !list[k].sink) liveAn++;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -1530,7 +1536,11 @@ export class Remains {
       if (rem.asleep && !rem.sink) {
         // gone quiet for good: nothing about it moves any more but the ember inside it, and shots still chew at it
         if (rem.inMat) { const fl = Math.random() < 0.02 ? 0.35 : 1, v = 0.34 * fl * (0.9 + 0.1 * Math.sin(t * 3.3)); rem.inMat.color.setRGB(v, v, v * 0.75); }
-        if (shots && rem.stage < 3) { const rr = (rem.r * 0.7) * (rem.r * 0.7); for (let j = 0; j < shots.length; j++) { const p = shots[j]; if (p.team !== 0 || p.dead || p._rm === rem.id) continue; const dx = p.x - rem.x, dz = p.z - rem.z; if (dx * dx + dz * dz < rr && p.y - rem.y < rem.H + 0.8) { p._rm = rem.id; this.hurt(rem, (p.dmg || 6) * 0.6, p.x, p.z); if (rem.stage >= 3) break; } } }
+        if (shots && shots.length && rem.stage < 3) {
+          const rh = rem.r * 0.7, rr = rh * rh;
+          const cand = shotGrid ? shotGrid.queryBox(rem.x - rh, rem.z - rh, rem.x + rh, rem.z + rh) : shots;
+          for (let j = 0; j < cand.length; j++) { const p = cand[j]; if (p.team !== 0 || p.dead || p._rm === rem.id) continue; const dx = p.x - rem.x, dz = p.z - rem.z; if (dx * dx + dz * dz < rr && p.y - rem.y < rem.H + 0.8) { p._rm = rem.id; this.hurt(rem, (p.dmg || 6) * 0.6, p.x, p.z); if (rem.stage >= 3) break; } }
+        }
         if (rem.life !== Infinity && t > rem.life) rem.sink = 1.4;
         continue;
       }
@@ -1613,9 +1623,10 @@ export class Remains {
       }
       if (!rem.baked && !an && rem.cracked && (rem.dark || !rem.glowMat) && (!rem.smat || rem.smat.userData.grow.value >= 1.3) && tr > 6.5 * rem.slow && !rem.beadMesh && !rem.sink) this._bake(rem);
       // shots pass through and chew at it; they are never stopped
-      if (shots && !an && rem.stage < 3 && !rem.sink) {
-        const rr = (rem.r * 0.7) * (rem.r * 0.7);
-        for (let j = 0; j < shots.length; j++) { const p = shots[j]; if (p.team !== 0 || p.dead || p._rm === rem.id) continue; const dx = p.x - rem.x, dz = p.z - rem.z; if (dx * dx + dz * dz < rr && p.y - rem.y < rem.H + 0.8) { p._rm = rem.id; this.hurt(rem, (p.dmg || 6) * 0.6, p.x, p.z); if (rem.stage >= 3) break; } }
+      if (shots && shots.length && !an && rem.stage < 3 && !rem.sink) {
+        const rh = rem.r * 0.7, rr = rh * rh;
+        const cand = shotGrid ? shotGrid.queryBox(rem.x - rh, rem.z - rh, rem.x + rh, rem.z + rh) : shots;
+        for (let j = 0; j < cand.length; j++) { const p = cand[j]; if (p.team !== 0 || p.dead || p._rm === rem.id) continue; const dx = p.x - rem.x, dz = p.z - rem.z; if (dx * dx + dz * dz < rr && p.y - rem.y < rem.H + 0.8) { p._rm = rem.id; this.hurt(rem, (p.dmg || 6) * 0.6, p.x, p.z); if (rem.stage >= 3) break; } }
       }
       if (rem.life !== Infinity && t > rem.life && !rem.sink) rem.sink = 1.4;
       if (rem.baked && !rem.sink && tr > 36 * rem.slow && (!rem.smat || rem.smat.userData.grow.value >= 1.3)) rem.asleep = true; // everything about it has run its course

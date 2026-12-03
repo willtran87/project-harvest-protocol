@@ -26,7 +26,7 @@ npm install
 npm run dev        # http://127.0.0.1:5199
 npm run build      # static build in dist/
 npm run lint       # syntax, swallowed-comment, debug-global, hot-loop, and WebGL/PointLight budget checks
-npm run typecheck  # TypeScript checkJs pass over all 290 JS/MJS files and data contracts
+npm run typecheck  # TypeScript checkJs pass over all 299 JS/MJS files and data contracts
 npm run test:quick # fast Node checks without Playwright (~2 min)
 npm test           # the fast suite (build first; set HP_DIST=<dir> to test another build folder)
 npm run test:long  # the nightly set: full attachment audit, seeded layouts, full browser suite
@@ -70,10 +70,11 @@ colour-blind palette, captions for sound cues, and three save slots with export 
 
 In the kitchen (frame bay): hover a part to try it on, click to wear what you own, and use the card's button to buy,
 with live whole-frame stat tradeoffs and upgrade previews. Anything bought on this visit can be handed back for what
-you paid until you leave. "Test kitchen" opens a practice range with dummies. Outfits (O) keep four named builds; "Pick
-for me" (P) suggests one. Alongside the build screen and the order sheet, the **Recipe Book / Chronicle** journal holds
-four tabs: all five 3D chiaroscuro campaign chapters, mission briefings and debriefs, a discovery-gated **Guest Book /
-Threat Index** bestiary (`76` entries with 3D models and counterplay notes), and evolving cast dossiers.
+you paid until you leave. "Test kitchen" opens a practice range with dummies; **Photo / Capture** hides the panels to
+orbit, tilt, zoom, pose, and save a frame snapshot. Outfits (O) keep four named builds; "Pick for me" (P) suggests one.
+Alongside the build screen and the order sheet, the **Recipe Book / Chronicle** journal holds four tabs: all five 3D
+chiaroscuro campaign chapters, mission briefings and debriefs, a discovery-gated **Guest Book / Threat Index** bestiary
+(`76` entries with 3D models and counterplay notes), and evolving cast dossiers.
 
 ## Game shape
 
@@ -101,11 +102,12 @@ Threat Index** bestiary (`76` entries with 3D models and counterplay notes), and
 - Vehicles: a tram you can ride and call, a convoy to escort (and one to ambush), ferries, a cable car, a gun truck, a
   courier scooter, a supply drone, parked vans with alarms, and traffic that gets out of the way.
   Objective types: clear-out, delivery, hold-out, convoy defence, chase, ace hunt, bosses, plus a side objective each.
-- 520 parts across 16 part kinds (`61` heads with per-head signature mechanics, `51` cores, `39` arm sets, `63` leg sets,
+- 568 parts across 16 part kinds (`61` heads with per-head signature mechanics, `51` cores, `39` arm sets, `63` leg sets,
   `79` weapons including `10` exotic spatial/physics weapons, `47` back entries including `46` active/tactical packs,
   `43` tails, `30` dorsal mantles/toppers, `16` shoulder mounts, `21` seasonings/weapon mods with 3D rail mounts and 6
-  cross-hand Chef's Pairings, `12` dash drives, `6` tunes, `12` perks, `7` patterns, `15` hats, `18` kinetic banners)
-  plus paint. Builds are limited by leg load and core power output (hats and banners are weight- and power-free).
+  cross-hand Chef's Pairings, `12` dash drives, `6` tunes, `12` perks, `7` patterns, `39` hats including `24` kinetic
+  headpieces, `42` kinetic banners with `12` Signature Outfit Duos and `16` Trophy unlocks) plus paint. Builds are limited
+  by leg load and core power output (hats and banners are weight- and power-free).
 - 44 pilots (starter plus one per species; a passive plus an active special on F) and 29 extensions (two to four sockets
   depending on body size). Defined in `src/mech/mods.js`.
 - Missions pay out a base reward, par-time and hull bonuses, and salvage collected in the field.
@@ -125,17 +127,20 @@ conventions.
   character mask (`build.js`), particles and effects (`fx.js`), 3D munition geometries (`proj-shapes.js`), ground
   textures, 3D vignette chapters (`still-life.js`, `still-life-*.js`).
 - `src/mech/`: part catalogue and stats (`parts.js`), food-animal and exotic chassis/head/tail/mantle/wardrobe models
-  (`animal.js`, `heads-exotic.js`, `legs-exotic*.js`, `tails-exotic.js`, `mantles.js`, `flair-build.js`, `wear.js`),
-  weapon, seasoning, and back-unit models (`builders.js`, `weapons-new.js`, `weapons-exotic.js`, `wmods-build.js`,
-  `backs-new.js`), fast Hangar swaps (`quick-swap.js`), and assembly/IK animation (`mech.js`).
+  (`animal.js`, `heads-exotic.js`, `legs-exotic*.js`, `tails-exotic.js`, `mantles.js`, `flair-build.js`,
+  `flair-exotic.js`, `wear.js`, `wear-exotic.js`), weapon, seasoning, and back-unit models (`builders.js`,
+  `weapons-new.js`, `weapons-exotic.js`, `wmods-build.js`, `backs-new.js`), fast Hangar swaps (`quick-swap.js`), and
+  assembly/IK animation (`mech.js`).
 - `src/game/`: arenas and props, wreckage (`wrecks.js`), per-weapon, exotic-weapon, seasoning, back-unit, mantle,
   wardrobe, exotic-chassis, and hostile-ordnance mechanics (`weaponmech.js`, `rangedmech.js`, `exoticweapons.js`,
   `seasonfx.js`, `backmech.js`, `mantlefx.js`, `flairfx.js`, `exoticlegs*.js`, `enemyproj.js`, `weaponfx.js`),
-  world/collision/navigation, player, enemies, bosses (`bosskit.js`, `bosses.js`), projectiles, and the mission runtime
-  (`battle.js`).
-- `src/data/`: mission definitions (`missions.js`), bosses (`bosses.js`, `minibosses.js`, `finales.js`), squads (`squads.js`),
-  entrances (`entries.js`, `entryways.js`), toughness and armour (`tough.js`), story script, journal reels/notes/dossiers
-  and bestiary (`journal-data.js`, `bestiary-*.js`), surges, border themes, vignettes (`vignettes.js`).
+  world/collision/navigation (`world.js`, `world-shapes.js`, `target-grid.js`), player, enemies, bosses (`bosskit.js`,
+  `bosses.js`), Hub camera/shop & campaign flow (`hangar-cam.js`, `shop-actions.js`, `campaign-flow.js`, `tabs-comms.js`),
+  projectiles, and the mission runtime (`battle.js`).
+- `src/data/`: mission definitions (`missions.js`), shared hostile/vehicle/mini-boss definitions (`enemy-defs.js`), bosses
+  (`bosses.js`, `minibosses.js`, `finales.js`), squads (`squads.js`), entrances (`entries.js`, `entryways.js`), toughness
+  and armour (`tough.js`), story script, journal reels/notes/dossiers and bestiary (`journal-data.js`, `bestiary-*.js`),
+  surges, border themes, vignettes (`vignettes.js`).
 - `src/ui/`: DOM interface — title and settings, mission loading card (`loading.js`), the build screen (`hangar-ui.js`,
   `hangar-tradeoffs.js`), the mission list (`orders.js`), the campaign journal & bestiary (`journal.js`,
   `journal-bestiary.js`), dialogue and portraits, the in-battle display (`hudx.js`, `bossbar.js`, `squadmark.js`,
@@ -168,21 +173,24 @@ The rest, by folder:
 - `src/core/`: `input.js` (keyboard, mouse and gamepad mapped onto fixed codes; rebinding), `music.js` (what the
   score follows in a battle), `theme.js` (the two layers and their text helpers), `tune.js` (live-tunable feel
   values), `util.js` (shared math helpers and the seeded random source).
-- `src/data/`: `economy.js` and `economy-apply.js` (prices, payouts, rewards, wardrobe/arsenal goals, applied on import), `hordes.js` (swarm
+- `src/data/`: `economy.js` and `economy-apply.js` (prices, payouts, rewards, wardrobe/arsenal goals, applied on import),
+  `enemy-defs.js` (shared enemy, archetype, vehicle, and mini-boss definitions), `hordes.js` (swarm
   kinds, surges, nests), `toppings.js` (the pre-mission pick), `tough.js` and `control.js` (hull/damage lift,
   directional armour, and stun/stagger tables), `borders.js` (what stands beyond each level's edge), `minicalls.js`
   (mini-boss callouts), `bestiary-data.js` / `bestiary-visitors.js` / `bestiary-late.js` / `bestiary-guards.js` /
   `bestiary-bosses.js` / `bestiary-tactics.js` (discovery-gated 76-entry Guest Book / Threat Index).
-- `src/game/`: `arenas.js`, `places.js`, `props.js`, `landmarks.js`, `scenery.js`, `structures.js`, `cozy.js` (what a
+- `src/game/`: `world-shapes.js`, `arenas.js`, `places.js`, `props.js`, `landmarks.js`, `scenery.js`, `structures.js`, `cozy.js` (what a
   level is made of and dressed with), `level.js`, `content.js`, `events.js`, `machines.js`, `zones.js` (set pieces,
   side tasks, events and hazards, usable machines, ground zones and drops), `destruct.js` (hull and collapse for
-  everything in a level), `combat.js`, `enemyproj.js`, and `melee.js` (projectiles, shells, interactive hostile ordnance,
-  pickups, close-quarters strikes), `munitions.js`, `speciesfx.js`, `cues.js`,
+  everything in a level), `combat.js`, `target-grid.js`, `enemyproj.js`, and `melee.js` (projectiles, shells, 8m spatial
+  target hash, interactive hostile ordnance, pickups, close-quarters strikes), `munitions.js`, `speciesfx.js`, `cues.js`,
   `tailfx.js`, `tailfx-exotic.js`, `mantlefx.js`, `flairfx.js`, `seasonfx.js`, `shoulderfx.js`, `pickart.js` (what shots,
   seasonings, abilities, tails, mantles, hats/banners, shoulders, and pickups do and look like),
-  `bossphase.js` (boss thresholds), `cine.js` (fly-ins, boss introductions, the finishing beat, results postcards),
+  `bossphase.js` (boss thresholds), `cine.js`, `campaign-flow.js`, and `tabs-comms.js` (fly-ins, boss introductions, the
+  finishing beat, results postcards/payout routing, and live Tabs commentary),
   `allies.js` (wingmates), `strays.js` (hostiles that got stuck), `hpbars.js` (hull pips), `archetype-models.js` and
-  `hvehicle-models.js` (models for the new hostiles and the hostile vehicles), `hangar.js`, `hangar-war.js`, and `title-diorama.js` (the Market/War hub and title scenes).
+  `hvehicle-models.js` (models for the new hostiles and the hostile vehicles), `hangar.js`, `hangar-war.js`, `hangar-cam.js`,
+  `shop-actions.js`, and `title-diorama.js` (the Market/War hub, turntable/Photo Mode, shop actions, and title scenes).
 - `src/gfx/`: `lights.js` (dynamic lights and the sun rig), `sprites.js` (shaped particles), `textures.js`
   (procedural ground textures and decals), `still-life-kit.js` / `still-life-acts.js` / `still-life-head.js` /
   `still-life-newt.js` / `still-life-sculpt.js` / `still-life-break.js` / `still-life-nursery.js` /
@@ -193,9 +201,9 @@ The rest, by folder:
   and `legs-exotic*.js` (running gear, exotic chassis, and leg details), `limb-sigs.js` (arm and leg signature mechanics),
   `extras-data.js`, `wmods-build.js`, and `mods.js` (extra slots, 3D seasonings/pairings, pilots, extensions),
   `tailmantle.js`, `tailmantle-data.js`, `tails.js`, `tails-exotic.js`, `mantles.js`, `shoulders.js` (tails, dorsal
-  mantles/toppers, and shoulder mounts), `flair-data.js`, `flair-build.js`, `wear.js` (hats, kinetic banners, and trophy
-  wardrobe), `sockets.js` (where parts sit on a measured body), `anim.js` (sway, anticipation, squash), `soft.js`
-  (market softness), `bake.js` (draw-call reduction and detail levels).
+  mantles/toppers, and shoulder mounts), `flair-data.js`, `flair-build.js`, `flair-exotic.js`, `wear.js`, `wear-exotic.js`
+  (hats, kinetic banners, Outfit Duos, and trophy wardrobe), `sockets.js` (where parts sit on a measured body), `anim.js`
+  (sway, anticipation, squash), `soft.js` (market softness), `bake.js` (draw-call reduction and detail levels).
 - `src/ui/`: `ui.js` (screens and the base display), `hangar-chips.js` and `hangar-tradeoffs.js` (build-screen chips and
   whole-frame tradeoff/upgrade previews), `portraits.js` / `portraits-cast.js` / `portraits-kit.js` (dialogue portraits),
   `thumbs.js` (part, bestiary, and still-life thumbnails), `guide-data.js` (field guide and tips), `voc-data.js` (one
@@ -212,8 +220,8 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | Script | What it checks | Time |
 |---|---|---|
 | `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, still-life hot loops, WebGLRenderer & `PointLight` caps | ~5 s |
-| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 290 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
-| `save-migration.test.mjs`, `input-binds.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules | < 1 s |
+| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 299 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
+| `save-migration.test.mjs`, `input-binds.test.mjs`, `report-slices.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules; fault circuit-breaker & frame-slice scheduler | < 1 s |
 | `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
 | `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |
 | `boss-data.test.mjs`, `squads-data.test.mjs` | boss, mini-boss, finale, and squad template invariants | < 1 s |
@@ -224,7 +232,7 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | `attachment-audit.mjs` | every part sits on its body (`--only=cable,legarm --quick` in fast; full + `--only=stow` in long) | ~80 min full |
 | `smoke.browser.mjs`, `debug-gate.browser.mjs` | built game loads, missions start in both layers without faults; prod hides debug hooks | ~1 min |
 | `ui/tabs-smoke.browser.mjs`, `ui/hangar-clicks.browser.mjs`, `ui/loading.browser.mjs` | build/order tabs, real-mouse Kitchen/Frame Bay hover & buy/equip clicks, loading card + deploy gate | ~1–2 min |
-| `ui/layout-stability.browser.mjs`, `ui/guidance.browser.mjs` | nothing on build/orders resizes or scrolls (`--all` in long); banner queue, beacons, captions, and `1024x640` HUD | minutes |
+| `ui/layout-stability.browser.mjs`, `ui/guidance.browser.mjs`, `ui/menus-nav.mjs` | nothing on build/orders resizes or scrolls (`--all` in long); banner queue, beacons, captions, and `1024x640` HUD (in fast); keyboard/pad title, settings, and orders navigation | minutes |
 | `supports.browser.mjs`, `flat-stack.browser.mjs` | destroyed supports leave nothing hanging in the air; coplanar flat surfaces do not z-fight | minutes |
 | `armour.browser.mjs`, `weapons.browser.mjs`, `exotic-weapons.browser.mjs`, `seasoning.browser.mjs`, `backs.browser.mjs`, `projectile-fx.browser.mjs`, `enemy-ordnance.browser.mjs`, `squads.browser.mjs`, `control-chain.browser.mjs` | directional armour, guard meters, weapon mechanics, 10 exotic spatial weapons, 20 seasonings & Chef's Pairings, 46 back units, 3D munitions, interactive hostile ordnance, shield walls, formations, stun caps | ~1–6 min |
 | `entries.browser.mjs`, `entry-ways.browser.mjs`, `arrivals.browser.mjs` | every sky, vehicle, level, and layer entrance; pod unfolds leave finite, visible frames | minutes |
@@ -236,7 +244,8 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 
 `npm test` runs the fast set with a seeded `Math.random` in both Node and the browser (`HP_SEED` / `--seed=N`, printed
 on failure); set `HP_DIST=<dir>` to run browser checks against an isolated build directory instead of `./dist`.
-`.github/workflows/ci.yml` runs the fast set on every push and gates the Pages deploy; `nightly.yml` runs the long set.
+`.github/workflows/ci.yml` runs the fast set on every push and gates the Pages deploy; `nightly.yml` runs the full
+attachment/layout audits, 20-cycle soak & 10-mission playthrough bot, and `npm run test:long`.
 
 ## Debug hooks
 

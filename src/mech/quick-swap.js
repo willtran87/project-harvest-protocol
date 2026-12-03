@@ -1,52 +1,19 @@
 // @ts-check
-// Fast-path Hangar loadout swaps for non-visual slots (mods, dash, tune, perk) and handheld weapons (wl, wr),
-// avoiding a full ~90ms frame rebuild when the hull, head, arms, legs, backs, shoulders, flair, and set-trim are unchanged.
+// Fast-path Hangar loadout swaps for non-visual slots (dash, tune, perk), handheld weapons & seasonings (wl, wr, ml, mr),
+// and style slots (hat, flair), avoiding a full ~90ms frame rebuild when the hull, head, arms, legs, backs, shoulders, and set-trim are unchanged.
 import * as THREE from 'three';
-import { PARTS, DEFAULT_LOADOUT, computeStats } from './parts.js';
-import { BUILDERS, partSteps } from './builders.js';
-import { Builder, setSkinPat, setSoft } from '../gfx/build.js';
-import { wearOn } from './wear.js';
+import { PARTS, computeStats, normLoadout, setSig } from './parts.js';
+import { BUILDERS, partSteps, attachWeaponMod } from './builders.js';
+import { Builder, setSkinPat, setSoft, saveBuildCtx, restoreBuildCtx } from '../gfx/build.js';
+import { buildHatGroup } from './wear.js';
 import { DETAIL } from './detail.js';
 import { stowClear } from './stow.js';
 import { Theme } from '../core/theme.js';
 
-const NON_VISUAL = new Set(['ml', 'mr', 'dash', 'tune', 'perk']);
+const NON_VISUAL = new Set(['dash', 'tune', 'perk']);
 const WEAPON_SLOTS = new Set(['wl', 'wr']);
+const WMOD_SLOTS = new Set(['ml', 'mr']);
 const STYLE_SLOTS = new Set(['hat', 'flair']);
-const SET_KEYS = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle'];
-
-function normLoadout(lo) {
-  const out = { ...DEFAULT_LOADOUT, ...lo };
-  if (out.back !== undefined) {
-    if (!lo.bl) out.bl = out.back;
-    delete out.back;
-  }
-  if (out.flair && PARTS[out.flair]?.kind === 'hat') {
-    if (!lo.hat || lo.hat === 'h_none') out.hat = out.flair;
-    out.flair = 'f_none';
-  }
-  return out;
-}
-
-// Signature of the 5-piece species/trait set trim on the torso (mech.js): if it changes, fall back to a full rebuild.
-function setSig(lo) {
-  let n = 0;
-  /** @type {string | null} */
-  let key = null;
-  const sp = PARTS[lo.core]?.species;
-  if (sp) {
-    for (const k of SET_KEYS) if (PARTS[lo[k]]?.species === sp) n++;
-    key = sp;
-  }
-  if (n < 5) {
-    try {
-      const st = computeStats(lo).sets;
-      if (st && st[0] && st[0].n >= 5) { n = Math.min(7, st[0].n); key = st[0].t; }
-      else n = 0;
-    } catch { n = 0; }
-  }
-  return n >= 5 ? n + ':' + key : '';
-}
 
 function disposeObj(obj) {
   if (!obj) return;
@@ -67,15 +34,17 @@ export function canLoadoutFast(mech, lo) {
   const changed = [];
   for (const k of keys) if (prev[k] !== next[k]) changed.push(k);
   if (!changed.length || changed.every((k) => NON_VISUAL.has(k))) return true;
-  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || STYLE_SLOTS.has(k))) return false;
+  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || WMOD_SLOTS.has(k) || STYLE_SLOTS.has(k))) return false;
   if (changed.includes('hat') && (!mech.head || !mech._hatSeat)) return false;
   if (changed.includes('flair') && (!mech.torso || !mech._flairSeat)) return false;
   if (setSig(prev) !== setSig(next)) return false;
   for (const slot of changed) {
-    if (!WEAPON_SLOTS.has(slot)) continue;
-    const side = slot === 'wl' ? 1 : -1;
+    if (!WEAPON_SLOTS.has(slot) && !WMOD_SLOTS.has(slot)) continue;
+    const isLeft = slot === 'wl' || slot === 'ml';
+    const side = isLeft ? 1 : -1;
+    const wSlot = isLeft ? 'wl' : 'wr';
     const arm = mech.arms.find((/** @type {any} */ a) => a.side === side);
-    if (!arm || !next[slot] || !PARTS[next[slot]]) return false;
+    if (!arm || !next[wSlot] || !PARTS[next[wSlot]]) return false;
   }
   return true;
 }
@@ -103,7 +72,7 @@ export function applyLoadoutFast(mech, lo) {
     return true;
   }
 
-  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || STYLE_SLOTS.has(k))) {
+  if (!changed.every((k) => NON_VISUAL.has(k) || WEAPON_SLOTS.has(k) || WMOD_SLOTS.has(k) || STYLE_SLOTS.has(k))) {
     mech.setLoadout(next);
     return false;
   }
@@ -116,16 +85,46 @@ export function applyLoadoutFast(mech, lo) {
     return false;
   }
 
-  stowClear(mech);
+  if (!changed.every((k) => WMOD_SLOTS.has(k) || NON_VISUAL.has(k))) stowClear(mech);
   const pp = PARTS[next.pattern];
   const pat = pp?.kind === 'pattern' && pp.pat !== undefined ? pp.pat : -1;
   const soft = Theme.idx ? 1 : 1.7;
   const wk = Theme.idx ? 1.24 : 1.28;
   const slotPal = mech._slotPal || ((/** @type {any} */ _id, /** @type {any} */ fb) => fb || mech.pal);
 
-  for (const slot of changed) {
-    if (!WEAPON_SLOTS.has(slot)) continue;
-    const side = slot === 'wl' ? 1 : -1;
+  /** @type {Set<number>} */
+  const weaponSides = new Set();
+  if (changed.includes('wl')) weaponSides.add(1);
+  if (changed.includes('wr')) weaponSides.add(-1);
+
+  /** @type {Set<number>} */
+  const modOnlySides = new Set();
+  if (changed.includes('ml') && !changed.includes('wl')) modOnlySides.add(1);
+  if (changed.includes('mr') && !changed.includes('wr')) modOnlySides.add(-1);
+
+  for (const side of modOnlySides) {
+    const slot = side > 0 ? 'wl' : 'wr';
+    const mSlot = side > 0 ? 'ml' : 'mr';
+    const arm = mech.arms.find((/** @type {any} */ a) => a.side === side);
+    if (!arm || !arm.weapon || !arm.weapon.group) {
+      weaponSides.add(side);
+      continue;
+    }
+    const oldMod = arm.weapon.group.getObjectByName('wmodMount');
+    if (oldMod) {
+      disposeObj(oldMod);
+      arm.weapon.group.remove(oldMod);
+    }
+    const wPal = slotPal(next[slot], mech.armsPal || mech.pal);
+    const savedModCtx = saveBuildCtx();
+    setSkinPat(pat);
+    setSoft(soft);
+    try { attachWeaponMod(arm.weapon, next[mSlot], side, wPal, slotPal, mech.mat); } finally { restoreBuildCtx(savedModCtx); }
+  }
+
+  for (const side of weaponSides) {
+    const slot = side > 0 ? 'wl' : 'wr';
+    const mSlot = side > 0 ? 'ml' : 'mr';
     const arm = mech.arms.find((/** @type {any} */ a) => a.side === side);
     const wid = next[slot];
     if (!arm || !wid || !PARTS[wid]) {
@@ -142,12 +141,17 @@ export function applyLoadoutFast(mech, lo) {
     let W;
     for (;;) {
       let r;
+      const savedCtx = saveBuildCtx();
       setSkinPat(pat);
       setSoft(soft);
       DETAIL.lite = !mech.useTiers;
-      try { r = it.next(); } finally { DETAIL.lite = false; setSkinPat(-1); setSoft(1); }
+      try { r = it.next(); } finally { DETAIL.lite = false; restoreBuildCtx(savedCtx); }
       if (r.done) { W = r.value; break; }
     }
+    const savedModCtx = saveBuildCtx();
+    setSkinPat(pat);
+    setSoft(soft);
+    try { attachWeaponMod(W, next[mSlot], side, wPal, slotPal, mech.mat); } finally { restoreBuildCtx(savedModCtx); }
     // Reuse `host` (`arm.weapon.group`) in place so War cable-harness (`wires.js`) skeleton bone references stay valid
     // without a ~60ms `wireFrame` rebuild or duplicate `fuse()` geometry on the hull/limbs.
     if (host && !host.isMesh) {
@@ -169,7 +173,7 @@ export function applyLoadoutFast(mech, lo) {
     arm.kick = 0; arm.swing = 0; arm.spinV = 0; arm._stwZ = 0;
   }
 
-  if (mech.anim) {
+  if (mech.anim && weaponSides.size > 0) {
     for (const a of mech.arms) {
       if (a.glow) {
         disposeObj(a.glow);
@@ -192,6 +196,7 @@ export function applyLoadoutFast(mech, lo) {
       disposeObj(oldHw);
       Hd.group.remove(oldHw);
     }
+    mech.hatG = null;
     const hp = PARTS[next.hat], hw = hp?.kind === 'hat' ? hp.wear : undefined;
     const sh = Hd.group.getObjectByName('speciesHat');
     if (sh && !sh.userData.sideHat) sh.visible = !(!Theme.idx && hw && hw !== 'scarf');
@@ -199,11 +204,9 @@ export function applyLoadoutFast(mech, lo) {
       setSkinPat(pat);
       setSoft(soft);
       try {
-        const wb = new Builder(slotPal(next.hat, mech.headPal || mech.pal));
-        wearOn(wb, hw, { ...mech._hatSeat, col: 'B', war: !!Theme.idx });
-        const hwm = wb.build(mech.mat);
-        hwm.name = 'headWear';
+        const hwm = buildHatGroup(hw, { ...mech._hatSeat, col: 'B', war: !!Theme.idx }, slotPal(next.hat, mech.headPal || mech.pal), mech.mat);
         Hd.group.add(hwm);
+        mech.hatG = hwm;
       } finally {
         setSkinPat(-1);
         setSoft(1);
@@ -247,7 +250,7 @@ export function applyLoadoutFast(mech, lo) {
 
   mech.loadout = next;
   mech.stats = computeStats(next);
-  if (mech._baked) {
+  if (mech._baked && weaponSides.size > 0) {
     try { mech._smallShadows(); } catch { /* shadow pass only */ }
   }
   return true;

@@ -9,6 +9,7 @@ import { Builder, toonMat } from '../gfx/build.js';
 import { floorPattern, decalTexture, FLOOR_KINDS } from '../gfx/textures.js';
 import { makeRng } from '../core/util.js';
 import { buildSkyline } from './skyline.js';
+import { cellQuads, uvQuadMesh } from './edge.js';
 
 // ---- colour scripts: one dominant mood per mission, keyed by mission seed; [market, war] ----
 // grade: screen tint; fog: haze / void colour; accent: floor art and trim; rain 0..1 standing drizzle; banks: fog banks; wind 0..1;
@@ -20,9 +21,9 @@ export const SCRIPT = {
     { mood: 'Oil tide', grade: [0.8, 1.07, 0.95], fog: 0x143a32, accent: 0x4affc0, ink: 0x0a5a44, rain: 0.5, banks: 3, wind: 0.7, flakes: 'ash', gloss: 0.45 }],
   37: [{ mood: 'Candyfloss noon', grade: [1.06, 0.98, 1.04], fog: 0xffe4f0, accent: 0xff6aa8, ink: 0xc8487a, rain: 0, banks: 0, wind: 0.5, flakes: 'confetti', gloss: 0 },
     { mood: 'Carnival lockdown', grade: [1.1, 0.84, 1.17], fog: 0x3a204c, accent: 0xff3ad8, ink: 0x6a1a7a, rain: 0, banks: 2, wind: 0.4, flakes: 'ash', gloss: 0.15 }],
-  41: [{ mood: 'Copper kitchen', grade: [1.06, 1.0, 0.9], fog: 0xf4e0c0, accent: 0xe8a23a, ink: 0x9a6a2a, rain: 0, banks: 1, wind: 0.15, flakes: 'flour', gloss: 0.4 },
+  41: [{ mood: 'Copper kitchen', grade: [1.06, 1.0, 0.9], fog: 0xf4e0c0, accent: 0xe8a23a, ink: 0x2f8a88, rain: 0, banks: 1, wind: 0.15, flakes: 'flour', gloss: 0.4 },
     { mood: 'Sterile line', grade: [0.92, 1.1, 0.94], fog: 0x24382c, accent: 0x8dff6a, ink: 0x2a6a3a, rain: 0, banks: 2, wind: 0.1, flakes: null, gloss: 0.55 }],
-  53: [{ mood: 'Winter market', grade: [1.04, 0.99, 0.98], fog: 0xfff0e4, accent: 0xe8a0b4, ink: 0xb8687a, rain: 0, banks: 1, wind: 0.45, flakes: 'snow', gloss: 0.15 },
+  53: [{ mood: 'Winter market', grade: [1.04, 0.99, 0.98], fog: 0xfff0e4, accent: 0xffb0c8, ink: 0xffb4d0, rain: 0, banks: 1, wind: 0.45, flakes: 'snow', gloss: 0.15 },
     { mood: 'Signal peak', grade: [0.84, 0.92, 1.22], fog: 0x1e2a52, accent: 0x6a8aff, ink: 0x2a3a9a, rain: 0, banks: 3, wind: 0.9, flakes: 'snow', gloss: 0.2 }],
   67: [{ mood: 'Saffron dusk', grade: [1.1, 0.98, 0.86], fog: 0xffd8a8, accent: 0xe85a2a, ink: 0xa83a1a, rain: 0, banks: 1, wind: 0.6, flakes: 'spice', gloss: 0 },
     { mood: 'Ember market', grade: [1.16, 0.9, 0.8], fog: 0x40200c, accent: 0xff7a1a, ink: 0x8a3a0a, rain: 0, banks: 2, wind: 0.5, flakes: 'ember', gloss: 0 }],
@@ -66,17 +67,18 @@ void main(){
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
   if (texture2D(uMask, uv).g < 0.55) discard;
   float n = sin(p.x * 0.35 + sin(p.y * 0.27) * 2.0) * sin(p.y * 0.41 + sin(p.x * 0.19) * 2.0) * 0.5 + 0.5;
-  float pth = 1.0 - uWet * 0.62;
+  float pth = 1.0 - uWet * (uWar > 0.5 ? 0.62 : 0.38);
   float puddle = 0.0;
   if (n * 0.8 >= pth - 0.2) {
     float n2 = sin(p.x * 1.3 + p.y * 0.9) * sin(p.x * 0.7 - p.y * 1.7) * 0.5 + 0.5;
     puddle = step(pth, n * 0.8 + n2 * 0.2);
   }
-  vec3 col = vec3(0.02, 0.04, 0.09); float a = uWet * 0.2;
+  vec3 col = uWar > 0.5 ? vec3(0.02, 0.04, 0.09) : vec3(0.075, 0.04, 0.035); float a = uWet * (uWar > 0.5 ? 0.2 : 0.24);
   float lit = 0.0; vec3 lc = vec3(0.0);
   for (int i = 0; i < 4; i++) {
     vec4 L = uLit[i];
-    if (L.w > 0.0 && L.z > 0.0) {
+    if (L.w <= 0.0) break;
+    if (L.z > 0.0) {
       vec2 dq = p - L.xy; float q2 = dot(dq, dq);
       if (q2 < L.z * L.z) {
         float g = L.w * (1.0 - smoothstep(0.0, L.z, sqrt(q2)));
@@ -85,7 +87,7 @@ void main(){
     }
   }
   if (puddle > 0.5) {
-    col = uSky * (0.55 + 0.25 * sin(p.x * 0.8 + p.y * 0.6 + time * 0.7)); a = uWet * 0.42;
+    col = uSky * (0.55 + 0.25 * sin(p.x * 0.8 + p.y * 0.6 + time * 0.7)); a = uWet * (uWar > 0.5 ? 0.42 : 0.8);
     if (hash(floor(p * 0.9) + floor(time * 3.0)) > 0.95) { col = uSky * 1.25; a = uWet * 0.7; }   // rain rings
     float sp = step(0.4, hash(floor(p * 3.0) + floor(time * 8.0)));
     col += lc * (0.5 + 0.5 * sp); a = max(a, min(0.9, lit * 0.9));
@@ -174,6 +176,8 @@ export function buildScenery(scene, W, C) {
       if ((sameLand ? s < 0.8 : W.sdLand(x, z) < 0.8) || (W.heightAt && Math.abs(W.heightAt(x, z) || 0) > 0.12)) { rng(); continue; }
       let ok = s < 2.4 && rng() < 0.5; // verges along every edge
       if (!ok) for (const p of patches) if (Math.hypot(x - p[0], z - p[1]) < p[2]) { ok = true; break; }
+      // (nor on the walked line from the drop point to the level's middle: a runner is laid along it on some levels, setdress.js)
+      if (ok && opts.spawn) { const ax = opts.spawn[0], az = opts.spawn[1], q = Math.max(0, Math.min(1, (x * -ax + z * -az + ax * ax + az * az) / (ax * ax + az * az || 1))); if (Math.hypot(x - ax * (1 - q), z - az * (1 - q)) < 2.4) ok = false; }
       if (ok) pts.push([x, z]);
     }
     const n = (T.n = pts.length);
@@ -218,12 +222,13 @@ export function buildScenery(scene, W, C) {
     Lit.mesh = layer1(new THREE.InstancedMesh(lg, keep(new THREE.MeshLambertMaterial({ color: 0xffffff })), LN));
     dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.001); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
     for (let i = 0; i < LN; i++) { Lit.mesh.setMatrixAt(i, dummy.matrix); Lit.mesh.setColorAt(i, tmpC.set(litCols[i % litCols.length])); }
+    Lit.mesh.count = 0;
     Lit.mesh.instanceMatrix.needsUpdate = true; if (Lit.mesh.instanceColor) Lit.mesh.instanceColor.needsUpdate = true;
     grp('tufts').add(Lit.mesh);
   }
   function litter(x, z, n = 6, spread = 1.5, up = 5) {
     if (!Lit.mesh) return;
-    for (let k = 0; k < n; k++) { const i = Lit.head; Lit.head = (Lit.head + 1) % LN; const a = Math.random() * 6.283, sp = Math.random() * spread * 2; Lit.x[i] = x; Lit.z[i] = z; Lit.y[i] = 0.5 + Math.random(); Lit.vx[i] = Math.cos(a) * sp; Lit.vz[i] = Math.sin(a) * sp; Lit.vy[i] = up * (0.5 + Math.random() * 0.7); Lit.r[i] = Math.random() * 6.283; Lit.live[i] = 2; }
+    for (let k = 0; k < n; k++) { const i = Lit.head; Lit.head = (Lit.head + 1) % LN; if (i + 1 > Lit.n) { Lit.n = i + 1; Lit.mesh.count = Lit.n; } const a = Math.random() * 6.283, sp = Math.random() * spread * 2; Lit.x[i] = x; Lit.z[i] = z; Lit.y[i] = 0.5 + Math.random(); Lit.vx[i] = Math.cos(a) * sp; Lit.vz[i] = Math.sin(a) * sp; Lit.vy[i] = up * (0.5 + Math.random() * 0.7); Lit.r[i] = Math.random() * 6.283; Lit.live[i] = 2; }
   }
 
   // =================================================================================================
@@ -236,15 +241,23 @@ export function buildScenery(scene, W, C) {
     Wx.rx = new Float32Array(RN * 3); for (let i = 0; i < RN; i++) { Wx.rx[i * 3] = rng.range(-34, 34); Wx.rx[i * 3 + 1] = rng.range(0, 24); Wx.rx[i * 3 + 2] = rng.range(-34, 34); }
     rm.count = 0; rm.renderOrder = 6; g.add(rm);
     if (U) {
-      const ext = U.uExt.value, wg = keep(new THREE.PlaneGeometry(ext * 2, ext * 2)); wg.rotateX(-Math.PI / 2);
-      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: sky.clone() }, uLit: U.uLit, uLitC: U.uLitC } }));
+      const ext = U.uExt.value;
+      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: horror ? sky.clone() : new THREE.Color(0x4fb4f0) }, uLit: U.uLit, uLitC: U.uLitC } }));
       wm.customProgramCacheKey = () => 'hp-wet-1';
-      Wx.wetMesh = layer1(new THREE.Mesh(wg, wm)); Wx.wetMesh.position.y = 0.045; Wx.wetMesh.renderOrder = 3; g.add(Wx.wetMesh);
+      const wq = cellQuads(half + 6, (x, z) => sdf(x, z) > -0.8);
+      if (wq.length) {
+        Wx.wetMesh = layer1(uvQuadMesh(wq, 0.045, wm, ext, 1));
+        keep(Wx.wetMesh.geometry);
+      } else {
+        const wg = keep(new THREE.PlaneGeometry(ext * 2, ext * 2)); wg.rotateX(-Math.PI / 2);
+        Wx.wetMesh = layer1(new THREE.Mesh(wg, wm)); Wx.wetMesh.position.y = 0.045;
+      }
+      Wx.wetMesh.renderOrder = 3; g.add(Wx.wetMesh);
     }
     for (let i = 0; i < (S.banks || 0); i++) {
       const pg = keep(new THREE.PlaneGeometry(1, 1)); pg.rotateX(-Math.PI / 2);
       const m = layer1(new THREE.Mesh(pg, keep(new THREE.MeshBasicMaterial({ map: blob, transparent: true, opacity: 0, depthWrite: false, color: S.fog }))));
-      const b = { m, x: rng.range(-half, half), z: rng.range(-half, half), sx: rng.range(34, 56), sz: rng.range(22, 36), sp: rng.range(0.6, 1.3), ph: rng.range(0, 6.283), o: (horror ? 0.5 : 0.34) * (W.indoor ? 0.45 : 1) * rng.range(0.7, 1) }; // (indoors it is steam, and thin: a 50-wide bank used to wash out the far wall)
+      const b = { m, x: rng.range(-half, half), z: rng.range(-half, half), sx: rng.range(34, 56), sz: rng.range(22, 36), sp: rng.range(0.6, 1.3), ph: rng.range(0, 6.283), o: (horror ? 0.5 : 0.2) * (W.indoor ? 0.45 : 1) * rng.range(0.7, 1) }; // (indoors it is steam, and thin: a 50-wide bank used to wash out the far wall)
       m.position.y = 2.2 + i * 0.5; m.renderOrder = 5; Wx.banks.push(b); g.add(m);
     }
     // anything built with flexible vertices (awnings, bunting, flags) leans with the wind
@@ -484,9 +497,9 @@ export function buildScenery(scene, W, C) {
       if (any) { T.blades.instanceMatrix.needsUpdate = true; T.heads.instanceMatrix.needsUpdate = true; }
     }
     // ---- litter falls, settles and gets kicked ----
-    if (Lit.mesh && F.tufts !== false) {
+    if (Lit.mesh && Lit.n && F.tufts !== false) {
       let dirty = false;
-      for (let i = 0; i < LN; i++) {
+      for (let i = 0; i < Lit.n; i++) {
         const st = Lit.live[i]; if (!st) continue;
         if (st === 1) { // settled: a passing foot sends it off again
           for (let a = 0; a < actors.length; a++) { const A = actors[a], dx = Lit.x[i] - A.x, dz = Lit.z[i] - A.z; if (dx * dx + dz * dz < 1.6) { const d = Math.hypot(dx, dz) || 0.1; Lit.vx[i] = (dx / d) * 3; Lit.vz[i] = (dz / d) * 3; Lit.vy[i] = 2.5 + Math.random() * 2; Lit.live[i] = 2; break; } }

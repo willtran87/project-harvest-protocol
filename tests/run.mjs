@@ -12,22 +12,26 @@ import { existsSync } from 'node:fs';
 const mode = process.argv[2] || 'fast';
 const noBrowser = process.argv.includes('--no-browser');
 const FAST = [
+  ['lint.mjs'],
   ['typecheck.mjs'], // TypeScript's checker over the files that have opted in, and the data against the shared shapes (docs/TYPES.md; about ten seconds)
-  ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
-  ['balance-sim.mjs', '--check'], ['boss-data.test.mjs'], ['squads-data.test.mjs'],['fx-smoke.mjs'], ['gait-audit.mjs'], ['layout.test.mjs'], ['attachment-audit.mjs', '--only=cable,legarm', '--quick'],
-  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'], ['ui/hangar-clicks.browser.mjs'],
+  ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['report-slices.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
+  ['balance-sim.mjs', '--check'], ['boss-data.test.mjs'], ['squads-data.test.mjs'], ['fx-smoke.mjs'], ['gait-audit.mjs'], ['layout.test.mjs'], ['attachment-audit.mjs', '--only=cable,legarm', '--quick'],
+  ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'], ['ui/hangar-clicks.browser.mjs'], ['ui/guidance.browser.mjs'],
   ['ui/loading.browser.mjs'], // the mission loading screen: card, tip, no page error, clean hand-off into the fly-over, the deploy-key wait (both layers; under a minute on a GPU, about 80 s on software GL)
   ['supports.browser.mjs', '--missions=m4'],
   ['armour.browser.mjs'], // armour table floor, facing, guard meters, reward caps, the starter weapon's hit rate (both layers, about a minute)
   ['weapons.browser.mjs', '--layers=horror'], // weapon mechanics: trigger timing, formation tools, statuses and their combos, blades (one layer; both with no flag)
+  ['backs.browser.mjs', '--layers=horror'],
+  ['seasoning.browser.mjs', '--layers=horror'],
   ['squads.browser.mjs', '--quick'], // the shield wall in one layer: straight shots stop on it, lobs and a flank do not, brace and dash, the leader's fall (about a minute)
   ['bystanders.browser.mjs', '--layers=cozy'], // bystanders get out of a fight and come back after it (one layer, mission 1: about a minute on software GL)
 ];
 const LONG = [
   ['attachment-audit.mjs'], ['layout.test.mjs', '--seeds', '30'], ['attachment-audit.mjs', '--only=stow'],
   ['bystanders.browser.mjs', '--missions=m1,m3,m7'], // bystanders in both layers on three missions (about seven minutes on software GL)
-  ['smoke.browser.mjs', '--seconds=20', '--missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10'], ['ui/layout-stability.browser.mjs', '--all'],
+  ['smoke.browser.mjs', '--seconds=20', '--missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10'], ['ui/layout-stability.browser.mjs', '--all'], ['ui/menus-nav.mjs'],
   ['flat-stack.browser.mjs', '--missions=m1,m2,m3,m4,m5,m6,m7,m8,m9,m10'],
+  ['control-chain.browser.mjs'], ['exotic-weapons.browser.mjs'], ['enemy-ordnance.browser.mjs'], ['projectile-fx.browser.mjs'], ['backs.browser.mjs'], ['seasoning.browser.mjs'],
   ['entries.browser.mjs'], // nothing just exists: every hostile comes in by an entry method; every method from above in both layers, counterplay, variety, a mission ending mid-entrance. Long, not fast: about five minutes with a GPU, and its `--quick` cut (one layer) still took over fifteen on a software renderer
   ['entry-ways.browser.mjs'], // the ways in by vehicle, by the level and by each layer's own means: every one the level has a place for, in both layers, and its counterplay (long: several minutes of stepped play)
   ['arrivals.browser.mjs'], // needs real drawing: over 12 minutes on a hosted runner's software renderer, so it runs nightly, not on every push

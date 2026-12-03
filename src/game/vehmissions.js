@@ -15,40 +15,8 @@ import { tele } from './telegraph.js';
 import { Enemy } from './enemies.js';
 import { mvKit as K } from './moves.js';
 import { control } from './control.js';
-
-/** @type {any} */
-export const VEHM = {
-  crawler: {
-    mission: 'm9', at: 105, minFrom: 34,                // seconds into the mission; how far from the player it enters. Not m4/m6/m8: their objectives use the boss slot
-    name: ['The Banquet Roller', 'SIEGE CRAWLER // Road Warden'],
-    hpMul: 0.42, dmgMul: 0.6, hamper: 'mend',           // against the roster crawler (hvehicles.js HVEH_DEFS.v_crawler); an orb from Tabs as it arrives
-    phases: [0.66, 0.33], cdCap: [4.2, 3.2],            // hull shares that shift phase; move cooldown ceiling in phase 1 and 2
-    escorts: [[['v_bike', 2]], [['v_bike', 2]]],
-    bounty: 240, orbs: ['mend', 'rapid'],
-  },
-  ambush: {
-    mission: 'm4', missions: ['m4', 'm6'], at: 70, minLen: 46, // seconds in; shortest route worth running
-    speed: 3.0, gap: 2.6,                               // units per second; seconds between vehicles setting off
-    cars: [['lead', 620], ['wagon', 460], ['guard', 560]],
-    escorts: [['v_bike', 2]],
-    each: 60, all: 150, orb: 'mend',                    // coins per vehicle stopped, and for stopping all three
-    guard: { every: [5, 7], range: 20, T: 0.95, r: 2.6, dmg: 14 },            // the rear guard lobs one marked shell at where you stand
-    lead: { every: [7, 9], range: 15, T: 0.9, len: 14, wid: 2.8, dmg: 16 },   // the lead marks the road ahead of it and shunts down it
-  },
-  chase: {
-    missions: ['m8', 'm3', 'm1', 'm6'], slow: 0.32,     // tram speed while the run is on (share of cruise)
-    bikes: 3, gunshipAfter: 3.5, minRide: 6,            // seconds on the roof that count as a run
-    endAt: 12,                                          // this close to the end of the line counts as riding it out: the rider is set down 11 short of the doorway (structures.js), so the old 8 could never be met and every run read as lost
-    bounty: 170, orb: 'rapid',
-    board: { first: 5, every: [7, 10], max: 2, type: 'grunt', roofY: 2.7, halfWid: 1.3 }, // an outrider's passenger jumps aboard and fights on the roof
-  },
-  barge: {
-    missions: ['m2', 'm7'], at: 64, minLen: 36,
-    speed: 3.1, gap: 3.0,
-    boats: [[['spice', 'ammo'], 380], [['crates', 'crates'], 340], [['catering', 'barrels'], 360]],
-    each: 55, all: 135, orb: 'rapid',
-  },
-};
+import { VEHM } from '../data/enemy-defs.js';
+export { VEHM };
 
 const war = () => Theme.idx === 1;
 

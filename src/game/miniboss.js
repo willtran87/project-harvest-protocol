@@ -10,45 +10,19 @@ import { Theme } from '../core/theme.js';
 import { rand } from '../core/util.js';
 import { ENEMY_DEFS, Enemy } from './enemies.js';
 import { forceMove, MOVE } from './moves.js';
-import { CALLS, MINI_CALLS } from '../data/minicalls.js';
+import { CALLS } from '../data/minicalls.js';
 import { SWARM } from '../data/hordes.js';
 import { control } from './control.js';
 import { attachBoss } from './bosskit.js';
 import { MINI_BOSSES, MID_BOSS } from '../data/minibosses.js';
+import { MINI, MINIBOSSES, MINI_HK } from '../data/enemy-defs.js';
+export { MINI, MINIBOSSES, MINI_HK };
 
 // The signature fight (data/minibosses.js) goes on when it first wakes: one marked signature attack, a stagger meter, parts
 // where it has them. Its frame's own guns and marked move carry on between (moves.js sigMove runs the kit first).
 function kitOn(e) { if (e.bk !== undefined) return; const def = MINI_BOSSES[e.mini.id]; if (def) { try { attachBoss(e, null, def); } catch (err) { report('miniboss:kit', err); e.bk = null; } } }
 // The mid-boss tier (seam for cmb-squads): call for an elite that anchors a squad. Two phases and a stagger meter.
 export function attachMid(e) { if (!e || e.bk !== undefined || e.isBoss || e.mini || !(e.def && e.def.elite)) return null; try { return attachBoss(e, null, MID_BOSS); } catch (err) { report('miniboss:mid', err); e.bk = null; return null; } }
-
-// knobs for the balance pass. hp is a multiple of the base frame's hull; threat feeds tests/balance-sim.mjs.
-export const MINI = { hp: 36, minHp: 7800, maxHp: 16000, scale: 1.42, radius: 1.32, wake: 21, bossWake: 0.35 /* while a boss is up it only joins if you walk right up to it */, leash: 46, leashT: 5, moveEvery: [5, 7], reward: 110, rewardTier: 26, threat: 3.2 };
-
-// base: the frame it is built from.  moves: keys into moves.js, used in turn on top of the frame's own.  piece: its silhouette.
-// tint: [market, war] colour of its piece's trim and glow, its own (boss-fights): no two read alike across a campaign.
-/** @type {Record<string, { base: string, name: HP.Pair, piece: string, moves: string[], tint: [number, number], escort?: any, every?: number, group?: any[], cap?: number }>} */
-export const MINIBOSSES = {
-  m1: { base: 'grunt', name: ['The Greeter', 'DOORMAN // Raider Ward'], piece: 'tall', moves: ['grunt', 'flak'], tint: [0xffd84a, 0xf2bc30] },
-  m2: { base: 'flak', name: ['Mister Poppins', 'BREACH // Gatecrasher'], piece: 'horns', moves: ['flak', 'grunt'], tint: [0xff7ab8, 0xff3a7a] },
-  m3: { base: 'sniper', name: ['The Sommelier', 'OVERWATCH // Long Lance'], piece: 'sail', moves: ['sniper', 'grunt'], tint: [0xb03a5a, 0x9a6aff] },
-  m4: { base: 'charger', name: ['Trolley Boss', 'RAM // Road Captain'], piece: 'plow', moves: ['charger', 'flak'], tint: [0x3ad0c0, 0x30e0ff] },
-  m5: { base: 'shield', name: ['The Cloche', 'BULWARK // Gatekeeper'], piece: 'dome', moves: ['shield', 'heavy'], tint: [0xe8eef8, 0x9ad0ff] },
-  m6: { base: 'bomber', name: ['Egg Baron', 'GRENADIER // Rainmaker'], piece: 'rack', moves: ['bomber', 'flak'], tint: [0xffc020, 0xffa020] },
-  m7: { base: 'flamer', name: ['Auntie Chili', 'PURIFIER // Cinder Saint'], piece: 'stacks', moves: ['flamer', 'flak', 'grunt'], tint: [0xff4a2a, 0xff5a1a] },
-  m8: { base: 'heavy', name: ['Casserole King', 'SIEGE // Wallbreaker'], piece: 'crown', moves: ['heavy', 'grunt'], tint: [0xd08a40, 0xffb040] },
-  m9: { base: 'mortar', name: ['Grand Ladle', 'MORTAR // Thunder Choir'], piece: 'pipes', moves: ['artillery', 'bomber', 'grunt'], tint: [0x8ad060, 0x9aff50] },
-  m10: { base: 'carrier', name: ['Matron Hen', 'CARRIER // Choir Usher'], piece: 'halo', moves: ['carrier', 'grunt', 'flak'], tint: [0xffe0a0, 0x2ee6ff] },
-};
-// each one's hull after the rule above, so its fight runs 60-90 s against the reading test player (tests/bot/mini.mjs);
-// m1 is lighter: the first mission's guard keeps calling recruits for as long as it stands, so a longer fight is more recruits
-export const MINI_HK = { m1: 0.6, m3: 0.65, m4: 1.35, m6: 1.35, m7: 0.65, m8: 0.55, m9: 0.8, m10: 0.75 };
-// its company (data/minicalls.js): escort = who lands with it, every / group / cap = who it keeps sending for while it stands
-for (const [id, d] of Object.entries(MINIBOSSES)) {
-  Object.assign(d, MINI_CALLS[id] || null);
-  const b = ENEMY_DEFS[d.base]; if (!b) continue;
-  ENEMY_DEFS['mb_' + id] = { ...b, name: d.name, hp: Math.round(Math.min(MINI.maxHp, Math.max(MINI.minHp, b.hp * MINI.hp)) * (MINI_HK[id] || 1)), scrap: 0, cost: b.cost * 4, scale: (b.scale || 1) * MINI.scale, radius: b.radius * MINI.radius, elite: true, mini: id, base: d.base };
-}
 
 // one large piece that changes the outline; merged into the body mesh by the frame's own bake
 function dress(m, piece, war, tint) {

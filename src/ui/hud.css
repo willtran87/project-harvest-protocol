@@ -319,8 +319,17 @@ body[data-theme='horror'] .overlay.epi .btns .btn:hover {
 .gmk.star { font: 17px/16px 'Segoe UI Symbol', sans-serif; text-align: center; text-shadow: 0 0 1px #000; }
 .gmk.diamond { width: 11px; height: 11px; margin: 0 2px; background: currentColor; transform: rotate(45deg); outline: 1px solid rgba(0, 0, 0, 0.4); }
 /* a ground mark's label (ui/marklabels.js): the ring's own colour, outlined dark so it reads on the cream floor and in the dark */
-.mklab { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; font-family: 'Silkscreen', monospace; font-size: 13px; letter-spacing: 0.08em; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 0 2px 3px rgba(0, 0, 0, 0.6); will-change: transform; }
-body[data-theme='cozy'] .mklab { font-family: 'Pixelify Sans', sans-serif; font-size: 18px; letter-spacing: 0.02em; text-shadow: 2px 0 0 #4a2f2a, -2px 0 0 #4a2f2a, 0 2px 0 #4a2f2a, 0 -2px 0 #4a2f2a, 2px 2px 0 #4a2f2a, 0 3px 4px rgba(74, 47, 42, 0.4); }
+.mklab { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; font-family: 'Silkscreen', monospace; font-size: 13px; line-height: 16px; letter-spacing: 0.08em; text-shadow: 1px 1px 0 #000; will-change: transform; transition: opacity 0.14s; }
+body[data-theme='cozy'] .mklab { font-family: 'Pixelify Sans', sans-serif; font-size: 17px; line-height: 20px; letter-spacing: 0.02em; text-shadow: none; }
+/* (beauty pass) every label sits on a backing chip: war = the ring's colour on a dark plate; market = brown ink on the cream of
+   the squad chip, with a dot in the ring's colour (yellow or white words straight on the pale market ground could not be read).
+   .off = it would lie over a HUD panel (marklabels.js): faded out, never drawn across the interface. Plain boxes, no shadows. */
+.mklab { --c: #fff; color: var(--c); padding: 3px 8px; background: rgba(8, 12, 16, 0.84); border: 1px solid var(--c); }
+.mklab.off { opacity: 0; }
+body[data-theme='cozy'] .mklab { color: #4a2f2a; padding: 1px 10px 2px 8px; background: #fff8ec; border: 2px solid #4a2f2a; border-radius: 9px; }
+body[data-theme='cozy'] .mklab::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--c); border: 1.5px solid #4a2f2a; vertical-align: 0; }
+/* floating words in the market: the white halo vanished on the pale ground ("Dropping in!"); a brown outline reads on anything */
+body[data-theme='cozy'] .ft { text-shadow: 2px 0 0 #4a2f2a, -2px 0 0 #4a2f2a, 0 2px 0 #4a2f2a, 0 -2px 0 #4a2f2a, 1px 1px 0 #4a2f2a, -1px -1px 0 #4a2f2a, 1px -1px 0 #4a2f2a, -1px 1px 0 #4a2f2a, 2px 3px 0 rgba(74, 47, 42, 0.35); }
 /* the side objective's name over its spot (guide-fix): its own lilac (content.js SIDE_INK), outlined so it reads on pale ground; never the hostile red */
 .ft.side { color: #c890ff; font-size: 14px; font-family: 'Silkscreen', monospace; letter-spacing: 0.08em; text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 0 2px 3px rgba(0, 0, 0, 0.6); }
 body[data-theme='cozy'] .ft.side { color: #fff; font-size: 20px; font-family: 'Pixelify Sans', sans-serif; letter-spacing: 0.02em; text-shadow: 2px 0 0 #6a3aa8, -2px 0 0 #6a3aa8, 0 2px 0 #6a3aa8, 0 -2px 0 #6a3aa8, 2px 2px 0 #6a3aa8, 3px 4px 0 rgba(74, 47, 42, 0.45); }

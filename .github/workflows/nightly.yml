@@ -65,3 +65,19 @@ jobs:
             bot-war.txt
             tests/attachment-audit.json
           if-no-files-found: ignore
+
+  long-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      HP_SOFTWARE_GL: '1'
+      HP_SEED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Full long regression suite (tests/run.mjs long)
+        run: npm run test:long

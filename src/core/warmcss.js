@@ -60,10 +60,19 @@ export async function warmCss(ui, ms = 700) {
     FLOATS.forEach((c, i) => { const d = document.createElement('div'); d.className = 'ft ' + c; d.textContent = '+12'; d.style.transform = `translate(${200 + i * 70}px, 300px) translate(-50%, -50%) scale(${0.7 + i * 0.1})`; d.style.opacity = '1'; fl.appendChild(d); });
     box.appendChild(fl);
     // the results overlay card (ui.showResult), so endMission at the close of a fight does not build its pipelines cold
+    /* with a small picture standing in for the postcard, so the scaled photograph beside the ticket is drawn once here too */
+    const pc = Object.assign(document.createElement('canvas'), { width: 16, height: 9 }), pg = pc.getContext('2d'); if (pg) { pg.fillStyle = '#b98'; pg.fillRect(0, 0, 16, 9); pg.fillStyle = '#465'; pg.fillRect(3, 2, 7, 5); }
+    const pic = pc.toDataURL('image/jpeg', 0.84);
     const res = document.createElement('div'); res.className = 'overlay res-ov win';
-    res.innerHTML = '<div class="panel card result thanks"><div class="res-kicker"><span>Aa</span><span>Bb</span></div><h1 class="h">Aa</h1><div class="subt">Bb</div><div class="war-brief"><b>Aa</b><span>Bb</span></div><div class="thankrow"><div class="notes"><div class="stamp">Cc</div><div class="tnote"><i>Dd</i><span>Ee</span></div></div><div class="tipjar"><div class="jar"><div class="fill" style="height:50%"></div><span>+9</span></div></div></div><div class="rgot"><span class="rg new"><b>Aa</b>Bb</span><span class="rg gift"><b>Cc</b>Dd</span><span class="rg shop"><b>1</b>Ee</span></div><div class="lines"><span>Aa</span><span class="a">+9</span><span class="tot">Bb</span><span class="a tot">+9</span></div><div class="lines notes"><span class="mute">Cc</span><span class="a mute">1</span></div><div class="btns"><button class="btn">Dd</button></div></div>';
+    res.innerHTML = '<div class="panel card result thanks"><div class="res-kicker"><span>Aa</span><span>Bb</span></div><h1 class="h">Aa</h1><div class="subt">Bb</div><div class="war-brief"><b>Aa</b><span>Bb</span></div><div class="thankrow"><div class="notes"><div class="stamp">Cc</div><div class="tnote"><i>Dd</i><span>Ee</span></div></div><div class="tipjar"><div class="jar"><div class="fill" style="height:50%"></div><span>+9</span></div></div></div><div class="rgot"><span class="rg new"><b>Aa</b>Bb</span><span class="rg gift"><b>Cc</b>Dd</span><span class="rg shop"><b>1</b>Ee</span></div><div class="res-body pic"><div class="postcard"><img src="' + pic + '" alt=""><span>Aa</span></div><div class="ticket"><div class="tk-h"><span>Aa</span><span>Bb</span></div><div class="lines"><span>Aa</span><span class="a">+9</span><span class="tot">Bb</span><span class="a tot">+9</span></div><div class="lines notes"><span class="mute">Cc</span><span class="a mute">1</span></div></div></div><div class="btns"><button class="btn">Dd</button></div></div>';
     box.appendChild(res);
+    /* the veil that covers the last moment of a fight (ui.battleVeil): its full-screen gradients were first drawn 0.4 s before the results, a 64 ms raster. Same id as the real one, after it, as with the HUD copy above */
+    const veil = document.createElement('div'); veil.id = 'fade'; veil.className = 'on';
+    veil.innerHTML = '<div class="veil-card vc-win" aria-hidden="true"><b>Aa</b><small>Bb</small></div>';
+    box.appendChild(veil);
     ui.root.appendChild(box);
+    /* the picture has to be decoded before the frames below, or it is never drawn in the copy: its pipeline was then built by the results screen, a 65 ms raster */
+    const pim = res.querySelector('img'); if (pim && pim.decode) { try { await pim.decode(); } catch { /* a picture that will not decode warms nothing; the rest still does */ } }
     const fast = ms >= 600;
     const waitMs = (d) => { const start = performance.now(); return (async () => { while (performance.now() - start < d) await frame(); })(); };
     await waitMs(fast ? 55 : ms * 0.45);

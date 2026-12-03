@@ -5,6 +5,7 @@
 // chip is moved each frame. Plain boxes: no shadows, filters or animations, so nothing new for the HUD warm-up.
 import { Theme, tx } from '../core/theme.js';
 import { guardUp } from '../game/armour.js';
+import { liftClear, setBox } from './tagboxes.js';
 
 export const SQM = { max: 2, near: 30, every: 0.2, min: 3 }; // chips at once; reach from the player; seconds between refreshes; smallest squad worth a chip
 const SHAPE = { wall: 'wall', line: 'line', hunters: 'hunt', pack: 'pack', nest: 'nest', battery: 'batt', cell: 'cell' }; // template -> icon drawn in css (hud.css .sqm i.*); anything else is the plain diamond
@@ -45,7 +46,7 @@ export class SquadMark {
     const ui = this.hx.ui, V3 = ui._tmpV, S3 = ui._tmpS; if (!V3 || !this.els.length) return;
     if ((this.T -= dt) <= 0) { this.T = SQM.every; this.shown = game.state === 'play' ? this._list(game) : []; }
     for (let i = 0; i < this.els.length; i++) {
-      const E = this.els[i], s = this.shown[i];
+      const E = this.els[i], s = this.shown[i], B = this.hx.sqB ? this.hx.sqB[i] : null; if (B) B.on = false;
       if (!s) { if (!E.d.classList.contains('hidden')) E.d.classList.add('hidden'); continue; }
       V3.set(s.x, 6.4, s.z); this.hx.app.px.worldToScreen(V3, S3);
       if (!(S3.x > 60 && S3.x < window.innerWidth - 60 && S3.y > 96 && S3.y < window.innerHeight - 150)) { if (!E.d.classList.contains('hidden')) E.d.classList.add('hidden'); continue; }
@@ -55,6 +56,7 @@ export class SquadMark {
         const tot = Math.min(8, s.total), al = Math.min(tot, s.alive); let h = ''; for (let k = 0; k < tot; k++) h += k < al ? '<u class="on"></u>' : '<u></u>'; E.pp.innerHTML = h + (s.total > 8 ? '<s>+' + (s.total - 8) + '</s>' : '');
         E.ld.className = s.leader ? (s.guard ? 'ld gd' : 'ld') : 'ld off'; E.ld.textContent = s.leader ? tx(['Flag', 'LEAD']) : tx(['No flag', 'NO LEAD']);
       }
+      if (B) { const w = s.name.length * 8 + Math.min(8, s.total) * 8 + 96; S3.y -= liftClear(S3.x, S3.y, w, 24, this.hx.fixed, 2); if (i) S3.y -= liftClear(S3.x, S3.y, w, 24, this.hx.sqB, i); setBox(B, S3.x, S3.y, w, 24); } /* above the status tag, a nameplate and the other chip, never across them (tagboxes.js) */
       E.d.classList.remove('hidden'); E.d.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
     }
   }

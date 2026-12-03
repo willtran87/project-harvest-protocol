@@ -17,11 +17,14 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
   Mods with bespoke 3D shakers/rail modules mounted at `wmodMount`, universal adaptation across all 9 weapon kinds,
   culinary trait participation, and six cross-hand **Chef's Pairings** (`mech/wmods-build.js`, `game/seasonfx.js`,
   `tests/seasoning.browser.mjs`); twenty-nine dorsal Toppers / Mantles with procedural movers and zero-allocation combat
-  behaviours (`mech/mantles.js`, `game/mantlefx.js`); headgear split out into a 16th `hat` part kind (`14` hats + empty,
-  migrated automatically in `core/save.js`) alongside `17` articulated kinetic shoulder-pole banners at zero weight and
-  zero power, with world reactivity, bystander cheers, Trophy Hat milestone unlocks, and a **Wardrobe / REGALIA** goal
-  tracker (`mech/flair-data.js`, `mech/flair-build.js`, `mech/wear.js`, `game/flairfx.js`, `data/economy.js`), bringing
-  the catalogue to `520` parts across `16` part kinds.
+  behaviours (`mech/mantles.js`, `game/mantlefx.js`); headgear split out into a 16th `hat` part kind (`38` hats + empty = `39`,
+  including `24` kinetic/articulated headpieces in `mech/wear-exotic.js`, migrated automatically in `core/save.js`) alongside
+  `41` articulated kinetic shoulder-pole banners + empty (`42`, including `24` theatrical Sashimono, Hussar wing, folding
+  Peacock fan, Torii gong, Ferris wheel, Wacky Tube Chef, and silk-ribbon rigs in `mech/flair-exotic.js`) at zero weight and
+  zero power, with world reactivity, bystander cheers, `16` Trophy Hat/Banner milestone unlocks (`TROPHY_STYLE`), `12`
+  thematic **Signature Outfit Duos** (`OUTFIT_DUOS`), Hangar **Photo / Capture** mode (`game/hangar-cam.js`), and a
+  **Wardrobe / REGALIA** goal tracker (`mech/flair-data.js`, `mech/flair-build.js`, `mech/wear.js`, `game/flairfx.js`,
+  `data/economy.js`), bringing the catalogue to `568` parts across `16` part kinds.
 - **Interactive hostile ordnance and Giraffe boss overhaul:** 3D weapon-matched hostile shots and lobs, interactive
   projectile counterplay hooks, role ordnance synergies, and modifier ordnance (`game/enemyproj.js`,
   `tests/enemy-ordnance.browser.mjs`), plus an overhauled multi-stage Banana Split Giraffe broadcaster boss (`m5`),
@@ -30,8 +33,15 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
 - **Guest Book / Threat Index bestiary:** fourth sub-tab in the Hub's **Recipe Book / Chronicle** journal indexing `76`
   discovery-gated entries across visitors (`38`), vehicles (`7`), side-order guards (`10`), bosses (`5`), and squad/field
   tactics (`16`), with `???` undiscovered slots, progressive dressed 3D thumbnails, and Course Log cross-links
-  (`ui/journal-bestiary.js`, `data/bestiary-*.js`), with `100%` JSDoc `checkJs` coverage across all `290` `.js`/`.mjs`
+  (`ui/journal-bestiary.js`, `data/bestiary-*.js`), with `100%` JSDoc `checkJs` coverage across all `299` `.js`/`.mjs`
   files.
+- **Bundle chunking, lazy loading, modular splits, and zero-GC spatial hash:** `vendor-three` Rollup chunking
+  (`vite.config.js`), lazy dynamic imports for `Battle`, `warmlist`, `music`, `VignetteStage`, per-chapter
+  `still-life-*.js`, and `tunepanel`, pure data extraction into `data/enemy-defs.js` and `game/world-shapes.js` so
+  Title/Hub boot without pulling mission runtime modules, `main.js` split into `game/hangar-cam.js`,
+  `game/shop-actions.js`, `game/campaign-flow.js`, and `game/tabs-comms.js`, zero-allocation `8m` combat spatial hash
+  (`game/target-grid.js`), and expanded fast/nightly suites (`tests/report-slices.test.mjs`, unified `tests/ui/menus-nav.mjs`,
+  `ui/guidance`, `backs`, and `seasoning` in `fast`, and `long-suite` in `nightly.yml`).
 - **Shader, skinning, GPU upload, and frame-budget optimization pass + dual-layer cat favicons:** bit-exact 2-tap/4-tap
   ordered-dither PCF shadow early-out, `hpCls > 0.5` & War procedural surface early-outs, `const int[16]` Bayer tables,
   and skipped idle bloom passes (`core/pixel.js`, `gfx/build.js`, `game/water.js`, `game/scenery.js`); division-free

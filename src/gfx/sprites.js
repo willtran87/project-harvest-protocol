@@ -68,10 +68,40 @@ const PX = 16, FR = 4;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const KINDS = [...Object.keys(SHAPES), ...Object.keys(BITMAPS), 'halo'];
 const ROW = {}; KINDS.forEach((k, i) => (ROW[k] = i));
-const NO_OUTLINE = { halo: 1, zzz: 0, crack: 1 };
+const NO_OUTLINE = { halo: 1, zzz: 0, crack: 1, puff: 1 };
 const GLOSSY = new Set(['honey_drip', 'drip', 'bubble', 'drop', 'heart', 'star', 'spark', 'diamond', 'crown', 'hex', 'flame_lick', 'zap', 'petal']);
 const FLICKER = new Set(['spark', 'star', 'zap', 'flame_lick', 'diamond', 'sliver']);
 const EXPAND = new Set(['ring', 'bubble', 'hex', 'puff', 'crown']);
+
+// Smoke and dust: a solid cloud in three tones lit from above (6 light, 7 body, 8 warm underside, 9 soft side rim), with no dark
+// outline. It never dithers out: its last frame is a smaller, dimmer solid cloud. Each lobe is
+// [x, y, radius] in sheet pixels (row 0 = bottom); one list per frame (pop, hold, billow, thinning).
+const PUFF_LOBES = [
+  [[8, 8, 4.3], [6.2, 9.4, 2.6]],
+  [[6.2, 8.6, 4.1], [10.4, 7.4, 3.9], [8.6, 11.2, 3.3], [4.6, 5.6, 2.3]],
+  [[5.8, 9, 4.3], [10.8, 7.2, 4.1], [8.8, 11.8, 3.3], [4.2, 5.2, 2.5], [12.2, 11, 2.1]],
+  [[8, 8.4, 3.1], [5.2, 7.2, 2], [10.8, 9.4, 1.8]],
+];
+function puffCell(g, frame) {
+  const L = PUFF_LOBES[frame];
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+    for (const l of L) if (Math.hypot(x + 0.5 - l[0], y + 0.5 - l[1]) < l[2]) { g[x + y * PX] = 7; break; }
+  }
+  // one light band along the top of the whole cloud and one shade band along its underside: lobes are not shaded one by one
+  // (that mottled a pile of clouds); the soft rim is the body pixel beside open air
+  const at = (x, y) => (x < 0 || y < 0 || x >= PX || y >= PX ? 0 : g[x + y * PX]);
+  const o = g.slice(), deep = frame === 3 ? 1 : 2;
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+    if (!g[x + y * PX]) continue;
+    if (!at(x, y + 1) || (deep > 1 && !at(x, y + 2) && at(x - 1, y + 1) && at(x + 1, y + 1))) o[x + y * PX] = 6;
+    else if (!at(x, y - 1) || (deep > 1 && !at(x, y - 2))) o[x + y * PX] = 8;
+    else if (!at(x + 1, y) || !at(x - 1, y)) o[x + y * PX] = 9;
+  }
+  if (frame === 3) for (let i = 0; i < o.length; i++) o[i] = o[i] === 6 ? 7 : o[i] === 7 ? 9 : o[i]; // thinning out: every tone a step down
+  g.set(o);
+}
+// sheet values of the cloud tones: [colour multiplier, added white, warm underside amount (blue below half; above half is the outline flag)]
+const PUFF_TONE = { 6: [255, 34, 0], 7: [200, 0, 0], 8: [120, 0, 112], 9: [168, 0, 30] };
 
 const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 
@@ -84,6 +114,7 @@ function cell(kind, geos, frame) {
       const d = Math.hypot(x + 0.5 - PX / 2, y + 0.5 - PX / 2) / (PX / 2) / sc, b = BAYER[(x & 3) + (y & 3) * 4];
       g[x + y * PX] = d < 0.24 ? 4 : d < 0.44 ? 3 : d < 0.72 ? (b < 11 ? 1 : 0) : d < 1 ? (b < 5 ? 2 : 0) : 0;
     }
+  } else if (kind === 'puff') { puffCell(g, frame); return g;
   } else if (BITMAPS[kind]) {
     const B = BITMAPS[kind], N = B.length, half = (N - 1) * 0.5;
     for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
@@ -132,7 +163,8 @@ function buildAtlas(geos) {
       const g = cell(kind, geos, f), outline = !NO_OUTLINE[kind];
       for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
         const v = g[x + y * PX], o = ((row * PX + y) * W + f * PX + x) * 4;
-        if (v) {
+        if (v >= 6) { const T = PUFF_TONE[v]; data[o] = T[0]; data[o + 1] = T[1]; data[o + 2] = T[2]; data[o + 3] = 255; }
+        else if (v) {
           data[o] = v === 2 ? 148 : v === 1 ? 242 : 255;
           data[o + 1] = v === 4 ? 225 : v === 3 ? 118 : v === 5 ? 54 : 0;
           data[o + 2] = 0; data[o + 3] = 255;
@@ -165,6 +197,7 @@ void main() {
 const PIX_FRAG = `
 uniform sampler2D map;
 uniform vec3 uOutline;
+uniform vec3 uWarm;
 varying vec2 vUv;
 varying vec3 vCol;
 void main() {
@@ -172,6 +205,7 @@ void main() {
   if (t.a < 0.5) discard;
   vec3 c = vCol * t.r + vec3(t.g) * 0.72;
   if (t.b > 0.5) c = mix(vCol * 0.32, uOutline, 0.58);
+  else c += uWarm * (t.b * 2.0);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -186,6 +220,14 @@ export function cozyCol(c) {
   return c;
 }
 const COZY_KIND = { shard: 'crumb', ember: 'flame_lick' };
+// War smoke asked for in soot black is lifted to a dark grey, so the cloud's three tones show and it reads as smoke, not a hole.
+function smokeLift(c) {
+  if (typeof c !== 'number') return c;
+  const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+  if (Math.max(r, g, b) >= 88) return c;
+  return ((64 + r * 0.6) << 16) | ((64 + g * 0.6) << 8) | ((64 + b * 0.6) | 0);
+}
+const PUFF_ROW = ROW.puff, NEAR_R2 = 3.4 * 3.4, NEAR_MAX = 4, NEAR_S = 0.72;
 
 class Layer {
   constructor(scene, geo, max, mat) {
@@ -211,14 +253,15 @@ export class Sprites {
   constructor(scene, horror) {
     this.scene = scene; this.horror = !!horror; this.L = {}; this.n = 0; this.ok = true;
     this.usePix = true; this.pix = false; this.texel = 0; this.stills = [];
+    // Clouds are rationed around `focus` (the player's frame; Fx.keepClear sets it) so it is never hidden behind its own smoke
+    // and dust: at most NEAR_MAX live there at once, none larger than NEAR_S. nearN is this frame's count.
+    /** @type {{ x: number, z: number } | null} */ this.focus = null; this.nearN = 0; this._nn = 0;
     // the pixel sheet (set below; readers test this.pix first)
     /** @type {Layer} */ this.P = /** @type {any} */ (undefined);
     /** @type {THREE.InstancedBufferAttribute} */ this.cellAttr = /** @type {any} */ (undefined);
     /** @type {THREE.Texture} */ this.atlas = /** @type {any} */ (undefined);
     try {
       if (!_sharedGeos) { _sharedGeos = {}; for (const k in SHAPES) _sharedGeos[k] = SHAPES[k](); }
-      if (!_sharedPolyMat) _sharedPolyMat = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-      for (const k in SHAPES) this.L[k] = new Layer(scene, _sharedGeos[k], CAP[k] || 80, _sharedPolyMat);
     } catch (e) { this.ok = false; this.L = {}; }
     try { // the pixel sheet: one atlas, one draw call
       if (!this.ok) throw 0;
@@ -227,7 +270,7 @@ export class Sprites {
       this.cellAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 2), 2); this.cellAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', this.cellAttr);
       if (!_sharedAtlas) _sharedAtlas = buildAtlas(_sharedGeos);
       this.atlas = _sharedAtlas;
-      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
+      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) }, uWarm: { value: horror ? new THREE.Vector3(0.26, 0.09, 0.02) : new THREE.Vector3(0.1, 0.03, 0.05) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
       mat.customProgramCacheKey = () => 'hp-pix-sprites';
       this.P = new Layer(scene, geo, MAXP, mat); this.P.row = new Uint8Array(MAXP); this.P.mesh.renderOrder = 4;
       this.pix = true;
@@ -237,6 +280,15 @@ export class Sprites {
   spawn(kind, x, y, z, vx, vy, vz, life, s0, s1, c0, c1, grav = 0, drag = 0, o) {
     if (!this.horror && !(o && o.keep)) { kind = COZY_KIND[kind] || kind; c0 = cozyCol(c0); if (c1 !== undefined && c1 !== null) c1 = cozyCol(c1); }
     const pix = this.pix && this.usePix && ROW[kind] !== undefined;
+    if (kind === 'puff') {
+      const F = this.focus;
+      if (F) { const dx = x - F.x, dz = z - F.z; if (dx * dx + dz * dz < NEAR_R2) { if (this.nearN >= NEAR_MAX) return true; this.nearN++; if (s1 > NEAR_S) s1 = NEAR_S; if (s0 > NEAR_S * 0.7) s0 = NEAR_S * 0.7; } }
+      if (this.horror) { c0 = smokeLift(c0); if (c1 !== undefined && c1 !== null) c1 = smokeLift(c1); }
+    }
+    if (!pix && !this.L[kind] && _sharedGeos && _sharedGeos[kind]) {
+      if (!_sharedPolyMat) _sharedPolyMat = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+      this.L[kind] = new Layer(this.scene, _sharedGeos[kind], CAP[kind] || 80, _sharedPolyMat);
+    }
     const L = pix ? this.P : this.L[kind]; if (!L || L.n >= L.max) return false;
     const i = L.n++, i3 = i * 3, k = (o && o.k) || (this.horror ? 1.9 : 1.18);
     L.p[i3] = x; L.p[i3 + 1] = y; L.p[i3 + 2] = z; L.v[i3] = vx; L.v[i3 + 1] = vy; L.v[i3 + 2] = vz;
@@ -247,6 +299,7 @@ export class Sprites {
     L.rotV[i] = o && o.spin !== undefined ? o.spin : (Math.random() - 0.5) * (this.horror ? 9 : 4);
     L.flag[i] = (o && o.bounce ? 1 : 0) | (o && o.along ? 2 : 0);
     if (pix) L.row[i] = ROW[kind];
+    if (pix && kind === 'puff') { L.rot[i] = 0; L.rotV[i] = 0; if (Math.random() < 0.5) L.flag[i] |= 4; } /* a cloud is lit from above: it never turns, half of them are mirrored */
     return true;
   }
   // A sprite drawn for this frame only, at a fixed frame of its sheet: marks that ride on a moving thing.
@@ -255,6 +308,7 @@ export class Sprites {
   _snap(s) { const q = this.texel * 6; return q > 0 ? Math.max(1, Math.round(s / q)) * q : s; } // whole art pixels per sprite pixel
   _step(L, dt, pix) {
     const { p, v, life, maxLife, s0, s1, c0, c1, grav, drag, rot, rotV, flag } = L, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, row = L.row, cell = /** @type {Float32Array} */ (pix ? this.cellAttr.array : null);
+    const F = this.focus;
     let i = 0;
     while (i < L.n) {
       life[i] -= dt;
@@ -280,6 +334,8 @@ export class Sprites {
       else s = (s0[i] + (s1[i] - s0[i]) * t) * Math.min(1, (1 - t) * 4) * Math.min(1, 0.4 + t * 9);
       const cs = Math.cos(a) * s, sn = Math.sin(a) * s, o = i * 16;
       m[o] = _r.x * cs + _u.x * sn; m[o + 1] = _r.y * cs + _u.y * sn; m[o + 2] = _r.z * cs + _u.z * sn; m[o + 3] = 0;
+      if (flag[i] & 4) { m[o] = -m[o]; m[o + 1] = -m[o + 1]; m[o + 2] = -m[o + 2]; }
+      if (F && pix && row[i] === PUFF_ROW) { const dx = p[i3] - F.x, dz = p[i3 + 2] - F.z; if (dx * dx + dz * dz < NEAR_R2) this._nn++; }
       m[o + 4] = _u.x * cs - _r.x * sn; m[o + 5] = _u.y * cs - _r.y * sn; m[o + 6] = _u.z * cs - _r.z * sn; m[o + 7] = 0;
       m[o + 8] = _f.x * s; m[o + 9] = _f.y * s; m[o + 10] = _f.z * s; m[o + 11] = 0;
       m[o + 12] = p[i3]; m[o + 13] = p[i3 + 1]; m[o + 14] = p[i3 + 2]; m[o + 15] = 1;
@@ -299,7 +355,8 @@ export class Sprites {
       L.mesh.count = L.n; upRange(L.mesh.instanceMatrix, L.n * 16); upRange(/** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor), L.n * 3); total += L.n;
     }
     if (this.pix) {
-      const L = this.P; if (L.n) this._step(L, dt, true);
+      const L = this.P; this._nn = 0; if (L.n) this._step(L, dt, true);
+      this.nearN = this._nn;
       let n = L.n; const S = this.stills, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, cell = this.cellAttr.array, k = this.horror ? 1.9 : 1.15;
       for (let q = 0; q < S.length && n < L.max; q += 8, n++) { // this frame's fixed marks go after the live particles
         const s = this._snap(S[q + 4]), o = n * 16, lift = S[q + 7];

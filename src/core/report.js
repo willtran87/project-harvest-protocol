@@ -51,11 +51,12 @@ export function installHandlers() {
 export function capability(canvas) {
   const miss = [];
   let gl = null;
-  try { gl = (canvas || document.createElement('canvas')).getContext('webgl2'); } catch { gl = null; }
+  try { gl = (canvas || document.createElement('canvas')).getContext('webgl2', { antialias: false, powerPreference: 'high-performance', alpha: false }); } catch { gl = null; }
   if (!gl) { miss.push('WebGL 2'); return miss; }
   try {
     if (gl.getParameter(gl.MAX_DRAW_BUFFERS) < 2) miss.push('two draw buffers');
     if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 2048) miss.push('2048 px textures');
+    if (!gl.getExtension('EXT_color_buffer_float')) miss.push('float colour targets');
   } catch { miss.push('a working WebGL 2 context'); }
   return miss;
 }

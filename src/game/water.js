@@ -57,7 +57,7 @@ void main(){
   // rings from shots, feet and rising fish
   for (int i = 0; i < 8; i++) { vec4 r = uRip[i]; if (r.w > 0.0) { vec2 dr = p - r.xy; float rm = r.z + 0.16 + 0.06 * r.w, q2 = dot(dr, dr); if (q2 < rm * rm) { float q = sqrt(q2); if (abs(q - r.z) < 0.16 + 0.06 * r.w) col = mix(col, c3, clamp(r.w * 1.4, 0.0, 1.0) * (uWar > 0.5 ? 0.5 : 1.0)); else if (q < r.z && r.z < 0.9) col = mix(col, c3, r.w * 0.6 * (uWar > 0.5 ? 0.5 : 1.0)); } } }
   // flashes from the fight, broken up on the chop
-  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w > 0.0) { vec2 dl = p - L.xy; float lr = L.z * 1.6, q2 = dot(dl, dl); if (q2 < lr * lr) { float g = L.w * (1.0 - smoothstep(0.0, lr, sqrt(q2))); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } } }
+  for (int i = 0; i < 4; i++) { vec4 L = uLit[i]; if (L.w <= 0.0) break; vec2 dl = p - L.xy; float lr = L.z * 1.6, q2 = dot(dl, dl); if (q2 < lr * lr) { float g = L.w * (1.0 - smoothstep(0.0, lr, sqrt(q2))); float st = step(0.45, fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + floor(time * 7.0)) * 43758.5453)); col += uLitC[i] * g * (0.3 + 0.7 * st); } }
   float h = hh(floor(vW.xz * 2.0));
   if (uWar > 0.5) {
     // oil on the surface, and something glowing underneath it

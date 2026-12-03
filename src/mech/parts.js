@@ -1,5 +1,6 @@
 // @ts-check
 import { EXTRA_SLOTS, EXTRA_KIND, EXTRA_LABEL, EXTRA_DEFAULT, EXTRA_STARTER, EXTRA_PARTS, extSlotsFor, modWeapon, seasonPairing } from './extras-data.js';
+import { outfitDuo } from './flair-data.js';
 import { speciesParts, tagParts, applySets } from './species-data.js';
 import { limbSig } from './limb-sigs.js';
 import { headSig } from './head-sigs.js';
@@ -663,6 +664,49 @@ export const STARTER_OWNED = ['head_std', 'core_std', 'arms_std', 'legs_biped', 
 /** @param {HP.PartialLoadout} [lo] @returns {number} */
 export const extSlots = (lo) => extSlotsFor(PARTS[(lo && lo.core) || 'core_std']);
 
+const SET_TRIM_KEYS = ['head', 'core', 'arms', 'legs', 'wl', 'wr', 'bl', 'br', 'tail', 'mantle'];
+
+/**
+ * Normalize legacy `back` and `flair`-as-`hat` loadout keys onto the canonical `HP.Loadout` shape.
+ * @param {Record<string, any>} [lo]
+ * @returns {HP.Loadout}
+ */
+export function normLoadout(lo = {}) {
+  const out = /** @type {any} */ ({ ...DEFAULT_LOADOUT, ...lo });
+  if (out.back !== undefined) {
+    if (!lo.bl) out.bl = out.back;
+    delete out.back;
+  }
+  if (out.flair && PARTS[out.flair]?.kind === 'hat') {
+    if (!lo.hat || lo.hat === 'h_none') out.hat = out.flair;
+    out.flair = 'f_none';
+  }
+  return out;
+}
+
+/**
+ * Signature of the 5-piece species/trait set trim on the torso: if it changes, fast-swap falls back to a full hull rebuild.
+ * @param {Record<string, any>} lo
+ */
+export function setSig(lo) {
+  let n = 0;
+  /** @type {string | null} */
+  let key = null;
+  const sp = PARTS[lo.core]?.species;
+  if (sp) {
+    for (const k of SET_TRIM_KEYS) if (PARTS[lo[k]]?.species === sp) n++;
+    key = sp;
+  }
+  if (n < 5) {
+    try {
+      const st = computeStats(lo).sets;
+      if (st && st[0] && st[0].n >= 5) { n = Math.min(7, st[0].n); key = st[0].t; }
+      else n = 0;
+    } catch { n = 0; }
+  }
+  return n >= 5 ? n + ':' + key : '';
+}
+
 export const PAINTS = {
   A: [0x8fb86a, 0xf0902a, 0x8fa8c8, 0xefe6d2, 0xd9d2c0, 0x8fa57a, 0x5f7a8c, 0x3d4350, 0xd9a441, 0xc2543c, 0x8a5a9c, 0x6fb6c9, 0xe8a7b8],
   B: [0xd8553a, 0xe9b22a, 0x3e8f6b, 0x2f6fb0, 0x23252d, 0xf2efe6, 0x9b3bd1, 0xff7a2a, 0x1f9c9c, 0xb8334a],
@@ -756,6 +800,7 @@ export function pairHeat(wl, wr) { const h = (/** @type {HP.WeaponPart | null | 
 export function computeStats(lo) {
   const st = /** @type {HP.Stats} */ (applyFrame(applySets(baseStats(lo)))); // applyFrame: the core's reactor and the weight perk (frame-data.js)
   st.pairing = seasonPairing(st.parts.ml, st.parts.mr);
+  st.outfitDuo = outfitDuo(lo.hat, lo.flair);
   if (st.pairing) {
     switch (st.pairing.id) {
       case 'twin': st.cooling *= 1.1; st.spread *= 0.85; break;

@@ -135,6 +135,7 @@ function mpulse(audio, f0, f1, t, dur, gain) {
   const g = ctx.createGain();
   audio._env(g, t, 0.004, dur, gain);
   o.connect(g); g.connect(audio.mus);
+  o.onended = () => { o.disconnect(); g.disconnect(); };
   o.start(t); o.stop(t + dur + 0.06);
 }
 
@@ -157,7 +158,7 @@ export function scheduleMusic(a) {
   syncDelay(a, bpm);
   if (cozy) a._ambience(0.06); else a._farWar(0.06);
 
-  const sp = 60 / bpm / 4, chorus = a.chorusT > performance.now();
+  const sp = 60 / bpm / 4, chorus = a.chorusT > ctx.currentTime;
   while (a.nextT < ctx.currentTime + 0.25) {
     const t = a.nextT, s = a.step % 16, bar = Math.floor(a.step / 16);
     const bSec = !rest && (bar % 16) >= 12;

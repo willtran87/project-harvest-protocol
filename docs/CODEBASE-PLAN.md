@@ -6,7 +6,7 @@ every open change.
 
 ## Why
 
-- The code is about 7.1 MB across 247 `src/` files (290 `.js`/`.mjs` files including `tests/`), with older modules
+- The code is about 6.9 MB across 237 `src/` files (299 `.js`/`.mjs` files including `tests/`), with older modules
   written in dense one-line statements so line counts understate size: the largest files are 80–160 KB each
   (src/game/remains.js, world.js, player.js, battle.js; src/mech/animal.js, species-build.js, builders.js, mech.js;
   src/ui/hangar-ui.js, ui.js).
@@ -19,15 +19,19 @@ every open change.
 2. **Split large files by responsibility, one file per change, no behaviour change.** Each split is checked with the
    fast suite, the long suite where relevant, the perf tests and a look at captures. Candidates:
    - src/game/player.js: movement, dash, firing, specials and limb signatures, damage intake.
-   - src/game/world.js: ground and terrain, districts and paving, routes and navigation, collision, water and edge.
+   - src/game/world.js: ground and terrain, districts and paving, routes and navigation, collision, water and edge
+     *(arena footprints/districts extracted to `src/game/world-shapes.js`)*.
    - src/game/remains.js: husk build, spill, cables, survivors, pool and templates.
    - src/game/battle.js: set-up steps, the update loop, win/lose and the mission 5 reveal.
-   - src/ui/hangar-ui.js: parts list, detail card, stats sheet, frame view, menus.
-   - src/ui/ui.js, src/main.js: HUD pieces, minimap, menus; app state, loading, test hooks.
+   - src/ui/hangar-ui.js: parts list, detail card, stats sheet, frame view, menus *(tradeoffs extracted to `src/ui/hangar-tradeoffs.js`)*.
+   - src/ui/ui.js, src/main.js: HUD pieces, minimap, menus; app state, loading, test hooks *(`main.js` camera/Photo Mode,
+     shop actions, campaign flow, and Tabs comms extracted to `hangar-cam.js`, `shop-actions.js`, `campaign-flow.js`, and
+     `tabs-comms.js`)*.
    - src/mech/animal.js, species-build.js, builders.js: by species or by part type.
    - src/mech/mech.js: frame assembly, animation hooks, damage and dressing.
    - Then the 40–70 KB files (bosses.js, enemies.js, audio.js, fx.js, pixel.js, combat.js, drops.js) where they mix
-     responsibilities.
+     responsibilities *(hostile definitions extracted to `src/data/enemy-defs.js`; combat spatial queries extracted to
+     `src/game/target-grid.js`)*.
 3. **Reformat** with a formatter (one agreed configuration, long one-line statements broken up), folder by folder, as
    separate commits that change formatting only, so history stays readable (`git blame --ignore-rev` list kept in
    `.git-blame-ignore-revs`).

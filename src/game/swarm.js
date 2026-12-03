@@ -87,9 +87,11 @@ class Unit {
   /** @type {boolean} */ eng = false;
   /** @type {boolean} */ mobOn = false;
 
+  /** @type {boolean} */ isSwarm = true;
+
   constructor(sw, type, x, z, opts = {}) {
     const g = sw.g, def = ENEMY_DEFS[type];
-    this.game = g; this.sw = sw; this.def = def; this.kind = def.kind; this.type = 'swarm'; this.swarmType = type; this.team = 1; this.name = def.name;
+    this.game = g; this.sw = sw; this.def = def; this.kind = def.kind; this.type = 'swarm'; this.swarmType = type; this.team = 1; this.name = def.name; this.isSwarm = true;
     this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0;
     this.radius = def.radius; this.maxHp = this.hp = def.hp * (1 + g.tier * 0.09) * (opts.hpMul || 1) * (opts.soft ? 1 : liftOf(type, def)); // (the second toughness pass: data/tough.js liftSwarm)
     this.alive = true; this.isBoss = false; this.root = ROOT; this.pal = sw.pal;
@@ -273,9 +275,20 @@ export class Swarm {
         if (!fly && !job && d > 12 && g.flow && W.flowDir && W.flowDir(g.flow, u.x, u.z, _o)) { mx = _o.x; mz = _o.z; }
         else { const qx = tx_ - u.x, qz = tz_ - u.z, q = Math.hypot(qx, qz) || 1; mx = qx / q; mz = qz / q; if (q < 1) sp *= q; }
       }
-      // keep apart: neighbours in this cell and the eight round it
+      // keep apart: neighbours in this cell and the eight round it, plus heavy frames so swarmers part around ankles
       let sx = 0, sz = 0; const cx = (u.x * 0.6) | 0, cz = (u.z * 0.6) | 0;
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = G.get((cx + i) * 4099 + cz + j); if (!c) continue; for (const o of c) { if (o === u || o.def.fly !== fly) continue; const ex = u.x - o.x, ez = u.z - o.z, e2 = ex * ex + ez * ez; if (e2 < 0.9 && e2 > 1e-6) { const e = Math.sqrt(e2), k = (0.95 - e) / e; sx += ex * k; sz += ez * k; } } }
+      if (!fly && g.frameEnemies) {
+        const frames = g.frameEnemies;
+        for (let fi = 0; fi < frames.length; fi++) {
+          const f = frames[fi];
+          if (!f.alive || (f.def && f.def.fly)) continue;
+          const ex = u.x - f.x, ez = u.z - f.z, rr = f.radius + u.radius + 0.25;
+          if (Math.abs(ex) >= rr || Math.abs(ez) >= rr) continue;
+          const e2 = ex * ex + ez * ez;
+          if (e2 < rr * rr && e2 > 1e-6) { const e = Math.sqrt(e2), fk = ((rr - e) / e) * 1.4; sx += ex * fk; sz += ez * fk; }
+        }
+      }
       const k = 1 - Math.exp(-(fly ? 4 : 9) * dt);
       u.vx += (mx * sp + sx * 5 - u.vx) * k; u.vz += (mz * sp + sz * 5 - u.vz) * k;
       u.kx *= Math.exp(-5 * dt); u.kz *= Math.exp(-5 * dt);

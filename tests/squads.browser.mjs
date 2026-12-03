@@ -247,7 +247,7 @@ for (const th of themes) for (const sc of list) {
         ok(l.met[tpl] === 1 && l.hints === 1, id + ': it is named and its hint line is shown once', l);
       }
     }
-  } catch (e) { fails.push(`${tag}: ${String(e && e.message ? e.message : e).slice(0, 300)}`); }
+  } catch (e) { fails.push(`${tag}: ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`); }
   for (const e of errors) if (/pageerror/.test(e)) fails.push(`${tag}: ${e.slice(0, 240)}`);
   await close();
 }

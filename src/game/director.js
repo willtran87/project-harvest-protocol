@@ -62,6 +62,7 @@ export class Director {
   /** @type {any} */ _lastE = null;
   /** @type {boolean} */ _spawnQ = false;
   /** @type {number} */ overT = 0;
+  /** @type {number} */ frameCap = 0;
   /** @type {any[]} */ introQ = [];
 
   constructor(game) {
@@ -73,9 +74,9 @@ export class Director {
     this.scale = clamp(Math.sqrt(this.area / BUDGET.areaRef), 0.7, 1.15);
     const base = (this.cfg && this.cfg.cap) || this.m.cap || 12;
     const dk = (game.diff && game.diff.count) || 1; // difficulty scales how many are kept awake; the renderer's ceiling still holds
-    BUDGET.frames = Math.round(BUDGET.frames0 * (TOUGH.off || TOUGH.noLift ? 1 : TOUGH.ceilK));
+    this.frameCap = Math.round(BUDGET.frames0 * (TOUGH.off || TOUGH.noLift ? 1 : TOUGH.ceilK));
     const fl = BUDGET.floor *(TOUGH.off || TOUGH.noLift ? 1 : TOUGH.floorK); // (the smallest cap, lowered with the second pass: each frame is far sturdier and hits harder, data/tough.js floorK)
-    this.cap = clamp(Math.round(base * this.scale * dk * (TOUGH.off ? 1 : TOUGH.awake || 1)), Math.min(fl, Math.round(fl * dk)), BUDGET.frames);
+    this.cap = clamp(Math.round(base * this.scale * dk * (TOUGH.off ? 1 : TOUGH.awake || 1)), Math.min(fl, Math.round(fl * dk)), this.frameCap);
     this.swarmCap = Math.round(((this.cfg && this.cfg.swarmCap) ?? this.m.swarmCap ?? BUDGET.swarmCap) * dk);
     this.squads = /** @type {any[]} */ ([]); this.entries = /** @type {any[]} */ ([]); this.pings = (game.pings = /** @type {any[]} */ ([])); this.queue = /** @type {any[]} */ ([]); this.qT = 0;
     this.phase = 'quiet'; this.phT = 7; this.spT = 3; this.peakN = 0; this.log = [{ t: 0, phase: 'quiet' }];
@@ -110,7 +111,7 @@ export class Director {
     const T = this.g.tactics; if (T && T.minis && pl) for (const e of T.minis) if (e.alive && e.mini && e.mini.state !== 'fight' && Math.hypot(e.x - pl.x, e.z - pl.z) < 46) res += 1;
     if (this.intro && this.intro.state === 0 && this.introT < 6) res += 1;
     // one frame of margin for arrivals nothing here can hold back (a newcomer's first appearance, a boss's own summons, a post woken by a hit)
-    return BUDGET.frames - BUDGET.margin - this.load() - res - vehicleLoad(this.g); // vehicles in play are drawn too (vehkit.js)
+    return this.frameCap - BUDGET.margin - this.load() - res - vehicleLoad(this.g); // vehicles in play are drawn too (vehkit.js)
   }
   weight(type) { return weightOf(type); }
   hold(type, opts) { if (this.queue.length < 40) this.queue.push({ type, opts: { ...opts, big: false, delay: 0.9 } }); this.stats.held++; }
@@ -284,7 +285,7 @@ export class Director {
     let lim = steady || peak ? this.cap : Math.max(5, Math.round(this.cap * 0.78));
     { // squads asleep close by are about to wake: leave room for them inside the frame budget
       const pl = g.player; let risk = 0; for (const S of this.squads) if (!S.cleared && S.asleep) for (const e of S.members) if (e.alive && Math.hypot(e.x - pl.x, e.z - pl.z) < 48) risk += weightOf(e.rtype || e.type);
-      lim = Math.max(3, Math.min(lim, BUDGET.frames - risk));
+      lim = Math.max(3, Math.min(lim, this.frameCap - risk));
     }
     if (ld >= lim) return;
     if (peak && this.peakN >= 2) return;
@@ -429,7 +430,7 @@ export class Director {
         if (see && pl.alive) {
           // a post that has only caught sight of the player stays put while the field is full: it wakes when hit, when the player is on top of it, or when there is room
           let w = 0; for (const e of S.members) if (e.alive) w += weightOf(e.rtype || e.type);
-          if (!hurt && near >= BUDGET.noticeNear && this.load() + w > BUDGET.frames) S.losT = 0.6; else this.alert(S);
+          if (!hurt && near >= BUDGET.noticeNear && this.load() + w > this.frameCap) S.losT = 0.6; else this.alert(S);
         }
       } else {
         // awake: has the player left them behind, and are they off their patch?
@@ -442,13 +443,13 @@ export class Director {
     }
     // The budget is a hard limit. Arrivals that came in round room() (a splitter's halves, a carrier, a set-piece's escorts, a surge's
     // companions) and have not started coming in yet (no pod falling, not built) go back to the queue and follow on as room frees.
-    { let over = this.load() - BUDGET.frames;
+    { let over = this.load() - this.frameCap;
       if (over > 0) for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const w = weightOf(s.type); if (!(w > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= w; } }
     // still over (posts woken by a hit, something already on its way in): the awake post furthest from the player stands down
     this.overT = (this.overT || 0) - dt;
     if (this.overT <= 0) {
       this.overT = 0.25;
-      let over = this.load() - BUDGET.frames;
+      let over = this.load() - this.frameCap;
       for (let guard = 0; over > 0 && guard < 8; guard++) {
         let pick = null;
         for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 14 && g.time - (S.alertT || 0) > 0.6 && (!pick || S.nearP > pick.nearP)) pick = S;
@@ -463,7 +464,7 @@ export class Director {
   // Called just before something that cannot be held back joins the fight (a mini-boss leaving its post): its room is made at once,
   // not a quarter of a second later, so the frame budget is never exceeded even for a frame.
   makeRoom(w = 1) {
-    const g = this.g, W = g.world; let over = this.load() + w - BUDGET.frames; if (over <= 0) return;
+    const g = this.g, W = g.world; let over = this.load() + w - this.frameCap; if (over <= 0) return;
     for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const sw = weightOf(s.type); if (!(sw > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= sw; }
     for (let guard = 0; over > 0 && guard < 8; guard++) {
       let pick = null;
@@ -481,7 +482,7 @@ export class Director {
     // the frame budget is a hard limit: a post that would push the field over it stays down, powering up, until there is room
     // (a hit, the player on top of it, a car alarm and alertAll() all come through here)
     { let w = 0; for (const e of S.members) if (e.alive) w += weightOf(e.rtype || e.type);
-      if (this.load() + w > BUDGET.frames) {
+      if (this.load() + w > this.frameCap) {
         if (!S.powerT || g.time - S.powerT > 4) { S.powerT = g.time; this.stats.powering = (this.stats.powering || 0) + 1; const e = S.members.find((q) => q.alive); if (e && !quiet) { g.fx.icon && g.fx.icon('warn', e.x, 3.4, e.z); g.floatText(e.x, 4, e.z, g.horror ? 'POWERING UP' : 'Stirring…', g.horror ? 'grim' : 'cozy'); } }
         S.losT = 0.4; S.wantWake = true; return;
       } }

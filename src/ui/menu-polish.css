@@ -1,0 +1,220 @@
+/* Menu and story screens: presentation rules added by the visual polish pass. One section per screen.
+   Loaded after style.css / transitions.css / title.css (ui.js); selectors carry #ui or an id so they win over the
+   per-screen sheets whatever order the bundler emits them in. Both skins: cozy = market, horror = war. */
+
+/* ---- mission title card (ui.nameCard 'open'): a solid tab standing on the lower letterbox bar ---- */
+#cine.open .card {
+  left: 0;
+  bottom: 9vh;
+  padding: 12px 56px 10px 7vw;
+  background: #000;
+  border-top: 3px solid var(--accent);
+  clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 100%, 0 100%);
+  max-width: 86vw;
+  box-sizing: border-box;
+}
+#cine.open .cn {
+  font-size: clamp(22px, 3.3vw, 50px);
+  line-height: 1.05;
+  color: #fff3dc;
+  text-shadow: 2px 0 0 #1c100d, -2px 0 0 #1c100d, 0 2px 0 #1c100d, 0 -2px 0 #1c100d, 0 4px 0 rgba(0, 0, 0, 0.55);
+}
+#cine.open .cs { margin-top: 7px; color: #f3dfc0; text-shadow: 1px 0 0 #1c100d, -1px 0 0 #1c100d, 0 1px 0 #1c100d, 0 -1px 0 #1c100d; }
+#cine.open .cs::before { height: 3px; margin-bottom: 6px; }
+body[data-theme='horror'] #cine.open .cn { font-size: clamp(17px, 2.3vw, 36px); white-space: nowrap; color: #eafff2; text-shadow: 2px 0 0 #03130b, -2px 0 0 #03130b, 0 2px 0 #03130b, 0 -2px 0 #03130b, 0 4px 0 rgba(0, 0, 0, 0.6); }
+body[data-theme='horror'] #cine.open .cs { color: #b9e8cf; text-shadow: 1px 0 0 #03130b, -1px 0 0 #03130b, 0 1px 0 #03130b, 0 -1px 0 #03130b; }
+
+/* ---- results: picture beside an order ticket (war: a debrief printout) ---- */
+#ui .card.result .res-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 22px; align-items: start; margin: 6px 0 8px; }
+#ui .card.result .res-body.pic { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr); align-items: center; }
+#ui .card.result .res-body .postcard { width: 100%; max-width: 100%; margin: 0; }
+#ui .card.result .res-body .postcard img { width: 100%; max-width: 100%; max-height: 32vh; object-fit: cover; }
+#ui .card.result.thanks .thankrow { margin-bottom: 8px; }
+#ui .card.result .rgot { margin-bottom: 6px; }
+body[data-theme='horror'] #ui .card.result { width: min(860px, calc(94vw / var(--ts, 1))); max-width: min(860px, calc(94vw / var(--ts, 1))); }
+
+#ui .ticket {
+  position: relative;
+  text-align: left;
+  padding: 10px 16px 16px;
+  color: #3f2a25;
+  background:
+    linear-gradient(90deg, rgba(196, 84, 60, 0.5) 0 2px, transparent 2px) 30px 0 / 100% 100% no-repeat,
+    #eef2df;
+  border: 1.5px solid #c9cfae;
+  border-bottom: 0;
+  box-shadow: 2px 3px 0 rgba(74, 47, 42, 0.14);
+  animation: hub-in-up 0.26s 0.13s var(--ease-silk) backwards;
+}
+/* the torn lower edge */
+#ui .ticket::after {
+  content: '';
+  position: absolute;
+  left: -1.5px; right: -1.5px; bottom: -7px;
+  height: 8px;
+  background: conic-gradient(from 135deg at 50% 0, #eef2df 0 90deg, transparent 0) 0 0 / 14px 8px repeat-x;
+}
+#ui .ticket .tk-h {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  margin: 0 0 6px 22px; padding-bottom: 5px;
+  border-bottom: 2px solid rgba(196, 84, 60, 0.6);
+  font-family: var(--font-head); font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: #c4543c;
+}
+#ui .ticket .tk-h span:last-child { color: #8a6558; font-size: 12px; }
+#ui .card.result .ticket .lines { margin: 0 0 0 22px; gap: 0 18px; animation: none; }
+#ui .card.result .ticket .lines > span { padding: 2px 0 1px; border-bottom: 1px solid rgba(96, 128, 96, 0.28); }
+#ui .card.result .ticket .lines .tot { border-top: 0; border-bottom: 3px double rgba(196, 84, 60, 0.7); padding-top: 5px; color: #b8452e; }
+#ui .card.result .ticket .lines.notes { margin: 6px 0 0 22px !important; font-size: clamp(11.5px, 1.7vh, 14px) !important; gap: 0 14px; }
+#ui .card.result .ticket .lines.notes > span { border-bottom-style: dashed; padding: 1px 0; }
+#ui .card.result.thanks .thankrow { align-items: center; }
+#ui .card.result.thanks .tipjar .jar { height: clamp(56px, 10.5vh, 104px); }
+#ui .card.result.thanks .tipjar small { display: block; line-height: 1.1; }
+
+body[data-theme='horror'] #ui .ticket {
+  color: var(--ink);
+  padding: 9px 26px 10px;
+  background:
+    radial-gradient(circle, #020705 0 2.6px, rgba(61, 220, 132, 0.35) 2.6px 3.4px, transparent 3.6px) 3px 2px / 14px 15px repeat-y,
+    radial-gradient(circle, #020705 0 2.6px, rgba(61, 220, 132, 0.35) 2.6px 3.4px, transparent 3.6px) calc(100% - 3px) 2px / 14px 15px repeat-y,
+    repeating-linear-gradient(rgba(61, 220, 132, 0.055) 0 26px, transparent 26px 52px),
+    #0b1612;
+  border: 1px solid rgba(61, 220, 132, 0.4);
+  box-shadow: none;
+}
+body[data-theme='horror'] #ui .ticket::after { display: none; }
+body[data-theme='horror'] #ui .ticket .tk-h { margin-left: 0; border-bottom: 1px dashed rgba(61, 220, 132, 0.5); color: #3ddc84; font-size: 11px; letter-spacing: 0.12em; }
+body[data-theme='horror'] #ui .ticket .tk-h span:last-child { color: #8fd8b2; font-size: 11px; }
+body[data-theme='horror'] #ui .card.result .ticket .lines { margin-left: 0; }
+body[data-theme='horror'] #ui .card.result .ticket .lines > span { border-bottom: 1px dotted rgba(61, 220, 132, 0.2); }
+body[data-theme='horror'] #ui .card.result .ticket .lines .tot { border-bottom: 0; border-top: 1px solid rgba(61, 220, 132, 0.5); color: var(--gold); }
+body[data-theme='horror'] #ui .card.result .ticket .lines.notes { margin-left: 0 !important; padding: 0; background: none; border: 0; }
+
+/* the stamp lands, the jar takes the weight */
+#ui .card.result .stamp { animation: stamp-land 0.38s 0.62s cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+#ui .card.result .tipjar .jar { animation: jar-thunk 0.5s 1.25s ease-out backwards; transform-origin: 50% 100%; }
+/* Both keep a layer of their own for as long as the card is up. Measured: when the jar's layer was given back at the end of
+   its thunk the card was drawn again with the tilted photograph in it, which needed a pipeline nothing had built: a 65 ms
+   raster (a 50 ms frame) 1.8 s into the results. */
+#ui .card.result .postcard, #ui .card.result .tipjar .jar { will-change: transform; }
+#ui .card.result .tipjar .jar span { animation: jar-count 0.4s 1.3s ease-out backwards; }
+@keyframes stamp-land { 0% { opacity: 0; transform: rotate(-4deg) scale(2.6); } 55% { opacity: 1; transform: rotate(10deg) scale(0.9); } 100% { opacity: 1; transform: rotate(8deg) scale(1); } }
+@keyframes jar-thunk { 0% { transform: none; } 30% { transform: scale(1.06, 0.93); } 60% { transform: scale(0.98, 1.03); } 100% { transform: none; } }
+@keyframes jar-count { 0% { opacity: 0; transform: translateY(8px) scale(0.7); } 60% { opacity: 1; transform: translateY(-2px) scale(1.15); } 100% { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #ui .ticket, #ui .card.result .stamp, #ui .card.result .tipjar .jar, #ui .card.result .tipjar .jar span { animation: none !important; }
+}
+
+/* ---- orders / war manifest ---- */
+/* each row carries its level's colours behind the kind mark */
+#ui .mrow { grid-template-columns: 28px 1fr auto; }
+#ui .mrow .ic.lv {
+  width: 26px; height: 30px; box-sizing: border-box; align-self: center;
+  border: 2px solid var(--line); border-radius: 6px;
+  background: linear-gradient(135deg, var(--lv-g, #ccc) 0 58%, var(--lv-a, #999) 58% 80%, var(--lv-b, #666) 80%);
+  color: #4a2f2a; align-items: flex-start; justify-content: flex-start; padding: 2px 0 0 2px;
+}
+#ui .mrow .ic.lv svg { width: 14px; height: 14px; }
+body[data-theme='horror'] #ui .mrow .ic.lv { border: 1px solid rgba(61, 220, 132, 0.55); border-radius: 0; color: #eafff2; }
+
+/* objective, reward and par first; the rest of the card is reading matter */
+#ui .odetail .ofront { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 8px; }
+#ui .odetail .of { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 9px 7px; background: var(--bg2); border: 1.5px solid var(--dim); border-radius: calc(var(--panel-radius) * 0.5); }
+#ui .odetail .of.obj { grid-column: 1 / -1; border-left: 4px solid var(--accent); }
+#ui .odetail .of.pay:last-child { grid-column: 1 / -1; }
+#ui .odetail .of small { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink2); }
+#ui .odetail .of > b { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-head); font-size: 20px; line-height: 1.15; }
+#ui .odetail .of.obj > b { font-size: 16px; }
+#ui .odetail .of > b svg { width: 15px; height: 15px; flex: none; }
+#ui .odetail .of > span { font-size: 12.5px; color: var(--ink2); }
+#ui .odetail .of .kt svg { width: 12px; height: 12px; }
+#ui .odetail .brief { font-size: 13.5px; line-height: 1.4; margin: 4px 0 6px; }
+body[data-theme='horror'] #ui .odetail .of { border-width: 1px; border-color: rgba(61, 220, 132, 0.3); background: rgba(12, 22, 18, 0.9); }
+body[data-theme='horror'] #ui .odetail .of.obj { border-left: 3px solid var(--accent2); }
+body[data-theme='horror'] #ui .odetail .of > b { font-size: 16px; letter-spacing: 0.04em; }
+body[data-theme='horror'] #ui .odetail .of.obj > b { font-size: 12.5px; }
+#ui .odetail .otodo-t {
+  pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 7px; width: 100%; box-sizing: border-box;
+  margin: 8px 0 5px; padding: 5px 9px; text-align: left;
+  background: transparent; border: 1.5px dashed var(--dim); border-radius: calc(var(--panel-radius) * 0.4);
+  font: inherit; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: 0.04em;
+}
+#ui .odetail .otodo-t i { font-style: normal; width: 10px; }
+#ui .odetail .otodo-t b { margin-left: auto; min-width: 12px; padding: 0 7px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+#ui .odetail .otodo-t:hover, #ui .odetail .otodo-t:focus-visible, #ui .odetail .otodo-t.on { border-color: var(--accent); color: var(--ink); }
+body[data-theme='horror'] #ui .odetail .otodo-t { border-width: 1px; }
+body[data-theme='horror'] #ui .odetail .otodo-t b { border-radius: 0; background: var(--accent2); color: #05110b; }
+#ui .odetail .todo { margin-bottom: 4px; }
+
+/* the drawn plan sits in a frame like a pinned sketch */
+#ui .ocol .oc-map { border-color: var(--line); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12); }
+
+/* war layer: the scene behind the manifest and the chronicle is dimmed so text sits on a clean field */
+body[data-theme='horror'] #hub:has(> .left.orders)::before,
+body[data-theme='horror'] #hub:has(> .jleft)::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 46%, rgba(4, 10, 8, 0.8) 0%, rgba(2, 6, 5, 0.93) 78%);
+}
+body[data-theme='horror'] #hub > .left.orders,
+body[data-theme='horror'] #hub > .right.odetail,
+body[data-theme='horror'] #hub > .ocol > .panel,
+body[data-theme='horror'] #hub > .obar { background-color: rgba(8, 15, 12, 0.95); }
+
+/* ---- loading screen: the page is drawn a size up and the street sketch takes the room that stood empty ---- */
+#fade .hpl { --u: calc(clamp(15px, 0.62vw + 0.74vh, 21px) * min(var(--ts, 1), 1.15)); }
+#fade .hpl .hpl-stage .stage-pair { grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.82fr); align-items: center; }
+#fade .hpl .hpl-map .plan { width: min(100%, 39vh, 19em); }
+
+/* ---- recipe book / chronicle ---- */
+/* list pictures large enough to read */
+#ui .jrow { grid-template-columns: 72px 1fr auto; padding: 7px 11px; gap: 12px; }
+#ui .jth { width: 72px; height: 72px; }
+/* the chapter's three acts as a strip of film across the page, at the size the stills are drawn */
+#ui .jtriptych {
+  gap: 10px; padding: 20px 14px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(255, 244, 220, 0.82) 9px 19px, transparent 19px 28px) 0 6px / 100% 8px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(255, 244, 220, 0.82) 9px 19px, transparent 19px 28px) 0 calc(100% - 6px) / 100% 8px no-repeat,
+    #1b1216;
+  border-radius: 4px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.18);
+}
+#ui .jact { border-width: 2px; border-color: #3a2a2e; border-radius: 3px; padding: 6px 6px 5px; }
+#ui .jact img { max-width: 224px; }
+body[data-theme='horror'] #ui .jtriptych {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(61, 220, 132, 0.5) 9px 19px, transparent 19px 28px) 0 6px / 100% 8px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(61, 220, 132, 0.5) 9px 19px, transparent 19px 28px) 0 calc(100% - 6px) / 100% 8px no-repeat,
+    #050a08;
+  border-radius: 0; border: 1px solid rgba(61, 220, 132, 0.35);
+}
+body[data-theme='horror'] #ui .jact { border-color: rgba(61, 220, 132, 0.3); border-radius: 0; }
+
+/* ---- kitchen / frame bay ---- */
+/* The right-hand dock is one column by default: a short frame summary over the part card, so the frame itself keeps at
+   least half the screen. "All numbers" (hangar-ui.js statsx) puts the full sheet back beside the part card. */
+#ui .bright.mini { flex-direction: column; align-items: stretch; width: clamp(18.2em, 19.8vw, 21.2em); gap: 0.45em; }
+#ui .bright.mini > .bsheet { order: -1; width: auto; flex: none; max-height: 46%; }
+#ui .bright.mini > .bdetail { width: auto; flex: 0 1 auto; min-height: 0; max-height: none; height: auto; }
+#ui #sheet.mini .spages, #ui #sheet.mini .sv.kit, #ui #sheet.mini .ssets, #ui #sheet.mini .sdiff, #ui #sheet.mini .paintbox { display: none; }
+#ui #sheet.mini .sv.num { display: block; }
+#ui #sheet.mini .sv.num .sblk > h4, #ui #sheet.mini .sv.num .sblk > .bnote, #ui #sheet.mini .sv.num .sblk > .srow ~ .srow { display: none; }
+#ui #sheet .sxp { pointer-events: auto; display: flex; width: 100%; justify-content: center; margin: 0.25em 0 0.2em; padding: 0.08em 0.6em; font-size: 0.95em; cursor: pointer; }
+#ui #sheet.mini .sxp { order: 9; margin-top: 0.4em; }
+#ui #sheet.mini { display: flex; flex-direction: column; }
+#ui .bcoach.under { box-sizing: border-box; }
+
+/* one line per part: the name and whether it is yours. The numbers (price, the sorted stat) come in underneath on
+   hover, keyboard focus or selection, inside the same row height, so nothing below moves. */
+#ui .prow { grid-template-columns: 2.05em 1fr auto; grid-template-rows: 1fr; height: 2.4em; min-height: 0; padding-top: 0; padding-bottom: 0; row-gap: 0; align-items: center; }
+#ui .prow.look { grid-template-columns: 2.05em 1fr auto; }
+#ui .prow .th { grid-row: 1; grid-column: 1; width: 2.05em; height: 2.05em; }
+#ui .prow .nm { grid-row: 1; grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+#ui .prow > .bcell { grid-row: 1; grid-column: 3; }
+#ui .prow .ks { display: none; grid-row: 2; grid-column: 2; font-size: 0.92em; line-height: 1.12; max-height: 1.12em; }
+#ui .prow:hover, #ui .prow.kbf, #ui .prow:focus-visible, #ui .prow.sel { grid-template-rows: 1fr 1fr; }
+#ui .prow:hover .th, #ui .prow.kbf .th, #ui .prow:focus-visible .th, #ui .prow.sel .th { grid-row: 1 / 3; }
+#ui .prow:hover .nm, #ui .prow.kbf .nm, #ui .prow:focus-visible .nm, #ui .prow.sel .nm { align-self: end; font-size: 0.98em; line-height: 1.1; }
+/* the state badge / action pill stays centred on the whole row (its hit area reaches a few pixels above it: keep that inside the row) */
+#ui .prow:hover > .bcell, #ui .prow.kbf > .bcell, #ui .prow:focus-visible > .bcell, #ui .prow.sel > .bcell { grid-row: 1 / 3; align-self: center; }
+#ui .prow:hover .ks, #ui .prow.kbf .ks, #ui .prow:focus-visible .ks, #ui .prow.sel .ks { display: flex; align-self: start; }

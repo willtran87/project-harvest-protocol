@@ -28,8 +28,8 @@ export const THREE_PINNED = '170';
     P.updateMatrix = /** @this {THREE.Object3D} */ function () {
       const p = this.position, q = this.quaternion, s = this.scale; let c = this._hpM;
       if (c === undefined) c = this._hpM = new Float64Array(10);
-      else if (c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q._x && c[4] === q._y && c[5] === q._z && c[6] === q._w && c[7] === s.x && c[8] === s.y && c[9] === s.z) return;
-      c[0] = p.x; c[1] = p.y; c[2] = p.z; c[3] = q._x; c[4] = q._y; c[5] = q._z; c[6] = q._w; c[7] = s.x; c[8] = s.y; c[9] = s.z;
+      else if (c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q.x && c[4] === q.y && c[5] === q.z && c[6] === q.w && c[7] === s.x && c[8] === s.y && c[9] === s.z) return;
+      c[0] = p.x; c[1] = p.y; c[2] = p.z; c[3] = q.x; c[4] = q.y; c[5] = q.z; c[6] = q.w; c[7] = s.x; c[8] = s.y; c[9] = s.z;
       this.matrix.compose(p, q, s);
       this.matrixWorldNeedsUpdate = true;
     };
@@ -77,8 +77,13 @@ export function selfTest() {
     if (!near(wx(hc), 0)) bad.push('a held subtree was walked anyway');
     THREE.Object3D._hpFrame = stamp + 1; h.updateMatrixWorld();
     if (!near(wx(hc), 7)) bad.push('a subtree did not catch up after its hold lapsed: child at ' + wx(hc) + ', expected 7');
-    // the normal-output splice landed in the lit shaders (done in pixel.js)
+    // the normal-output splice landed in the lit shaders (done in pixel.js), and ShaderMaterial chains custom onBeforeCompile
     for (const k of ['lambert', 'toon', 'basic']) if (THREE.ShaderLib[k] && THREE.ShaderLib[k].fragmentShader.indexOf('hpNormalOut') < 0) bad.push('ShaderLib.' + k + ' has no normal output');
-  } catch (err) { bad.push('self-test threw: ' + (err && err.message)); }
+    const sm = new THREE.ShaderMaterial({ vertexShader: 'void main(){ gl_Position = vec4(0.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(1.0); }' });
+    sm.onBeforeCompile = (sh) => { sh.fragmentShader = 'uniform float uHpChain;\n' + sh.fragmentShader; };
+    const sh = { vertexShader: sm.vertexShader, fragmentShader: sm.fragmentShader, uniforms: {} };
+    sm.onBeforeCompile(/** @type {any} */ (sh), /** @type {any} */ (null));
+    if (sh.fragmentShader.indexOf('uHpChain') < 0 || sh.fragmentShader.indexOf('hpNormalOut') < 0) bad.push('ShaderMaterial onBeforeCompile chaining failed');
+  } catch (err) { bad.push('self-test threw: ' + (err instanceof Error ? err.message : String(err))); }
   return bad;
 }

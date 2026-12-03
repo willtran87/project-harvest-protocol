@@ -232,6 +232,7 @@ export function buildDiorama(progress = 0) {
   const fg = new THREE.CircleGeometry(15, 36); fg.rotateX(-H);
   const uv = fg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 30 / TEX_UNITS, uv.getY(i) * 30 / TEX_UNITS);
   const floor = new THREE.Mesh(fg, toonMat({ vertexColors: false, map: tex })); floor.receiveShadow = true; scene.add(floor);
+  floor.position.y = 0.012; // lifted clear of the plaza slab's top face at y = 0: the two fought for depth and the paving showed dark hatched streaks
 
   const sea = makeDioWater(horror, tod);
   scene.add(sea.mesh);

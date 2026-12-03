@@ -160,7 +160,7 @@ for (const theme of LAYERS) for (const mid of MISSIONS) {
     say(!fresh.length, `${tag}: the layout check reports nothing new afterwards${fresh.length ? ' — ' + fresh.slice(0, 4).join(' | ') : ''}${layout0.length ? ' (it already reported: ' + layout0.slice(0, 2).join(' | ') + ')' : ''}`);
     const bad = errors.filter((e) => /pageerror|destruct|structures|supports/i.test(e));
     say(!bad.length, `${tag}: no page errors${bad.length ? ' — ' + bad.slice(0, 2).join(' | ').slice(0, 300) : ''}  (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
-  } catch (e) { say(false, `${tag}: ${String(e.message).slice(0, 300)}`); } finally { await close(); }
+  } catch (e) { say(false, `${tag}: ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`); } finally { await close(); }
 }
 await site.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nsupports: all checks passed');

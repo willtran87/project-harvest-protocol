@@ -106,7 +106,7 @@ for (const theme of LAYERS) {
       let thumbOk = 0;
       for (const id of wmodIds) {
         const u = app.ui.build.pic({ id, type: 'part', p: { kind: 'wmod' } });
-        if (u && u.startsWith('data:image/png;base64,') && u.length > 180) thumbOk++;
+        if (u && /^data:image\/(png|webp);base64,/.test(u) && u.length > 180) thumbOk++;
       }
 
       // Enter battle with Binary Catalyst pairing (m_sticky + m_chili)

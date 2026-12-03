@@ -161,10 +161,11 @@ export const PROPS = {
     return { hx: 0.62, hz: 0.62, h: 1.5, emit: ['fire', 0, 1.6, 0, 9] };
   },
   pillar(b, P, r, horror) {
-    b.box(P.stoneD, 1.3, 0.5, 1.3, 0, 0.25, 0); b.cyl(P.stone, 0.48, 0.52, 3.6, 8, 0, 2.3, 0); b.box(P.stoneD, 1.2, 0.4, 1.2, 0, 4.3, 0);
-    if (horror) { b.gbox(P.glow, 2.2, 0.16, 0.5, 0.06, 0, 2.6, 0.5); for (let i = 0; i < 3; i++) b.cyl(P.metalD, 0.05, 0.05, 3, 5, 0.45, 2.4, -0.2 + i * 0.16); }
-    else { b.box(P.cloth1, 0.7, 1.6, 0.06, 0, 2.8, 0.52); b.box(P.cloth2, 0.3, 0.3, 0.07, 0, 3.0, 0.53); }
-    return { hx: 0.62, hz: 0.62, h: 4.5 };
+    // (a stub of a column, no taller than a frame: at 4.5 it stood up through the player whenever it was on the camera's side)
+    b.box(P.stoneD, 1.3, 0.5, 1.3, 0, 0.25, 0); b.cyl(P.stone, 0.48, 0.52, 2.1, 8, 0, 1.55, 0); b.box(P.stoneD, 1.2, 0.4, 1.2, 0, 2.8, 0);
+    if (horror) { b.gbox(P.glow, 2.2, 0.16, 0.5, 0.06, 0, 1.8, 0.5); for (let i = 0; i < 3; i++) b.cyl(P.metalD, 0.05, 0.05, 1.9, 5, 0.45, 1.6, -0.2 + i * 0.16); b.gbox(P.glow, 1.8, 1.24, 0.06, 1.24, 0, 3.03, 0); }
+    else { b.box(P.cloth1, 0.7, 1.2, 0.06, 0, 1.8, 0.52); b.box(P.cloth2, 0.3, 0.3, 0.07, 0, 2.0, 0.53); b.ball(P.plant, 0.42, 1, 0, 3.2, 0, 1, 0.7, 1); b.ball(P.cloth3, 0.1, 0, 0.2, 3.42, 0.1); }
+    return { hx: 0.62, hz: 0.62, h: 3 };
   },
   iceblock(b, P, r, horror) {
     const c = horror ? P.metal : 0xbfe6f7, c2 = horror ? P.metalD : 0xe4f6ff;
@@ -273,7 +274,7 @@ export function propDetail(name, b, P, r, horror) {
       else { for (let i = 0; i < 3; i++) b.ball([P.cloth1, P.cloth3, P.food2][i], 0.2, 0, -0.9 + i * 0.9, 2.3, 0.9); b.cbox(P.cloth2, 1.4, 0.4, 0.06, 0, 3.0, 1.2, 0.02); for (let i = 0; i < 4; i++) b.box(P.accent, 0.2, 0.2, 0.07, -0.45 + i * 0.3, 3.0, 1.22); }
       break;
     case 'pillar':
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; b.box(P.stoneD, 0.08, 3.4, 0.08, Math.cos(a) * 0.5, 2.3, Math.sin(a) * 0.5); }
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; b.box(P.stoneD, 0.08, 1.9, 0.08, Math.cos(a) * 0.5, 1.55, Math.sin(a) * 0.5); }
       if (!horror) { b.torus(P.plant, 0.56, 0.06, 0, 1.4, 0); for (let i = 0; i < 5; i++) b.ball(P.food1, 0.07, 0, Math.cos(i * 1.3) * 0.58, 1.44, Math.sin(i * 1.3) * 0.58); }
       else b.cbox(P.stoneD, 0.5, 0.2, 0.4, 0.7, 0.1, 0.5, 0.05, 0, 0.5, 0);
       break;
