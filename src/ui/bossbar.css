@@ -18,6 +18,13 @@
 .bk-part b { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--gold); }
 .bk-part.hot { border-color: var(--gold); }
 .bk-part.gone { text-decoration: line-through; opacity: 0.5; border-style: dashed; }
+/* one row once the fight is on (bossbar.js ONE_ROW): a part is a pip filled by its own bar, and wears its name only while struck */
+.bk.one .bk-row { flex-wrap: nowrap; align-items: center; }
+.bk.one .bk-part { font-size: 0; padding: 0; min-width: 30px; height: 12px; }
+.bk.one .bk-part b { height: 100%; opacity: 0.6; }
+.bk.one .bk-part.hot { font-size: inherit; padding: 1px 6px; height: auto; }
+.bk.one .bk-part.hot b { height: 2px; opacity: 1; }
+.bk.one .bk-part.gone { opacity: 0.4; }
 .bk-ward { border-color: #6fd0ff; color: #6fd0ff; }
 .bk-rage { border-color: var(--bad); color: var(--bad); }
 .bk-rage.on { background: var(--bad); color: #fff; animation: bkpulse 0.6s steps(2) infinite; }

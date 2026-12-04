@@ -72,7 +72,7 @@ const CENTER = {
     if (!horror) {
       for (let i = 0; i < 6; i++) b.cyl(i % 2 ? P.cloth2 : P.cloth1, 1.9 - i * 0.14, 2.04 - i * 0.14, 1.4, 12, 0, 1.7 + i * 1.4, 0);
       b.cyl(P.metalD, 1.7, 1.7, 0.2, 12, 0, 9.4, 0); ring(8, 1.6, (x, z) => b.cyl(P.metalD, 0.04, 0.04, 0.7, 4, x, 9.8, z)); b.torus(P.metalD, 1.6, 0.04, 0, 10.1, 0);
-      b.cyl(0xbfefff, 0.9, 0.9, 1.2, 8, 0, 10.1, 0); b.cone(P.cloth1, 1.4, 1.2, 8, 0, 11.3, 0); b.ball(P.glow, 0.2, 0, 0, 12, 0);
+      b.cyl(0xffd070, 0.9, 0.9, 1.2, 8, 0, 10.1, 0); b.cone(P.cloth1, 1.4, 1.2, 8, 0, 11.3, 0); b.ball(P.glow, 0.2, 0, 0, 12, 0);
       b.box(P.wood, 0.9, 1.6, 0.2, 0, 1.8, 2.02); b.box(P.cloth2, 0.5, 0.5, 0.1, 0.8, 5, 1.5);
       b.cbox(P.wood, 1.6, 1.0, 1.0, 2.6, 1.5, 1.6, 0.06); for (let i = 0; i < 4; i++) b.ball(P.food1, 0.26, 0, 2.2 + (i % 2) * 0.6, 2.1, 1.4 + Math.floor(i / 2) * 0.4, 1.8, 0.6, 0.8);
       sb.gbox(P.glow, 2.6, 0.7, 0.7, 0.7, 0, 0, 0); sb.gbox(P.glow, 1.4, 0.3, 0.3, 9, 0, 0, 4.8); sb.gbox(P.glow, 1.4, 0.3, 0.3, 9, 0, 0, -4.8);

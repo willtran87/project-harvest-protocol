@@ -50,6 +50,7 @@ export function wingAsk(hx, key, text) {
 /** @param {any} hx */
 export function wingTick(hx) {
   if (!hx.wingQ.length || hx.ui.wingEl || hx.cur) return;
+  if (urgent(hx.q[0])) return; // (the next banner would take the card straight down again: it flashed up for the 0.3 s between two banners)
   const w = hx.wingQ.shift(); hx.wingCur = w; tipAside(hx); hx.ui.wingCard(w.key, w.text);
 }
 /** A tip on screen steps aside this very frame (tipHeld brings it back when the other panel has gone). @param {any} hx */

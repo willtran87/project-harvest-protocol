@@ -180,10 +180,13 @@ function buildAtlas(geos) {
 const PIX_VERT = `
 attribute vec2 aCell;
 uniform vec2 uGrid;
+uniform vec2 uAreaRows;
 varying vec2 vUv;
 varying vec3 vCol;
+varying vec3 vKeep;
 void main() {
   vUv = (uv + aCell) / uGrid;
+  vKeep.z = (abs(aCell.y - uAreaRows.x) < 0.5 || abs(aCell.y - uAreaRows.y) < 0.5) ? 1.0 : 0.0;
   vCol = vec3(1.0);
   #ifdef USE_INSTANCING_COLOR
   vCol = instanceColor;
@@ -193,16 +196,20 @@ void main() {
   p = instanceMatrix * p;
   #endif
   gl_Position = projectionMatrix * modelViewMatrix * p;
+  vKeep.xy = gl_Position.xy / gl_Position.w;
 }`;
 const PIX_FRAG = `
 uniform sampler2D map;
 uniform vec3 uOutline;
 uniform vec3 uWarm;
+uniform vec4 uKeep;
 varying vec2 vUv;
 varying vec3 vCol;
+varying vec3 vKeep;
 void main() {
   vec4 t = texture2D(map, vUv);
   if (t.a < 0.5) discard;
+  if (vKeep.z > 0.5 && uKeep.z > 0.0) { vec2 d = (vKeep.xy - uKeep.xy) / uKeep.zw; if (dot(d, d) < 1.0) discard; }
   vec3 c = vCol * t.r + vec3(t.g) * 0.72;
   if (t.b > 0.5) c = mix(vCol * 0.32, uOutline, 0.58);
   else c += uWarm * (t.b * 2.0);
@@ -242,6 +249,7 @@ class Layer {
   }
 }
 
+const _k = new THREE.Vector3();
 const _c = new THREE.Color(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3();
 /** @type {Record<string, THREE.BufferGeometry> | null} */ let _sharedGeos = null;
 /** @type {THREE.Texture | null} */ let _sharedAtlas = null;
@@ -256,6 +264,7 @@ export class Sprites {
     // Clouds are rationed around `focus` (the player's frame; Fx.keepClear sets it) so it is never hidden behind its own smoke
     // and dust: at most NEAR_MAX live there at once, none larger than NEAR_S. nearN is this frame's count.
     /** @type {{ x: number, z: number } | null} */ this.focus = null; this.nearN = 0; this._nn = 0;
+    /** @type {THREE.Vector4 | null} */ this.keep = null; // the shader's kept-clear oval (centre and half-sizes on screen); set with the sheet below
     // the pixel sheet (set below; readers test this.pix first)
     /** @type {Layer} */ this.P = /** @type {any} */ (undefined);
     /** @type {THREE.InstancedBufferAttribute} */ this.cellAttr = /** @type {any} */ (undefined);
@@ -270,7 +279,7 @@ export class Sprites {
       this.cellAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAXP * 2), 2); this.cellAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', this.cellAttr);
       if (!_sharedAtlas) _sharedAtlas = buildAtlas(_sharedGeos);
       this.atlas = _sharedAtlas;
-      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) }, uWarm: { value: horror ? new THREE.Vector3(0.26, 0.09, 0.02) : new THREE.Vector3(0.1, 0.03, 0.05) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
+      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: this.atlas }, uGrid: { value: new THREE.Vector2(FR, KINDS.length) }, uOutline: { value: new THREE.Color(horror ? 0x08080c : 0x6a3a4a) }, uWarm: { value: horror ? new THREE.Vector3(0.26, 0.09, 0.02) : new THREE.Vector3(0.1, 0.03, 0.05) }, uAreaRows: { value: new THREE.Vector2(ROW.puff, ROW.halo) }, uKeep: { value: (this.keep = new THREE.Vector4(0, 0, 0, 1)) } }, vertexShader: PIX_VERT, fragmentShader: PIX_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false });
       mat.customProgramCacheKey = () => 'hp-pix-sprites';
       this.P = new Layer(scene, geo, MAXP, mat); this.P.row = new Uint8Array(MAXP); this.P.mesh.renderOrder = 4;
       this.pix = true;
@@ -355,6 +364,11 @@ export class Sprites {
       L.mesh.count = L.n; upRange(L.mesh.instanceMatrix, L.n * 16); upRange(/** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor), L.n * 3); total += L.n;
     }
     if (this.pix) {
+      { // clouds and glows are not drawn over the player's frame: an upright oval on screen around it is kept clear of them
+        const F = /** @type {any} */ (this.focus), K = this.keep;
+        if (K && F && cam && cam.isOrthographicCamera && F.alive !== false) { _k.set(F.x, (F.gy || 0) + (F.y || 0) + 1.7, F.z).project(cam); const z = cam.zoom || 1; K.set(_k.x, _k.y, (1.25 * 2 * z) / (cam.right - cam.left), (2.0 * 2 * z) / (cam.top - cam.bottom)); }
+        else if (K) K.z = 0;
+      }
       const L = this.P; this._nn = 0; if (L.n) this._step(L, dt, true);
       this.nearN = this._nn;
       let n = L.n; const S = this.stills, m = L.mesh.instanceMatrix.array, col = /** @type {THREE.InstancedBufferAttribute} */ (L.mesh.instanceColor).array, cell = this.cellAttr.array, k = this.horror ? 1.9 : 1.15;

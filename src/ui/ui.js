@@ -1462,12 +1462,19 @@ export class UI {
       const chips = [], sv = this.app.save, owned = new Set(sv.owned || []), coins = sv.scrap || 0, i = MISSIONS.findIndex((m) => m.id === r.id), nx = i >= 0 ? MISSIONS[i + 1] : null;
       if (r.first && nx) chips.push(`<span class="rg new"><b>${ti ? 'New operation' : 'New course'}</b>${esc(tx(nx.name))}</span>`);
       const chip = (l, cls) => { const j = l.k.indexOf(': '), extra = String(l.v).replace(/^★$/, ''); return `<span class="rg ${cls}"><b>${esc(j > 0 ? l.k.slice(0, j) : l.k)}</b>${esc(j > 0 ? l.k.slice(j + 2) : '')}${extra ? ` <i>${esc(extra)}</i>` : ''}</span>`; };
-      const few = got.slice(0, 5); for (const l of few) chips.push(chip(l, l.card ? 'card' : 'gift'));
-      if (got.length > few.length) chips.push(`<span class="rg gift"><b>+${got.length - few.length}</b>${ti ? 'more awards' : 'more presents'}</span>`);
+      // presents you already had fold into one chip (their coins added up), so the row stays one tidy line
+      const isDup = (l) => !l.card && /\((you had one|duplicate)\)/i.test(String(l.v)), dups = got.filter(isDup); let shown = got;
+      if (dups.length > 1) {
+        const sum = dups.reduce((a, l) => a + (+(String(l.v).match(/\+([\d,]+)/) || [0, '0'])[1].replace(/,/g, '') || 0), 0), nameOf = (l) => { const j = l.k.indexOf(': '); return j > 0 ? l.k.slice(j + 2) : l.k; };
+        shown = got.filter((l) => !isDup(l));
+        chips.push(`<span class="rg gift"><b>${dups.length} ${ti ? 'awards' : 'presents'}</b>${esc(dups.map(nameOf).join(', '))} <i>+${sum.toLocaleString()} (${ti ? 'dupes' : 'spares'})</i></span>`);
+      }
+      const few = shown.slice(0, 5); for (const l of few) chips.push(chip(l, l.card ? 'card' : 'gift'));
+      if (shown.length > few.length) chips.push(`<span class="rg gift"><b>+${shown.length - few.length}</b>${ti ? 'more awards' : 'more presents'}</span>`);
       let can = 0, next = null; for (const id in PARTS) { const q = PARTS[id]; if (!q || !q.price || owned.has(id)) continue; if (q.price <= coins) can++; else if (!next || q.price < next.price) next = q; }
       if (can) chips.push(`<span class="rg shop"><b>${can}</b>${ti ? (can === 1 ? 'part now affordable' : 'parts now affordable') : (can === 1 ? 'thing in the pantry you can afford now' : 'things in the pantry you can afford now')}</span>`);
       else if (next) chips.push(`<span class="rg shop"><b>${ti ? 'Next affordable' : 'Next in reach'}</b>${esc(tx(next.name))} <i>${(next.price - coins).toLocaleString()} ${ti ? 'short' : 'to go'}</i></span>`);
-      if (chips.length) gotHtml = `<div class="rgot" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.map((c, ci) => c.replace(/^<span /, `<span style="--i:${ci}" `)).join('')}</div>`;
+      if (chips.length) gotHtml = `<div class="rgot ${chips.length <= 3 ? 'row1' : ''}" role="group" aria-label="${ti ? 'Unlocked' : 'What that opened up'}">${chips.map((c, ci) => c.replace(/^<span /, `<span style="--i:${ci}" `)).join('')}</div>`;
     } catch (e) { gotHtml = ''; } }
     const lines = ledger.filter((l) => !l.mute).map(row).join(''), notesHtml = ledger.filter((l) => l.mute).map(row).join('');
     const warKicker = ti

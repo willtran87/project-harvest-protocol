@@ -55,6 +55,11 @@ export class Cine {
     const ds = (w.districts || []).filter((d) => typeof d.x === 'number').map((d) => ({ x: d.x, z: d.z, name: d, d: Math.hypot(d.x - pl.x, d.z - pl.z) })).sort((a, b) => b.d - a.d);
     if (ds.length) { pts.push(ds[0]); if (ds.length > 2) pts.push(ds[(ds.length / 2) | 0]); }
     else { const h = (w.half || 58) * 0.6; pts.push({ x: -pl.x + (pl.x ? 0 : h), z: -pl.z + (pl.z ? 0 : -h) }); }
+    // The level's landmark, where it stands away from the drop point, is the opening shot (the title card is up over it): a
+    // set piece, not a crowd. Where it stands by the drop point the last shot already holds it. Same framing, no new zoom.
+    const lm = g.scene && g.scene.children.find((/** @type {any} */ o) => o.userData && o.userData.turns);
+    if (lm && Math.hypot(lm.position.x - pl.x, lm.position.z - pl.z) > 24) pts[0] = { x: lm.position.x, z: lm.position.z };
+    else if (lm && pts.length > 1) { pts[1] = pts[0]; pts[0] = { x: lm.position.x, z: lm.position.z }; } // (by the drop point: it opens, then the far end, then the drop)
     pts.push({ x: pl.x, z: pl.z });
     // Each stop is its own shot, cut to rather than flown to: the old wide pass (2.3x) crossed the bare ground between districts.
     // A stop is framed to its district (a small one closer, never wider than 1.3x) and drifts a few units towards the next stop.

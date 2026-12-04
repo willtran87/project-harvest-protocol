@@ -277,6 +277,15 @@ void main(){
           float fg = f1 * 0.7 + vnoise(wp * 0.17 + vec2(atime * 0.03, 0.0)) * 0.3;
           col = mix(col, atmoColor, atmo.z * smoothstep(0.42, 0.74, fg));
         }
+        // empty dark ground in the war layer is never flat black: drifting fog bands, a far glow and faint floor marks
+        float dl = dot(col, vec3(0.3, 0.59, 0.11));
+        if (isChar < 0.5 && dl < 0.02) {
+          vec2 gq = vec2(wp.x + 2.0 * wp.y, wp.x - 2.0 * wp.y) * 0.11;
+          vec2 gf = abs(fract(gq) - 0.5);
+          float mark = step(0.47, max(gf.x, gf.y)) * step(0.5, fract((gq.x + gq.y) * 2.0));
+          float gl = vnoise(wp * 0.018 + 3.0);
+          col += atmoColor * (1.0 - dl * 50.0) * (smoothstep(0.45, 0.8, vnoise(vec2(wp.x * 0.035 + atime * 0.02, wp.y * 0.22))) * 0.25 + gl * gl * 0.2 + mark * 0.12);
+        }
       }
     }
     if (cloud > 0.0) { // slow cloud shadows drifting over the market
@@ -463,7 +472,7 @@ void main(){
   }
   if (bloom > 0.0 && permCov < 1.0) {
     vec3 bl = texture2D(tBloom, uv).rgb;
-    col += sqrt(bl) * bloom * (1.0 - mk * 0.55) * (1.0 - permCov);
+    col += min(sqrt(bl) * bloom, vec3(0.62)) * (1.0 - mk * 0.55) * (1.0 - permCov);
   }
   if (gAmt > 0.0) { // split-tone grade
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
@@ -524,7 +533,7 @@ export class PixelRenderer {
     this.up = new THREE.Vector3();
     this.fwd = new THREE.Vector3();
 
-    this.fx = { glitch: 0, flash: 0, hurt: 0, fade: 1, time: 0 };
+    this.fx = { glitch: 0, flash: 0, flashRaw: false, hurt: 0, fade: 1, time: 0 };
 
     const mk = (type, filter, depth) => {
       const rt = new THREE.WebGLRenderTarget(4, 4, { type, minFilter: filter, magFilter: filter, depthBuffer: depth, stencilBuffer: false });
@@ -808,9 +817,9 @@ export class PixelRenderer {
     fu.tBloom.value = this.rtB1.texture;
     fu.frac.value.copy(this.frac);
     fu.time.value = this.fx.time;
-    fu.glitch.value = this.fx.glitch * (this.reduce.distortion ? 0.3 : 1);
+    fu.glitch.value = Math.min(0.42, this.fx.glitch) * (this.reduce.distortion ? 0.3 : 1);
     fu.aber.value = (this._look && this._look.aber ? this._look.aber : 0) * (this.reduce.distortion || this.noFringe ? 0 : 1);
-    fu.flash.value = this.fx.flash;
+    { const f = this.fx.flash; if (!(f > 0)) this.fx.flashRaw = false; fu.flash.value = f > 0.3 && !this.fx.flashRaw ? 0.3 + (f - 0.3) * 0.3 : f; } /* a combat flash above 0.3 is compressed (1 -> 0.51) so a hit never whites the screen out; a scripted story beat sets fx.flashRaw with its flash and is shown in full until it has faded */
     fu.bloom.value = this.fxFlags.bloom ? (this._look && this._look.bloom !== undefined ? this._look.bloom : 0.85) : 0;
     fu.hurt.value = this.fx.hurt * (this._look && this._look.hurtK !== undefined ? this._look.hurtK : 1);
     fu.fade.value = this.fx.fade;

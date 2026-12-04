@@ -141,8 +141,13 @@ export class BuildScreen {
     const isNew = (p) => (this.isNew(p.id) ? 1 : 0), sk = this.sortNow(kind, all);
     const by = { price: (a, b) => a.price - b.price, weight: (a, b) => (a.weight || 0) - (b.weight || 0), stat: (a, b) => main(b) - main(a), role: (a, b) => a.price - b.price, new: (a, b) => isNew(b) - isNew(a) || b.price - a.price }[sk] || ((a, b) => a.price - b.price);
     list = list.sort(by);
+    const kindName = (p) => { const r = roleOf(p); return r ? r[ti] : ''; };
+    if (sk === 'price' || sk === 'role') { // each kind of part stays together (the cheapest kind first), so the list reads in small headed groups
+      const seen = []; for (const p of list) { const k = kindName(p); if (!seen.includes(k)) seen.push(k); }
+      if (seen.length > 1) list = list.map((p, i) => /** @type {[any, number]} */ ([p, i])).sort((a, b) => seen.indexOf(kindName(a[0])) - seen.indexOf(kindName(b[0])) || a[1] - b[1]).map((x) => x[0]);
+    }
     const secOf = (p) => { if (s.owned.includes(p.id)) return L('Yours', 'In stock'); if (sk === 'role') { const r = roleOf(p); return r ? `${L('Shelf', 'For sale')} · ${r[ti]}` : L('On the shelf', 'For sale'); } return L('On the shelf', 'For sale'); };
-    const out = list.map((p) => ({ id: p.id, type: 'part', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.loadout[slot] === p.id, sec: secOf(p) }));
+    const out = list.map((p) => ({ id: p.id, type: 'part', p, name: p.name[ti], desc: p.desc[ti], price: p.price, owned: s.owned.includes(p.id), eq: s.loadout[slot] === p.id, sec: secOf(p), grp: sk === 'price' || sk === 'role' ? kindName(p) : '' }));
     const order = []; for (const it of out) if (!order.includes(it.sec)) order.push(it.sec);
     order.sort((a, b) => (a === L('Yours', 'In stock') ? -1 : b === L('Yours', 'In stock') ? 1 : 0));
     return out.map((it, i) => /** @type {[any, number]} */ ([it, i])).sort((a, b) => order.indexOf(a[0].sec) - order.indexOf(b[0].sec) || a[1] - b[1]).map((x) => x[0]);
@@ -155,9 +160,11 @@ export class BuildScreen {
     for (const it of list) n[it.sec || ''] = (n[it.sec || ''] || 0) + 1;
     const many = Object.keys(n).length > 1;
     const sk = list[0] && list[0].type === 'part' ? this.sortNow(list[0].p.kind, this.all) : 'price';
+    const typed = new Set(list.map((it) => it.grp || '')).size > 1; let grp = null; // small type headers between the kinds of part (items() keeps each kind together)
     for (const it of list) {
-      if (many && it.sec !== sec) { sec = it.sec; h += `<button class="bsec" data-b="fold" data-v="${esc(sec)}" aria-expanded="${fold[sec] ? 'false' : 'true'}"><span>${fold[sec] ? '▸' : '▾'} ${esc(sec)}</span><em>${n[sec]}</em></button>`; }
+      if (many && it.sec !== sec) { sec = it.sec; grp = null; h += `<button class="bsec" data-b="fold" data-v="${esc(sec)}" aria-expanded="${fold[sec] ? 'false' : 'true'}"><span>${fold[sec] ? '▸' : '▾'} ${esc(sec)}</span><em>${n[sec]}</em></button>`; }
       if (many && fold[it.sec] && !it.eq) continue;
+      if (typed && (it.grp || '') !== grp) { grp = it.grp || ''; h += `<div class="btype" role="presentation">${esc(grp || L('Everything else', 'Unclassed'))}</div>`; }
       h += this.rowHtml(it, i++, sk);
     }
     return h || `<div class="bnote">${L('Nothing like that on the shelf.', 'Nothing matches these filters.')}</div>`;
@@ -408,9 +415,16 @@ export class BuildScreen {
     // right); for the sheet it lies inside the right-hand column, under the lines it is talking about.
     const besideParts = (c.dataset.at === '.bslots' || c.dataset.at === '#blist') && !!bl;
     c.classList.remove('under'); c.style.width = '';
-    if (besideParts) c.style.top = clamp(hostR.top, 8, H - ch - 8) + 'px';
+    if (besideParts) { // anchored inside the parts panel: under the slot tabs for step 1, along the foot of the list for step 2
+      c.style.width = Math.round(r.width) + 'px'; const ch1 = c.offsetHeight;
+      const wantL = Math.round(r.left), wantT = clamp(c.dataset.at === '#blist' ? r.bottom - ch1 - 6 : r.bottom + 6, 8, H - ch1 - 8);
+      c.style.left = wantL + 'px'; c.style.top = wantT + 'px'; c.classList.add('under');
+    }
     else if (br && br.classList.contains('mini')) { c.style.width = Math.round(hostR.width) + 'px'; const ch2 = c.offsetHeight; c.style.left = clamp(hostR.left, 8, W - hostR.width - 8) + 'px'; c.style.top = clamp(r.bottom + 10, 8, H - ch2 - 8) + 'px'; c.classList.add('under'); }
     for (const n of document.querySelectorAll('.tourat')) n.classList.remove('tourat'); a.classList.add('tourat');
+    // The panels slide in after the first placing: look once more shortly, and place again only if the anchor has moved.
+    const was = Math.round(r.left) + ',' + Math.round(r.top); clearTimeout(this._tourT);
+    this._tourT = setTimeout(() => { const q = a.isConnected ? a.getBoundingClientRect() : null; if (q && Math.round(q.left) + ',' + Math.round(q.top) !== was) this._placeTour(); }, 520);
   }
   _fillLooks() { this._kickThumbs(); }
   _swatchKey(id) {

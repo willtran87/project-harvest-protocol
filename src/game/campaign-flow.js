@@ -305,7 +305,7 @@ export function afterResultFlow(app, m, r) {
       app._hangarView();
       app.audio.setMusic(Theme.name + '-hub');
       app.px.fx.glitch = 1;
-      app.px.fx.flash = 1;
+      app.px.fx.flash = 1; app.px.fx.flashRaw = true;
       app.audio.play('glitch');
       app.audio.play('rumble');
       setTimeout(() => app.audio.play('glitch', { vol: 0.5 }), 500);
@@ -371,7 +371,7 @@ export function realityBreakFlow(app) {
     app.state = 'hub';
     app._hangarView();
     app.px.fx.glitch = 0.9;
-    app.px.fx.flash = 0.8;
+    app.px.fx.flash = 0.8; app.px.fx.flashRaw = true;
     app.audio.setMusic('horror-hub');
     app.ui.dialogue('m5_post', () => {
       app.save.seen.m5_post = true;

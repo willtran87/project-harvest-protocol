@@ -31,6 +31,8 @@ export function teleColor(kind = 'blast') { const cb = typeof document !== 'unde
 const MAX = 72;
 // forceSinglePass: these are flat, so one pass is exact; without it three draws a new shape back-then-front (two more programs) until the renderer's sweep notices it is flat
 const mat = (o) => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: o, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true });
+const COVER = mat(0); COVER.colorWrite = false; COVER.depthWrite = true;
+const EDGE_Y = -0.03;
 const DISC = new THREE.CircleGeometry(1, 36).rotateX(-Math.PI / 2);
 const RING = new THREE.RingGeometry(0.93, 1, 36).rotateX(-Math.PI / 2);
 // market: a doily's scalloped edge, and a gingham cloth under the timing fill
@@ -66,21 +68,27 @@ class Shape {
     this.edge = new THREE.Mesh(RING, mat(0.9));
     /** @type {THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>} */
     this.line = new THREE.LineSegments(RECT_E, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
-    this.fill.position.y = 0.012; this.edge.position.y = 0.02; this.line.position.y = 0.02;
-    for (const m of [this.base, this.fill, this.edge, this.line]) { m.layers.set(1); m.frustumCulled = false; m.renderOrder = 6; g.add(m); }
+    // The outline lies UNDER the fills, and between them sits an unseen cover (it writes depth only). On crowded ground each
+    // mark's cover hides the stretches of the other marks' outlines that run across it, so a pile of marks shows one outline
+    // round the lot (see update). It is drawn first; a mark that is yours, mends or is false keeps its outline above it.
+    /** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>} */
+    this.cover = new THREE.Mesh(DISC, COVER);
+    this.fill.position.y = 0.012; this.edge.position.y = EDGE_Y; this.line.position.y = EDGE_Y; this.cover.position.y = -0.015; this.cover.visible = false;
+    for (const m of [this.base, this.fill, this.edge, this.line, this.cover]) { m.layers.set(1); m.frustumCulled = false; m.renderOrder = m === this.cover ? 5 : 6; g.add(m); }
     g.visible = false; scene.add(g);
     /** @type {any} */ this.h = null; this.half = 0; /** @type {THREE.BufferGeometry | null} */ this.cone = null; /** @type {THREE.EdgesGeometry | null} */ this.coneE = null;
   }
   shape(kind, half, war) {
     const wantMat = war ? this.matWar : this.matCozy;
     if (this.base.material !== wantMat) this.base.material = wantMat;
-    if (kind === 'c') { this.base.geometry = DISC; this.fill.geometry = DISC; this.edge.geometry = war ? RING : DOILY; this.edge.visible = true; this.line.visible = false; }
-    else if (kind === 'r') { this.base.geometry = RECT; this.fill.geometry = RECT; this.line.geometry = RECT_E; this.edge.visible = false; this.line.visible = true; }
+    if (kind === 'c') { this.base.geometry = DISC; this.fill.geometry = DISC; this.cover.geometry = DISC; this.edge.geometry = war ? RING : DOILY; this.edge.visible = true; this.line.visible = false; }
+    else if (kind === 'r') { this.base.geometry = RECT; this.fill.geometry = RECT; this.cover.geometry = RECT; this.line.geometry = RECT_E; this.edge.visible = false; this.line.visible = true; }
     else {
       const pair = getConePair(half);
       this.cone = pair.cone; this.coneE = pair.coneE; this.half = half;
-      this.base.geometry = this.cone; this.fill.geometry = this.cone; this.line.geometry = this.coneE; this.edge.visible = false; this.line.visible = true;
+      this.base.geometry = this.cone; this.fill.geometry = this.cone; this.cover.geometry = this.cone; this.line.geometry = this.coneE; this.edge.visible = false; this.line.visible = true;
     }
+    this.cover.visible = false;
   }
   dispose(scene) { scene.remove(this.group); this.matWar.dispose(); this.matCozy.dispose(); for (const m of [this.fill, this.edge, this.line]) m.material.dispose(); }
 }
@@ -88,7 +96,7 @@ class Shape {
 // ---- crowded ground -----------------------------------------------------------------------------------------------
 // Each live mark is reduced to a spine (a line down its middle; a point for a circle) and a reach, so two marks can be
 // asked cheaply whether they lie on the same ground. Circles count at 0.8 of their radius: rings that only kiss do not stack.
-const STACK = 2;
+const STACK = 2, PILE = 2;
 const stacks = (h) => h.kind !== 'own' && h.kind !== 'fake' && h.kind !== 'heal';
 function spine(h) {
   const sn = Math.sin(h.a || 0), cs = Math.cos(h.a || 0);
@@ -143,10 +151,16 @@ export class Telegraphs {
     const left = h.T - h.t, blink = !h.full && h.kind !== 'fake' && left < 0.22 && left > 0 ? (Math.sin(this.time * 60) > 0 ? 1 : 0) : 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 9 + h.x);
     s.base.material.color.set(c); s.base.material.opacity = (h.war ? (h.k === 'c' ? 0.1 : 0.04) : 0.2) + (this.cb ? 0.1 : 0) + pulse * (h.war && h.k !== 'c' ? 0.03 : 0.05); /* war lanes and wedges are big: their resting fill is a tint, the timing fill and the outline carry the warning */ // light fills and a strong outline: overlapping marks no longer hide the floor
-    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 : (h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2) + (this.cb ? 0.14 : 0); // the colour-blind set is laid on thicker: it has to carry on lightness alone
+    const ck = h.ck || 0, hostile = stacks(h);
+    s.fill.material.color.set(blink ? 0xffffff : c); s.fill.material.opacity = blink ? 0.7 - ck * 0.35 : (h.war ? 0.2 + f * 0.2 : 0.28 + f * 0.2) + (this.cb ? 0.14 : 0); // the colour-blind set is laid on thicker: it has to carry on lightness alone
+    // war: a round mark's fill is a darker, thinner red and a wedge's yellow is thinned to weigh what a lane's orange does, so marks read as shapes under a bright outline, not as a wash of light (not in the colour-blind set, which carries on lightness)
+    if (h.war && hostile && !blink && !this.cb) { if (h.k === 'c') { s.base.material.color.multiplyScalar(0.6); s.fill.material.color.multiplyScalar(0.6); s.base.material.opacity *= 0.6; s.fill.material.opacity = 0.14 + f * 0.14; } else if (h.k === 'k') s.fill.material.opacity = 0.12 + f * 0.12; }
     const ec = h.kind === 'own' ? c : P.edge || c; s.edge.material.color.set(ec); s.line.material.color.set(ec);
-    if (h.tk > 0.01 && !blink && h.t <= h.T) { s.base.material.opacity *= Math.max(0, 1 - h.tk * 2); s.fill.material.opacity *= Math.min(1, 2 - h.tk * 2); } // crowded ground (see update): the second mark on it keeps only its timing fill, a third is an outline until its turn comes
-    if (h.k === 'c' && !h.war) { const g = h.tk > 0.75 ? RING : DOILY; if (s.edge.geometry !== g) s.edge.geometry = g; } // and an outline-only market mark wears the thin ring, not the doily
+    if (h.tk > 0.01 && !blink && h.t <= h.T) { s.base.material.opacity *= Math.max(0, 1 - h.tk * 2); s.fill.material.opacity *= Math.min(1, 2 - h.tk * 2) * (1 - ck) + (h.tk < 0.25 ? 0.6 : 0.35) * ck; } // crowded ground (see update): the second mark on it keeps only its timing fill, a third is an outline until its turn comes; in a pile of three or more every mark keeps a faint fill instead, so the pile reads as one shape
+    else if (ck > 0.01 && !blink && h.t <= h.T) { s.base.material.opacity *= 1 - ck; s.fill.material.opacity *= 1 - ck * 0.4; }
+    if (h.k === 'c' && !h.war) { const g = h.tk > 0.75 || ck > 0.5 ? RING : DOILY; if (s.edge.geometry !== g) s.edge.geometry = g; } // and an outline-only or piled market mark wears the thin ring, not the doily
+    { const C = s.cover, on = hostile && ck > 0.5 && h.t <= h.T; C.visible = on; const ey = hostile ? EDGE_Y : 0.02; s.edge.position.y = ey; s.line.position.y = ey;
+      if (on) { if (h.k === 'c') { C.position.z = 0; C.scale.setScalar(h.r * (s.edge.geometry === RING ? 0.93 : 0.9)); } else if (h.k === 'r') { C.position.z = 0.08; C.scale.set(Math.max(0.01, h.wid - 0.16), 1, Math.max(0.01, h.len - 0.16)); } else { C.position.z = 0.14; C.scale.setScalar(Math.max(0.01, h.r - 0.3)); } } }
     if (h.kind === 'own') { s.base.material.opacity = 0.05; s.fill.material.color.set(c); s.fill.material.opacity = 0.1 + f * 0.14; } // your own mark: an outline and a faint fill
     if (h.t > h.T) { const k = Math.max(0, 1 - (h.t - h.T) / 0.14); s.base.material.opacity *= k; s.fill.material.opacity = 0.8 * k; s.fill.material.color.set(0xffffff); s.edge.material.opacity = 0.9 * k; s.line.material.opacity = 0.9 * k; }
     else { const eo = this.cb && Math.sin(this.time * 16) < -0.2 ? 0.45 : 1; s.edge.material.opacity = eo; s.line.material.opacity = eo; }
@@ -166,9 +180,11 @@ export class Telegraphs {
     // Timing and areas are untouched.
     const L = this.live, n = L.length, ease = Math.min(1, dt * 10);
     for (let i = 0; i < n; i++) {
-      const h = L[i]; let over = 0;
-      if (stacks(h)) for (let j = 0; j < n && over < STACK; j++) { const q = L[j]; if (j !== i && stacks(q) && (q._left < h._left || (q._left === h._left && j < i)) && touch(h, q)) over++; }
+      const h = L[i]; let over = 0, crowd = 0;
+      if (stacks(h)) for (let j = 0; j < n && crowd < PILE; j++) { const q = L[j]; if (j !== i && stacks(q) && touch(h, q)) { crowd++; if (q._left < h._left || (q._left === h._left && j < i)) over++; } }
       const want = over >= STACK ? 1 : over ? 0.5 : 0; h.tk = h.tk === undefined ? want : h.tk + (want - h.tk) * ease;
+      // a pile: this mark lies on the ground of PILE or more others. Piled marks share one outline (Shape.cover) and faint fills.
+      const pile = crowd >= PILE ? 1 : 0; h.ck = h.ck === undefined ? pile : h.ck + (pile - h.ck) * ease;
       this._place(h);
     }
   }

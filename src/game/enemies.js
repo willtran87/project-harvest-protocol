@@ -96,9 +96,26 @@ function* dressRankSteps(m, type, def, horror) {
 }
 
 export function holoMat(mul = 1.4) {
-  const m = new THREE.MeshBasicMaterial({ color: 0x2ee6ff, wireframe: true, toneMapped: false, transparent: true, opacity: 0.36 }); /* see-through, so a projection never hides the frame or the boss behind it */
+  // A projection is only its lit rim: faces seen edge-on glow, faces turned toward the viewer are not drawn at all. It never
+  // hides the frame or the boss behind it; fx.follow puts a ground ring under it so its place is still plain. (It was a
+  // solid wireframe: at art-pixel size that was a filled cyan cloud.) The rim comes from a small matcap: where the matcap's
+  // alpha is empty the pixel is dropped, so it stays an opaque material (no blending, no layers adding up).
+  const m = new THREE.MeshMatcapMaterial({ color: 0x2ee6ff, matcap: holoCap(), toneMapped: false });
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', 'if (matcapColor.a < 0.5) discard; vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;'); };
+  m.customProgramCacheKey = () => 'hp-holo';
   m.color.multiplyScalar(mul);
   return m;
+}
+/** @type {THREE.DataTexture | null} */ let _holoCap = null;
+function holoCap() {
+  if (_holoCap) return _holoCap;
+  const N = 32, d = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot(x + 0.5 - N / 2, y + 0.5 - N / 2) / (N / 2), o = (x + y * N) * 4, rim = r > 0.9;
+    d[o] = rim ? 255 : 150; d[o + 1] = rim ? 255 : 215; d[o + 2] = 255; d[o + 3] = r > 0.87 ? 255 : 0;
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  return (_holoCap = t);
 }
 
 // A hostile's frame, dressed for its rank (type: the base type). frameSteps is the build a stage at a time, for the held-frame
@@ -588,6 +605,7 @@ export class Enemy {
       if (S.length < FIRE.slots + (g.tier > 5 ? 1 : 0)) { S.push(g.time + FIRE.hold); this.fireT = g.time + FIRE.hold; }
       else this.cd = rand(0.25, 0.6);
     }
+    if (this.def.holo && fx.follow) fx.follow(this, this.x, this.z, this.radius * 1.35, 0x2ee6ff, 1.5); /* a projection is a faint frame over a ground ring (holoMat): the ring says where it stands */
     // visibly failing below a third of its hull
     if (this.hp < this.maxHp * 0.33 && !this.def.holo && Math.random() < dt * 5) { fx.smoke(this.x + rand(-0.4, 0.4), 1.6 + (this.def.fly ? 1 : 0), this.z + rand(-0.4, 0.4), 1, 0.4); if (Math.random() < 0.4) fx.sparks(this.x, 1.8, this.z, 2, 0xffd27a, 4); }
     let mx = 0, mz = 0, aimRate = 5;

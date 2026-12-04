@@ -86,6 +86,10 @@ export function separateFlats(scene) {
     if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isSprite || !o.geometry || !o.geometry.attributes.position || o.layers.mask === 0) return;
     for (let p = o; p; p = p.parent) if (p.visible === false) return;
     if (isFrame(o)) return; // frames move and are rebuilt; they are not floor
+    // (a warm-up copy: a piece shown at a five-hundredth of its size so it is compiled before it is needed, sharing its geometry
+    // with the real ones. It is not floor, and a few millimetres of raise in the world is metres in its own units: the flat
+    // parts of a drop pod's fallen panels were being lifted ten metres, and stood over the fight as tall dark slabs.)
+    { const e = o.matrixWorld.elements; if (e[4] * e[4] + e[5] * e[5] + e[6] * e[6] < 0.01) return; }
     const m = Array.isArray(o.material) ? o.material[0] : o.material; if (!m || m.depthTest === false) return;
     const info = { o, solid: !m.transparent || m.depthWrite, raise: new Map() };
     tops(o, m.side !== THREE.FrontSide, entries, info);

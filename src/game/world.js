@@ -1083,7 +1083,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     const stone = horror ? [P.metal, P.stone] : [0xf6ead0, 0xead8b4];
     for (const r of PLAN.routes) {
       const n = r.pts.length; if (n < 8) continue;
-      for (let k = 2; k + 2 < n; k++) { const [x, z] = r.pts[k], [x1, z1] = r.pts[k + 1]; if (sdL(x, z) < 1.2 || (PLAN.at(x, z) & (R.TRAM | R.GATE)) || !flat(x, z, 0.6)) continue; pb.box(stone[k % 2], 1.5, 0.02, 0.86, x + ((k * 7) % 3 - 1) * 0.18, 0.031 + hAt(x, z), z + ((k * 5) % 3 - 1) * 0.18, 0, Math.atan2(x1 - x, z1 - z) - HP2, 0); }
+      for (let k = 2; k + 2 < n; k++) { const [x, z] = r.pts[k], [x1, z1] = r.pts[k + 1]; if (sdL(x, z) < 1.2 || (PLAN.at(x, z) & (R.TRAM | R.GATE)) || !flat(x, z, 0.6)) continue; if ((k & 1) && (PLAN.at(x, z) & (R.SPAWN | R.CORE))) continue; /* every route starts in the middle: there the stones of all of them lay so thick they read as litter over the tiles, so every other one is left out */ pb.box(stone[(k >> 1) % 2], 1.5, 0.02, 0.86, x + ((k * 7) % 3 - 1) * 0.18, 0.031 + hAt(x, z), z + ((k * 5) % 3 - 1) * 0.18, 0, Math.atan2(x1 - x, z1 - z) - HP2, 0); }
       for (const [i0, i1, from, to] of [[5, 7, r.a, r.b], [n - 6, n - 8, r.b, r.a]]) {
         if (!r.pts[i0] || !r.pts[i1]) continue;
         const [x, z] = r.pts[i0], dx = r.pts[i1][0] - x, dz = r.pts[i1][1] - z, l = Math.hypot(dx, dz) || 1, px = x - (dz / l) * 4.3, pz = z + (dx / l) * 4.3;

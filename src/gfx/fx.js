@@ -268,7 +268,7 @@ export class Fx {
       const mesh = new THREE.Mesh(ringGeo, glowMat(0xffffff));
       mesh.visible = false; mesh.layers.set(1); mesh.frustumCulled = false;
       scene.add(mesh);
-      this.rings.push({ mesh, t: 0, T: 0, r0: 0, r1: 1, k: 1, color: new THREE.Color(), fade: true, live: false });
+      this.rings.push({ mesh, t: 0, T: 0, r0: 0, r1: 1, k: 1, color: new THREE.Color(), fade: true, live: false, own: /** @type {any} */ (null) });
     }
     // beams
     /** @type {any[]} beam pool: { mesh, halo, t, T, w, held, live } and the set()/release() a held beam gets */
@@ -396,7 +396,24 @@ export class Fx {
   }
 
   // ---------- primitives ----------
+  // Bright bursts are rationed around the player's frame like the clouds are (sprites.js `focus`): each kind has a small
+  // allowance there that refills over a fraction of a second, and whatever is let through is held to a modest size.
+  // 0 = not by the player, 1 = by the player and allowed, 2 = by the player and over the allowance (drop it).
+  _near(x, z, kind) {
+    const F = this.sp && this.sp.focus; if (!F) return 0;
+    const dx = x - F.x, dz = z - F.z; if (dx * dx + dz * dz > 3.6 * 3.6) return 0;
+    const B = this._nb || (this._nb = { hf: 2, ball: 2, dome: 1, halo: 2, lt: 2, beam: Infinity });
+    if (B[kind] < 1) return 2;
+    B[kind] -= 1; return 1;
+  }
+  /** One ground ring that stays under a moving thing `o` for as long as this is called each frame (pooled; it ends a moment after the calls stop). */
+  follow(o, x, z, r, color, k = 1.5) {
+    let g = o._fr;
+    if (!g || !g.live || g.own !== o) { g = this.ring(x, z, r, r, 0.3, color, k, 0.07, false); g.own = o; o._fr = g; }
+    g.t = 0; g.mesh.position.x = x; g.mesh.position.z = z;
+  }
   ball(x, y, z, r, T, c0 = 0xfff3b0, c1 = 0xff5a1f, k = 2.2) {
+    { const nr = this._near(x, z, 'ball'); if (nr === 2) return; if (nr === 1) r = Math.min(r, 0.8); }
     const b = this.balls.find((q) => !q.mesh.visible) || this.balls[0];
     b.mesh.visible = true; b.mesh.position.set(x, y, z); b.t = 0; b.T = T; b.r = r; b.c0.set(c0); b.c1.set(c1); b.k = k;
     b.mesh.rotation.set(rand(6), rand(6), 0);
@@ -406,10 +423,10 @@ export class Fx {
     let g = this.rings.find((q) => !q.live);
     if (!g) { // pool full: a warning ring may take a fading one; a cosmetic ring may only take a fading one, or is dropped
       let best = null; for (const q of this.rings) if (q.fade && (!best || q.t / q.T > best.t / best.T)) best = q;
-      if (!best) { if (fade) return (this._ringNull || (this._ringNull = { mesh: new THREE.Object3D(), color: new THREE.Color(), t: 0, T: 1, live: false, fade: true })); best = this.rings[0]; }
+      if (!best) { if (fade) return (this._ringNull || (this._ringNull = { mesh: new THREE.Object3D(), color: new THREE.Color(), t: 0, T: 1, live: false, fade: true, own: /** @type {any} */ (null) })); best = this.rings[0]; }
       g = best;
     }
-    g.live = true; g.mesh.visible = true; g.mesh.position.set(x, y < 0.5 && this.groundY ? y + this.groundY(x, z) : y, z); g.t = 0; g.T = T; g.r0 = r0; g.r1 = r1; g.k = k; g.color.set(color); g.fade = fade;
+    g.own = null; g.live = true; g.mesh.visible = true; g.mesh.position.set(x, y < 0.5 && this.groundY ? y + this.groundY(x, z) : y, z); g.t = 0; g.T = T; g.r0 = r0; g.r1 = r1; g.k = k; g.color.set(color); g.fade = fade;
     g.mesh.scale.setScalar(Math.max(0.01, r0));
     return g;
   }
@@ -453,6 +470,7 @@ export class Fx {
     m.scale.set(w, w, Math.max(0.01, Math.hypot(bx - ax, by - ay, bz - az)));
   }
   light(x, y, z, color, intensity = 30, T = 0.12) {
+    { const F = this.sp && this.sp.focus; if (F && intensity > 12 && (x - F.x) * (x - F.x) + (z - F.z) * (z - F.z) < 13) intensity = 12; } /* a flash beside the player's frame tints it, never bleaches it */
     if (intensity >= 6 && this.sp.pix) this.halo(x, y, z, Math.min(1.5, 0.3 + intensity * 0.03), color, Math.max(0.1, Math.min(0.3, T)));
     if (this.lights.length) {
       let s = this.lights[0];
@@ -622,7 +640,7 @@ export class Fx {
     } else if (r >= 1.3) {
       this.shockDome(x, baseY, z, r * (prof === 'cryo' ? 1.15 : 1.05), 0.28, prof === 'festive' ? c1 : c0, hz ? 2.1 : 1.45, false);
     }
-    if (prof === 'flour' || (!prof && r >= 2.4)) {
+    if ((prof === 'flour' || (!prof && r >= 2.4)) && this._near(x, z, 'beam') === 0) { /* no white column on top of the player's frame */
       this.beam(x, baseY, z, x, baseY + 1.4 + r * 1.15, z, c0, 0.16 + r * 0.08, 0.18, hz ? 2.6 : 1.65);
     }
     // 1: secondary core & 3D spire/supernova choreography
@@ -743,7 +761,7 @@ export class Fx {
   q() { const v = this.px && this.px.quality; return typeof v === 'number' ? clamp(v, 0.35, 1) : v === 'low' ? 0.45 : v === 'medium' ? 0.7 : 1; }
   // how much of a flash / shake / distortion the player asked to keep (px.reduce: true = reduce, or 0..1 amount to remove)
   _keep(key) { const r = this.px && this.px.reduce && this.px.reduce[key]; return r === true ? 0.2 : typeof r === 'number' ? clamp(1 - r, 0, 1) : 1; }
-  _L(x, y, z, color, intensity = 1, radius = 6, life = 0.15) { const p = this.px; if (p && p.addLight) p.addLight(x, y, z, color, intensity * (life < 0.12 ? this._keep('flash') : 1), radius, life); }
+  _L(x, y, z, color, intensity = 1, radius = 6, life = 0.15) { const p = this.px; { const nr = this._near(x, z, 'lt'); if (nr === 2) return; if (nr === 1) intensity = Math.min(intensity, 0.7); } if (p && p.addLight) p.addLight(x, y, z, color, intensity * (life < 0.12 ? this._keep('flash') : 1), radius, life); }
   _shock(x, y, z, strength = 0.5, radius = 6) { const p = this.px; if (p && p.shock) { const k = this._keep('distortion'); if (k > 0) p.shock(x, y, z, strength * k, radius); } }
   _haze(x, y, z, strength = 0.3, radius = 2, life = 0.4) { const p = this.px; if (p && p.haze) { const k = this._keep('distortion'); if (k > 0) p.haze(x, y, z, strength * k, radius, life); } }
   // a brief whiteout on the heaviest hits, budgeted so stacked hits cannot strobe
@@ -753,6 +771,7 @@ export class Fx {
   // A shaped flash that faces the camera for a few frames: 'burst', 'splat', 'slash', 'starburst', 'nova'.
   hitFrame(x, y, z, size = 1, color = 0xffffff, kind, T = 0.09) {
     const H = this.hf[kind || (this.horror ? 'burst' : 'splat')]; if (!H) return;
+    { const nr = this._near(x, z, 'hf'); if (nr === 2) return; if (nr === 1) size = Math.min(size, 1.3); }
     const i = H.i++ % H.max, o = H.it[i];
     o.x = x; o.y = y; o.z = z; o.s = size * (0.75 + 0.25 * this._keep('flash')); o.t = 0; o.T = T; o.rot = rand(6.28);
     _c.set(color).multiplyScalar(this.horror ? 2.2 : 1.5); o.r = _c.r; o.g = _c.g; o.b = _c.b; H.live = true;
@@ -792,6 +811,7 @@ export class Fx {
   // 3D hemisphere shockwave shell (expanding blast dome, or imploding gravity lens when implode=true).
   shockDome(x, y, z, r = 1.8, T = 0.26, color = 0xffffff, k, implode = false) {
     const D = this.domes; if (!D) return;
+    { const nr = this._near(x, z, 'dome'); if (nr === 2) return; if (nr === 1) r = Math.min(r, 1.6); }
     if (!this.horror) color = cozyCol(color);
     const i = D.i++ % D.max, o = D.it[i];
     o.x = x; o.y = y; o.z = z; o.r = r; o.t = 0; o.T = T; o.imp = implode;
@@ -838,7 +858,7 @@ export class Fx {
   burn(x, y, z, r, T) { if (this.fires.length < 14) this.fires.push({ x, y: Math.max(0.2, y), z, r, t: T, acc: 0 }); }
   // ---------- pixel-sheet helpers ----------
   // A glow in steps: a solid core and two dithered bands, never a smooth blur.
-  halo(x, y, z, size = 0.6, color = 0xffffff, T = 0.14) { if (this._thin()) return; this.sp.spawn('halo', x, y, z, 0, 0, 0, T, size, size * 1.3, color, color, 0, 0, { spin: 0, rot: 0, k: this.horror ? 1.6 : 1.25 }); }
+  halo(x, y, z, size = 0.6, color = 0xffffff, T = 0.14) { if (this._thin()) return; { const nr = this._near(x, z, 'halo'); if (nr === 2) return; if (nr === 1) size = Math.min(size, 0.6); } this.sp.spawn('halo', x, y, z, 0, 0, 0, T, size, size * 1.3, color, color, 0, 0, { spin: 0, rot: 0, k: this.horror ? 1.6 : 1.25 }); }
   // Market: nobody is wrecked, they wake up. A yawn of steam, sleep bubbles popping, then a cup of tea.
   wake(x, z, r = 1) {
     if (this.horror) return;
@@ -953,6 +973,7 @@ export class Fx {
         const h = t.heading ?? t.aim ?? 0, c = Math.cos(h), sn = Math.sin(h);
         this.sp.still(hz ? 'crack' : 'plaster', t.x + s.lx * c + s.lz * sn, s.y + (t.gy || 0), t.z - s.lx * sn + s.lz * c, 0.22, s.age < 0.07 ? 0xffffff : hz ? 0x16121a : 0xfff4e6, s.age < 0.07 ? 0 : 1, (t.radius || 1) * 1.3); } }
     this.sp.update(dt, this.px && this.px.camera);
+    { const B = this._nb; if (B) { B.hf = Math.min(2, B.hf + dt * 6); B.ball = Math.min(2, B.ball + dt * 5); B.dome = Math.min(1, B.dome + dt * 3); B.halo = Math.min(2, B.halo + dt * 6); B.lt = Math.min(2, B.lt + dt * 5); } }
     { const l = this._load(); if (l > this.bud.peak) this.bud.peak = l; }
     { const S = this.st; S.m.count = S.n; if (S.n) { upInst(S.m.instanceMatrix, S.n * 16); upInst(/** @type {THREE.InstancedBufferAttribute} */ (S.m.instanceColor), S.n * 3); } S.n = 0; }
     { const S = this.sl; if (S && S.live) { let n = 0;

@@ -25,8 +25,9 @@ const GALL = Object.keys(GLYPH).map((k) => `<i class="g-${k}">${GLYPH[k]}</i>`).
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
+const ONE_ROW = 6;
 export const bossHud = {
-  el: /** @type {any} */ (null), K: /** @type {any} */ (null), callName: /** @type {string | null} */ (null), sig: '', hitT: 0,
+  el: /** @type {any} */ (null), K: /** @type {any} */ (null), callName: /** @type {string | null} */ (null), sig: '', hitT: 0, liveT: 0,
   // ui.js showHud: build the nodes inside the fresh HUD (hidden until a boss on the kit is up)
   mount(hud) {
     if (typeof document === 'undefined' || !hud) return;
@@ -51,10 +52,13 @@ export const bossHud = {
     if (this.hitT > 0 && (this.hitT -= 0.1) <= 0) E.hit.classList.remove('on');
     if (!K) { if (this.K) { this.K = null; E.ticks.innerHTML = ''; } return; }
     if (this.K !== K) { // a new boss: its phase lines and its parts are laid out once
-      this.K = K; this.sig = '';
+      this.K = K; this.sig = ''; this.liveT = 0; E.bk.classList.remove('one');
       E.ticks.innerHTML = K.def.phases.slice(1).map((p) => `<i style="left:${(p.at * 100).toFixed(1)}%"></i>`).join('');
       E.parts.innerHTML = K.parts.map((p) => `<span class="bk-chip bk-part" data-p="${esc(p.id)}"><b></b>${esc(p.name[Theme.idx === 1 ? 1 : 0])}</span>`).join('');
     }
+    // once the fight is on (ONE_ROW seconds after the bar came up) the chips fold into one row: each part a pip with its bar,
+    // named only while it is being struck (bossbar.css .bk.one), so the top of the screen is one storey lower
+    if (this.liveT < ONE_ROW && (this.liveT += 0.1) >= ONE_ROW) E.bk.classList.add('one');
     const down = K.down > 0, lock = !down && K.lockT > 0, f = down ? K.down / (K.down0 || 4.5) : Math.min(1, K.stag / K.need);
     E.fill.style.width = (Math.min(1, f) * 100).toFixed(1) + '%';
     E.stag.classList.toggle('down', down); E.stag.classList.toggle('lock', lock);

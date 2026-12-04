@@ -23,6 +23,8 @@ export const ARENAS = {
         pal: { wood: 0x4a3f38, woodD: 0x2f2824, cloth1: 0x7a2a22, cloth2: 0xa89a7c, cloth3: 0x5a5030, metal: 0x5a616c, metalD: 0x33383f, stone: 0x4c4f54, stoneD: 0x2e3034, accent: 0xe9b22a, glow: 0xff3b2a, glow2: 0x49ff8a, plant: 0x2f3a2c, plantD: 0x1f2820, food1: 0x5a2a22, food2: 0x6a5a2a, food3: 0x2f4a40, bldg: 0x23272c, roof: 0x15171a, win: 0xff3b2a },
         look: {} },
     ],
+    // the parade (course 7): the same tiles a step warmer, toward the bazaar's amber
+    places: { parade: [{ g: [0xf6d79a, 0xe89c52, 0xa86a3a] }, null] },
   }),
   docks: C({
     name: ['Rainy Fish Market', 'Flooded Protein Docks'],
@@ -32,8 +34,8 @@ export const ARENAS = {
     sig: 'crane',
     themes: [
       { bg: 0x8cc4c0, hemi: [0xfff0dc, 0xa89a84, 1.08], sun: [0xfff0d0, 1.4], sunDir: [-0.4, 1, 0.5],
-        g: [0x9c6836, 0x84542f, 0x4c2f1b], rim: [0x4f94b4, 0x67aac6, 0xc8eaf4], weather: 'rain', dust: 0xe8dcc8, smoke: 0xe4d8cc,
-        pal: { wood: 0xa67a50, woodD: 0x76553a, cloth1: 0x4f9aa8, cloth2: 0xfff6e8, cloth3: 0xf2c14e, metal: 0xd8ccb8, metalD: 0x9a8c7a, stone: 0xd4c8b4, stoneD: 0xa8998a, accent: 0x4f9aa8, glow: 0xffe9a0, glow2: 0xbfefff, plant: 0x5fa08a, plantD: 0x3f7a6a, food1: 0xf28a7a, food2: 0xc8e4f0, food3: 0x8fb8d8, bldg: 0xdfe8ec, roof: 0x3f7fb5, win: 0xfff0b0 },
+        g: [0xe8d3a4, 0xd9be8a, 0xa98c60], rim: [0x4f94b4, 0x67aac6, 0xc8eaf4], weather: 'rain', dust: 0xe8dcc8, smoke: 0xe4d8cc,
+        pal: { wood: 0xa67a50, woodD: 0x76553a, cloth1: 0x1f8a9c, cloth2: 0xfff6e8, cloth3: 0xf2c14e, metal: 0xd8ccb8, metalD: 0x9a8c7a, stone: 0xd4c8b4, stoneD: 0xa8998a, accent: 0x1f8a9c, glow: 0xffd070, glow2: 0xbfefff, plant: 0x5fa08a, plantD: 0x3f7a6a, food1: 0xf28a7a, food2: 0xc8e4f0, food3: 0x8fb8d8, bldg: 0xdfe8ec, roof: 0x3f7fb5, win: 0xfff0b0 },
         look: { tint: [1.04, 1.0, 0.95], sat: 1.1 } },
       { bg: 0x05090c, hemi: [0x5f7f8c, 0x0c1216, 0.8], sun: [0xbcd8e0, 1.0], sunDir: [-0.4, 1, 0.5],
         g: [0x3a424a, 0x30373f, 0x121518], rim: [0x06100f, 0x0b1c18, 0x2cff9a], weather: 'rain', dust: 0x4a565c, smoke: 0x2f363c,
@@ -108,7 +110,7 @@ export const ARENAS = {
         pal: { wood: 0xc89a5a, woodD: 0x9a7040, cloth1: 0xc83a2f, cloth2: 0xf2ead8, cloth3: 0xe9b22a, metal: 0xc9814a, metalD: 0x8f5632, stone: 0xdce6e2, stoneD: 0xa6b8b6, accent: 0xc83a2f, glow: 0xffb04a, glow2: 0xfff0c8, plant: 0x6fa85a, plantD: 0x4c8244, food1: 0xf6ecd8, food2: 0xf2c8a0, food3: 0x8fc9a8, bldg: 0xe4ebe6, roof: 0xc83a2f, win: 0xffe08a },
         look: { tint: [1.0, 1.0, 0.98] } },
       { bg: 0x090b08, hemi: [0x8a9070, 0x12140c, 0.8], sun: [0xe0e4b0, 1.0], sunDir: [-0.4, 1, 0.4],
-        g: [0x4a4e44, 0x33403a, 0x15170f], rim: [0x24261f, 0x1c1e18, 0x10110c], weather: 'steam', dust: 0x5a5c50, smoke: 0x6a6c60,
+        g: [0x5e6358, 0x44554c, 0x1c1f15], rim: [0x24261f, 0x1c1e18, 0x10110c], weather: 'steam', dust: 0x5a5c50, smoke: 0x6a6c60,
         pal: { wood: 0x3a362a, woodD: 0x26231c, cloth1: 0x6a221c, cloth2: 0x8a8870, cloth3: 0x6a5a20, metal: 0x5a5e54, metalD: 0x33362f, stone: 0x484a40, stoneD: 0x2a2c24, accent: 0xe9b22a, glow: 0xc8e04a, glow2: 0xff3b2a, plant: 0x2a3020, plantD: 0x1c2016, food1: 0x5a5848, food2: 0x4a4838, food3: 0x2f4034, bldg: 0x1e2019, roof: 0x121310, win: 0xc8e04a },
         look: { tint: [1.0, 1.02, 0.92] } },
     ],

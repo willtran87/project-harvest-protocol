@@ -245,8 +245,8 @@ export function toonMat(opts = {}) {
           outgoingLight *= 1.0 + (hpPat - 1.0) * (uChar < 0.75 ? 1.9 : 1.0); // painted detail reads stronger on frames than on floors
         }
         outgoingLight += hpEmV;
-        if (uWar.x > 0.5) outgoingLight += diffuseColor.rgb * (uWar.x > 1.5 ? 0.48 : 0.1); // war layer: a little fill so a frame's shadow side never sinks to black (held frames more: they must separate from the dark ground)
-        if (uRim > 0.0) { float rf = 1.0 - clamp(hpN.z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25) + (uWar.x > 1.5 ? uRimColor * (step(0.62, rf) * uRim * 0.1) : vec3(0.0)); }
+        if (uWar.x > 0.5) outgoingLight += diffuseColor.rgb * (uWar.x > 1.5 ? 0.54 : 0.1); // war layer: a little fill so a frame's shadow side never sinks to black (held frames more: they must separate from the dark ground)
+        if (uRim > 0.0) { float rf = 1.0 - clamp(hpN.z, 0.0, 1.0); outgoingLight += uRimColor * diffuseColor.rgb * (step(0.62, rf) * uRim) + uRimColor * (step(0.86, rf) * uRim * 0.25) + (uWar.x > 1.5 ? uRimColor * (step(0.55, rf) * uRim * 0.17) : vec3(0.0)); }
 #include <opaque_fragment>`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = uChar;');
   };

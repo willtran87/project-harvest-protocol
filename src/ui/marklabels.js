@@ -13,6 +13,9 @@ import { Theme, tx } from '../core/theme.js';
 import { MARK_NEAR } from '../game/marks.js';
 import { tagBox, setBox, liftClear, overRect } from './tagboxes.js';
 
+// in a fight (a boss is up, or a hostile is awake within fightR metres; looked at every `every` seconds) the screen is busy:
+// at most fightMax labels, and a usable thing is named only from nearFight metres
+export const MKL_FIGHT = { max: 2, near: 2, r: 22, every: 0.5 };
 export const MKL = { max: 3, near: 6, inside: 0.3, h: 26, frameW: 66, frameH: 78 }; // labels at once; reach of a usable thing's label (m); "standing on it" (m from its edge); chip height (px); half the frame's box on screen (px)
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 const byD = (/** @type {any} */ a, /** @type {any} */ b) => a._lbD - b._lbD;
@@ -23,6 +26,7 @@ export class MarkLabels {
     /** @type {import('./tagboxes.js').TagBox[]} */ this.box = []; /** @type {string[]} */ this.txt = [];
     /** @type {(import('./tagboxes.js').TagBox | null)[]} other tags to stay clear of (hudx.js), then this.box */ this.avoid = [];
     /** @type {Set<string>} kinds of usable thing the player has stood on this mission */ this.used = new Set();
+    this.fight = false; this.fAt = -1e9;
   }
   /** @param {HTMLElement} hud @param {import('./tagboxes.js').TagBox[]} [others] */
   mount(hud, others = []) {
@@ -38,6 +42,12 @@ export class MarkLabels {
   update(game, px, rects, r1, r2) {
     const p = game && game.player, L = game && game.level, pick = this.pick, used = this.used; pick.length = 0;
     if (p && game.state === 'play') {
+      const now = game.time || 0;
+      if (now < this.fAt || now - this.fAt >= MKL_FIGHT.every) {
+        this.fAt = now; let f = !!(game.boss && game.boss.alive && !game.boss.untargetable);
+        const E = game.enemies; if (!f && E) for (let i = 0; i < E.length; i++) { const e = E[i]; if (e.alive && !(e.post && e.post.asleep) && Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < MKL_FIGHT.r) { f = true; break; } }
+        this.fight = f;
+      }
       if (L && L.beacons) for (const bc of L.beacons) {
         if (!bc.live || !bc.label || !bc.grp.visible) continue;
         const d = Math.hypot(bc.x - p.x, bc.z - p.z) - (bc.r || 0); if (d > MARK_NEAR) continue;
@@ -47,7 +57,7 @@ export class MarkLabels {
       const M = game.markLabels;
       if (M) for (let i = 0; i < M.length; i++) {
         const m = M[i]; if (m.live === false) continue;
-        const d = Math.hypot(m.x - p.x, m.z - p.z) - (m.r || 0); if (d > MKL.near) continue;
+        const d = Math.hypot(m.x - p.x, m.z - p.z) - (m.r || 0); if (d > (this.fight ? MKL_FIGHT.near : MKL.near)) continue;
         if (m._lbK === undefined) { m._lb0 = m.label[0]; m._lbK = String(m.label[0]).split(' · ')[0]; }
         const inside = d <= MKL.inside;
         if (inside && p.alive) used.add(m._lbK);
@@ -56,8 +66,8 @@ export class MarkLabels {
       }
       if (pick.length > 1) pick.sort(byD);
     }
-    const n = this.els.length, cw = Theme.idx ? 10.4 : 9.3, W = window.innerWidth, H = window.innerHeight; let shown = 0;
-    for (let i = 0; i < n; i++) this.box[i].on = false;
+    const all = this.els.length, n = this.fight ? Math.min(all, MKL_FIGHT.max) : all, cw = Theme.idx ? 10.4 : 9.3, W = window.innerWidth, H = window.innerHeight; let shown = 0;
+    for (let i = 0; i < all; i++) this.box[i].on = false;
     // the frame itself: a chip that would lie across it is slid to one side, as long as it still hangs over its own mark
     let fx0 = 0, fx1 = 0, fy0 = 0, fy1 = -1;
     if (pick.length) { _v.set(p.x, 1.7 + (p.gy || 0) + (p.y || 0), p.z); px.worldToScreen(_v, _s); fx0 = _s.x - MKL.frameW; fx1 = _s.x + MKL.frameW; fy0 = _s.y - MKL.frameH; fy1 = _s.y + MKL.frameH; }
@@ -80,7 +90,7 @@ export class MarkLabels {
       el.classList.remove('hidden'); el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
       shown++;
     }
-    for (let i = shown; i < n; i++) { const el = this.els[i]; if (!el.classList.contains('hidden')) el.classList.add('hidden'); }
+    for (let i = shown; i < all; i++) { const el = this.els[i]; if (!el.classList.contains('hidden')) el.classList.add('hidden'); }
   }
   hide() { for (const el of this.els) el.classList.add('hidden'); for (const b of this.box) b.on = false; }
 }

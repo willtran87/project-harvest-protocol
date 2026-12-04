@@ -59,7 +59,17 @@ export function stepDress(b, f, P, war, tint) {
     if (s.y !== f.y) continue;
     const long = s.hx >= s.hz, L = (long ? s.hx : s.hz) * 2 - 0.7, Wd = (long ? s.hz : s.hx) * 2 - 0.7, Y = s.y + 0.024;
     if (Wd < 0.8 || L < 1.6) continue;
-    const put = (c, l, w, u, v) => b.box(c, long ? l : w, 0.02, long ? w : l, s.x + (long ? u : v), Y, s.z + (long ? v : u));
+    const put = (c, l, w, u, v, dy = 0) => b.box(c, long ? l : w, 0.02, long ? w : l, s.x + (long ? u : v), Y + dy, s.z + (long ? v : u));
+    if (!war && f.kind === 'court' && L > 5 && Wd > 1.3) { // a court's bank is a long plain walk: a rug every few metres, a floor lantern and a cushion by each (all shin high, nothing to walk into)
+      const m = Math.floor(L / 5.2), rw = Math.min(Wd - 0.5, 1.9);
+      for (let i = 0; i < m; i++) {
+        const u = -L / 2 + (i + 0.5) * (L / m), e = i % 2 ? 1 : -1, at = (du, dv) => [s.x + (long ? u + du : dv), s.z + (long ? dv : u + du)];
+        put(CREAM, 2.7, rw + 0.2, u, 0, 0.006); put([TEAL, 0xb8475e, 0xe8a04a][i % 3], 2.4, rw - 0.04, u, 0, 0.012); put(CREAM, 0.5, Math.min(0.5, rw * 0.5), u, 0, 0.018);
+        const [lx, lz] = at(1.75 * e, 0), [cx, cz] = at(-1.75 * e, e * Math.min(0.3, rw * 0.2));
+        b.cyl(0x6a4632, 0.17, 0.21, 0.1, 6, lx, s.y + 0.08, lz); b.gball(0xffd27a, 1.6, 0.15, 0, lx, s.y + 0.3, lz, 1, 1.3, 1); b.cone(0x6a4632, 0.14, 0.1, 6, lx, s.y + 0.52, lz);
+        b.cbox([0xb8475e, TEAL, 0xe8a04a][i % 3], 0.62, 0.18, 0.62, cx, s.y + 0.12, cz, 0.06, 0, 0.5, 0);
+      }
+    }
     const n = Math.max(2, Math.round(L / 1.5));
     for (let i = 1; i < n; i++) put(war ? 0x2b3039 : mix(P.stoneD, 0x6a4632, 0.3), 0.07, Wd, -L / 2 + (i / n) * L, 0);
     for (const q of [1, -1]) {
@@ -103,7 +113,8 @@ export function warRoof(b, C, hx, hz) {
 // what a mission gets: patches = value patches on bare ground; ring = a floor for the arena in the middle; path = the way from
 // the drop point to the middle; stage = a floor for a hunted boss, stood where it is due
 const DRESS = {
-  m4: { stage: 9.5 },
+  m2: { dock: 10 },
+  m4: { stage: 9.5, edge: true },
   m5: { patches: 16, ring: 13.2 },
   m6: { patches: 10, warOnly: true },
   m8: { stage: 9.5 },
@@ -137,6 +148,42 @@ function stageFloor(b, war, col, r, dark = false) {
     for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; if (i % 2) b.box(spoke, 0.02 + r * 0.5, 0.02, r * 0.26, Math.cos(a) * r * 0.62, 0.02, Math.sin(a) * r * 0.62, 0, -a, 0); } // a trivet's spokes
     band(b, CREAM, r * 0.36, 0.18, 0.024, 28); band(b, col.accent, r - 0.75, 0.16, 0.024, 44, 0, CREAM);
     b.cyl(spoke, r * 0.2, r * 0.2, 0.02, 16, 0, 0.022, 0);
+  }
+}
+
+// Dock dressing for the ground round a drop point (market): a net spread to dry, a coil of rope with a buoy, fish crates.
+// Shin high at most and nothing solid: it is walked over.
+function dock(b, kind) {
+  const ROPE = 0xc9a66b, WOOD = 0xb9824e, RED = 0xe8503a;
+  if (kind === 0) {
+    b.box(0xd8c8a0, 2.7, 0.02, 2.7, 0, 0.012, 0);
+    for (let i = -3; i <= 3; i++) { b.box(0x7a6a52, 0.06, 0.02, 2.6, i * 0.4, 0.018, 0); b.box(0x7a6a52, 2.6, 0.02, 0.06, 0, 0.0185, i * 0.4); }
+    for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { b.cyl(sx * sz > 0 ? RED : CREAM, 0.14, 0.14, 0.1, 8, sx * 1.36, 0.07, sz * 1.36); }
+    b.torus(ROPE, 0.34, 0.07, 1.7, 0.07, 0.4);
+  } else if (kind === 1) {
+    b.torus(ROPE, 0.56, 0.1, 0, 0.1, 0); b.torus(ROPE, 0.4, 0.1, 0, 0.22, 0); b.torus(ROPE, 0.26, 0.09, 0, 0.33, 0);
+    b.ball(RED, 0.3, 1, 1.05, 0.28, 0.35); b.torus(CREAM, 0.3, 0.05, 1.05, 0.28, 0.35); b.cyl(0x4a4a52, 0.05, 0.05, 0.16, 6, 1.05, 0.6, 0.35);
+    b.ball(TEAL, 0.24, 1, -0.9, 0.22, 0.7); b.torus(CREAM, 0.24, 0.045, -0.9, 0.22, 0.7);
+  } else {
+    for (const [x, z, ry, c] of [[0, 0, 0.2, WOOD], [1.05, 0.5, -0.3, 0xa87444]]) {
+      b.cbox(c, 1.0, 0.3, 0.7, x, 0.15, z, 0.03, 0, ry, 0); b.box(0xe8f4f8, 0.84, 0.06, 0.54, x, 0.31, z, 0, ry, 0);
+      for (let k = -1; k <= 1; k++) b.ball(k ? 0x9ab4c4 : 0xf0a090, 0.13, 0, x + k * 0.26, 0.37, z + (k ? 0.06 : -0.05), 1.7, 0.55, 0.8);
+    }
+    b.box(0x8a6a4a, 1.5, 0.05, 0.12, 0.4, 0.03, -0.75, 0, 0.5, 0);
+  }
+}
+
+// Kitchen dressing round a hunted boss's floor (market): a band of two-tone tiles outside the disc and, on it, pots, sacks
+// and crates no higher than a shin. The floor is stood wherever the boss is due, so nothing here is solid.
+function kitchenEdge(b, col, r) {
+  const COPPER = 0xb87333, R1 = r + 0.82;
+  band(b, CREAM, R1, 1.36, 0.014, 40, 0, mix(TEAL, CREAM, 0.45)); band(b, col.accent, r + 1.6, 0.14, 0.018, 48, 0, CREAM);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU + 0.31, x = Math.cos(a) * R1, z = Math.sin(a) * R1, k = i % 4;
+    if (k === 0) { b.cyl(COPPER, 0.36, 0.32, 0.4, 10, x, 0.2, z); b.cyl(0xd89858, 0.38, 0.38, 0.05, 10, x, 0.42, z); b.ball(0x4a3a30, 0.07, 0, x, 0.49, z); for (const s of [1, -1]) b.box(0x4a3a30, 0.1, 0.05, 0.16, x + Math.cos(a + H) * 0.4 * s, 0.34, z + Math.sin(a + H) * 0.4 * s, 0, -a, 0); } // a stockpot
+    else if (k === 1) { b.ball(0xf4ead8, 0.4, 1, x, 0.24, z, 1, 0.62, 0.85); b.box(0xc8a878, 0.2, 0.06, 0.2, x, 0.48, z); b.box(TEAL, 0.5, 0.02, 0.2, x, 0.26, z + 0.34, 0.5, 0, 0); } // a sack of flour
+    else if (k === 2) { b.cbox(0xb9824e, 0.9, 0.3, 0.6, x, 0.15, z, 0.03, 0, -a, 0); for (let j = -1; j <= 1; j++) b.ball([0xe8503a, 0x7ab648, 0xe8a04a][j + 1], 0.15, 0, x + Math.cos(a + H) * j * 0.24, 0.36, z + Math.sin(a + H) * j * 0.24); } // a crate of veg
+    else { b.cyl(0x6a4632, 0.5, 0.5, 0.05, 12, x, 0.03, z); b.cyl(COPPER, 0.3, 0.26, 0.14, 10, x, 0.12, z); b.box(0x4a3a30, 0.6, 0.04, 0.07, x + Math.cos(a) * 0.4, 0.2, z + Math.sin(a) * 0.4, 0, -a, 0); } // a pan on a trivet
   }
 }
 
@@ -191,11 +238,21 @@ export function setDress(game, S) {
       }
     }
   }
+  // ---- dock dressing round the drop point (market)
+  if (D.dock && !war) {
+    const done = [];
+    for (let t = 0, n = 0; t < 300 && n < D.dock; t++) {
+      const a = R() * TAU, q = 5 + R() * 13, x = sp.x + Math.cos(a) * q, z = sp.z + Math.sin(a) * q, yaw = R() * TAU;
+      if (!clearOf(x, z, 1.7)) continue;
+      let hit = false; for (const p of done) if (Math.hypot(p[0] - x, p[1] - z) < 4.2) { hit = true; break; } if (hit) continue;
+      b.at(x, 0, z, yaw); dock(b, n % 3); done.push([x, z]); n++;
+    }
+  }
   b.at(0, 0, 0, 0);
   const add = (g) => { g.userData.keepOutside = true; g.userData.dyn = true; g.traverse((o) => { o.castShadow = false; }); game.scene.add(g); return g; };
   out.group = add(b.build(undefined, { shadow: false }));
   // ---- a hunted boss's arena floor: built now, stood where the boss is due when the director has chosen the place (stageTick)
-  if (D.stage) { const sb = new Builder(P); stageFloor(sb, war, col, D.stage, true); const g = add(sb.build(undefined, { shadow: false })); g.visible = false; g.position.set(0, -40, 0); out.stage = { group: g, on: false, r: D.stage }; }
+  if (D.stage) { const sb = new Builder(P); stageFloor(sb, war, col, D.stage, true); if (D.edge && !war) kitchenEdge(sb, col, D.stage); const g = add(sb.build(undefined, { shadow: false })); g.visible = false; g.position.set(0, -40, 0); out.stage = { group: g, on: false, r: D.stage }; }
   game.setDress = out;
   return out;
 }

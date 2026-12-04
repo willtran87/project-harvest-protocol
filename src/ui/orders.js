@@ -23,6 +23,7 @@ import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
 import { toonMat, BASE_PAL } from '../gfx/build.js';
 import { foodPal } from '../mech/animal.js';
 import { planTexture, planGlyphs } from './orders-map.js';
+import { ensureCardMods, madeCard, hasCard, showCard, cardSteps } from './orders-postcard.js';
 
 /** @type {{ buildHostile: typeof import('../game/hvehicles.js').buildHostile, swarmModels: typeof import('../game/swarm.js').models } | null} */
 let _hostileBuilders = null;
@@ -362,8 +363,20 @@ function pumpIcons(ui) {
               }
             }
           }
+          if (nextJob.k === 'card') {
+            const p = ensureCardMods();
+            if (p) {
+              iconBusy = true;
+              p.then(run, () => { iconBusy = false; });
+              return;
+            }
+          }
           const job = iconQueue.shift();
           if (!job) break;
+          if (job.k === 'card') {
+            if (hasCard(job.m)) { showCard(job.m.id, madeCard(job.m)); continue; }
+            activeIconTask = { job, gen: cardSteps(job.m), skin0: skin() };
+          }
           if (job.k === 'part') {
             if (!madeThumb(job.id, job.paint)) thumb(job.id, job.paint);
             continue;
@@ -405,6 +418,8 @@ function pumpIcons(ui) {
           } else if (job.k === 'spin') {
             iconCache.set('spin:' + job.id + '|' + skin(), url);
             if (url) for (const n of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.ospot .spin[data-spin="${job.id}"]`))) { n.style.backgroundImage = `url(${url})`; n.classList.add('on'); }
+          } else if (job.k === 'card') {
+            showCard(job.m.id, url);
           } else if (job.k === 'me') {
             iconCache.set(job.key, url);
             if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
@@ -447,6 +462,7 @@ export function warmOrderPics(ui) {
     try { levelPreview(m, (s.survey || {})[m.id] || null, s.missions[m.id]); } catch (e) { /* warm only */ }
   }
   if (!iconCache.has(meKey(s)) && !iconQueue.some((j) => j.k === 'me' && j.key === meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
+  if (m && !hasCard(m) && !iconQueue.some((j) => j.k === 'card' && j.m === m)) iconQueue.push({ k: 'card', m });
   if (m) {
     const newcomer = [m.intro, ...(m.newcomers || [])].filter((n) => n && n.type && ENEMY_DEFS[n.type])[0] || null;
     const spinIds = [m.obj && m.obj.boss, newcomer && newcomer.type].filter(Boolean);
@@ -489,6 +505,7 @@ function buildSummary(s, st) {
 const hex6 = (n) => '#' + ((n >>> 0) & 0xffffff).toString(16).padStart(6, '0');
 const swatchOf = (m) => { const T = ((ARENAS[m.arena] || {}).themes || [])[Theme.idx ? 1 : 0] || {}, p = T.pal || {}; return `--lv-g:${hex6(T.g ? T.g[0] : 0x888888)};--lv-a:${hex6(Theme.idx ? (p.glow ?? 0x3ddc84) : (p.roof ?? 0xd8553a))};--lv-b:${hex6(Theme.idx ? (p.glow2 ?? 0x1c1d20) : (T.bg ?? 0x9fd08a))}`; };
 let todoOpen = false; // the "still to do here" list on the detail card: folded until asked for
+let goalsOpen = false; // the long-term goals under the list: one line of counts until asked for
 const shortName = (m, i) => { const full = tx(m.name), cut = full.indexOf(' // '); return cut > 0 ? `${i + 1}. ${full.slice(cut + 4)}` : full; };
 // what a cleared mission still has to offer: the reasons to come back
 function leftToDo(m, rec, sv) {
@@ -525,16 +542,19 @@ export function ordersScreen(ui) {
   // a progress page for the whole run
   const cleared = MISSIONS.filter((m) => s.missions[m.id] && s.missions[m.id].cleared), cN = cleared.length, T = MISSIONS.length;
   const meter = (label, v, max, tip) => `<span class="pm" title="${esc(tip)}"><small>${esc(label)}</small><b>${v}<i>/${max}</i></b><i class="cap"><b style="width:${max ? Math.round((v / max) * 100) : 0}%"></b></i></span>`;
-  const prog = `<div class="oprog" role="group" aria-label="${ti ? 'Campaign progress' : 'How the season is going'}">
-      ${meter(ti ? 'Cleared' : 'Served', cN, T, ti ? 'Operations cleared' : 'Courses served')}
-      ${meter(ti ? 'Secondary' : 'Extra credit', cleared.filter((m) => s.missions[m.id].side).length, T, ti ? 'Secondary objectives done' : 'Extra credit earned')}
-      ${meter(ti ? 'Under par' : 'Under par', cleared.filter((m) => m.par && s.missions[m.id].best && s.missions[m.id].best <= m.par).length, MISSIONS.filter((m) => m.par).length, 'Cleared inside the par time')}
-      ${meter(tx(DIFFS[2][0]), cleared.filter((m) => s.missions[m.id].diff === 2).length, T, `${ti ? 'Cleared on' : 'Served on'} ${tx(DIFFS[2][0])}`)}
-    </div>
+  // one line under the list: the four season counts, each with the mark its rows use; the long-term goals open on demand
+  const count = (ic, label, v, max, tip) => `<span class="pc" title="${esc(tip)}" aria-label="${esc(`${tip}: ${v} of ${max}`)}">${ic}<small>${esc(label)}</small><b>${v}<i>/${max}</i></b></span>`;
+  const prog = `<div class="oprog one" role="group" aria-label="${ti ? 'Campaign progress' : 'How the season is going'}">
+      ${count(IC.tick, ti ? 'Cleared' : 'Served', cN, T, ti ? 'Operations cleared' : 'Courses served')}
+      ${count(IC.starO, ti ? '2nd' : 'Extra', cleared.filter((m) => s.missions[m.id].side).length, T, ti ? 'Secondary objectives done' : 'Extra credit earned')}
+      ${count(IC.timer, 'Par', cleared.filter((m) => m.par && s.missions[m.id].best && s.missions[m.id].best <= m.par).length, MISSIONS.filter((m) => m.par).length, 'Cleared inside the par time')}
+      ${count(IC.up, tx(DIFFS[2][0]), cleared.filter((m) => s.missions[m.id].diff === 2).length, T, `${ti ? 'Cleared on' : 'Served on'} ${tx(DIFFS[2][0])}`)}
+      <button class="opmore ${goalsOpen ? 'on' : ''}" data-a="ogoals" aria-expanded="${goalsOpen}" title="${ti ? 'Long-term goals' : 'Things to work towards'}"><i aria-hidden="true">${goalsOpen ? '▾' : '▸'}</i>${secondOn(s) ? IC.tick : ''}${ti ? 'Goals' : 'Goals'}</button>
+    </div>${goalsOpen ? `
     <div class="oprog ogoals" role="group" aria-label="${ti ? 'Long-term goals' : 'Things to work towards'}">
       ${goalsOf(s, T).filter((q) => !q.locked).map((q) => meter(tx(q.name), q.have, q.of, tx(q.tip || q.name))).join('')}
       ${secondOpen(s) ? `<button class="sg ${secondOn(s) ? 'on' : ''}" data-a="osecond" data-v="${secondOn(s) ? 0 : 1}" title="${esc(ti ? `Every operation again: hostiles hit harder and last longer, pay is x${ECONOMY.second.pay}.` : `Every course again: busier and tougher, and it tips x${ECONOMY.second.pay}.`)}">${secondOn(s) ? IC.tick : ''}${esc(tx(ECONOMY.second.name))}</button>` : ''}
-    </div>`;
+    </div>` : ''}`;
   const m = (MISSIONS.find((q) => q.id === hs.mission) || MISSIONS[0]), mi0 = MISSIONS.indexOf(m), sel = ui.unlocked(mi0) ? m : (open[open.length - 1] || MISSIONS[0]), mi = MISSIONS.indexOf(sel);
   { const M = sel; if (hs.mission !== M.id) hs.mission = M.id; }
   const M = sel, A = ARENAS[M.arena], rec = s.missions[M.id], K = kindOf(M), st = applyMods(computeStats(s.loadout), s.pilot, s.exts), diff = s.settings.diff ?? 1, sv = SV[M.id] || null;
@@ -549,6 +569,7 @@ export function ordersScreen(ui) {
   const newcomer = [M.intro, ...(M.newcomers || [])].filter((n) => n && n.type && ENEMY_DEFS[n.type])[0] || null;
   const spotId = newcomer ? newcomer.type : (M.obj && M.obj.boss && ENEMY_DEFS[M.obj.boss] ? M.obj.boss : null);
   iconQueue = [];
+  if (!hasCard(M)) iconQueue.push({ k: 'card', m: M });
   if (!iconCache.has(meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
   if (spotId && canShoot(spotId) && !iconCache.has('spin:' + spotId + '|' + skin())) iconQueue.push({ k: 'spin', id: spotId });
   if (M.obj && M.obj.boss && M.obj.boss !== spotId && canShoot(M.obj.boss) && !iconCache.has('spin:' + M.obj.boss + '|' + skin())) iconQueue.push({ k: 'spin', id: M.obj.boss });
@@ -575,7 +596,7 @@ export function ordersScreen(ui) {
         ${B.id ? `<span>${IC.flag}${esc(String(B.id).replace(/^./, (c) => c.toUpperCase()))}</span>` : ''}
       </div>
       <div class="oc-q">${(pv.quarters || []).map((q, n) => `<span><i class="qn q${n % 5}">${n + 1}</i>${esc(tx(q))}</span>`).join('')}</div>
-      ${sv ? '' : `<div class="oc-n">${IC.ask}${ti ? 'NOT SURVEYED: the tram line, entry points and secondary are charted on your first drop.' : 'Not walked yet: the tram line, the ways in and the extra are drawn in after your first visit.'}</div>`}`;
+      ${sv ? '' : `<div class="oc-n" title="${ti ? 'The tram line, entry points and secondary are charted on your first drop.' : 'The tram line, the ways in and the extra are drawn in after your first visit.'}">${IC.ask}${ti ? 'Not surveyed yet' : 'Not walked yet'}</div>`}`;
   const mid = `<div class="panel ocard">
       <div class="oc-h"><b>${esc(tx(A.name))}</b><span>${esc(tx(SHAPE_NAME[pv.kind] || ['A market square', 'Sector']))}</span></div>
       <div class="oc-row"><div class="oc-map">${pv.url ? `<img src="${pv.url}" alt="${ti ? 'Level layout' : 'Map of the place'}">` : `<div class="oc-lock">${IC.lock}<span>${ti ? 'NO SURVEY' : 'Not on the map yet'}</span></div>`}</div><div class="oc-side">${key}</div></div>
@@ -593,8 +614,7 @@ export function ordersScreen(ui) {
   // centre, last: who else is there, in three groups
   const guests = `<div class="panel oguests ${meet.length > 13 ? 'many' : ''}"><div class="og-h">${ti ? 'Contacts' : 'Guests'} <small>${ti ? 'pips: how many to expect' : 'pips: how many to expect'}</small></div><div class="og-b">${group(ti ? 'Regulars' : 'Regulars', regs, 9, 'regs')}${group(ti ? 'New' : 'Newcomers', news, 5)}${group(ti ? 'Heavy' : 'Big ones', bigs, 5)}</div></div>`;
   const right = `<div class="panel right detail odetail">
-      <h2 class="h">${esc(tx(M.name))}</h2>
-      <p class="mood">${esc(tx(A.mood))}</p>
+      <figure class="opost" data-post="${M.id}" style="${swatchOf(M)}" title="${esc(tx(A.mood))}"><span class="pic">${madeCard(M) ? `<img src="${madeCard(M)}" alt="">` : ''}</span><figcaption><h2 class="h">${esc(tx(M.name))}</h2></figcaption></figure>
       <div class="ofront">
         <div class="of obj"><small>${esc(w('objective'))}</small><b>${esc(tx(M.goal))}</b><span class="kt">${IC[K[0]]}${esc(K[1 + ti])}${M.obj.time ? ` · ${fmtTime(M.obj.time)}` : ''}</span></div>
         <div class="of pay"><small>${esc(w('payout'))}</small><b class="gold">${IC.coin}${rec && rec.cleared ? payAgain(M) : payFirst(M)}</b><span>${rec && rec.cleared ? `${ti ? 'repeat' : 'again'} · ${payFirst(M)} ${ti ? 'first clear' : 'first time'}` : `${ti ? 'first clear' : 'first time'} · ${payAgain(M)} ${ti ? 'repeat' : 'again'}`}</span></div>
@@ -603,7 +623,7 @@ export function ordersScreen(ui) {
       <p class="brief">${esc(tx(M.brief))}</p>
       ${rec && rec.cleared ? `<button class="otodo-t ${todoOpen ? 'on' : ''}" data-a="otodo" aria-expanded="${todoOpen}"><i aria-hidden="true">${todoOpen ? '▾' : '▸'}</i>${ti ? 'Still open here' : 'Still to do here'}<b>${todo.length || '✓'}</b></button>${todoOpen ? `<ul class="todo">${todo.length ? todo.map((q) => `<li>${q.ic}<span>${esc(q.t)}</span></li>`).join('') : `<li class="none">${IC.star}<span>${ti ? 'Nothing. All objectives complete.' : 'Nothing at all. A clean plate.'}</span></li>`}</ul>` : ''}` : ''}
       <div class="lbl2">Difficulty</div>
-      <div class="seg" role="radiogroup" aria-label="Difficulty">${DIFFS.map((D, v) => `<button class="sg ${diff === v ? 'on' : ''}" role="radio" aria-checked="${diff === v}" data-a="odiff" data-v="${v}">${diff === v ? IC.tick : ''}${esc(tx(D[0]))}</button>`).join('')}</div>
+      <div class="seg" role="radiogroup" aria-label="Difficulty">${DIFFS.map((D, v) => `<button class="sg ${diff === v ? 'on' : ''}" role="radio" aria-checked="${diff === v}" data-a="odiff" data-v="${v}" title="${esc(tx(D[1]))}">${diff === v ? IC.tick : ''}${esc(tx(D[0]))}</button>`).join('')}</div>
       <div class="segnote">${esc(tx(DIFFS[diff][1]))}</div>
     </div>`;
   const bar = `<div class="deploybar obar">${buildSummary(s, st)}<button class="btn go" data-a="launch" ${st.valid ? '' : 'disabled'}>${esc(w('deploy'))}</button></div>`;
@@ -619,7 +639,7 @@ let topsOpen = false;
 const dot = (c) => `<i class="tdot" style="background:#${c.toString(16).padStart(6, '0')}"></i>`;
 function topsRow(s, ti) {
   const pick = cleanPick(s), cells = [];
-  for (let i = 0; i < TOP_MAX; i++) { const t = TOP_BY[pick[i]]; cells.push(t ? `<span class="tcell on" title="${esc(t.desc[ti])}">${dot(t.ic)}${esc(t.name[ti])}</span>` : `<span class="tcell">${ti ? 'empty' : 'nothing yet'}</span>`); }
+  for (let i = 0; i < TOP_MAX; i++) { const t = TOP_BY[pick[i]]; cells.push(t ? `<span class="tcell on" title="${esc(t.desc[ti])}">${dot(t.ic)}${esc(t.name[ti])}</span>` : `<span class="tcell">${ti ? 'empty' : 'free'}</span>`); }
   return `<div class="ob4"><button class="btn alt small otops ${topsOpen ? 'on' : ''}" data-a="otops" aria-expanded="${topsOpen}" title="${ti ? 'Choose up to three charges, brews and rations for this mission' : 'Choose up to three garnishes, drinks and sides for this order'}">${ti ? 'Sortie rations' : 'Table extras'} <b>${pick.length}/${TOP_MAX}</b></button>${cells.join('')}</div>`;
 }
 function topsPicker(s, ti) {
@@ -671,6 +691,7 @@ export function ordersAction(ui, a, v, t) {
   }
   if (a === 'osecond') { setSecond(app.save, +v === 1); app.applySettings(); app.saveNow(); app.audio.play('beep'); ui.renderHub(); return true; }
   if (a === 'otodo') { todoOpen = !todoOpen; app.audio.play('click'); ui.renderHub(); return true; }
+  if (a === 'ogoals') { goalsOpen = !goalsOpen; app.audio.play('click'); ui.renderHub(); return true; }
   if (a === 'odiff') { app.save.settings.diff = +v; app.applySettings(); app.saveNow(); app.audio.play('beep'); ui.renderHub(); return true; }
   if (a === 'launch') { if (t.disabled) { app.audio.play('error'); return true; } app.audio.play('buy'); return false; }
   return false;
@@ -715,6 +736,8 @@ export function installNav(ui) {
     window.addEventListener('resize', fit);
     if (ui.screen && window.MutationObserver) new MutationObserver(fit).observe(ui.screen, { childList: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', fit); // (a skin's lettering can arrive after the bar was fitted)
+    if (ui.screen && window.MutationObserver) new MutationObserver(() => requestAnimationFrame(fit)).observe(document.body, { attributes: true, attributeFilter: ['data-theme'] });
     fit(); }
   const app = ui.app, root = ui.root;
   // chart each level as it is visited: once when the battle is up, again as it comes down (who was met, what the extra turned out to be)

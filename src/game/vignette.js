@@ -423,6 +423,7 @@ export class VignetteStage {
     const wrap = document.createElement('div');
     wrap.id = 'vignette';
     wrap.innerHTML = `
+      <i class="vembers" aria-hidden="true"></i><i class="vembers far" aria-hidden="true"></i>
       <div class="vbar t"></div>
       <div class="vbar b"></div>
       <div class="vcap" aria-live="polite">
@@ -605,12 +606,12 @@ export class VignetteStage {
     }
 
     // Velvet cross-dissolve envelope between acts
-    const fadeIn = smoother(clamp(t / 2.6, 0, 1));
+    const fadeIn = smoother(clamp(t / (this.id === 'intro' ? 1.0 : 2.6), 0, 1)); // the cold open shows its first picture inside the first second
     const fadeOut = smoother(clamp((T - t) / 2.8, 0, 1));
     let cutDip = 1;
     for (let i = 1; i < this.acts.length; i++) {
       const dCut = Math.abs(t - this.acts[i].def.t0);
-      if (dCut < 1.50) cutDip = Math.min(cutDip, smoother(dCut / 1.50));
+      if (dCut < 1.15) cutDip = Math.min(cutDip, smoother(dCut / 1.15));
     }
 
     // 2. Compute Camera Framing & Macro Eye Zoom (push-in on 'intro', pull-out on 'epilogue')

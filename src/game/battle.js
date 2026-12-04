@@ -1101,7 +1101,7 @@ export class Battle {
     }
     f.beat -= dt;
     if (f.beat <= 0 && k < 1) { f.beat = 0.5 + Math.random() * 0.5; this.audio.play('glitch', { vol: 0.5 }); px.fx.glitch = Math.max(px.fx.glitch, 0.35); this.fx.shake(0.25); if (Math.random() < 0.5) this.audio.play('rumble'); }
-    if (k >= 1 && !f.done) { f.done = true; px.fx.flash = calm ? 0.12 : 0.5; this.audio.play('warn3'); }
+    if (k >= 1 && !f.done) { f.done = true; px.fx.flash = calm ? 0.12 : 0.5; px.fx.flashRaw = true; this.audio.play('warn3'); }
   }
 
   // ------------------------------------------------------------------
@@ -1269,7 +1269,7 @@ export class Battle {
       if (this.endT <= 0) {
         if (this.dyingBoss) this.dyingBoss.finish();
         this.audio.play('explode', { size: 4 });
-        px.fx.flash = 0.9; fx.shake(1);
+        px.fx.flash = 0.9; px.fx.flashRaw = true; fx.shake(1);
         this.dyingBoss = null;
         this._win();
       }

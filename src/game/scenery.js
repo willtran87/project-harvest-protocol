@@ -242,7 +242,7 @@ export function buildScenery(scene, W, C) {
     rm.count = 0; rm.renderOrder = 6; g.add(rm);
     if (U) {
       const ext = U.uExt.value;
-      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: horror ? sky.clone() : new THREE.Color(0x4fb4f0) }, uLit: U.uLit, uLitC: U.uLitC } }));
+      const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: horror ? sky.clone() : new THREE.Color(0x3fc4cc) }, uLit: U.uLit, uLitC: U.uLitC } }));
       wm.customProgramCacheKey = () => 'hp-wet-1';
       const wq = cellQuads(half + 6, (x, z) => sdf(x, z) > -0.8);
       if (wq.length) {
