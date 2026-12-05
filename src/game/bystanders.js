@@ -225,6 +225,10 @@ export class Bystanders {
   // where to go: the proper search if this pass has the time, else straight away from the trouble for now (looked at properly next pass)
   _target(a) {
     if (!this._busy()) { const tg = this._pick(a); if (tg) { a.quick = false; return tg; } }
+    return this._awayNow(a);
+  }
+  // no time for the proper search: straight away from the trouble (a.quick makes the next pass look again properly)
+  _awayNow(a) {
     a.quick = true; const u = this._away(a), W = this.W;
     for (const D of [10, 5]) { const x = a.x + u.x * D, z = a.z + u.z * D; if (!W.sdf || W.sdf(x, z) > 0.8) return { x, z, ix: 0, iz: 0, hide: 'cower' }; }
     return { x: a.x, z: a.z, ix: 0, iz: 0, hide: 'cower' };
@@ -247,7 +251,7 @@ export class Bystanders {
           let close = 1e9; for (let i = 0; i < this.nf; i++) close = Math.min(close, Math.hypot(a.x - DX[i], a.z - DZ[i]));
           a.hurry = close < RUN.bolt ? 1.4 : 1; // a hostile right behind them: faster, and look again for somewhere else
           if (a.t > RUN.runMax || (close > RUN.calmR && !a.quick && a.t > 1)) { if (a.t > RUN.runMax) { a.st = 'hid'; a.hide = 'cower'; a.calm = 0; } continue; } // (nothing near now: just get there; never run for ever)
-          if (!this._busy() && (a.quick || a.dec <= 0 || (close < RUN.bolt && a.dec <= 0.25))) { a.dec = 0.5; if (a.kind !== 'bird' && (a.quick || close < RUN.bolt || !this._clear(a.x, a.z, a.tx, a.tz, false))) { this._threat(a.x, a.z, 2); const tg = this._pick(a); if (tg) { a.quick = false; a.tx = tg.x; a.tz = tg.z; a.ix = tg.ix; a.iz = tg.iz; a.hide = tg.hide; } } }
+          if (!this._busy() && (a.quick || a.dec <= 0 || (close < RUN.bolt && a.dec <= 0.25))) { a.dec = 0.5; if (a.kind !== 'bird' && (a.quick || close < RUN.bolt || !this._clear(a.x, a.z, a.tx, a.tz, false))) { this._threat(a.x, a.z, 2); let tg = this._pick(a); if (tg) a.quick = false; else { tg = this._awayNow(a); if (Math.hypot(tg.x - a.x, tg.z - a.z) <= 2) tg = null; } /* (out of time: straight away now, looked at properly next pass; boxed in: keep going) */ if (tg) { a.tx = tg.x; a.tz = tg.z; a.ix = tg.ix; a.iz = tg.iz; a.hide = tg.hide; } } }
         } else if (st === 'hid') {
           let near = false;
           for (let i = 0; i < this.nd && !near; i++) { const rr = DF[i] === 1 ? RUN.calmR : DF[i] === 3 ? 0 : DR[i] - RUN.noiseR + 4; /* (a mark gets them out of it; it does not keep them hidden) */ if (Math.hypot(a.x - DX[i], a.z - DZ[i]) < rr || Math.hypot(a.hx - DX[i], a.hz - DZ[i]) < rr) near = true; }

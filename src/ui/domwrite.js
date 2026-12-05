@@ -14,6 +14,17 @@ export function setTransform(el, tf) {
   lastTf.set(el, tf); el.style.transform = tf;
 }
 
+/** @type {WeakMap<Element, string>} */ const lastDisp = new WeakMap();
+
+/**
+ * Set an element's display, unless it is what was last set here.
+ * @param {HTMLElement} el @param {string} d
+ */
+export function setDisplay(el, d) {
+  if (lastDisp.get(el) === d) return;
+  lastDisp.set(el, d); el.style.display = d;
+}
+
 /**
  * Take the 'hidden' class off, if it is on.
  * @param {Element} el

@@ -8,7 +8,7 @@ import './style.css';
 import './transitions.css';
 import './title.css';
 import './menu-polish.css';
-import { setTransform } from './domwrite.js';
+import { setTransform, setDisplay } from './domwrite.js';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
@@ -1275,10 +1275,10 @@ export class UI {
       this.hudEl.appendChild(el);
     }
     const gl = this._goal, p = game.player;
-    if (!gl || !p || game.state !== 'play') { el.style.display = 'none'; return; }
+    if (!gl || !p || game.state !== 'play') { setDisplay(el, 'none'); return; }
     const W = window.innerWidth, H = window.innerHeight, cx = W / 2, cy = H / 2, r = GOALPTR.size / 2;
     _v.set(gl.x, 1.5, gl.z); this.app.px.worldToScreen(_v, _s);
-    if (_s.x > 60 && _s.x < W - 60 && _s.y > 60 && _s.y < H - 60) { el.style.display = 'none'; return; }
+    if (_s.x > 60 && _s.x < W - 60 && _s.y > 60 && _s.y < H - 60) { setDisplay(el, 'none'); return; }
     const dx = _s.x - cx, dy = _s.y - cy, ang = Math.atan2(dy, dx);
     const k = Math.min((cx - GOALPTR.side) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? GOALPTR.bottom : GOALPTR.top)) / Math.max(1, Math.abs(dy))); // the hostile arrows' clamp: clear of the bars along the bottom and the panels along the top
     let ax = cx + dx * k, ay = cy + dy * k;
@@ -1294,7 +1294,7 @@ export class UI {
       }
       if (!hit) break;
     }
-    el.style.display = 'block';
+    setDisplay(el, 'block');
     setTransform(el.firstChild, `rotate(${Math.round(ang * 100) / 100}rad) translateX(${r + 1}px)`);
     { const far = Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m'; if (el.lastChild.textContent !== far) el.lastChild.textContent = far; }
     setTransform(el, `translate(${Math.round(ax - r)}px, ${Math.round(ay - r)}px)`);

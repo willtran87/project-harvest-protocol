@@ -134,6 +134,7 @@ class App {
   /** @type {boolean} */ _bootHold = false;
   /** @type {Promise<void> | null} */ _bootReady = null;
   /** @type {Promise<void> | null} */ _introWarm = null;
+  /** @type {Promise<void> | null} */ _bootMounted = null; // the prologue's stage is up (playVignette at boot)
   /** @type {number} */ slipT = 0;
   /** @type {number} */ slip = 0;
   /** @type {number} */ slipLen = 1;
@@ -552,6 +553,7 @@ class App {
       ? Promise.resolve(mount(_vigMod.VignetteStage))
       : loadVignetteStage(id).then(mount).catch((e) => { report('vignette:load', e); if (onDone) onDone(); });
     if (atBoot) {
+      this._bootMounted = mounted.then(() => {});
       // the stage stands, then the title warm-up it starts (`_introWarm`, set by _startIntroPrewarm) runs behind the card
       this._bootReady = mounted.then(() => { if (this._introWarm) return this._introWarm; }).finally(() => {
         if (this._bootHold) { this._bootHold = false; this.last = performance.now(); }
@@ -1189,7 +1191,12 @@ const dismissBoot = () => {
   setTimeout(() => { loadBattleDeps().catch(() => {}); }, 900);
 };
 if (app && app._bootReady) {
-  Promise.race([app._bootReady, new Promise((r) => setTimeout(r, 3500))]).finally(dismissBoot);
+  const after = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+  // The warm-up behind the card is given 3.5 s. A prologue whose code is still downloading then keeps the card (and its
+  // bar) up rather than leaving a dark screen, for up to 15 s in all so a stuck download cannot hold the game.
+  Promise.race([app._bootReady, after(3500)])
+    .then(() => (app.state === 'vignette' && !app.vignette && app._bootMounted ? Promise.race([app._bootMounted, after(11500)]) : undefined))
+    .finally(dismissBoot);
 } else {
   dismissBoot();
 }

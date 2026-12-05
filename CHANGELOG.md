@@ -33,8 +33,16 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
 - **Hub shown before the prologue on first load:** on a real host the boot card left at once and the kitchen hub was
   drawn for a second or more before the prologue, because the card's wait (`_bootReady`) was only created once the
   prologue's separately loaded code had arrived. `playVignette` now holds the card until the stage stands and the title
-  warm-up behind it is done (still capped at 3.5 s), and nothing is drawn while a stage is loading (`main.js`). Local
-  hosts never showed it: there `DEBUG` loads every stage before the game starts, which is also why no test caught it.
+  warm-up behind it is done (still capped at 3.5 s), and nothing is drawn while a stage is loading (`main.js`). A
+  prologue still downloading at 3.5 s keeps the card up until its stage stands (15 s at most) rather than leaving a dark
+  screen. Local hosts never showed it: there `DEBUG` loads every stage before the game starts, which is also why no test
+  caught it.
+- **Bystanders out of time on a re-check:** a bystander whose route had turned unsafe while the pass was out of time kept
+  running at the old target for up to half a second; it now heads straight away at once and looks properly next pass.
+  Heap pacing also stops at the end of a mission, so it never runs during the victory scene, and the goal pointer no
+  longer rewrites its `display` every frame.
+- **New games start with 5000 coins** (was 300; `freshSave` in `core/save.js`, which also covers an empty slot and a
+  save repaired after corruption).
 - **Level tour stall:** the market boss name card's cream border on a zero-height bar stalled the first paint about
   60 ms; the inset card's bar is now drawn without it (`ui/story.css`).
 

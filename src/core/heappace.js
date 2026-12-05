@@ -73,7 +73,7 @@ export function startHeapPace(app) {
     const b = app.battle;
     if (app.state !== 'battle' || !b || app.paused) return;
     if (b !== forBattle) { forBattle = b; lastAt = now - EVERY_MS + FIRST_MS; }
-    if ((b.state === 'won' || b.state === 'lost') && b !== endedFor) { endedFor = b; if (now - lastAt > END_GAP_MS) nudge(); return; }
+    if (b.state === 'won' || b.state === 'lost') { if (b !== endedFor) { endedFor = b; if (now - lastAt > END_GAP_MS) nudge(); } return; } // (one at the end, then none through the victory scene)
     if (now - lastAt >= EVERY_MS) nudge();
   };
   setInterval(tick, 250);
