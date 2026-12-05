@@ -29,13 +29,14 @@ export const RUN = {
   speed: { folk: 6, kid: 6.4, dog: 9.5, cat: 10, bird: 11 },
   runMax: 14,      // seconds running before they give up and cower where they are
   maxDanger: 160,  // danger points kept per pass (shots are sampled past this)
-  lines: 10,       // straight lines checked per pass at most (each is a walk over the level's obstacles); the rest wait a pass
+  lines: 14,       // straight lines checked per pass at most (each is a walk over the level's obstacles); the rest wait a pass
   passMs: 1,       // ...and no new decision once a pass has taken this long (milliseconds)
   keep: 14,        // a refuge is never closer than this to a hostile
   lane: 9,         // ...nor this close to the line from a hostile to the player's frame
 };
 
 const H = Math.PI / 2;
+const OFFS = [0, 0.8, -0.8, 1.5, -1.5, 2.3, -2.3]; // turns off "straight away from it" tried when no refuge will do (radians)
 const FACE = { folk: 0, kid: 0, dog: -H, cat: -H, bird: -H }; // which way each model's nose points
 const YELP = ['Eek!', 'Oh my!', 'Yikes!', 'Eep!', 'Oh no!', 'Mind out!', '!'];
 const ANIMAL = { dog: 'Yip yip!', cat: 'Mrrow!', bird: 'Coo!' };
@@ -136,7 +137,8 @@ export class Bystanders {
       const k = ++c.k, off = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.8, tg = c.tg, px = -(tg.z - c.z0), pz = tg.x - c.x0, l = Math.hypot(px, pz) || 1;
       return { x: tg.x + (px / l) * off, z: tg.z + (pz / l) * off, ix: tg.ix + (px / l) * off * 0.5, iz: tg.iz + (pz / l) * off * 0.5, hide: tg.hide };
     }
-    const tg = this._choose(a); it._pick = { pass: this.passes, x0: a.x, z0: a.z, tg, k: 0 }; return tg;
+    const tg = this._choose(a); if (!tg) return null; // (the pass ran out of time part way through the search: asked again next pass)
+    it._pick = { pass: this.passes, x0: a.x, z0: a.z, tg, k: 0 }; return tg;
   }
 
   // is the straight line from a to b walkable, and clear of every hostile (and the player)?
@@ -175,8 +177,11 @@ export class Bystanders {
     }
     for (const q of top) if (this._clear(a.x, a.z, q.x, q.z, false)) return { x: q.x, z: q.z, ix: q.ix, iz: q.iz, hide: q.hide };
     const u = this._away(a); // nowhere good: straight away from it, a little to either side, as far as the line is clear
-    for (const lane of [true, false]) for (const D of [16, 8]) for (const off of [0, 0.8, -0.8, 1.5, -1.5]) { // (first only where the fight is not headed)
-      if (this._busy()) return { x: a.x, z: a.z, ix: 0, iz: 0, hide: 'cower' };
+    // (out of time is not cornered: it used to answer "cower where they are", which swapped a good run for standing still a few
+    // metres from a hostile whenever a pass was busy. No answer now, and whoever asked keeps going and asks again. The wider
+    // turns are for someone standing between the hostiles and the player's frame, where "away" points at one or the other.)
+    for (const lane of [true, false]) for (const D of [16, 8]) for (const off of OFFS) { // (first only where the fight is not headed)
+      if (this._busy()) return null;
       const c = Math.cos(off), s = Math.sin(off), vx = u.x * c - u.z * s, vz = u.x * s + u.z * c, x = a.x + vx * D, z = a.z + vz * D;
       if (lane ? this._lane(x, z) : Math.abs(off) > 1) continue; if (this._clear(a.x, a.z, x, z, false)) return { x, z, ix: 0, iz: 0, hide: 'cower' };
     }
@@ -219,7 +224,7 @@ export class Bystanders {
   _busy() { return this.budget <= 0 || performance.now() - this.t0 > RUN.passMs; }
   // where to go: the proper search if this pass has the time, else straight away from the trouble for now (looked at properly next pass)
   _target(a) {
-    if (!this._busy()) { a.quick = false; return this._pick(a); }
+    if (!this._busy()) { const tg = this._pick(a); if (tg) { a.quick = false; return tg; } }
     a.quick = true; const u = this._away(a), W = this.W;
     for (const D of [10, 5]) { const x = a.x + u.x * D, z = a.z + u.z * D; if (!W.sdf || W.sdf(x, z) > 0.8) return { x, z, ix: 0, iz: 0, hide: 'cower' }; }
     return { x: a.x, z: a.z, ix: 0, iz: 0, hide: 'cower' };
@@ -242,7 +247,7 @@ export class Bystanders {
           let close = 1e9; for (let i = 0; i < this.nf; i++) close = Math.min(close, Math.hypot(a.x - DX[i], a.z - DZ[i]));
           a.hurry = close < RUN.bolt ? 1.4 : 1; // a hostile right behind them: faster, and look again for somewhere else
           if (a.t > RUN.runMax || (close > RUN.calmR && !a.quick && a.t > 1)) { if (a.t > RUN.runMax) { a.st = 'hid'; a.hide = 'cower'; a.calm = 0; } continue; } // (nothing near now: just get there; never run for ever)
-          if (!this._busy() && (a.quick || a.dec <= 0 || (close < RUN.bolt && a.dec <= 0.25))) { a.dec = 0.5; if (a.kind !== 'bird' && (a.quick || close < RUN.bolt || !this._clear(a.x, a.z, a.tx, a.tz, false))) { this._threat(a.x, a.z, 2); const tg = this._pick(a); a.tx = tg.x; a.tz = tg.z; a.ix = tg.ix; a.iz = tg.iz; a.hide = tg.hide; } }
+          if (!this._busy() && (a.quick || a.dec <= 0 || (close < RUN.bolt && a.dec <= 0.25))) { a.dec = 0.5; if (a.kind !== 'bird' && (a.quick || close < RUN.bolt || !this._clear(a.x, a.z, a.tx, a.tz, false))) { this._threat(a.x, a.z, 2); const tg = this._pick(a); if (tg) { a.quick = false; a.tx = tg.x; a.tz = tg.z; a.ix = tg.ix; a.iz = tg.iz; a.hide = tg.hide; } } }
         } else if (st === 'hid') {
           let near = false;
           for (let i = 0; i < this.nd && !near; i++) { const rr = DF[i] === 1 ? RUN.calmR : DF[i] === 3 ? 0 : DR[i] - RUN.noiseR + 4; /* (a mark gets them out of it; it does not keep them hidden) */ if (Math.hypot(a.x - DX[i], a.z - DZ[i]) < rr || Math.hypot(a.hx - DX[i], a.hz - DZ[i]) < rr) near = true; }

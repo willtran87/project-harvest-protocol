@@ -8,6 +8,7 @@ import './style.css';
 import './transitions.css';
 import './title.css';
 import './menu-polish.css';
+import { setTransform } from './domwrite.js';
 import * as THREE from 'three';
 import { Theme, tx, w } from '../core/theme.js';
 import { PARTS, PART_LIST, computeStats, weaponDps, extSlots } from '../mech/parts.js';
@@ -1227,10 +1228,12 @@ export class UI {
       const a = A[i], t = list[i];
       if (!t) { if (!a.classList.contains('hidden')) a.classList.add('hidden'); continue; }
       const dx = t.x - cx, dy = t.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? 150 : 84)) / Math.max(1, Math.abs(dy))); // kept clear of the bars along the bottom and the panels along the top
-      a.className = 'tarrow' + (t.boss ? ' boss' : t.near ? ' near' : '') + (t.big ? ' big' : '');
+      const cls = 'tarrow' + (t.boss ? ' boss' : t.near ? ' near' : '') + (t.big ? ' big' : '');
+      if (a.className !== cls) a.className = cls;
       let ax = cx + dx * k, ay = cy + dy * k;
       if (ax < 390 && ay < 170) ay = 176; else if (ax > W - 210 && ay < 250) ax = W - 216; // never drawn over the objective panel or the map
-      a.style.transform = `translate(${Math.round(ax)}px, ${Math.round(ay)}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+      const tf = `translate(${Math.round(ax)}px, ${Math.round(ay)}px) translate(-50%, -50%) rotate(${Math.round(Math.atan2(dy, dx) * 100) / 100}rad)`;
+      setTransform(a, tf);
     }
   }
   // A small top-down image of the level: where the ground is, tinted by district.
@@ -1292,8 +1295,9 @@ export class UI {
       if (!hit) break;
     }
     el.style.display = 'block';
-    el.firstChild.style.transform = `rotate(${ang}rad) translateX(${r + 1}px)`; el.lastChild.textContent = Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m';
-    el.style.transform = `translate(${Math.round(ax - r)}px, ${Math.round(ay - r)}px)`;
+    setTransform(el.firstChild, `rotate(${Math.round(ang * 100) / 100}rad) translateX(${r + 1}px)`);
+    { const far = Math.round(Math.hypot(gl.x - p.x, gl.z - p.z)) + ' m'; if (el.lastChild.textContent !== far) el.lastChild.textContent = far; }
+    setTransform(el, `translate(${Math.round(ax - r)}px, ${Math.round(ay - r)}px)`);
   }
   _drawMap(game) {
     const g = this.h.map, S = g.canvas.width, c = S / 2, px = this.app.px, p = game.player, ti = Theme.idx;
@@ -1640,8 +1644,11 @@ export class UI {
         const hw = Math.min(170, (f.txt ? f.txt.length : 8) * 6 + 8), hh = 14;
         for (const b of this._gpR) { if (_s.x + hw < b.left || _s.x - hw > b.right || _s.y + hh < b.top || _s.y - hh > b.bottom) continue; const up = b.top - hh - _s.y, dn = b.bottom + hh - _s.y, lf = b.left - hw - _s.x, rt = b.right + hw - _s.x, m = Math.min(-up, dn, -lf, rt); if (m === dn) _s.y += dn; else if (m === -up) _s.y += up; else if (m === -lf) _s.x += lf; else _s.x += rt; }
       }
-      f.d.style.transform = `translate(${Math.round(_s.x)}px, ${Math.round(_s.y)}px) translate(-50%, -50%) scale(${k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))})`;
-      f.d.style.opacity = f.life < 0.2 ? f.life / 0.2 : 1;
+      // Written only when it changes (every style write leaves page-side garbage even when the value is the same): scale in hundredths, fade in twentieths.
+      const tf = `translate(${Math.round(_s.x)}px, ${Math.round(_s.y)}px) translate(-50%, -50%) scale(${Math.round((k < 0.15 ? 0.6 + (k / 0.15) * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))) * 100) / 100})`;
+      if (f.tf !== tf) { f.tf = tf; f.d.style.transform = tf; }
+      const op = f.life < 0.2 ? Math.round((f.life / 0.2) * 20) / 20 : 1;
+      if (f.op !== op) { f.op = op; f.d.style.opacity = String(op); }
     }
   }
 }

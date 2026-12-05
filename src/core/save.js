@@ -47,7 +47,7 @@ const DEFAULT_SETTINGS = { volume: 0.7, music: 0.6, fx: 0.7, rows: 720, shake: 1
 export function freshSave() {
   return {
     v: SAVE_VERSION,
-    scrap: 300,
+    scrap: 5000,
     owned: [...new Set([...STARTER_OWNED, DEFAULT_PILOT])],
     pilot: DEFAULT_PILOT,
     exts: [],

@@ -26,7 +26,7 @@ npm install
 npm run dev        # http://127.0.0.1:5199
 npm run build      # static build in dist/
 npm run lint       # syntax, swallowed-comment, debug-global, hot-loop, and WebGL/PointLight budget checks
-npm run typecheck  # TypeScript checkJs pass over all 299 JS/MJS files and data contracts
+npm run typecheck  # TypeScript checkJs pass over all 306 JS/MJS files and data contracts
 npm run test:quick # fast Node checks without Playwright (~2 min)
 npm test           # the fast suite (build first; set HP_DIST=<dir> to test another build folder)
 npm run test:long  # the nightly set: full attachment audit, seeded layouts, full browser suite
@@ -142,9 +142,11 @@ conventions.
   and armour (`tough.js`), story script, journal reels/notes/dossiers and bestiary (`journal-data.js`, `bestiary-*.js`),
   surges, border themes, vignettes (`vignettes.js`).
 - `src/ui/`: DOM interface — title and settings, mission loading card (`loading.js`), the build screen (`hangar-ui.js`,
-  `hangar-tradeoffs.js`), the mission list (`orders.js`), the campaign journal & bestiary (`journal.js`,
-  `journal-bestiary.js`), dialogue and portraits, the in-battle display (`hudx.js`, `bossbar.js`, `squadmark.js`,
-  `marklabels.js`), results, and the fault notices (`faultui.js`).
+  `hangar-tradeoffs.js`), the mission list (`orders.js`, with its level plan `orders-map.js` and postcard picture
+  `orders-postcard.js`), the campaign journal & bestiary (`journal.js`, `journal-bestiary.js`), dialogue and portraits,
+  the in-battle display (`hudx.js`, `bossbar.js`, `squadmark.js`, `marklabels.js`, with label layout in `tagboxes.js`,
+  one talking panel at a time in `talkturn.js`, and write-on-change helpers in `domwrite.js`), results, the fault notices
+  (`faultui.js`), and the menu presentation rules from the visual polish passes (`menu-polish.css`).
 - `src/types/`: ambient `HP.*` type declarations (`*.d.ts`) verified by `npm run typecheck` and `tests/types/contracts.mjs`.
 - `src/core/audio.js`, `audio-score.js`, `audio-voices.js`: synthesised SFX, per-weapon Market/War voices, and generative
   stereo music/ambience; there are no audio files.
@@ -152,6 +154,8 @@ conventions.
 - `src/core/three-patches.js`: every change made to three.js itself, pinned to its version, with a boot self-test.
 - `src/core/save.js`: the save shape, its migrations, slots, export and import.
 - `src/core/warm.js`, `warmcss.js`, `slices.js`: load-time shader/asset/CSS warm-up and sliced background frame work.
+- `src/core/heappace.js`: keeps the browser's memory collections short and regular during a mission (every 10 s and at
+  its end), so the long one never lands mid-fight or on the results card.
 
  Combat, AI, and staging modules, by what they own: `director.js` and `arrival.js` (pacing, garrisons, unfold protection),
 `entries.js` / `entries-kit.js` / `entries-sky.js` / `entries-veh.js` / `entries-level.js` / `entries-story.js` /
@@ -179,8 +183,8 @@ The rest, by folder:
   directional armour, and stun/stagger tables), `borders.js` (what stands beyond each level's edge), `minicalls.js`
   (mini-boss callouts), `bestiary-data.js` / `bestiary-visitors.js` / `bestiary-late.js` / `bestiary-guards.js` /
   `bestiary-bosses.js` / `bestiary-tactics.js` (discovery-gated 76-entry Guest Book / Threat Index).
-- `src/game/`: `world-shapes.js`, `arenas.js`, `places.js`, `props.js`, `landmarks.js`, `scenery.js`, `structures.js`, `cozy.js` (what a
-  level is made of and dressed with), `level.js`, `content.js`, `events.js`, `machines.js`, `zones.js` (set pieces,
+- `src/game/`: `world-shapes.js`, `arenas.js`, `places.js`, `props.js`, `landmarks.js`, `scenery.js`, `structures.js`, `setdress.js`, `cozy.js`
+  (what a level is made of and dressed with), `level.js`, `content.js`, `events.js`, `machines.js`, `zones.js` (set pieces,
   side tasks, events and hazards, usable machines, ground zones and drops), `destruct.js` (hull and collapse for
   everything in a level), `combat.js`, `target-grid.js`, `enemyproj.js`, and `melee.js` (projectiles, shells, 8m spatial
   target hash, interactive hostile ordnance, pickups, close-quarters strikes), `munitions.js`, `speciesfx.js`, `cues.js`,
@@ -220,7 +224,7 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | Script | What it checks | Time |
 |---|---|---|
 | `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, still-life hot loops, WebGLRenderer & `PointLight` caps | ~5 s |
-| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 299 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
+| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 306 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
 | `save-migration.test.mjs`, `input-binds.test.mjs`, `report-slices.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules; fault circuit-breaker & frame-slice scheduler | < 1 s |
 | `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
 | `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |

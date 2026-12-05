@@ -9,7 +9,7 @@ mantles, 38 zero-weight hats & 41 kinetic banners + 12 Signature Outfit Duos (`5
 Photo Mode, interactive hostile ordnance, Giraffe boss overhaul, chiaroscuro campaign chapters, Hub Journal + 76-entry
 Guest Book / Threat Index bestiary, Hub tradeoff previews, stereo score/voices, War Frame Bay, Title/Hub/vignette perf
 budgets & lazy bundle chunking, `main.js` / `enemy-defs` / `world-shapes` / `target-grid` modular splits, fast
-software-GL CI + nightly `long` suite, and 100% `checkJs` across all 299 `.js`/`.mjs` files).
+software-GL CI + nightly `long` suite, and 100% `checkJs` across all 306 `.js`/`.mjs` files).
 
 ## Known gaps accepted for now
 
@@ -17,6 +17,12 @@ software-GL CI + nightly `long` suite, and 100% `checkJs` across all 299 `.js`/`
   range.
 - Formations still read poorly up close: a line seen side-on stacks into a column. Next steps would be a brace pose for
   shield bearers or a floor outline of the formation.
+- Frame budget not yet signed off on a quiet machine after the 2026-12-04 freeze fixes. One `npm run test:perf` run
+  had a single 1355 ms frame in the war layer (mission 1, `HP_SEED=1`, 'ways' phase at 47.4 s) with about 11 ms of
+  drawing and no compile; four reruns with the same seed never went over 50 ms (worst 37–50 ms), and two of them failed
+  only on a median of 17.1–17.3 ms. The machine was busy with other work, so the cause is unproven: rerun when it is
+  quiet. `core/heappace.js` relies on how Chrome's V8 schedules collections and turns itself off if that stops working;
+  recheck it after a Chrome or Playwright upgrade (a 240 s mission should show no collection over about 15 ms).
 - Boss missions (`m5`, `m10`) are easier than the regular missions around them because bosses were left untouched by the
   ordinary-hostile toughness pass (documented in `tests/balance-sim.mjs`).
 

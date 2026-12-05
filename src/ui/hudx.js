@@ -17,6 +17,7 @@ import { SquadMark } from './squadmark.js';
 import { MarkLabels } from './marklabels.js';
 import { tagBox, setBox, liftClear, floatSize, slotFloat } from './tagboxes.js';
 import { TURN, mayBanner, wingAsk, wingTick, wingYield, tipHeld } from './talkturn.js';
+import { setTransform, unhide } from './domwrite.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (a, b) => (Theme.idx ? b : a);
@@ -373,7 +374,7 @@ export class HudX {
       else if (p.overheated) txt = tx(['Too hot!', 'OVERHEAT']);
       else if ((p.stunT || 0) > 0.1) txt = tx(['Dizzy', 'STUNNED']);
       if (V3) { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); setBox(this.stR, S3.x, S3.y, 130, 24); } /* the tag's place is kept clear of floats even while it is empty: it may fill a frame later */
-      if (S && V3) { if (!txt) { this.stB.on = false; if (!S.classList.contains('hidden')) S.classList.add('hidden'); } else { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); setBox(this.stB, S3.x, S3.y, txt.length * 9.5 + 22, 24); S.classList.remove('hidden'); if (S.textContent !== txt) S.textContent = txt; S.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`; } }
+      if (S && V3) { if (!txt) { this.stB.on = false; if (!S.classList.contains('hidden')) S.classList.add('hidden'); } else { V3.set(p.x, 4.2 + (p.gy || 0) + (p.y || 0), p.z); this.app.px.worldToScreen(V3, S3); setBox(this.stB, S3.x, S3.y, txt.length * 9.5 + 22, 24); unhide(S); if (S.textContent !== txt) S.textContent = txt; setTransform(S, `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`); } }
     }
     // the minimap grows while Tab is held, or stays large with M
     if (inp.hit('KeyM')) { st.bigMap = st.bigMap ? 0 : 1; document.body.classList.toggle('bigmap', !!st.bigMap); if (this.app.saveSoon) this.app.saveSoon(); else if (this.app.saveNow) this.app.saveNow(); }
@@ -414,7 +415,7 @@ export class HudX {
     { const R = this.ui._gpR; if (R) for (let i = 0; i < R.length; i++) if (S3.x > R[i].left - 30 && S3.x < R[i].right + 30 && S3.y > R[i].top && S3.y - 44 < R[i].bottom) { hide(); return; } } /* nor across a HUD panel */
     m.t -= dt;
     { const w = String(m.name).length * 8.6 + 26; S3.y -= liftClear(S3.x, S3.y, w, 46, this.fixed, 1); setBox(this.mkB, S3.x, S3.y, w, 46); } /* the nameplate stands above the frame's status tag, never across it */
-    el.classList.remove('hidden'); if (el.lastChild && el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; el.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
+    unhide(el); if (el.lastChild && el.lastChild.textContent !== m.name) el.lastChild.textContent = m.name; setTransform(el, `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`);
   }
 
   // ---- first steps and one-time moments ----

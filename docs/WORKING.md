@@ -64,6 +64,11 @@ On localhost (or with `?debug`) the page exposes `window.__hp`:
   `tests/bot/bossbot.js` (careful and `PROFILE=typical` readers, `still`, `blind`, `FULL=1` for a whole mission,
   `KIT=`, `DIFF=`). They read telegraphs perfectly, so real players take more damage than they do.
 - Look at captures of anything visual yourself (stepped frames at the game camera, both layers), then delete them.
+- Debug mode (localhost, `?debug`) loads every story stage before the game starts, and automation (`navigator.webdriver`)
+  skips the prologue unless `?intro=1`. Boot and first-load timing therefore differs from the published site. To see
+  what a player sees, serve a build under another host name (Chromium `--host-resolver-rules=MAP game.test 127.0.0.1`),
+  open it with `?intro=1`, and record frames from the start (CDP `Page.startScreencast`). A screenshot waits for a free
+  main thread, so it misses what is shown while the page is busy.
 
 ## Performance
 

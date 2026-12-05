@@ -6,6 +6,7 @@
 import { Theme, tx } from '../core/theme.js';
 import { guardUp } from '../game/armour.js';
 import { liftClear, setBox } from './tagboxes.js';
+import { setTransform, unhide } from './domwrite.js';
 
 export const SQM = { max: 2, near: 30, every: 0.2, min: 3 }; // chips at once; reach from the player; seconds between refreshes; smallest squad worth a chip
 const SHAPE = { wall: 'wall', line: 'line', hunters: 'hunt', pack: 'pack', nest: 'nest', battery: 'batt', cell: 'cell' }; // template -> icon drawn in css (hud.css .sqm i.*); anything else is the plain diamond
@@ -57,7 +58,7 @@ export class SquadMark {
         E.ld.className = s.leader ? (s.guard ? 'ld gd' : 'ld') : 'ld off'; E.ld.textContent = s.leader ? tx(['Flag', 'LEAD']) : tx(['No flag', 'NO LEAD']);
       }
       if (B) { const w = s.name.length * 8 + Math.min(8, s.total) * 8 + 96; S3.y -= liftClear(S3.x, S3.y, w, 24, this.hx.fixed, 2); if (i) S3.y -= liftClear(S3.x, S3.y, w, 24, this.hx.sqB, i); setBox(B, S3.x, S3.y, w, 24); } /* above the status tag, a nameplate and the other chip, never across them (tagboxes.js) */
-      E.d.classList.remove('hidden'); E.d.style.transform = `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`;
+      unhide(E.d); setTransform(E.d, `translate(${Math.round(S3.x)}px, ${Math.round(S3.y)}px) translate(-50%, -100%)`);
     }
   }
 }

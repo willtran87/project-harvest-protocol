@@ -26,6 +26,7 @@ import { Fx } from './gfx/fx.js';
 import { warm } from './core/warm.js';
 import { warmCss } from './core/warmcss.js';
 import { slices } from './core/slices.js';
+import { startHeapPace } from './core/heappace.js';
 import { ENEMY_DEFS, MINIBOSSES } from './data/enemy-defs.js';
 import { HORDES, NESTS } from './data/hordes.js';
 import { MINI_CALLS } from './data/minicalls.js';
@@ -132,6 +133,7 @@ class App {
   /** @type {boolean} */ _hangarWarming = false;
   /** @type {boolean} */ _bootHold = false;
   /** @type {Promise<void> | null} */ _bootReady = null;
+  /** @type {Promise<void> | null} */ _introWarm = null;
   /** @type {number} */ slipT = 0;
   /** @type {number} */ slip = 0;
   /** @type {number} */ slipLen = 1;
@@ -536,13 +538,25 @@ class App {
     this.titleFade = 1;
     this.state = 'vignette';
     this.ui.hideHud();
+    // At boot the boot card must wait for the stage: its code is a separate download, and main.js only waits on a
+    // `_bootReady` that exists when it looks (once the constructor returns). Without this the card went at once and the
+    // hub was drawn for a second or more before the prologue on a real host (local hosts load the stage up front: DEBUG).
+    const atBoot = !this._bootReady && typeof document !== 'undefined' && !!document.getElementById('boot');
+    if (atBoot) this._bootHold = true;
     const mount = (VStage) => {
       if (gen !== this._prewarmGen || this.state !== 'vignette') return;
       this.vignette = new VStage(this, id, () => { this.vignette = null; if (onDone) onDone(); }, opts);
       if (opts && opts.prewarmTitle && !this.hold) this._startIntroPrewarm();
     };
-    if (_vigMod && _vigMod.isStillLifeChapterLoaded(id)) mount(_vigMod.VignetteStage);
-    else loadVignetteStage(id).then(mount).catch((e) => { report('vignette:load', e); if (onDone) onDone(); });
+    const mounted = _vigMod && _vigMod.isStillLifeChapterLoaded(id)
+      ? Promise.resolve(mount(_vigMod.VignetteStage))
+      : loadVignetteStage(id).then(mount).catch((e) => { report('vignette:load', e); if (onDone) onDone(); });
+    if (atBoot) {
+      // the stage stands, then the title warm-up it starts (`_introWarm`, set by _startIntroPrewarm) runs behind the card
+      this._bootReady = mounted.then(() => { if (this._introWarm) return this._introWarm; }).finally(() => {
+        if (this._bootHold) { this._bootHold = false; this.last = performance.now(); }
+      });
+    }
   }
   _warmHangarAsync() {
     if (!this.hangar || this.hangar._compiled || this._hangarWarming || !this.px || !this.px.compileSceneAsync) return Promise.resolve();
@@ -661,7 +675,7 @@ class App {
         this.last = performance.now();
       }
     });
-    if (atBoot) this._bootReady = p;
+    if (atBoot) this._bootReady = this._introWarm = p;
   }
   gotoTitle(opts) {
     const fromIntro = !!(opts && opts.fromIntro), returning = !fromIntro && !!(opts && opts.returning);
@@ -1151,6 +1165,8 @@ class App {
       if (b.cine && b.cine.want && this.state === 'battle' && (b.cine.wantF = (b.cine.wantF ?? 6) - 1) <= 0) { b.cine.wantF = undefined; this._grab(b.cine); }
     } else if (this.state === 'battle' || this.state === 'result' || this.state === 'reveal') {
       // Battle was torn down behind an opaque door transition; gotoHub completes the swap on the next frame.
+    } else if (this.state === 'vignette') {
+      slices.run(); // the stage's code is still on its way (playVignette): draw nothing rather than the hub behind it
     } else {
       stepHubAndTitleView(this, dt);
     }
@@ -1177,6 +1193,8 @@ if (app && app._bootReady) {
 } else {
   dismissBoot();
 }
+// keeps the browser's large memory collections small and regular during a mission (core/heappace.js)
+if (app) startHeapPace(app);
 // build id and credits, bottom-left of the title and pause screens
 if (app) buildTag(typeof __BUILD__ !== 'undefined' ? __BUILD__ : null, () => app.state === 'title' || (app.paused && app.state === 'battle'));
 

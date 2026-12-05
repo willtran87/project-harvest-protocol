@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Theme, tx } from '../core/theme.js';
 import { MARK_NEAR } from '../game/marks.js';
 import { tagBox, setBox, liftClear, overRect } from './tagboxes.js';
+import { setTransform, unhide } from './domwrite.js';
 
 // in a fight (a boss is up, or a hostile is awake within fightR metres; looked at every `every` seconds) the screen is busy:
 // at most fightMax labels, and a usable thing is named only from nearFight metres
@@ -87,7 +88,7 @@ export class MarkLabels {
       if (!off && rects) for (let k = 0; k < rects.length; k++) if (overRect(B, rects[k])) { off = true; break; }
       if (off !== el.classList.contains('off')) el.classList.toggle('off', off);
       if (off) B.on = false; // (a faded label holds no room: nothing is stacked over a gap)
-      el.classList.remove('hidden'); el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+      unhide(el); setTransform(el, `translate(${x}px, ${y}px) translate(-50%, -100%)`);
       shown++;
     }
     for (let i = shown; i < all; i++) { const el = this.els[i]; if (!el.classList.contains('hidden')) el.classList.add('hidden'); }

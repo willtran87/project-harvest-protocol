@@ -69,7 +69,8 @@ body.breaking #hud, body.breaking #banner, body.breaking #floats, body.breaking 
 body.flyover #hud, body.flyover #floats { opacity: 0; pointer-events: none; }
 
 /* boss cards: a strip along the bottom with a portrait inset of the boss, so neither the player nor the boss is covered */
-#cine.inset .bar.t { height: 0 !important; }
+/* (no border either: the market layer's cream rule on a bar of no height cost one 60 ms frame the first time it was drawn) */
+#cine.inset .bar.t { height: 0 !important; border: 0 !important; }
 #cine.inset .card { top: auto; bottom: 12vh; left: 4vw; right: auto; transform: none; text-align: left; display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; max-width: 62vw; }
 #cine.inset .card .cn { font-size: clamp(18px, 2.6vw, 34px); }
 #cine.inset .card .cs { grid-column: 2; }

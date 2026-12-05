@@ -30,7 +30,11 @@ level setup still running during the opening fly-over. Each rule below is enforc
 6. **No whole-scene walks during play.** `scene.traverse` over the level, or a loop over every obstacle, belongs at load or
    on a timer of a second or more with a hard time cap. Per-frame work is proportional to what is on screen.
 7. **No per-frame garbage in hot loops.** No `new Vector3()`, array literals, closures or `.map/.filter` chains inside update
-   loops that run per unit per frame; reuse module-level scratch objects.
+   loops that run per unit per frame; reuse module-level scratch objects. The same holds for the page: write an element's
+   style, class or text only when the value changes (`src/ui/domwrite.js`), because every write leaves browser-side
+   garbage even when it sets what is already there. What remains is kept small and regular by `src/core/heappace.js`,
+   which has Chrome do an ordinary collection every 10 s of a mission and once at its end, so the long (70-100 ms)
+   "memory reducer" collection never comes due mid-fight or on the results card. Read its header before changing it.
 8. **Repeated queries are cached per frame.** Ground height, line of sight, screen position and nearest-target lookups are
    computed once per unit per frame, not once per caller.
 9. **Navigation rebuilds are budgeted.** A flow-field or nav rebuild is requested, coalesced, and run in slices; never run

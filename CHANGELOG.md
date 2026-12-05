@@ -6,6 +6,38 @@ Newest first. Version numbers follow `package.json`; the build id on the title s
 
 Everything since the first public build (`f10d02f`). Grouped by the rounds the work was done in.
 
+### Visual polish passes and freeze fixes (after `bf656e8`)
+- **Polish pass 1 (`7da872d`, `cf89708`), from a per-area visual review of both layers:** smoke puffs capped near the
+  player, thinner overlapping telegraphs, lighter war lane fills; rewritten world labels with screen boxes so they lift
+  clear of each other and the HUD (`ui/tagboxes.js`) and one talking panel at a time (`ui/talkturn.js`); lower market
+  bloom, brighter hostile fill with a rim, new palettes for docks, kitchen, peak, patio and vault; a set dressing module
+  built at load (`game/setdress.js`); compact hangar stats, mission tiles and level plan (`ui/orders-map.js`), results
+  ticket, journal and title card (`ui/menu-polish.css`); the goal pointer's distance label kept off the HUD panels.
+- **Polish pass 2 (`5e8e5cf`):** drop-pod panels no longer stretch to about 10 m (the floor-separation pass skipped
+  nothing, including tiny-scale warm-up copies: `game/overlaybias.js`); overlapping ground marks merge into one outline,
+  bright bursts near the player are capped, war ring and wedge fills darker, flashes and colour fringing clamped (story
+  white-outs exempt), Mirage drawn as a rim figure; two world labels at most in a fight, usable things named only up
+  close, boss panel parts fold to one row; mission 2 market palette and dock dressing, mission 4 boss floor, fog bands
+  and floor marks in empty war ground; a postcard picture of the selected level on the missions screen
+  (`ui/orders-postcard.js`), grouped hangar parts list, journal film-strip thumbnails, loading map placeholder, folded
+  reward chips, quicker prologue opening.
+- **Bystanders:** a bystander whose cover search runs out of its per-frame time now keeps running and searches again on
+  the next pass, instead of cowering in the open (sometimes a few metres from a hostile); the search also tries two
+  wider escape turns and checks more lines per pass (`game/bystanders.js`). The failure depended on machine load, which
+  is why `bystanders.browser.mjs` failed only some of the time.
+- **No long memory collections in a mission:** Chrome's "memory reducer" collection (70–100 ms) fell on the results card
+  or, in missions over about 100 s, mid-fight. HUD code now writes a style or class only when it changes
+  (`ui/domwrite.js`, used by `ui.js`, `hudx.js`, `marklabels.js`, `squadmark.js`), and `core/heappace.js` has Chrome run
+  an ordinary collection every 10 s of a mission and once at its end. In 240 s runs of missions 1 and 10 in both layers:
+  24 collections each, the longest 11 ms, no frame over 50 ms (`docs/PERFORMANCE.md` rule 7).
+- **Hub shown before the prologue on first load:** on a real host the boot card left at once and the kitchen hub was
+  drawn for a second or more before the prologue, because the card's wait (`_bootReady`) was only created once the
+  prologue's separately loaded code had arrived. `playVignette` now holds the card until the stage stands and the title
+  warm-up behind it is done (still capped at 3.5 s), and nothing is drawn while a stage is loading (`main.js`). Local
+  hosts never showed it: there `DEBUG` loads every stage before the game starts, which is also why no test caught it.
+- **Level tour stall:** the market boss name card's cream border on a zero-height bar stalled the first paint about
+  60 ms; the inset card's bar is now drawn without it (`ui/story.css`).
+
 ### Exotic weapons, seasonings, mantles, wardrobe, enemy ordnance, bestiary and shader/perf pass (after `dc88cfa`)
 - **Ten exotic spatial & physics weapons:** two-body tether clacker (`w_clacker`), constricting onion-ring corral hoop
   (`w_onionring`), tethered spring-pendulum orbit yo-yo & recall (`w_yoyo`), growing Katamari cryo-snowball
