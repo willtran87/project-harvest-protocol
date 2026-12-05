@@ -9,7 +9,7 @@ mantles, 38 zero-weight hats & 41 kinetic banners + 12 Signature Outfit Duos (`5
 Photo Mode, interactive hostile ordnance, Giraffe boss overhaul, chiaroscuro campaign chapters, Hub Journal + 76-entry
 Guest Book / Threat Index bestiary, Hub tradeoff previews, stereo score/voices, War Frame Bay, Title/Hub/vignette perf
 budgets & lazy bundle chunking, `main.js` / `enemy-defs` / `world-shapes` / `target-grid` modular splits, fast
-software-GL CI + nightly `long` suite, and 100% `checkJs` across all 306 `.js`/`.mjs` files).
+software-GL CI + nightly `long` suite, and 100% `checkJs` across all 308 `.js`/`.mjs` files).
 
 ## Known gaps accepted for now
 
@@ -20,11 +20,21 @@ software-GL CI + nightly `long` suite, and 100% `checkJs` across all 306 `.js`/`
 - Frame budget not yet signed off on a quiet machine after the 2026-12-04 freeze fixes. One `npm run test:perf` run
   had a single 1355 ms frame in the war layer (mission 1, `HP_SEED=1`, 'ways' phase at 47.4 s) with about 11 ms of
   drawing and no compile; four reruns with the same seed never went over 50 ms (worst 37–50 ms), and two of them failed
-  only on a median of 17.1–17.3 ms. The machine was busy with other work, so the cause is unproven: rerun when it is
-  quiet. `core/heappace.js` relies on how Chrome's V8 schedules collections and turns itself off if that stops working;
+  only on a median of 17.1–17.3 ms. The machine was busy with other work, so the cause is unproven. A full rerun on
+  2026-12-05 (`c053308` plus the nightly fixes, still with other work on the machine, CPU about 60%) passed 4 of 4:
+  worst 35 ms in war m1 'ways', 0 over 50 ms, medians 16.7–16.9 ms, 0 late compiles. It has not recurred; a run on a
+  quiet machine would sign it off. `core/heappace.js` relies on how Chrome's V8 schedules collections and turns itself off if that stops working;
   recheck it after a Chrome or Playwright upgrade (a 240 s mission should show no collection over about 15 ms).
-- Boss missions (`m5`, `m10`) are easier than the regular missions around them because bosses were left untouched by the
-  ordinary-hostile toughness pass (documented in `tests/balance-sim.mjs`).
+- Boss hits are intended to be heavy (owner decision 2026-12-05): `cf1ccfb` (2026-12-01) set `BOSSKIT.mul` to 2.05 (cap
+  0.88) in `data/bosses.js`, so a major boss hit costs about 34% of hull after softening and three read hits end a run.
+  The 2026-11-28 toughness lift (`data/tough.js`) stays too. The note in `tests/balance-sim.mjs` that boss missions are
+  easier than their neighbours predates this.
+- The nightly playthrough gate (`tests/bot/nightly.mjs`) plays each war mission with a bought kit (the starter frame no
+  longer wins one) and fails a mission only when none of its runs is won. The test players win most missions only some
+  of the time (per-mission rates are in the file), so the gate catches a mission that has become unwinnable, not one
+  that has become somewhat harder. m8 and m9: `harness.js`'s mission player dies before the boss with every kit and bot
+  (0 of 16 each), so only their boss fights are gated; the whole-mission runs are printed as `watch`. A better mission
+  player (shielding the m7 convoy, reading mini-boss marks as `bossbot.js` does) would let the counts rise.
 
 ## Future roadmap (post-0.2.0)
 

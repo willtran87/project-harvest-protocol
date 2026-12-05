@@ -62,13 +62,18 @@ On localhost (or with `?debug`) the page exposes `window.__hp`:
   `?armour=off`, `?control=off`, `?tough=off`.
 - Test players: `tests/bot/run.mjs` (dodging bot; read `harness.js` for options) and `tests/bot/boss.mjs` with
   `tests/bot/bossbot.js` (careful and `PROFILE=typical` readers, `still`, `blind`, `FULL=1` for a whole mission,
-  `KIT=`, `DIFF=`). They read telegraphs perfectly, so real players take more damage than they do.
+  `PRE=1` for a whole mission with `harness.js` playing up to the boss, `KIT=`, `DIFF=`). `HELD=1` (run.mjs) holds the
+  clock and draws nothing, so a run is as fast without a GPU; `MEND=1` uses a fitted mending pack. They read telegraphs
+  perfectly, so real players take more damage than they do. The starter frame no longer wins a mission (the toughness lift
+  and boss hits are intended): measure with a bought kit. `tests/bot/nightly.mjs` is the nightly gate (kit, bot and win
+  count per mission).
 - Look at captures of anything visual yourself (stepped frames at the game camera, both layers), then delete them.
 - Debug mode (localhost, `?debug`) loads every story stage before the game starts, and automation (`navigator.webdriver`)
   skips the prologue unless `?intro=1`. Boot and first-load timing therefore differs from the published site. To see
   what a player sees, serve a build under another host name (Chromium `--host-resolver-rules=MAP game.test 127.0.0.1`),
   open it with `?intro=1`, and record frames from the start (CDP `Page.startScreencast`). A screenshot waits for a free
-  main thread, so it misses what is shown while the page is busy.
+  main thread, so it misses what is shown while the page is busy. `tests/boot-order.browser.mjs` (long suite) does this
+  and fails if the hub is drawn between the boot card and the prologue.
 
 ## Performance
 

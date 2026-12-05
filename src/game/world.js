@@ -288,7 +288,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     }
   };
   const addProp = (name, x, z, yawI) => {
-    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.3, R.ROUTE | R.GATE | R.SPAWN) || !flat(x, z, 1)) return;
+    if (sdf(x, z) < 0.8 || SHP.corridor(x, z, 0.5) || PLAN.blocks(x, z, 1.3, R.ROUTE | R.GATE | R.SPAWN) || !PLAN.offLanes(x, z, 1.8) || !flat(x, z, 1)) return;
     b.at(x, hAt(x, z), z, yawI * HP2);
     const fp = PROPS[name](b, P, rng, horror);
     propDetail(name, b, P, rng, horror);

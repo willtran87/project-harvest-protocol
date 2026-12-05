@@ -26,7 +26,7 @@ npm install
 npm run dev        # http://127.0.0.1:5199
 npm run build      # static build in dist/
 npm run lint       # syntax, swallowed-comment, debug-global, hot-loop, and WebGL/PointLight budget checks
-npm run typecheck  # TypeScript checkJs pass over all 306 JS/MJS files and data contracts
+npm run typecheck  # TypeScript checkJs pass over all 308 JS/MJS files and data contracts
 npm run test:quick # fast Node checks without Playwright (~2 min)
 npm test           # the fast suite (build first; set HP_DIST=<dir> to test another build folder)
 npm run test:long  # the nightly set: full attachment audit, seeded layouts, full browser suite
@@ -224,7 +224,7 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | Script | What it checks | Time |
 |---|---|---|
 | `lint.mjs` (`npm run lint`) | syntax of every file, mid-line swallowed comments, gated debug globals, still-life hot loops, WebGLRenderer & `PointLight` caps | ~5 s |
-| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 306 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
+| `typecheck.mjs` (`npm run typecheck`) | TypeScript `checkJs` over all 308 `.js`/`.mjs` files and `tests/types/contracts.mjs` | ~20 s |
 | `save-migration.test.mjs`, `input-binds.test.mjs`, `report-slices.test.mjs` | old/damaged saves, slots, backups, export/import; rebinding rules; fault circuit-breaker & frame-slice scheduler | < 1 s |
 | `naming-audit.mjs` | market and war names; no combat words in market text | < 1 s |
 | `weapon-identity.mjs`, `ability-cues.mjs`, `audio-cues.mjs` | weapons and abilities are distinct; every sound cue exists | < 1 s |
@@ -242,8 +242,10 @@ behind `guard()`; new files start with `// @ts-check`; data tables sit at the to
 | `entries.browser.mjs`, `entry-ways.browser.mjs`, `arrivals.browser.mjs` | every sky, vehicle, level, and layer entrance; pod unfolds leave finite, visible frames | minutes |
 | `bystanders.browser.mjs`, `outro.browser.mjs` | bystanders flee and return; victory coin stream matches results total and skips cleanly (key, mouse, or pad) | minutes |
 | `perf/no-late-compile.browser.mjs`, `perf/freeze-budget.browser.mjs`, `perf/hub-budget.browser.mjs`, `perf/vignette-budget.browser.mjs` | `npm run test:perf`: zero late shader compiles, mission frame budgets, Hub `PointLight` parity, fast swaps, Kitchen & 5-reel vignette frame budgets | minutes |
-| `soak.browser.mjs` | memory and step time over many start-and-leave cycles | ~5 min |
-| `bot/run.mjs`, `bot/boss.mjs`, `bot/mini.mjs` | scripted players (`BOT=smart LOS=1`, `PROFILE=typical`, `FULL=1`, `KIT=k4\|k7\|k10`, `DIFF=`); `ui/*.mjs` walk menus by key/pad | minutes |
+| `soak.browser.mjs` | memory and step time over many start-and-leave cycles (steps timed without drawing) | ~5 min (GPU), ~15 min (software GL) |
+| `boot-order.browser.mjs` | first load as a player gets it (no debug, prologue on): boot card, then prologue, never the hub between; also with the prologue's code held back 6 s | ~35 s |
+| `bot/run.mjs`, `bot/boss.mjs`, `bot/mini.mjs` | scripted players (`BOT=smart LOS=1`, `PROFILE=typical`, `FULL=1`, `PRE=1`, `HELD=1`, `MEND=1`, `KIT=k4\|k7\|k10`, `DIFF=`); `ui/*.mjs` walk menus by key/pad | minutes |
+| `bot/nightly.mjs` | the nightly playthrough gate: every war mission with a fitting bought kit, a few runs each, judged by a win count (table in the file) | ~35 min (software GL, nothing drawn) |
 | `layout-seeds.browser.js`, `threat-measure.browser.js`, `gallery-sink.mjs` | dev-server seed/DPS probes and `gallery.html` regression capture | manual |
 
 `npm test` runs the fast set with a seeded `Math.random` in both Node and the browser (`HP_SEED` / `--seed=N`, printed

@@ -41,6 +41,25 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
   running at the old target for up to half a second; it now heads straight away at once and looks properly next pass.
   Heap pacing also stops at the end of a mission, so it never runs during the victory scene, and the goal pointer no
   longer rewrites its `display` every frame.
+- **Nightly checks:** they had failed every night since 2026-11-28.
+  - *Layout:* war m4 seed 166340 left a 5.3-wide route (needs 6). District dressing props were checked against the route
+    grid at cell centres only, so one either side of a lane could each reach most of a cell into it; `addProp` now also
+    keeps them off each lane exactly (`Plan.offLanes`, `game/layout.js`, `game/world.js`). 600 builds clean.
+  - *Attachments:* five war tails "buried in the hull" and one crest that "did not return" after stowing. War-only hull
+    dressing laid down after the seats ran through them: the belt and its plates now stop either side of the tail's base,
+    and the spine conduit runs from above the tail to below the crest (`mech/detail.js`, `mech/wires.js`).
+  - *Soak:* timed steps drew every frame, about a second each on CI's software renderer, so a screenshot timed out; steps
+    are now timed without drawing (one untimed frame in 60 is drawn), and growth is measured after every mission has
+    been visited once (each first visit adds its cached textures, 31 → 102, then flat).
+  - *Playthrough bot:* the harness skipped the frame a hit killed the player, so deaths read 0; fixed
+    (`tests/bot/harness.js`). The harder balance is intended (owner decision), so the nightly step is now
+    `tests/bot/nightly.mjs`: each war mission played with a fitting bought kit, boss fights handed to `bossbot.js`, a few
+    runs each; a mission fails when it wins none. The harness can now hold the clock (`HELD=1`, nothing drawn) and use a
+    fitted mending pack (`MEND=1`).
+  - New long-suite check `tests/boot-order.browser.mjs`: first load without debug, prologue on; fails if the hub is drawn
+    between the boot card and the prologue (it fails on `5e8e5cf`, passes now, also with the prologue's code held back).
+- **Heap pacing's largest request** is now a sixteenth of the reported device memory, 512 MB at most (was 768 MB);
+  measured collections came at 64 to 320 MB.
 - **New games start with 5000 coins** (was 300; `freshSave` in `core/save.js`, which also covers an empty slot and a
   save repaired after corruption).
 - **Level tour stall:** the market boss name card's cream border on a zero-height bar stalled the first paint about

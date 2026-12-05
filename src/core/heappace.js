@@ -25,7 +25,11 @@
 
 const MB = 1048576;
 const STEP_MB = 64; // each try asks for this much more than the last
-const MAX_STEPS = 12; // gives up at 768 MB
+// The largest request: a sixteenth of the memory the browser says the machine has (it reports at most 8 GB, so at most
+// 512 MB; 256 MB on 4 GB and less), 512 MB when it does not say. Measured in missions 1 and 10: the first collection came at
+// 192 to 320 MB, later ones at 64 to 192. Reaching the cap twice running without a collection switches pacing off.
+const DEVICE_GB = (typeof navigator !== 'undefined' && /** @type {any} */ (navigator).deviceMemory) || 8;
+const MAX_STEPS = Math.max(4, Math.min(8, Math.floor((DEVICE_GB * 1024) / 16 / STEP_MB)));
 const GAP_MS = 260; // between tries: long enough for a collection to finish and report
 const EVERY_MS = 10000; // between collections during a mission
 const FIRST_MS = 1500; // into the mission (the opening pass) for the first one

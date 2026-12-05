@@ -87,7 +87,7 @@
     return best;
   }
 
-  /** @type {any} */ (window).__boss = async ({ id, th = 'horror', mode = 'dodge', kit = null, diff = null, limit = 420, loadout = null, react = 0.3, lapse = 0.15, hold = false, full = false, closeAfter = 0, mini = false }) => {
+  /** @type {any} */ (window).__boss = async ({ id, th = 'horror', mode = 'dodge', kit = null, diff = null, limit = 420, loadout = null, react = 0.3, lapse = 0.15, hold = false, full = false, closeAfter = 0, mini = false, pre: prePlay = false, bot = null, mend = false }) => {
     const hp = window.__hp, app = hp.app, errs = [];
     // blind: reads and dodges every mark like dodge, but never uses an opening (holds fire through the recovery after each
     // attack and through downs, does not close in on a downed boss): the player the soft enrage is for — its fight must still end by about 6 min
@@ -95,12 +95,16 @@
     REACT = mode === 'dodge' || blind ? react : 0; LAPSE = mode === 'dodge' || blind ? lapse : 0;
     Object.assign(app.save.loadout, BASE, kit ? KITS[kit] : null, loadout || null);
     hp.theme(/** @type {any} */ (th)); if (diff != null) { app.save.settings.diff = +diff; if (app.applySettings) app.applySettings(); }
-    if (!(await hp.start(id))) return { id, th, mode, state: 'failed', errs: ['mission set-up failed'] };
+    // pre (with full; boss.mjs PRE=1, needs harness.js on the page): the mission up to the boss is played by harness.js __play
+    // (its mission player, on a held clock), which hands over here the moment the boss is up; this bot then fights it.
+    const W0 = /** @type {any} */ (window), atBoss = (b0) => { const b = b0.boss; if (!b || !b.alive || b.untargetable) return false; if (id === 'm9' && b.bk) return true; return b.isBoss !== false && b.state !== 'drop' && b.state !== 'intro' && !(b.packK > 0) && !(b.unfoldMul > 0) && !b.dropping && !(b0.runners || []).includes(b); };
+    const preRun = full && prePlay && W0.__play ? await W0.__play({ id, th, K: 8, limit: 1500, diff, kit, bot, mend, held: true, until: atBoss }) : null;
+    if (preRun ? preRun.state === 'failed' : !(await hp.start(id))) return { id, th, mode, state: 'failed', errs: ['mission set-up failed'] };
     hp.hold(true); // only this script moves the clock from here on
     const g = app.battle, pl = g.player, W = g.world, inp = app.input, px = app.px, dt = 1 / 60;
     const n = (parseInt(id.slice(1), 10) || 1) - 1, st = pl.stats || {};
     const gun = (((st.dpsL || 0) + (st.dpsR || 0)) * HIT || 150) * (kit || loadout ? 1 : 1 + 0.045 * n); // as harness.js: guns and hull improve a little each mission
-    if (!kit && !loadout) { pl.maxHp *= 1 + 0.07 * n; pl.hp = pl.maxHp; }
+    if (!kit && !loadout && !preRun) { pl.maxHp *= 1 + 0.07 * n; pl.hp = pl.maxHp; } // (__play has already done this for a pre run)
     let want = [0, 0], dash = false;
     const oa = inp.axis.bind(inp), oh = inp.hit.bind(inp), od = inp.down ? inp.down.bind(inp) : null;
     inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : oh(...k));
@@ -113,7 +117,11 @@
     // full: play the WHOLE mission first (its rounds, squads and objective) with the same reading of marks, and carry what
     // is left of the hull into the boss: the health a real player brings to it. Reported as pre (time, hull lost) + the fight.
     let pre = null;
-    if (full) {
+    if (preRun) {
+      if (preRun.state === 'lost' || !pl.alive || pl.hp <= 0) { inp.axis = oa; inp.hit = oh; hp.hold(false); return { id, th, mode, full: true, pre: 'play', state: 'lost-pre', preT: preRun.t, preLost: preRun.lostPct, errs: errs.concat(preRun.errs || []) }; }
+      if (preRun.state === 'until') boss = g.boss;
+      pre = { t: preRun.t, lost: preRun.lostPct, hpIn: Math.round(100 * pl.hp / pl.maxHp) }; if (preRun.errs && preRun.errs.length) errs.push(...preRun.errs);
+    } else if (full) {
       const fl = W.makeFlow(), fo = { x: 0, z: 0 }; let ft = 0, lh = pl.hp, lostP = 0, stT = 0, mv = 0, sx = pl.x, sz = pl.z, side = 0, sideS = 1;
       const speed0 = Math.max(5, st.speed || 8), di = st.dash || {}, dl = Math.max(3, (di.speed || 24) * (di.time || 0.22));
       for (let i = 0; ; i++) {

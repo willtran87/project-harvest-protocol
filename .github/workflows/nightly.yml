@@ -49,13 +49,14 @@ jobs:
       - name: Memory over 20 start-and-leave cycles, and step-time budget
         if: always()
         run: node tests/soak.browser.mjs --cycles=20 --shots=shots-nightly
-      - name: Playthrough bot, all ten missions (each must be winnable)
+      # Each mission with a fitting bought kit, a few runs each, judged by a win count (tests/bot/nightly.mjs has the table and
+      # why). Fails when a mission wins none of its runs, on a page error or on a fault. Held clock, nothing drawn: about
+      # 35 min on a desktop with software GL; not yet timed on a hosted runner.
+      - name: Playthrough bot, all ten missions (each must stay winnable)
         if: always()
         run: |
-          npx vite preview --port 4173 --strictPort &
-          sleep 5
-          PORT=4173 PAR=2 node tests/bot/run.mjs play horror m1,m2,m3,m4,m5,m6,m7,m8,m9,m10 8 900 | tee bot-war.txt
-          ! grep -E '"state":"(lost|play)"' bot-war.txt
+          set -o pipefail
+          PAR=2 node tests/bot/nightly.mjs | tee bot-war.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

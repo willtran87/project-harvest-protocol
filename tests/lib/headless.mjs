@@ -19,7 +19,7 @@ const SOFT = !!process.env.HP_SOFTWARE_GL;
 const GPU_ARGS = SOFT
   ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
   : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
-const ARGS = [...GPU_ARGS, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
+export const ARGS = [...GPU_ARGS, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
 
 let nth = 0;
 export function withFlags(url) {

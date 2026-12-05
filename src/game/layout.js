@@ -20,10 +20,14 @@ export class Plan {
     this.center = center || [0, 0]; this.spawn = spawn || [0, 12]; this.keep = keep || [];
     this.claims = []; this.routes = []; this.lanes = []; this.tram = null; this.W = null; this.removed = 0; this.pinch = [];
     // phase A: what must stay clear before anything is put down
-    for (const p of shape.prims) if (p[0] === 1) { const w = p[5] > 7 ? 5 : Math.min(CLEAR, p[5] - 1); this.lanes.push({ x0: p[1], z0: p[2], x1: p[3], z1: p[4], w: p[5] }); this.claim('ROUTE', { x0: p[1], z0: p[2], x1: p[3], z1: p[4], w }); }
+    for (const p of shape.prims) if (p[0] === 1) { const w = p[5] > 7 ? 5 : Math.min(CLEAR, p[5] - 1); this.lanes.push({ x0: p[1], z0: p[2], x1: p[3], z1: p[4], w: p[5], cw: w }); this.claim('ROUTE', { x0: p[1], z0: p[2], x1: p[3], z1: p[4], w }); }
     for (const g of shape.gates || []) this.claim('GATE', { x: g.x, z: g.z, r: 6.5 });
     this.claim('SPAWN', { x: this.spawn[0], z: this.spawn[1], r: 7 });
   }
+  // True when a thing of radius r at x,z stays wholly off every lane's kept way. Measured exactly, not on the grid: blocks()
+  // samples cell centres, so a solid standing either side of a lane can each reach most of a cell into it and leave less
+  // than ROUTE_WIDTH between them (war m4, seed 166340).
+  offLanes(x, z, r) { for (const l of this.lanes) { const bx = l.x1 - l.x0, bz = l.z1 - l.z0; let t = ((x - l.x0) * bx + (z - l.z0) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; if (Math.hypot(x - l.x0 - bx * t, z - l.z0 - bz * t) < l.cw + r) return false; } return true; }
   cell(x, z) { const N = this.N, h = this.half; return Math.min(N - 1, Math.max(0, Math.floor(z + h))) * N + Math.min(N - 1, Math.max(0, Math.floor(x + h))); }
   at(x, z) { return this.g[this.cell(x, z)]; }
   // shapes: circle { x, z, r }, rectangle { x, z, hx, hz }, capsule { x0, z0, x1, z1, w }

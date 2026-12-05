@@ -18,7 +18,7 @@ import { DEBUG, report } from '../core/report.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
-import { surface, ringOf, fuse, oriented, rng } from './detail.js';
+import { surface, ringOf, fuse, oriented, rng, tailCollar, boxIn } from './detail.js';
 import { PARTS } from './parts.js';
 
 export const WIRES = { on: true, dry: false, fx: /** @type {WeakRef<any> | null} */ (null) }; // dry: route everything but fuse nothing (the audit measures against the bare parts)
@@ -327,7 +327,11 @@ export function* wireSteps(m, pal, mat) {
   if (!body) return;
   yield;
   const y0 = body.S.min[1], bh = body.h[1];
-  safe(() => { const sp = ringRun(body, 1, y0 + bh * 0.2, y0 + bh * 0.84, -HP, 'conduit', { k: full ? 6 : 4, clip: 2 });
+  // (with a tail fitted the conduit and its junction box rise from above the tail's collar, and the conduit stops short of a
+  // crest's base: run under either, it buried that part's root in the hull)
+  const tc = safe(() => tailCollar(m, C.group)), cb = m.mantle ? safe(() => boxIn(m.mantle.root.getObjectByName('mantleBase') || m.mantle.root, C.group)) : null;
+  const sy0 = Math.max(y0 + bh * 0.2, tc ? tc.max.y + 0.12 : -Infinity), sy1 = Math.min(y0 + bh * 0.84, cb ? cb.min.y - 0.12 : Infinity);
+  if (sy1 - sy0 > bh * 0.15) safe(() => { const sp = ringRun(body, 1, sy0, sy1, -HP, 'conduit', { k: full ? 6 : 4, clip: 2 });
     if (sp && !WIRES.dry) { const tx = V(1, 0, 0), p = sp.a.clone().addScaledVector(sp.na, 0.035); oriented(body.b, 'cbox', STEEL, 0.24, 0.16, 0.07, p, tx, UP, sp.na, 0.014); for (const s of [-1, 1]) oriented(body.b, 'box', DARK, 0.04, 0.04, 0.03, p.clone().addScaledVector(tx, s * 0.085).addScaledVector(sp.na, 0.04), tx, UP, sp.na); oriented(body.b, 'box', WARN, 0.05, 0.03, 0.03, p.clone().addScaledVector(sp.na, 0.04), tx, UP, sp.na); } }); // the junction box it rises from
   for (const s of []) safe(() => ringRun(body, 1, y0 + bh * 0.26, y0 + bh * 0.78, -HP + s * 1.05, 'bundle', { k: full ? 5 : 3, drift: s * 0.3 }));
   // the waist: ribbed bellows under the hull where it turns on its seat

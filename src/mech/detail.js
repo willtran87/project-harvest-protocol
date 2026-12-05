@@ -160,7 +160,7 @@ export function oriented(b, kind, col, L, w, th, p, tx, ty, tz, bv) {
 }
 
 // A strap round a part. axis: 0 x, 1 y, 2 z (the strap circles this axis at coordinate t).
-// o: { w width, th thickness, n segments, tol, col, arc:[a0,a1] (radians, only part of the way round), lift,
+// o: { w width, th thickness, n segments, tol, col, arc:[a0,a1] (radians, only part of the way round), clear(p) (true: no segment centred at p), lift,
 //      buckle:{ at angle, col, w, h }, studs:{ col, every, s }, hang:{ col, len, w, every, th, trim }, bow:{ at, col } }
 // Returns the ring it followed ({ pts, out, med, c }) or null when there is nothing to wrap.
 const AX = [[2, 1], [0, 2], [0, 1]]; // the two in-plane axes for each strap axis
@@ -181,6 +181,18 @@ export function ringOf(S, axis, t, o = {}) {
   for (let k = 0; k < N; k++) { const an = (k / N) * Math.PI * 2, r = R[k] + (o.lift ?? 0); pts.push(setV(new THREE.Vector3(), axis, t, cu + Math.cos(an) * r, cv + Math.sin(an) * r)); out.push(setV(new THREE.Vector3(), axis, 0, Math.cos(an), Math.sin(an))); }
   return { pts, out, med, R, N, axis, t, c: setV(new THREE.Vector3(), axis, t, cu, cv), fw: fw / cnt, ax: setV(new THREE.Vector3(), axis, 1, 0, 0) };
 }
+// The box `root` fills in `node`'s frame (leaving out the subtree at `stop`), or null when it is empty. Hull dressing laid on
+// after the tail and crest are seated (the war belt and its tassets, the spine conduit) keeps clear of the tail's collar and the
+// crest's base this way: laid through them, it buried their roots in the hull. tailCollar: a tail's root and first link only.
+const _tb = new THREE.Box3(), _tm = new THREE.Matrix4(), _tn = new THREE.Matrix4();
+export function boxIn(root, node, stop = null) {
+  if (!root || !node) return null;
+  const box = new THREE.Box3(); node.updateMatrixWorld(true); root.updateMatrixWorld(true); _tm.copy(node.matrixWorld).invert();
+  const walk = (o) => { if (o === stop || !o.visible) return; if (o.isMesh && o.geometry && o.geometry.attributes.position) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); _tn.multiplyMatrices(_tm, o.matrixWorld); box.union(_tb.copy(/** @type {THREE.Box3} */ (o.geometry.boundingBox)).applyMatrix4(_tn)); } for (const c of o.children) walk(c); };
+  walk(root);
+  return box.isEmpty() ? null : box;
+}
+export const tailCollar = (m, node) => (m.tail && m.tail.segs && m.tail.segs[0] ? boxIn(m.tail.root, node, m.tail.segs[1] || null) : null);
 export function band(S, b, axis, t, o = {}) {
   const ring = ringOf(S, axis, t, o); if (!ring) return null;
   const { pts, out, N, ax } = ring, w = o.w ?? 0.08, th = o.th ?? 0.03, col = o.col ?? 'K';
@@ -189,7 +201,8 @@ export function band(S, b, axis, t, o = {}) {
   const mid = new THREE.Vector3(), tx = new THREE.Vector3(), oz = new THREE.Vector3(), p = new THREE.Vector3();
   for (let k = 0; k < N; k++) {
     const k1 = (k + 1) % N; if (!inArc(k) || !inArc(k1)) continue;
-    mid.addVectors(pts[k], pts[k1]).multiplyScalar(0.5); tx.subVectors(pts[k1], pts[k]); const L = tx.length(); oz.addVectors(out[k], out[k1]).normalize();
+    mid.addVectors(pts[k], pts[k1]).multiplyScalar(0.5); if (o.clear && o.clear(mid)) continue;
+    tx.subVectors(pts[k1], pts[k]); const L = tx.length(); oz.addVectors(out[k], out[k1]).normalize();
     p.copy(mid).addScaledVector(oz, th * 0.2);
     oriented(b, 'box', col, L + th * 1.2, w, th, p, tx, ax, oz);
     if (o.edge) { for (const s of [-1, 1]) { p.copy(mid).addScaledVector(oz, th * 0.35).addScaledVector(ax, s * (w / 2 - 0.012)); oriented(b, 'box', o.edge, L + th * 1.2, 0.024, th, p, tx, ax, oz); } }
@@ -316,8 +329,10 @@ export function* layerSteps(m, pal, mat) {
   if (!m.sleeper) safe(() => {
     const S = surface(C.group, null, null, true), b = nb(pal), BP = m.bodyProfile, y = (BP.beltY + (war ? 0.12 : 0.16)) / fk;
     if (war) {
+      const tc = tailCollar(m, C.group), hl = 0.22 / fk, gap = 0.1 / fk; // the belt and its tassets stop either side of a tail's collar
       band(S, b, 1, y, { n: full ? 20 : 12, w: 0.09 / fk, th: 0.035, col: 'K', tol: 0.06, cap: 1.25, buckle: { at: H - 0.6, col: 'L', w: 0.16, h: 0.15 },
-        hang: full ? { col: 'PD', len: 0.22 / fk, every: 2, th: 0.03 } : null }); // a skirt of plain tassets: one bold break at the waist, no studs, rivets or trim
+        hang: full ? { col: 'PD', len: hl, every: 2, th: 0.03 } : null, // a skirt of plain tassets: one bold break at the waist, no studs, rivets or trim
+        clear: tc ? (p) => p.z < tc.max.z + gap && p.x > tc.min.x - gap && p.x < tc.max.x + gap && p.y > tc.min.y - hl - gap && p.y < tc.max.y + gap : null });
       if (full) plates(S, b, { n: 2, seed: lo.core, w: 0.34, h: 0.22, th: 0.035, rows: 2, col: 'PD', col2: 'P', bolt: 'L', keep: (p, n) => Math.abs(n.y) < 0.5 && n.z < 0.35 && p.y > y + 0.25 && Math.abs(n.x) > 0.3 });
     } else if (full && !NO_RIBBON.has(lo.core)) {
       band(S, b, 1, y, { n: 20, w: 0.075 / fk, th: 0.028, col: 'B', tol: 0.06, cap: 1.0, edge: 'cream', bow: { at: -Math.PI + 0.35, col: 'B', knot: 'butter', s: 0.095 } }); // drawn in to the body's own girth, with the bow tucked behind the shoulder

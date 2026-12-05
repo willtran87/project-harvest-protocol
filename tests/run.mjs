@@ -38,6 +38,7 @@ const LONG = [
   ['squads.browser.mjs'], // every formation in both layers, and each mission's taught post (about six minutes on a GPU)
   ['supports.browser.mjs', '--missions=m1,m2,m3,m5,m6,m7,m8,m9,m10'], ['supports.browser.mjs', '--all', '--missions=m3,m7'],
   ['outro.browser.mjs'], // the end of a won mission: every coin collected, results total = HUD total, no damage after the win, the skip (about 50 s on a GPU, over 10 min on software GL, so nightly)
+  ['boot-order.browser.mjs'], // first load as a player gets it (no debug, prologue on): never the hub between the boot card and the prologue, also with the prologue's code held back 6 s
 ];
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and
 // its whole report is printed, pass or fail, because the numbers are the point.

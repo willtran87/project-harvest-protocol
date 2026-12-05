@@ -10,6 +10,7 @@
 (() => {
   const Win = /** @type {any} */ (window);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const yieldNow = () => /** @type {Promise<void>} */ (new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); })); // let the page breathe without waiting for a frame (as bossbot.js)
   const inside = (h, x, z, m) => {
     const dx = x - h.x, dz = z - h.z, s = Math.sin(h.a || 0), c = Math.cos(h.a || 0);
     if (h.k === 'c') { const d = Math.hypot(dx, dz); return d < h.r + m ? [dx / (d || 1), dz / (d || 1), h.r + m - d] : null; }
@@ -116,7 +117,10 @@
     }
     return { th, kit: kit || 'starter', mode, gun: Math.round(gun), t: out };
   };
-  Win.__play = async ({ id, th, K = 8, dps = 0, limit = 900, diff = null, kit = null, mini = false, focus = true, bot = null, los = false }) => {
+  // held: the bot alone moves the clock (__hp.hold): nothing is drawn, so a run costs the same with or without a GPU (CI's
+  // software GL drew every frame and took about 10x as long). until(g): an in-page caller's stop test, checked each step of
+  // play; when it returns true the run ends with state 'until' and the battle left running (bossbot.js PRE: hands over at the boss).
+  Win.__play = async ({ id, th, K = 8, dps = 0, limit = 900, diff = null, kit = null, mini = false, focus = true, bot = null, los = false, held = false, until = null, mend = false }) => {
     const hp = window.__hp, app = hp.app;
     Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto', bl: 'b_none', br: 'b_none' }, kit ? KITS[kit] : null);
     hp.theme(th); if (diff != null) { app.save.settings.diff = +diff; if (app.applySettings) app.applySettings(); }
@@ -126,7 +130,9 @@
     const g = app.battle, pl = g.player, W = g.world, inp = app.input, px = app.px, D = g.director;
     const flow = W.makeFlow(); let fT = 0, want = [0, 0], dash = false, inT = 0; const o = { x: 0, z: 0 };
     const oa = inp.axis.bind(inp), oh = inp.hit.bind(inp);
-    inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : oh(...k));
+    // mend (MEND=1): a fitted mending pack (b_repair, b_medic) is used when the hull is under half, as a person would
+    let mendKey = /** @type {string | null} */ (null), packs = 0;
+    inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : mendKey && k.includes(mendKey) ? (mendKey = null, packs++, true) : oh(...k));
     // the bot's guns: the frame's own sustained output with a hit share, as steady damage on the nearest thing in reach
     const st = pl.stats || {}, gun = dps || (((st.dpsL || 0) + (st.dpsR || 0)) * 0.62 || 150) * (kit ? 1 : 1 + 0.045 * ((parseInt(id.slice(1), 10) || 1) - 1)); // guns improve a little each mission, as purchases would
     if (!kit) { const n = (parseInt(id.slice(1), 10) || 1) - 1, k = 1 + 0.07 * n; pl.maxHp *= k; pl.hp = pl.maxHp; } // hull improves with purchases too
@@ -156,15 +162,19 @@
     };
     const order = (e) => { const k = e.rtype || e.type; let w = ORDER[k] !== undefined ? ORDER[k] : PLATED[k] ? (e.gd && e.gd.v > 0 && facing(e, pl.x, pl.z) > 0.35 ? 4 : 3) : 2; if (e.squad && e.squad.leader === e && w > 1) w = 1.5; return w; };
     if (Win.__chaseDbg) Win.__dbgChase = { n: 0, dSum: 0, dMin: 1e9, dMax: 0, tg: {}, gl: {}, glD: 0, ev: 0, hurt: 0, last: null, trail: [] };
-    let lastHp = pl.hp, lost = 0, deaths = 0, minHp = 1, stuckT = 0, moved = 0, sideT = 0, sideS = 1, lastX = pl.x, lastZ = pl.z, errs = [], peakLoad = 0, peakAll = 0, scrap0 = g.stats.scrap || 0, kills0 = g.stats.kills || 0, mends = 0;
+    let lastHp = pl.hp, lost = 0, deaths = 0, minHp = 1, stuckT = 0, moved = 0, sideT = 0, sideS = 1, lastX = pl.x, lastZ = pl.z, errs = [], peakLoad = 0, peakAll = 0, scrap0 = g.stats.scrap || 0, kills0 = g.stats.kills || 0, mends = 0, stopped = false;
+    const stopAt = /** @type {((g: any) => boolean) | null} */ (until);
     const frame = () => {
       const dt = 1 / 60;
       for (let k = 0; k < K; k++) {
         if (app.battle !== g || g.state === 'won' || g.state === 'lost') return true;
         try { g.update(dt, inp); } catch (e) { errs.push((e instanceof Error ? e.message : String(e)).slice(0, 140)); return true; }
-        if (g.state !== 'play') continue;
-        if (pl.hp < lastHp) lost += lastHp - pl.hp; lastHp = pl.hp; minHp = Math.min(minHp, pl.hp / pl.maxHp);
+        // hull and death before the state check: the killing hit sets state 'lost' inside update, and skipping it hid every death (deaths 0, minHp 1)
+        if (pl.hp < lastHp) lost += lastHp - pl.hp; lastHp = pl.hp; minHp = Math.min(minHp, Math.max(0, pl.hp) / pl.maxHp);
         if (!pl.alive || pl.hp <= 0) { deaths++; return true; }
+        if (g.state !== 'play') continue;
+        if (stopAt && stopAt(g)) { stopped = true; return true; }
+        if (mend && !mendKey && pl.hp < pl.maxHp * 0.5 && !(pl.healT > 0) && pl.backs) for (let i = 0; i < 2; i++) { const b = pl.backs[i]; if (b && (b.bk === 'repair' || b.bk === 'medic') && !(pl.backCds && pl.backCds[i] > 0) && !(pl.chargesArr && pl.chargesArr[i] === 0)) { mendKey = i ? 'KeyE' : 'KeyQ'; break; } }
         if (D) { peakLoad = Math.max(peakLoad, D.load()); }
         if (g.miniBoss && g.miniBoss.alive && g.miniBoss.mini && g.miniBoss.mini.state === 'fight') miniSeen += dt;
         let tot = 0; for (const e of g.enemies) if (e.alive && e.mech && !(e.def && e.def.swarm) && !(e.post && e.post.asleep)) tot++; peakAll = Math.max(peakAll, tot);
@@ -222,9 +232,10 @@
       }
       return false;
     };
-    await /** @type {Promise<void>} */ (new Promise((res) => { const f = () => { if (frame()) res(); else requestAnimationFrame(f); }; requestAnimationFrame(f); }));
+    if (held) { hp.hold(true); try { while (!frame()) await yieldNow(); } finally { hp.hold(false); } }
+    else await /** @type {Promise<void>} */ (new Promise((res) => { const f = () => { if (frame()) res(); else requestAnimationFrame(f); }; requestAnimationFrame(f); }));
     inp.axis = oa; inp.hit = oh;
     const bossHp = g.boss ? Math.round(100 * g.boss.hp / g.boss.maxHp) + '%' : null;
-    return { id, th, bot: (bot || 'old') + (los ? '+los' : ''), walled: Math.round(walled), hidden: Math.round(hidden), spent: Object.fromEntries(Object.entries(spent).sort((a, b) => b[1][0] - a[1][0]).slice(0, 9).map(([k, v]) => [k, Math.round(v[0]) + 's x' + (v[1] ? (v[2] / v[1]).toFixed(2) : '-')])), backShare: shots ? +(backHits / shots).toFixed(2) : 0, flankT: Math.round(flankT), paid: g.armour ? g.armour.paid : null, state: g.state, chase: Win.__dbgChase && g.state === 'play' ? (() => { const D2 = Win.__dbgChase; return { avgD: Math.round(D2.dSum / Math.max(1, D2.n)), dMin: Math.round(D2.dMin), dMax: Math.round(D2.dMax), tg: D2.tg, gl: D2.gl, glD: Math.round(D2.glD / Math.max(1, D2.n)), ev: D2.ev, hurt: D2.hurt, n: D2.n, last: D2.last, trail: D2.trail.slice(-6), stuck: D2.stuck, wing: g.allies && g.allies.list ? g.allies.list.filter((a) => a.alive).map((a) => [Math.round(a.x), Math.round(a.z)]) : null }; })() : undefined, faults: (() => { const F = window.__hpFaults, out = []; if (!F) return out; const each = (tag, f) => out.push(tag + ': ' + String((f && (f.stack || f.msg || f.err || f.last)) || JSON.stringify(f)).slice(0, 400)); if (F.count && typeof F.count === 'object') { for (const k in F.count) each(k + ' x' + F.count[k], (F.first || {})[k]); } else if (Array.isArray(F)) F.forEach((f) => each(f.tag || '', f)); else for (const k in F) each(k, F[k]); return out.slice(0, 3); })(), t: Math.round(g.time), lostPct: Math.round(100 * lost / pl.maxHp), minHp: Math.round(minHp * 100), deaths, kills: (g.stats.kills || 0) - kills0, scrap: (g.stats.scrap || 0) - scrap0, peakLoad: +peakLoad.toFixed(1), peakFull: peakAll, gun: Math.round(gun), boss: bossHp, mini: Math.round(miniSeen), miniDown: !!g.stats.miniDown, calls: (g.tactics && g.tactics.calls) || null, dirPeak: D ? +D.peakLoad.toFixed(1) : null, alive: g.enemies.filter((e) => e.alive && !(e.post && e.post.asleep)).map((e) => e.rtype || e.swarmType || e.type).reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {}), obj: g.obj && (g.obj.type + ':' + JSON.stringify({ i: g.obj.i, wave: g.obj.wave, done: g.obj.done, left: g.obj.left, n: g.obj.n })).slice(0, 90), errs };
+    return { id, th, bot: (bot || 'old') + (los ? '+los' : ''), walled: Math.round(walled), hidden: Math.round(hidden), spent: Object.fromEntries(Object.entries(spent).sort((a, b) => b[1][0] - a[1][0]).slice(0, 9).map(([k, v]) => [k, Math.round(v[0]) + 's x' + (v[1] ? (v[2] / v[1]).toFixed(2) : '-')])), backShare: shots ? +(backHits / shots).toFixed(2) : 0, flankT: Math.round(flankT), paid: g.armour ? g.armour.paid : null, packs, state: stopped ? 'until' : g.state, chase: Win.__dbgChase && g.state === 'play' ? (() => { const D2 = Win.__dbgChase; return { avgD: Math.round(D2.dSum / Math.max(1, D2.n)), dMin: Math.round(D2.dMin), dMax: Math.round(D2.dMax), tg: D2.tg, gl: D2.gl, glD: Math.round(D2.glD / Math.max(1, D2.n)), ev: D2.ev, hurt: D2.hurt, n: D2.n, last: D2.last, trail: D2.trail.slice(-6), stuck: D2.stuck, wing: g.allies && g.allies.list ? g.allies.list.filter((a) => a.alive).map((a) => [Math.round(a.x), Math.round(a.z)]) : null }; })() : undefined, faults: (() => { const F = window.__hpFaults, out = []; if (!F) return out; const each = (tag, f) => out.push(tag + ': ' + String((f && (f.stack || f.msg || f.err || f.last)) || JSON.stringify(f)).slice(0, 400)); if (F.count && typeof F.count === 'object') { for (const k in F.count) each(k + ' x' + F.count[k], (F.first || {})[k]); } else if (Array.isArray(F)) F.forEach((f) => each(f.tag || '', f)); else for (const k in F) each(k, F[k]); return out.slice(0, 3); })(), t: Math.round(g.time), lostPct: Math.round(100 * lost / pl.maxHp), minHp: Math.round(minHp * 100), deaths, kills: (g.stats.kills || 0) - kills0, scrap: (g.stats.scrap || 0) - scrap0, peakLoad: +peakLoad.toFixed(1), peakFull: peakAll, gun: Math.round(gun), boss: bossHp, mini: Math.round(miniSeen), miniDown: !!g.stats.miniDown, calls: (g.tactics && g.tactics.calls) || null, dirPeak: D ? +D.peakLoad.toFixed(1) : null, alive: g.enemies.filter((e) => e.alive && !(e.post && e.post.asleep)).map((e) => e.rtype || e.swarmType || e.type).reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {}), obj: g.obj && (g.obj.type + ':' + JSON.stringify({ i: g.obj.i, wave: g.obj.wave, done: g.obj.done, left: g.obj.left, n: g.obj.n })).slice(0, 90), errs };
   };
 })();
