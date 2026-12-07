@@ -9,10 +9,11 @@
 const EFFECTS = [
   ['.wslot', 'flare'], ['.vitals', 'hit'], ['#h-boss', 'hit target'], ['#h-mini', 'hit'], ['.vrow .n', 'pop'], ['#h-goal', 'pop'], ['#h-scrap', 'pulse'],
   ['#h-hp', 'low'], ['#h-en', 'low'], ['#h-ht', 'hot over'], ['#h-tut', ''],
+  ['#h-vent', 'ready'], ['#h-use', 'ready live'], ['.lowvig', 'on'], ['.newmark', ''], ['.pstat', ''], ['.mklab', ''],
   ['#h-boss .bk', 'f-phase'], ['.bk-stag', 'down'], ['.bk-call', 'on'], ['.bk-rage', 'on'], ['.bk-ward', ''], ['#bk-hit', 'on'], // the boss bar's second storey (ui/bossbar.js)
-  ['.sqm', ''], // the squad marker's chips (ui/squadmark.js): plain boxes, drawn once so their first appearance costs nothing
+  ['.sqm', ''], // the squad marker's chips (ui/squadmark.js)
 ];
-const FLOATS = ['dmg', 'crit', 'heal', 'scrap', 'warn', 'cozy', 'horror'];
+const FLOATS = ['dmg', 'crit', 'heal', 'scrap', 'warn', 'cozy', 'horror', 'dmg soft', 'crit soft', 'dmg plate', 'grim', 'side', 'dmg merged'];
 /** @returns {Promise<void>} */
 const frame = () => new Promise((res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(go); setTimeout(go, 50); });
 
@@ -54,7 +55,69 @@ export async function warmCss(ui, ms = 700) {
     const arrows = [...hud.querySelectorAll('.tarrow')], kinds = ['', 'near', 'big', 'boss', 'near big'];
     arrows.forEach((a, i) => { if (i >= kinds.length) return; a.className = ('tarrow ' + kinds[i]).trim(); a.style.transform = `translate(${120 + i * 90}px, ${160 + i * 40}px) translate(-50%, -50%) rotate(${0.4 + i}rad)`; });
     const buffs = hud.querySelector('#h-buffs'); if (buffs) for (const k of ['', 'bad', 'soon']) { const s = document.createElement('span'); s.className = ('buff ' + k).trim(); s.innerHTML = 'Aa <b>9</b>'; buffs.appendChild(s); }
+    { const nm = /** @type {HTMLElement | null} */ (hud.querySelector('.newmark'));
+      if (nm) { const sp = nm.querySelector('span'); if (sp) sp.textContent = 'Aa Bb'; nm.style.transform = 'translate(340px, 220px) translate(-50%, -100%)'; }
+      const ps = /** @type {HTMLElement | null} */ (hud.querySelector('.pstat'));
+      if (ps) { ps.textContent = 'SLOWED 2.0'; ps.style.transform = 'translate(460px, 220px) translate(-50%, -100%)'; }
+      const mks = [...hud.querySelectorAll('.mklab')];
+      mks.forEach((mk, idx) => {
+        const el = /** @type {HTMLElement} */ (mk);
+        el.textContent = 'BEACON';
+        el.style.setProperty('--c', idx ? '#ffc830' : '#3ddc84');
+        if (idx === 1) el.classList.add('off');
+        el.style.transform = `translate(${560 + idx * 80}px, 220px) translate(-50%, -100%)`;
+      });
+      const cap = hud.querySelector('.capstrip');
+      if (cap) cap.innerHTML = '<span>Aa Bb</span>';
+      const uNm = hud.querySelector('#h-use .nm');
+      if (uNm) uNm.textContent = 'Use';
+      const tut = hud.querySelector('#h-tut');
+      if (tut) {
+        tut.innerHTML = '<span class="kcap">E</span><span>Aa Bb</span>';
+        const tutM = /** @type {HTMLElement} */ (tut.cloneNode(true));
+        tutM.id = '';
+        tutM.classList.add('moment');
+        hud.appendChild(tutM);
+      }
+      const gp = /** @type {HTMLElement | null} */ (hud.querySelector('.goalptr'));
+      if (gp) {
+        gp.style.display = 'block';
+        gp.style.transform = 'translate(620px, 140px)';
+        if (gp.firstElementChild) /** @type {HTMLElement} */ (gp.firstElementChild).style.transform = 'rotate(0.5rad) translateX(18px)';
+        if (gp.lastElementChild) gp.lastElementChild.textContent = '99 m';
+      }
+      const sqm0 = /** @type {HTMLElement | null} */ (hud.querySelector('.sqm'));
+      if (sqm0) {
+        const shapes = ['any', 'wall', 'line', 'hunt', 'pack', 'nest', 'batt', 'cell'];
+        shapes.forEach((sh, idx) => {
+          const sq = /** @type {HTMLElement} */ (idx === 0 ? sqm0 : sqm0.cloneNode(true));
+          sq.classList.remove('hidden');
+          const ic = sq.querySelector('i'), b = sq.querySelector('b'), pp = sq.querySelector('.pp'), em = sq.querySelector('em');
+          if (ic) ic.className = sh;
+          if (b) b.textContent = 'SQUAD';
+          if (pp) pp.innerHTML = '<u class="on"></u><u></u><s>+1</s>';
+          if (em) { em.className = idx % 3 === 0 ? 'ld gd' : idx % 3 === 1 ? 'ld' : 'ld off'; em.textContent = 'LEAD'; }
+          sq.style.transform = `translate(${180 + idx * 110}px, 360px) translate(-50%, -100%)`;
+          if (idx > 0) hud.appendChild(sq);
+        });
+      }
+      const hpRow = hud.querySelector('#h-hp');
+      if (hpRow && !hpRow.querySelector('.wardbar')) {
+        for (const cls of ['wardbar', 'wardbar full', 'wardbar down']) {
+          const wb = document.createElement('div'); wb.className = cls; wb.innerHTML = '<i style="width:60%"></i>'; hpRow.appendChild(wb);
+        }
+      }
+    }
     box.appendChild(hud);
+    { const bn = document.createElement('div'); bn.id = 'banner';
+      for (const k of ['info', 'warn', 'bad', 'info out']) { const d = document.createElement('div'); d.className = 'panel bn ' + k; d.textContent = 'Aa Bb Cc'; bn.appendChild(d); }
+      box.appendChild(bn);
+      const wg = document.createElement('div'); wg.id = 'wingcard'; wg.className = 'panel first';
+      wg.innerHTML = '<canvas width="64" height="64"></canvas><div><b class="wn">LINE 22</b><i class="wr">WINGMATE</i><span class="wl">Aa Bb</span></div>';
+      const wcv = wg.querySelector('canvas'), wcx = wcv && wcv.getContext('2d');
+      if (wcx) { wcx.fillStyle = '#2a3a34'; wcx.fillRect(0, 0, 64, 64); }
+      box.appendChild(wg);
+    }
     // floating numbers, at the scales they are drawn at
     const fl = document.createElement('div'); fl.className = ui.floats ? ui.floats.className : ''; if (ui.floats && ui.floats.id) fl.id = ui.floats.id;
     FLOATS.forEach((c, i) => { const d = document.createElement('div'); d.className = 'ft ' + c; d.textContent = '+12'; d.style.transform = `translate(${200 + i * 70}px, 300px) translate(-50%, -50%) scale(${0.7 + i * 0.1})`; d.style.opacity = '1'; fl.appendChild(d); });
@@ -82,6 +145,8 @@ export async function warmCss(ui, ms = 700) {
     for (const s of slots) { s.classList.remove('ready', 'flare'); meter(s, '40%'); }
     await frame(); await frame();
     for (const s of slots) { s.classList.add('ready', 'flare'); meter(s, '100%'); }
+    for (const t of hud.querySelectorAll('.tut')) t.classList.add('done');
+    for (const b of box.querySelectorAll('.bn:not(.out)')) b.classList.add('out');
     await waitMs(fast ? 65 : Math.max(450, ms * 0.55));
     // last, the name cards over the play (ui.nameCard: a leader or boss coming into view, the district labels). A boss card
     // first shown mid-mission stalled a frame about 430 ms the same way.

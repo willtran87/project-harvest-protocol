@@ -861,13 +861,13 @@ function* stageGen(C, n, r, pal) {
   const K = { legs: [[], []], arm0: [[], []], arm1: [[], []], head: [[], []] }, body = [], minA = 0.0017 * r * r; let since = 0;
   for (const p of C.parts) {
     if (p.need > n) continue; PHASE = 'grab';
-    if (since > 0 && p.g.attributes.position.count > 400) { since = 0; yield; }
+    if (since > 0 && (n > 0 || p.g.attributes.position.count > 240)) { since = 0; yield; }
     const cut = n ? stripCopy(C.mech, p.g, n, !p.glow) : null;
-    if (cut && p.g.attributes.position.count > 800) yield;
+    if (cut) { since = 0; yield; }
     const g = grab(cut || p.g, p.rel, p.kind === 'body' ? false : p.glow, p.kind === 'body' ? 0 : minA);
     if (cut) cut.dispose();
     if (g && g.attributes.position.count) (p.kind === 'body' ? body : K[p.kind][p.glow ? 1 : 0]).push(g);
-    if ((since += p.g.attributes.position.count * (cut ? 2 : 1)) > 250) { since = 0; yield; }
+    if ((since += p.g.attributes.position.count) > 180) { since = 0; yield; }
   }
   // limbs and head keep only their biggest pieces, to a budget: trim, studs and fittings are gone, and so is most of the clutter
   const limbs = {};
@@ -1007,7 +1007,7 @@ export class Remains {
     let rush = false, any = false; for (const j of this.jobs) { if (j.skip <= this.frame) any = true; if (j.T && j.T.rush) rush = true; }
     if (!any) return;
     if (this._slice && !this._slice.finished) { if (!rush || this._slice.priority >= 6) return; this._slice.cancel(); }
-    const me = this; this._slice = slices.add(function* () { while (!me.gone && me._step1()) yield; }, { priority: rush ? 6 : 2, ms: rush ? 2.5 : 1.4, label: 'remains', owner: this.g });
+    const me = this; this._slice = slices.add(function* () { while (!me.gone && me._step1()) yield; }, { priority: rush ? 6 : 1, ms: rush ? 2.5 : 1.0, label: 'remains', owner: this.g });
   }
   // Behind the loading screen (the warm-up calls it, core/warm.js): every kind of frame the pool has standing ready is read
   // and its template made: the husk at every stage of damage, and a spill. A generator: it yields every few milliseconds so
@@ -1033,7 +1033,7 @@ export class Remains {
     if (!ORGAN_BASE[2]) organ(0.1, 2, 0).dispose();
     if (POOL.husk.length < 4) { const made = []; for (let i = 0; i < 4; i++) made.push(huskMatFrom(plainMat()), takeSpill(true), takeGlow(false), takeGlow(false), takeGlow(false), takeGlow(true)); made.forEach(giveMat); } // the first few remains' materials, so the first defeat makes none
     if (HUSKS[0].length < 4) { const hs = [takeHusk(false, 2000), takeHusk(false, 4000), takeHusk(false, 6000), takeHusk(true, 2000), takeHusk(true, 4000)]; hs.forEach(giveHusk); }
-    if (F && F.all) for (const fr of F.all) { const d = fr.def, m = fr.mech; if (fr.state !== 'free' || !m || !d || !d.lo || d.stock || d.holo) continue; const type = d.base || fr.key; this.want({ type, def: d, mech: m, root: m.root, pal: m.pal, radius: d.radius, state: 'fight' }, enemyPal(type, false)); }
+    if (F && F.all) for (const fr of F.all) { const d = fr.def, m = fr.mech; if ((fr.state !== 'free' && fr.state !== 'out') || !m || !d || !d.lo || d.stock || d.holo) continue; const type = d.base || fr.key; this.want({ type, def: d, mech: m, root: m.root, pal: m.pal, radius: d.radius, state: 'fight' }, enemyPal(type, false)); }
     const holder = new THREE.Group();
     for (const type of this.g.roster || []) {
       const d = ENEMY_DEFS[type]; if (!d || (d.model !== 'drone' && d.model !== 'roller' && d.model !== 'turret')) continue;
@@ -1044,7 +1044,7 @@ export class Remains {
       this.want({ type, def: d, mat, root: built.group, radius: d.radius || 0.6, x: 0, z: 0, gy: 0, aim: 0, alive: true, state: 'fight' }, enemyPal(type, false));
     }
     let t = performance.now();
-    while (!this.gone && this._step1(5)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
+    while (!this.gone && this._step1(4)) { if (performance.now() - t > ms) { yield; t = performance.now(); } }
     for (const grp of tmp) grp.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose());
     if (!this._rehearsed && this._rehearse()) { this._rehearsed = true; yield; }
   }
@@ -1067,10 +1067,10 @@ export class Remains {
   _tpl(key, kind, r) { const T = { key, kind, r, ready: false, failed: false, rush: 0, stages: [], spills: [[], [], []], asked: [0, 0, 0], crit: {}, cap: null, src: null, look: null, n: 0 }; this.tpls.set(key, T); return T; }
   _fit(e) { const m = e.mech; return !!(e.alive !== false && e.state !== 'drop' && e.root && e.root.parent && (!m || (!(m.stw) && !(m.power < 0.9)))); } // standing, unpacked, switched on: fit to be measured
   _tplMech(e, palFood) {
-    const d = e.def, p = e.pal || {}, key = 'm|' + (d.elite ? 'x_' : '') + e.type + '|' + (e.mech.scale || 1) + '|' + (p.A | 0) + '|' + (p.B | 0) + '|' + e.radius;
+    const d = e.def, key = 'm|' + (d.elite ? 'x_' : '') + e.type;
     let T = this.tpls.get(key);
     if (T) { if (!T.cap && !T.ready && (!T.src || T.src.alive === false)) T.src = e; return T; }
-    T = this._tpl(key, 'mech', e.radius || 1); T.src = e; T.pal = e.pal; T.type = e.type; T.big = !!d.boss || e.isBoss || T.r > 1.35 || /^x_|elite|warden/.test(e.type || '');
+    T = this._tpl(key, 'mech', d.radius || e.radius || 1); T.scale0 = e.mech.scale || d.scale || 1; T.src = e; T.pal = e.pal; T.type = e.type; T.big = !!d.boss || e.isBoss || T.r > 1.35 || /^x_|elite|warden/.test(e.type || '');
     T.recipe = TYPE_RECIPE[e.type] || (d.lo && d.lo.core) || 'core_std'; T.palFood = palFood || e.palFood || e.pal; T.head = d.lo && d.lo.head; T.boss = !!d.boss;
     const j = this._job(T, 1, null, key); j.it = this._mechJob(T, j);
     return T;
@@ -1208,6 +1208,8 @@ export class Remains {
     const rest = Math.max(0.1, Math.min(bp.y * 0.3, r * 0.4)) + Rb * Math.sin(Math.min(1.2, Math.abs(lean))) * 0.55;
     rem.an = { kind: 'mech', legs, body, plates, arms, head, s, f, bp, drop: bp.y - rest, ax, lean, slide, roll, armK, legTilt, headK, hr: rand(-0.5, 0.5), T: SETTLE, cause };
     rem.cause = cause;
+    const sc0 = (rem.sc0 = (mech.scale || e.def.scale || 1) / (T.scale0 || 1));
+    if (Math.abs(sc0 - 1) > 0.01) rem.grp.scale.setScalar(sc0);
     const H = Math.min(r * 1.35, rest + bodyH * 0.42);
     rem.reach = Math.max(r, bp.y + bodyH);
     this._dress(rem, T.recipe, T.palFood, { H, Rm: r * 1.15, cx: bp.x + slide.x, cz: bp.z + slide.z, by: rest, bodyH, ribs: true, lean: Math.abs(lean), alive: (this.dbg && this.dbg.alive !== undefined ? this.dbg.alive : Math.random() < (big ? SURVIVE.elite : SURVIVE.frame)) ? 1 : 0, head: T.head });
@@ -1631,7 +1633,8 @@ export class Remains {
       if (rem.life !== Infinity && t > rem.life && !rem.sink) rem.sink = 1.4;
       if (rem.baked && !rem.sink && tr > 36 * rem.slow && (!rem.smat || rem.smat.userData.grow.value >= 1.3)) rem.asleep = true; // everything about it has run its course
       if (rem.sink) {
-        rem.sink -= dt; rem.grp.position.y -= dt * (0.5 + rem.r * 0.5); const k = Math.max(0.02, rem.sink / 1.4); rem.grp.scale.set(1, k, 1);
+        const sc0 = rem.sc0 || 1;
+        rem.sink -= dt; rem.grp.position.y -= dt * (0.5 + rem.r * 0.5); const k = Math.max(0.02, rem.sink / 1.4); rem.grp.scale.set(sc0, sc0 * k, sc0);
         if (rem.sink <= 0) { this._free(rem); list.splice(i, 1); }
       }
     }

@@ -9,7 +9,6 @@ import { Builder, toonMat } from '../gfx/build.js';
 import { floorPattern, decalTexture, FLOOR_KINDS } from '../gfx/textures.js';
 import { makeRng } from '../core/util.js';
 import { buildSkyline } from './skyline.js';
-import { cellQuads, uvQuadMesh } from './edge.js';
 
 // ---- colour scripts: one dominant mood per mission, keyed by mission seed; [market, war] ----
 // grade: screen tint; fog: haze / void colour; accent: floor art and trim; rain 0..1 standing drizzle; banks: fog banks; wind 0..1;
@@ -88,10 +87,12 @@ void main(){
   }
   if (puddle > 0.5) {
     col = uSky * (0.55 + 0.25 * sin(p.x * 0.8 + p.y * 0.6 + time * 0.7)); a = uWet * (uWar > 0.5 ? 0.42 : 0.8);
-    if (hash(floor(p * 0.9) + floor(time * 3.0)) > 0.95) { col = uSky * 1.25; a = uWet * 0.7; }   // rain rings
-    float sp = step(0.4, hash(floor(p * 3.0) + floor(time * 8.0)));
-    col += lc * (0.5 + 0.5 * sp); a = max(a, min(0.9, lit * 0.9));
-  } else { col += lc * 0.25; a = max(a, min(0.4, lit * 0.3 * uWet)); }
+    if (hash(floor(p * 0.9) + floor(time * 3.0)) > 0.95) { col = uSky * 1.25; a = uWet * 0.7; }
+    if (lit > 0.001) {
+      float sp = step(0.4, hash(floor(p * 3.0) + floor(time * 8.0)));
+      col += lc * (0.5 + 0.5 * sp); a = max(a, min(0.9, lit * 0.9));
+    }
+  } else if (lit > 0.001) { col += lc * 0.25; a = max(a, min(0.4, lit * 0.3 * uWet)); }
   gl_FragColor = vec4(col, a);
 }`;
 
@@ -186,8 +187,10 @@ export function buildScenery(scene, W, C) {
       const bg = keep(new THREE.ConeGeometry(0.11, 0.62, 4)); bg.translate(0, 0.31, 0);
       const bm = keep(toonMat({ vertexColors: false })); const hm = keep(toonMat({ vertexColors: false }));
       const blades = (T.blades = layer1(new THREE.InstancedMesh(bg, bm, n))); blades.receiveShadow = true;
+      blades.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       const hg = keep(new THREE.IcosahedronGeometry(0.11, 0));
       const nh = Math.min(360, Math.ceil(n * 0.24)), heads = (T.heads = layer1(new THREE.InstancedMesh(hg, hm, nh)));
+      heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       const gc = horror ? [0x2a3a34, 0x1c2a2a, 0x34404a] : [0x6aaa4a, 0x8dc85a, 0x4f9a3a, 0xa8d86a];
       const fc = horror ? [S.accent, 0xff3a3a, 0x8a8a90] : [0xff8ab0, 0xffd84a, 0xffffff, S.accent, 0xc890ff];
       let h = 0;
@@ -236,22 +239,17 @@ export function buildScenery(scene, W, C) {
   const Wx = /** @type {any} */ ({ rain: 0, wet: S.gloss || 0, wind: new THREE.Vector2(Math.cos(seed), Math.sin(seed)).multiplyScalar(S.wind), gust: 0, rainMesh: null, wetMesh: null, banks: [], sway: [], rx: null });
   if (F.weather !== false) {
     const g = grp('weather');
-    const RN = 520, rg = keep(new THREE.BoxGeometry(0.035, 1.3, 0.035));
+    const RN = 280, rg = keep(new THREE.BoxGeometry(0.035, 1.3, 0.035));
     const rm = (Wx.rainMesh = layer1(new THREE.InstancedMesh(rg, keep(new THREE.MeshBasicMaterial({ color: horror ? mixHex(S.accent, 0x8aa0a8, 0.6) : 0xdff4ff, transparent: true, opacity: horror ? 0.5 : 0.6, depthWrite: false })), RN)));
-    Wx.rx = new Float32Array(RN * 3); for (let i = 0; i < RN; i++) { Wx.rx[i * 3] = rng.range(-34, 34); Wx.rx[i * 3 + 1] = rng.range(0, 24); Wx.rx[i * 3 + 2] = rng.range(-34, 34); }
+    rm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    Wx.rx = new Float32Array(RN * 3); for (let i = 0; i < RN; i++) { Wx.rx[i * 3] = rng.range(-24, 24); Wx.rx[i * 3 + 1] = rng.range(0, 24); Wx.rx[i * 3 + 2] = rng.range(-20, 20); }
     rm.count = 0; rm.renderOrder = 6; g.add(rm);
     if (U) {
-      const ext = U.uExt.value;
       const wm = keep(new THREE.ShaderMaterial({ vertexShader: WET_VERT, fragmentShader: WET_FRAG, transparent: true, depthWrite: false, forceSinglePass: true, uniforms: { time: { value: 0 }, uWet: { value: Wx.wet }, uExt: U.uExt, uWar: U.uWar, uMask: U.uMask, uSky: { value: horror ? sky.clone() : new THREE.Color(0x3fc4cc) }, uLit: U.uLit, uLitC: U.uLitC } }));
       wm.customProgramCacheKey = () => 'hp-wet-1';
-      const wq = cellQuads(half + 6, (x, z) => sdf(x, z) > -0.8);
-      if (wq.length) {
-        Wx.wetMesh = layer1(uvQuadMesh(wq, 0.045, wm, ext, 1));
-        keep(Wx.wetMesh.geometry);
-      } else {
-        const wg = keep(new THREE.PlaneGeometry(ext * 2, ext * 2)); wg.rotateX(-Math.PI / 2);
-        Wx.wetMesh = layer1(new THREE.Mesh(wg, wm)); Wx.wetMesh.position.y = 0.045;
-      }
+      // WET_FRAG evaluates world-space vW.xz and clips to land via uMask, so a single viewport-sized quad follows the camera
+      const wg = keep(new THREE.PlaneGeometry(68, 54)); wg.rotateX(-Math.PI / 2);
+      Wx.wetMesh = layer1(new THREE.Mesh(wg, wm)); Wx.wetMesh.position.y = 0.045;
       Wx.wetMesh.renderOrder = 3; g.add(Wx.wetMesh);
     }
     for (let i = 0; i < (S.banks || 0); i++) {
@@ -402,19 +400,20 @@ export function buildScenery(scene, W, C) {
     }
     const fk = FLAKES[S.flakes];
     if (fk) {
-      const FN = 220, fg = keep(new THREE.PlaneGeometry(1, 1));
+      const FN = 130, fg = keep(new THREE.PlaneGeometry(1, 1));
       const fm = keep(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }));
       Sky.flakes = layer1(new THREE.InstancedMesh(fg, fm, FN)); Sky.flakes.renderOrder = 7;
+      Sky.flakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       Sky.fx = new Float32Array(FN * 4);
-      for (let i = 0; i < FN; i++) { Sky.fx[i * 4] = rng.range(-32, 32); Sky.fx[i * 4 + 1] = rng.range(0, 16); Sky.fx[i * 4 + 2] = rng.range(-32, 32); Sky.fx[i * 4 + 3] = rng.range(0, 6.283); Sky.flakes.setColorAt(i, tmpC.set(fk[0][i % fk[0].length])); }
+      for (let i = 0; i < FN; i++) { Sky.fx[i * 4] = rng.range(-24, 24); Sky.fx[i * 4 + 1] = rng.range(0, 16); Sky.fx[i * 4 + 2] = rng.range(-20, 20); Sky.fx[i * 4 + 3] = rng.range(0, 6.283); Sky.flakes.setColorAt(i, tmpC.set(fk[0][i % fk[0].length])); }
       if (Sky.flakes.instanceColor) Sky.flakes.instanceColor.needsUpdate = true;
       g.add(Sky.flakes);
     }
   }
 
   // =================================================================================================
-  let applied = false, plx = false, graded = false, q = 1, stepAcc = 0; const prevT = [];
-  const actors = [];
+  let applied = false, plx = false, graded = false, q = 1, stepAcc = 0, tuftTick = 0; const prevT = [];
+  const actors = [], bActors = [];
   function update(dt, time, focus, fx, game) {
     gameRef = game || gameRef;
     const fxx = focus ? focus.x : 0, fzz = focus ? focus.z : 0;
@@ -460,7 +459,11 @@ export function buildScenery(scene, W, C) {
       Wx.wet += (wetWant - Wx.wet) * Math.min(1, dt * (wetWant > Wx.wet ? 0.3 : 0.035));
       Wx.gust = 0.55 + 0.3 * Math.sin(time * 0.37) + 0.15 * Math.sin(time * 1.9 + 1.3) + Wx.rain * 0.3;
       const wx = Wx.wind.x * Wx.gust, wz = Wx.wind.y * Wx.gust;
-      if (Wx.wetMesh) { const u = Wx.wetMesh.material.uniforms; u.uWet.value = Wx.wet; u.time.value = time; Wx.wetMesh.visible = Wx.wet > 0.02; }
+      if (Wx.wetMesh) {
+        const u = Wx.wetMesh.material.uniforms; u.uWet.value = Wx.wet; u.time.value = time;
+        Wx.wetMesh.position.x = fxx; Wx.wetMesh.position.z = fzz;
+        Wx.wetMesh.visible = Wx.wet > 0.02;
+      }
       const fk = (W.scenery && W.scenery.fightK) || 0;
       if (game && game.audio && (Wx._audT = (Wx._audT || 0) - dt) <= 0) {
         Wx._audT = 0.2;
@@ -472,29 +475,71 @@ export function buildScenery(scene, W, C) {
       if (game && game.env && game.player) { const up = (game.player.gy || 0) > 0.4 && Wx.rain > 0.25; if (up && !Wx.slick && (game.env.grip ?? 1) > 0.99) { Wx.slick = true; game.env.grip = 0.55; } else if (!up && Wx.slick) { Wx.slick = false; game.env.grip = 1; } }
       const rm = Wx.rainMesh;
       if (rm) {
-        const n = Math.floor(rm.instanceMatrix.count * Math.min(1, Wx.rain) * q * (1 - 0.6 * fk)); rm.count = n; // thinner while hostiles are close
-        if (n) { const a = Wx.rx, sl = 0.35, fall = 30; tmpQ.setFromEuler(dummy.rotation.set(wz * sl, 0, -wx * sl)); for (let i = 0; i < n; i++) { let y = a[i * 3 + 1] - fall * dt; let x = a[i * 3] + wx * 9 * dt, z = a[i * 3 + 2] + wz * 9 * dt; if (y < 0) { y += 24; x = (Math.random() - 0.5) * 68; z = (Math.random() - 0.5) * 68; } a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.quaternion.copy(tmpQ); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); rm.setMatrixAt(i, dummy.matrix); } rm.instanceMatrix.clearUpdateRanges(); rm.instanceMatrix.addUpdateRange(0, n * 16); rm.instanceMatrix.needsUpdate = true; }
+        const n = Math.floor(rm.instanceMatrix.count * Math.min(1, Wx.rain) * q * (1 - 0.6 * fk)); rm.count = n;
+        if (n) {
+          const a = Wx.rx, sl = 0.35, fall = 30, ma = rm.instanceMatrix.array;
+          dummy.position.set(0, 0, 0); dummy.rotation.set(wz * sl, 0, -wx * sl); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          const me = dummy.matrix.elements;
+          const m0 = me[0], m1 = me[1], m2 = me[2], m4 = me[4], m5 = me[5], m6 = me[6], m8 = me[8], m9 = me[9], m10 = me[10];
+          for (let i = 0; i < n; i++) {
+            const k3 = i * 3;
+            let y = a[k3 + 1] - fall * dt, x = a[k3] + wx * 9 * dt, z = a[k3 + 2] + wz * 9 * dt;
+            if (y < 0) { y += 24; x = (Math.random() - 0.5) * 48; z = (Math.random() - 0.5) * 40; }
+            else { if (x > 24) x -= 48; else if (x < -24) x += 48; if (z > 20) z -= 40; else if (z < -20) z += 40; }
+            a[k3] = x; a[k3 + 1] = y; a[k3 + 2] = z;
+            const o = i * 16;
+            ma[o] = m0; ma[o + 1] = m1; ma[o + 2] = m2; ma[o + 3] = 0;
+            ma[o + 4] = m4; ma[o + 5] = m5; ma[o + 6] = m6; ma[o + 7] = 0;
+            ma[o + 8] = m8; ma[o + 9] = m9; ma[o + 10] = m10; ma[o + 11] = 0;
+            ma[o + 12] = fxx + x; ma[o + 13] = y; ma[o + 14] = fzz + z; ma[o + 15] = 1;
+          }
+          rm.instanceMatrix.clearUpdateRanges(); rm.instanceMatrix.addUpdateRange(0, n * 16); rm.instanceMatrix.needsUpdate = true;
+        }
       }
-      for (const b of Wx.banks) { b.x += wx * b.sp * 2.4 * dt + 0.25 * dt; b.z += wz * b.sp * 2.4 * dt; if (b.x - fxx > 75) b.x -= 150; else if (b.x - fxx < -75) b.x += 150; if (b.z - fzz > 75) b.z -= 150; else if (b.z - fzz < -75) b.z += 150; const k = 0.75 + 0.25 * Math.sin(time * 0.2 + b.ph); b.m.position.x = b.x; b.m.position.z = b.z; b.m.scale.set(b.sx * k, 1, b.sz * k); b.m.material.opacity = b.o * (0.7 + 0.3 * Math.sin(time * 0.13 + b.ph * 2)) * (reduce ? 0.5 : 1) * (0.75 + 0.6 * Math.min(1, Wx.rain)) * (1 - 0.5 * fk); } // fog rolls in with the rain, and thins in a fight
+      for (const b of Wx.banks) { b.x += wx * b.sp * 2.4 * dt + 0.25 * dt; b.z += wz * b.sp * 2.4 * dt; if (b.x - fxx > 75) b.x -= 150; else if (b.x - fxx < -75) b.x += 150; if (b.z - fzz > 75) b.z -= 150; else if (b.z - fzz < -75) b.z += 150; const k = 0.75 + 0.25 * Math.sin(time * 0.2 + b.ph); b.m.position.x = b.x; b.m.position.z = b.z; b.m.scale.set(b.sx * k, 1, b.sz * k); b.m.material.opacity = b.o * (0.7 + 0.3 * Math.sin(time * 0.13 + b.ph * 2)) * (reduce ? 0.5 : 1) * (0.75 + 0.6 * Math.min(1, Wx.rain)) * (1 - 0.5 * fk); }
       const sw = Wx.sway; if (sw.length) { const k = 0.09 * (0.4 + S.wind), o = Math.sin(time * 2.3) * 0.35 + Math.sin(time * 5.1) * 0.12; for (let i = 0; i < sw.length; i++) { const ph = Math.sin(time * 1.7 + i * 1.3) * 0.3; sw[i].set(wx * k * (1 + o + ph), 0, wz * k * (1 + o + ph)); } }
     }
 
     // ---- tufts lean with the wind and away from whatever walks through ----
     if (T.n && F.tufts !== false) {
-      const wx = Wx.wind.x * Wx.gust * 0.22, wz = Wx.wind.y * Wx.gust * 0.22, k = Math.min(1, dt * 9);
-      const bx0 = Math.floor((fxx - 38) / 4), bx1 = Math.floor((fxx + 38) / 4), bz0 = Math.floor((fzz - 38) / 4), bz1 = Math.floor((fzz + 38) / 4);
-      let any = false;
+      tuftTick = (tuftTick + 1) % 3;
+      const wx = Wx.wind.x * Wx.gust * 0.22, wz = Wx.wind.y * Wx.gust * 0.22;
+      const kFast = Math.min(1, dt * 9), kSlow = Math.min(1, dt * 27);
+      const bx0 = Math.floor((fxx - 26) / 4), bx1 = Math.floor((fxx + 26) / 4), bz0 = Math.floor((fzz - 22) / 4), bz1 = Math.floor((fzz + 22) / 4);
+      let minB = 1e9, maxB = -1, minH = 1e9, maxH = -1;
       for (let bx = bx0; bx <= bx1; bx++) for (let bz = bz0; bz <= bz1; bz++) {
         const b = T.buckets.get(((bx + 500) << 12) | (bz + 500)); if (!b) continue;
+        const cx = bx * 4 + 2, cz = bz * 4 + 2;
+        bActors.length = 0;
+        for (let a = 0; a < actors.length; a++) {
+          const A = actors[a], reach = (A.radius || 1) + 4.3;
+          if (Math.abs(A.x - cx) < reach && Math.abs(A.z - cz) < reach) bActors.push(A);
+        }
+        const hasAct = bActors.length > 0;
+        if (!hasAct && (((bx * 3 + bz + tuftTick) % 3) + 3) % 3 !== 0) continue;
+        const k = hasAct ? kFast : kSlow, eps = hasAct ? 0.002 : 0.006;
         for (let j = 0; j < b.length; j++) {
-          const i = b[j], x = T.x[i], z = T.z[i]; let tx = wx * (1 + 0.5 * Math.sin(time * 2.6 + x * 0.7 + z * 0.5)), tz = wz * (1 + 0.5 * Math.sin(time * 2.2 + z * 0.6));
-          for (let a = 0; a < actors.length; a++) { const A = actors[a], dx = x - A.x, dz = z - A.z, r = (A.radius || 1) + 1.3, d2 = dx * dx + dz * dz; if (d2 < r * r) { const d = Math.sqrt(d2) || 0.01, p = (1 - d / r) * 1.5; tx += (dx / d) * p; tz += (dz / d) * p; if (T.lx[i] * T.lx[i] + T.lz[i] * T.lz[i] < 0.05 && Math.random() < 0.05 && fx && fx.dust && !reduce) fx.dust(x, z, 1, 0.22, 0.8); } }
+          const i = b[j], x = T.x[i], z = T.z[i];
+          let tx = wx * (1 + 0.5 * Math.sin(time * 2.6 + x * 0.7 + z * 0.5)), tz = wz * (1 + 0.5 * Math.sin(time * 2.2 + z * 0.6));
+          for (let a = 0; a < bActors.length; a++) {
+            const A = bActors[a], dx = x - A.x, dz = z - A.z, r = (A.radius || 1) + 1.3, d2 = dx * dx + dz * dz;
+            if (d2 < r * r) {
+              const d = Math.sqrt(d2) || 0.01, p = (1 - d / r) * 1.5;
+              tx += (dx / d) * p; tz += (dz / d) * p;
+              if (T.lx[i] * T.lx[i] + T.lz[i] * T.lz[i] < 0.05 && Math.random() < 0.05 && fx && fx.dust && !reduce) fx.dust(x, z, 1, 0.22, 0.8);
+            }
+          }
           const nx = T.lx[i] + (tx - T.lx[i]) * k, nz = T.lz[i] + (tz - T.lz[i]) * k;
-          if (Math.abs(nx - T.lx[i]) + Math.abs(nz - T.lz[i]) < 0.0015) continue;
-          T.lx[i] = nx; T.lz[i] = nz; setTuft(i); any = true;
+          if (Math.abs(nx - T.lx[i]) + Math.abs(nz - T.lz[i]) < eps) continue;
+          T.lx[i] = nx; T.lz[i] = nz; setTuft(i);
+          if (i < minB) minB = i;
+          if (i > maxB) maxB = i;
+          const h = T.headOf[i];
+          if (h >= 0) { if (h < minH) minH = h; if (h > maxH) maxH = h; }
         }
       }
-      if (any) { T.blades.instanceMatrix.needsUpdate = true; T.heads.instanceMatrix.needsUpdate = true; }
+      if (maxB >= minB) { T.blades.instanceMatrix.clearUpdateRanges(); T.blades.instanceMatrix.addUpdateRange(minB * 16, (maxB - minB + 1) * 16); T.blades.instanceMatrix.needsUpdate = true; }
+      if (maxH >= minH) { T.heads.instanceMatrix.clearUpdateRanges(); T.heads.instanceMatrix.addUpdateRange(minH * 16, (maxH - minH + 1) * 16); T.heads.instanceMatrix.needsUpdate = true; }
     }
     // ---- litter falls, settles and gets kicked ----
     if (Lit.mesh && Lit.n && F.tufts !== false) {
@@ -515,7 +560,7 @@ export function buildScenery(scene, W, C) {
     // ---- the world beyond ----
     if (Sk) Sk.update(dt, time, focus, fx, game, q, reduce);
     if (F.backdrop !== false) {
-      if ((Back.cullT -= dt) <= 0) { Back.cullT = 0.3; for (const c of Back.chunks) { const R = q < 0.6 ? 84 : 104; c.m.visible = Math.abs(c.x - fxx) < R && Math.abs(c.z - fzz) < R; } }
+      if ((Back.cullT -= dt) <= 0) { Back.cullT = 0.3; for (const c of Back.chunks) { const R = q < 0.6 ? 72 : 84; c.m.visible = Math.abs(c.x - fxx) < R && Math.abs(c.z - fzz) < R; } }
       for (const m of Back.movers) {
         if (m.kind === 'tram') { m.t += dt * m.sp; const p = ((m.t % 520) - 260); if (m.axis) m.m.position.set(m.off, m.y || 0, p); else { m.m.position.set(p, m.y || 0, m.off); m.m.rotation.y = Math.PI / 2; } m.m.visible = Math.abs(m.m.position.x - fxx) < 120 && Math.abs(m.m.position.z - fzz) < 120; }
         else { m.a += m.sp * dt; m.m.position.set(Math.cos(m.a) * m.r, m.y + Math.sin(time * 0.5 + m.ph) * 0.8, Math.sin(m.a) * m.r); m.m.rotation.y = time * 0.05 + m.ph; }
@@ -533,9 +578,25 @@ export function buildScenery(scene, W, C) {
         for (let i = 0; i < 5; i++) fx.glow.spawn(x + (Math.random() - 0.5) * 2, y, z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, 0.25 + Math.random() * 0.3, 1.6, 0.1, 0xffffff, i % 2 ? 0xff7a1a : S.accent, 0, 1.5, 0, 2.2);
       }
       const fl = Sky.flakes, fk = FLAKES[S.flakes];
-      if (fl && fk) { const a = Sky.fx, n = Math.floor(fl.instanceMatrix.count * q), sz = fk[1], fall = fk[2], flut = fk[3]; fl.count = n; const wx2 = Wx.wind.x * Wx.gust, wz2 = Wx.wind.y * Wx.gust;
-        for (let i = 0; i < n; i++) { const k = i * 4; a[k + 3] += dt * (1.5 + (i % 5) * 0.4); let y = a[k + 1] - fall * dt, x = a[k] + (wx2 * 2.2 + Math.sin(a[k + 3]) * flut * 0.5) * dt, z = a[k + 2] + (wz2 * 2.2 + Math.cos(a[k + 3] * 0.8) * flut * 0.5) * dt; if (y < 0.05 || y > 17) { y = fall > 0 ? 16 : 0.2; x = (Math.random() - 0.5) * 64; z = (Math.random() - 0.5) * 64; } if (x > 32) x -= 64; else if (x < -32) x += 64; if (z > 32) z -= 64; else if (z < -32) z += 64; a[k] = x; a[k + 1] = y; a[k + 2] = z; dummy.position.set(fxx + x, y, fzz + z); dummy.rotation.set(a[k + 3], a[k + 3] * 0.7, a[k + 3] * 0.4); dummy.scale.setScalar(sz * (1 + (i % 3) * 0.3)); dummy.updateMatrix(); fl.setMatrixAt(i, dummy.matrix); }
-        if (n) { fl.instanceMatrix.clearUpdateRanges(); fl.instanceMatrix.addUpdateRange(0, n * 16); fl.instanceMatrix.needsUpdate = true; } }
+      if (fl && fk) {
+        const a = Sky.fx, n = Math.floor(fl.instanceMatrix.count * q), sz = fk[1], fall = fk[2], flut = fk[3];
+        fl.count = n;
+        const wx2 = Wx.wind.x * Wx.gust, wz2 = Wx.wind.y * Wx.gust, ma = fl.instanceMatrix.array;
+        for (let i = 0; i < n; i++) {
+          const k = i * 4, ang = (a[k + 3] += dt * (1.5 + (i % 5) * 0.4));
+          let y = a[k + 1] - fall * dt, x = a[k] + (wx2 * 2.2 + Math.sin(ang) * flut * 0.5) * dt, z = a[k + 2] + (wz2 * 2.2 + Math.cos(ang * 0.8) * flut * 0.5) * dt;
+          if (y < 0.05 || y > 17) { y = fall > 0 ? 16 : 0.2; x = (Math.random() - 0.5) * 48; z = (Math.random() - 0.5) * 40; }
+          if (x > 24) x -= 48; else if (x < -24) x += 48;
+          if (z > 20) z -= 40; else if (z < -20) z += 40;
+          a[k] = x; a[k + 1] = y; a[k + 2] = z;
+          const sc = sz * (1 + (i % 3) * 0.3), c1 = Math.cos(ang), s1 = Math.sin(ang), c2 = Math.cos(ang * 0.7), s2 = Math.sin(ang * 0.7), o = i * 16;
+          ma[o] = c2 * sc; ma[o + 1] = 0; ma[o + 2] = -s2 * sc; ma[o + 3] = 0;
+          ma[o + 4] = s2 * s1 * sc; ma[o + 5] = c1 * sc; ma[o + 6] = c2 * s1 * sc; ma[o + 7] = 0;
+          ma[o + 8] = s2 * c1 * sc; ma[o + 9] = -s1 * sc; ma[o + 10] = c2 * c1 * sc; ma[o + 11] = 0;
+          ma[o + 12] = fxx + x; ma[o + 13] = y; ma[o + 14] = fzz + z; ma[o + 15] = 1;
+        }
+        if (n) { fl.instanceMatrix.clearUpdateRanges(); fl.instanceMatrix.addUpdateRange(0, n * 16); fl.instanceMatrix.needsUpdate = true; }
+      }
     }
   }
 

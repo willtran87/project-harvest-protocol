@@ -19,7 +19,7 @@ const safe = (tag, fn) => { try { return fn(); } catch (e) { report('warmlist:' 
 // or instanced (with or without per-instance colour), and front, back or double sided. Those are separate programs, and a
 // variant first needed mid-mission (the first double-sided thing to cast a shadow was a boss cable) compiled there. One tiny
 // caster of each kind is drawn here instead, so the shadow pass can never need a new program whatever is added later.
-warm.add('shadow-variants', () => {
+export function buildShadowVariants() {
   const out = [], geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
@@ -34,7 +34,9 @@ warm.add('shadow-variants', () => {
     const ic = add(new THREE.InstancedMesh(geo, mat, 1)); ic.setColorAt(0, new THREE.Color(1, 1, 1));
   }
   return out;
-}, { dispose: true });
+}
+
+warm.add('shadow-variants', (ctx) => (ctx && ctx.battle && ctx.battle._earlySh ? null : buildShadowVariants()), { dispose: true });
 
 // ground marks for incoming strikes: the layer and its first shapes (disc, lane and cone outlines, the line material)
 warm.add('telegraphs', (ctx) => { safe('telegraphs', () => tele(ctx.battle).prewarm(ctx.battle.mission && /^(m4|m5|m8|m9|m10)$/.test(ctx.battle.mission.id) ? 27 : 9)); }); // a boss draws many marks at once (bosskit.js): its mission has them all made here

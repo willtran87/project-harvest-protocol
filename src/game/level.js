@@ -246,7 +246,6 @@ export class Level {
     const mesh = b.build(); mesh.position.set(o.x, 0, o.z); mesh.traverse((/** @type {any} */ m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); g.scene.add(mesh);
     mesh.userData.dyn = true;
     this.rubble.push(w.addObstacle({ x: o.x, z: o.z, hx, hz, h: 0.7, alive: true, hp: 60, scrap: 1, colors: cols, mesh, isRubble: true, kind: 'rubble' }));
-    if (w.navDirty) w.navDirty();
   }
 
   // ------------------------------------------------------------------
@@ -335,9 +334,19 @@ export class Level {
     for (const e of g.enemies) { if (e.alive && hot.length < 28) hot.push(e); }
     if (hot.length && pl.alive) hot.push(pl);
     // set pieces
+    const cam = g.cam || pl;
     for (const pc of this.pieces) {
       if (pc.cd > 0) pc.cd -= dt;
-      pc.mark.material.opacity = pc.used ? 0 : pc.cd > 0 ? 0.12 : 0.35 + Math.sin(this.t * 4 + pc.x) * 0.2;
+      const nearCam = Math.abs(pc.x - cam.x) < 46 && Math.abs(pc.z - cam.z) < 46;
+      if (pc.anim > 0 && pc.anim < 1) {
+        if (!pc.grp.visible) { pc.grp.visible = true; pc.grp.userData.hp_culled = false; }
+      } else if (pc.grp.visible !== nearCam) {
+        pc.grp.visible = nearCam; pc.grp.userData.hp_culled = !nearCam;
+      }
+      if (pc.mark) {
+        pc.mark.visible = !pc.used && nearCam;
+        if (pc.mark.visible) pc.mark.material.opacity = pc.cd > 0 ? 0.12 : 0.35 + Math.sin(this.t * 4 + pc.x) * 0.2;
+      }
       if (pc.kind === 'ibell') { if (pc.anim > 0) { pc.anim -= dt; pc.piv.rotation.z = Math.sin(pc.anim * 14) * 0.6 * clamp(pc.anim / 1.6, 0, 1); } }
       else if (pc.anim > 0 && pc.anim < 1) {
         const was = pc.anim; pc.anim = Math.min(1, pc.anim + dt / (pc.kind === 'isign' ? 0.55 : 0.4));
@@ -349,7 +358,10 @@ export class Level {
     // vendors duck when the fight is close and pop back up when it has moved on
     for (const v of this.vendors) {
       if (v.gone) continue;
-      if (v.ob && !v.ob.alive) { v.gone = true; v.m.visible = false; if (!horror && g.fx._hearts) g.floatText(v.x, 2.4, v.z, 'Eep!', 'cozy'); g.fx.dust(v.x, v.z, 4, 0.4, 2); continue; }
+      if (v.ob && !v.ob.alive) { v.gone = true; v.m.visible = false; v.m.userData.hp_culled = false; if (!horror && g.fx._hearts) g.floatText(v.x, 2.4, v.z, 'Eep!', 'cozy'); g.fx.dust(v.x, v.z, 4, 0.4, 2); continue; }
+      const vis = Math.abs(v.x - cam.x) < 45 && Math.abs(v.z - cam.z) < 45;
+      if (v.m.visible !== vis) { v.m.visible = vis; v.m.userData.hp_culled = !vis; }
+      if (!vis) continue;
       let near = false; for (const h of hot) if (Math.abs(h.x - v.x) < 11 && Math.abs(h.z - v.z) < 11) { near = true; break; }
       v.calm = near ? 0 : v.calm + dt;
       const want = near || v.calm < 2.5 ? 0 : 1;
@@ -368,8 +380,10 @@ export class Level {
       const want = near || k.calm < 3.5 ? 0 : 1;
       k.up += (want - k.up) * Math.min(1, dt * (want ? 2.5 : 9));
       if (k.up > 0.6) k.u += k.dir * k.sp * dt;
-      else if (near) k.u += k.dir * k.sp * 2.6 * dt; // scurry
-      k.m.visible = k.up > 0.04 && groundOk(w, x, z, 0.8);
+      else if (near) k.u += k.dir * k.sp * 2.6 * dt;
+      const onView = Math.abs(x - cam.x) < 46 && Math.abs(z - cam.z) < 46;
+      k.m.visible = onView && k.up > 0.04 && groundOk(w, x, z, 0.8);
+      if (!k.m.visible) continue;
       k.m.position.set(x, (w.heightAt ? w.heightAt(x, z) || 0 : 0) + Math.abs(Math.sin(this.t * (horror ? 9 : 5) + k.ph)) * 0.09, z); k.m.rotation.y = Math.atan2(lp.dx * k.dir, lp.dz * k.dir);
       k.m.scale.setScalar((horror ? 0.7 : 0.85) * (0.2 + 0.8 * k.up));
     }

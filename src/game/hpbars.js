@@ -37,7 +37,13 @@ export class HpBars {
       this.blobs.setMatrixAt(n++, _m);
     }
     if (!m.lod && m.footBlobs && m.footBlobs.length && n < MAX_BLOBS) {
-      m.root.updateMatrixWorld();
+      if (m.legs && m.legs.group && m.root.parent === this.g.scene) {
+        m.root.updateMatrix();
+        m.root.matrixWorld.copy(m.root.matrix);
+        m.legs.group.updateMatrixWorld(true);
+      } else {
+        m.root.updateMatrixWorld();
+      }
       const gy = m._gy !== undefined ? m._gy : rp.y;
       for (let i = 0; i < m.footBlobs.length && n < MAX_BLOBS; i++) {
         const f = m.footBlobs[i]; if (!f.visible) continue;

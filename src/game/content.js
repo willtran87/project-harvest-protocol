@@ -8,7 +8,7 @@ import { Builder } from '../gfx/build.js';
 import { Theme, tx, LOOKS } from '../core/theme.js';
 import { rand, clamp } from '../core/util.js';
 import { sideReward } from '../data/economy.js';
-import { EVENTS, HAZARDS, MECHANICS } from './events.js';
+import { EVENTS, HAZARDS, MECHANICS, prepEvent, dropPreEvent } from './events.js';
 import { MACHINES, NEUTRALS } from './machines.js';
 import { control } from './control.js';
 import { MARK_INK, MARK_LABEL, ink } from './marks.js';
@@ -144,7 +144,14 @@ export const SIDE = {
         const foes = C.foes(p.x, p.z, 5.5); if (foes) { A.takeDamage(foes * 3 * dt); /* crowding it still wears it down a little; most of the harm is now aimed fire */ if (Math.random() < dt * 8) g.fx.sparks(p.x + rand(-1, 1), rand(1, 3), p.z + rand(-1, 1), 2, C.war ? 0x2ee6ff : 0xffd84a, 5); }
         hitT -= dt; m.position.x = p.x + (hitT > 0 ? rand(-0.05, 0.05) : 0);
         warnT -= dt; if (foes && warnT <= 0) { warnT = 7; g.banner(['The showpiece is being nibbled!', 'UPLINK MAST UNDER ATTACK'], 'warn', 1.4); }
-        raid -= dt; if (raid <= 0 && g.state === 'play') { raid = 26; g.spawnGroup([['grunt', 2]], { near: { x: p.x, z: p.z, radius: 4 }, delay: 1.4 }); pickT = 2.2; }
+        raid -= dt;
+        if (raid <= 0 && g.state === 'play') {
+          raid = 26;
+          if (raiders() < 3 && (!g.director || g.director.load() < g.director.frameCap)) {
+            g.spawnGroup([['grunt', 2]], { near: { x: p.x, z: p.z, radius: 4 }, delay: 1.4 });
+            pickT = 2.2;
+          }
+        }
         return null;
       },
       dispose() { if (m.parent) g.scene.remove(m); g.scene.remove(mk); C.drop(m); C.drop(mk); } };
@@ -185,7 +192,7 @@ export class Content {
     this.attempt = n; this.first = n <= 1;
     this.rng = mulberry((game.mission.seed || 1) * 7919 + n * 104729);
     this.plan = bare ? { side: [], events: [], machines: [], hazards: [], neutrals: [] } : PLAN[id] || PLAN.m1;
-    this.side = null; this.sideState = null; this.event = null; this.eventAt = 0; this.eventDone = false;
+    this.side = null; this.sideState = null; this.event = null; this.eventAt = 0; this.eventDone = false; /** @type {any} */ this._preEvent = null;
     this.mech = null; this.hazards = []; this.machines = []; this.neutrals = []; this.bleeds = []; this.secret = null;
     this.meshes = []; this.tags = []; this.notes = {}; this.sideText = ''; this.promptText = ''; this.stage = 0; this.tipT = 3.5;
   }
@@ -259,8 +266,9 @@ export class Content {
     if (sk) this.setSide(sk);
     // the building at the far edge is a second, standing side objective on every land and cliff level (SIDE.annex)
     if (!g.mission.bare) safe(() => { this.extra = SIDE.annex(this); if (this.extra) { this.extra.id = 'annex'; this.extraState = null; const B = this.extra.building; if (g.level && g.level.beacon) { try { this.extraBeacon = g.level.beacon(B.x, B.z + B.hz + 3, this.war ? SIDE_INK[1] : SIDE_INK[0], 2.6); this.extraBeacon.label = sideLabel(this.extra); } catch (e) { this.extraBeacon = null; } } } });
-    // event: once, part way through
+    // event: once, part way through (pre-built behind the loading screen so mid-mission arrival never stalls a frame)
     this.eventKind = this.pick(pl.events); this.eventAt = type === 'giraffe' || type === 'overmind' ? 40 : 24 + this.rng() * 14;
+    if (this.eventKind) safe(() => prepEvent(this, this.eventKind));
     safe(() => this.buildSecret());
     safe(() => this.buildBleeds(pl.bleed));
     safe(() => this.chasePath());
@@ -297,7 +305,7 @@ export class Content {
   // for tests and the tuning console: force('event'|'side'|'machine'|'hazard'|'neutral'|'mech', id)
   force(kind, id) {
     const g = this.g;
-    if (kind === 'event') { if (this.event && this.event.dispose) this.event.dispose(); this.event = EVENTS[id](this); this.eventDone = true; return this.event; }
+    if (kind === 'event') { if (this.event && this.event.dispose) this.event.dispose(); if (this._preEvent && this._preEvent.kind !== id) dropPreEvent(this); this.event = EVENTS[id](this); this.eventDone = true; return this.event; }
     if (kind === 'side') { this.setSide(id); return this.side; }
     if (kind === 'machine') { const p = this.spot(4, 8, g.player); const m = MACHINES[id](this, p); m.id = id; m.ring = this.marker(p.x, p.z, 2.6, 0xffffff, 0.35); this.machines.push(m); return m; }
     if (kind === 'hazard') { const o = HAZARDS[id](this); if (o) this.hazards.push(o); return o; }
@@ -583,6 +591,7 @@ export class Content {
 
   dispose() {
     const g = this.g;
+    dropPreEvent(this);
     if (this.extraBeacon && g.level && g.level.dropBeacon) { try { g.level.dropBeacon(this.extraBeacon); } catch (e) { report('content:extraBeacon', e); /* gone */ } this.extraBeacon = null; }
     for (const o of [this.mech, this.event, this.side, this.extra, ...this.hazards, ...this.neutrals]) if (o && o.dispose) { try { o.dispose(); } catch (e) { report('content:dispose', e); /* already gone */ } }
     this._dropSideBeacon(); for (const h of this.hazards) if (h._mark) { try { g.level.dropBeacon(h._mark.bc); } catch (e) { report('content:disposeBeacon', e); /* gone */ } }

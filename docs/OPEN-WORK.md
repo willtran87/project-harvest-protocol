@@ -27,8 +27,8 @@ software-GL CI + nightly `long` suite, and 100% `checkJs` across all 308 `.js`/`
   recheck it after a Chrome or Playwright upgrade (a 240 s mission should show no collection over about 15 ms).
 - Boss hits are intended to be heavy (owner decision 2026-12-05): `cf1ccfb` (2026-12-01) set `BOSSKIT.mul` to 2.05 (cap
   0.88) in `data/bosses.js`, so a major boss hit costs about 34% of hull after softening and three read hits end a run.
-  The 2026-11-28 toughness lift (`data/tough.js`) stays too. The note in `tests/balance-sim.mjs` that boss missions are
-  easier than their neighbours predates this.
+  The 2026-11-28 toughness lift (`data/tough.js`) stays too. `tests/balance-sim.mjs` already scales its boss figures by
+  `BOSSKIT.mul`.
 - The nightly playthrough gate (`tests/bot/nightly.mjs`) plays each war mission with a bought kit (the starter frame no
   longer wins one) and fails a mission only when none of its runs is won. The test players win most missions only some
   of the time (per-mission rates are in the file), so the gate catches a mission that has become unwinnable, not one

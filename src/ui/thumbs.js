@@ -60,6 +60,10 @@ function init(syncCompile = true) {
   pin.position.set(0, 0, 200); pin.frustumCulled = false; scene.add(pin);
   const pinGlow = new THREE.Mesh(pinGeo, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
   pinGlow.position.set(0, 0, 200); pinGlow.frustumCulled = false; scene.add(pinGlow);
+  const pinTrans = new THREE.Mesh(pinGeo, toonMat({ transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
+  pinTrans.position.set(0, 0, 200); pinTrans.frustumCulled = false; scene.add(pinTrans);
+  const pinInst = new THREE.InstancedMesh(pinGeo, mat, 1);
+  pinInst.position.set(0, 0, 200); pinInst.frustumCulled = false; scene.add(pinInst);
   if (syncCompile) { R.compile(scene, cam); RReady = true; }
 }
 
@@ -216,17 +220,28 @@ export function shootSwatch(group, contrast = 3.2) {
   }
 }
 
+function toBlobUrl(cv, fmt = 'image/webp', q = 0.9) {
+  return new Promise((res) => {
+    try {
+      cv.toBlob((b) => res(b ? URL.createObjectURL(b) : ''), fmt, q);
+    } catch {
+      res('');
+    }
+  });
+}
+
 /**
- * Time-sliceable turntable strip generator (yields every `perStep` angles so main-thread slices stay < 3ms).
+ * Time-sliceable turntable strip generator (yields per angle and encodes off-thread when `useBlob` is true).
  * @param {THREE.Object3D} group
  * @param {number} count
  * @param {number} cellPx
  * @param {number} [yaw0=0.78]
  * @param {number} [pitch=0.45]
  * @param {number} [perStep=2]
+ * @param {boolean} [useBlob=false]
  */
-export function* shootSpinStripSteps(group, count, cellPx, yaw0 = 0.78, pitch = 0.45, perStep = 2) {
-  if (!R) init();
+export function* shootSpinStripSteps(group, count, cellPx, yaw0 = 0.78, pitch = 0.45, perStep = 2, useBlob = false) {
+  if (!R) init(!useBlob);
   const sz = Math.min(MAX_SIZE, Math.max(16, cellPx | 0));
   const cv = document.createElement('canvas');
   cv.width = sz * count; cv.height = sz;
@@ -237,6 +252,14 @@ export function* shootSpinStripSteps(group, count, cellPx, yaw0 = 0.78, pitch = 
   const box = _box.setFromObject(g), c = box.getCenter(_c).clone(), s = box.getSize(_s);
   const r = Math.max(s.x, s.y, s.z) * 0.6 + 0.08;
   const d = 12, cp = Math.cos(pitch);
+  if (useBlob && R && R.compileAsync) {
+    holder.add(g);
+    scene.updateMatrixWorld(true);
+    let compiled = false;
+    R.compileAsync(scene, cam).then(() => { compiled = true; }, () => { compiled = true; });
+    holder.remove(g);
+    while (!compiled) yield 'wait';
+  }
   for (let i = 0; i < count; i += perStep) {
     R.setClearColor(0x000000, 0);
     holder.add(g);
@@ -258,9 +281,14 @@ export function* shootSpinStripSteps(group, count, cellPx, yaw0 = 0.78, pitch = 
       holder.remove(g);
       cam.far = 60;
     }
-    if (i + perStep < count) yield;
+    if (i + perStep < count) yield 'gpu';
   }
-  return cv.toDataURL('image/webp', 0.9);
+  if (!useBlob) return cv.toDataURL('image/webp', 0.9);
+  yield 'gpu';
+  let done = false, outUrl = '';
+  toBlobUrl(cv, 'image/webp', 0.9).then((u) => { outUrl = u; done = true; });
+  while (!done) yield 'wait';
+  return outUrl;
 }
 
 /**
@@ -272,7 +300,7 @@ export function* shootSpinStripSteps(group, count, cellPx, yaw0 = 0.78, pitch = 
  * @param {number} [pitch=0.45]
  */
 export function shootSpinStrip(group, count, cellPx, yaw0 = 0.78, pitch = 0.45) {
-  const it = shootSpinStripSteps(group, count, cellPx, yaw0, pitch, count);
+  const it = shootSpinStripSteps(group, count, cellPx, yaw0, pitch, count, false);
   for (;;) { const r = it.next(); if (r.done) return r.value || ''; }
 }
 export function partThumb(id, o = {}) {
@@ -290,6 +318,57 @@ export function objThumb(group, o = {}) {
   const url = shoot(g, o.size || 128, o.yaw ?? 0.78, o.pitch ?? 0.5, o.bg, o.fmt || 'image/png', o.q);
   g.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
   return url;
+}
+
+/**
+ * Generator version of `objThumb` for Hub UI queues: compiles shaders off-thread via `compileAsync`,
+ * renders a single cropped frame, and encodes WebP off-thread via `toBlob` + `URL.createObjectURL`.
+ * @param {THREE.Object3D} group
+ * @param {{ size?: number, yaw?: number, pitch?: number, bg?: number, fmt?: string, q?: number, keepGeo?: boolean }} [o]
+ * @returns {Generator<string, string, any>}
+ */
+export function* objThumbSteps(group, o = {}) {
+  if (!R) init(false);
+  const sz = Math.min(MAX_SIZE, Math.max(16, (o.size || 128) | 0));
+  const fmt = o.fmt || 'image/webp', q = o.q ?? 0.9;
+  const g = new THREE.Group(); g.add(group);
+  holder.add(g); g.updateMatrixWorld(true);
+  const box = _box.setFromObject(g), c = box.getCenter(_c).clone(), s = box.getSize(_s);
+  const r = Math.max(s.x, s.y, s.z) * 0.6 + 0.08;
+  const yaw = o.yaw ?? 0.78, pitch = o.pitch ?? 0.5, d = 12, cp = Math.cos(pitch);
+  if (R && R.compileAsync) {
+    scene.updateMatrixWorld(true);
+    let compiled = false;
+    R.compileAsync(scene, cam).then(() => { compiled = true; }, () => { compiled = true; });
+    holder.remove(g);
+    while (!compiled) yield 'wait';
+    holder.add(g);
+  }
+  const snapCv = document.createElement('canvas');
+  snapCv.width = snapCv.height = sz;
+  const snapCx = snapCv.getContext('2d');
+  R.setClearColor(o.bg ?? 0x000000, o.bg === undefined ? 0 : 1);
+  cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = 80; cam.updateProjectionMatrix();
+  cam.position.set(c.x + Math.sin(yaw) * cp * d, c.y + Math.sin(pitch) * d, c.z + Math.cos(yaw) * cp * d);
+  cam.lookAt(c);
+  try {
+    R.setViewport(0, MAX_SIZE - sz, sz, sz);
+    R.setScissor(0, MAX_SIZE - sz, sz, sz);
+    R.setScissorTest(true);
+    R.render(scene, cam);
+    if (snapCx) snapCx.drawImage(R.domElement, 0, 0, sz, sz, 0, 0, sz, sz);
+  } finally {
+    R.setScissorTest(false);
+    holder.remove(g);
+    R.setClearColor(0x000000, 0);
+    cam.far = 60;
+    if (!o.keepGeo) g.traverse((/** @type {any} */ x) => { if (x.geometry) x.geometry.dispose(); });
+  }
+  yield 'gpu';
+  let done = false, outUrl = '';
+  toBlobUrl(snapCv, fmt, q).then((u) => { outUrl = u; done = true; });
+  while (!done) yield 'wait';
+  return outUrl;
 }
 // A whole frame, standing: lo is a loadout (missing slots take the defaults).
 export function frameThumb(lo = {}, o = {}) {

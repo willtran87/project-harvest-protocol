@@ -55,7 +55,17 @@ export const warm = {
     const out = new Set();
     const take = (id) => { if (typeof id === 'string' && defs[id]) { out.add(id); const b = defs[id].base; if (b && defs[b]) out.add(b); } };
     const walk = (v, d) => { if (d > 8 || v == null) return; if (typeof v === 'string') take(v); else if (Array.isArray(v)) for (const x of v) walk(x, d + 1); else if (typeof v === 'object') for (const k in v) walk(v[k], d + 1); };
-    walk(mission && mission.obj, 0); walk(extra, 0);
+    if (mission) {
+      walk(mission.obj, 0);
+      walk(mission.director, 0);
+      walk(mission.roster, 0);
+      walk(mission.newcomers, 0);
+      walk(mission.intro, 0);
+      walk(mission.garrison, 0);
+      walk(mission.patrol, 0);
+      if (!mission.bare && mission.id && mission.id !== 'm1' && mission.id !== 'm2') take('v_carrier');
+    }
+    walk(extra, 0);
     return out;
   },
 
@@ -85,10 +95,10 @@ export const warm = {
         const out = e.build(ctx);
         if (out && typeof out.next === 'function' && !out.isObject3D) {
           let last = performance.now();
-          for (;;) { const r = out.next(); if (r.done) { take(r.value, e); break; } take(r.value, e); if (performance.now() - last > 40) { await tick(); last = performance.now(); } } // behind the loading screen: a turn for the page every 40 ms is plenty, and each turn waits for a frame the busy GPU is slow to give
+          for (;;) { const r = out.next(); if (r.done) { take(r.value, e); break; } take(r.value, e); if (performance.now() - last > 16) { await tick(); last = performance.now(); } }
         } else take(out, e);
       } catch (err) { report('warm:' + name, err); }
-      if (performance.now() - tb > 40) { await tick(); tb = performance.now(); }
+      if (performance.now() - tb > 16) { await tick(); tb = performance.now(); }
     }
     S.buildMs = Math.round(performance.now() - t0);
     if (ctx.battle && ctx.battle.cam) px.target.set(ctx.battle.cam.x, 1.2, ctx.battle.cam.z);
@@ -133,7 +143,21 @@ export const warm = {
     const t0 = performance.now(), scene = ctx.scene;
     try {
       scene.updateMatrixWorld(true);
-      if (E.objs) { for (const p of R.info.programs) p.getUniforms(); this._drawSync(ctx, scene, false, E.seen, E.objs); E.objs = null; E.wait = null; }
+      if (E.objs && E.objs.length) {
+        for (const p of R.info.programs) p.getUniforms();
+        const batch = [];
+        let verts = 0;
+        while (E.objs.length && batch.length < 240 && verts < 220000) {
+          const o = E.objs.pop();
+          const g = o.geometry, pa = g && g.attributes && g.attributes.position;
+          verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1);
+          batch.push(o);
+        }
+        this._drawSync(ctx, scene, false, E.seen, batch);
+        if (E.objs.length) return Math.round(performance.now() - t0);
+        E.objs = null;
+        E.wait = null;
+      }
       const objs = this._collect(scene, E.seen);
       if (objs.length) {
         const dark = []; scene.traverse((o) => { if (o.isLight && o.visible) { for (let q = o.parent; q; q = q.parent) if (!q.visible) { dark.push(o); break; } } });
@@ -166,15 +190,17 @@ export const warm = {
     const dark = lights.filter((l) => l.visible && !shown(l)), undo = [];
     for (const l of lights) l.layers.enable(WARM_LAYER);
     for (const l of dark) l.visible = false;
+    let anyShadow = false;
     try {
       for (const o of all) {
+        if (o.castShadow) anyShadow = true;
         undo.push(o, o.frustumCulled, o.layers.mask, o.isInstancedMesh ? o.count : -1);
         o.frustumCulled = false; o.layers.enable(WARM_LAYER);
         if (o.isInstancedMesh && o.count < 1) o.count = 1;
         for (let p = o; p; p = p.parent) if (!p.visible) { undo.push(p, null, 0, -2); p.visible = true; }
         seen.set(o, o.material);
       }
-      px.warmDraw(scene, WARM_LAYER, false, second);
+      px.warmDraw(scene, WARM_LAYER, false, second, anyShadow);
     } finally {
       for (let i = undo.length - 4; i >= 0; i -= 4) { const o = undo[i]; if (undo[i + 3] === -2) { o.visible = false; continue; } o.frustumCulled = undo[i + 1]; o.layers.mask = undo[i + 2]; if (undo[i + 3] >= 0) o.count = undo[i + 3]; }
       for (const l of dark) l.visible = true;
@@ -207,22 +233,22 @@ export const warm = {
       for (let i = undo.length - 4; i >= 0; i -= 4) { const o = undo[i]; if (undo[i + 3] === -2) { o.visible = false; continue; } o.frustumCulled = undo[i + 1]; o.layers.mask = undo[i + 2]; if (undo[i + 3] >= 0) o.count = undo[i + 3]; }
       undo.length = 0;
     };
-    const BATCH_VERTS = 220000, BATCH_N = 260;
+    const BATCH_VERTS = 260000, BATCH_N = 280;
     try {
-      let i = 0;
+      let i = 0, lastTick = performance.now();
       while (i < all.length) {
-        let verts = 0, n = 0; const tb0 = performance.now();
-        while (i < all.length && n < BATCH_N && verts < BATCH_VERTS) { const o = all[i++], g = o.geometry, pa = g && g.attributes && g.attributes.position; verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1); n++; show(o); }
+        let verts = 0, n = 0, anyShadow = false; const tb0 = performance.now();
+        while (i < all.length && n < BATCH_N && verts < BATCH_VERTS) { const o = all[i++], g = o.geometry, pa = g && g.attributes && g.attributes.position; if (o.castShadow) anyShadow = true; verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1); n++; show(o); }
         try {
-          px.warmDraw(scene, WARM_LAYER, false, second);
+          px.warmDraw(scene, WARM_LAYER, false, second, anyShadow);
           // a see-through double-sided material is drawn in one pass when it is flat (pixel.js _sweep) and back-then-front
           // otherwise: three programs in all. A new one made during play is drawn two-pass until the sweep reaches it, so
           // the single-pass ones are drawn the other way here once as well.
-          if (twoPass.length) { for (const m of twoPass) m.forceSinglePass = false; try { px.warmDraw(scene, WARM_LAYER, false, second); } finally { for (const m of twoPass) m.forceSinglePass = true; twoPass.length = 0; } }
+          if (twoPass.length) { for (const m of twoPass) m.forceSinglePass = false; try { px.warmDraw(scene, WARM_LAYER, false, second, false); } finally { for (const m of twoPass) m.forceSinglePass = true; twoPass.length = 0; } }
         } finally { restore(); }
         S.drawn += n; S.batches++; S.batchMs.push(Math.round(performance.now() - tb0) + '/' + n + '/' + Math.round(verts / 1000) + 'k');
         progress(i / all.length);
-        await tick();
+        if (performance.now() - lastTick > 28) { await tick(); lastTick = performance.now(); }
       }
       const tf = performance.now();
       px.warmDraw(scene, -1, true, second);                  // and the frame as play will draw it, with the bloom and composite passes

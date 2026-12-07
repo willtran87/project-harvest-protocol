@@ -7,7 +7,7 @@ import { Theme } from '../core/theme.js';
 import { makeRng } from '../core/util.js';
 import { ARENAS, arenaTheme } from '../game/arenas.js';
 import { Builder } from '../gfx/build.js';
-import { objThumb } from './thumbs.js';
+import { objThumbSteps } from './thumbs.js';
 
 /** @type {{ buildCenterpiece: Function, SETPIECES: Record<string, Function>, PLACES: Record<string, any>, PLACE_CENTER: Record<string, Function> } | null} */
 let mods = null;
@@ -68,7 +68,7 @@ export function* cardSteps(m) {
     yield;
   }
   scene.updateMatrixWorld(true);
-  const url = objThumb(scene, { size: 256, yaw: 0.78, pitch: 0.52, bg: T.bg, fmt: 'image/webp', q: 0.9 }) || '';
-  cache.set(key, url);
-  return url;
+  const url = yield* objThumbSteps(scene, { size: 256, yaw: 0.78, pitch: 0.52, bg: T.bg, fmt: 'image/webp', q: 0.9 });
+  cache.set(key, url || '');
+  return url || '';
 }

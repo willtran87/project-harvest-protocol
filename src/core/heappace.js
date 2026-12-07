@@ -23,18 +23,17 @@
 // A collection is seen through a FinalizationRegistry on an object that has lived long enough to be out of reach of the
 // small, frequent collections. Chrome only; anywhere else, or if two tries in a row see nothing, it switches itself off.
 
+import { slices } from './slices.js';
+
 const MB = 1048576;
-const STEP_MB = 64; // each try asks for this much more than the last
-// The largest request: a sixteenth of the memory the browser says the machine has (it reports at most 8 GB, so at most
-// 512 MB; 256 MB on 4 GB and less), 512 MB when it does not say. Measured in missions 1 and 10: the first collection came at
-// 192 to 320 MB, later ones at 64 to 192. Reaching the cap twice running without a collection switches pacing off.
+const STEP_MB = 64;
 const DEVICE_GB = (typeof navigator !== 'undefined' && /** @type {any} */ (navigator).deviceMemory) || 8;
-const MAX_STEPS = Math.max(4, Math.min(8, Math.floor((DEVICE_GB * 1024) / 16 / STEP_MB)));
-const GAP_MS = 260; // between tries: long enough for a collection to finish and report
-const EVERY_MS = 10000; // between collections during a mission
-const FIRST_MS = 1500; // into the mission (the opening pass) for the first one
-const END_GAP_MS = 4000; // no extra one at the end of the mission if one has just run
-const RIPE_MS = 6000; // how long a marker object is kept before it is used
+const MAX_STEPS = DEVICE_GB <= 2 ? 6 : 12;
+const GAP_MS = 360;
+const EVERY_MS = 9000;
+const BUSY_EVERY_MS = 4500;
+const FIRST_MS = 1800;
+const RIPE_MS = 3200;
 
 /**
  * Start pacing. Call once; it runs on a quarter-second timer and does nothing outside a running mission.
@@ -44,7 +43,7 @@ export function startHeapPace(app) {
   const G = /** @type {any} */ (globalThis);
   const canFree = typeof (/** @type {any} */ (ArrayBuffer.prototype).transfer) === 'function';
   if (!G.FinalizationRegistry || !canFree || typeof navigator === 'undefined' || !/Chrome\//.test(navigator.userAgent)) return;
-  let epoch = 0, seenEpoch = 0, busy = false, off = false, misses = 0, lastK = 4, freshAt = 0, lastAt = 0;
+  let epoch = 0, seenEpoch = 0, busy = false, off = false, misses = 0, lastK = 2, freshAt = 0, lastAt = 0;
   /** @type {object | null} */ let fresh = null;
   /** @type {object | null} */ let ripe = null;
   /** @type {any} */ let forBattle = null;
@@ -56,10 +55,10 @@ export function startHeapPace(app) {
     busy = true; lastAt = performance.now();
     const my = ++epoch;
     fr.register(ripe, my); ripe = null;
-    let k = Math.max(1, lastK - 1);
+    let k = Math.max(1, Math.min(3, lastK - 1));
     const step = () => {
       if (seenEpoch >= my) { lastK = Math.max(1, k - 1); misses = 0; busy = false; return; }
-      if (k > MAX_STEPS) { if (++misses >= 2) off = true; busy = false; return; }
+      if (k > MAX_STEPS) { if (++misses >= 3) off = true; busy = false; return; }
       try {
         const buf = /** @type {any} */ (new ArrayBuffer(k * STEP_MB * MB));
         buf.transfer(0);
@@ -71,14 +70,17 @@ export function startHeapPace(app) {
   };
 
   const tick = () => {
-    if (off) return;
     const now = performance.now();
-    if (!fresh) { fresh = {}; freshAt = now; } else if (!ripe && now - freshAt > RIPE_MS) { ripe = fresh; fresh = null; }
+    // Allocate >128 KB FixedArray so V8 places the marker directly in OldLargeObjectSpace;
+    // young-gen scavenges cannot collect it, ensuring seenEpoch only advances on a real major GC.
+    if (!fresh) { fresh = new Array(40000).fill(0); freshAt = now; } else if (!ripe && now - freshAt > RIPE_MS) { ripe = fresh; fresh = null; }
     const b = app.battle;
     if (app.state !== 'battle' || !b || app.paused) return;
-    if (b !== forBattle) { forBattle = b; lastAt = now - EVERY_MS + FIRST_MS; }
-    if (b.state === 'won' || b.state === 'lost') { if (b !== endedFor) { endedFor = b; if (now - lastAt > END_GAP_MS) nudge(); } return; } // (one at the end, then none through the victory scene)
-    if (now - lastAt >= EVERY_MS) nudge();
+    if (b !== forBattle) { forBattle = b; off = false; misses = 0; lastK = 2; lastAt = now - EVERY_MS + FIRST_MS; }
+    if (off) return;
+    // One collection at mission end only if regular pacing is already due, then none through the victory scene.
+    if (b.state === 'won' || b.state === 'lost') { if (b !== endedFor) { endedFor = b; if (now - lastAt >= EVERY_MS) nudge(); } return; }
+    if (now - lastAt >= (slices.pending > 0 ? BUSY_EVERY_MS : EVERY_MS)) nudge();
   };
   setInterval(tick, 250);
 }

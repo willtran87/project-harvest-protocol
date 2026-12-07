@@ -110,7 +110,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   scene.background = new THREE.Color((opts.bg && opts.bg[ti]) ?? T.bg);
   // time of day in the market: each course is a little later than the last
   const TOD = { morning: [0xfff0c8, 1.0, 1.0, [-0.7, 0.72, 0.3]], noon: [0xffffff, 1.08, 1.05, [-0.25, 1, 0.2]], evening: [0xffb070, 0.92, 0.86, [-0.8, 0.5, 0.4]], lantern: [0xffc890, 0.74, 0.76, [-0.6, 0.6, 0.5]], dusk: [0xff9a8a, 0.82, 0.8, [-0.85, 0.42, 0.3]] };
-  const lights = addLights(scene, horror ? { ...T, hemi: [T.hemi[0], T.hemi[1], T.hemi[2] * 1.7], sun: [T.sun[0], T.sun[1] * 1.45] } : T, 40);
+  const lights = addLights(scene, horror ? { ...T, hemi: [T.hemi[0], T.hemi[1], T.hemi[2] * 1.7], sun: [T.sun[0], T.sun[1] * 1.45] } : T, 30);
   if (!horror && TOD[opts.tod]) { const [c, sk, hk, dir] = TOD[opts.tod]; lights.sun.color.lerp(new THREE.Color(c), 0.65); lights.sun.intensity *= sk; lights.sun.userData.base *= sk; lights.hemi.intensity *= hk; lights.hemi.userData.base *= hk; lights.sun.userData.dir.set(...dir).normalize(); lights.sun.position.copy(lights.sun.userData.dir).multiplyScalar(60); }
   const disposables = [];
   const WXU = makeWaterU(sdL, half, horror); Object.assign(WXU, waterExtraU(horror)); disposables.push(WXU.uMask.value);
@@ -1012,8 +1012,8 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       if (filter && CUT && g.boundingBox.max.y < 0.15) { const bb = g.boundingBox, q = big ? 9 : Math.max(sz.x, sz.z) > 6 ? 4 : 2; let off = false; for (let i = 0; i <= q && !off; i++) for (let j = 0; j <= q; j++) if (sdL(bb.min.x + (sz.x * i) / q, bb.min.z + (sz.z * j) / q) < 0.3) { off = true; break; } if (off) { g.dispose(); continue; } }
       if (filter && feats.length && !big) { const hy = hAt(c.x, c.z); if (hy > 0 && g.boundingBox.min.y < hy - 0.3) { g.dispose(); continue; } } // whatever was laid on the flat plan under raised ground (kerbs, paint, a bed of flowers) is not built
       if (filter && mx <= half + 1.3 && ((sdf(c.x, c.z) < -0.4 && !big) || mx > half - 0.4 || (!big && g.boundingBox.max.y > 0.35 && SHP.corridor(c.x, c.z, 0)))) { g.dispose(); continue; }
-      const isAlways = big || mx > half + 2;
-      const k = big ? 'all' : isAlways ? 'q:' + (c.x < 0 ? 0 : 1) + (c.z < 0 ? 0 : 1) : Math.floor((c.x + 440) / CH) + ',' + Math.floor((c.z + 440) / CH);
+      const isAlways = big;
+      const k = big ? 'all' : Math.floor((c.x + 660) / CH) + ',' + Math.floor((c.z + 660) / CH);
       let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: isAlways }));
       e[key].push(g); e.x += c.x; e.z += c.z; e.n++;
     }
@@ -1160,19 +1160,27 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // ---------- navigation grid ----------
   const N = half * 2;
   const blocked = new Uint8Array(N * N), maskG = new Uint8Array(N * N), comp = new Int16Array(N * N), sdfG = new Float32Array(N * N);
-  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const sv = sdf(x + 0.5 - half, z + 0.5 - half); sdfG[z * N + x] = sv; maskG[z * N + x] = sv > 0.6 ? 1 : 0; }
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+    const sv = sdf(x + 0.5 - half, z + 0.5 - half);
+    sdfG[z * N + x] = sv;
+    maskG[z * N + x] = x > 0 && x < N - 1 && z > 0 && z < N - 1 && sv > 0.6 ? 1 : 0;
+  }
   const queue = new Int32Array(N * N);
   let navVer = 0, fullNavStale = false, compStale = false, flowBuiltFrame = -1;
   const rebuildComp = () => {
     comp.fill(0); let label = 0;
-    for (let s = 0; s < blocked.length; s++) {
+    const end = blocked.length - N;
+    for (let s = N + 1; s < end; s++) {
       if (blocked[s] || comp[s]) continue;
       label++; let head = 0, tail = 0; comp[s] = label; queue[tail++] = s;
-      while (head < tail) { const c = queue[head++], z = (c / N) | 0, x = c - z * N;
-        if (x > 0 && !blocked[c - 1] && !comp[c - 1]) { comp[c - 1] = label; queue[tail++] = c - 1; }
-        if (x < N - 1 && !blocked[c + 1] && !comp[c + 1]) { comp[c + 1] = label; queue[tail++] = c + 1; }
-        if (z > 0 && !blocked[c - N] && !comp[c - N]) { comp[c - N] = label; queue[tail++] = c - N; }
-        if (z < N - 1 && !blocked[c + N] && !comp[c + N]) { comp[c + N] = label; queue[tail++] = c + N; } }
+      while (head < tail) {
+        const c = queue[head++];
+        const l = c - 1, r = c + 1, u = c - N, d = c + N;
+        if (!blocked[l] && !comp[l]) { comp[l] = label; queue[tail++] = l; }
+        if (!blocked[r] && !comp[r]) { comp[r] = label; queue[tail++] = r; }
+        if (!blocked[u] && !comp[u]) { comp[u] = label; queue[tail++] = u; }
+        if (!blocked[d] && !comp[d]) { comp[d] = label; queue[tail++] = d; }
+      }
     }
     compStale = false;
     navVer++;
@@ -1180,9 +1188,9 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const rebuildNav = () => {
     for (let i = 0; i < blocked.length; i++) blocked[i] = maskG[i] ? 0 : 1;
     for (const o of obstacles) {
-      if (!o.alive || o.nonav) continue; // nonav: a vehicle that is driving (vehkit.js): hostiles are steered round its hull, not routed round where it was
-      const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.9 + half));
-      const z0 = Math.max(0, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.9 + half));
+      if (!o.alive || o.nonav) continue;
+      const x0 = Math.max(1, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 2, Math.floor(o.x + o.hx + 0.9 + half));
+      const z0 = Math.max(1, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 2, Math.floor(o.z + o.hz + 0.9 + half));
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * N + x] = 1;
     }
     fullNavStale = false;
@@ -1195,10 +1203,10 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   };
   // The cells round one obstacle (or an area { x, z, hx, hz }) worked out again at once, from what stands there now: cheap,
   // so a wall that just appeared is never walked into and a gap that just opened is open to new routes straight away. The
-  // connected regions and the cached routes wait for the next full rebuild (navDirty: at most every 0.15 s).
+  // connected regions and the cached routes wait for the next throttled pass.
   const navPatch = (o) => {
-    const x0 = Math.max(0, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 1, Math.floor(o.x + o.hx + 0.9 + half));
-    const z0 = Math.max(0, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 1, Math.floor(o.z + o.hz + 0.9 + half));
+    const x0 = Math.max(1, Math.floor(o.x - o.hx - 0.9 + half)), x1 = Math.min(N - 2, Math.floor(o.x + o.hx + 0.9 + half));
+    const z0 = Math.max(1, Math.floor(o.z - o.hz - 0.9 + half)), z1 = Math.min(N - 2, Math.floor(o.z + o.hz + 0.9 + half));
     if (x1 < x0 || z1 < z0) return;
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * N + x] = maskG[z * N + x] ? 0 : 1;
     for (const q of obstacles) {
@@ -1215,7 +1223,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const makeFlow = () => ({ dist: new Uint16Array(N * N).fill(65535), cx: -1, cz: -1, ver: -1 });
   const computeFlow = (flow, tx, tz) => {
     if (fullNavStale) rebuildNav();
-    const cx = Math.min(N - 1, Math.max(0, Math.floor(tx + half))), cz = Math.min(N - 1, Math.max(0, Math.floor(tz + half)));
+    const cx = Math.min(N - 2, Math.max(1, Math.floor(tx + half))), cz = Math.min(N - 2, Math.max(1, Math.floor(tz + half)));
     if (flow.cx === cx && flow.cz === cz && flow.ver === navVer) return;
     if (navFrame > 0 && flow.ver >= 0 && flowBuiltFrame === navFrame) return;
     flowBuiltFrame = navFrame;
@@ -1225,12 +1233,12 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     let head = 0, tail = 0;
     d[cz * N + cx] = 0; queue[tail++] = cz * N + cx;
     while (head < tail) {
-      const c = queue[head++];
-      const z = (c / N) | 0, x = c - z * N, nd = d[c] + 1;
-      if (x > 0 && !blocked[c - 1] && d[c - 1] > nd) { d[c - 1] = nd; queue[tail++] = c - 1; }
-      if (x < N - 1 && !blocked[c + 1] && d[c + 1] > nd) { d[c + 1] = nd; queue[tail++] = c + 1; }
-      if (z > 0 && !blocked[c - N] && d[c - N] > nd) { d[c - N] = nd; queue[tail++] = c - N; }
-      if (z < N - 1 && !blocked[c + N] && d[c + N] > nd) { d[c + N] = nd; queue[tail++] = c + N; }
+      const c = queue[head++], nd = d[c] + 1;
+      const l = c - 1, r = c + 1, u = c - N, dn = c + N;
+      if (!blocked[l] && d[l] > nd) { d[l] = nd; queue[tail++] = l; }
+      if (!blocked[r] && d[r] > nd) { d[r] = nd; queue[tail++] = r; }
+      if (!blocked[u] && d[u] > nd) { d[u] = nd; queue[tail++] = u; }
+      if (!blocked[dn] && d[dn] > nd) { d[dn] = nd; queue[tail++] = dn; }
     }
   };
   // Direction to move from (x,z) to approach the flow target. Returns false if unknown.
@@ -1489,8 +1497,18 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   // Skip what the camera cannot see: static chunks and prop meshes far from the focus.
   const cull = (cx, cz) => {
     cullX = cx; cullZ = cz;
-    for (const m of chunks) m.visible = m.userData.always || (Math.abs(m.userData.cx - cx) < 92 && Math.abs(m.userData.cz - cz) < 92);
-    for (const o of obstacles) { if (!o.mesh || !o.alive) continue; const far = Math.abs(o.x - cx) > 70 || Math.abs(o.z - cz) > 70; if (far && o.mesh.visible) { o.mesh.visible = false; o._culled = true; } else if (!far && o._culled) { o.mesh.visible = true; o._culled = false; } }
+    for (const m of chunks) m.visible = m.userData.always || (Math.abs(m.userData.cx - cx) < 58 && Math.abs(m.userData.cz - cz) < 58);
+    for (const o of obstacles) {
+      if (!o.mesh || !o.alive) continue;
+      const far = Math.abs(o.x - cx) > 38 || Math.abs(o.z - cz) > 38;
+      if (far && o.mesh.visible) { o.mesh.visible = false; o._culled = true; }
+      else if (!far && o._culled) { o.mesh.visible = true; o._culled = false; }
+    }
+    for (const c of crowd) {
+      const bx = c.bx !== undefined ? c.bx : c.m.position.x, bz = c.bz !== undefined ? c.bz : c.m.position.z, lim = c.amp ? 68 : 40;
+      const vis = Math.abs(bx - cx) < lim && Math.abs(bz - cz) < lim;
+      c.m.visible = vis; c.m.userData.hp_culled = !vis;
+    }
   };
   const openGate = (i) => {
     const st = stages[i], g = st && st.gate;
@@ -1523,35 +1541,42 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const update = (dt, focus, fx, hot, game) => {
     time += dt; navFrame++;
     checkMovedObs();
-    navGap -= dt; if (navWant && navGap <= 0) { navWant = false; navGap = 0.15; rebuildNav(); }
+    navGap -= dt;
+    if (navWant && navGap <= 0) {
+      navWant = false; navGap = 0.25;
+      flushNav();
+      // Defer any flow-field rebuild to the following frame so two full-grid BFS passes never share one frame
+      flowBuiltFrame = navFrame;
+    }
     if (W.scenery) W.scenery.update(dt, time, focus, fx, game);
     if (water) water.material.uniforms.time.value = time;
     for (const wm of waterMats) wm.uniforms.time.value = time;
     BR.update(dt, game); if (W.waterLife) W.waterLife.update(dt, focus, fx);
-    if ((cullT -= dt) <= 0 || Math.abs(focus.x - cullX) > 12 || Math.abs(focus.z - cullZ) > 12) { cullT = 0.2; cull(focus.x, focus.z);
+    if ((cullT -= dt) <= 0 || Math.abs(focus.x - cullX) > 8 || Math.abs(focus.z - cullZ) > 8) { cullT = 0.16; cull(focus.x, focus.z);
       const d = districtAt(focus.x, focus.z); if (d && d !== curDistrict) { curDistrict = d; W.district = d; if (W.onDistrict) W.onDistrict(d); } }
     if (!W.stageLock) { let near = false; for (let i = 0; i < stages.length; i++) { const g = stages[i].gate; if (!g || !g.alive) continue; if (Math.abs(focus.x - g.x) < g.hx + 3.2 && Math.abs(focus.z - g.z) < g.hz + 3.2) { near = true; gateHold += dt; if (gateHold > 0.7) { gateHold = 0; openGate(i); } } break; } if (!near) gateHold = 0; }
     live.cheer = Math.max(0, live.cheer - dt * 1.2);
+    live.fear = 0;
     for (const c of crowd) {
+      if (!c.m.visible) continue;
       if (c.amp) { c.m.position.y = c.base + Math.sin(time * c.sp * 0.1 + c.ph) * c.amp; continue; }
       // onlookers shrink back from a fight that comes close, and lean in again when it moves off
       let near = false;
       if (hot) for (const h of hot) if (Math.abs(h.x - c.bx) < 15 && Math.abs(h.z - c.bz) < 15) { near = true; break; }
       c.fear += ((near ? 1 : 0) - c.fear) * Math.min(1, dt * (near ? 6 : 1.2));
-      const sh = horror && c.fear > 0.05 ? Math.sin(time * 31 + c.ph) * 0.05 * c.fear : 0, back = horror ? 1.7 : 0.45; // the market crowd only steps back a little, and cheers
+      if (c.fear > live.fear) live.fear = c.fear;
+      const sh = horror && c.fear > 0.05 ? Math.sin(time * 31 + c.ph) * 0.05 * c.fear : 0, back = horror ? 1.7 : 0.45;
       c.m.position.x = c.bx + c.nx * c.fear * back + sh; c.m.position.z = c.bz + c.nz * c.fear * back + sh;
       c.m.position.y = horror ? (live.cheer > 0.5 ? Math.sin(time * 40 + c.ph) * 0.03 : 0) - c.fear * 0.25 : Math.abs(Math.sin(time * c.sp * (0.5 + c.fear * 0.7) + c.ph)) * (0.1 + live.cheer * 0.55 + c.fear * 0.3);
     }
-    live.fear = 0; for (const c of crowd) if (c.fear > live.fear) live.fear = c.fear;
     // motes of pollen and the odd butterfly drifting through the market
     if (!horror && Math.random() < dt * 5) fx.glow.spawn(focus.x + rand(-20, 20), rand(0.6, 3.4), focus.z + rand(-20, 20), rand(-0.7, 0.7), rand(0.05, 0.5), rand(-0.7, 0.7), rand(2.5, 4.5), 0.1, 0.1, 0xffffff, [0xfff0a0, 0xffc0dc, 0xbfefff, 0xd8ffb0][(Math.random() * 4) | 0], 0, 0.2, 0, 1.3);
     if (centerpiece && Math.abs(focus.x - cpos[0]) < 40 && Math.abs(focus.z - cpos[1]) < 40) centerpiece.update(dt, time, fx, cpos[0], cpos[1]);
-    if (Math.abs(focus.x - anchor.x) > 7 || Math.abs(focus.z - anchor.z) > 7) {
+    if (Math.abs(focus.x - anchor.x) > 4 || Math.abs(focus.z - anchor.z) > 4) {
       anchor.set(Math.round(focus.x / 2) * 2, 0, Math.round(focus.z / 2) * 2);
       lights.sun.target.position.copy(anchor);
       lights.sun.position.copy(anchor).addScaledVector(lights.sun.userData.dir, 70);
       lights.sun.target.updateMatrixWorld();
-      if (game && game.px && game.px.renderer) game.px.renderer.shadowMap.needsUpdate = true;
     }
     for (const e of emitters) {
       // steam, smoke and fire belong to the prop they rise from: bound to it on first use, and they stop when it is destroyed
@@ -1621,7 +1646,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
     shape: { kind: SHP.kind, edge: SHP.edge, travel: SHP.travel, bounds: { minX: -half, maxX: half, minZ: -half, maxZ: half } }, inside, sdf, maskGrid: { N, half, data: maskG },
     districts, districtAt, district: null, onDistrict: null, randomSpot, snap, reachable,
     stages, stage: 0, stageLock: false, onStage: null, openGate(i) { const ok = openGate(i); if (ok) W.stage = Math.max(W.stage, i + 1); return ok; },
-    decks, steps, heights: feats, stepAt: hAt, heightAt, navDir, flushNav, navDirty(o) { if (o && o.nonav) return; if (time > 0) { navWant = true; if (o) navPatch(o); } else { if (o) { navPatch(o); compStale = true; } else { fullNavStale = true; compStale = true; } navCache.clear(); } }, cull,
+    decks, steps, heights: feats, stepAt: hAt, heightAt, navDir, flushNav, navDirty(o) { if (o && o.nonav) return; if (time > 0) { navWant = true; if (o) { navPatch(o); compStale = true; } else { fullNavStale = true; compStale = true; } } else { if (o) { navPatch(o); compStale = true; } else { fullNavStale = true; compStale = true; } navCache.clear(); } }, cull,
     arena: A, theme: T, pal: P, half, obstacles, lights, look, horror,
     layout: LAY, plan: PLAN, tramLine, corridor: SHP.corridor, layoutCheck(game) { flushNav(); return PLAN.check(game); }, lanes, spots, AV, RING, hasRing, inLane(x, z) { for (const l of lanes) if (Math.abs(x - l.x) < l.hx && Math.abs(z - l.z) < l.hz) return true; return false; },
     collide, rayHit, ray, los, forEachObInBox, edgePoint, freePoint, spawnPoint, center: cpos, makeFlow, computeFlow, flowDir, rebuildNav, update,

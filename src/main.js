@@ -886,14 +886,15 @@ class App {
   launch(id) {
     const m = MISSION_BY_ID[id];
     if (!m || !computeStats(this.save.loadout).valid) { this.audio.play('error'); return; }
-    if (this.ui.ghostHub) this.ui.ghostHub(true);
-    this.ui.clearScreen();
     this.skipCine = false;
     if (!this.save.seen[id]) {
+      if (this.ui.ghostHub) this.ui.ghostHub(true);
+      this.ui.clearScreen();
       this.ui.dialogue(id, () => { this.save.seen[id] = true; this.saveNow(); this._startBattle(m); });
     } else this._startBattle(m);
   }
   _startBattle(m, opts) {
+    const wasHub = this.state === 'hub';
     this._prewarmGen++;
     if (this._altWarmT) { clearTimeout(this._altWarmT); this._altWarmT = 0; }
     slices.clear('alt-layer-warm');
@@ -930,7 +931,7 @@ class App {
       return;
     }
     // The frame on the hangar floor folds into its packed form before the screen goes.
-    const fold = this.state === 'hub' && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
+    const fold = wasHub && !this._autoDeploy && !this.hold && this.showMech && !this.skipCine && (this.save.settings || {}).arrive !== 0 ? 520 : 0;
     if (fold) {
       try {
         this.ui.hideHubPanelsForLaunch();
@@ -942,8 +943,9 @@ class App {
         }, -1);
       } catch (e) { this.launchFold = null; }
       setTimeout(() => { if (token === this._loadN && this.ui.passPreFade) this.ui.passPreFade(); }, Math.max(0, fold - 165));
-      setTimeout(() => { if (token === this._loadN) { this.ui.fade(true, true); openLoading(this, m); } }, fold);
+      setTimeout(() => { if (token === this._loadN) { this.ui.clearScreen(); this.ui.fade(true, true); openLoading(this, m); } }, fold);
     } else {
+      if (wasHub) this.ui.clearScreen();
       this.ui.fade(true, true);
       openLoading(this, m);
     }
@@ -975,8 +977,10 @@ class App {
       if (r.done) break;
       key = r.value;
       const st = LOAD_STEPS[key] || [this.loadFrac || 0];
-      this._loadBar(st[0], key);
-      if (key !== prevEarlyKey && key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) {
+      const frac = key === 'frames' && b._subFrac ? st[0] + 0.05 * b._subFrac : st[0];
+      this._loadBar(frac, key);
+      const earlyPending = !!(warm._early && warm._early.objs && warm._early.objs.length);
+      if ((key !== prevEarlyKey || earlyPending) && key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) {
         prevEarlyKey = key;
         times.early = (times.early || 0) + warm.early({ battle: b, scene: b.scene, px: this.px });
       }
@@ -1160,7 +1164,7 @@ class App {
       this.vignette.update(dt);
     } else if ((this.state === 'battle' || this.state === 'result' || this.state === 'reveal') && this.battle) {
       const b = this.battle;
-      if (this.state === 'battle') { if (!this.paused) { if (b.state !== 'won' || (b.remains && b.remains.setPiece)) slices.run(); b.update(dt * (this.save.settings.speed || 1), this.input); if (this.state === 'battle') { this.ui.updateHud(b, dt); if (_followBattle) _followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } } }
+      if (this.state === 'battle') { if (!this.paused) { if ((b.state !== 'won' || (b.remains && b.remains.setPiece)) && (((px._frameN || 0) % 3) !== 2 || (b.frames && b.frames._urgent && b.frames._urgent.size))) slices.run(2.2); b.update(dt * (this.save.settings.speed || 1), this.input); if (this.state === 'battle') { this.ui.updateHud(b, dt); if (_followBattle) _followBattle(this.audio, b, dt, this.px); this._tabsWatch(b, dt); if ((this._hushT = (this._hushT || 0) - dt) <= 0) { this._hushT = 0.5; this.audio.setHush(b.player && b.nearestEnemy(b.player.x, b.player.z, 22) ? 1 : 0); } } } }
       else { b.world.update(dt * 0.5, b.cam, b.fx); b.fx.update(dt * 0.5); b.pickups.update(dt); }
       if (this.state === 'reveal') { this.glitchHold -= dt; px.fx.glitch = 0.55 + Math.random() * 0.45; if (Math.random() < dt * 5 && !(px.reduce && px.reduce.flash)) px.fx.flash = 0.3; px.fx.flash = Math.max(0, px.fx.flash - dt * 2); }
       px.render(b.scene, dt, b.alt);

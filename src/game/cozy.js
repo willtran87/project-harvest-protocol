@@ -179,13 +179,13 @@ export class Cozy {
     try { this.run = new Bystanders(this); } catch (e) { report('cozy:bystanders', e); this.run = null; } // they get out of a fight (bystanders.js)
   }
 
-  _mesh(fn) { const b = new Builder(); fn(b); const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.userData.dyn = true; } }); m.userData.dyn = true; return m; }
+  _mesh(fn, shadow = true) { const b = new Builder(); fn(b); const m = b.build(); m.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = shadow; o.userData.dyn = true; } }); m.userData.dyn = true; return m; }
   _build(s, rng) {
     const w = this.war, name = (() => { const lo = (this.game.app && this.game.app.save && this.game.app.save.loadout) || {}; const p = PARTS[lo.core] || PARTS[lo.head]; return (p && (p.species ? p.species[0].toUpperCase() + p.species.slice(1) : (Array.isArray(p.name) ? p.name[this.war ? 1 : 0] : p.name))) || 'You'; })();
     let m;
-    if (s.kind === 'flock') { // pigeons, and somebody small chasing them round and round (war: scrap things circling a dead sensor)
+    if (s.kind === 'flock') {
       m = new THREE.Group(); m.userData.dyn = true; const birds = [];
-      for (let i = 0; i < 5; i++) { const bm = this._mesh((b) => MAKE.pigeon(b, w)); m.add(bm); birds.push(bm); }
+      for (let i = 0; i < 5; i++) { const bm = this._mesh((b) => MAKE.pigeon(b, w), false); m.add(bm); birds.push(bm); }
       const kid = this._mesh((b) => villager(b, w, s.v + 2, 0.62)); m.add(kid); s.birds = birds; s.kid = kid;
     } else if (s.kind === 'folk') {
       m = new THREE.Group(); m.userData.dyn = true; s.people = [];
@@ -193,7 +193,7 @@ export class Cozy {
     } else if (s.kind === 'card') {
       m = this._mesh((b) => (w ? MAKE.tea(b, true) : (b.cyl(WARM.woodD, 0.07, 0.09, 0.9, 6, 0, 0.45, 0), b.cyl(WARM.cream, 0.6, 0.6, 0.07, 12, 0, 0.93, 0), this.tier >= 2 ? (b.cyl(WARM.linen, 0.3, 0.3, 0.03, 10, 0.1, 0.98, 0.2), b.ball(0xd8dce4, 0.24, 1, 0.1, 1.0, 0.2, 1, 0.8, 1), b.ball(WARM.butter, 0.04, 0, 0.1, 1.2, 0.2)) : 0)));
       const c = card(w ? ['HELD //', name.toUpperCase()] : ['Reserved for', name], w); c.position.set(-0.1, 1.42, -0.1); c.scale.setScalar(0.7); m.add(c);
-    } else m = this._mesh((b) => MAKE[s.kind](b, w, rng || this.rng || Math.random, s.v ?? s.i, s.kind === 'season' ? this.sea : s.n));
+    } else m = this._mesh((b) => MAKE[s.kind](b, w, rng || this.rng || Math.random, s.v ?? s.i, s.kind === 'season' ? this.sea : s.n), s.kind !== 'cat' && s.kind !== 'dog' && s.kind !== 'menu');
     if (!w && (s.kind === 'bench' || s.kind === 'tea') && this.world && this.world.scenery && this.world.scenery.script && this.world.scenery.script.rain > 0) m.add(this._mesh((b) => { b.cyl(WARM.woodD, 0.04, 0.04, 2.4, 5, -0.9, 1.2, -0.3); b.cone([WARM.berry, WARM.butter, WARM.sage][s.i % 3], 1.5, 0.5, 10, -0.9, 2.5, -0.3); b.ball(WARM.cream, 0.07, 0, -0.9, 2.78, -0.3); })); // umbrellas out in the drizzle
     m.position.set(s.x, 0, s.z); m.rotation.y = s.ry; this.scene.add(m);
     const live = s.kind === 'folk' || s.kind === 'flock' || s.kind === 'cat' || s.kind === 'dog';
@@ -256,11 +256,11 @@ export class Cozy {
   _windows() {
     const S = this.game.structs, w = this.war; if (!S || !S.buildings) return;
     const D = this.game.level && this.game.level.destruct;
-    for (const bd of S.buildings) for (const sz of [1, -1]) for (const dx of [-0.5, 0.5]) { // (one mesh a window: each hangs on its own section of wall and comes down with it)
+    for (const bd of S.buildings) for (const sz of [1, -1]) for (const dx of [-0.5, 0.5]) {
       const m = this._mesh((b) => { { const x = dx * bd.hx;
         if (w) { b.cbox(GRIM.metalD, 1.0, 0.7, 0.1, x, 1.7, 0, 0.03); for (let k = 0; k < 3; k++) b.box(GRIM.metal, 0.9, 0.06, 0.12, x, 1.5 + k * 0.2, 0); }
         else { b.gbox(0xffd98a, 1.5, 0.9, 0.8, 0.04, x, 1.9, -0.04); b.rbox(WARM.cream, 1.06, 0.08, 0.1, x, 1.46, 0.02, 0.02); b.rbox(WARM.wood, 1.0, 0.2, 0.3, x, 1.34, 0.16, 0.05); for (let k = 0; k < 4; k++) { b.ball(WARM.sage, 0.13, 0, x - 0.36 + k * 0.24, 1.5, 0.16); b.ball([WARM.berry, WARM.butter, 0xffc8d8, 0xffffff][k], 0.06, 0, x - 0.36 + k * 0.24, 1.62, 0.2); }
-          if (dx > 0) { b.cyl(WARM.linen, 0.2, 0.2, 0.03, 10, x + 0.2, 1.52, 0.04); b.ball(WARM.crust, 0.17, 1, x + 0.2, 1.58, 0.04, 1, 0.5, 1); } } } });
+          if (dx > 0) { b.cyl(WARM.linen, 0.2, 0.2, 0.03, 10, x + 0.2, 1.52, 0.04); b.ball(WARM.crust, 0.17, 1, x + 0.2, 1.58, 0.04, 1, 0.5, 1); } } } }, false);
       m.position.set(bd.x, 0, bd.z + sz * (bd.hz + 0.12)); m.rotation.y = sz > 0 ? 0 : Math.PI; this.scene.add(m); this.items.push({ s: { kind: 'window', x: bd.x, z: bd.z }, m, r: 0, live: false, ph: 0 });
       const wx = bd.x + sz * dx * bd.hx, wz = bd.z + sz * bd.hz, on = (bd.walls || []).filter((q) => q.alive && q.hp < 1e8 && Math.abs(q.z - wz) < 0.4 && Math.abs(q.x - wx) < q.hx + 0.3);
       if (D && D.hang && on.length) D.hang({ mesh: m, supports: on, need: on.length, x: wx, z: wz + sz * 0.2, hx: 0.6, hz: 0.3, y0: 1.2, y1: 2.4, colors: w ? [GRIM.metalD, GRIM.metal] : [WARM.wood, WARM.cream, WARM.sage], quiet: true, swing: false, wait: 0.1 });
@@ -293,8 +293,8 @@ export class Cozy {
     for (const e of en) if (e.alive && e.def && Math.hypot(e.x - pl.x, e.z - pl.z) < 30) { hot = e; break; }
     const cam = g.cam || pl;
     this.cullT -= dt;
-    const cull = this.cullT <= 0 || Math.abs(cam.x - (this._cx ?? 1e9)) > 12 || Math.abs(cam.z - (this._cz ?? 1e9)) > 12;
-    if (cull) { this.cullT = 0.35; this._cx = cam.x; this._cz = cam.z; }
+    const cull = this.cullT <= 0 || Math.abs(cam.x - (this._cx ?? 1e9)) > 8 || Math.abs(cam.z - (this._cz ?? 1e9)) > 8;
+    if (cull) { this.cullT = 0.22; this._cx = cam.x; this._cz = cam.z; }
     if (cull && this.pool && this.poolSpots) {
       const M0 = this._M || (this._M = new THREE.Matrix4()); let dirty = false;
       for (let i = 0; i < this.poolSpots.length; i++) {
@@ -304,10 +304,10 @@ export class Cozy {
       if (dirty) this.pool.instanceMatrix.needsUpdate = true;
     }
     for (const it of this.items) {
-      if (it.ob && !it.ob.alive && !it.dead) { it.dead = true; if (it.m.parent === this.scene) it.m.visible = false; }
+      if (it.ob && !it.ob.alive && !it.dead) { it.dead = true; if (it.m.parent === this.scene) { it.m.visible = false; it.m.userData.hp_culled = false; } }
       if (it.dead) continue;
       const s = it.s, m = it.m;
-      if (cull) m.visible = Math.abs(s.x - cam.x) < 66 && Math.abs(s.z - cam.z) < 66;
+      if (cull) { const vis = Math.abs(s.x - cam.x) < 45 && Math.abs(s.z - cam.z) < 45; m.visible = vis; m.userData.hp_culled = !vis; }
       if (!m.visible) continue;
       const dx = s.x - pl.x, dz = s.z - pl.z, d2 = dx * dx + dz * dz;
       // knocked over by whoever walks through it, and put back when things calm down

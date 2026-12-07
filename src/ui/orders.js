@@ -17,7 +17,7 @@ import { ECON, DIFFICULTY } from '../core/save.js';
 import { ECONOMY, SLOT_NAME, diffFor, rewardsFor, cardsFor, goalsOf, secondOpen, secondOn, setSecond } from '../data/economy.js';
 import { MODS } from '../mech/mods.js';
 import { TOPPINGS, TOP_BY, TOP_KIND, TOP_MAX, cleanPick } from '../data/toppings.js';
-import { thumb, madeThumb, frameThumb, objThumb, shootSpinStrip, shootSpinStripSteps } from './thumbs.js';
+import { thumb, madeThumb, frameThumb, objThumb, objThumbSteps, shootSpinStrip, shootSpinStripSteps } from './thumbs.js';
 import { Mech } from '../mech/mech.js';
 import { buildDrone, buildRoller, buildTurret } from '../mech/builders.js';
 import { toonMat, BASE_PAL } from '../gfx/build.js';
@@ -135,13 +135,77 @@ let previewImg = null;
 let previewLand = null;
 const previewSd = new Float32Array(previewN * previewN); // the land distance per pixel, for the drawn plan (orders-map.js)
 
-export function levelPreview(m, sv, rec) {
-  const ti = Theme.idx ? 1 : 0, key = m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
-  if (mapCache.has(key)) return mapCache.get(key);
+const mapKeyOf = (m, sv, rec) => {
+  const ti = Theme.idx ? 1 : 0;
+  return m.id + '|' + ti + '|' + JSON.stringify(sv || 0) + '|' + (rec && rec.side ? 1 : 0);
+};
+
+function buildMapMeta(m, sv, rec) {
+  const A = ARENAS[m.arena], half = A.half, opts = optsOf(m), kind = opts.shape || SHAPE_OF[opts.layout] || 'trail';
+  const S = makeShape(kind, half, m.seed, opts), N = previewN, R = half + 16;
+  const D = S.districts || [];
+  const at = (x, z) => [Math.round((x / R + 1) / 2 * N), Math.round((z / R + 1) / 2 * N)];
+  const gates = {};
+  for (const g of (sv && sv.g) || []) {
+    const kd = GATE[g[2]] || 'gate';
+    gates[kd] = (gates[kd] || 0) + 1;
+  }
+  const goals = (sv && sv.o && sv.o.length ? sv.o : opts.keep.filter((k) => m.obj.type !== 'escort').map((k) => [k.x, k.z]));
+  const bar = half > 90 ? 40 : 20;
+  const qNames = quarterNames(m, D.length), pins = [];
+  const pinAt = (px, py, pk, tip) => pins.push({ x: +((px / N) * 100).toFixed(1), y: +((py / N) * 100).toFixed(1), k: pk, tip });
+  D.forEach((q, n) => { const [px, py] = at(q.x, q.z); if (qNames[n]) pinAt(px, Math.max(8, py - 8), 'dist', `${n + 1} · ${tx(qNames[n])}`); });
+  for (const g of goals.slice(0, 3)) { const [px, py] = at(g[0], g[1]); pinAt(px + 2, py - 3, 'goal', `${tx(['The order', 'OBJECTIVE'])}${m.goal ? ' · ' + tx(m.goal) : ''}`); }
+  if (sv && sv.s) {
+    const [px, py] = at(sv.s[0], sv.s[1]);
+    const sNm = sv.sn ? tx(sv.sn) : tx(['Extra credit', 'SECONDARY']);
+    const sSt = rec && rec.side ? tx(['earned', 'COMPLETED']) : tx(['open', 'CHARTED']);
+    pinAt(px, py, 'side', `${sNm} (${sSt})`);
+  }
+  if (sv && sv.mb && !(sv.s && Math.hypot(sv.mb[0] - sv.s[0], sv.mb[1] - sv.s[1]) < 9)) {
+    const [px, py] = at(sv.mb[0], sv.mb[1]);
+    const gNm = sv.mb[2] && MINIBOSSES[m.id] ? tx(MINIBOSSES[m.id].name) : tx(['Minding the extra', 'SECONDARY GUARD']);
+    pinAt(px, py, 'side', gNm);
+  }
+  { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); pinAt(sx, sz, 'you', `${tx(['Starting spot', 'DROP POINT'])}${qNames[0] ? ' · ' + tx(qNames[0]) : ''}`); }
+  const out = {
+    url: '',
+    kind: S.kind || kind,
+    edge: S.edge || 'town',
+    spans: (S.spans || []).length,
+    quarters: qNames,
+    pins,
+    bar,
+    goals: goals.length,
+    gates,
+    tram: !!(sv && sv.t),
+  };
+  return { out, S, opts, goals, half, R };
+}
+
+function levelPreviewFast(m, sv, rec) {
+  const key = mapKeyOf(m, sv, rec);
+  const hit = mapCache.get(key);
+  if (hit && hit.url) return hit;
+  try {
+    return buildMapMeta(m, sv, rec).out;
+  } catch (e) {
+    report('orders:previewMeta', e);
+    return { url: '', kind: '', edge: 'town', spans: 0, quarters: [], pins: [], bar: 20, goals: 0, gates: {}, tram: false };
+  }
+}
+
+/** @returns {Generator<string | undefined, string, any>} */
+function* levelPreviewSteps(m, sv, rec, sync = false) {
+  const ti = Theme.idx ? 1 : 0, key = mapKeyOf(m, sv, rec);
+  const hit = mapCache.get(key);
+  if (hit && hit.url) return hit.url;
   let out = { url: '', kind: '', edge: 'town', spans: 0, quarters: /** @type {any[]} */ ([]), pins: /** @type {any[]} */ ([]), bar: 20, goals: 0, gates: {}, tram: false };
   try {
-    const A = ARENAS[m.arena], half = A.half, opts = optsOf(m), kind = opts.shape || SHAPE_OF[opts.layout] || 'trail';
-    const S = makeShape(kind, half, m.seed, opts), P = PAL[ti], N = previewN, R = half + 16;
+    const meta = buildMapMeta(m, sv, rec);
+    out = meta.out;
+    const { S, opts, goals, half, R } = meta;
+    const P = PAL[ti], N = previewN;
     if (!previewCv) {
       previewCv = document.createElement('canvas');
       previewCv.width = previewCv.height = N;
@@ -155,6 +219,7 @@ export function levelPreview(m, sv, rec) {
     const put = (i, c, k = 1) => { const idx = i * 4; d[idx] = c[0] * k; d[idx + 1] = c[1] * k; d[idx + 2] = c[2] * k; d[idx + 3] = 255; };
     const invN = (2 * R) / N;
     for (let j = 0; j < N; j++) {
+      if (!sync && j > 0 && j % 42 === 0) yield;
       const z = (j + 0.5) * invN - R, jChk = j >> 1, jTown = j >> 2;
       for (let i = 0; i < N; i++) {
         const x = (i + 0.5) * invN - R, s = S.sd(x, z), l = sameSd ? s : sdL(x, z), q = j * N + i, chk = ((i >> 1) + jChk) & 1;
@@ -169,47 +234,60 @@ export function levelPreview(m, sv, rec) {
         else put(q, P.cliff, (i + j) % 4 ? 1 : 0.85);
       }
     }
-    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const q = j * N + i; if (!land[q] && (land[q - 1] || land[q + 1] || land[q - N] || land[q + N])) put(q, P.line, ti ? 0.6 : 1); } // the edge
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const q = j * N + i; if (!land[q] && (land[q - 1] || land[q + 1] || land[q - N] || land[q + N])) put(q, P.line, ti ? 0.6 : 1); }
+    if (!sync) yield;
     try { planTexture({ d, land, sdv: previewSd, N, R, S, P, ti, seed: m.seed | 0 }); } catch (e) { report('orders:planTexture', e); }
     cx.putImageData(img, 0, 0);
+    if (!sync) yield;
     try { planGlyphs({ cx, land, N, R, S, P, ti, seed: m.seed | 0, centre: opts.center || null, avoid: [opts.spawn, ...opts.keep.map((k) => [k.x, k.z]), ...((sv && sv.o) || []), ...(sv && sv.s ? [sv.s] : []), ...(sv && sv.mb ? [sv.mb] : []), ...((sv && sv.g) || [])] }); } catch (e) { report('orders:planGlyphs', e); }
     const at = (x, z) => [Math.round((x / R + 1) / 2 * N), Math.round((z / R + 1) / 2 * N)];
     const box = (x, y, wd, ht, c) => { cx.fillStyle = css(c); cx.fillRect(x, y, wd, ht); };
     const mark = (x, z, ch, c) => { const [px, py] = at(x, z); box(px - 4, py - 5, 9, 11, P.ink); box(px - 3, py - 4, 7, 9, c); cx.fillStyle = css(P.ink); cx.font = 'bold 9px monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(ch, px + 0.5, py + 1); };
-    // quarter numbers, matched in the legend (the tints alone would be colour as the only signal)
     D.forEach((q, n) => { const [px, py] = at(q.x, q.z); cx.fillStyle = css(P.ink); cx.globalAlpha = ti ? 0.9 : 0.55; cx.font = 'bold 9px monospace'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; if (ti) cx.fillStyle = css(P.paper); cx.fillText(String(n + 1), px, py - 8); cx.globalAlpha = 1; });
-    if (sv && sv.t) { // the tram line: sleepers along its length
+    if (sv && sv.t) {
       const [ax, ay] = at(sv.t[0], sv.t[1]), [bx, by] = at(sv.t[2], sv.t[3]), len = Math.max(1, Math.hypot(bx - ax, by - ay));
       for (let k = 0; k <= len; k += 1) { const x = Math.round(ax + (bx - ax) * k / len), y = Math.round(ay + (by - ay) * k / len); box(x - 1, y - 1, 2, 2, (Math.floor(k / 3) % 2) ? P.rail : P.paper); }
-      out.tram = true;
     }
-    for (const g of (sv && sv.g) || []) { const [px, py] = at(g[0], g[1]), kd = GATE[g[2]] || 'gate'; box(px - 3, py - 3, 6, 6, P.ink); box(px - 2, py - 2, 4, 4, P.gate); box(px - 1, py - 1, 2, 2, P.paper); out.gates[kd] = (out.gates[kd] || 0) + 1; }
-    const goals = (sv && sv.o && sv.o.length ? sv.o : opts.keep.filter((k) => m.obj.type !== 'escort').map((k) => [k.x, k.z]));
-    for (const g of goals) { const [px, py] = at(g[0], g[1]); box(px - 1, py - 6, 2, 9, P.ink); box(px + 1, py - 6, 5, 4, P.ink); box(px + 1, py - 5, 4, 2, P.goal); } // a flag
-    out.goals = goals.length;
+    for (const g of (sv && sv.g) || []) { const [px, py] = at(g[0], g[1]); box(px - 3, py - 3, 6, 6, P.ink); box(px - 2, py - 2, 4, 4, P.gate); box(px - 1, py - 1, 2, 2, P.paper); }
+    for (const g of goals) { const [px, py] = at(g[0], g[1]); box(px - 1, py - 6, 2, 9, P.ink); box(px + 1, py - 6, 5, 4, P.ink); box(px + 1, py - 5, 4, 2, P.goal); }
     if (sv && sv.s) mark(sv.s[0], sv.s[1], rec && rec.side ? '★' : '?', rec && rec.side ? P.goal : P.paper);
     if (sv && sv.mb && !(sv.s && Math.hypot(sv.mb[0] - sv.s[0], sv.mb[1] - sv.s[1]) < 9)) mark(sv.mb[0], sv.mb[1], sv.mb[2] ? '!' : '?', P.paper);
     { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); box(sx - 3, sz - 3, 7, 7, P.ink); box(sx - 2, sz - 2, 5, 5, P.you); box(sx - 1, sz - 1, 3, 3, ti ? P.ink : [255, 255, 255]); }
-    { const want = half > 90 ? 40 : 20, len = Math.round(want / (2 * R) * N), y = N - 7; box(5, y - 2, len + 2, 6, P.ink); box(6, y - 1, len, 4, P.paper); box(6 + Math.round(len / 2), y - 1, 1, 4, P.ink); out.bar = want; } // the scale
-    const qNames = quarterNames(m, D.length), pins = [];
-    const pinAt = (px, py, pk, tip) => pins.push({ x: +((px / N) * 100).toFixed(1), y: +((py / N) * 100).toFixed(1), k: pk, tip });
-    D.forEach((q, n) => { const [px, py] = at(q.x, q.z); if (qNames[n]) pinAt(px, Math.max(8, py - 8), 'dist', `${n + 1} · ${tx(qNames[n])}`); });
-    for (const g of goals.slice(0, 3)) { const [px, py] = at(g[0], g[1]); pinAt(px + 2, py - 3, 'goal', `${tx(['The order', 'OBJECTIVE'])}${m.goal ? ' · ' + tx(m.goal) : ''}`); }
-    if (sv && sv.s) {
-      const [px, py] = at(sv.s[0], sv.s[1]);
-      const sNm = sv.sn ? tx(sv.sn) : tx(['Extra credit', 'SECONDARY']);
-      const sSt = rec && rec.side ? tx(['earned', 'COMPLETED']) : tx(['open', 'CHARTED']);
-      pinAt(px, py, 'side', `${sNm} (${sSt})`);
+    { const want = half > 90 ? 40 : 20, len = Math.round(want / (2 * R) * N), y = N - 7; box(5, y - 2, len + 2, 6, P.ink); box(6, y - 1, len, 4, P.paper); box(6 + Math.round(len / 2), y - 1, 1, 4, P.ink); }
+    if (sync) {
+      out = { ...out, url: cv.toDataURL('image/webp', 0.92) };
+      mapCache.set(key, out);
+      return out.url;
     }
-    if (sv && sv.mb && !(sv.s && Math.hypot(sv.mb[0] - sv.s[0], sv.mb[1] - sv.s[1]) < 9)) {
-      const [px, py] = at(sv.mb[0], sv.mb[1]);
-      const gNm = sv.mb[2] && MINIBOSSES[m.id] ? tx(MINIBOSSES[m.id].name) : tx(['Minding the extra', 'SECONDARY GUARD']);
-      pinAt(px, py, 'side', gNm);
+    const copyCv = document.createElement('canvas');
+    copyCv.width = copyCv.height = N;
+    const copyCx = copyCv.getContext('2d');
+    if (copyCx) copyCx.drawImage(cv, 0, 0);
+    yield 'gpu';
+    let blobDone = false, blobUrl = '';
+    try {
+      copyCv.toBlob((b) => { blobUrl = b ? URL.createObjectURL(b) : ''; blobDone = true; }, 'image/webp', 0.92);
+    } catch {
+      blobDone = true;
     }
-    { const [sx, sz] = at(opts.spawn[0], opts.spawn[1]); pinAt(sx, sz, 'you', `${tx(['Starting spot', 'DROP POINT'])}${qNames[0] ? ' · ' + tx(qNames[0]) : ''}`); }
-    out = { ...out, url: cv.toDataURL('image/webp', 0.92), kind: S.kind || kind, edge: S.edge || 'town', spans: (S.spans || []).length, quarters: qNames, pins };
-  } catch (e) { report('orders:preview', e); }
-  mapCache.set(key, out); return out;
+    while (!blobDone) yield 'wait';
+    out = { ...out, url: blobUrl };
+    mapCache.set(key, out);
+    return blobUrl;
+  } catch (e) {
+    report('orders:preview', e);
+    mapCache.set(key, out);
+    return '';
+  }
+}
+
+export function levelPreview(m, sv, rec) {
+  const key = mapKeyOf(m, sv, rec);
+  const hit = mapCache.get(key);
+  if (hit && hit.url) return hit;
+  const it = levelPreviewSteps(m, sv, rec, true);
+  while (!it.next().done) { /* sync fallback for openLoading */ }
+  return mapCache.get(key) || { url: '', kind: '', edge: 'town', spans: 0, quarters: [], pins: [], bar: 20, goals: 0, gates: {}, tram: false };
 }
 const SHAPE_NAME = { trail: ['A winding lane', 'Winding trail'], islands: ['Little islands', 'Island chain'], lake: ['Round the pond', 'Lake ring'], ell: ['A corner plot', 'L-shaped block'], cross: ['A crossroads', 'Crossroads'], pier: ['The long pier', 'Pier and fingers'], crescent: ['A crescent bay', 'Crescent bay'], ringroad: ['A ring road', 'Ring road'], arena: ['An open square', 'Open arena'] };
 const EDGE_NAME = { water: ['water all round', 'open water'], town: ['town on every side', 'built-up perimeter'], cliff: ['a long drop', 'sheer drop'] };
@@ -250,10 +328,10 @@ function* shootHostileSteps(id, size, yaw) {
   if (D.swarm && D.kind) {
     if (!_hostileBuilders) return '';
     const g = _hostileBuilders.swarmModels(D.kind, war)[0].build(mat);
-    return objThumb(g, { size, yaw, pitch: 0.4, fmt: 'image/webp', q: 0.9 }) || '';
+    return yield* objThumbSteps(g, { size, yaw, pitch: 0.4, fmt: 'image/webp', q: 0.9 });
   }
   if (D.lo) {
-    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: !war });
+    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: true });
     yield* m.buildSteps();
     yield;
     for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
@@ -261,16 +339,20 @@ function* shootHostileSteps(id, size, yaw) {
     if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
     if (m.mat.userData.char) m.mat.userData.char.value = 1;
     yield;
-    const u = objThumb(m.root, { size, yaw, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+    const u = yield* objThumbSteps(m.root, { size, yaw, pitch: 0.45, fmt: 'image/webp', q: 0.9 });
     if (m.dispose) m.dispose();
     return u;
   }
   if (D.vehicle) {
     if (!_hostileBuilders) return '';
     const b = _hostileBuilders.buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
-    return objThumb(b.group, { size, yaw: yaw + 0.12, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+    return yield* objThumbSteps(b.group, { size, yaw: yaw + 0.12, pitch: 0.45, fmt: 'image/webp', q: 0.9 });
   }
-  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') { const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal }; const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat); return objThumb(b.group, { size, yaw, fmt: 'image/webp', q: 0.9 }) || ''; }
+  if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') {
+    const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal };
+    const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat);
+    return yield* objThumbSteps(b.group, { size, yaw, fmt: 'image/webp', q: 0.9 });
+  }
   return '';
 }
 const canShoot = (id) => { const D = ENEMY_DEFS[id]; return !!(D && (D.lo || D.vehicle || (D.swarm && D.kind) || /^(drone|roller|turret)$/.test(D.model || ''))); };
@@ -282,12 +364,12 @@ function* shootHostileSpinSteps(id) {
   if (D.swarm && D.kind) {
     if (!_hostileBuilders) return '';
     const g = _hostileBuilders.swarmModels(D.kind, war)[0].build(mat);
-    const u = yield* shootSpinStripSteps(g, SPIN, SPIN_PX, 0.78, 0.4, 3);
+    const u = yield* shootSpinStripSteps(g, SPIN, SPIN_PX, 0.78, 0.4, 1, true);
     g.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   if (D.lo) {
-    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: !war });
+    const m = new Mech(D.lo, {}, { scale: D.scale, sleeper: true, capless: !!(D.boss || D.elite), defer: true, noBake: true, noWear: true, noShadow: true, noWires: true });
     yield* m.buildSteps();
     yield;
     for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
@@ -295,28 +377,28 @@ function* shootHostileSpinSteps(id) {
     if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
     if (m.mat.userData.char) m.mat.userData.char.value = 1;
     yield;
-    const u = yield* shootSpinStripSteps(m.root, SPIN, SPIN_PX, 0.78, 0.45, 2);
+    const u = yield* shootSpinStripSteps(m.root, SPIN, SPIN_PX, 0.78, 0.45, 1, true);
     if (m.dispose) m.dispose();
     return u;
   }
   if (D.vehicle) {
     if (!_hostileBuilders) return '';
     const b = _hostileBuilders.buildHostile(D.vehicle, D.pal[war ? 1 : 0], BASE_PAL, war, mat);
-    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.90, 0.45, 3);
+    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.90, 0.45, 1, true);
     b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   if (D.model === 'drone' || D.model === 'roller' || D.model === 'turret') {
     const pal = enemyPal(id, war), fp = { ...foodPal(pal), ...pal };
     const b = D.model === 'drone' ? buildDrone(fp, mat) : D.model === 'roller' ? buildRoller(fp, mat) : buildTurret(fp, mat);
-    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.78, 0.5, 3);
+    const u = yield* shootSpinStripSteps(b.group, SPIN, SPIN_PX, 0.78, 0.5, 1, true);
     b.group.traverse((/** @type {any} */ x) => x.geometry && x.geometry.dispose());
     return u;
   }
   return '';
 }
 function* meThumbSteps(s) {
-  const m = new Mech(s.loadout, s.paint || {}, { defer: true, noBake: true, noWear: true, noShadow: true, noWires: !Theme.idx });
+  const m = new Mech(s.loadout, s.paint || {}, { defer: true, noBake: true, noWear: true, noShadow: true, noWires: true });
   yield* m.buildSteps();
   yield;
   for (let i = 0; i < 3; i++) m.update(1 / 60, { x: 0, y: 0, z: 0, heading: 0, aim: 0, vx: 0, vz: 0 });
@@ -324,7 +406,7 @@ function* meThumbSteps(s) {
   if (m.mat.userData.rim) m.mat.userData.rim.value = 0.12;
   if (m.mat.userData.char) m.mat.userData.char.value = 1;
   yield;
-  const u = objThumb(m.root, { size: 112, yaw: 0.78, pitch: 0.45, fmt: 'image/webp', q: 0.9 }) || '';
+  const u = yield* objThumbSteps(m.root, { size: 112, yaw: 0.78, pitch: 0.45, fmt: 'image/webp', q: 0.9 });
   if (m.dispose) m.dispose();
   return u;
 }
@@ -373,12 +455,22 @@ function pumpIcons(ui) {
           }
           const job = iconQueue.shift();
           if (!job) break;
+          if (job.k === 'map') {
+            const hit = mapCache.get(mapKeyOf(job.m, job.sv, job.rec));
+            if (hit && hit.url) {
+              for (const n of document.querySelectorAll(`.oc-map[data-map="${job.m.id}"]`)) {
+                n.innerHTML = `<img src="${hit.url}" alt="${esc(n.getAttribute('data-alt') || '')}">`;
+              }
+              continue;
+            }
+            activeIconTask = { job, gen: levelPreviewSteps(job.m, job.sv, job.rec, false), skin0: skin() };
+          }
           if (job.k === 'card') {
             if (hasCard(job.m)) { showCard(job.m.id, madeCard(job.m)); continue; }
             activeIconTask = { job, gen: cardSteps(job.m), skin0: skin() };
           }
           if (job.k === 'part') {
-            if (!madeThumb(job.id, job.paint)) thumb(job.id, job.paint);
+            if (!madeThumb(job.id, job.paint)) { thumb(job.id, job.paint); break; }
             continue;
           }
           if (job.k === 'icon') {
@@ -412,7 +504,13 @@ function pumpIcons(ui) {
           const { job } = activeIconTask;
           activeIconTask = null;
           const url = r.value || '';
-          if (job.k === 'icon') {
+          if (job.k === 'map') {
+            if (url) {
+              for (const n of document.querySelectorAll(`.oc-map[data-map="${job.m.id}"]`)) {
+                n.innerHTML = `<img src="${url}" alt="${esc(n.getAttribute('data-alt') || '')}">`;
+              }
+            }
+          } else if (job.k === 'icon') {
             iconCache.set(job.id + '|' + skin(), url);
             if (url) for (const n of document.querySelectorAll(`.meet [data-pic="${job.id}"] .pic`)) n.innerHTML = `<img src="${url}" alt="">`;
           } else if (job.k === 'spin') {
@@ -424,6 +522,8 @@ function pumpIcons(ui) {
             iconCache.set(job.key, url);
             if (url) for (const n of document.querySelectorAll('.obuild .me')) n.innerHTML = `<img src="${url}" alt="">`;
           }
+        } else if (r.value === 'wait' || r.value === 'gpu') {
+          break;
         }
       }
     } catch (e) { activeIconTask = null; report('orders:picture', e); }
@@ -459,7 +559,9 @@ export function warmOrderPics(ui) {
   if (!ui || !ui.app || ui.app.state !== 'hub') return;
   const s = ui.app.save, mId = ui.hubState.mission || ui.app.nextMissionId(), m = MISSIONS.find((q) => q.id === mId) || MISSIONS[0];
   if (m) {
-    try { levelPreview(m, (s.survey || {})[m.id] || null, s.missions[m.id]); } catch (e) { /* warm only */ }
+    const sv0 = (s.survey || {})[m.id] || null, rec0 = s.missions[m.id];
+    const hit = mapCache.get(mapKeyOf(m, sv0, rec0));
+    if ((!hit || !hit.url) && !iconQueue.some((j) => j.k === 'map' && j.m === m)) iconQueue.push({ k: 'map', m, sv: sv0, rec: rec0 });
   }
   if (!iconCache.has(meKey(s)) && !iconQueue.some((j) => j.k === 'me' && j.key === meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
   if (m && !hasCard(m) && !iconQueue.some((j) => j.k === 'card' && j.m === m)) iconQueue.push({ k: 'card', m });
@@ -469,6 +571,12 @@ export function warmOrderPics(ui) {
     for (const sid of spinIds) if (canShoot(sid) && !iconCache.has('spin:' + sid + '|' + skin()) && !iconQueue.some((j) => j.k === 'spin' && j.id === sid)) iconQueue.push({ k: 'spin', id: sid });
     const meet = meetList(m, s.survey && s.survey[m.id]);
     for (const q of meet) if (q.pic && canShoot(q.pic) && !iconCache.get(q.pic + '|' + skin()) && !iconQueue.some((j) => j.k === 'icon' && j.id === q.pic)) iconQueue.push({ k: 'icon', id: q.pic });
+  }
+  for (let i = 0; i < MISSIONS.length; i++) {
+    if (!ui.unlocked(i)) continue;
+    const qm = MISSIONS[i], qsv = (s.survey || {})[qm.id] || null, qrec = s.missions[qm.id];
+    const hit = mapCache.get(mapKeyOf(qm, qsv, qrec));
+    if ((!hit || !hit.url) && !iconQueue.some((j) => j.k === 'map' && j.m === qm)) iconQueue.push({ k: 'map', m: qm, sv: qsv, rec: qrec });
   }
   pumpIcons(ui);
 }
@@ -558,7 +666,7 @@ export function ordersScreen(ui) {
   const m = (MISSIONS.find((q) => q.id === hs.mission) || MISSIONS[0]), mi0 = MISSIONS.indexOf(m), sel = ui.unlocked(mi0) ? m : (open[open.length - 1] || MISSIONS[0]), mi = MISSIONS.indexOf(sel);
   { const M = sel; if (hs.mission !== M.id) hs.mission = M.id; }
   const M = sel, A = ARENAS[M.arena], rec = s.missions[M.id], K = kindOf(M), st = applyMods(computeStats(s.loadout), s.pilot, s.exts), diff = s.settings.diff ?? 1, sv = SV[M.id] || null;
-  const pv = levelPreview(M, sv, rec), B = borderFor(M.seed) || {}, meet = meetList(M, sv), todo = leftToDo(M, rec, sv);
+  const pv = levelPreviewFast(M, sv, rec), B = borderFor(M.seed) || {}, meet = meetList(M, sv), todo = leftToDo(M, rec, sv);
   if (rec && rec.cleared) { // presents not yet earned and challenge cards not yet done (data/economy.js) join the "still to do" list
     const nm = (id) => { const it = PARTS[id] || MODS[id]; return it ? tx(it.name) : id; };
     const gifts = rewardsFor(M.id, null, s).filter((it) => !it.claimed), open2 = cardsFor(M.id, s).filter((c) => !c.done); // one line each, so the list stays inside its panel
@@ -569,6 +677,7 @@ export function ordersScreen(ui) {
   const newcomer = [M.intro, ...(M.newcomers || [])].filter((n) => n && n.type && ENEMY_DEFS[n.type])[0] || null;
   const spotId = newcomer ? newcomer.type : (M.obj && M.obj.boss && ENEMY_DEFS[M.obj.boss] ? M.obj.boss : null);
   iconQueue = [];
+  if (!pv.url) iconQueue.push({ k: 'map', m: M, sv, rec });
   if (!hasCard(M)) iconQueue.push({ k: 'card', m: M });
   if (!iconCache.has(meKey(s))) iconQueue.push({ k: 'me', key: meKey(s) });
   if (spotId && canShoot(spotId) && !iconCache.has('spin:' + spotId + '|' + skin())) iconQueue.push({ k: 'spin', id: spotId });
@@ -597,9 +706,10 @@ export function ordersScreen(ui) {
       </div>
       <div class="oc-q">${(pv.quarters || []).map((q, n) => `<span><i class="qn q${n % 5}">${n + 1}</i>${esc(tx(q))}</span>`).join('')}</div>
       ${sv ? '' : `<div class="oc-n" title="${ti ? 'The tram line, entry points and secondary are charted on your first drop.' : 'The tram line, the ways in and the extra are drawn in after your first visit.'}">${IC.ask}${ti ? 'Not surveyed yet' : 'Not walked yet'}</div>`}`;
+  const mapAlt = ti ? 'Level layout' : 'Map of the place';
   const mid = `<div class="panel ocard">
       <div class="oc-h"><b>${esc(tx(A.name))}</b><span>${esc(tx(SHAPE_NAME[pv.kind] || ['A market square', 'Sector']))}</span></div>
-      <div class="oc-row"><div class="oc-map">${pv.url ? `<img src="${pv.url}" alt="${ti ? 'Level layout' : 'Map of the place'}">` : `<div class="oc-lock">${IC.lock}<span>${ti ? 'NO SURVEY' : 'Not on the map yet'}</span></div>`}</div><div class="oc-side">${key}</div></div>
+      <div class="oc-row"><div class="oc-map" data-map="${M.id}" data-alt="${mapAlt}">${pv.url ? `<img src="${pv.url}" alt="${mapAlt}">` : `<div class="oc-lock">${IC.cog}<span>${ti ? 'CHARTING…' : 'Drawing map…'}</span></div>`}</div><div class="oc-side">${key}</div></div>
     </div>`;
   // centre, below: the newcomer on a turntable with Tabs's word on it, or the boss of the piece
   const spotUrl = spotId ? iconCache.get('spin:' + spotId + '|' + skin()) : null;
@@ -629,7 +739,7 @@ export function ordersScreen(ui) {
   const bar = `<div class="deploybar obar">${buildSummary(s, st)}<button class="btn go" data-a="launch" ${st.valid ? '' : 'disabled'}>${esc(w('deploy'))}</button></div>`;
   const lo = s.loadout || {};
   for (const k of ['wl', 'wr', 'bl', 'br']) if (lo[k] && lo[k] !== 'b_none' && !madeThumb(lo[k], s.paint || {})) iconQueue.push({ k: 'part', id: lo[k], paint: s.paint || {} });
-  setTimeout(() => pumpIcons(ui), 32);
+  requestAnimationFrame(() => pumpIcons(ui));
   return left + `<div class="ocol">${mid}${spot}${guests}</div>` + right + bar;
 }
 

@@ -930,7 +930,7 @@ export class UI {
         this.build.fitT = 0.45;
       }
       clearTimeout(this._warmOrdT);
-      this._warmOrdT = setTimeout(() => { try { warmOrderPics(this); loadJournal().catch(() => {}); } catch (e) { /* idle warm only */ } }, 1800);
+      this._warmOrdT = setTimeout(() => { try { warmOrderPics(this); loadJournal().catch(() => {}); } catch (e) { /* idle warm only */ } }, 550);
     }
     if (swap) hub.classList.add('hub-swap');
     if (enter) hub.classList.add('hub-enter');
@@ -1104,6 +1104,7 @@ export class UI {
     this.app.save.tut = this.app.save.tut || {};
     if (this.app.save.missions.m1?.cleared || game.mission.id !== 'm1') { this.helpT = 0; this.h.help.style.display = 'none'; } // the controls box is for the very first outing only
     this.hudx.show(game);
+    this._ensureGoalPtr();
     bossHud.mount(this.hudEl); // the boss bar's second storey: phases, stagger, parts, the attack call, the hit cue (ui/bossbar.js)
     for (const fn of this.onShowHud) fn(game);
   }
@@ -1192,7 +1193,7 @@ export class UI {
     if (this.helpT <= 0) h.help.style.opacity = 0;
     this._hudBuffs(p, dt); this._hudArrows(game); this._hudGoal(game); this.hudx.tutorial(game, dt); this.hudx.update(game, dt);
     this.mapT -= dt;
-    if (this.mapT <= 0) { this.mapT = 0.06; this._drawMap(game); }
+    if (this.mapT <= 0) { this.mapT = 0.08; this._drawMap(game); }
   }
   // Timers for whatever is active on the frame right now, good or bad.
   _hudBuffs(p, dt) {
@@ -1214,24 +1215,34 @@ export class UI {
   }
   // Arrows at the screen edge for hostiles you cannot see: the boss first, then whoever is closest.
   _hudArrows(game) {
-    const A = this.h.arrows, px = this.app.px, p = game.player, W = window.innerWidth, H = window.innerHeight, m = 46;
-    const cx = W / 2, cy = H / 2, list = [];
+    const A = this.h.arrows, nA = A.length, px = this.app.px, p = game.player, W = window.innerWidth, H = window.innerHeight, m = 46;
+    const cx = W / 2, cy = H / 2;
+    let best = this._arrBest;
+    if (!best || best.length < nA) best = this._arrBest = Array.from({ length: Math.max(16, nA) }, () => ({ x: 0, y: 0, d: 1e9, boss: false, near: false, big: false }));
+    let count = 0;
     for (const e of game.enemies) {
       if (!e.alive) continue;
-      const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 70 && !e.isBoss) continue;
+      const dx0 = e.x - p.x, dz0 = e.z - p.z;
+      if (!e.isBoss && (dx0 > 70 || dx0 < -70 || dz0 > 70 || dz0 < -70)) continue;
+      const d = Math.hypot(dx0, dz0); if (d > 70 && !e.isBoss) continue;
+      const rank = e.isBoss ? -1 : d;
+      if (count >= nA && rank >= best[nA - 1].d) continue;
       _v.set(e.x, 1.5, e.z); px.worldToScreen(_v, _s);
       if (_s.x > 8 && _s.x < W - 8 && _s.y > 8 && _s.y < H - 8) continue;
-      list.push({ x: _s.x, y: _s.y, d: e.isBoss ? -1 : d, boss: !!e.isBoss, near: d < 26, big: (e.tellT || 0) > 0.15 });
+      let ins = count < nA ? count++ : nA - 1;
+      const slot = best[ins];
+      while (ins > 0 && rank < best[ins - 1].d) { best[ins] = best[ins - 1]; ins--; }
+      slot.x = _s.x; slot.y = _s.y; slot.d = rank; slot.boss = !!e.isBoss; slot.near = d < 26; slot.big = (e.tellT || 0) > 0.15;
+      best[ins] = slot;
     }
-    list.sort((a, b) => a.d - b.d);
-    for (let i = 0; i < A.length; i++) {
-      const a = A[i], t = list[i];
+    for (let i = 0; i < nA; i++) {
+      const a = A[i], t = i < count ? best[i] : null;
       if (!t) { if (!a.classList.contains('hidden')) a.classList.add('hidden'); continue; }
-      const dx = t.x - cx, dy = t.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? 150 : 84)) / Math.max(1, Math.abs(dy))); // kept clear of the bars along the bottom and the panels along the top
+      const dx = t.x - cx, dy = t.y - cy, k = Math.min((cx - m) / Math.max(1, Math.abs(dx)), (cy - (dy > 0 ? 150 : 84)) / Math.max(1, Math.abs(dy)));
       const cls = 'tarrow' + (t.boss ? ' boss' : t.near ? ' near' : '') + (t.big ? ' big' : '');
       if (a.className !== cls) a.className = cls;
       let ax = cx + dx * k, ay = cy + dy * k;
-      if (ax < 390 && ay < 170) ay = 176; else if (ax > W - 210 && ay < 250) ax = W - 216; // never drawn over the objective panel or the map
+      if (ax < 390 && ay < 170) ay = 176; else if (ax > W - 210 && ay < 250) ax = W - 216;
       const tf = `translate(${Math.round(ax)}px, ${Math.round(ay)}px) translate(-50%, -50%) rotate(${Math.round(Math.atan2(dy, dx) * 100) / 100}rad)`;
       setTransform(a, tf);
     }
@@ -1262,7 +1273,7 @@ export class UI {
   // A compass at the edge of the screen for the current goal, with the distance; hidden while the goal is in view.
   // Its own look (guide-fix): a gold star badge with a small pointer on its rim, never a hostile's triangle or colour, and the
   // hostile arrows' clamp plus a check against the panels' boxes, so it never sits on the objective panel, the map or the bars.
-  _hudGoal(game) {
+  _ensureGoalPtr() {
     let el = this._goalEl; const ti = Theme.idx;
     if (!el || !el.isConnected || el._ti !== ti) {
       if (el && el.isConnected) el.remove();
@@ -1274,6 +1285,10 @@ export class UI {
         + `<span style="position:absolute;left:50%;top:${GOALPTR.size + 3}px;transform:translateX(-50%);font:700 15px/1 var(--font, monospace);letter-spacing:.04em;white-space:nowrap;text-shadow:1px 0 0 ${edge},-1px 0 0 ${edge},0 1px 0 ${edge},0 -1px 0 ${edge},0 1px 3px rgba(0,0,0,.6)"></span>`;
       this.hudEl.appendChild(el);
     }
+    return el;
+  }
+  _hudGoal(game) {
+    const el = this._ensureGoalPtr();
     const gl = this._goal, p = game.player;
     if (!gl || !p || game.state !== 'play') { setDisplay(el, 'none'); return; }
     const W = window.innerWidth, H = window.innerHeight, cx = W / 2, cy = H / 2, r = GOALPTR.size / 2;
@@ -1340,14 +1355,16 @@ export class UI {
     }
     g.fillStyle = ti ? '#1d3a2c' : '#c9b79a';
     const maxOb = R * 1.45, kRx = k * rx / rl, kRz = k * rz / rl, kUx = k * ux / ul, kUz = k * uz / ul;
+    g.beginPath();
     for (const o of W.obstacles) {
       if (!o.alive || o.h < 1.2 || o.kind === 'gap') continue;
       const dx = o.x - p.x, dz = o.z - p.z;
       if (dx > maxOb || dx < -maxOb || dz > maxOb || dz < -maxOb) continue;
       const oa = c + dx * kRx + dz * kRz, ob = c - dx * kUx - dz * kUz;
       if (oa < -1 || ob < -1 || oa > S + 1 || ob > S + 1) continue;
-      g.fillRect(oa - 1, ob - 1, 2, 2);
+      g.rect(oa - 1, ob - 1, 2, 2);
     }
+    g.fill();
     // border landmarks: docks, gates and tunnel mouths, and any boats on the lanes
     g.fillStyle = ti ? '#7fd8b0' : '#8a5a3a'; for (const gw of W.gateways || []) { const [oa, ob] = P(gw.x, gw.z); if (oa < 1 || ob < 1 || oa > S - 2 || ob > S - 2) continue; g.fillRect(oa - 1.5, ob - 1.5, 3, 3); }
     // the compass ring: skyline landmarks (a tower mark) and the border building (a house), pinned to the rim when out of range (world.borderMarks, structures.js)

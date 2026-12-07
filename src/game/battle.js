@@ -30,6 +30,7 @@ import { sigTick } from './moves.js';
 import { startAtBoss, bossTip, bossFight, attachBoss } from './bosskit.js';
 import { Structures } from './structures.js';
 import { overlayBias } from './overlaybias.js';
+import { buildShadowVariants } from './warmlist.js';
 import { Trunks } from './trunks.js';
 import { FriendlyVehicles } from './vehicles-friendly.js';
 import { VehMissions } from './vehmissions.js';
@@ -183,6 +184,8 @@ export class Battle {
   /** @type {TargetGrid} */ enemyGrid;
   /** @type {TargetGrid} */ frameGrid;
   /** @type {number} */ _offSeq = 0;
+  /** @type {THREE.Group | null} */ _earlySh = null;
+  /** @type {number} */ _earlyShN = 0;
   /** @type {Generator<string, void, unknown>} */ steps;
 
   // Set-up is a list of steps (docs/PERFORMANCE.md, rule 10). With opts.stepped the caller runs them, one a frame, behind the
@@ -220,6 +223,15 @@ export class Battle {
     if (!horror) this.worldOpts.tod = ['morning', 'noon', 'evening', 'lantern', 'dusk'][this.tier];
     yield 'world';
     this.world = buildWorld(scene, mission.arena, mission.seed, this.worldOpts || { keep, center: offCenter ? [-27, -27] : [0, 0], spawn: this.spawnAt, tanks: cfg.type === 'overmind' ? 4 : 11, barrels: cfg.type === 'overmind' ? 6 : 16 });
+    try {
+      const eg = new THREE.Group();
+      eg.position.set(this.spawnAt[0], 0.05, this.spawnAt[1]);
+      eg.userData.keepOutside = true;
+      eg.userData.dyn = true;
+      for (const sm of buildShadowVariants()) eg.add(sm);
+      scene.add(eg);
+      this._earlySh = eg;
+    } catch (e) { this._earlySh = null; }
     this.px.applyLook(this.world.look);
     this.px.viewHeight = 20;
     yield 'effects';
@@ -254,6 +266,7 @@ export class Battle {
     this.boss = null; this.convoy = null;
     yield 'level';
     this.level = new Level(this);
+    yield 'level';
     this.structs = new Structures(this); // buildings, decks and bridges, zip lines
     this.env = { speed: 1, grip: 1, gripNow: 1, dark: 1, sight: 0, fog: 0, tideGrip: 1 }; // what the level is doing to everyone: footing, light, how far you can see
     this.replayShift = (app.save.plays && app.save.plays[mission.id]) || 0; // repeat plays start the objective in a different district
@@ -263,7 +276,9 @@ export class Battle {
     yield 'dressing';
     if (!this.bare) {
       try { this.parked = new Parked(this); } catch (e) { report('battle:parked', e); this.parked = null; } // parked vans, food trucks and carts (parked.js)
+      yield 'dressing';
       try { this.cozy = new Cozy(this); } catch (e) { report('battle:cozy', e); this.cozy = null; } // comforts, food on show and small lives (war: their grim counterparts)
+      yield 'dressing';
     } else { this.parked = null; this.cozy = null; }
     if (this.world.plan) { // with everything standing, the routes are walked again and whatever breakable crept onto them goes
       { const P0 = this.world.plan; P0.routes = []; P0.pinch = []; P0.planRoutes(this.world.obstacles, this.world.districts, this.world.stages, (o) => !(/^d[a-z]/.test(o.kind || '') || (o.explosive && !o.kind)) || !!o.wall || !!o.xmesh); }
@@ -275,6 +290,7 @@ export class Battle {
     try { this.drops = new Drops(this); } catch (e) { report('battle:drops', e); this.drops = null; } // packed arrivals from above: the player, drop-ins, the wingmate, supplies, lift-off
     if (!this.bare) {
       try { this.vehFriendly = new FriendlyVehicles(this); } catch (e) { report('battle:vehFriendly', e); this.vehFriendly = null; } // supply drone, recovery skiff, boats, ferry, cable car, traffic, gun truck, scooter
+      yield 'vehicles';
       try { this.vehMissions = new VehMissions(this); } catch (e) { report('battle:vehMissions', e); this.vehMissions = null; } // vehicle set-pieces: crawler centrepiece, convoy ambush, express run
       try { this.hveh = new HostileVehicles(this); } catch (e) { report('battle:hveh', e); this.hveh = null; } // hostile vehicles: carrier, crawler, relay truck, harvester, outriders, gunship, ram truck, swarm van
       try { if (this.vehMissions && this.hveh) this.vehMissions.prepare(); } catch (e) { report('battle:vehPrepare', e); } // (the m9 crawler's hull made now, not as it rolls in)
@@ -287,8 +303,10 @@ export class Battle {
     this.armour = new Armour(this); // reward caps and squad events for armour and guard meters (armour.js)
     try { this.tactics = new Tactics(this); } catch (e) { report('battle:tactics', e); this.tactics = null; } // squads, cover and flanks, modifiers, the mission's mini-boss
     if (!this.bare) {
+      yield 'crowd';
       try { this.trunks = new Trunks(this); } catch (e) { report('battle:trunks', e); this.trunks = null; } // war layer: the Chorus's cabling (ground lines, tap lines to frames, boss trunks)
       try { this.director = new Director(this); this.director.setup(); } catch (e) { report('battle:director', e); this.director = null; } // garrisons, patrols, entry points, pacing (director.js)
+      yield 'crowd';
       try { this.entries = new Entries(this); if (this.world._navDirty) this.world.rebuildNav(); } catch (e) { report('battle:entries', e); this.entries = null; } // how every hostile comes in: the entry methods, the chooser, parked garrisons (entries.js)
       if (this.vehFriendly && !this.vehFriendly.ready && this.vehFriendly._init) { try { this.vehFriendly._init(); } catch (e) { report('battle:vehFriendlyInit', e); } } // boats, the ferry, the cable car and traffic are built here, behind the loading screen; they used to be built on the first frame of the opening (34 ms)
     } else { this.trunks = null; this.director = null; this.entries = null; }
@@ -297,12 +315,15 @@ export class Battle {
       const mayDecoy = !!(this.player.sg && (this.player.sg.ginger_decoy || this.player.sg.decoy)) || lo.pilot === 'p_giraffe' || lo.bl === 'b_decoy' || lo.br === 'b_decoy';
       if (mayDecoy) this.frames.stock('decoy', lo, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1);
     }
+    const sliceMs = app.hold || app._autoDeploy ? 55 : 28;
+    this._subFrac = 0;
     if (this.frames) {
       yield 'frames';
       try {
         let tf = performance.now();
-        for (const _k of this.frames.prebuildSteps()) {
-          if (performance.now() - tf > 18) { yield 'frames'; tf = performance.now(); }
+        for (const fk of this.frames.prebuildSteps()) {
+          if (typeof fk === 'number') this._subFrac = fk * 0.85;
+          if (performance.now() - tf > sliceMs) { yield 'frames'; tf = performance.now(); }
         }
       } catch (e) { report('battle:framesPrebuild', e); }
     } // behind the loading screen: the frames the first groups, the boss and the mini-boss will need, batched per frame
@@ -311,7 +332,8 @@ export class Battle {
       try {
         let tf = performance.now();
         for (const _k of this.remains.prepSteps()) {
-          if (performance.now() - tf > 18) { yield 'frames'; tf = performance.now(); }
+          this._subFrac = 0.92;
+          if (performance.now() - tf > sliceMs) { yield 'frames'; tf = performance.now(); }
         }
       } catch (e) { report('battle:remainsPrep', e); }
     } // war layer: what each of those kinds leaves when defeated, made from them (remains.js)
@@ -1064,6 +1086,7 @@ export class Battle {
     try {
       const pl = this.player;
       pm.place(pl.x, pl.z, pl.heading);
+      if (wb && wb.cull) wb.cull(this.cam.x, this.cam.z);
       // every dish on the floor was something else (clones share the warmed geometry)
       if (dw) for (const d of this.zones.dishes) { const wm = dw.clone(); wm.visible = true; wm.position.set(d.x, 0, d.z); wm.rotation.y = rand(6.28); sb.add(wm); }
     } finally { Theme.name = keepName; Theme.idx = keepIdx; }
@@ -1161,6 +1184,12 @@ export class Battle {
     pl.update(dt, input, px);
 
     this._upN = (this._upN || 0) + 1;
+    if (this._earlySh && ++this._earlyShN > 20) {
+      const eg = this._earlySh;
+      this._earlySh = null;
+      if (eg.parent) eg.parent.remove(eg);
+      eg.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); if (o.isInstancedMesh) o.dispose(); });
+    }
     if (this.frames) guard('frames', () => this.frames && this.frames.tick()); // held frames being made ahead or coming back from the field, a slice per frame (framepool.js)
     // a hostile coming down in a pod is built while the pod is still high, one every few updates, so the landing itself does not hitch
     if (this.drops && this.drops.cfg.prebuild !== false && this._upN - (this._preAt || 0) >= 5) for (const s of this.pending) {
@@ -1174,8 +1203,8 @@ export class Battle {
       s.t -= wdt;
       if (this.frames && !s.pre) this.frames.hold(s, wdt); // its frame is not ready yet: the arrival waits (before its pod is in sight) rather than build one on the spot
       if (s.t > 0) continue;
-      if (!s.pre && this._builtF === this._upN && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) continue; // one frame is built per update: arrivals due together land on successive frames, not in one long hitch
-      if (!s.pre && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) this._builtF = this._upN;
+      if (this._builtF === this._upN && !(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) continue; // one frame lands or is built per update: arrivals due together land on successive frames, not in one long hitch
+      if (!(ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm)) this._builtF = this._upN;
       this.pending.splice(i, 1);
       if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].swarm) { const u = this.swarm && this.swarm.make(s.type, s.x, s.z, s.opts); if (u) { if (s.opts && s.opts.called) /** @type {any} */ (u).called = s.opts.called; this.enemies.push(u); if (this.entries) this.entries.arrived(u, s); } if (s.pod && this.drops) this.drops.landed(s, null); continue; } // swarm tier: drawn and steered together (swarm.js)
       if (ENEMY_DEFS[s.type] && ENEMY_DEFS[s.type].vehicle) { if (this.hveh) { const v = this.hveh.make(s.type, s.x, s.z, s.opts); if (v && this.entries) this.entries.arrived(v, s.entry ? s : { ...s, entry: 'drive' }); } continue; } // drives in: built and steered by hvehicles.js

@@ -67,7 +67,7 @@ for (const theme of LAYERS) {
       }
       for (const id of EXOTIC_IDS) {
         const u = app.ui.build.pic({ id, type: 'part', p: { kind: 'weapon' } });
-        if (u && u.startsWith('data:image/png;base64,') && u.length > 180) thumbOk++;
+        if (u && /^data:image\/(png|webp);base64,/.test(u) && u.length > 180) thumbOk++;
       }
 
       Object.assign(app.save.loadout, { legs: 'legs_biped', core: 'core_std', head: 'head_std', arms: 'arms_std', wl: EXOTIC_IDS[0], wr: EXOTIC_IDS[1], ml: 'm_none', mr: 'm_none', bl: 'b_none', br: 'b_none' });

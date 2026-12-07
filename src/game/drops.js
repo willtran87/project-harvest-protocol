@@ -610,7 +610,15 @@ export class Drops {
       if (it.kind === 'berth') { // waiting packed at its post, then opening (unberth)
         const w = it.who;
         if (!w.alive) { stowClear(it.mech); this._uncable(it); this._unpad(it); this._retire(it.shell); it.shell = null; this.items.splice(i, 1); continue; }
-        if (!it.unfold) { if (it.parked) { if (!it.mech.stw || !it.mech.stw.dorm) { const S = stowState(it.mech, 1); S.dorm = true; it.mech.stwRelax = 0; } continue; } stowState(it.mech, 1); continue; }
+        const hideB = !it.unfold && !!(w.mech && w.mech.off);
+        if (it.pad) it.pad.visible = !hideB;
+        if (it.lampM) it.lampM.visible = !hideB;
+        if (it.shell && it.shell.g) it.shell.g.visible = !hideB;
+        if (!it.unfold) {
+          if (it.parked) { if (!it.mech.stw || !it.mech.stw.dorm) { const S = stowState(it.mech, 1); S.dorm = true; it.mech.stwRelax = 0; } continue; }
+          if (!it._berthedStow) { it._berthedStow = true; stowState(it.mech, 1); }
+          continue;
+        }
         if (it.cables) { it.slack = Math.max(0, it.slack - dt * 2.2); it.pulse = Math.max(0, it.pulse - dt * 1.6); if (it.cut) { it.cables.position.y += dt * 46; if (it.cables.position.y > 60) this._uncable(it); } }
         if (!it.done && it.unfold.update(dt)) { w.unfoldMul = 0; w.dropping = false; it.done = true; it.cut = true; this._unpad(it, true); this._retire(it.shell); it.shell = null; }
         if (it.done && !it.cables) { this.items.splice(i, 1); continue; }

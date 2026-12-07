@@ -14,10 +14,10 @@ export const VIEW = { on: true }; // off: every frame is treated as on screen (f
 if (DEBUG && typeof window !== 'undefined') window.__hpView = VIEW;
 
 export function offScreen(game, e) {
-  const px = game && game.px, m = e.mech; if (!VIEW.on || !px || !m || !px.camera || !px.right || !(px.ppu > 0)) return false;
+  const px = game && game.px, m = e.mech; if (!VIEW.on || !px || !px.camera || !px.right || !(px.ppu > 0)) return false;
   const c = px.camera.position, R = px.right, U = px.up, k = px.scale > 0 ? px.scale : 1;
   const hw = px.W / k / 2 / px.ppu, hh = px.H / k / 2 / px.ppu;
-  const h = (m.height || 2.6) * (m.scale || 1), r = (e.radius || 1) + PAD, y0 = (e.y || 0) + (e.gy || 0);
+  const h = m ? (m.height || 2.6) * (m.scale || 1) : 2.2, r = (e.radius || 1) + PAD, y0 = (e.y || 0) + (e.gy || 0);
   const dx = e.x - c.x, dz = e.z - c.z, dy = y0 - c.y;
   // its feet and its head, each against the picture grown by its reach
   const sx = dx * R.x + dy * R.y + dz * R.z, sy = dx * U.x + dy * U.y + dz * U.z, ty = sy + h * U.y;

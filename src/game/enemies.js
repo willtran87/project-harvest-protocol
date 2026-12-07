@@ -262,7 +262,7 @@ export class Enemy {
       t += dt;
       const k = Math.min(1, t / 0.45), e = k * k * (3 - 2 * k), v = k < 1 ? (6 * k * (1 - k)) / 0.45 : 0;
       st.x = x0 + bx * e; st.z = z0 + bz * e; st.vx = bx * v; st.vz = bz * v;
-      vw.x = st.x; vw.z = st.z; vw.gy = st.y; m.off = offScreen(g, vw); // out of the picture, the sitting-down rig rests five frames in six like any other (view.js)
+      vw.x = st.x; vw.z = st.z; vw.gy = st.y; m.off = offScreen(g, vw); m.root.visible = !m.off; // out of the picture, the sitting-down rig rests five frames in six like any other (view.js)
       let done = true; try { done = m.wakeTick(dt, st); } catch (err) { done = true; }
       if (done || fx.sched.length >= 150) { if (g.tactics) { try { g.tactics.onWake(this, st); } catch (err) { report('enemies:onWake', err); /* a wave goodbye is optional */ } } if (fx.dust) fx.dust(st.x, st.z, 5, 0.5, 2); if (fx._hearts) fx._hearts(st.x, 1.6, st.z, 2); m.dispose(); return; }
       fx.later(0, tick);
@@ -515,9 +515,18 @@ export class Enemy {
     { const fx = this.game.fx, top = this.def.fly ? 3.5 : this.mech ? (this.mech.height || 2.6) * (this.def.scale || 1) + 0.9 : 2.3; if (this.state !== 'drop') { const n = fx.statusIcons(this, top + this.y); if (this.tellT > 0) { this.tellT -= dt; fx.icon('warn', this.x, top + this.y + (n ? 0.5 : 0), this.z, 1.2); } } }
     if (this.mech && !this._arc && !this.def.holo) { this._arc = true; this.mech.addRearArc(); }
     if (this.mech && !Theme.idx) { this.hp0 = this.hp0 || this.hp; this.mech.coreK = (this.mech.coreBase || 1) * (1 + clamp(1 - this.hp / this.hp0, 0, 1) * 0.32); if (!this._full && !this.def.holo) { this._full = true; this.mech.addFullness(); } this.mech.setFullness(clamp(1 - this.hp / this.hp0, 0, 1)); } // market guests visibly fill up
-    if (this.mech && !this.isBoss) { const m = this.mech, off = this.game.state === 'play' && offScreen(this.game, this); if (off && !m.off) m._lodN = (this.game._offSeq = ((this.game._offSeq || 0) + 1) % 6); m.off = off; } // well out of the picture (view.js): its rig rests five frames in six; what it does in the fight is untouched
+    const st = this.game.state, canCull = !this.isBoss && (st === 'play' || st === 'intro' || st === 'flyin');
+    if (this.mech && !this.isBoss) {
+      const m = this.mech, off = canCull && offScreen(this.game, this);
+      if (off && !m.off) m._lodN = (this.game._offSeq = ((this.game._offSeq || 0) + 1) % 6);
+      m.off = off;
+      m.root.visible = !off;
+    }
     if (this.mech) this.mech.update(dt, { x: this.x, z: this.z, y: this.y + (this.gy || 0), gy: this.gy || 0, heading: this.heading, aim: this.aim, vx: this.vx, vz: this.vz, alert: this.state !== 'drop', aimDist: 12 });
     else {
+      const off = canCull && offScreen(this.game, this);
+      this.root.visible = !off;
+      if (off) { this.root.position.set(this.x, this.y + (this.gy || 0), this.z); return; }
       const m = this.model;
       this.root.position.set(this.x, this.y + (this.gy || 0), this.z);
       if (this.def.model === 'drone') {

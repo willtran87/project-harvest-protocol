@@ -714,13 +714,14 @@ export class PixelRenderer {
   }
 
   // Run the scene through colour, normal, (bloom) and composite passes into `comp`.
-  _scenePasses(scene, comp, bloom, shSlot = 0) {
+  _scenePasses(scene, comp, bloom, shSlot = 0, dual = false) {
     const r = this.renderer, cam = this.camera;
     /** @type {any} */ (THREE.Skeleton)._hpRenderId = (this._skelPassId = (this._skelPassId || 0) + 1);
     try {
-      // shadows refresh every other frame per scene (staggered between main and alt so wipes never draw two 2048² shadow maps on one frame)
+      // shadows refresh every 3rd frame per scene (20 Hz), or every 4th frame per scene while two scenes are actively composited
       const firstSh = !this._shSeen.has(scene);
-      if (firstSh || (!scene.userData.shadowStatic && ((this._frameN & 1) === shSlot || this.fxFlags.shadowEvery))) {
+      const shTurn = dual ? (this._frameN & 3) === (shSlot ? 2 : 0) : (this._frameN % 3) === shSlot;
+      if (firstSh || (!scene.userData.shadowStatic && (shTurn || this.fxFlags.shadowEvery))) {
         r.shadowMap.needsUpdate = true;
         this._shSeen.set(scene, this._frameN);
       }
@@ -760,8 +761,8 @@ export class PixelRenderer {
         this.brightMat.uniforms.tColor.value = this.rtColor.texture;
         this._pass(this.brightMat, this.rtB1);
         const bu = this.blurMat.uniforms;
-        for (let i = 0, n = this._quality === 'low' ? 1 : this._quality === 'high' ? 3 : 2; i < n; i++) {
-          const s = (i === 0 ? 1 : i === 1 ? 2.2 : 3.6) * this.rowsK;
+        for (let i = 0, n = this._quality === 'low' ? 1 : 2; i < n; i++) {
+          const s = (i === 0 ? 1.15 : 2.9) * this.rowsK;
           bu.tColor.value = this.rtB1.texture; bu.dir.value.set(this.bloomTexel.x * s, 0);
           this._pass(this.blurMat, this.rtB2);
           bu.tColor.value = this.rtB2.texture; bu.dir.value.set(0, this.bloomTexel.y * s);
@@ -795,22 +796,29 @@ export class PixelRenderer {
     }
     this._updateCamera();
     this._preFrame(scene, dt);
-    this._snapModels(scene, dt);
-    if (alt && alt.r > 0) this._snapModels(alt.scene, dt);
+    const hasAlt = !!(alt && alt.r > 0);
+    const isTileWipe = !!(hasAlt && (alt.tiles || 0) > 0);
+    const needAlt = hasAlt && (!isTileWipe || alt.r > 0.002 || (alt.stray || 0) > 0 || !this._shSeen.has(alt.scene));
+    const needMain = !isTileWipe || alt.r < 2.45;
+    const dual = needAlt && needMain;
+    if (needMain) this._snapModels(scene, dt);
+    if (needAlt) this._snapModels(alt.scene, dt);
     const fu = this.finalMat.uniforms;
-    if (alt && alt.r > 0) {
+    if (hasAlt) {
       this._hasUsedAlt = true;
       if (this.rtCompB.width !== this.rtComp.width || this.rtCompB.height !== this.rtComp.height) {
         this.rtCompB.setSize(this.rtComp.width, this.rtComp.height);
       }
-      const keep = this._look;
-      this.applyLook(alt.look);
-      this._scenePasses(alt.scene, this.rtCompB, false, 1);
-      if (keep) this.applyLook(keep);
+      if (needAlt) {
+        const keep = this._look;
+        this.applyLook(alt.look);
+        this._scenePasses(alt.scene, this.rtCompB, false, 1, dual);
+        if (keep) this.applyLook(keep);
+      }
       fu.wipe.value.set(alt.cx, alt.cy, alt.r, alt.aspect);
       fu.wipeFx.value.set(alt.tiles || 0, alt.stray || 0, alt.drain || 0, alt.calm || 0);
     } else fu.wipe.value.set(0, 0, 0, 1);
-    this._scenePasses(scene, this.rtComp, true, 0);
+    if (needMain) this._scenePasses(scene, this.rtComp, true, 0, dual);
 
     fu.tComp.value = this.rtComp.texture;
     fu.tCompB.value = this.rtCompB.texture;
@@ -856,7 +864,7 @@ export class PixelRenderer {
   // Behind the loading screen (core/warm.js): draw `scene` into the colour target and the shadow map without putting anything
   // on screen. layer >= 0 draws only the objects on that layer; post also runs the bloom and composite passes.
   // second: a scene drawn beside the main one (the reveal's other layer): the light pool is not moved into it.
-  warmDraw(scene, layer = -1, post = true, second = false) {
+  warmDraw(scene, layer = -1, post = true, second = false, shadow = true) {
     const r = this.renderer, cam = this.camera;
     this._updateCamera(); if (!second) this._preFrame(scene, 0);
     this._sweep(scene);
@@ -874,7 +882,7 @@ export class PixelRenderer {
         }
         return;
       }
-      r.shadowMap.needsUpdate = true;
+      if (shadow) r.shadowMap.needsUpdate = true;
       cam.layers.set(layer);
       r.setRenderTarget(this.rtColor);
       r.render(scene, cam);

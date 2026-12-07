@@ -685,6 +685,7 @@ export class Mech {
       this._hatSeat = { ty, cz: czc - 0.02, r, ny: nk.ny, nz: nk.nz, nr: clamp(nk.nr, 0.24, 0.48) };
       this.hatG = null;
       if (hatWear) {
+        yield;
         if (!Theme.idx && hatWear !== 'scarf') {
           const sh = Hd.group.getObjectByName('speciesHat');
           if (sh && !sh.userData.sideHat) sh.visible = false;

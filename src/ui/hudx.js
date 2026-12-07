@@ -226,7 +226,7 @@ export class HudX {
   show(game) {
     const ui = this.ui, hud = ui.hudEl, ti = Theme.idx;
     this.game = game; this.t = 0; this.pT = 0; this.pText = ''; this.lowT = 0; this.q.length = 0; this.cur = null; this.gapT = 0; this.said = new Map(); this.fluffAt = -1e9;
-    this.tut = { id: null, t: 0, hold: 0, moved: 0, lx: game.player.x, lz: game.player.z, doneT: 0, wait: 2.5, gap: 0, tele: null, teleN: 0 };
+    this.tut = { id: null, t: 0, hold: 0, moved: 0, lx: game.player.x, lz: game.player.z, doneT: 0, wait: 2.5, gap: 0, pollT: 0, tele: null, teleN: 0 };
     this.mark = null; this.metT = 0; this.hpPrev = game.player.hp;
     this.app.save.met = this.app.save.met || {};
     const add = (/** @type {string} */ html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); const n = /** @type {HTMLElement} */ (t.content.firstChild); hud.append(n); return n; };
@@ -427,8 +427,13 @@ export class HudX {
     if (T.doneT > 0) { T.doneT -= dt; if (T.doneT <= 0) { hide(); T.wait = 1.2; } return; }
     if (game.state !== 'play') { node.classList.add('hidden'); return; }
     T.gap -= dt;
-    const held = tipHeld(this, T, node, dt); // one talking panel at a time (ui/talkturn.js): a tip waits behind a banner or Line 22's card
-    if (!T.id) { T.wait -= dt; if (T.wait > 0 || held) return; }
+    const held = tipHeld(this, T, node, dt);
+    if (!T.id) {
+      T.wait -= dt;
+      T.pollT = (T.pollT || 0) - dt;
+      if (T.wait > 0 || held || T.pollT > 0) return;
+      T.pollT = 0.25;
+    }
     const mi = +String(game.mission.id || 'm1').replace(/\D/g, '') || 1, basics = mi <= HUDX.basicsUntil && !game.bare;
     const packs = p.backs.filter((b) => b.bk !== 'none' && b.cd).length, usable = (i) => p.backs[i].bk !== 'none' && p.backs[i].cd && p.backCds[i] <= 0;
     const one = packs === 1 ? (p.backs[0].bk !== 'none' ? 0 : 1) : 0, V = game.vehFriendly, K = (a) => this.key(a);

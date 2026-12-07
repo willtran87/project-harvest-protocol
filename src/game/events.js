@@ -136,7 +136,12 @@ function crosser(C, opt) {
   const x0 = tgt.x - dx * back, z0 = tgt.z - dz * back, x1 = tgt.x + dx * fwd, z1 = tgt.z + dz * fwd;
   const total = Math.hypot(x1 - x0, z1 - z0);
   const cars = [];
-  for (let i = 0; i < opt.n; i++) { const m = opt.mesh(i); m.rotation.y = dir; m.visible = false; g.scene.add(m); cars.push({ m, off: i * opt.gap, done: false }); }
+  for (let i = 0; i < opt.n; i++) {
+    const m = opt.mesh(i);
+    m.position.set(0, 0, 0); m.rotation.set(0, dir, 0); m.visible = false; m.userData.keepOutside = false;
+    if (!m.parent) g.scene.add(m);
+    cars.push({ m, off: i * opt.gap, done: false });
+  }
   let warn = opt.warn, u = 0; const hitAt = new Map();
   for (let s = 0; s <= 1.001; s += 1 / Math.max(4, Math.round(total / 6))) fx.telegraph(x0 + (x1 - x0) * s, z0 + (z1 - z0) * s, opt.w, opt.warn, war ? 0xff4030 : 0xffb04a);
   g.audio.play('warn2', { vol: 0.7 });
@@ -198,39 +203,111 @@ function crosser(C, opt) {
   };
 }
 
+function parkPreMesh(C, m) {
+  m.visible = false;
+  m.position.set(0, -60, 0);
+  m.userData.keepOutside = true;
+  m.userData.dyn = true;
+  C.g.scene.add(m);
+  return m;
+}
+
+export function dropPreEvent(C) {
+  const pre = C._preEvent;
+  if (!pre) return;
+  C._preEvent = null;
+  for (const m of pre.all) {
+    if (m && !m.userData._eventTaken) {
+      if (m.parent) C.g.scene.remove(m);
+      C.drop(m);
+    }
+  }
+}
+
+// Pre-build the chosen mid-mission event's meshes behind the loading screen so warm.js uploads and compiles them ahead of play.
+export function prepEvent(C, kind) {
+  dropPreEvent(C);
+  if (!kind || !EVENTS[kind]) return;
+  const all = [], push = (m) => { parkPreMesh(C, m); all.push(m); return m; };
+  if (kind === 'truck') {
+    const B = buildVehicle({ ...SPECS.truck(C.war), cargo: C.war ? 'barrels' : 'crates' }, C.P, C.war);
+    B.group.userData.built = B;
+    const truck = push(B.group);
+    const crates = [0, 1, 2].map(() => push(buildCargo(C.war ? 'barrels' : 'crates', C.P, C.war, { W: 1.8, L: 1.1 })));
+    C._preEvent = { kind, truck, crates, all };
+  } else if (kind === 'parade') {
+    const cars = [0, 1, 2, 3].map((i) => push(floatBuilt(C.P, C.war, i)));
+    C._preEvent = { kind, cars, all };
+  } else if (kind === 'derail') {
+    const cars = [0, 1, 2].map(() => push(carMesh(C.P, C.war)));
+    C._preEvent = { kind, cars, all };
+  } else if (kind === 'flood') {
+    const disc = push(new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-H), C.unlit(C.war ? 0x2ee6a0 : 0x6ab8ff, 0.0)));
+    disc.layers.set(1);
+    C._preEvent = { kind, disc, all };
+  }
+}
+
+function takePre(C, kind) {
+  const pre = C._preEvent;
+  if (!pre || pre.kind !== kind) return null;
+  C._preEvent = null;
+  return pre;
+}
+
 export const EVENTS = {
   // A delivery truck loses it and ploughs in. It leaves cover and a spilled load.
   truck(C) {
-    const g = C.g, tgt = C.spot(7, 13, g.player);
+    const g = C.g, tgt = C.spot(7, 13, g.player), pre = takePre(C, 'truck');
     g.banner(['Runaway delivery truck!', 'UNCONTROLLED VEHICLE // INBOUND'], 'warn', 2.2);
     return crosser(C, { target: tgt, len: 46, n: 1, gap: 0, speed: 34, warn: 1.8, w: 1.4, L: 2.4, dmg: 170, skid: 16, tip: true, keep: false,
-      mesh: () => { const B = buildVehicle({ ...SPECS.truck(C.war), cargo: C.war ? 'barrels' : 'crates' }, C.P, C.war); B.group.userData.built = B; return B.group; },
-      spill(x, z) { // the load ends up strewn beyond the cab: three crates worth hiding behind, and what was in them
-        for (let i = 0; i < 3; i++) { let a = C.rng() * TAU, r = 2.6 + i * 1.3, cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r; const PL = C.W.plan, off = (px, pz) => (C.W.inside && !C.W.inside(px, pz)) || !!(PL && PL.blocks && PL.blocks(px, pz, 2.2, 31)); /* (a crate never comes to rest in a route, on the track or at a goal: it is tried round the cab) */ for (let k = 0; k < 7 && off(cx, cz); k++) { a += 0.9; cx = x + Math.sin(a) * r; cz = z + Math.cos(a) * r; } if (off(cx, cz)) continue; const m = buildCargo(C.war ? 'barrels' : 'crates', C.P, C.war, { W: 1.8, L: 1.1 }); m.position.set(cx, 0, cz); m.rotation.y = a; g.scene.add(m); C.W.addObstacle({ x: cx, z: cz, hx: 0.9, hz: 0.6, h: 1.0, alive: true, hp: 160, kind: 'crate', mesh: m, colors: [0x8a6a4a, 0xc8a070] }); if (i < 2) g.dropScrap(cx, cz, 12); }
+      mesh: () => {
+        if (pre && pre.truck) { pre.truck.userData._eventTaken = true; return pre.truck; }
+        const B = buildVehicle({ ...SPECS.truck(C.war), cargo: C.war ? 'barrels' : 'crates' }, C.P, C.war); B.group.userData.built = B; return B.group;
+      },
+      spill(x, z) {
+        for (let i = 0; i < 3; i++) {
+          let a = C.rng() * TAU, r = 2.6 + i * 1.3, cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r;
+          const PL = C.W.plan, off = (px, pz) => (C.W.inside && !C.W.inside(px, pz)) || !!(PL && PL.blocks && PL.blocks(px, pz, 2.2, 31));
+          for (let k = 0; k < 7 && off(cx, cz); k++) { a += 0.9; cx = x + Math.sin(a) * r; cz = z + Math.cos(a) * r; }
+          if (off(cx, cz)) {
+            if (pre && pre.crates && pre.crates[i]) { const cm = pre.crates[i]; if (cm.parent) g.scene.remove(cm); C.drop(cm); }
+            continue;
+          }
+          const m = (pre && pre.crates && pre.crates[i]) || buildCargo(C.war ? 'barrels' : 'crates', C.P, C.war, { W: 1.8, L: 1.1 });
+          m.userData._eventTaken = true; m.userData.keepOutside = false; m.visible = true; m.position.set(cx, 0, cz); m.rotation.y = a;
+          if (!m.parent) g.scene.add(m);
+          C.W.addObstacle({ x: cx, z: cz, hx: 0.9, hz: 0.6, h: 1.0, alive: true, hp: 160, kind: 'crate', mesh: m, colors: [0x8a6a4a, 0xc8a070] });
+          if (i < 2) g.dropScrap(cx, cz, 12);
+        }
         g.dropScrap(x, z, 21); g.zones.orb(x + 2, z + 1, 'mend'); g.zones.add({ x, z, r: 4.2, t: 9, type: C.war ? 'burn' : 'slow', dmg: 22 }); if (!C.war && g.fx._confetti) g.fx._confetti(x, 2, z, 30, 9); C.say(['Free samples!', 'CARGO SPILLED']); } });
   },
   // The parade (or an armoured column) crosses the whole level and stops for nobody.
   parade(C) {
-    const g = C.g, tgt = C.spot(4, 9, g.player);
+    const g = C.g, tgt = C.spot(4, 9, g.player), pre = takePre(C, 'parade');
     g.banner(['Make way for the parade!', 'ARMOURED COLUMN CROSSING'], 'warn', 2.6);
     if (!C.war && g.fx._confetti) g.fx._confetti(tgt.x, 4, tgt.z, 40, 10);
-    return crosser(C, { kind: 'float', target: tgt, len: 52, n: 4, gap: 9, speed: 6.5, warn: 2.6, w: 1.7, L: 2.4, dmg: 60, through: true, cover: 380, mesh: (i) => floatBuilt(C.P, C.war, i) });
+    return crosser(C, { kind: 'float', target: tgt, len: 52, n: 4, gap: 9, speed: 6.5, warn: 2.6, w: 1.7, L: 2.4, dmg: 60, through: true, cover: 380,
+      mesh: (i) => { if (pre && pre.cars && pre.cars[i]) { pre.cars[i].userData._eventTaken = true; return pre.cars[i]; } return floatBuilt(C.P, C.war, i); } });
   },
   // The tram jumps its rails. Three cars end up strewn across the level.
   derail(C) {
-    const g = C.g, TL = g.world.tramLine;
+    const g = C.g, TL = g.world.tramLine, pre = takePre(C, 'derail');
     let tgt = C.spot(8, 14, g.player);
     if (TL) { const u = Math.max(12, Math.min(TL.len - 12, (g.player.x - TL.ax) * TL.dx + (g.player.z - TL.az) * TL.dz)), side = ((g.player.x - TL.ax) * TL.dz - (g.player.z - TL.az) * TL.dx) >= 0 ? 1 : -1; const q = { x: TL.ax + TL.dx * u + TL.dz * side * 7, z: TL.az + TL.dz * u - TL.dx * side * 7 }; if (g.world.inside(q.x, q.z)) tgt = q; }
     g.banner(['The tram has jumped the rails!', 'TRANSIT DERAILMENT // BRACE'], 'warn', 2.4);
     let n = 0;
-    return crosser(C, { kind: 'tram', target: tgt, len: 50, n: 3, gap: 6.4, speed: 40, warn: 2.0, w: 1.5, L: 2.8, dmg: 220, mesh: () => carMesh(C.P, C.war),
+    return crosser(C, { kind: 'tram', target: tgt, len: 50, n: 3, gap: 6.4, speed: 40, warn: 2.0, w: 1.5, L: 2.8, dmg: 220,
+      mesh: (i) => { if (pre && pre.cars && pre.cars[i]) { pre.cars[i].userData._eventTaken = true; return pre.cars[i]; } return carMesh(C.P, C.war); },
       spill(x, z) { n++; if (C.war) g.zones.add({ x, z, r: 3.4, t: 7, type: 'burn', dmg: 26 }); else g.dropScrap(x, z, 16); if (n === 3) g.zones.orb(x, z + 2.5); } });
   },
   // A downpour (or a coolant main) floods one district: slow going for everyone, but it cools hot frames and puts out fires.
   flood(C) {
-    const g = C.g, d = C.district(g.player.x, g.player.z), cx = d ? d.x : g.player.x, cz = d ? d.z : g.player.z, R = d ? clamp(d.r, 11, 18) : 15;
+    const g = C.g, d = C.district(g.player.x, g.player.z), cx = d ? d.x : g.player.x, cz = d ? d.z : g.player.z, R = d ? clamp(d.r, 11, 18) : 15, pre = takePre(C, 'flood');
     g.banner(d ? [`Cloudburst over ${d.name}!`, `COOLANT MAIN BREACH // ${d.nameWar || d.name}`] : ['Cloudburst!', 'COOLANT MAIN BREACH'], 'warn', 2.4);
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-H), C.unlit(C.war ? 0x2ee6a0 : 0x6ab8ff, 0.0)); m.position.set(cx, 0.07, cz); m.layers.set(1); g.scene.add(m);
+    const m = (pre && pre.disc) || new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-H), C.unlit(C.war ? 0x2ee6a0 : 0x6ab8ff, 0.0));
+    m.userData._eventTaken = true; m.userData.keepOutside = false; m.visible = true; m.position.set(cx, 0.07, cz); m.layers.set(1);
+    if (!m.parent) g.scene.add(m);
     let t = 24, zap = 3;
     return {
       update(dt) {
@@ -556,7 +633,19 @@ export const MECHANICS = {
     const g = C.g; let t = 20;
     return { name: ['Last Orders', 'Overclock Window'], tip: ['When the bell rings you serve faster, but more guests rush in.', 'Overclock windows boost fire rate and draw reinforcements.'],
       text() { return C.tx(['Bell in ', 'OVERCLOCK IN ']) + Math.max(0, Math.ceil(t)) + 's'; },
-      update(dt) { if (g.state !== 'play') return true; t -= dt; if (t <= 0) { t = 24; const pl = g.player; pl.overT = Math.max(pl.overT || 0, 5); g.fx.ring(pl.x, pl.z, 0.5, 8, 0.5, C.war ? 0xff7a2a : 0xffd84a, 2.2); g.audio.play('warn1', { vol: 0.7 }); g.banner(['Last orders! Ding ding!', 'OVERCLOCK WINDOW OPEN'], 'good', 1.6, 'fluff'); g.spawnGroup([['swarm', 4]], { delay: 1.2 }); } return true; } };
+      update(dt) {
+        if (g.state !== 'play') return true;
+        t -= dt;
+        if (t <= 0) {
+          t = 24; const pl = g.player; pl.overT = Math.max(pl.overT || 0, 5);
+          g.fx.ring(pl.x, pl.z, 0.5, 8, 0.5, C.war ? 0xff7a2a : 0xffd84a, 2.2);
+          g.audio.play('warn1', { vol: 0.7 });
+          g.banner(['Last orders! Ding ding!', 'OVERCLOCK WINDOW OPEN'], 'good', 1.6, 'fluff');
+          const cap = g.director ? g.director.swarmCap : 14, cur = g.director ? g.director.swarm() : 0, n = Math.min(4, Math.max(0, cap - cur));
+          if (n > 0) g.spawnGroup([['swarm', n]], { delay: 1.2 });
+        }
+        return true;
+      } };
   },
   // m10: gravity wells drift round the gate and drag in whatever strays near.
   wells(C) {

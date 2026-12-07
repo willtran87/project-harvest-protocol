@@ -124,7 +124,7 @@ function missionNeeds(g) {
     if (Array.isArray(v)) { if (typeof v[0] === 'string' && ENEMY_DEFS[v[0]] && (v.length < 2 || typeof v[1] === 'number')) { add(v[0], counted && v.length === 2 ? Math.min(6, Math.max(1, v[1] | 0)) : 1); return; } for (const x of v) walk(x, depth + 1, counted); return; }
     for (const k in v) { const x = v[k]; if (typeof x === 'string' && (k === 'boss' || k === 'type') && ENEMY_DEFS[x]) add(x, 1); else walk(x, depth + 1, k === 'waves' || k === 'ambush' || k === 'escorts'); }
   };
-  const m = g.mission || {}; walk(m.obj, 0); walk(m.director, 0); walk(m.roster, 0); walk(m.intro, 0); walk(m.newcomers, 0);
+  const m = g.mission || {}; walk(m.obj, 0); walk(m.director, 0); walk(m.roster, 0); walk(m.intro, 0); walk(m.newcomers, 0); walk(m.garrison, 0); walk(m.patrol, 0);
   for (const t of g.roster || []) add(t, 1);
   if (MINI_CALLS[m.id]) walk(MINI_CALLS[m.id], 0, true);
   const bossKey = m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : null));
@@ -135,19 +135,23 @@ function missionNeeds(g) {
   const D = g.director && g.director.cfg;
   if (D && Array.isArray(D.pool)) {
     let tot = 0; for (const q of D.pool) if (ENEMY_DEFS[q[0]] && (q[2] || 0) <= 0.5) tot += q[1] || 1;
-    const cap = (g.director.cap || D.cap || 10);
-    for (const q of D.pool) { const d = ENEMY_DEFS[q[0]]; if (!d || !d.lo) continue; add(q[0], (q[2] || 0) > 0.5 || !tot ? 1 : Math.min(5, Math.max(1, Math.ceil(cap * 0.75 * (q[1] || 1) / tot)))); }
+    const cap = (g.director.cap || D.cap || 10), rushBonus = m.obj && m.obj.type === 'rush' ? 1 : 0;
+    for (const q of D.pool) { const d = ENEMY_DEFS[q[0]]; if (!d || !d.lo) continue; add(q[0], (q[2] || 0) > 0.5 || !tot ? 1 + rushBonus : Math.min(5, Math.max(1 + rushBonus, Math.ceil(cap * 0.75 * (q[1] || 1) / tot)))); }
   }
   if (ENEMY_DEFS['mb_' + m.id]) add('mb_' + m.id, 1);
-  if (need.has('a_wall')) need.set('a_wall', Math.max(2, (need.get('a_wall') || 1) * 2)); // each a_wall spawns its twin 0.3 s later (archetypes.js)
-  if (need.has('a_decoy')) add('holo', 2); // a_decoy projects holo copies on the field
-  if (need.has('shield')) add('shield', 3); // wall, cell and nest formations
-  if (need.has('sniper')) add('sniper', 2); // wall and nest formations
+  if (need.has('a_wall')) need.set('a_wall', Math.max(2, (need.get('a_wall') || 1) * 2));
+  if (need.has('a_split')) add('a_split_s', Math.max(4, (need.get('a_split') || 1) * 2));
+  if (need.has('a_decoy')) add('holo', 2);
+  if (need.has('shield')) add('shield', 4); // wall, cell and nest formations
+  if (need.has('sniper')) add('sniper', 3); // wall and nest formations
+  if (need.has('medic')) add('medic', 2);
+  if (need.has('bomber')) add('bomber', 2);
   if (need.has('charger')) add('charger', 2); // pack formations take 2+ chargers
   if (need.has('flak')) add('flak', 3); // mini-boss escorts and breach pairs
-  if (need.has('grunt')) add('grunt', 20); // line formations, dropships and level ways
+  if (need.has('a_trapper')) add('a_trapper', 2);
+  if (need.has('grunt')) add('grunt', 16); // line formations, dropships and level ways
+  for (const t of g.roster || []) if (t.startsWith('x_') && ENEMY_DEFS[t]) add(t, 1);
   add((g.tier || 0) >= 6 ? 'x_heavy' : 'x_grunt', 2); // level machines (machines.js) and finales (finales.js) expect one from mission 1 on
-  for (const t of g.roster || []) if (t.startsWith('x_') && ENEMY_DEFS[t]) add(t, 2);
   if ((g.tier || 0) >= 1) for (const t of [...need.keys()]) if (!t.startsWith('x_') && ENEMY_DEFS['x_' + t]) add('x_' + t, 1); // eliteRoll upgrades base types on tier >= 1
   return need;
 }
@@ -234,7 +238,7 @@ export class FramePool {
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
-    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 50 : 0.6); i++) yield;
+    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 8 : 0.35); i++) yield;
     if (!this.loading) yield;
     m.update(1 / 60, REST);
     if (!this.loading) yield;
@@ -275,7 +279,7 @@ export class FramePool {
       m._skinOff = false; root.updateMatrixWorld(true);
       try { yield* skinSteps(m); } catch (e) { report('framepool:skin', e); }
       yield;
-      for (let i = 0; i < 400 && !planAhead(m, 1.5); i++) yield;
+      for (let i = 0; i < 400 && !planAhead(m, 0.45); i++) yield;
     } else unstrip(m);
     if (deadW || lostSkin) yield* snapshotSteps(F, !this.loading);
     F.e = null; F.state = 'free'; this.stats.recycled++;
@@ -307,7 +311,7 @@ export class FramePool {
     if (F.state !== 'out') { if (this.dead || F.state === 'gone') return; if (m.root.parent) m.root.parent.remove(m.root); return; }
     if (!this._whole(F)) { this._free(F, false); this.stats.lost++; Mech.prototype.dispose.call(m); return; } // broken up: freed as it always was
     if (this.dead || F.theme !== Theme.idx || !F.snap) { this._free(F); this.stats.lost++; return; }
-    F.state = 'fix'; F.job = this._refit(F); this._queue(F, 1);
+    F.state = 'fix'; F.job = this._refit(F); this._queue(F, 4);
     if (m.root.parent) m.root.parent.remove(m.root);
   }
   // battle.js, for each arrival still counting down (s: its record): if no frame is ready for it, its clock stops just before the
@@ -344,7 +348,16 @@ export class FramePool {
     if (g.allies && g.allies.stock) { try { g.allies.stock(this); } catch (e) { report('framepool:allies', e); } } // the wingmate and called-in allies
     { const pl = g.player, hasDecoy = pl && ((pl.hasBk && pl.hasBk('decoy')) || (pl.pilot && (pl.pilot.id === 'p_giraffe' || pl.pilot.sk === 'decoy')));
       if (hasDecoy && g.app && g.app.save) { try { this.stock('decoy', g.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1); } catch (e) { report('framepool:decoy', e); } } }
-    while (this.jobs.length) { const F = this.jobs[0]; this._finish(F); yield F.key; }
+    const totalJobs = Math.max(1, this.jobs.length);
+    let doneJobs = 0;
+    while (this.jobs.length) {
+      const F = this.jobs[0];
+      while (F.job && this._step(F)) yield doneJobs / totalJobs;
+      const i = this.jobs.indexOf(F);
+      if (i >= 0) this.jobs.splice(i, 1);
+      doneJobs++;
+      yield doneJobs / totalJobs;
+    }
     // pods for the small machines that are not frames (they are not pooled: building one is a few milliseconds), and the supply pod
     const D = g.drops;
     if (D && D.primeIn) { for (const t of g.roster || []) { const d = ENEMY_DEFS[t]; if (!d || d.lo || d.fly || d.holo || d.vehicle || d.swarm) continue; D.primeIn(d.radius || 1, 'frame', true); } D.prime(0.8, 1.1, 'supply', 4); }
@@ -369,14 +382,14 @@ export class FramePool {
     // than the shared allowance, in the same small steps, so the arrival is not held longer than it must be
     if (this._urgent && this._urgent.size) {
       const t0 = performance.now();
-      for (const F of this.jobs) { if (F.state !== 'build' || !this._urgent.has(F.def)) continue; while (F.job && performance.now() - t0 < FRAMES.rush && this._step(F)) { /* a step at a time */ } if (performance.now() - t0 >= FRAMES.rush) break; }
+      for (const F of this.jobs) { if ((F.state !== 'build' && F.state !== 'fix') || !this._urgent.has(F.def)) continue; while (F.job && performance.now() - t0 < FRAMES.rush && this._step(F)) { /* a step at a time */ } if (performance.now() - t0 >= FRAMES.rush) break; }
       this._urgent.clear();
     }
     // frames whose hostile is gone but which were never handed back (the war layer's remains take what they need and let go)
     if (((this._pollN = (this._pollN || 0) + 1) & 15) === 0) for (const F of this.all) {
       if (F.state !== 'out' || !F.e || F.e.alive || F.mech.root.parent) continue;
       if (F.theme !== Theme.idx || !this._whole(F)) { this._free(F, false); this.stats.lost++; break; }
-      F.state = 'fix'; F.job = this._refit(F); this._queue(F, 1);
+      F.state = 'fix'; F.job = this._refit(F); this._queue(F, 4);
     }
   }
   dispose() {
