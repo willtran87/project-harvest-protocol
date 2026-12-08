@@ -159,101 +159,132 @@ export const BOSSES = {
   // feet. The skills it checks: stand in the gap, and be out of its sight (behind the arena's cover, bossstage.js) when the
   // head lights up. Its legs are how you bring the head down to you.
   Giraffe: {
-    hull: 16000, first: 2.6, gapK: 0.72, hold: false, // hull sized alongside continuous holo, frame and crowd reinforcements (~3.5 min fight); hold: false lets surges and squads stream in
-    helpers: [['holo', 6], ['drone', 3], ['grunt', 2], ['a_lobber', 2], ['a_laser', 2], ['a_brawl', 2], ['a_jump', 2], ['a_decoy', 2], ['swarm', 14], ['scuttler', 14], ['hopper', 10]],
+    hull: 42000, first: 2.3, gapK: 0.66, hold: false, // 4-phase mid-campaign climax hull alongside beefier holo packs, 50% Berserk 360-degree holo ring, and mixed arena squads
+    helpers: [['holo', 14], ['drone', 4], ['grunt', 2], ['a_lobber', 2], ['a_laser', 2], ['a_brawl', 2], ['a_jump', 2], ['a_decoy', 2], ['swarm', 14], ['scuttler', 14], ['hopper', 10]],
     parts: [
-      // four leg braces, one per leg (front pair either side of the head, rear pair behind the shoulders); break any two and it kneels
+      // four leg braces, one per leg (front pair either side of the head, rear pair behind the shoulders); break two for a kneel, all four for a second collapse kneel
       ...[['braceFL', 1.17, 'Front left stocking', 'FRONT LEFT BRACE'], ['braceFR', -1.17, 'Front right stocking', 'FRONT RIGHT BRACE'], ['braceRL', 1.97, 'Back left stocking', 'REAR LEFT BRACE'], ['braceRR', -1.97, 'Back right stocking', 'REAR RIGHT BRACE']].map(([id, a, m, w]) => ({
-        id, name: [m, w], hp: 0.04, arc: [a, 0.4], armour: 1, weak: 1.2, say: ['A stocking has laddered!', 'LEG BRACE DESTROYED // TWO DOWN AND IT KNEELS'],
-        onBreak(c, k) { const n = c.K.parts.filter((p) => p.id.startsWith('brace') && !p.alive).length; if (n === 2) { k.stagger(1.2); k.banner(['Down on its knees! Its head is in reach!', 'TWO BRACES GONE // IT KNEELS // HEAD IN REACH'], 2.4); } } })),
-      { id: 'array', name: ['Paper parasol', 'BROADCAST ARRAY'], hp: 0.13, arc: [PI, 0.7], armour: 0.8, weak: 1.35, removes: ['mirage'], say: ['The parasol is in ribbons!', 'ARRAY DESTROYED // PROJECTIONS LOST'] },
+        id, name: [m, w], hp: 0.045, arc: [a, 0.42], armour: 1, weak: 1.25, say: ['A stocking has laddered!', 'LEG BRACE DESTROYED // TWO DOWN AND IT KNEELS'],
+        onBreak(c, k) {
+          const n = c.K.parts.filter((p) => p.id.startsWith('brace') && !p.alive).length;
+          if (n === 2) { k.stagger(1.3); k.banner(['Down on its knees! Its head is in reach!', 'TWO BRACES GONE // IT KNEELS // HEAD IN REACH'], 2.4); }
+          else if (n === 4) { c.b.legsLimped = true; k.stagger(1.6); k.banner(['All four stockings laddered! Down it goes again!', 'ALL FOUR BRACES SHATTERED // COLLAPSE KNEEL & SLOWED PIVOT'], 2.6); }
+        } })),
+      { id: 'array', name: ['Paper parasol', 'BROADCAST ARRAY'], hp: 0.16, arc: [PI, 0.7], armour: 0.85, weak: 1.35, removes: ['mirage'], say: ['The parasol is in ribbons!', 'ARRAY DESTROYED // PROJECTIONS WEAKENED'] },
     ],
     weak: [{ arc: [0, 0.75], mul: 1.6, when: (K) => K.state === 'recover' && K.last === 'cherry' }], // the head is on the floor: the lens is in reach
-    enrage: { at: 310 },
+    enrage: { at: 390 },
     phases: [
       { at: 1, name: ['Dessert service', 'PHASE ONE // BROADCAST'], attacks: ['stomp', 'sundae', 'cherry'],
         enter(c) { if (c.g.stage) c.g.stage.phase(0); } },
-      { at: 0.66, name: ['It is... multiplying?', 'PHASE TWO // DREAM PROJECTION'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage'], T: 2.6, open: 'mirage',
+      { at: 0.75, name: ['It is... multiplying?', 'PHASE TWO // DREAM PROJECTION'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage', 'stride'], T: 2.5, gapK: 0.92, open: 'mirage',
         // the floor goes slick in patches and the picture starts to lie: holo clones and arena helpers pour in alongside it
         enter(c, k) {
           if (c.g.stage) c.g.stage.phase(1);
-          for (let i = 0; i < 6; i++) { const a = c.rand(0, 6.283), r = c.rand(7, 19); k.zone({ x: c.b.x + Math.cos(a) * r, z: c.b.z + Math.sin(a) * r, r: 3.2, t: 16, type: 'slow' }); }
-          if (c.g.spawnGroup) k.spawn([['holo', 4], ['a_decoy', 1], ['a_laser', 1], ['swarm', 8]], { opts: { delay: 0.8 } });
+          for (let i = 0; i < 6; i++) { const a = c.rand(0, 6.283), r = c.rand(7, 19); k.zone({ x: c.b.x + Math.cos(a) * r, z: c.b.z + Math.sin(a) * r, r: 3.3, t: 16, type: 'slow' }); }
+          if (c.g.spawnGroup) k.spawn([['holo', 5], ['a_decoy', 1], ['a_laser', 1], ['swarm', 8]], { opts: { delay: 0.7 } });
         } },
-      { at: 0.33, name: ['The lights come up', 'PHASE THREE // FULL BROADCAST'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage', 'stride', 'broadcast'], T: 2.8, open: 'broadcast',
-        enter(c, k) { if (c.g.stage) c.g.stage.phase(2); if (c.g.spawnGroup) k.spawn([['holo', 5], ['a_lobber', 1], ['a_brawl', 1], ['drone', 2], ['hopper', 8]], { opts: { delay: 4.6 } }); } },
+      { at: 0.5, name: ['Sugar rush!! Lookalikes all round!!', 'SIGNAL OVERDRIVE // BERSERK'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage', 'stride'], T: 3.1, spd: 1.35, gapK: 0.76, open: 'clock',
+        enter(c, k) {
+          if (c.g.stage) c.g.stage.phase(2);
+          k.banner(['Sugar rush!! A whole ring of lookalikes is beaming down round you!', 'SIGNAL OVERDRIVE // BERSERK // 360° HOLO RING ENCIRCLEMENT'], 3.2);
+        },
+        beat: [
+          [0.35, (c) => { if (c.b.goBerserk) c.b.goBerserk(false); }],
+          [0.85, (c) => {
+            if (c.b.spawnHoloRing) c.b.spawnHoloRing(12, 12.5, { baseDelay: 0.95, cap: 14, forceRing: true });
+            if (c.g.zones && c.g.zones.orb && c.g.world && c.g.world.freePoint) { const q = c.g.world.freePoint(c.pl.x, c.pl.z, 8, 15); c.g.zones.orb(q.x, q.z, 'mend'); }
+          }],
+        ] },
+      { at: 0.25, name: ['The lights come up!!', 'PHASE FOUR // FULL BROADCAST MELTDOWN'], attacks: ['stomp', 'sundae', 'cherry', 'pour', 'clock', 'mirage', 'stride', 'broadcast'], T: 2.8, spd: 1.45, gapK: 0.68, open: 'broadcast',
+        enter(c, k) {
+          if (c.g.stage) { c.g.stage.phase(2); if (c.g.stage.light) c.g.stage.light(0.56); }
+          if (c.b.goBerserk) c.b.goBerserk(true);
+          if (c.b.spawnHoloRing) c.b.spawnHoloRing(10, 13.0, { baseDelay: 1.15, cap: 14, forceRing: true });
+          if (c.g.spawnGroup) k.spawn([['a_lobber', 1], ['a_brawl', 1], ['drone', 2], ['hopper', 8]], { opts: { delay: 4.4 } });
+        } },
     ],
     attacks: {
       stomp: {
-        name: ['Big stomp!', 'STOMP'], tip: ['Do not stand under it: get out from between its legs.', 'Leave the circle under it. The planted leg is open afterwards.'],
-        tier: 'major', share: 0.25, wind: 1.8, recover: 1.8, cd: 5, face: false, cue: ['charge', 0.55],
-        when: (c) => c.dist < 11.5, weight: 5,
-        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 9.5, follow: true, boom: true, push: 20, wreck: 900, shake: 0.7, sound: 'land' }); },
+        name: ['Big stomp!', 'STOMP'], tip: ['Do not stand under it: get out from between its legs, and hop through the ripple once it gets excited.', 'Leave the circle under it; in Berserk, dash through the expanding ground shock-ring.'],
+        tier: 'major', share: 0.25, wind: 1.8, recover: 1.7, cd: 5, face: false, cue: ['charge', 0.55],
+        when: (c) => c.dist < (c.phase >= 2 ? 13 : 11.5), weight: 5,
+        marks(c, k) {
+          k.circle({ x: c.b.x, z: c.b.z, r: 9.5, follow: true, boom: true, push: 20, wreck: 900, shake: 0.7, sound: 'land' });
+          if (c.phase >= 2) k.ring({ x: c.b.x, z: c.b.z, r0: 9.2, r1: 28, speed: 12.5, wid: 2.0, at: 0.08, share: 0.18 });
+        },
         land(c) { if (c.b.stompFx) c.b.stompFx(); },
       },
       sundae: {
         name: ['Sundae drop!', 'SCATTER DROP'], tip: ['Stay in the middle while the ring lands, then step out onto it.', 'In, then out: the ring lands first, then the centre.'],
-        tier: 'major', share: 0.2, wind: 1.6, recover: 1.5, cd: 8, face: false, hold: false, cue: ['mortar', 0.6],
-        when: (c) => c.dist > 8, weight: (c) => (c.cover ? 4 : c.far ? 3 : 1.5),
+        tier: 'major', share: 0.21, wind: 1.65, recover: 1.45, cd: 7.5, face: false, hold: false, cue: ['mortar', 0.6],
+        when: (c) => c.dist > 8, weight: (c) => (c.cover ? 4.2 : c.far ? 3.2 : 1.7),
         // the scoops drift a third as far as you walk until just before the ring lands (the centre stops with it): leaving early helps less
         marks(c, k) { const x = c.pl.x, z = c.pl.z; for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; k.circle({ x: x + Math.cos(a) * 8.6, z: z + Math.sin(a) * 8.6, r: 3.3, lob: true, boom: true, wreck: 400, sound: i === 0 ? 'explode' : undefined, chase: { lock: 0.65, k: 0.32 } }); } k.circle({ x, z, r: 5.2, at: 1.15, lob: true, boom: true, wreck: 800, shake: 0.45, sound: 'explode', chase: { lock: 1.8, k: 0.32 } }); },
-        then: { id: 'cherry', gap: 0.3, mix: 1, phase: 1, when: (c) => c.dist < 19 && c.rand(0, 1) < 0.6 }, // from phase two the head follows the scoops down
+        then: { id: 'cherry', gap: 0.28, mix: 1, phase: 1, when: (c) => c.dist < 20 && c.rand(0, 1) < (c.phase >= 2 ? 0.8 : 0.55) }, // from phase two the head follows the scoops down
         feint: { into: 'cherry', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the scoops are a bluff and the head comes down instead
       },
       cherry: {
         name: ['Cherry on top!', 'HEAD SLAM'], tip: ['Step off the placemat. Its head stays down afterwards: that is your chance.', 'Sidestep the lane. The head stays down: hit the lens from the front.'],
-        tier: 'major', share: 0.3, wind: 2.1, recover: 2.6, cd: 7, parry: true, cue: ['charge', 0.75],
-        when: (c) => c.dist > 5 && c.dist < 20 && !c.cover, weight: 2.5,
-        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 20, wid: 7.2, follow: true, track: { turn: 1.4, lock: 0.45 }, push: 12, wreck: 1200, shake: 0.7, sound: 'land' }); },
+        tier: 'major', share: 0.3, wind: 2.1, recover: 2.5, cd: 6.5, parry: true, cue: ['charge', 0.75],
+        when: (c) => c.dist > 5 && c.dist < 20.5 && !c.cover, weight: 2.7,
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 20.5, wid: 7.2, follow: true, track: { turn: c.phase >= 2 ? 1.68 : 1.4, lock: 0.45 }, push: 13, wreck: 1200, shake: 0.7, sound: 'land' }); },
         land(c) { const o = c.K.cur && c.K.cur.strikes[0]; if (o && c.b.slamFx) c.b.slamFx(o); },
-        held: { mul: 1.3, chance: 0.3, mix: 1, phase: 1 },
+        held: { mul: 1.3, chance: 0.32, mix: 1, phase: 1 },
         feint: { into: 'stomp', at: 0.45, chance: 0.25, mix: 2, phase: 2 },
       },
       pour: {
         name: ['The long pour!', 'BEAM SWEEP'], tip: ['Get behind one of the tall sundaes, or out of the wedge.', 'Break line of sight behind a pylon, or leave the sector.'],
-        tier: 'major', share: 0.28, wind: 2.1, recover: 1.7, cd: 9, cue: ['charge', 1.3],
-        when: (c) => c.dist > 6, weight: (c) => (c.still ? 3 : 1.7),
-        marks(c, k) { k.cone({ x: c.b.x, z: c.b.z, a: c.ang, r: 32, half: 1.2, follow: true, los: true, wreck: 500, shake: 0.45, sound: 'rail' }); },
-        land(c) { const o = c.K.cur && c.K.cur.strikes[0]; if (o) { if (c.b.sweepBeam) c.b.sweepBeam(o.a, o.half, o.r); else if (c.b.rays) c.b.rays(o.a, 1.2, 32, 7); } },
+        tier: 'major', share: 0.28, wind: 2.1, recover: 1.65, cd: 8.5, cue: ['charge', 1.3],
+        when: (c) => c.dist > 6, weight: (c) => (c.still ? 3.2 : 1.8),
+        marks(c, k) { const half = c.phase >= 2 ? 1.32 : 1.2; k.cone({ x: c.b.x, z: c.b.z, a: c.ang, r: 34, half, follow: true, los: true, wreck: 500, shake: 0.45, sound: 'rail' }); },
+        land(c) { const o = c.K.cur && c.K.cur.strikes[0]; if (o) { if (c.b.sweepBeam) c.b.sweepBeam(o.a, o.half, o.r); else if (c.b.rays) c.b.rays(o.a, o.half || 1.2, o.r || 34, 7); } },
         feint: { into: 'clock', at: 0.5, chance: 0.35, mix: 2, phase: 1 }, // Spicy: the beam warms up, then the spokes come instead
       },
       clock: {
         name: ['Round the clock!', 'SPOKE BARRAGE'], tip: ['Stand between two spokes, then step into one that has already gone off.', 'Stand in a gap; step into a spent spoke as the next lands.'],
-        tier: 'major', share: 0.22, wind: 1.6, recover: 1.6, cd: 10, face: false, cue: ['beep', 0.5],
-        when: (c) => c.dist < 28, weight: 1.6,
-        marks(c, k) { const dir = c.K.cur && c.K.cur.held ? -1 : 1; for (let i = 0; i < 6; i++) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + 0.26 + dir * i * 1.047, len: 38, wid: 5, at: i * 0.36, push: 9, wreck: 700, shake: 0.25, sound: 'rail', onLand(c2, o2) { if (c2.b.spokeRay) c2.b.spokeRay(o2.a, o2.len); } }); },
+        tier: 'major', share: 0.23, wind: 1.7, recover: 1.55, cd: 9.5, face: false, cue: ['beep', 0.5],
+        when: (c) => c.dist < 30, weight: (c) => (c.phase >= 2 ? 2.2 : 1.7),
+        marks(c, k) {
+          const dir = c.K.cur && c.K.cur.held ? -1 : 1, n = c.phase >= 2 ? 8 : 6, step = (PI * 2) / n, dt = c.phase >= 2 ? 0.29 : 0.35;
+          for (let i = 0; i < n; i++) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + step * 0.28 + dir * i * step, len: 38, wid: c.phase >= 2 ? 4.8 : 5, at: i * dt, push: 9, wreck: 700, shake: 0.25, sound: 'rail', onLand(c2, o2) { if (c2.b.spokeRay) c2.b.spokeRay(o2.a, o2.len); } });
+        },
         held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one goes round the other way
-        then: { id: 'pour', gap: 0.3, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.6 },
+        then: { id: 'pour', gap: 0.28, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.65 },
       },
       mirage: {
-        name: ['Which one is real?', 'DREAM PROJECTION'], tip: ['Only the solid placemat is real. The faint, flickering ones are a picture.', 'Only the solid mark lands. Hollow, flickering marks are projections.'],
-        tier: 'major', share: 0.22, wind: 1.9, recover: 1.5, cd: 11, parts: ['array'], face: false, hold: false, cue: ['glitch', 1],
-        when: (c) => c.phase >= 1, weight: 1.8,
+        name: ['Which one is real?', 'DREAM PROJECTION'], tip: ['Only the solid placemat is real. The faint, flickering ones are a picture — clear a gap when lookalikes ring you!', 'Only the solid mark lands. Hollow marks are projections; in Berserk, projects a compass ring of holo minions around you.'],
+        tier: 'major', share: 0.22, wind: 1.9, recover: 1.5, cd: 10.5, parts: ['array'], face: false, hold: false, cue: ['glitch', 1],
+        when: (c) => c.phase >= 1, weight: (c) => (c.phase >= 2 ? 2.6 : 1.9),
         marks(c, k) {
-          const T = c.g.tele, w = (c.K.cur && c.K.cur.wind) || 1.9, a0 = c.rand(0, 6.283), fakes = [];
+          const T = c.g.tele, w = (c.K.cur && c.K.cur.wind) || 1.9, a0 = c.rand(0, 6.283), fakes = [], nf = c.phase >= 2 ? 4 : 3;
           k.circle({ x: c.pl.x, z: c.pl.z, r: 6.2, lob: true, boom: true, wreck: 500, shake: 0.35, sound: 'explode' });
-          for (let i = 0; i < 3; i++) { const a = a0 + i * 2.094, fx = c.pl.x + Math.cos(a) * 10.5, fz = c.pl.z + Math.sin(a) * 10.5; fakes.push({ x: fx, z: fz }); if (T) T.circle(fx, fz, 6.2, w, 'fake', c.b); }
+          for (let i = 0; i < nf; i++) { const a = a0 + (i / nf) * 6.283, fx = c.pl.x + Math.cos(a) * 10.5, fz = c.pl.z + Math.sin(a) * 10.5; fakes.push({ x: fx, z: fz }); if (T) T.circle(fx, fz, 6.2, w, 'fake', c.b); }
           if (c.b.mirageFx) c.b.mirageFx(c.pl.x, c.pl.z, fakes);
-          if (c.g.spawnGroup) {
-            let holos = 0; for (const e of c.g.enemies || []) if (e.alive && e.def && e.def.holo) holos++;
-            const nH = Math.max(0, Math.min(c.phase >= 2 ? 4 : 3, 6 - holos));
+          if (c.phase >= 2 && c.b.spawnHoloRing) {
+            c.b.spawnHoloRing(7, 11.5, { baseDelay: 0.88, cap: 14 });
+          } else if (c.g.spawnGroup) {
+            let holos = 0;
+            for (const e of c.g.enemies || []) if (e.alive && e.def && e.def.holo) holos++;
+            for (const s of c.g.pending || []) if (s.type === 'holo') holos++;
+            const nH = Math.max(0, Math.min(5, 10 - holos));
             if (nH > 0) k.spawn([['holo', nH], ['drone', 1]], { opts: { delay: 0.45 } });
           }
         },
       },
       stride: {
         name: ['Coming through!', 'STRIDE'], tip: ['It walks the long placemat: step off to the side.', 'It walks the lane and crushes what is in it. Sidestep.'],
-        tier: 'major', share: 0.2, wind: 1.6, recover: 1.3, cd: 11, cue: ['charge', 0.9],
-        when: (c) => c.dist > 14, weight: 3,
-        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 30, wid: 7.5, follow: true, track: { turn: 0.8, lock: 0.6 }, push: 14, wreck: 1500, shake: 0.55, sound: 'land' }); },
+        tier: 'major', share: 0.22, wind: 1.65, recover: 1.3, cd: 9.5, cue: ['charge', 0.9],
+        when: (c) => c.dist > 12.5, weight: (c) => (c.dist > 17 ? 3.8 : 2.8),
+        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.ang, len: 30, wid: 7.5, follow: true, track: { turn: c.phase >= 2 ? 0.95 : 0.8, lock: 0.6 }, push: 14, wreck: 1500, shake: 0.55, sound: 'land' }); },
         moves: [{ at: 'land', lead: 0.55, T: 0.68, to: (c, U, k) => k.along(U.strikes[0].a, 24) }],
       },
       // The ultimate. Everything it can see. Two answers: be behind a pylon when it fires (it burns the two nearest away,
-      // so they run out), or hurt it enough while it spins up to break the channel.
+      // so they run out), or hurt it enough while it spins up to break the channel (plus the shadow directly under its belly).
       broadcast: {
         name: ['Lights up!!', 'FULL BROADCAST'], tip: ['Hide behind one of the tall sundaes, or run in under its tummy, before the lights come up. The sundaes melt, so do not waste them.', 'Be behind a pylon or under its body inside the blue ring when it fires, or break the channel with damage. Each broadcast burns cover away.'],
-        tier: 'ultimate', share: 0.5, wind: 4.0, recover: 2.8, cd: 42, face: false, cue: ['warn3', 0.6], channel: { break: 0.04 }, // (0.022 broke on any steady fire, so every broadcast became a down: a run spent up to 57% of the fight with it on the floor)
-        when: (c) => c.phase >= 2, weight: 1.2,
+        tier: 'ultimate', share: 0.52, wind: 4.0, recover: 2.8, cd: 38, face: false, cue: ['warn3', 0.6], channel: { break: 0.05 },
+        when: (c) => c.phase >= 3, weight: 1.4,
         // (the head cannot look straight down: the ground under its belly is the one shadow that never melts)
         marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 44, follow: true, los: true, holes: [{ x: c.b.x, z: c.b.z, r: 6.2 }], shake: 0.9, sound: 'explode' }); },
         land(c) { if (c.b.rays) c.b.rays(c.ang, 3.14, 42, 18); if (c.g.stage) c.g.stage.burn(c.pl.x, c.pl.z, 2); },

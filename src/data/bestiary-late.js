@@ -6,18 +6,18 @@
 export const BESTIARY_LATE_VISITORS = [
   {
     id: 'holo', cat: 'visitors', first: 'm5', courses: ['m5'], unlockCourses: ['m5'],
-    role: ['Spun-Sugar Lookalike · Fragile', 'Holographic Decoy · Fragile'],
+    role: ['Hard-Candy Lookalike · Pack Encircler', 'Hard-Light Projection · Encirclement Pack'],
     behavior: [
-      'Shimmers in bright cyan spun-light around Sundae Peak, acting just like a regular Crumb to crowd your eyes.',
-      'Projected wireframe clone summoned in packs to saturate sightlines and mask real threats.',
+      'Shimmers in bright cyan spun-sugar around Sundae Peak, beaming down in tight packs and full twelve-spot rings to box you in.',
+      'Reinforced hard-light clone projected in packs and 360-degree encirclement rings to box in movement and lay down heavy crossfire.',
     ],
     abilities: [{
       name: ['Show Lunge', 'MIRAGE RUSH'], mark: ['Cyan stripe', 'Holo rush lane'],
-      desc: ['Runs the same marked lunge as a Crumb, vanishing in a puff of sparkles as soon as one serving lands.', 'Executes standard raider rushes that deal real impact if ignored, but dissipates after minimal hits.'],
+      desc: ['Closes in fast with lively sprinkles and marked cyan lunges, taking a real helping to shatter once set.', 'Closes angles rapidly with dual-auto crossfire and marked rush lanes, holding solid hard-light integrity until focused down.'],
     }],
     counter: [
-      'One quick sweep clears a whole row of lookalikes; crack the Giraffe’s parasol to stop new ones.',
-      'Sweep them quickly with rapid or area fire; breaking the Broadcaster’s array halts mirage waves.',
+      'Pour a steady serving into one lookalike to open a doorway out of a ring, and tear the Giraffe’s parasol to weaken new ones.',
+      'Focus down one or two projections to breach an encirclement ring early; breaking the Broadcaster’s array destabilizes new waves.',
     ],
   },
   {

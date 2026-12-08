@@ -48,31 +48,32 @@ export const BESTIARY_BOSSES = [
       'Towering four-legged signal projector accompanied by continuous holo decoys and mixed squads; sweeps arena-scale beams from high above until brought to its knees.',
     ],
     partsNote: [
-      { name: ['Four Stockings (Legs)', 'FOUR LEG BRACES'], desc: ['Ladder ANY TWO stockings and the Giraffe drops to its knees, putting its head right in reach!', '4% integrity per leg; breaking any two braces triggers an immediate knockdown that lowers the head.'] },
-      { name: ['Paper Parasol (Back)', 'BROADCAST ARRAY (REAR)'], desc: ['Tear the parasol behind its shoulders to stop Which One Is Real? lookalike rings!', '13% integrity on rear arc; breaking it disables Dream Projection and opens a 1.35x weak spot.'] },
+      { name: ['Four Stockings (Legs)', 'FOUR LEG BRACES'], desc: ['Ladder ANY TWO stockings for a kneel, and ladder ALL FOUR for a second big tumble that slows its step!', '4.5% integrity per leg; breaking two triggers a knockdown, and breaking all four triggers a longer collapse kneel and slows its turn rate.'] },
+      { name: ['Paper Parasol (Back)', 'BROADCAST ARRAY (REAR)'], desc: ['Tear the parasol behind its shoulders to stop Which One Is Real? and crack every fourth lookalike in its ring!', '16% integrity on rear arc; breaking it disables Dream Projection, slows ambient calls, and destabilizes a quarter of its Berserk ring.'] },
     ],
     phasesNote: [
-      { name: ['Dessert Service (100%)', 'PHASE I // BROADCAST (100%)'], desc: ['Stomps anyone under its tummy, drops Sundae rings-then-centres, and slams its Cherry head onto the floor.', 'Opens with close Stomp, in-then-out Scatter Drop, and Head Slam (exposing its front lens at 1.6x).'] },
-      { name: ['Multiplying (66%)', 'PHASE II // DREAM PROJECTION (66%)'], desc: ['Spills slick syrup patches, paints hollow pretend circles beside real ones, and turns six clock-spokes.', 'Adds slow zones, hollow spoof marks + holo waves, wide Beam Sweep, and 6-lane Spoke Barrage.'] },
-      { name: ['Lights Come Up (33%)', 'PHASE III // FULL BROADCAST (33%)'], desc: ['Strides across the peak and lights up the whole sky — melting the two nearest tall sundaes each time!', 'Unlocks Stride rushes and Full Broadcast ultimate, burning away the two nearest cover pylons per cast.'] },
+      { name: ['Dessert Service (100%)', 'PHASE I // BROADCAST (100%)'], desc: ['Stomps anyone under its tummy, drops Sundae rings-then-centres, and slams its Cherry head onto the floor.', 'Opens with close Stomp, in-then-out Scatter Drop, Head Slam (exposing its front lens at 1.6x), and 4-unit holo waves.'] },
+      { name: ['Multiplying (75%)', 'PHASE II // DREAM PROJECTION (75%)'], desc: ['Strides across the peak, spills slick syrup patches, paints pretend circles, and turns six clock-spokes.', 'Unlocks Stride, slow zones, hollow spoof marks + 5-holo packs, wide Beam Sweep, and 6-lane Spoke Barrage.'] },
+      { name: ['Sugar Rush!! (50%)', 'SIGNAL OVERDRIVE // BERSERK (50%)'], desc: ['Goes wild with excitement, beaming down a full circle of twelve lookalikes all round you, rippling stomp hoops, and eight fast spokes!', 'Enters Berserk (+35% speed, faster cadence), encircling you with a 12-unit 360-degree Holo Ring, dashable Stomp shock-rings, and 8-spoke barrages.'] },
+      { name: ['Lights Come Up (25%)', 'PHASE IV // FULL BROADCAST MELTDOWN (25%)'], desc: ['Calls a fresh ten-lookalike ring and lights up the whole sky — melting the two nearest tall sundaes each time!', 'Summons a 10-holo meltdown ring and unleashes Full Broadcast ultimate, burning away the two nearest cover pylons per cast.'] },
     ],
     abilities: [
       {
-        name: ['Sundae Drop! & Cherry on Top!', 'SCATTER DROP & HEAD SLAM'], mark: ['8-scoop ring -> centre / wide lane', 'Outer ring -> centre / 20 m head lane'],
-        desc: ['Wait inside the scoop ring then step out; sidestep Cherry on Top and serve its lowered nose while it rests!', 'Step out after the outer ring lands; sidestep Head Slam and burst the lowered head lens during its 2.6 s recovery.'],
+        name: ['Sundae Drop! & Cherry on Top!', 'SCATTER DROP & HEAD SLAM'], mark: ['8-scoop ring -> centre / wide lane', 'Outer ring -> centre / 20.5 m head lane'],
+        desc: ['Wait inside the scoop ring then step out; sidestep Cherry on Top and serve its lowered nose while it rests!', 'Step out after the outer ring lands; sidestep Head Slam and burst the lowered head lens during its 2.5 s recovery.'],
       },
       {
-        name: ['Round the Clock! & Which One Is Real?', 'SPOKE BARRAGE & MIRAGE'], mark: ['6 stepping spokes / 1 solid + 3 hollow', '6 sequential lanes / 1 real + 3 fake'],
-        desc: ['Step into a spoke that just went off; ignore faint flickering rings and only leave the solid placemat.', 'Step into a spent spoke as the wheel turns; ignore hollow flickering circles and dodge only the solid mark.'],
+        name: ['Lookalike Ring & Round the Clock!', '360° HOLO RING & SPOKE BARRAGE'], mark: ['12-spot beaming circle / 6–8 spokes', '12.5 m encirclement ring / 6–8 lanes'],
+        desc: ['Focus one spot in the beaming circle to make a doorway out; step into a spoke that just went off as the wheel turns.', 'Punch through one sector of the 12-unit Holo Ring as it materializes; step into a spent spoke as the 8-lane Berserk wheel rotates.'],
       },
       {
         name: ['Lights Up!! (Grand Dish)', 'FULL BROADCAST (ULTIMATE)'], mark: ['44 m peak-wide glare (6.2 m belly shade)', '44 m LOS glare (4.0 s wind-up)'],
-        desc: ['Hide behind a tall sundae (they melt after!) OR run right under its tummy where the head cannot look straight down!', 'Hide behind an intact pylon (burns 2 per cast), stand inside the 6.2 m shadow directly under its belly, or deal 4% burst to cancel.'],
+        desc: ['Hide behind a tall sundae (they melt after!) OR run right under its tummy where the head cannot look straight down!', 'Hide behind an intact pylon (burns 2 per cast), stand inside the 6.2 m shadow directly under its belly, or deal 5% burst to cancel.'],
       },
     ],
     counter: [
-      'Break two leg stockings for a free kneel, save tall sundaes by ducking under its belly on Lights Up!!, and tear its parasol!',
-      'Focus two leg braces for a free stagger-kneel, tear off the rear Broadcast Array, and use its underbelly shadow once pylons burn.',
+      'Ladder two stockings (then all four!) for free kneels, clear a doorway out of its twelve-lookalike ring, and duck under its belly on Lights Up!!',
+      'Break 2 and 4 leg braces for double knockdowns, breach one sector of the Berserk Holo Ring early, and use its underbelly shadow once pylons burn.',
     ],
   },
   {

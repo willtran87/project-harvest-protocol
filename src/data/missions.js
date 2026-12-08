@@ -93,7 +93,7 @@ export const MISSIONS = [
     obj: { type: 'hunt', waves: [[['shield', 2], ['bomber', 1], ['a_laser', 1]], [['grunt', 2], ['a_brawl', 1], ['a_lobber', 1], ['a_trapper', 1]], [['shield', 2], ['a_lobber', 1], ['sniper', 1], ['medic', 1]]], gaps: [8, 2], carry: [0, 1], leanMend: true, boss: 'elite', bossOpts: { dmgMul: 0.6, hpMul: 0.8 }, escorts: [['grunt', 1], ['a_laser', 1]] },
   },
   {
-    id: 'm5', arena: 'peak', tod0: 0.45, tod1: 0.75, seed: 53, reward: 1600, par: 210, breaksReality: true, layout: 'open', shape: 'arena',
+    id: 'm5', arena: 'peak', tod0: 0.45, tod1: 0.75, seed: 53, reward: 1850, par: 270, breaksReality: true, layout: 'open', shape: 'arena',
     name: ['Course 5 // Dessert Service', 'Wave 5 // Dream Broadcaster'],
     brief: ['The Banana Split Giraffe is the pride of the peak, and the reason any of this looks like a market. Bring it down and the lights come up.', 'The broadcaster that carries the Long Table to every sleeper walks on four legs. Destroy it.'],
     goal: ['Bring down the Banana Split Giraffe', 'Destroy the Dream Broadcaster Giraffe'],

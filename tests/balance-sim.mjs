@@ -118,7 +118,7 @@ const WING_FROM = 6, WING_K = 0.65;
 const BM = BOSSKIT.mul || 1;
 const BOSS_FIT = {
   m4: { t: 195, eff: 24000, lost: 0.37 * BM },  // Lancer Prime, listed 22,000
-  m5: { t: 250, eff: 24500, lost: 0.56 * BM, at: 0 }, // the Giraffe + holo/crowd stream (hold: false, arrives at 0), listed 16,000
+  m5: { t: 345, eff: 39500, lost: 0.54 * BM, at: 0 }, // the 42k 4-phase Giraffe + 50% Berserk 12-holo ring + sturdier holo/crowd stream
   m8: { t: 160, eff: 22800, lost: 0.51 * BM },  // Furnace Hull, listed 33,000
   m9: { t: 380, eff: 78500, lost: 0.56 * BM, at: 110 }, // the 2x super-crawler, listed 122,500 (3.5x raid hull + 50% Berserk)
   m10: { t: 170, eff: 25900, lost: 0.34 * BM }, // the Chorus, listed 38,000 (its nodes screen it too)

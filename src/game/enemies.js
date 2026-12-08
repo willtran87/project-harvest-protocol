@@ -168,6 +168,7 @@ export class Enemy {
   /** @type {number | undefined} */ _hvN;
   /** @type {number | undefined} */ _shN;
   /** @type {number | undefined} */ _wdN;
+  /** @type {boolean | undefined} */ _holoGlitch;
 
   /** @param {any} game @param {string} type @param {number} x @param {number} z @param {HP.EnemyOpts} [opts] */
   constructor(game, type, x, z, opts = {}) {
@@ -183,12 +184,14 @@ export class Enemy {
     this.soft = !!opts.soft;
     const lf = liftOf(type, def), tk0 = toughOf(type, def, true) * (opts.called ? 1 + (lf - 1) * TOUGH.liftCalled : lf), tk = opts.soft ? 1 + (toughOf(type, def, true) - 1) * TOUGH.soft : tk0; // (a boss's summoned helper: a share of the first pass only; a mini-boss's called escort: a share of the second, data/tough.js)
     this.maxHp = this.hp = def.hp * tk * (def.boss ? 1 + tier * 0.05 : 1 + tier * 0.08) * (opts.hpMul || 1);
-    this.dmgMul = (1 + tier * 0.045) * (opts.dmgMul || 1) * ((game.diff && game.diff.dmg) || 1) * (tk > 1 ? TOUGH.dmg : TOUGH.off ? 1 : 2.2) * (ARMOUR.off || !(tk > 1) ? 1 : ARMOUR.hull[this.type] ? ARMOUR.dmg : ARMOUR.dmgAll) * (opts.soft || opts.called ? 1.25 : dmgLiftOf(type, def));
+    this.dmgMul = (1 + tier * 0.045) * (opts.dmgMul || 1) * ((game.diff && game.diff.dmg) || 1) * (tk > 1 ? TOUGH.dmg : TOUGH.off ? 1 : 2.2) * (ARMOUR.off || !(tk > 1) ? 1 : ARMOUR.hull[this.type] ? ARMOUR.dmg : ARMOUR.dmgAll) * (opts.soft || opts.called ? 1.25 : dmgLiftOf(type, def)) * (def.holo ? 1.55 : 1);
     this._mark = 0; // how many damage marks (75 / 50 / 25%) it has been driven past
     if (game.diff && game.diff.hp !== 1) this.maxHp = this.hp = this.maxHp * game.diff.hp;
     this.alive = true; this.untargetable = true;
     this.heading = Math.atan2(-x, -z); this.aim = this.heading;
-    this.t = rand(10); this.cd = rand(0.6, 1.8); this.cd2 = rand(2, 4); this.cd3 = rand(4, 7);
+    this.t = rand(10);
+    this.cd = def.holo ? 0.85 + ((opts.ringIdx ?? Math.floor(rand(0, 5))) % 5) * 0.22 + rand(0, 0.22) : rand(0.6, 1.8);
+    this.cd2 = def.holo ? rand(2.2, 4.2) : rand(2, 4); this.cd3 = rand(4, 7);
     this.burst = 0; this.burstT = 0; this.side = 1;
     this.strafe = randSign(); this.strafeT = rand(1.5, 3.5);
     this.los = false; this.losT = rand(0.3);
@@ -361,6 +364,11 @@ export class Enemy {
     if (info.dx !== undefined && !this.isBoss) this.knock(info.dx * Math.min(6, d * 0.05), (info.dz || 0) * Math.min(6, d * 0.05));
     if (this.isBoss) bossPhase(this, this.game);
     this.shownT = 2.4; // its hull pips show while it is being worked on (hpbars.js)
+    if (this.hp > 0 && this.def.holo && !this._holoGlitch && hf <= 0.5) {
+      this._holoGlitch = true;
+      this.game.fx.sparks(this.x, 1.4, this.z, 8, 0x2ee6ff, 7);
+      this.game.fx.ring(this.x, this.z, 0.35, 1.7, 0.18, 0x9af4ff, 1.6);
+    }
     if (this.hp > 0 && !this.isBoss && !this.def.swarm && !this.def.holo) {
       this._worn(d, info);
       // poked from afar: front-line and melee frames surge forward to close the gap instead of letting themselves be kited

@@ -142,7 +142,7 @@ export const ENEMY_DEFS = {
     lo: { legs: 'legs_slither', core: 'core_churros', head: 'head_cheetah', arms: 'arms_churro', wl: 'w_pop', wr: 'w_burst' } },
   carrier: { name: ['Mother Hen', 'Carrier Frame'], hp: 380, speed: 4.0, radius: 1.4, ai: 'carrier', scrap: 44, scale: 0.98, cost: 6, range: 22,
     lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hover', core: 'core_bagel', head: 'head_radar', arms: 'arms_light', wl: 'w_needle', wr: 'w_needle', back: 'b_drone' }) },
-  holo: { name: ['Mirage', 'Holo Decoy'], hp: 40, speed: 6.5, radius: 0.95, ai: 'grunt', scrap: 0, scale: 0.86, cost: 1, range: 16, holo: true,
+  holo: { name: ['Mirage', 'Holo Decoy'], hp: 210, speed: 7.4, radius: 0.95, ai: 'grunt', scrap: 0, scale: 0.88, cost: 1, range: 19, holo: true,
     lo: { legs: 'legs_biped', core: 'core_bagel', head: 'head_beaver', arms: 'arms_std', wl: 'w_auto', wr: 'w_auto' } },
   elite: { name: ['The Sous Chef', 'ACE // Lancer Prime'], hp: 2500, speed: 8.2, radius: 1.3, ai: 'elite', scrap: 260, scale: 1.08, cost: 20, range: 26, boss: true,
     lo: /** @type {HP.PartialLoadout} */ ({ legs: 'legs_hover', core: 'core_boba', head: 'head_cheetah', arms: 'arms_churro', wl: 'w_plasma', wr: 'w_plasma', back: 'b_missile', sl: 'sh_egg', sr: 'sh_spark' }) },

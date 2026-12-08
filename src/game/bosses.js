@@ -224,6 +224,10 @@ export class Giraffe {
   /** @type {number} */ callT = 8.5;
   /** @type {number} */ callIdx = 0;
   /** @type {number} */ fxT = 0;
+  /** @type {boolean} */ berserk = false;
+  /** @type {boolean} */ meltdown = false;
+  /** @type {boolean} */ legsLimped = false;
+  /** @type {number} */ bskFxT = 0;
 
   constructor(game, x, z) {
     this.game = game; this.team = 1; this.isBoss = true;
@@ -234,7 +238,7 @@ export class Giraffe {
     this.alive = true; this.untargetable = false;
     this.heading = Math.PI; this.aim = Math.PI;
     this.state = 'intro'; this.t = 0; this.st = 2.2; this.next = 0; this.phase = 0;
-    this.def = { ai: 'Giraffe', fly: false, speed: 3.2 };
+    this.def = { ai: 'Giraffe', fly: false, speed: 3.6 };
     const horror = Theme.idx === 1;
     const pal = (this.pal = /** @type {any} */ (horror
       ? { A: 0x4a515c, B: 0xe9b22a, M: 0x23262b, L: 0x6a707a, K: 0x121316, G: 0x4affc8, S: 0xff8a2a } /* S: its signature, hot amber running lights (a dull red did not read: the hull went dark against the peak's blue floor) */
@@ -414,6 +418,76 @@ export class Giraffe {
     fx.beam(hx, hy, hz, rx, 0.5, rz, this.shotColor, 0.36, 0.35, 2.4);
     for (const f of fakes || []) fx.beam(hx, hy, hz, f.x, 0.5, f.z, hc, 0.22, 0.35, 1.9);
   }
+  goBerserk(meltdown = false) {
+    const g = this.game, fx = g.fx, war = Theme.idx === 1;
+    this.berserk = true;
+    if (meltdown) this.meltdown = true;
+    this.shotColor = war ? (meltdown ? 0xff4ad8 : 0x2ee6ff) : (meltdown ? 0xff3d6e : 0xff44b8);
+    const h = this.headPos(_v);
+    g.audio.play('glitch', { vol: 0.85 });
+    g.audio.play('warn3', { vol: 0.75, pitch: meltdown ? 1.18 : 0.92 });
+    if (fx.flicker) fx.flicker(0.85, this.x, this.z);
+    fx.ring(this.x, this.z, 1.0, 15.5, 0.55, this.shotColor, 2.5);
+    fx.ring(this.x, this.z, 0.6, 10.5, 0.42, 0xffffff, 2.0);
+    if (fx.shockDome) fx.shockDome(this.x, 0.2, this.z, 8.5, 0.36, this.shotColor, 2.1, false);
+    fx.sparks(h.x, h.y + 0.5, h.z, 18, this.shotColor, 11);
+    fx.shake(0.65);
+    this.mat.emissive.setRGB(war ? 0.16 : 0.46, war ? 0.44 : 0.14, war ? 0.5 : 0.32);
+  }
+  /**
+   * Project a 360-degree encirclement ring of Holo Minions around the player with overhead lens beams and a ~0.95s materialization tell.
+   * @param {number} [count]
+   * @param {number} [radius]
+   * @param {{ baseDelay?: number, cap?: number, forceRing?: boolean, ambient?: boolean }} [opts]
+   */
+  spawnHoloRing(count = 12, radius = 12.5, opts = {}) {
+    const g = this.game, fx = g.fx, pl = g.player;
+    if (!g || !pl || !pl.alive || !g.pending) return 0;
+    const soloHold = !!(g.swarm && Array.isArray(g.swarm.plan) && g.swarm.plan.length === 0);
+    if (opts.ambient && soloHold) return 0;
+    const maxCap = opts.cap || 14;
+    const live = [];
+    let pendingHolos = 0;
+    for (const e of g.enemies) if (e.alive && e.def && e.def.holo) live.push(e);
+    for (const s of g.pending) if (s.type === 'holo') pendingHolos++;
+    // For the signature Berserk set-piece ring, recycle the furthest older holos back to FramePool if needed so the full ring forms inside the 14-frame pool budget.
+    if (opts.forceRing && live.length + pendingHolos + count > maxCap && live.length > 0) {
+      live.sort((a, b) => Math.hypot(b.x - pl.x, b.z - pl.z) - Math.hypot(a.x - pl.x, a.z - pl.z));
+      const needFree = (live.length + pendingHolos + count) - maxCap;
+      for (let i = 0; i < Math.min(needFree, live.length); i++) {
+        if (live[i].die) live[i].die(true); else live[i].alive = false;
+      }
+      live.splice(0, Math.min(needFree, live.length));
+    }
+    const n = Math.min(count, Math.max(0, maxCap - (live.length + pendingHolos)));
+    if (n <= 0) return 0;
+    const lim = Math.max(8, (g.world && g.world.half ? g.world.half : 34) - 3.5);
+    const cx = clamp(pl.x, -lim + 5, lim - 5), cz = clamp(pl.z, -lim + 5, lim - 5);
+    const a0 = Math.atan2(this.z - cz, this.x - cx);
+    const baseDelay = opts.baseDelay ?? 0.95;
+    const hc = Theme.idx ? 0x2ee6ff : 0xff66b8;
+    const h = this.headPos(_v), hx = h.x, hy = h.y + 0.65, hz = h.z;
+    const ap = this.bk && this.bk.parts ? this.bk.parts.find((p) => p.id === 'array') : null;
+    const arrayBroken = !!(ap && !ap.alive);
+    const beamStep = n > 8 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * Math.PI * 2;
+      const tx = clamp(cx + Math.cos(a) * radius, -lim, lim), tz = clamp(cz + Math.sin(a) * radius, -lim, lim);
+      const p = g.world && g.world.freePoint ? g.world.freePoint(tx, tz, 0, 2.6) : { x: tx, z: tz };
+      const delay = baseDelay + i * 0.045;
+      fx.telegraph(p.x, p.z, 1.4, delay, hc);
+      if (i % beamStep === 0) fx.beam(hx, hy, hz, p.x, 0.45, p.z, hc, 0.24, 0.42, 2.2);
+      g.pending.push({
+        t: delay, type: 'holo', x: p.x, z: p.z,
+        opts: { soft: true, plain: true, noMod: true, noSquad: true, hpMul: arrayBroken && i % 4 === 0 ? 0.58 : 1, ringIdx: i },
+      });
+    }
+    fx.ring(cx, cz, radius * 0.9, radius * 1.04, baseDelay, hc, 2.1);
+    fx.ball(hx, hy, hz, 0.9, 0.3, 0xffffff, hc, 2.6);
+    g.audio.play('glitch', { vol: 0.72, pitch: 1.14 });
+    g.audio.play('spawn', { vol: 0.75 });
+    return n;
+  }
 
   // The entrance. It comes down packed: legs folded under a hull that sits on the floor, the neck telescoped, the head bowed onto
   // the hull. Under its name card it unpacks: the legs kick out one after another, the hull is pushed up to its full height, the
@@ -462,9 +536,17 @@ export class Giraffe {
       const ap = this._arrayPart !== undefined ? this._arrayPart : (this._arrayPart = this.bk.parts.find((p) => p.id === 'array') || null);
       if (ap && !ap.alive) this.dish.visible = false;
     }
-    { const sp = wsp; this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish && this.dish.visible) this.dish.rotation.y += dt * (this.state === 'intro' ? 1 : 2.4 + (1 - this.hp / this.maxHp) * 4); } // the neck carries the walk; the array turns faster as it is hurt
+    { const sp = wsp, dishRate = this.state === 'intro' ? 1 : (2.4 + (1 - this.hp / this.maxHp) * 4) * (this.berserk ? 2.1 : 1); this.neck.rotation.z = Math.sin(this.t * 0.8) * 0.025 + bob * 0.1; this.head.rotation.x = Math.sin(this.t * 1.1 + 0.9) * 0.05 - Math.min(0.08, sp * 0.025); if (this.dish && this.dish.visible) this.dish.rotation.y += dt * dishRate; } // the neck carries the walk; the array turns faster in Berserk
     const e = this.mat.emissive;
-    if (e.r > 0) e.setScalar(Math.max(0, e.r - dt * 5));
+    if (this.berserk) {
+      const war = Theme.idx === 1, pulse = 0.5 + 0.5 * Math.sin(this.t * (this.meltdown ? 11 : 7.5));
+      const tr = war ? 0.05 + 0.06 * pulse : 0.22 + 0.14 * pulse;
+      const tg = war ? 0.18 + 0.14 * pulse : 0.05 + 0.05 * pulse;
+      const tb = war ? 0.22 + 0.16 * pulse : 0.14 + 0.1 * pulse;
+      e.setRGB(Math.max(tr, e.r - dt * 4), Math.max(tg, e.g - dt * 4), Math.max(tb, e.b - dt * 4));
+    } else if (e.r > 0 || e.g > 0 || e.b > 0) {
+      e.setScalar(Math.max(0, e.r - dt * 5));
+    }
     if (this.packK > 0 && this.pk) { // packed, or part of the way up: each neck section sits as far out of the one below as it has run
       const P = this.pk; let y = 0;
       for (let i = 1; i < 5; i++) { y += 0.95 * (0.15 + 0.85 * P.seg[i]); this.neckSegs[i].position.set(0, y, i * 0.16 * P.seg[i]); }
@@ -628,31 +710,42 @@ export class Giraffe {
         if (pulse) { fx.sparks(ex, 0.95, ez, 4, this.shotColor, 8); fx.fire(this.x + sx * rand(4, d2), 0.3, this.z + sz * rand(4, d2), 1, 0.55); }
       }
       if (!holdLaser && this.beam) { this.beam.release(); this.beam = null; g.audio.loop('laserBoss', false); }
+      // Ambient Berserk projector sparks from the overdriven lens/array (throttled to ~7 Hz for zero frame-time impact)
+      if (this.berserk && active && (this.bskFxT -= dt) <= 0) {
+        this.bskFxT = this.meltdown ? 0.11 : 0.15;
+        const h = this.headPos(_v);
+        fx.sparks(h.x, h.y + 0.55, h.z, 2, this.shotColor, 6);
+      }
       // Continuous stream of holo decoys, frame ads, and small mobs throughout the fight (stands down only under HOLD=1 solo boss tests)
       const soloHold = !!(g.swarm && Array.isArray(g.swarm.plan) && g.swarm.plan.length === 0);
       if (active && !(g.cine && g.cine.boss) && K.fightT > 0 && !K.trans && !soloHold && g.spawnGroup) {
         if (this.callIdx === 0 && K.fightT >= 2.0) this.callT = 0;
         this.callT -= dt;
         if (this.callT <= 0) {
-          const ph = Math.min(2, K.phase || 0);
-          this.callT = [15.5, 13.0, 11.0][ph];
+          const ph = Math.min(3, K.phase || 0);
+          const ap = K.parts.find((p) => p.id === 'array'), arrayUp = !ap || ap.alive;
+          this.callT = [12.5, 10.5, 8.2, 6.8][ph] * (arrayUp ? 1 : 1.38);
           let holos = 0, frames = 0;
           for (const e of g.enemies) {
             if (!e.alive || e === this || e.isBoss || (e.def && e.def.swarm)) continue;
             if (e.def && e.def.holo) holos++; else frames++;
           }
-          frames += g.pending ? g.pending.length : 0;
-          const swN = g.swarm && g.swarm.count ? g.swarm.count() : 0;
-          const ap = K.parts.find((p) => p.id === 'array'), arrayUp = !ap || ap.alive;
-          const kIdx = this.callIdx++;
-          if ((arrayUp || kIdx % 2 === 0) && holos < 6) {
-            const nH = Math.min(ph >= 1 ? 4 : 3, 6 - holos);
-            const hList = /** @type {[string, number][]} */ ([['holo', nH]]);
-            if (kIdx % 2 === 1 && frames < 8) hList.push([ph >= 1 ? 'a_decoy' : 'drone', 1]);
-            g.spawnGroup(hList, { near: this, delay: 0.45, soft: true });
-            fx.ring(this.x, this.z, 0.8, 6.5, 0.38, Theme.idx ? 0x2ee6ff : 0xff7ab0, 1.9);
+          for (const s of g.pending || []) {
+            if (s.type === 'holo') holos++; else if (!/^(swarm|scuttler|hopper)$/.test(s.type)) frames++;
           }
-          if (frames < 8) {
+          const swN = g.swarm && g.swarm.count ? g.swarm.count() : 0;
+          const kIdx = this.callIdx++;
+          const holoCap = ph >= 2 ? 12 : 10;
+          if (ph >= 2 && holos <= 3) {
+            this.spawnHoloRing(ph >= 3 ? 7 : 6, 11.8, { baseDelay: 0.9, cap: holoCap, ambient: true });
+          } else if ((arrayUp || kIdx % 2 === 0 || ph >= 2) && holos < holoCap) {
+            const nH = Math.min([4, 5, 6, 7][ph], holoCap - holos);
+            const hList = /** @type {[string, number][]} */ ([['holo', nH]]);
+            if (kIdx % 2 === 1 && frames < 9) hList.push([ph >= 1 ? 'a_decoy' : 'drone', 1]);
+            g.spawnGroup(hList, { near: this, delay: 0.45, soft: true });
+            fx.ring(this.x, this.z, 0.8, 6.8, 0.38, Theme.idx ? 0x2ee6ff : 0xff7ab0, 1.9);
+          }
+          if (frames < (ph >= 2 ? 9 : 8)) {
             const squads = /** @type {[string, number][][]} */ ([
               [['grunt', 1], ['a_lobber', 1], ['scuttler', 6]],
               [['a_brawl', 1], ['drone', 2], ['swarm', 6]],
@@ -660,21 +753,22 @@ export class Giraffe {
               [['grunt', 1], ['a_lobber', 1], ['a_decoy', 1], ['scuttler', 6]],
             ]);
             g.spawnGroup(squads[kIdx % squads.length], { delay: 1.0, soft: true });
-          } else if (swN < 34) {
+          } else if (swN < 36) {
             g.spawnGroup([['swarm', 5], ['scuttler', 6]], { delay: 0.9, soft: true });
           }
         }
       }
     }
     this.lift = damp(this.lift || 0, lift, liftDamp, dt);
-    const sp = this.def.speed * (rage ? 1.3 : 1);
-    const k = 1 - Math.exp(-3 * dt);
+    const sp = this.def.speed * (this.berserk ? (this.meltdown ? 1.45 : 1.35) : rage ? 1.25 : 1);
+    const k = 1 - Math.exp(-5.5 * dt);
     this.vx += (mx * sp - this.vx) * k; this.vz += (mz * sp - this.vz) * k;
     this.x += this.vx * dt; this.z += this.vz * dt;
     const lim = g.world.half - 3; this.x = clamp(this.x, -lim, lim); this.z = clamp(this.z, -lim, lim);
-    if (Math.hypot(mx, mz) > 0.1) this.heading += clamp(angDiff(this.heading, Math.atan2(mx, mz)), -1.4 * dt, 1.4 * dt);
-    else { const tr = this.bk && this.bk.state === 'wind' ? 2.2 : 0.95; this.heading += clamp(angDiff(this.heading, this.aim), -tr * dt, tr * dt); }
-    if (aimRate) this.aim += clamp(angDiff(this.aim, toAng), -aimRate * dt, aimRate * dt);
+    const limpK = this.legsLimped ? 0.85 : 1;
+    if (Math.hypot(mx, mz) > 0.1) this.heading += clamp(angDiff(this.heading, Math.atan2(mx, mz)), -1.65 * limpK * dt, 1.65 * limpK * dt);
+    else { const tr = (this.bk && this.bk.state === 'wind' ? 2.3 : 1.1) * limpK; this.heading += clamp(angDiff(this.heading, this.aim), -tr * dt, tr * dt); }
+    if (aimRate) this.aim += clamp(angDiff(this.aim, toAng), -aimRate * limpK * dt, aimRate * limpK * dt);
     this.neck.rotation.x = damp(this.neck.rotation.x, neckPitch, neckDamp, dt);
     // crush obstacles underfoot
     for (const o of g.world.obstacles) if (o.alive && o.hp !== undefined && Math.hypot(o.x - this.x, o.z - this.z) < 3) g.damageObstacle(o, 999);

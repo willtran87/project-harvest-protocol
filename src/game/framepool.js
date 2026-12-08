@@ -129,7 +129,7 @@ function missionNeeds(g) {
   if (MINI_CALLS[m.id]) walk(MINI_CALLS[m.id], 0, true);
   const bossKey = m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : null));
   if (bossKey && BOSSES[bossKey] && BOSSES[bossKey].helpers) walk(BOSSES[bossKey].helpers, 0, true);
-  if (m.obj && m.obj.type === 'giraffe') add('holo', 5);
+  if (m.obj && m.obj.type === 'giraffe') add('holo', 14);
   // a director keeps about `cap` frames on the field, drawn from its pool by weight: each type's likely share of that, less one
   // in four (garrison frames come back to the pool as they fall, and a type is rarely at its full share at once)
   const D = g.director && g.director.cfg;
