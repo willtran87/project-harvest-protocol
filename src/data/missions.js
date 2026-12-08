@@ -156,7 +156,7 @@ export const MISSIONS = [
     obj: { type: 'hunt', waves: [[['medic', 1], ['shield', 1], ['flamer', 1], ['a_laser', 1]], [['mortar', 2], ['a_lobber', 1], ['grunt', 2], ['a_trapper', 1]], [['shield', 2], ['mortar', 1], ['sniper', 1], ['a_laser', 1]]], gaps: [8, 2], carry: [0, 1], leanMend: true, boss: 'warden', bossOpts: { dmgMul: 0.38, hpMul: 0.66 }, escorts: [['turret', 1], ['a_lobber', 1]] },
   },
   {
-    id: 'm9', arena: 'festival', place: 'nightfair', tod0: 0.7, tod1: 1.0, seed: 97, reward: 2300, par: 330, layout: 'gauntlet', shape: 'crescent', sets: ['tower', 'truck'],
+    id: 'm9', arena: 'festival', place: 'nightfair', tod0: 0.7, tod1: 1.0, seed: 97, reward: 2300, par: 540, layout: 'gauntlet', shape: 'crescent', sets: ['tower', 'truck'],
     pal: [{ cloth1: 0x7a4acf, roof: 0x3a2a6a, accent: 0x7a4acf, glow: 0xffb04a }, { glow: 0x49ff8a, glow2: 0xff3b2a, win: 0x49ff8a }], bg: [0xc88aa8, 0x060a08],
     name: ['Course 9 // Last Orders', 'Wave 9 // The Offer'],
     brief: ['Everyone wants you seated at once. Three rushes, with a breath between. It is a picture of a dinner service, kept on purpose. The hands are real.','You refused a seat. Every frame the Chorus can still reach comes down the street in three assaults. Outlast them, then wake what is left.'],

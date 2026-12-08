@@ -333,93 +333,168 @@ export const BOSSES = {
     },
   },
 
-  // Mission 9 (boss-fights). A hull on tracks: plated in front, slow to turn, soft behind. The skills it checks: flank a
-  // facing, and bait a charge into something solid. (hvehicles.js drives it; `facing` is its hull, not its turret.)
+  // Mission 9 (boss-fights). A 2x landship on tracks: plated in front, bulldozes street props, goes berserk at 50% hull.
   crawler: {
-    hull: 35000, first: 2.4, facing: 'heading', gapK: 0.55, // hull: a fight takes ~24k of fire (see "How a boss is written"); was 27k: 1.9-2.3 min; at 35k (gapK .55) 2.0-3.2 min
+    hull: 122500, first: 2.2, facing: 'heading', gapK: 0.52, stagger: { need: 0.42 },
     parts: [
-      { id: 'plow', name: ['Thick crust', 'FRONT PLATE'], hp: 0.1, arc: [0, 0.7], armour: 0.35, weak: 1.1, say: ['The crust is cracked!', 'FRONT PLATE CRACKED'] },
-      { id: 'trackL', name: ['Left wheels', 'LEFT TRACK'], hp: 0.07, arc: [PI / 2, 0.55], armour: 1, weak: 1.3, say: ['Wheel off!', 'TRACK THROWN // IT CANNOT TURN'], onBreak(c, k) { c.b.trackT = 9; k.stagger(1.1); } },
-      { id: 'trackR', name: ['Right wheels', 'RIGHT TRACK'], hp: 0.07, arc: [-PI / 2, 0.55], armour: 1, weak: 1.3, say: ['Wheel off!', 'TRACK THROWN // IT CANNOT TURN'], onBreak(c, k) { c.b.trackT = 9; k.stagger(1.1); } },
+      { id: 'plow', name: ['Thick crust', 'FRONT GLACIS'], hp: 0.065, arc: [0, 0.72], armour: 0.32, weak: 1.15, say: ['The front crust is cracked!', 'FRONT GLACIS FRACTURED // CORE EXPOSED'] },
+      { id: 'trackL', name: ['Left wheels', 'LEFT TRACK'], hp: 0.045, arc: [PI / 2, 0.58], armour: 1, weak: 1.3, say: ['Left wheel off!', 'LEFT TRACK THROWN // TURN LOCKED'], onBreak(c, k) { c.b.trackT = c.phase >= 2 ? 4.5 : 9; c.b.trackSide = 1; k.stagger(1.05); } },
+      { id: 'trackR', name: ['Right wheels', 'RIGHT TRACK'], hp: 0.045, arc: [-PI / 2, 0.58], armour: 1, weak: 1.3, say: ['Right wheel off!', 'RIGHT TRACK THROWN // TURN LOCKED'], onBreak(c, k) { c.b.trackT = c.phase >= 2 ? 4.5 : 9; c.b.trackSide = -1; k.stagger(1.05); } },
     ],
-    weak: [{ arc: [PI, 0.75], mul: 1.6 }, { arc: [PI, 1.2], mul: 1.25, when: (K) => K.phase >= 2 }], // the soft rear; in overdrive the engine deck stands open as well
-    enrage: { at: 280 },
+    weak: [{ arc: [PI, 0.74], mul: 1.55 }],
+    enrage: { at: 580 },
     phases: [
-      { at: 1, name: ['Rolling in', 'PHASE ONE // ADVANCE'], attacks: ['ram', 'barrage', 'dumplings', 'reverse'] },
-      { at: 0.66, name: ['The Roller calls its pit crew!', 'PHASE TWO // REPAIR CREW'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'crumbs'], T: 2.4, open: 'sweep',
-        // two outriders carry its repair link: while one is still riding, most of a hit is mended as it lands
-        // two outriders tow its repair cart: while one rides behind it, it is warded and mended (hvehicles.js: a towing outrider
-        // neither drops charges nor throws its line, so none of their damage is unmarked; the mending is in the crawler's drive)
-        enter(c, k) { k.spawn([['v_bike', 2]], { ward: true }); k.banner(['The Roller calls its pit crew! Two scooters tow the repair cart: knock them off!', 'OUTRIDERS TOWING A REPAIR RIG // IT MENDS WHILE THEY RIDE // DROP THEM'], 2.6); } },
-      { at: 0.33, name: ['The Roller is boiling over!', 'PHASE THREE // OVERDRIVE'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'crumbs', 'salvo'], T: 2.6, open: 'salvo',
-        enter(c, k) { k.say(['Its bonnet is up!', 'ENGINE DECK OPEN // REAR ARC WIDER']); } },
+      { at: 1, name: ['Rolling in', 'PHASE ONE // HEAVY ADVANCE'], attacks: ['ram', 'barrage', 'dumplings', 'reverse'] },
+      { at: 0.75, name: ['The Roller calls its pit crew!', 'PHASE TWO // REPAIR ESCORT'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep'], T: 2.4, spd: 1.12, turn: 1.1, gapK: 0.9, open: 'sweep',
+        enter(c, k) {
+          if (c.g.stage) c.g.stage.phase(1);
+          k.spawn([['v_bike', 2]], { ward: true });
+          k.banner(['The Roller calls its pit crew! Two scooters tow the cart behind it: send them off!', 'OUTRIDERS TOWING A REPAIR RIG // WARDED & MENDING // DROP BOTH OUTRIDERS'], 2.8);
+        } },
+      { at: 0.5, name: ['Boiling right over!! Runaway trolley!!', 'GOVERNOR BLOWN // BERSERK'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'grind', 'mire'], T: 2.8, spd: 1.48, turn: 1.45, gapK: 0.72, open: 'mire',
+        enter(c, k) {
+          if (c.g.stage) c.g.stage.phase(2);
+          c.b.trackT = 0;
+          for (const p of c.K.parts) if ((p.id === 'trackL' || p.id === 'trackR') && !p.alive) { p.alive = true; p.hp = p.max * 0.65; }
+          k.banner(['The lid blew right off! Watch its blazing wheels and sticky glaze!', 'GOVERNOR BLOWN // BERSERK // +45% DRIVE, TRACKS RELOCKED & STASIS SALVOS'], 3.2);
+        },
+        beat: [
+          [0.32, (c) => { if (c.b.goBerserk) c.b.goBerserk(); }],
+          [0.72, (c, k) => { for (let i = 0; i < 2; i++) { const a = i * PI + 0.4; k.zone({ x: c.b.x + Math.cos(a) * 10.5, z: c.b.z + Math.sin(a) * 10.5, r: 3.6, t: 8.5, type: 'burn', dmg: 14 }); } }],
+          [1.05, (c, k) => {
+            for (let i = 0; i < 2; i++) { const a = i * PI + 1.97; k.zone({ x: c.b.x + Math.cos(a) * 10.5, z: c.b.z + Math.sin(a) * 10.5, r: 3.6, t: 8.5, type: 'burn', dmg: 14 }); }
+            if (c.g.zones && c.g.zones.orb && c.g.world && c.g.world.freePoint) { const q = c.g.world.freePoint(c.pl.x, c.pl.z, 6, 12); c.g.zones.orb(q.x, q.z, 'mend'); }
+          }],
+        ] },
+      { at: 0.25, name: ['Last orders at full steam!!', 'PHASE FOUR // CRITICAL MELTDOWN'], attacks: ['ram', 'barrage', 'dumplings', 'reverse', 'sweep', 'grind', 'mire', 'salvo'], T: 2.6, spd: 1.6, turn: 1.55, gapK: 0.64, open: 'salvo',
+        enter(c, k) {
+          k.spawn([['v_bike', 2]], { ward: true });
+          if (c.g.zones && c.g.zones.orb && c.g.world && c.g.world.freePoint) { const q = c.g.world.freePoint(c.pl.x, c.pl.z, 6, 12); c.g.zones.orb(q.x, q.z, 'cool'); }
+          k.say(['Full whistle!! Clear the avenue!', 'CRITICAL MELTDOWN // SIEGE SALVO ARMED']);
+        } },
     ],
     attacks: {
       ram: {
-        name: ['Coming through!', 'RAMMING'], tip: ['Step off the stripe. Better: stand in front of something solid first, and it knocks itself silly.', 'Sidestep the lane. Bait it into a wall and it stuns itself with its rear open.'],
-        tier: 'major', share: 0.3, wind: 2.1, recover: 1.6, cd: 6, face: false, parry: true, cue: ['charge', 0.7],
-        when: (c) => c.dist > 6 && c.dist < 30 && !(c.b.trackT > 0) && Math.abs(Math.atan2(Math.sin(c.ang - c.b.heading), Math.cos(c.ang - c.b.heading))) < 0.55, weight: 3,
-        marks(c, k) { const p = k.along(c.b.heading, 24), len = Math.hypot(p.x - c.b.x, p.z - c.b.z); c.K.cur.ramLen = len; k.lane({ x: c.b.x, z: c.b.z, a: c.b.heading, len: len + 4, wid: 5.6, track: { turn: 0.4, lock: 0.55 }, push: 16, wreck: 500, shake: 0.5, sound: 'dash' }); if (c.phase >= 1) { const h = c.b.heading ?? 0, nx = Math.cos(h), nz = -Math.sin(h); for (const s of [1, -1]) k.circle({ x: c.pl.x + nx * s * 5.2, z: c.pl.z + nz * s * 5.2, r: 3.0, at: 0.5, lob: true, boom: true, wreck: 300 }); } }, // it steers a little after you while it revs: step off late, not early. From phase two its gunner lobs onto both sides of the lane a beat after: the first sidestep lands you in one, so step again (or step long)
-        moves: [{ at: 'land', T: 0.8, to: (c, U, k) => k.along(U.strikes && U.strikes[0] ? U.strikes[0].a : c.b.heading, U.ramLen || 20) }],
-        // it ran out of road: it has hit something it could not push through
-        // a wall hit stuns it; the second one cracks its front plate (the wall does the damage, from in front, through the plate)
+        name: ['Coming through!', 'RAMMING'], tip: ['Step off the wide stripe. Stand in front of a tall building wall first and it bonks its own nose!', 'Sidestep the wide lane. Bait it into a tall building wall to stun it and crack its glacis.'],
+        tier: 'major', share: 0.28, wind: 2.05, recover: 1.5, cd: 5.5, face: false, parry: true, cue: ['charge', 0.68],
+        when: (c) => c.dist > 8 && c.dist < 34 && !(c.b.trackT > 0) && Math.abs(Math.atan2(Math.sin(c.ang - (c.b.heading ?? 0)), Math.cos(c.ang - (c.b.heading ?? 0)))) < (c.phase >= 2 ? 0.72 : 0.55), weight: (c) => (c.phase >= 2 ? 4.2 : 3),
+        marks(c, k) {
+          const h = c.b.heading ?? c.b.aim ?? 0, p = k.along(h, 28, 2.8), len = Math.hypot(p.x - c.b.x, p.z - c.b.z);
+          if (c.K.cur) c.K.cur.ramLen = len;
+          k.lane({ x: c.b.x, z: c.b.z, a: h, len: len + 6, wid: 8.6, track: { turn: c.phase >= 2 ? 0.55 : 0.38, lock: 0.55 }, push: 20, wreck: 1400, shake: 0.65, sound: 'dash' });
+          if (c.phase >= 1) { const nx = Math.cos(h), nz = -Math.sin(h); for (const s of [1, -1]) k.circle({ x: c.pl.x + nx * s * 7.2, z: c.pl.z + nz * s * 7.2, r: 3.3, at: 0.52, lob: true, boom: true, wreck: 400 }); }
+        },
+        moves: [{ at: 'land', T: 0.76, to: (c, U, k) => { if (c.phase >= 2) c.b._trailOn = 0.85; return k.along(U.strikes && U.strikes[0] ? U.strikes[0].a : (c.b.heading ?? 0), U.ramLen || 24, 2.8); } }],
         end(c, k) {
-          const U = c.K.cur; if (!(U && U.ramLen < 19)) return;
-          c.b.exposedT = 3.2; k.stagger(0.7); k.say(['Dizzy!', 'IMPACT // STUNNED']); c.g.fx.shake(0.6);
+          const U = c.K.cur; if (!(U && U.ramLen < 21)) return;
+          c.b.exposedT = 3.2; k.stagger(0.75); k.say(['Dizzy!', 'WALL IMPACT // STUNNED']); c.g.fx.shake(0.75);
           c.b.wallHits = (c.b.wallHits || 0) + 1;
           const P = c.K.parts.find((p) => p.id === 'plow');
-          if (c.b.wallHits >= 2 && P && P.alive) { P.hp = Math.min(P.hp, 1); const h = c.b.heading || 0, r = (c.b.radius || 2) + 1; c.b.takeDamage(40, { x: c.b.x + Math.sin(h) * r, z: c.b.z + Math.cos(h) * r, kind: 'blast' }); }
+          if (c.b.wallHits >= 2 && P && P.alive) { P.hp = Math.min(P.hp, 1); const h = c.b.heading || 0, r = (c.b.radius || 5) + 1; c.b.takeDamage(60, { x: c.b.x + Math.sin(h) * r, z: c.b.z + Math.cos(h) * r, kind: 'blast' }); }
         },
-        then: { id: 'ram', gap: 0.6, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.4 }, // overdrive: it comes straight back
-        held: { mul: 1.45, chance: 0.4, mix: 1, phase: 1 }, // it revs longer and keeps steering: whoever steps off on the usual beat is followed (wait for the lock)
+        then: { id: 'ram', gap: 0.48, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.55 },
+        held: { mul: 1.4, chance: 0.4, mix: 1, phase: 1 },
       },
       barrage: {
-        name: ['Serving three!', 'TRIPLE BARRAGE'], tip: ['Stand between two of the stripes.', 'Stand in a gap between the lanes. Held: the gaps are struck next, so step into a spent lane.'],
-        tier: 'major', share: 0.28, wind: 1.85, recover: 1.5, cd: 7, face: false, cue: ['charge', 1.1], // (0.2 -> 0.25: its main gun; the crawler was the easiest fight for a reader)
-        when: (c) => c.dist > 7 && !c.cover, weight: (c) => (c.far ? 3 : 2),
-        // the turret keeps laying on you until the last moment: the whole fan slides with you, gaps and all, then stops (the
-        // plain one only: the held one's gaps must stay where they were drawn)
-        marks(c, k) { const tr = c.K.cur && c.K.cur.held ? {} : { chase: { lock: 0.5 } }; for (const o of [-0.36, 0, 0.36]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 32, wid: 3.6, push: 6, wreck: 300, shake: 0.3, sound: 'cannon', ...tr }); if (c.K.cur && c.K.cur.held) for (const o of [-0.18, 0.18]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 32, wid: 2.8, at: 0.85, push: 6, wreck: 300, sound: 'cannon' }); },
+        name: ['Serving five!', 'SIEGE BARRAGE'], tip: ['Stand between the stripes, then step onto one that has already gone off before the gaps fill in.', 'Stand in a lane gap; in Berserk or Held, step into a spent lane before the secondary gap-cutters land.'],
+        tier: 'major', share: 0.24, wind: 1.8, recover: 1.4, cd: 6.5, face: false, cue: ['charge', 1.1],
+        when: (c) => c.dist > 8 && !c.cover, weight: (c) => (c.far ? 3.2 : 2.2),
+        marks(c, k) {
+          const twoWave = (c.K.cur && c.K.cur.held) || c.phase >= 2, tr = twoWave ? {} : { chase: { lock: 0.55 } };
+          for (const o of [-0.44, 0, 0.44]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 38, wid: 3.4, push: 8, wreck: 450, shake: 0.35, sound: 'cannon', ...tr });
+          if (twoWave) for (const o of [-0.22, 0.22]) k.lane({ x: c.b.x, z: c.b.z, a: c.ang + o, len: 38, wid: 2.7, at: 0.85 * slowK(c), push: 8, wreck: 450, sound: 'cannon' });
+        },
         held: { mul: 1.15, chance: 0.45, mix: 1, phase: 1 },
-        then: { id: 'dumplings', gap: 0.45, mix: 1, phase: 1, when: (c) => c.rand(0, 1) < 0.5 }, // from phase two the mortars follow you out of the gap
-        feint: { into: 'dumplings', at: 0.5, chance: 0.35, mix: 2 }, // Spicy: the turret lays on, then the mortars come instead
-      },
-      // phase two on: it drops a trail of charges behind it, so the soft rear has to be earned, not camped
-      crumbs: {
-        name: ['Crumbs!', 'MINE TRAIL'], tip: ['It leaves little parcels behind it: step out of the plates before they pop, then go back in.', 'It drops charges behind it. Leave the circles before they blow, then retake the rear.'],
-        tier: 'minor', share: 0.14, wind: 1.4, recover: 1.0, cd: 9, face: false, cue: ['beep', 0.8],
-        when: (c) => c.phase >= 1 && (c.behind || c.dist < 12), weight: 3,
-        marks(c, k) { const h = (c.b.heading ?? c.b.aim ?? 0) + PI, sx = Math.sin(h), sz = Math.cos(h); for (let i = 0; i < 5; i++) { const d = 4 + i * 2.6, s = i ? (i % 2 ? 2.4 : -2.4) : 0; k.circle({ x: c.b.x + sx * d + sz * s, z: c.b.z + sz * d - sx * s, r: 3.2, at: i * 0.18, boom: true, wreck: 300 }); } },
+        then: { id: 'mire', gap: 0.4, mix: 1, phase: 2, when: (c) => c.rand(0, 1) < 0.45 },
+        feint: { into: 'dumplings', at: 0.5, chance: 0.35, mix: 2 },
       },
       dumplings: {
-        name: ['Dumplings away!', 'MORTARS'], tip: ['Keep walking: each one lands where you were.', 'Three rounds, each on your position. Keep moving.'],
-        tier: 'minor', share: 0.12, wind: 1.3, recover: 1.0, cd: 7, face: false, hold: false, cue: ['mortar', 0.9],
-        weight: (c) => (c.cover ? 6 : 1.5),
-        marks(c, k) { for (let i = 0; i < 3; i++) k.circle({ x: c.pl.x + (c.pl.vx || 0) * 0.5 * i, z: c.pl.z + (c.pl.vz || 0) * 0.5 * i, r: 4.4, at: i * 0.45, lob: true, boom: true, wreck: 300, chase: { lock: 0.55 + i * 0.45, k: 0.5 } }); }, // each one drifts half as far as you walk until just before it lands: move at the last moment, not early
+        name: ['Dumplings away!', 'RAPID MORTARS'], tip: ['Keep walking: each bowl lands where you were heading, and extra bowls fall once the lid blows.', 'Mortar rounds lead your movement. Keep moving; Berserk increases the volley to five shells.'],
+        tier: 'minor', share: 0.12, wind: 1.3, recover: 0.9, cd: 6.5, face: false, hold: false, cue: ['mortar', 0.9],
+        weight: (c) => (c.cover ? 5.5 : 1.6),
+        marks(c, k) {
+          const n = c.phase >= 2 ? 5 : 3, step = c.phase >= 2 ? 0.36 : 0.45;
+          for (let i = 0; i < n; i++) k.circle({ x: c.pl.x + (c.pl.vx || 0) * 0.5 * i, z: c.pl.z + (c.pl.vz || 0) * 0.5 * i, r: 4.4, at: i * step, lob: true, boom: true, wreck: 350, chase: { lock: 0.55 + i * step, k: 0.5 } });
+        },
       },
       reverse: {
-        name: ['Backing up!', 'REVERSE'], tip: ['Do not stand right behind it: step to one side and its wheels are in reach.', 'It backs down the lane. Sidestep: a track is then beside you.'],
-        tier: 'major', share: 0.25, wind: 1.8, recover: 1.7, cd: 8, face: false, cue: ['beep', 0.5],
-        when: (c) => c.behind && c.dist < 14 && !(c.b.trackT > 0), weight: 6,
-        marks(c, k) { k.lane({ x: c.b.x, z: c.b.z, a: c.b.heading + PI, len: 16, wid: 5.6, push: 14, wreck: 500, shake: 0.4, sound: 'dash' }); },
-        moves: [{ at: 'land', T: 0.7, to: (c, U, k) => k.along(c.b.heading + PI, 11) }],
+        name: ['Backing up!', 'REVERSE CRUSH'], tip: ['Step wide to the side when it backs up — later on it spills popping parcels behind its tail too!', 'Reverses down a wide lane and scatters charges behind its tail. Step wide to flank a track.'],
+        tier: 'major', share: 0.24, wind: 1.8, recover: 1.6, cd: 7.5, face: false, cue: ['beep', 0.5],
+        when: (c) => (c.behind && c.dist < 17 && !(c.b.trackT > 0)) || (c.phase >= 1 && c.behind && c.dist < 15), weight: 5.5,
+        marks(c, k) {
+          const h = (c.b.heading ?? c.b.aim ?? 0) + PI, sx = Math.sin(h), sz = Math.cos(h);
+          if (!(c.b.trackT > 0)) k.lane({ x: c.b.x, z: c.b.z, a: h, len: 20, wid: 8.6, push: 18, wreck: 900, shake: 0.5, sound: 'dash' });
+          if (c.phase >= 1) for (let i = 0; i < 5; i++) { const d = 7.4 + i * 2.8, s = i ? (i % 2 ? 3.4 : -3.4) : 0; k.circle({ x: c.b.x + sx * d + sz * s, z: c.b.z + sz * d - sx * s, r: 3.4, at: 0.15 + i * 0.16, lob: true, boom: true, wreck: 350 }); }
+        },
+        moves: [{ at: 'land', T: 0.68, to: (c, U, k) => (c.b.trackT > 0 ? { x: c.b.x, z: c.b.z } : k.along((c.b.heading ?? 0) + PI, 13, 2.8)) }],
       },
       sweep: {
-        name: ['Round of drinks!', 'TURRET SWEEP'], tip: ['It goes round in steps: cross behind the last one, or get something solid in the way.', 'The turret sweeps in five steps. Cross behind the sweep or break line of sight.'],
-        tier: 'major', share: 0.25, wind: 1.8, recover: 1.8, cd: 11, face: false, cue: ['charge', 1.3],
-        when: (c) => c.dist < 24, weight: 1.6,
-        marks(c, k) { const dir = c.K.cur && c.K.cur.held ? -1 : 1; for (let i = 0; i < 5; i++) k.cone({ x: c.b.x, z: c.b.z, a: c.ang + dir * (i - 2) * 0.62, r: 24, half: 0.33, at: i * 0.55, los: true, wreck: 300, shake: 0.2, sound: 'cannon' }); },
-        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 }, // the held one goes round the other way
+        name: ['Round of drinks!', 'TURRET SWEEP'], tip: ['It turns in five wide slices: cross behind the last slice, or tuck behind a tall wall.', 'The twin turret sweeps five wide sectors. Cross behind the sweep or break line of sight.'],
+        tier: 'major', share: 0.24, wind: 1.8, recover: 1.6, cd: 9.5, face: false, cue: ['charge', 1.3],
+        when: (c) => c.dist < 28, weight: (c) => (c.b.trackT > 0 ? 4.5 : 1.8),
+        marks(c, k) {
+          const dir = c.K.cur && c.K.cur.held ? -1 : 1, step = c.phase >= 2 ? 0.44 : 0.54;
+          for (let i = 0; i < 5; i++) k.cone({ x: c.b.x, z: c.b.z, a: c.ang + dir * (i - 2) * 0.62, r: 28, half: 0.34, at: i * step, los: true, wreck: 450, shake: 0.25, sound: 'cannon' });
+        },
+        held: { mul: 1.2, chance: 0.4, mix: 1, phase: 1 },
         feint: { into: 'barrage', at: 0.5, chance: 0.35, mix: 2, phase: 1 },
-        then: { id: 'crumbs', gap: 0.2, mix: 1, phase: 1, when: (c) => c.behind || c.dist < 12 }, // crossfire: whoever crossed behind the sweep finds the mine trail laid there
+        then: { id: 'reverse', gap: 0.25, mix: 1, phase: 1, when: (c) => c.behind && c.dist < 15 },
       },
-      // The ultimate. The whole street except the ground against its own hull, inside its guns' reach. Two answers: get
-      // in against its flank while the stabilisers go down, or hurt it enough to break the channel.
+      grind: {
+        name: ['Lazy Susan!!', 'PIVOT GRIND'], tip: ['It spins its whole giant tray round on the spot! Step right out past the rim before it whips round.', 'Locks one track and whips its entire 13 m chassis 360 degrees. Clear the circle before it spins.'],
+        tier: 'major', share: 0.27, wind: 1.9, recover: 1.65, cd: 9, face: false, cue: ['charge', 0.55],
+        when: (c) => c.phase >= 2 && (c.behind || c.dist < 13.5) && !(c.b.trackT > 0), weight: (c) => (c.behind ? 6.5 : 3.5),
+        marks(c, k) {
+          k.circle({ x: c.b.x, z: c.b.z, r: 11.8, follow: true, push: 24, wreck: 1400, shake: 0.7, sound: 'clank' });
+          const a0 = c.b.heading ?? c.ang;
+          for (let i = 0; i < 4; i++) { const a = a0 + i * (PI / 2) + 0.4; k.circle({ x: c.b.x + Math.sin(a) * 14.8, z: c.b.z + Math.cos(a) * 14.8, r: 3.5, at: 0.38, lob: true, boom: true, zone: { type: 'slow', t: 6 }, zr: 3.4 }); }
+        },
+        land(c) {
+          c.b._spinDur = 0.72; c.b._spinT = 0.72; c.b._spinFrom = c.b.heading ?? 0;
+          c.b._spinDir = c.K.cur && c.K.cur.held ? -1 : 1;
+        },
+        held: { mul: 1.25, chance: 0.35, mix: 1, phase: 2 },
+      },
+      // Berserk crowd-control salvo: five slow-arcing heavy shells that shove on impact and blanket the street in snaring + pulling fields.
+      mire: {
+        name: ['Sticky glaze salvo!', 'STASIS MORTAR SALVO'], tip: ['High, slow bowls of sticky treacle! Walk clear before they splash — the puddles tug and glue your boots to the cobbles!', 'Slow high-arc mortar salvo. Clear the impact zones: each shell shoves and leaves a wide snaring stasis field.'],
+        tier: 'major', share: 0.21, wind: 2.25, recover: 1.4, cd: 10, face: false, hold: false, cue: ['mortar', 0.58],
+        when: (c) => c.phase >= 2, weight: (c) => (c.far || c.cover ? 4.8 : 3.4),
+        marks(c, k) {
+          const lx = c.pl.x + (c.pl.vx || 0) * 0.75, lz = c.pl.z + (c.pl.vz || 0) * 0.75, a0 = c.ang + 0.35;
+          for (let i = 0; i < 5; i++) {
+            const a = a0 + (i - 1) * (PI / 2), rad = i === 0 ? 0 : 7.4;
+            const tx = lx + (i === 0 ? 0 : Math.cos(a) * rad), tz = lz + (i === 0 ? 0 : Math.sin(a) * rad);
+            k.circle({
+              x: tx, z: tz, r: i === 0 ? 5.2 : 4.5, at: i * 0.28, lob: true, push: 13, wreck: 400,
+              zone: { type: 'snare', t: 8.5 }, zr: i === 0 ? 5.0 : 4.3, shake: 0.3, sound: i === 0 ? 'plasma' : undefined,
+              chase: i === 0 ? { lock: 0.75, k: 0.4 } : undefined,
+              onLand(c2, o2, k2) {
+                if (i === 0) k2.zone({ x: o2.x, z: o2.z, r: 5.4, t: 3.2, type: 'pull', both: true });
+                if (c2.g.fx && c2.g.fx.ring) c2.g.fx.ring(o2.x, o2.z, o2.r, 0.6, 0.55, c2.g.horror ? 0xe050ff : 0xffb84a, 2.2, 0.12, false);
+              },
+            });
+          }
+        },
+        tick(c, k, dt) {
+          const U = c.K.cur, fx = c.g && c.g.fx; if (!U || !fx || !fx.glow) return;
+          if ((U._arcT = (U._arcT || 0) - dt) > 0) return;
+          U._arcT = 0.055;
+          const col = c.g.horror ? 0x9ae8ff : 0xffb84a, by = c.b.gy || 0;
+          for (let i = 0; i < U.strikes.length; i++) {
+            const o = U.strikes[i]; if (o.dead || !(o.t > 0 && o.T > 0.2)) continue;
+            const u = 1 - o.t / o.T;
+            fx.glow.spawn(c.b.x + (o.x - c.b.x) * u, by + 4.8 * (1 - u) + Math.sin(u * PI) * 11.5, c.b.z + (o.z - c.b.z) * u, 0, -1.2, 0, 0.34, 0.28, 0.06, 0xffffff, col, 0, 0, 0, 2.4);
+          }
+        },
+        then: { id: 'ram', gap: 0.35, mix: 1, phase: 2, when: (c) => c.dist < 32 && !(c.b.trackT > 0) && c.rand(0, 1) < 0.65 },
+      },
+      // The ultimate. The whole street except the ground tight against its 2x hull.
       salvo: {
-        name: ['Last orders!!', 'SIEGE SALVO'], tip: ['Run in and stand right against its side, or stop it before it serves.', 'Stand against its hull inside the blue ring, or break the channel with damage.'],
-        tier: 'ultimate', share: 0.5, wind: 3.2, recover: 3.0, cd: 40, face: false, cue: ['warn3', 0.8], channel: { break: 0.035 },
-        when: (c) => c.phase >= 2, weight: 1.2,
-        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 40, holes: [{ x: c.b.x, z: c.b.z, r: 8 }], lob: true, push: 10, wreck: 700, shake: 0.8, sound: 'explode' }); },
+        name: ['Last orders!!', 'SIEGE SALVO'], tip: ['Hustle right in against its giant side wheels inside the safe blue ring, or pour servings in to stop the whistle!', 'Stand tight against its flank inside the 11.6 m blue ring, or deal burst damage to break the channel.'],
+        tier: 'ultimate', share: 0.52, wind: 3.3, recover: 2.8, cd: 36, face: false, cue: ['warn3', 0.75], channel: { break: 0.012 },
+        when: (c) => c.phase >= 3, weight: 1.5,
+        marks(c, k) { k.circle({ x: c.b.x, z: c.b.z, r: 44, holes: [{ x: c.b.x, z: c.b.z, r: 11.6 }], lob: true, push: 14, wreck: 900, shake: 0.9, sound: 'explode' }); },
       },
     },
   },

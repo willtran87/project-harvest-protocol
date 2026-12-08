@@ -89,7 +89,7 @@ export class BuildScreen {
   constructor(ui) {
     this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
     this.list = /** @type {any[]} */ ([]); this.rg = /** @type {any} */ (null);
-    this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0;
+    this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0; this._growHov = ''; this._idleSheetH = 0;
     setTimeout(() => warmThumbRenderer(), 0);
     window.addEventListener('pointerdown', () => { this._pressing = true; this._actAt = performance.now(); }, { passive: true });
     const release = () => { this._pressing = false; };
@@ -846,8 +846,9 @@ export class BuildScreen {
     if (Math.abs((cur.backCdMul || 1) - 1) > 1e-6) tal.push(tr(L('Pack wait', 'Back unit cooldown'), `×${cur.backCdMul.toFixed(2)}`));
 
     const word = (v, lo, hi, a, b, c) => (v < lo ? a : v > hi ? c : b);
-    const read = [word(cur.armor, 1000, 1500, L('Light', 'Light'), L('Solid', 'Solid'), L('Sturdy', 'Tough')), word(cur.speed, 7.5, 10, L('slow', 'slow'), L('steady', 'steady'), L('nippy', 'fast')),
-      word(cur.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(cur.dpsL + cur.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower')), ...(cur.def && cur.def.type ? [DEF_TEXT[cur.def.type].build[ti].toLowerCase()] : [])].join(', ');
+    const readSrc = prop ? cur : base;
+    const read = [word(readSrc.armor, 1000, 1500, L('Light', 'Light'), L('Solid', 'Solid'), L('Sturdy', 'Tough')), word(readSrc.speed, 7.5, 10, L('slow', 'slow'), L('steady', 'steady'), L('nippy', 'fast')),
+      word(readSrc.reach, 18, 34, L('short reach', 'short range'), L('middling reach', 'mid range'), L('long reach', 'long range')), word(readSrc.dpsL + readSrc.dpsR, 200, 330, L('gentle servings', 'light firepower'), L('fair servings', 'fair firepower'), L('big servings', 'heavy firepower')), ...(readSrc.def && readSrc.def.type ? [DEF_TEXT[readSrc.def.type].build[ti].toLowerCase()] : [])].join(', ');
     if (cur.def && cur.def.type) tal.push(tr(DEF_TEXT[cur.def.type].build[ti], DEF_TEXT[cur.def.type].d[ti], true));
     if (resLine(cur, ti)) tal.push(tr(L('Shrugs off', 'Resists'), resLine(cur, ti).replace(/^[^:]*: /, '')));
     const grp = groupOf(slot || 'head');
@@ -874,14 +875,16 @@ export class BuildScreen {
       } else {
         cmpBar = `<div class="scmp"><span class="pv">${held ? L('Held', 'SELECTED') : L('Trying', 'PREVIEW')}</span><span>${pv.replacedName ? `<s>${esc(pv.replacedName)}</s> → ` : '+ '}<b>${esc(pvItem.name)}</b></span>${clr}</div>`;
       }
-      const imp = summarizeTradeoffs(s, slot, pvItem, base, cur, pv.droppedExts, ti, voc);
-      if (imp.abilityDiff.length) {
-        const dRows = imp.abilityDiff.slice(0, 4).map((d) => `<div class="trait ${d.dir}"><b>${d.dir === 'up' ? '+' : '−'} ${esc(d.title)}</b> <span>${esc(d.detail)}</span></div>`).join('');
-        diffBlk = `<div class="sblk sdiff"><h4>${L('Passives & sets', 'Passives & sets')}</h4>${dRows}</div>`;
+      if (pv.mode !== 'grow') {
+        const imp = summarizeTradeoffs(s, slot, pvItem, base, cur, pv.droppedExts, ti, voc);
+        if (imp.abilityDiff.length) {
+          const dRows = imp.abilityDiff.slice(0, 4).map((d) => `<div class="trait ${d.dir}"><b>${d.dir === 'up' ? '+' : '−'} ${esc(d.title)}</b> <span>${esc(d.detail)}</span></div>`).join('');
+          diffBlk = `<div class="sblk sdiff"><h4>${L('Passives & sets', 'Passives & sets')}</h4>${dRows}</div>`;
+        }
       }
     }
 
-    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>${cmpBar}`;
+    const head = `<h3 class="h"><span>${esc(w('frame'))}</span>${ti ? '' : `<button class="fbtn pl ${plain ? 'on' : ''}" data-b="plain" data-tip="Show the plain name under each of the kitchen's own (Health is Hull, Pep is Energy, and so on).">Aa<span class="lg"> ${plain ? 'Plain names on' : 'Plain names'}</span><span class="sm">${plain ? ' on' : ''}</span></button>`}</h3><div class="slead${cmpBar ? ' has-cmp' : ''}"><div class="bread">${prop ? `<span class="pv">${L('suggested', 'SUGGESTED')}</span> ` : ''}${esc(read[0].toUpperCase() + read.slice(1))}.</div>${cmpBar}</div>`;
     const setsBlk = sets.length ? `<div class="sblk ssets"><h4>${L('Sets', 'Sets')}</h4>${sets.join('')}</div>` : '';
     const traits = tal.length ? `<div class="sblk"><h4>${L('Talents', 'Talents')}</h4>${tal.join('')}</div>` : '';
     const capB = `<div class="sblk capb"><h4>${L('Room to spare', 'Capacity')}</h4>${CAPS.map(cap).join('')}</div>${grp === 'style' ? '' : setsBlk}`;
@@ -922,9 +925,15 @@ export class BuildScreen {
       sheetAny._hpMarked = false;
     }
     sheet.classList.toggle('trying', changed);
+    if (!this._growHov) {
+      this._idleSheetH = !changed && sheet.classList.contains('mini') ? sheet.getBoundingClientRect().height : 0;
+      if (sheet.style.minHeight) sheet.style.minHeight = '';
+    } else if (this._idleSheetH > 0 && sheet.classList.contains('mini')) {
+      sheet.style.minHeight = this._idleSheetH + 'px';
+    }
     const tb = /** @type {any} */ (document.getElementById('btabs'));
     if (tb) {
-      const tbHide = changed || B.hide, tbHtml = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`;
+      const tbHide = (changed && !this._growHov) || B.hide, tbHtml = `<b>${ti ? 'T.A.B.S.' : 'Tabs'}</b> ${esc(say)}`;
       tb.classList.toggle('hidden', tbHide);
       if (tb._hpHtml !== tbHtml) { tb._hpHtml = tbHtml; tb.innerHTML = tbHtml; }
     }

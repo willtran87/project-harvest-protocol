@@ -53,7 +53,7 @@ const KSPEC = {
   ram: { len: 4.6, wid: 2.3, hgt: 1.5, wheels: 4, wheelR: 0.52, cab: true, driver: true, style: 'box' },
   van: { len: 4.6, wid: 2.3, hgt: 2.0, wheels: 4, cab: true, driver: true, style: 'box' },
 };
-export function buildHostile(kind, pal, P, W, mat) {
+export function buildHostile(kind, pal, P, W, mat, isBoss = false) {
   if (kind === 'gunship') return buildGunship(pal, W, mat);
   MAT = mat;
   const A = W ? lift(pal.A, 1.5) : pal.A, B = pal.B, M = W ? lift(pal.M, 1.5) : pal.M, D = W ? 0x3a3e46 : 0x6a5a55, L = W ? 0x9aa2b0 : 0xfff6dc, G = W ? CH : 0xffe9a0, H2 = Math.PI / 2;
@@ -64,6 +64,12 @@ export function buildHostile(kind, pal, P, W, mat) {
       b.tbox(A, Wd, 1.4, 1.8, 0.85, 0.3, 0, f + 0.75, Ln / 2 + 0.6, 0, 0, 0, 0, -0.5); b.cbox(M, Wd * 0.76, 0.9, Ln * 0.5, 0, top + 0.45, -0.4, 0.12); // raked glacis, upper deck
       b.cbox(D, 2.2, 0.9, 0.7, 0, f + 0.6, -Ln / 2 - 0.2, 0.06); for (const s of [-1, 1]) b.gcyl(W ? 0xff6a20 : 0xffd84a, 2.2, 0.3, 0.3, 0.5, 8, s * 0.6, f + 0.6, -Ln / 2 - 0.6, H2); // exhausts: the soft rear
       if (W) { b.box(0xffd020, Wd * 1.01, 0.2, 0.5, 0, f + 0.2, Ln / 2 + 0.2); for (const s of [-1, 1]) b.gbox(G, 1.6, 0.1, 0.24, 2.4, s * Wd * 0.385, top + 0.6, -0.4); } else { b.cyl(0xfff6dc, 1.5, 1.6, 0.3, 14, 0, top + 1.05, -0.4); b.cyl(B, 1.1, 1.2, 0.3, 14, 0, top + 1.35, -0.4); b.ball(0xff5a6a, 0.3, 1, 0, top + 1.75, -0.4); }
+      if (isBoss) {
+        for (const s of [-1, 1]) {
+          b.cbox(W ? D : B, 0.34, 0.68, Ln * 0.82, s * (Wd * 0.5 + 0.14), f + 0.42, 0.05, 0.05);
+          b.tbox(W ? 0xffd020 : 0xfff6dc, 0.38, 0.48, 0.72, 0.5, 0.35, s * Wd * 0.34, f + 0.36, Ln / 2 + 1.35, 0, 0, 0, 0, -0.4);
+        }
+      }
     } else if (kind === 'relay') { b.cbox(D, 1.5, 0.5, 1.5, 0, f + Hh * 0.3 + 0.3, -1.2, 0.08); for (const s of [-1, 1]) b.gbox(G, 1.8, 0.08, 0.2, 2.0, s * (Wd / 2 + 0.02), f + Hh * 0.2, -1.0); }
     else if (kind === 'harvest') {
       if (W) { for (const s of [-1, 1]) { b.cyl(D, 0.2, 0.2, 1.6, 6, s * 1.3, top + 0.7, -Ln * 0.4); b.gbox(0xd0f040, 1.6, 0.1, 0.9, 0.5, s * (Wd / 2 + 0.03), f + Hh * 0.5, -0.8); } }
@@ -106,35 +112,77 @@ export function buildHostile(kind, pal, P, W, mat) {
     }
     for (let k = 0; k < 5; k++) q.box(W ? (k % 2 ? 0xffd020 : 0x16181c) : L, d.W * 0.72, 0.065, 0.18, 0, 0.22 + k * 0.28, 0);
   }, 0, f + 0.05, -d.L / 2 - 0.12);
-  if (kind === 'crawler') parts.turret = part((q) => {
-    if (W) {
-      q.tbox(M, 1.85, 0.82, 2.1, 0.82, 0.86, 0, 0.41, -0.05);
-      q.cbox(D, 0.86, 0.56, 0.62, 0, 0.46, 1.12, 0.08);
-      q.cyl(D, 0.23, 0.29, 2.85, 10, 0, 0.5, 2.15, H2);
-      q.cyl(L, 0.11, 0.11, 1.5, 6, 0, 0.76, 1.75, H2);
-      q.cbox(0xffd020, 0.58, 0.46, 0.52, 0, 0.5, 3.55, 0.06);
-      for (const s of [-1, 1]) {
-        q.box(0x14161a, 0.08, 0.24, 0.22, s * 0.27, 0.5, 3.55);
-        for (let k = 0; k < 2; k++) q.cyl(D, 0.07, 0.07, 0.34, 6, s * 0.92, 0.56 + k * 0.16, 0.45, H2 - 0.35, s * 0.25, 0);
+  if (kind === 'crawler') {
+    parts.turret = part((q) => {
+      if (W) {
+        q.tbox(M, isBoss ? 2.15 : 1.85, isBoss ? 0.96 : 0.82, isBoss ? 2.35 : 2.1, 0.82, 0.86, 0, 0.44, -0.05);
+        q.cbox(D, isBoss ? 1.18 : 0.86, 0.58, 0.64, 0, 0.48, 1.15, 0.08);
+        if (isBoss) {
+          for (const s of [-0.36, 0.36]) {
+            q.cyl(D, 0.2, 0.26, 3.05, 10, s, 0.5, 2.22, H2);
+            q.cbox(0xffd020, 0.38, 0.42, 0.48, s, 0.5, 3.68, 0.05);
+          }
+          q.cyl(D, 0.34, 0.4, 1.05, 10, 0, 1.12, -0.35, H2 - 0.72);
+          q.gtorus(0x7ae8ff, 2.0, 0.34, 0.045, 0, 1.46, 0.0, 0.85, 0, 0, 10);
+        } else {
+          q.cyl(D, 0.23, 0.29, 2.85, 10, 0, 0.5, 2.15, H2);
+          q.cbox(0xffd020, 0.58, 0.46, 0.52, 0, 0.5, 3.55, 0.06);
+        }
+        q.cyl(L, 0.11, 0.11, 1.5, 6, 0, 0.78, 1.75, H2);
+        for (const s of [-1, 1]) {
+          if (!isBoss) q.box(0x14161a, 0.08, 0.24, 0.22, s * 0.27, 0.5, 3.55);
+          for (let k = 0; k < 2; k++) q.cyl(D, 0.07, 0.07, 0.34, 6, s * (isBoss ? 1.06 : 0.92), 0.56 + k * 0.16, 0.45, H2 - 0.35, s * 0.25, 0);
+        }
+        q.cyl(D, 0.38, 0.42, 0.2, 10, -0.42, 0.96, -0.25);
+        q.gbox(G, 2.0, 0.34, 0.14, 0.26, 0.46, 0.96, 0.38);
+        q.cbox(D, 1.4, 0.36, 0.42, 0, 0.52, -1.25, 0.04);
+      } else {
+        q.cyl(0xfff6dc, isBoss ? 1.02 : 0.84, isBoss ? 1.12 : 0.94, 0.62, 14, 0, 0.32, 0.28);
+        q.torus(0xffd84a, isBoss ? 1.04 : 0.86, 0.06, 0, 0.6, 0.28, H2, 0, 0, 14);
+        q.ball(0xffffff, isBoss ? 0.74 : 0.62, 1, 0, 0.8, 0.28, 1, 0.65, 1);
+        q.ball(0xd8442f, 0.18, 1, 0, 1.24, 0.28);
+        for (const s of [-1, 1]) {
+          q.cyl(B, 0.24, 0.24, 0.52, 10, s * (isBoss ? 0.9 : 0.76), 0.44, 0.2, 0, 0, H2);
+          q.cyl(0xffd84a, 0.07, 0.07, 1.2, 6, s * 0.46, 0.64, 1.28, H2);
+        }
+        if (isBoss) {
+          for (const s of [-0.34, 0.34]) {
+            q.cyl(0xffd84a, 0.19, 0.28, 2.7, 12, s, 0.5, 2.02, H2);
+            q.cone(0xfff6dc, 0.32, 0.48, 10, s, 0.5, 3.5, H2);
+          }
+          q.cyl(0x9a6a34, 0.34, 0.4, 0.72, 12, 0, 1.18, -0.32, H2 - 0.78);
+          q.torus(0xffd84a, 0.35, 0.05, 0, 1.44, -0.06, 0.78, 0, 0, 12);
+        } else {
+          q.cyl(0xffd84a, 0.24, 0.36, 2.55, 12, 0, 0.48, 1.95, H2);
+          for (const z of [1.15, 1.75, 2.35]) q.torus(B, 0.31 - (z - 1.15) * 0.03, 0.045, 0, 0.48, z, 0, 0, 0, 10);
+          q.cone(0xfff6dc, 0.4, 0.56, 10, 0, 0.48, 3.4, H2);
+          q.torus(B, 0.36, 0.05, 0, 0.48, 3.16, 0, 0, 0, 10);
+        }
       }
-      q.cyl(D, 0.38, 0.42, 0.2, 10, -0.42, 0.9, -0.25);
-      q.gbox(G, 2.0, 0.34, 0.14, 0.26, 0.46, 0.92, 0.38);
-      q.cbox(D, 1.4, 0.36, 0.42, 0, 0.52, -1.25, 0.04);
-    } else {
-      q.cyl(0xfff6dc, 0.84, 0.94, 0.58, 14, 0, 0.32, 0.28);
-      q.torus(0xffd84a, 0.86, 0.06, 0, 0.58, 0.28, H2, 0, 0, 14);
-      q.ball(0xffffff, 0.62, 1, 0, 0.76, 0.28, 1, 0.65, 1);
-      q.ball(0xd8442f, 0.16, 1, 0, 1.18, 0.28);
-      for (const s of [-1, 1]) {
-        q.cyl(B, 0.24, 0.24, 0.52, 10, s * 0.76, 0.44, 0.2, 0, 0, H2);
-        q.cyl(0xffd84a, 0.07, 0.07, 1.2, 6, s * 0.42, 0.64, 1.28, H2);
-      }
-      q.cyl(0xffd84a, 0.24, 0.36, 2.55, 12, 0, 0.48, 1.95, H2);
-      for (const z of [1.15, 1.75, 2.35]) q.torus(B, 0.31 - (z - 1.15) * 0.03, 0.045, 0, 0.48, z, 0, 0, 0, 10);
-      q.cone(0xfff6dc, 0.4, 0.56, 10, 0, 0.48, 3.4, H2);
-      q.torus(B, 0.36, 0.05, 0, 0.48, 3.16, 0, 0, 0, 10);
+    }, 0, top + 0.9, 0.2);
+    if (isBoss) {
+      parts.governor = part((q) => {
+        if (W) {
+          q.cyl(D, 0.72, 0.86, 0.46, 10, 0, 0.23, 0);
+          q.cbox(0xffd020, 0.95, 0.18, 0.95, 0, 0.5, 0, 0.04);
+          q.gcyl(0x4affc8, 2.0, 0.46, 0.46, 0.16, 10, 0, 0.36, 0);
+        } else {
+          q.cyl(0xfff6dc, 0.85, 0.98, 0.36, 14, 0, 0.18, 0);
+          q.cone(B, 0.92, 0.44, 14, 0, 0.56, 0);
+          q.ball(0xffd84a, 0.18, 1, 0, 0.84, 0);
+        }
+      }, 0, top + 0.88, -1.65);
+      parts.berserkGlow = part((q) => {
+        const col = W ? 0xff3b1a : 0xff6a2a;
+        q.gcyl(col, 2.8, 0.62, 0.72, 0.36, 10, 0, 0.18, -1.65);
+        for (const s of [-1, 1]) {
+          q.gbox(col, 2.6, 0.16, 0.36, 2.6, s * d.W * 0.39, 0.14, -0.45);
+          q.gcyl(col, 2.6, 0.22, 0.26, 0.62, 8, s * 0.88, 0.32, -1.7, -0.25, 0, s * -0.22);
+        }
+      }, 0, top + 0.62, 0);
+      parts.berserkGlow.visible = false;
     }
-  }, 0, top + 0.9, 0.2);
+  }
   if (kind === 'relay') parts.mast = part((q) => {
     q.cyl(D, 0.15, 0.22, 3.4, 8, 0, 1.7, 0);
     for (const y of [1.0, 2.0, 2.9]) q.box(L, 0.52, 0.05, 0.05, 0, y, 0);
@@ -168,27 +216,32 @@ export function buildHostile(kind, pal, P, W, mat) {
     }
     for (let k = 0; k < 4; k++) q.box(W ? (k % 2 ? 0x8ad840 : 0x16181c) : 0xfff6dc, d.W * 0.68, 0.06, 0.16, 0, -0.3 - k * 0.32, 0);
   }, 0, top - 0.1, -d.L / 2 - 0.1);
-  for (const k of ['ramp', 'turret', 'mast', 'scoop', 'hatch']) if (parts[k]) { parts[k].traverse((o) => { if (o.isMesh) o.castShadow = true; }); built.body.add(parts[k]); }
+  for (const k of ['ramp', 'turret', 'governor', 'berserkGlow', 'mast', 'scoop', 'hatch']) if (parts[k]) { parts[k].traverse((o) => { if (o.isMesh) o.castShadow = true; }); built.body.add(parts[k]); }
   return built;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // a vehicle's model and its own material (one per vehicle: its hit flash and damage look)
 function makeShell(g, type, look, def) {
+  const isBoss = look === 'boss';
   const mat = toonMat(), pal = def.pal[Theme.idx]; { const U = mat.userData; if (U.rim) { U.rim.value = war() ? 1.5 : 0.42; if (war()) U.rimColor.value.set(CH); } if (U.char) U.char.value = 0.5; if (U.dmgColor) U.dmgColor.value.set(war() ? 0x100e12 : 0x6a3a22); }
   if (war()) warSurface(mat, true, 3 + ((Math.random() * 90) | 0), true); // the frames' painted plating, so the big planes read as armour
-  const built = (look && buildLook(look, pal, g.world.pal, war(), mat)) || buildHostile(look === 'van' ? 'van' : def.vehicle, pal, g.world.pal, war(), mat);
+  const built = (!isBoss && look && buildLook(look, pal, g.world.pal, war(), mat)) || buildHostile(look === 'van' ? 'van' : def.vehicle, pal, g.world.pal, war(), mat, isBoss);
+  if (isBoss) built.group.scale.setScalar(2);
   return { mat, built };
 }
 
 class HVeh {
   constructor(sys, type, x, z, opts = {}) {
-    const g = sys.g, lk = opts.look && LOOK_DEF[opts.look], def = lk ? { ...HVEH_DEFS[type], ...lk } : HVEH_DEFS[type]; // opts.look: a transport dressed as something else (van, boat, float, gondola, trolley: entries-veh.js)
-    this.look = lk ? opts.look : null; this.way = opts.way || null; // way: it is bringing a group in (entries-veh.js drives it)
+    const g = sys.g, isBossLook = opts.look === 'boss', lk = !isBossLook && opts.look && LOOK_DEF[opts.look], def = lk ? { ...HVEH_DEFS[type], ...lk } : HVEH_DEFS[type]; // opts.look: a transport dressed as something else (van, boat, float, gondola, trolley: entries-veh.js), or 'boss' for the 2x super-crawler
+    const sc = (this.bossScale = opts.bossScale || (isBossLook ? 2 : 1));
+    this.look = isBossLook ? 'boss' : lk ? opts.look : null; this.way = opts.way || null; // way: it is bringing a group in (entries-veh.js drives it)
     this.game = g; this.sys = sys; this.def = def; this.type = type; this.rtype = type; this.kind = def.vehicle; this.team = 1; this.isVehicle = true;
     this.name = def.name[Theme.idx]; this.pal = def.pal[Theme.idx];
     this.x = x; this.z = z; this.y = 0; this.gy = 0; this.vx = 0; this.vz = 0; this.kx = 0; this.kz = 0; this.spd = 0;
-    this.radius = def.radius; const tk = opts.hpMul ? 1 : toughOf(type, def); // a tuned set-piece (the crawler boss) keeps its own numbers
+    this.radius = def.radius * sc; this.navR = sc > 1 ? 2.65 : this.radius;
+    this.berserk = false; this.spdK = 1; this.turnK = 1; this._dozeT = 0; this._trailOn = 0; this._trailT = 0; this._trailX = 1e9; this._trailZ = 1e9; this._spinT = 0; this._spinDur = 0; this._spinFrom = 0; this._spinDir = 1;
+    const tk = opts.hpMul ? 1 : toughOf(type, def); // a tuned set-piece (the crawler boss) keeps its own numbers
     this.maxHp = this.hp = def.hp * tk * (1 + g.tier * 0.08) * (opts.hpMul || 1); this.dmgMul = (1 + g.tier * 0.045) * (opts.dmgMul || 1) * ((g.diff && g.diff.dmg) || 1) * (TOUGH.off ? 1 : tk > 1 ? 1.3 : 2.2);
     this.alive = true; this.isBoss = false; this.los = true; this.stunT = 0; this.slowT = 0; this.weakT = 0; this.shredT = 0; this.tellT = 0;
     const pl = g.player; this.heading = this.aim = Math.atan2((pl ? pl.x : 0) - x, (pl ? pl.z : 0) - z);
@@ -198,12 +251,15 @@ class HVeh {
     this.hold = 0; this.life = 0; this.took = 0; this.orb = 0; this.dir = 1; this.upT = 0; this.pulse = 0; this.tgtT = 0;
     this.recoil = 0; this.jamT = 0; this._wkT = 0; this._revBeep = 0; this._tPitch = 0;
     this.sunk = false; this._dunked = false; this._dunkBank = /** @type {{ x: number, z: number } | null} */ (null); this.hulk = false; this.untargetable = false; this.centre = false; this._force = /** @type {any} */ (0);
-    this.bk = /** @type {any} */ (null); this.bkWard = /** @type {any} */ (null); this.apT = 0; this.home = /** @type {any} */ (null);
+    this.bk = /** @type {any} */ (undefined); this.bkWard = /** @type {any} */ (null); this.apT = 0; this.home = /** @type {any} */ (null);
     this.buffed = /** @type {Set<any>} */ (new Set()); this.tgt = /** @type {any} */ (null); this.tap = /** @type {any} */ (null); this.ob = /** @type {any} */ (null);
     this.cargo = /** @type {any[]} */ ([]); this.cargoOpts = /** @type {any} */ ({}); this.tAim = /** @type {number | undefined} */ (undefined);
     const sh = sys.shell(type, this.look); // a hull made behind the loading screen (prebuild), when there is one: building it here costs 5-7 ms
     if (sh) { this.shell = sh; this.mat = sh.mat; this.built = sh.built; sh.built.group.visible = true; } else { const s = makeShell(g, type, this.look, def); this.mat = s.mat; this.built = s.built; }
-    this.root = this.built.group; this.P = this.built.parts; this.root.position.set(x, 0, z); this.root.rotation.y = this.heading; g.scene.add(this.root);
+    this.root = this.built.group; this.P = this.built.parts; if (sc !== 1) this.root.scale.setScalar(sc);
+    if (this.P.governor) this.P.governor.visible = true;
+    if (this.P.berserkGlow) this.P.berserkGlow.visible = false;
+    this.root.position.set(x, 0, z); this.root.rotation.y = this.heading; g.scene.add(this.root);
     if (this.kind === 'gunship') { this.y = 5.2; this.eng = 2; this.st = 'out'; this.cd = 1.2; }
     if (this.kind === 'crawler') { this.trackHp = this.maxHp * HVEH.crawler.track; this.trackT = 0; this.nextMv = 0; }
     if (this.kind === 'relay') { this.mastHp = this.maxHp * HVEH.relay.mast; this.mast = 0; this.P.mast.scale.y = 0.25; this.buffed = new Set(); }
@@ -214,8 +270,41 @@ class HVeh {
     // A solid hull, turned as the vehicle is: frames cannot walk or dash through it and it shoves what it drives into (vehkit.js Solid).
     // It lasts as long as the hull is there to see: alive, then as a wreck until it sinks or is wheeled away. Nothing that flies has one.
     if (!def.fly) { const fp = this.built.footprint, hl = HVEH.hull[this.kind] || {}, pick = (v, d) => (Array.isArray(v) ? v[Theme.idx] : v) ?? d, fr = pick(hl.front, 0), re = pick(hl.rear, 0);
-      this.solid = new Solid(g, { kind: this.kind, owner: this, x, z, yaw: this.heading, hx: fp.hx * pick(hl.side, 1), hz: fp.hz + (fr + re) / 2, oz: (fr - re) / 2, h: fp.h,
+      this.solid = new Solid(g, { kind: this.kind, owner: this, x, z, yaw: this.heading, hx: fp.hx * sc * pick(hl.side, 1), hz: (fp.hz + (fr + re) / 2) * sc, oz: ((fr - re) / 2) * sc, h: fp.h * sc, mass: sc > 1 ? 34 * sc * sc : undefined,
         live: () => !!this.root && !this.sunk && (this.alive || !!this.hulk), onNudge: (dx, dz) => { this.x += dx; this.z += dz; } }); }
+  }
+  goBerserk() {
+    if (this.berserk) return;
+    this.berserk = true;
+    const g = this.game, fx = g.fx, sc = this.bossScale || 1, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+    const gx = this.x - sx * 1.65 * sc, gz = this.z - sz * 1.65 * sc, gy = (this.gy || 0) + 2.5 * sc;
+    if (this.P && this.P.governor) this.P.governor.visible = false;
+    if (this.P && this.P.berserkGlow) this.P.berserkGlow.visible = true;
+    const U = this.mat && this.mat.userData;
+    if (U && U.rim) { U.rim.value = war() ? 2.15 : 0.78; if (U.rimColor) U.rimColor.value.set(war() ? 0xff3b1a : 0xff7a2a); }
+    fx.explosion(gx, gy, gz, 2.2 * sc);
+    fx.debris(gx, gy, gz, 16, [this.pal.A, this.pal.B, 0xff6a20], 11);
+    fx.sparks(gx, gy, gz, 22, 0xffb040, 12);
+    g.audio.play('vehHorn', { vol: 0.9, pitch: 0.72 });
+    g.audio.play('explode', { size: 2.2, vol: 0.8 });
+  }
+  _bulldoze(dt) {
+    if (!(this.bossScale > 1) || !this.alive) return;
+    const moving = Math.abs(this.spd) > 0.35 || !!(this.bk && this.bk.mv) || this._spinT > 0;
+    if (!moving) return;
+    if ((this._dozeT -= dt) > 0) return;
+    this._dozeT = 0.05;
+    const g = this.game, W = g.world;
+    if (!W || !W.forEachObInBox || !g.damageObstacle) return;
+    const R = this.radius * 1.9;
+    let crushed = 0;
+    W.forEachObInBox(this.x - R, this.z - R, this.x + R, this.z + R, (o) => {
+      if (crushed >= 2 || !o.alive || o.obb || o.nobreak || o.sturdy || o.trigger || !(o.hp > 0 && o.hp < 1e8)) return;
+      if (!this._inHull(o.x, o.z, Math.max(o.hx || 0.5, o.hz || 0.5) * 0.65)) return;
+      crushed++;
+      g._bkWreck = true;
+      try { g.damageObstacle(o, 9999); } finally { g._bkWreck = false; }
+    });
   }
   _nose() { const s = this.solid; return s ? s.hz + s.oz : this.radius; } // how far ahead of its centre the hull reaches
   // is this point (with r to spare) inside the hull?
@@ -300,9 +389,10 @@ class HVeh {
     this.x += (this.vx + this.kx) * dt; this.z += (this.vz + this.kz) * dt;
     if (def.fly) { const lim = g.world.half + 24; this.x = clamp(this.x, -lim, lim); this.z = clamp(this.z, -lim, lim); }
     else {
-      g.world.collide(this);
+      const nr = this.navR || this.radius;
+      g.world.collide(this, nr);
       const W = g.world;
-      if (W && !groundOk(W, this.x, this.z, Math.min(1.3, this.radius * 0.7)) && groundOk(W, ox, oz, 0.5)) { this.x = ox; this.z = oz; this.spd *= 0.2; }
+      if (W && !groundOk(W, this.x, this.z, Math.min(1.3, nr * 0.7)) && groundOk(W, ox, oz, 0.5)) { this.x = ox; this.z = oz; this.spd *= 0.2; }
     }
     this.lean += ((dt > 0 ? tr / dt : 0) * 0.06 * Math.min(1, this.spd / 6) - this.lean) * Math.min(1, dt * 6);
   }
@@ -318,8 +408,9 @@ class HVeh {
     const e = Math.exp(-5 * dt); this.kx *= e; this.kz *= e;
     const ox = this.x, oz = this.z;
     this.x += (this.vx + this.kx) * dt; this.z += (this.vz + this.kz) * dt;
-    g.world.collide(this);
-    if (W && !groundOk(W, this.x, this.z, Math.min(1.3, this.radius * 0.7)) && groundOk(W, ox, oz, 0.5)) { this.x = ox; this.z = oz; this.spd = 0; }
+    const nr = this.navR || this.radius;
+    g.world.collide(this, nr);
+    if (W && !groundOk(W, this.x, this.z, Math.min(1.3, nr * 0.7)) && groundOk(W, ox, oz, 0.5)) { this.x = ox; this.z = oz; this.spd = 0; }
     this.lean += ((dt > 0 ? -tr / dt : 0) * 0.04 - this.lean) * Math.min(1, dt * 6);
     if (this.spd < -0.5 && (this._revBeep -= dt) <= 0) {
       this._revBeep = 0.78;
@@ -354,14 +445,42 @@ class HVeh {
     else if (g.state === 'play' || g.state === 'intro') this['_' + this.kind](dt, pl, dist);
     else this._hold(dt);
     if (this.M) { this.M.t += dt; this.tellT = this.M.t; }
+    if (this._spinT > 0) {
+      this._spinT = Math.max(0, this._spinT - dt);
+      const u = 1 - this._spinT / Math.max(0.1, this._spinDur), ease = u * u * (3 - 2 * u);
+      this.heading = this._spinFrom + this._spinDir * ease * Math.PI * 2;
+      if (Math.random() < dt * 28) {
+        const sc = this.bossScale || 1, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+        for (const s of [-1, 1]) fx.dust(this.x + sz * s * 2.1 * sc, this.z - sx * s * 2.1 * sc, 2, 0.55, 1.4 * sc);
+      }
+    }
+    if (this._trailOn > 0) {
+      this._trailOn = Math.max(0, this._trailOn - dt);
+      if ((this._trailT -= dt) <= 0) {
+        this._trailT = 0.08;
+        const sc = this.bossScale || 1, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+        const zx = this.x - sx * 2.5 * sc, zz = this.z - sz * 2.5 * sc;
+        if (hyp(zx - this._trailX, zz - this._trailZ) >= 4.2) {
+          this._trailX = zx; this._trailZ = zz;
+          if (g.zones) g.zones.add({ x: zx, z: zz, r: 3.6, t: 6.0, type: 'burn', dmg: 15, team: 1 });
+        }
+      }
+    }
+    this._bulldoze(dt);
     // weak-point & payload state reads
     if ((this._wkT -= dt) <= 0) {
       this._wkT = 0.22;
-      const sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+      const sc = this.bossScale || 1, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
       if (this.kind === 'crawler' && this.trackT > 0) {
-        const px = this.x + sz * this.trackSide * 1.9, pz = this.z - sx * this.trackSide * 1.9;
-        fx.smoke(px, this.gy + 0.6, pz, 1, 0.45, g.horror ? 0x1e1e22 : 0xc8c0b8);
-        if (Math.random() < 0.55) fx.sparks(px, this.gy + 0.5, pz, 2, 0xffd27a, 5);
+        const px = this.x + sz * this.trackSide * 1.9 * sc, pz = this.z - sx * this.trackSide * 1.9 * sc;
+        fx.smoke(px, this.gy + 0.6 * sc, pz, 1, 0.45 * sc, g.horror ? 0x1e1e22 : 0xc8c0b8);
+        if (Math.random() < 0.55) fx.sparks(px, this.gy + 0.5 * sc, pz, 2, 0xffd27a, 5 * sc);
+      }
+      if (this.kind === 'crawler' && this.berserk) {
+        const bx = this.x - sx * 1.65 * sc, bz = this.z - sz * 1.65 * sc, by = this.gy + 2.4 * sc;
+        fx.smoke(bx, by, bz, 2, 0.7 * sc, g.horror ? 0x261412 : 0xfff2e0);
+        if (g.horror) fx.fire(bx, by, bz, 1, 0.55 * sc);
+        else fx.sparks(bx, by, bz, 3, 0xff9a3a, 5 * sc);
       }
       if (this.kind === 'gunship' && this.eng < 2) {
         const px = this.x - sz * 2.7, pz = this.z + sx * 2.7;
@@ -377,14 +496,14 @@ class HVeh {
       }
     }
     // damage shows: smoke, then fire
-    if (this.stage > 0 && (this.smokeT -= dt) <= 0) { this.smokeT = this.stage > 1 ? 0.12 : 0.3; fx.smoke(this.x - Math.sin(this.heading) * 0.6, this.y + 1.8, this.z - Math.cos(this.heading) * 0.6, 1, 0.5, g.horror ? 0x1a1a1e : 0xffffff); if (this.stage > 1 && g.horror && Math.random() < 0.4) fx.fire(this.x, this.y + 1.6, this.z, 1, 0.4); }
+    if (this.stage > 0 && (this.smokeT -= dt) <= 0) { const sc = this.bossScale || 1; this.smokeT = this.stage > 1 ? 0.12 : 0.3; fx.smoke(this.x - Math.sin(this.heading) * 0.6 * sc, this.y + 1.8 * sc, this.z - Math.cos(this.heading) * 0.6 * sc, 1, 0.5 * sc, g.horror ? 0x1a1a1e : 0xffffff); if (this.stage > 1 && g.horror && Math.random() < 0.4) fx.fire(this.x, this.y + 1.6 * sc, this.z, 1, 0.4 * sc); }
     this._pose(dt);
   }
   _pose(dt) {
-    const r = this.root, W = this.game.world; if (!r) return;
+    const r = this.root, W = this.game.world, sc = this.bossScale || 1; if (!r) return;
     let slp = 0;
     if (this.def.fly) this.gy = 0;
-    else { const gs = groundSlope(W, this.x, this.z, Math.sin(this.heading), Math.cos(this.heading), this.built.footprint ? this.built.footprint.hz : 2); this.gy = gs.y; this._slp = (this._slp || 0) + (gs.pitch - (this._slp || 0)) * Math.min(1, dt * 10); slp = this._slp; }
+    else { const gs = groundSlope(W, this.x, this.z, Math.sin(this.heading), Math.cos(this.heading), (this.built.footprint ? this.built.footprint.hz : 2) * sc); this.gy = gs.y; this._slp = (this._slp || 0) + (gs.pitch - (this._slp || 0)) * Math.min(1, dt * 10); slp = this._slp; }
     if (this.solid) this.solid.set(this.x, this.z, this.heading, dt, this.gy);
     this.pop = Math.max(0, this.pop - dt * 2); if (this.mat.emissive && this.mat.emissive.r > 0) this.mat.emissive.setScalar(Math.max(0, this.mat.emissive.r - dt * 5));
     r.position.set(this.x, this.gy + this.y + (this.def.fly ? Math.sin(this.t * 1.7) * 0.25 : 0), this.z); r.rotation.y = this.heading; r.rotation.x = slp;
@@ -444,15 +563,17 @@ class HVeh {
     if (!(this.centre && this.bk)) crawlerBay(this, dt); // (boss-fights) the centrepiece on the kit lets nobody out of its bays: their rifles were the fight's only unmarked fire; its helpers are the towing outriders
     if (this.centre) { // the centrepiece (vehmissions.js) is a boss on the kit: its attacks are data/bosses.js `crawler`, and this is only its driving
       stageOf(g); const r = bossRun(this, dt, 'crawler');
-      // (boss-fights) its outriders tow a repair cart: while one rides, it mends 0.3% of its hull a second each (never past 70%)
-      if (this.bk && this.bk.wards.length && this.hp > 0 && this.hp < this.maxHp * 0.7 && g.state === 'play') {
-        this.hp = Math.min(this.maxHp * 0.7, this.hp + this.maxHp * 0.003 * this.bk.wards.length * dt);
-        this._mendT = (this._mendT || 0) - dt; if (this._mendT <= 0) { this._mendT = 1.4; g.floatText(this.x, 5.2, this.z, Theme.idx ? '+ FIELD REPAIR' : '+ Pit stop!', 'warn'); }
+      // (boss-fights) its outriders tow a repair cart: while one rides, it mends 0.11% of its hull a second each (never past 80%)
+      if (this.bk && this.bk.wards.length && this.hp > 0 && this.hp < this.maxHp * 0.8 && g.state === 'play') {
+        this.hp = Math.min(this.maxHp * 0.8, this.hp + this.maxHp * 0.0011 * this.bk.wards.length * dt);
+        this._mendT = (this._mendT || 0) - dt; if (this._mendT <= 0) { this._mendT = 1.4; g.floatText(this.x, 5.2 + (this.radius || 2), this.z, Theme.idx ? '+ FIELD REPAIR' : '+ Pit stop!', 'warn'); }
       }
       if (r !== undefined) {
         this.tAim = this.aim; if (this.M) this._end();
         if (r) { this._hold(dt); return; }
-        this._to(pl.x, pl.z, O, g.flow); this._drive(dt, dist > 10 ? O.x : 0, dist > 10 ? O.z : 0); if (dist <= 10) this.heading += clamp(angDiff(this.heading, this.aim), -this.def.turn * dt, this.def.turn * dt) * (this.trackT > 0 ? 0.25 : 1);
+        const sk = this.spdK || 1, tk = this.turnK || sk, stopD = 8 + (this.radius || 2.5);
+        this._to(pl.x, pl.z, O, g.flow); this._drive(dt, dist > stopD ? O.x : 0, dist > stopD ? O.z : 0, sk, tk);
+        if (dist <= stopD) this.heading += clamp(angDiff(this.heading, this.aim), -this.def.turn * tk * dt, this.def.turn * tk * dt) * (this.trackT > 0 ? 0.25 : 1);
         return;
       }
     }
@@ -543,7 +664,7 @@ class HVeh {
     // boss's rear quarter, line taut, and neither drops charges nor throws its line. Shoot it off and the mending stops.
     if (this.bkWard && this.bkWard.b && this.bkWard.b.alive) {
       if (M) this._end();
-      const T = this.bkWard.b, h = T.heading || 0, s = this.dir || 1, tx = T.x - Math.sin(h) * 6.5 + Math.cos(h) * 3.2 * s, tz = T.z - Math.cos(h) * 6.5 - Math.sin(h) * 3.2 * s;
+      const T = this.bkWard.b, ts = T.bossScale || 1, h = T.heading || 0, s = this.dir || 1, tx = T.x - Math.sin(h) * 6.5 * ts + Math.cos(h) * 3.2 * ts * s, tz = T.z - Math.cos(h) * 6.5 * ts - Math.sin(h) * 3.2 * ts * s;
       this._to(tx, tz, O, null); this._drive(dt, O.x, O.z); this.cd = Math.max(this.cd, 1); this.cd2 = Math.max(this.cd2, 1);
       if (this.spd > 2 && Math.random() < dt * 6) g.fx.dust(this.x, this.z, 1, 0.3, 0.5);
       return;
@@ -639,15 +760,15 @@ export class HostileVehicles {
   // Hulls for vehicles that arrive during the fight (entries-veh.js transports), made behind the loading screen and kept in
   // the scene hidden (so the warm-up has drawn them). make() takes one when it can; dispose() puts it back as it was.
   prebuild(type, look, n) {
-    const def0 = HVEH_DEFS[type]; if (!def0) return; const lk = look && LOOK_DEF[look], def = lk ? { ...def0, ...lk } : def0, key = type + '/' + (lk ? look : ''), L = this.shells.get(key) || [];
+    const def0 = HVEH_DEFS[type]; if (!def0) return; const isBoss = look === 'boss', lk = !isBoss && look && LOOK_DEF[look], def = lk ? { ...def0, ...lk } : def0, key = type + '/' + (isBoss ? 'boss' : lk ? look : ''), L = this.shells.get(key) || [];
     this.shells.set(key, L);
     for (let i = L.length; i < n; i++) {
-      const s = makeShell(this.g, type, lk ? look : null, def), root = s.built.group, snap = [];
+      const s = makeShell(this.g, type, isBoss ? 'boss' : lk ? look : null, def), root = s.built.group, snap = [];
       root.traverse((o) => snap.push([o, o.position.clone(), o.rotation.clone(), o.scale.clone(), o.visible]));
       s.key = key; s.snap = snap; root.visible = false; this.g.scene.add(root); L.push(s);
     }
   }
-  shell(type, look) { const L = this.shells.get(type + '/' + ((look && LOOK_DEF[look]) ? look : '')); return L && L.length ? L.pop() : null; }
+  shell(type, look) { const L = this.shells.get(type + '/' + (look === 'boss' ? 'boss' : (look && LOOK_DEF[look]) ? look : '')); return L && L.length ? L.pop() : null; }
   giveShell(s) {
     for (const [o, p, r, sc, vis] of s.snap) { o.position.copy(p); o.rotation.copy(r); o.scale.copy(sc); o.visible = vis; }
     const m = s.mat; if (m.emissive) m.emissive.setScalar(0); if (m.userData.damage) m.userData.damage.value = 0;
@@ -677,13 +798,14 @@ export class HostileVehicles {
   // war: the hull stays a while, burnt out and listing, then sinks (and can be blown clear as cover in the meantime)
   wreck(v) {
     if (!v.root) return;
-    v.root.rotation.z = rand(-0.14, 0.14); v.root.rotation.x = rand(-0.08, 0.08); v.root.scale.y = 0.82;
+    const sc = v.bossScale || 1;
+    v.root.rotation.z = rand(-0.14, 0.14); v.root.rotation.x = rand(-0.08, 0.08); v.root.scale.set(sc, 0.82 * sc, sc);
     if (v.P.mast) v.P.mast.visible = false; if (v.P.turret) v.P.turret.rotation.x = 0.2;
     v.hulk = true;
     const g = this.g, fp = v.built && v.built.footprint;
     if (fp && g.world && g.world.addObstacle) {
       const c = Math.abs(Math.cos(v.heading)), s = Math.abs(Math.sin(v.heading));
-      v.ob = g.world.addObstacle({ x: v.x, z: v.z, hx: fp.hx * c + fp.hz * s, hz: fp.hz * c + fp.hx * s, h: Math.max(1.3, fp.h * 0.85), alive: true, hp: v.centre ? 900 : 420, kind: 'wreck', obb: true, nonav: true, moving: true, colors: [v.pal.A, v.pal.M], sparks: true });
+      v.ob = g.world.addObstacle({ x: v.x, z: v.z, hx: (fp.hx * c + fp.hz * s) * sc, hz: (fp.hz * c + fp.hx * s) * sc, h: Math.max(1.3, fp.h * 0.85 * sc), alive: true, hp: v.centre ? 1600 : 420, kind: 'wreck', obb: true, nonav: true, moving: true, colors: [v.pal.A, v.pal.M], sparks: true });
     }
     this.wrecks.push({ v, t: 0, T: 26, smoke: 0 });
   }
@@ -723,7 +845,7 @@ export class HostileVehicles {
       }
       if (v.ob && !v.ob.alive) { v.sunk = true; v.dispose(); this.wrecks.splice(i, 1); continue; }
       if ((w.shrink ? w.t > 1.2 : w.t > w.T - 3) && !v.sunk) { v.sunk = true; if (v.ob) { v.ob.alive = false; if (g.level && g.level.destruct) g.level.destruct._clearCracks(v.ob); } } // going: no longer in anyone's way
-      if (w.shrink) { const k = Math.max(0, 1 - Math.max(0, w.t - 1.2) / 1.2); v.root.scale.setScalar(Math.max(0.01, k)); if (w.t < 1.2 && Math.random() < dt * 8) fx.smoke(v.x, 2.2, v.z, 1, 0.5, 0xffffff); }
+      if (w.shrink) { const k = Math.max(0, 1 - Math.max(0, w.t - 1.2) / 1.2) * (v.bossScale || 1); v.root.scale.setScalar(Math.max(0.01, k)); if (w.t < 1.2 && Math.random() < dt * 8) fx.smoke(v.x, 2.2 * (v.bossScale || 1), v.z, 1, 0.5, 0xffffff); }
       else { if ((w.smoke -= dt) <= 0 && w.t < 14) { w.smoke = 0.35; fx.smoke(v.x, 1.8, v.z, 1, 0.6, 0x1a1a1e); } if (w.t > w.T - 3) v.root.position.y -= dt * 0.9; }
       if (w.t >= w.T) { if (v.ob) { v.ob.alive = false; if (g.level && g.level.destruct) g.level.destruct._clearCracks(v.ob); } v.dispose(); this.wrecks.splice(i, 1); }
     }

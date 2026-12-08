@@ -113,37 +113,38 @@ export const BESTIARY_BOSSES = [
   {
     id: 'crawler', cat: 'bosses', first: 'm9', courses: ['m8', 'm9'], unlockCourses: ['m9'], metKey: 'crawler', thumbId: 'v_crawler',
     name: ['Banquet Roller', 'Siege Crawler'],
-    role: ['Headliner · Course 9 Last Orders', 'Tracked Fortress · Wave 9 Gauntlet'],
+    role: ['Headliner · Course 9 Last Orders', '2x Siege Landship · Wave 9 Gauntlet'],
     behavior: [
-      'Rolls down the night-fair avenue after the third dinner rush — heavily crusted in front, slow to turn its hull, and tender at the back exhausts.',
-      'Arrives at the climax of Wave 9 on heavy tracks — 65% damage reduction on its glacis, breakable side tracks, and 1.6x weak rear exhausts.',
+      'A double-sized imperial banquet trolley that bulldozes street stalls flat after the third dinner rush — crusted in front, tender at the back exhausts, and blowing its lid in a runaway boil at half service!',
+      'Colossal 2x-scale 122,500-hull tracked landship at the climax of Wave 9 — bulldozes street cover, shrugs 68% off its glacis, and blows its governor into Berserk (+45% speed/turn, blazing track trails, and stasis salvos) at 50% hull.',
     ],
     partsNote: [
-      { name: ['Left & Right Wheels', 'LEFT & RIGHT TRACKS'], desc: ['Tip either side wheel to stop the Roller turning for nine seconds and wobble it on the spot!', '7% integrity on either flank; breaking a track locks its hull turn for 9 s and triggers a heavy stagger.'] },
-      { name: ['Thick Crust (Front)', 'FRONT PLATE'], desc: ['Baiting two wall crashes cracks its front crust by itself!', '10% integrity; baiting two wall collisions fractures its front glacis automatically.'] },
+      { name: ['Left & Right Wheels', 'LEFT & RIGHT TRACKS'], desc: ['Tip either giant side wheel to freeze its turn for 9 s (4.5 s once the lid blows at half service) and wobble it!', '4.5% integrity on either flank; locks hull turn for 9 s (4.5 s in Berserk, where emergency couplings also relock broken tracks).'] },
+      { name: ['Thick Crust (Front)', 'FRONT GLACIS'], desc: ['Baiting two crashes into tall building walls cracks its front crust all by itself!', '6.5% integrity (68% DR); baiting two tall-wall impacts fractures its front glacis automatically.'] },
     ],
     phasesNote: [
-      { name: ['Rolling In (100%)', 'PHASE I // ADVANCE (100%)'], desc: ['Charges down stripes, fans Triple Serving lanes, lobs Dumplings, and backs up if you camp behind its tail.', 'Advances with Ramming lanes, 3-lane Triple Barrage, chasing Mortars, and Reverse charges.'] },
-      { name: ['Pit Crew (66%)', 'PHASE II // REPAIR CREW (66%)'], desc: ['Two Delivery Scooters tow a mending cart behind it — knock both scooters off first! Drops Crumbs behind its tail.', 'Two Outriders tow a repair/ward rig behind it — drop both immediately! Adds rear Mine Trail and 5-step Turret Sweep.'] },
-      { name: ['Boiling Over (33%)', 'PHASE III // OVERDRIVE (33%)'], desc: ['Its back bonnet pops open wider, rams can chain twice, and Last Orders!! shells the whole street outside its flank.', 'Rear weak arc widens, rams can chain back-to-back, and Siege Salvo shells everything outside an 8 m hull pocket.'] },
+      { name: ['Rolling In (100%)', 'PHASE I // HEAVY ADVANCE (100%)'], desc: ['Bulldozes stalls with wide Coming Through! stripes, fans multi-stripe servings, lobs Dumplings, and backs up wide.', 'Bulldozes street cover with 9.2 m Ramming lanes, Siege Barrage fans, tracking Mortars, and wide Reverse Crush.'] },
+      { name: ['Pit Crew (75%)', 'PHASE II // REPAIR ESCORT (75%)'], desc: ['Two Delivery Scooters tow a mending cart behind it — send both scooters off first! Adds five-slice Round of Drinks and tail parcels.', 'Two ward-bearing Outriders tow a field-repair rig behind it — drop both immediately! Adds 5-sector Turret Sweep and rear mine scatter.'] },
+      { name: ['Runaway Trolley!! (50%)', 'PHASE III // BERSERK (50%)'], desc: ['Blows its top lid off! Speeds up +45%, leaves hot trails, whips 360° Lazy Susan spins, fans 5-stripe cross-servings, and lobs Sticky Glaze salvos!', 'Governor blown! +45% drive/turn, relocks tracks, lays burning track wakes on chained Rams, adds 360° Pivot Grind, 5-lane Barrages, and snaring Stasis Mortar Salvos!'] },
+      { name: ['Full Whistle!! (25%)', 'PHASE IV // CRITICAL MELTDOWN (25%)'], desc: ['Calls a second pair of Pit Crew scooters and unleashes Last Orders!! across the whole avenue outside its giant side wheels.', 'Pushes drive to +60%, calls a second pair of ward Outriders, and unlocks the 44 m Siege Salvo ultimate (11.6 m flank safe ring).'] },
     ],
     abilities: [
       {
-        name: ['Coming Through! & Backing Up!', 'RAMMING & REVERSE'], mark: ['24 m front stripe / 16 m rear stripe', 'Forward ram + side lobs / rear lane'],
-        desc: ['Bait its front charge into a solid wall to stun it (twice cracks its nose!), and step to its wheels when it backs up.', 'Lure Ramming into a wall for a 3.2 s stun; step sideways off Reverse to land squarely beside an exposed track.'],
+        name: ['Coming Through! & Lazy Susan!!', 'RAMMING & PIVOT GRIND'], mark: ['9.2 m charge stripe / 12.6 m spin circle', 'Blazing-wake ram / 360° chassis whip'],
+        desc: ['Bait its wide charge into a tall building wall (in Runaway mode it leaves hot trails and chains twice!), and clear out past 12.6 m when it spins its whole tray!', 'Bait Ramming into a tall building wall for a heavy stun (chains with burning track wakes in Berserk), and clear the 12.6 m circle before Pivot Grind whips 360°.'],
       },
       {
-        name: ['Serving Three! & Round of Drinks!', 'TRIPLE BARRAGE & TURRET SWEEP'], mark: ['3-stripe fan / 5 stepping wedges', '3-lane fan / 5-step cone sweep'],
-        desc: ['Stand in a gap between the three stripes (swap if held!), and cross behind the fifth step of the sweep.', 'Stand in a lane gap (step into a spent lane on held variants), and cross behind the turret sweep or use cover.'],
+        name: ['Sticky Glaze Salvo! & Serving Five!', 'STASIS MORTAR SALVO & SIEGE BARRAGE'], mark: ['5 high-arc treacle circles / 5-stripe cross-fan', '5 slow CC shells / 3+2 crossfire lanes'],
+        desc: ['Walk clear of the slow, high-arcing treacle bowls — they shove and leave tugging, boot-gluing puddles right before its next five-stripe serving!', 'Clear the 5 slow-arcing stasis shells: each shoves on impact and coats the street in snaring/pulling stasis fields ahead of its 5-lane crossfire barrage.'],
       },
       {
-        name: ['Last Orders!! (Grand Dish)', 'SIEGE SALVO (ULTIMATE)'], mark: ['40 m street salvo (8 m flank pocket)', '40 m salvo (8 m safe ring, 3.2 s)'],
-        desc: ['Run right up against its side wheels inside the blue ring while it plants itself, or interrupt the salvo!', 'Move tight against its hull inside the 8 m blue ring or deal 3.5% burst during the 3.2 s wind-up to down it.'],
+        name: ['Last Orders!! (Grand Dish)', 'SIEGE SALVO (ULTIMATE)'], mark: ['44 m avenue salvo (11.6 m flank ring)', '44 m salvo (11.6 m safe ring, 3.3 s)'],
+        desc: ['Hustle right up against its giant side wheels inside the blue ring, or pour servings in to hush the whistle!', 'Move tight against its 2x hull inside the 11.6 m blue ring or deal 1.2% burst during the 3.3 s wind-up to down it.'],
       },
     ],
     counter: [
-      'Tip a side wheel to freeze its turn, knock off the two Pit Crew scooters at 66%, and hug its flank on Last Orders!!',
-      'Break a side track to immobilize hull rotation, clear both Phase 2 Outriders immediately, and work its 1.6x rear exhausts.',
+      'Bait tall-wall bonks to crack its crust, clear the 75% Pit Crew scooters fast, stay out of Sticky Glaze puddles at 50%, and hug its flank on Last Orders!!',
+      'Lure Rams into tall building walls, drop both 75% ward Outriders immediately, avoid Stasis Mortar snare fields in Berserk, and hug its 11.6 m flank ring on Siege Salvo.',
     ],
   },
   {

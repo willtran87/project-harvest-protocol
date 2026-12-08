@@ -91,7 +91,11 @@ export function attachBoss(b, key, over) {
     after(K);
     return r;
   };
-  G.list.push(K); if (K.main || !G.boss) G.boss = K;
+  G.list.push(K);
+  if (K.main) {
+    G.boss = K;
+    G.stats = { atk: {}, staggers: 0, parts: 0, enrage: 0, phases: 0, grace: 0, parry: 0, feints: 0, breaks: 0, downT: 0, fightT: 0, minGap: 99, lastHitAt: -99 };
+  } else if (!G.boss) G.boss = K;
   // the helpers it will call are asked of the frame pool now, a phase ahead, so none is built at the moment it arrives (docs/PERFORMANCE.md, rule 4)
   if (def.helpers && g.frames && g.frames.want) for (const q of def.helpers) { try { g.frames.want(q[0], q[1] || 1); } catch (e) { report('bosskit:want', e); } }
   if (def.phases && def.phases[0] && def.phases[0].enter) { try { def.phases[0].enter(ctx(K), api(K)); } catch (e) { /* a phase's dressing must not stop the fight */ } }
@@ -111,7 +115,7 @@ function ctx(K) {
   const b = K.b, g = K.g, pl = g.player, dx = pl.x - b.x, dz = pl.z - b.z, dist = hyp(dx, dz) || 0.01, ang = Math.atan2(dx, dz), ux = dx / dist, uz = dz / dist;
   const facing = faceOf(K) ?? ang;
   return {
-    g, b, pl, K, dist, ang, ux, uz, nx: uz, nz: -ux, close: dist < 7.5 + (b.radius || 1), far: dist > 18, behind: Math.abs(angDiff(facing, ang)) > 2.1,
+    g, b, pl, K, dist, ang, ux, uz, nx: uz, nz: -ux, close: dist < 7.5 + (b.radius || 1), far: dist > 18 + Math.max(0, (b.radius || 1) - 2), behind: Math.abs(angDiff(facing, ang)) > 2.1,
     cover: K.coverT > 1.5, still: (pl.stillT || 0) > 1.2, phase: K.phase, hpF: b.hp / b.maxHp, diff: (g.diff && g.diff.index) ?? 1, mix: K.D.mix, enraged: K.enraged > 0, last: K.last, rand,
   };
 }
@@ -139,7 +143,7 @@ function api(K, U) {
     lane: (o) => add({ shape: 'l', ...o }), circle: (o) => add({ shape: 'c', ...o }), cone: (o) => add({ shape: 'k', ...o }),
     ring: (o) => add({ shape: 'ring', speed: 15, wid: 1.6, ...o }),
     // a point `len` from the boss along bearing a, stopped short of walls and the edge of the level
-    along(a, len) { const W = g.world, sx = Math.sin(a), sz = Math.cos(a); let d = Math.min(len, (W.rayHit ? W.rayHit(b.x, b.z, sx, sz, len + 2) : len) - (b.radius || 1) - 0.6); while (d > 1 && W.inside && !W.inside(b.x + sx * d, b.z + sz * d)) d -= 1.5; return { x: b.x + sx * Math.max(0, d), z: b.z + sz * Math.max(0, d) }; },
+    along(a, len, minTopY = 0) { const W = g.world, sx = Math.sin(a), sz = Math.cos(a), br = b.navR || b.radius || 1; let d = Math.min(len, (W.rayHit ? W.rayHit(b.x, b.z, sx, sz, len + 2, minTopY) : len) - br - 0.6); while (d > 1 && W.inside && !W.inside(b.x + sx * d, b.z + sz * d)) d -= 1.5; return { x: b.x + sx * Math.max(0, d), z: b.z + sz * Math.max(0, d) }; },
     leap(x, z, T = 0.7, h = 5) { K.mv = { x0: b.x, z0: b.z, x1: x, z1: z, t: 0, T, h }; },
     // jump clear of the player by about d (a phase change's opening move)
     leapAway(d = 14, T = 0.8, h = 5) { const c = ctx(K); let best = null, bs = -1e9; for (let i = -3; i <= 3; i++) { const p = this.along(c.ang + Math.PI + i * 0.45, d), s = hyp(p.x - c.pl.x, p.z - c.pl.z) - Math.abs(i) * 0.5; if (s > bs) { bs = s; best = p; } } if (best && hyp(best.x - b.x, best.z - b.z) > 2) this.leap(best.x, best.z, T, h); },
@@ -186,7 +190,7 @@ export function bossRun(b, dt, key) {
     if (U.feint && K.t >= U.feint.at) { const into = U.feint.into; cancel(K, false); K.G.stats.feints++; g.floatText(b.x, 5 + (b.radius || 1), b.z, war() ? 'FEINT' : 'Fooled you!', 'warn'); g.audio.play('beep', { pitch: 1.9, vol: 0.4 }); start(K, into, { noFeint: true }); return true; }
     if (K.t < U.wind) { windPose(b); if (A.face !== false) { const o = U.strikes[0], a = o && o.a !== undefined ? o.a : Math.atan2(pl.x - b.x, pl.z - b.z); turn(b, a, 5 * dt); } }
     if (A.moves) for (const m of A.moves) { const at = Math.max(0.15, (m.at === 'land' ? U.wind : m.at) - (m.lead || 0)); if (K.t >= at && !U.moved.has(m)) { U.moved.add(m); const p = m.to(ctx(K), U, api(K, U)); if (p) K.mv = { x0: b.x, z0: b.z, x1: p.x, z1: p.z, t: 0, T: m.T || 0.3, h: m.h || 0 }; } }
-    if (A.tick) A.tick(ctx(K), api(K, U), dt);
+    if (A.tick) A.tick(U._tCtx || (U._tCtx = { g, b, pl, K }), U._tApi || (U._tApi = api(K, U)), dt);
     if (K.t >= U.end && !K.mv) {
       if (A.end) A.end(ctx(K), api(K, U));
       const th = A.then, c = th && K.D.mix >= (th.mix ?? 1) && K.phase >= (th.phase ?? 0) && usable(K, th.id, true) && (!th.when || th.when(ctx(K)));
@@ -209,9 +213,9 @@ function moveTick(K, dt) {
   const b = K.b, m = K.mv, g = K.g; m.t += dt; const u = clamp(m.t / m.T, 0, 1), e = u * u * (3 - 2 * u);
   b.x = m.x0 + (m.x1 - m.x0) * e; b.z = m.z0 + (m.z1 - m.z0) * e; if (b.y !== undefined) b.y = Math.sin(Math.PI * u) * m.h; b.vx = b.vz = 0;
   if (!m.h && Math.random() < dt * 30) g.fx.dust(b.x, b.z, 2, 0.5, 1.6);
-  if (u >= 1) { K.mv = null; if (b.y !== undefined) b.y = 0; if (g.world.collide) g.world.collide(b); if (m.h) { g.fx.dust(b.x, b.z, 10, 0.6, 3.5); g.fx.shake(0.25); g.audio.play('land', { vol: 0.6 }); } if (b.mech && b.mech.walker) b.mech.walker.reset(b.mech.root); }
+  if (u >= 1) { K.mv = null; if (b.y !== undefined) b.y = 0; if (g.world.collide) g.world.collide(b, b.navR || b.radius); if (m.h) { g.fx.dust(b.x, b.z, 10, 0.6, 3.5); g.fx.shake(0.25); g.audio.play('land', { vol: 0.6 }); } if (b.mech && b.mech.walker) b.mech.walker.reset(b.mech.root); }
 }
-const gapOf = (K) => (BOSSKIT.gap[Math.min(K.phase, BOSSKIT.gap.length - 1)] || 2) * K.D.gap * (K.def.gapK || 1) * (K.enraged > 0 ? BOSSKIT.enrage.gap : 1) * rand(0.85, 1.15);
+const gapOf = (K) => { const P = K.def.phases && K.def.phases[K.phase]; return (BOSSKIT.gap[Math.min(K.phase, BOSSKIT.gap.length - 1)] || 2) * K.D.gap * (K.def.gapK || 1) * ((P && P.gapK) || 1) * (K.enraged > 0 ? BOSSKIT.enrage.gap : 1) * rand(0.85, 1.15); };
 
 // May this attack start now? (parts it needs, its cooldown, its difficulty, once a phase, and its own condition)
 function usable(K, id, linked) {
@@ -413,7 +417,7 @@ const floorOf = (K) => { const P = K.def.phases[K.phase + 1]; return P ? P.at * 
 function intake(K, d, info) {
   const b = K.b, g = K.g, A = BOSSKIT.armour, S = BOSSKIT.stagger;
   if (!(d > 0) || !b.alive || b.untargetable) return d;
-  if (K.trans) return 0; // mid set piece: nothing gets through
+  if (K.trans || (g.cine && g.cine.boss)) return 0; // mid set piece or name card: nothing gets through
   const st = K.down > 0 ? 'down' : K.state === 'link' ? 'wind' : K.state;
   let m = A[st] ?? A.idle, weak = false;
   if (K.enraged > 0 && K.E) m *= 1 + (K.E.soft || 0) * K.enraged; // enrage cuts both ways: its plating gives as its patience goes, so even a fight that never uses an opening ends
@@ -507,6 +511,7 @@ function beginTrans(K, to) {
   g.audio.play('glitch', { vol: 0.7 }); g.audio.play('warn3', { vol: 0.7 });
   fx.ring(b.x, b.z, 1, 16, 0.5, war() ? 0xff5a1a : 0xffc0dc, 2.4, 0.5); fx.ring(b.x, b.z, 0.5, 11, 0.7, 0xffffff, 1.8, 1.2);
   if (P.spd) b.spdK = P.spd;
+  if (P.turn) b.turnK = P.turn;
   if (P.enter) { try { P.enter(ctx(K), api(K)); } catch (e) { /* a phase's dressing must not stop the fight */ } }
   bossHud.flash(g, 'phase');
 }

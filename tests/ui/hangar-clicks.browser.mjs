@@ -210,10 +210,76 @@ try {
       return { before, withOne, withTwo, afterClear };
     });
     ok(wmodCheck.before === 0 && wmodCheck.withOne === 1 && wmodCheck.withTwo === 2 && wmodCheck.afterClear === 1, `${skin}: quick-swap weapon mod 3D wmodMount mismatch (${JSON.stringify(wmodCheck)})`);
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       __hp.app.ui.hubState.tab = 'hangar';
+      __hp.app.ui.hubState.group = 'frame';
+      __hp.app.ui.hubState.slot = 'core';
+      __hp.app.save.cleared = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'];
+      __hp.app.save.tiers = {};
+      __hp.app.ui.build.hs().b.sx = false;
+      __hp.app.ui.build._growHov = '';
       __hp.app.ui.renderHub();
+      const b = __hp.app.ui.build;
+      if (!document.querySelector('#bdetail [data-b="grow"]')) {
+        const cand = (b.list || []).find((x) => x.p && x.p.forms);
+        if (cand) {
+          if (!__hp.app.save.owned.includes(cand.id)) __hp.app.save.owned.push(cand.id);
+          __hp.app.pickPart('core', cand.id);
+        }
+      }
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      b.sheet();
     });
+
+    // 5. "Grow into" / "Upgrade to" ([data-b="grow"]) hover stability + first-try upgrade click:
+    //    Hovering across the button and its coin glyph must not shift #sheet, #bdetail, or [data-b="grow"], or hide #btabs.
+    const growBefore = await page.evaluate(() => {
+      const g = document.querySelector('#bdetail [data-b="grow"]');
+      const sh = document.getElementById('sheet');
+      const det = document.getElementById('bdetail');
+      const tb = document.getElementById('btabs');
+      return {
+        g: g ? g.getBoundingClientRect().toJSON() : null,
+        shH: sh ? sh.getBoundingClientRect().height : 0,
+        detTop: det ? det.getBoundingClientRect().top : 0,
+        detH: det ? det.getBoundingClientRect().height : 0,
+        tbHid: tb ? tb.classList.contains('hidden') : false,
+      };
+    });
+    ok(!!growBefore.g, `${skin}: #bdetail [data-b="grow"] should exist on starter core`);
+    if (growBefore.g) {
+      const gx = growBefore.g.x, gy = growBefore.g.y, gw = growBefore.g.width, gh = growBefore.g.height;
+      await page.mouse.move(gx + gw * 0.3, gy + gh * 0.35);
+      await wait(35);
+      await page.mouse.move(gx + gw * 0.78, gy + gh * 0.55);
+      await wait(35);
+      const growDuring = await page.evaluate(() => {
+        const g = document.querySelector('#bdetail [data-b="grow"]');
+        const sh = document.getElementById('sheet');
+        const det = document.getElementById('bdetail');
+        const tb = document.getElementById('btabs');
+        return {
+          hov: __hp.app.ui.build._growHov,
+          scmp: !!document.querySelector('#sheet .scmp'),
+          g: g ? g.getBoundingClientRect().toJSON() : null,
+          shH: sh ? sh.getBoundingClientRect().height : 0,
+          detTop: det ? det.getBoundingClientRect().top : 0,
+          detH: det ? det.getBoundingClientRect().height : 0,
+          tbHid: tb ? tb.classList.contains('hidden') : false,
+        };
+      });
+      ok(!!growDuring.hov && growDuring.scmp, `${skin}: hovering [data-b="grow"] should activate tier preview on #sheet`);
+      ok(growDuring.g && Math.abs(growDuring.g.top - growBefore.g.top) < 0.5 && Math.abs(growDuring.shH - growBefore.shH) < 0.5 && Math.abs(growDuring.detH - growBefore.detH) < 0.5,
+        `${skin}: hovering [data-b="grow"] shifted layout (dTop=${growDuring.g ? (growDuring.g.top - growBefore.g.top).toFixed(2) : 'null'}, dShH=${(growDuring.shH - growBefore.shH).toFixed(2)})`);
+      ok(growDuring.tbHid === growBefore.tbHid, `${skin}: hovering [data-b="grow"] should not flash #btabs`);
+      await page.mouse.down();
+      await wait(18);
+      await page.mouse.up();
+      await wait(60);
+      const grownTier = await page.evaluate(() => (__hp.app.save.tiers || {})[__hp.app.save.loadout.core] || 0);
+      ok(grownTier === 1, `${skin}: clicking [data-b="grow"] should upgrade core from tier 0 to tier 1 (got ${grownTier})`);
+    }
 
     // Top 2px edge of #bgo .btn[data-b="go"] (verifies .btn:active::before prevents translateY(2px) from slipping under the cursor).
     const goBox = await boxOf('#bgo .btn[data-b="go"]');

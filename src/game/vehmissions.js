@@ -15,6 +15,8 @@ import { tele } from './telegraph.js';
 import { Enemy } from './enemies.js';
 import { mvKit as K } from './moves.js';
 import { control } from './control.js';
+import { attachBoss } from './bosskit.js';
+import { stageOf } from './bossstage.js';
 import { VEHM } from '../data/enemy-defs.js';
 export { VEHM };
 
@@ -43,7 +45,7 @@ export class VehMissions {
   // nothing is built when it rolls in (hvehicles.js prebuild; make() takes it)
   prepare() {
     const H = this.g.hveh; if (!H || !H.prebuild) return;
-    if (this.id === VEHM.crawler.mission) { H.prebuild('v_crawler', null, 1); H.prebuild('v_bike', null, 4); }
+    if (this.id === VEHM.crawler.mission) { H.prebuild('v_crawler', 'boss', 1); H.prebuild('v_bike', null, 6); }
     if ((VEHM.ambush.missions || [VEHM.ambush.mission]).includes(this.id)) {
       H.prebuild('v_bike', null, 2);
       const w = war(), P = this.g.world.pal;
@@ -90,12 +92,13 @@ export class VehMissions {
       for (const e of (g.director && g.director.entries) || []) { const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > C.minFrom && (!E || d < E.d)) E = { x: e.x, z: e.z, d }; }
       if (!E) { const q = W.freePoint(p.x, p.z, C.minFrom, C.minFrom + 20); E = { x: q.x, z: q.z }; }
       if (!W.inside(E.x, E.z)) { const q = W.freePoint(E.x, E.z, 0, 8); E = { x: q.x, z: q.z }; }
-      v = this.centre = H.make('v_crawler', E.x, E.z, { hpMul: C.hpMul, dmgMul: C.dmgMul, home: { x: E.x, z: E.z } });
+      v = this.centre = H.make('v_crawler', E.x, E.z, { look: 'boss', bossScale: 2, hpMul: C.hpMul, dmgMul: C.dmgMul, home: { x: E.x, z: E.z } });
       if (!v) { this.centreDone = true; return; }
       if (g.entries) g.entries.stamp(v, 'drive'); // it rolls in from a gateway, announced by hvehicles.js make() (banner and ping): an entrance, for entries.js's guarantee
       v.name = tx(C.name); v.centre = true; v.phase = 0; v.noMod = true;
       if (C.hamper) { const q = W.freePoint(p.x, p.z, 4, 8); g.zones.orb(q.x, q.z, C.hamper); }
       if (!g.boss || !g.boss.alive) { g.boss = v; this.ownBoss = true; } // name card (cine.js) and the main bar; the director holds reinforcements while it is up
+      stageOf(g); attachBoss(v, 'crawler');
       return;
     }
     if (v.alive) {
@@ -112,12 +115,12 @@ export class VehMissions {
     // down: the hull stays where it stopped, the road is clear, the bounty drops beside it
     this.centreDone = true; if (this.ownBoss && g.boss === v) g.boss = null;
     for (const w of H.wrecks) if (w.v === v) { w.T = 1e9; w.shrink = false; }
-    const x = v.x, z = v.z, q = g.world.freePoint(x, z, 3.5, 6);
+    const sc = v.bossScale || 1, x = v.x, z = v.z, q = g.world.freePoint(x, z, 3.5 * sc, 5.5 * sc);
     g.banner(['The road is clear!', 'SIEGE CRAWLER DESTROYED // ROAD CLEAR'], 'good', 2.8, 'obj:crawler');
     if (g.cine && g.cine.defeat) { g.cine.finCd = 0; g.cine.finish(x, z, 1.1, true); g.cine.defeat(v); } // its last beat, like the other four (cine.js): the slow moment and its own line
     g.dropScrap(q.x, q.z, C.bounty); C.orbs.forEach((o, i) => g.zones.orb(q.x + (i ? 1.4 : -1.4), q.z, o));
-    if (war() && g.remains && g.remains.addHeap) { try { g.remains.addHeap({ x: x - Math.sin(v.heading) * 3.4, z: z - Math.cos(v.heading) * 3.4, r: 2.4, wires: 8 }); } catch (e) { report('vehmissions:hullHeap', e); /* the hull alone will do */ } }
-    else if (g.fx._confetti) g.fx._confetti(x, 3, z, 30);
+    if (war() && g.remains && g.remains.addHeap) { try { g.remains.addHeap({ x: x - Math.sin(v.heading) * 3.4 * sc, z: z - Math.cos(v.heading) * 3.4 * sc, r: 2.4 * Math.min(1.6, sc), wires: 12 }); } catch (e) { report('vehmissions:hullHeap', e); /* the hull alone will do */ } }
+    else if (g.fx._confetti) g.fx._confetti(x, 3 * sc, z, 42);
   }
 
   // ---- 40: the convoy ambush -------------------------------------------------------------------------------

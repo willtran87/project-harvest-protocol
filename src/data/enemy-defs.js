@@ -216,10 +216,10 @@ export const VEHM = {
   crawler: {
     mission: 'm9', at: 105, minFrom: 34,
     name: ['The Banquet Roller', 'SIEGE CRAWLER // Road Warden'],
-    hpMul: 0.42, dmgMul: 0.6, hamper: 'mend',
-    phases: [0.66, 0.33], cdCap: [4.2, 3.2],
-    escorts: [[['v_bike', 2]], [['v_bike', 2]]],
-    bounty: 240, orbs: ['mend', 'rapid'],
+    hpMul: 1.47, dmgMul: 0.82, hamper: 'mend',
+    phases: [0.75, 0.5, 0.25], cdCap: [4.2, 3.0, 2.4],
+    escorts: [[['v_bike', 2]], [['v_bike', 2]], [['v_bike', 2]]],
+    bounty: 360, orbs: ['mend', 'rapid'],
   },
   ambush: {
     mission: 'm4', missions: ['m4', 'm6'], at: 70, minLen: 46,

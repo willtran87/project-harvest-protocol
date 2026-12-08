@@ -46,7 +46,7 @@ export const VEH = {
     bonk: 6, bounce: 3.5,                   // closing speed at which a dash into a heavy vehicle stops dead, and the speed it rebounds at
     share: [0.62, 0.12, 0.2, 0.55], slideV: 7, slideDrag: 4.5, // a light vehicle's share of a push (base, less this per tonne, floor, ceiling: you walk at that share of your pace while you lean on it), the speed a dash sends it off at, and how fast it slows
     steer: 0.9, charge: 12,                 // hostiles slide along a hull at this share of their pace; faster than `charge` they hit it instead
-    step: 0.45, ring: [1.2, 2.2, 3.4, 5, 7], // a shove is applied in steps this long (never through a wall); where free ground is looked for when something is pinned
+    step: 0.45, ring: [1.2, 2.2, 3.4, 5, 7, 9.5, 12.5], // a shove is applied in steps this long (never through a wall); where free ground is looked for when something is pinned
   },
 };
 
@@ -126,8 +126,8 @@ export function tickVehicleField(game, dt) {
   }
   if (game.hveh && game.hveh.list) for (const hv of game.hveh.list) {
     if (!hv.alive || hv.fly || !hv.root || !hv.root.visible) continue;
-    const fp = hv.built && hv.built.footprint, hz = fp ? fp.hz : 2.1, hx = fp ? fp.hx : 1.1, fx = Math.sin(hv.heading), fz = Math.cos(hv.heading);
-    put(hv.x + fx * hz, hv.gy || 0, hv.z + fz * hz, hv.heading, hv.root.rotation.x || 0, clamp(hx, 0.65, 1.6), hv.rushing ? 1.45 : 1.0, game.horror ? 0xff4a3a : 0xffd89a);
+    const sc = hv.bossScale || 1, fp = hv.built && hv.built.footprint, hz = (fp ? fp.hz : 2.1) * sc, hx = (fp ? fp.hx : 1.1) * sc, fx = Math.sin(hv.heading), fz = Math.cos(hv.heading);
+    put(hv.x + fx * hz, hv.gy || 0, hv.z + fz * hz, hv.heading, hv.root.rotation.x || 0, clamp(hx, 0.65, 1.6 * sc), (hv.rushing ? 1.45 : 1.0) * (sc > 1 ? 1.35 : 1), game.horror ? 0xff4a3a : 0xffd89a);
   }
   const tr = game.zones && game.zones.tramSvc && game.zones.tramSvc.tram, TL = game.zones && game.zones.tramSvc && game.zones.tramSvc.TL;
   if (tr && TL && tr.speed > 0.2) {
