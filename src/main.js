@@ -24,7 +24,7 @@ import { captions } from './ui/hudx.js';
 import { rand, clamp } from './core/util.js';
 import { Fx } from './gfx/fx.js';
 import { warm } from './core/warm.js';
-import { warmCss } from './core/warmcss.js';
+import { warmCss, warmFlare } from './core/warmcss.js';
 import { slices } from './core/slices.js';
 import { startHeapPace } from './core/heappace.js';
 import { ENEMY_DEFS, MINIBOSSES } from './data/enemy-defs.js';
@@ -992,6 +992,8 @@ class App {
         if (!this.noWarm && (!this.hold || this.forceWarm)) { try { this.ui.showHud(b); this._hudFor = b; cssP = warmCss(this.ui).then((ms) => { times.css = ms; }, (err) => report('load:warmcss', err)); } catch (err) { report('load:showHud', err); } }
         if (!this.noWarm && (!this.hold || this.forceWarm)) { try { await warm.run({ battle: b, scene: b.scene, also: b._flipPre ? [b._flipPre.sb] : [], px: this.px, horror: Theme.idx === 1, mission: m, roster: b.roster }, (f) => this._loadBar(st[0] + (0.99 - st[0]) * f, 'warm')); } catch (err) { report('load:warm', err); } }
         if (cssP) await cssP;
+        // the slot flare, alone and drawn through (warmcss.js warmFlare): after the scene warm-up, whose batches would starve it
+        if (cssP && token === this._loadN) { try { times.flare = await warmFlare(this.ui); } catch (err) { report('load:warmflare', err); } }
         times.warm = Math.round(performance.now() - tw);
       }
       if (token !== this._loadN) { let q = b.steps.next(); while (!q.done) q = b.steps.next(); b.dispose(); warm.release(); this._loading = null; return; }

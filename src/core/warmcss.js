@@ -17,6 +17,53 @@ const FLOATS = ['dmg', 'crit', 'heal', 'scrap', 'warn', 'cozy', 'horror', 'dmg s
 /** @returns {Promise<void>} */
 const frame = () => new Promise((res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(go); setTimeout(go, 50); });
 
+// The slot flare once more: one slot of each kind, on its own and drawn frame by frame at its own speed (ui/style.css
+// `.wslot.flare`, 0.5 s). warmCss plays it squeezed into 36 ms inside the whole HUD copy, and that does not cover it: the first
+// back unit to come ready mid-fight still stalled a frame 55-80 ms with the page idle, the GPU process building a raster
+// pipeline (Chrome trace: RasterDecoderImpl::DoEndRasterCHROMIUM waiting on a Dawn worker task). Measured 2026-12-07 on mission
+// 8, both layers: a lone copy drawn through its whole animation takes that cost and the real flares after it stay at an ordinary
+// frame; squeezed, or with only a few frames of it drawn (alongside the scene warm-up, whose batches hold the page up to
+// 280 ms), it does not. So this runs after the scene warm-up (main.js, still behind the loading screen) and counts drawn frames.
+// A back slot (its thumbnail inside the flare) and the pilot special (no thumbnail) are the two kinds that flare in play.
+const flared = new Set();
+/** @param {any} ui @returns {Promise<number>} ms taken (0 when already done for this layer) */
+export async function warmFlare(ui) {
+  if (!ui || !ui.root || !ui.hudEl) return 0;
+  const key = document.body.getAttribute('data-theme') || '';
+  if (flared.has(key)) return 0;
+  flared.add(key);
+  const picks = [ui.hudEl.querySelector('#h-back0') || ui.hudEl.querySelector('#h-back1'), ui.hudEl.querySelector('#h-spec')].filter(Boolean);
+  if (!picks.length) return 0;
+  const t0 = performance.now(), box = document.createElement('div');
+  box.id = 'warmcss-flare'; box.setAttribute('aria-hidden', 'true');
+  box.style.cssText = 'position:absolute;inset:0;opacity:0.004;pointer-events:none;z-index:2147483647;overflow:hidden';
+  const one = document.createElement('div'); one.id = 'hud'; // the HUD's own rules match by id, as in warmCss's copy
+  const arms = document.createElement('div'); arms.className = 'arms'; one.appendChild(arms); box.appendChild(one);
+  // dressed as play shows a slot coming ready (ui.js, the HUD update): its meter full and its label set. At load the meter is empty and
+  // the label blank, and the market layer's slot (a striped meter fill, a wider label) then warmed nothing: 116x62 against the
+  // 155x81 it is in play, and the first real flare still stalled 70 ms
+  const copies = picks.map((n) => {
+    const c = /** @type {HTMLElement} */ (n.cloneNode(true)); c.removeAttribute('id'); c.classList.remove('ready', 'flare', 'hidden');
+    const i = /** @type {HTMLElement | null} */ (c.querySelector('.meter i')); if (i) i.style.width = '100%';
+    const bn = c.querySelector('.key .bn'); if (bn && !bn.textContent) bn.textContent = key === 'horror' ? 'RDY' : 'ready';
+    arms.appendChild(c); return c;
+  });
+  const B = document.body.classList, held = ['flyover', 'bosscard'].filter((c) => B.contains(c)); // body.flyover hides #hud (see warmCss)
+  for (const c of held) B.remove(c);
+  try {
+    ui.root.appendChild(box);
+    // the thumbnail must be drawn inside the flare, so the copies' pictures are decoded first (a fresh copy of an <img> is not, at once)
+    await Promise.all([...box.querySelectorAll('img')].map((im) => (im.decode ? im.decode().catch(() => undefined) : undefined)));
+    await frame(); await frame();
+    for (const c of copies) c.classList.add('ready', 'flare');
+    // the whole 0.5 s, drawn: at least 30 frames and 560 ms, capped at 2 s. frame() also moves on after 50 ms without one, so a
+    // tab in the background (no animation frames) does not hold the loading screen; the page is free here, so frames do come
+    const s = performance.now(); let n = 0;
+    while ((n < 30 || performance.now() - s < 560) && performance.now() - s < 2000) { await frame(); n++; }
+  } finally { box.remove(); for (const c of held) B.add(c); }
+  return Math.round(performance.now() - t0);
+}
+
 // The browser keeps those pipelines for the rest of the session, so this runs once per layer (the two HUD looks differ),
 // not before every mission: later loads skip its 0.7 s.
 const done = new Set();

@@ -68,7 +68,13 @@ level setup still running during the opening fly-over. Each rule below is enforc
   frame 400-600 ms with no script running). At the end of loading a nearly transparent copy of the HUD plays its effects
   once (once per layer per session, alongside the scene warm-up). A new HUD animation, effect class or name card belongs
   in its `EFFECTS` list or its name-card states. The body's `flyover` class hides `#hud`; the warm-up lifts it while it
-  runs, or nothing would be drawn.
+  runs, or nothing would be drawn. That pass squeezes every animation into 36 ms, and for the slot flare that is not
+  enough: `warmFlare` (same file) then plays one back slot and the pilot special alone, dressed as a ready slot is in play
+  (full meter, label set) and drawn frame by frame through the whole 0.5 s, after the scene warm-up so its batches cannot
+  starve it of frames. Without it the first back unit to come ready mid-fight stalled a frame 55-80 ms with the page idle
+  (a Chrome trace shows the GPU process in `RasterDecoderImpl::DoEndRasterCHROMIUM` waiting on a Dawn worker). A stall
+  like that, with no script in the long frame, is a page-raster pipeline: find what the page changed just before it and
+  warm that the way play shows it.
 - **Slices** (`src/core/slices.js`): `slices.add(fn | generator, { priority, label, owner, ms })`; the main loop gives the
   queue about 3 ms a frame; `slices.flush()` behind a loading screen; `slices.clear(owner)` when the owner goes.
 - **Boot, Chunking & Spatial Queries** (`src/main.js`, `vite.config.js`, `src/core/pixel.js`, `src/game/target-grid.js`):

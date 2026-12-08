@@ -64,6 +64,12 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
   save repaired after corruption).
 - **Level tour stall:** the market boss name card's cream border on a zero-height bar stalled the first paint about
   60 ms; the inset card's bar is now drawn without it (`ui/story.css`).
+- **Mid-fight hitch when a back unit comes ready:** the first slot flare of a session stalled a frame 55-80 ms with the
+  page idle (mission 8 with a bought kit showed it about 20 s in, in both layers; any mission with a back unit had it).
+  The HUD warm-up played the flare squeezed into 36 ms, alongside the scene warm-up, on an empty-metered slot, and none of
+  that built what the real one needs. `warmFlare` (`core/warmcss.js`) now plays a back slot and the pilot special alone,
+  dressed as play shows them and drawn through the whole 0.5 s, after the scene warm-up (about 0.6 s on the first load of
+  each layer).
 
 ### Exotic weapons, seasonings, mantles, wardrobe, enemy ordnance, bestiary and shader/perf pass (after `dc88cfa`)
 - **Ten exotic spatial & physics weapons:** two-body tether clacker (`w_clacker`), constricting onion-ring corral hoop
