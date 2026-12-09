@@ -25,6 +25,7 @@ const FAST = [
   ['seasoning.browser.mjs', '--layers=horror'],
   ['squads.browser.mjs', '--quick'], // the shield wall in one layer: straight shots stop on it, lobs and a flank do not, brace and dash, the leader's fall (about a minute)
   ['bystanders.browser.mjs', '--layers=cozy'], // bystanders get out of a fight and come back after it (one layer, mission 1: about a minute on software GL)
+  ['holo-timeline.browser.mjs', '--layers=horror'], // the Giraffe fight stepped to Meltdown against the holo rules in docs/HOLOS.md (one layer; both nightly)
 ];
 const LONG = [
   ['attachment-audit.mjs'], ['layout.test.mjs', '--seeds', '30'], ['attachment-audit.mjs', '--only=stow'],
@@ -38,6 +39,7 @@ const LONG = [
   ['squads.browser.mjs'], // every formation in both layers, and each mission's taught post (about six minutes on a GPU)
   ['supports.browser.mjs', '--missions=m1,m2,m3,m5,m6,m7,m8,m9,m10'], ['supports.browser.mjs', '--all', '--missions=m3,m7'],
   ['outro.browser.mjs'], // the end of a won mission: every coin collected, results total = HUD total, no damage after the win, the skip (about 50 s on a GPU, over 10 min on software GL, so nightly)
+  ['holo-timeline.browser.mjs'], // the Giraffe's holos through the whole fight, both layers (docs/HOLOS.md)
   ['boot-order.browser.mjs'], // first load as a player gets it (no debug, prologue on): never the hub between the boot card and the prologue, also with the prologue's code held back 6 s
 ];
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and

@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { Mech } from '../mech/mech.js';
 import { ENEMY_DEFS, enemyPal, frameSteps, eliteRoll, holoMat } from './enemies.js';
+import { HOLO_CAP, HOLO_SPARE } from './holos.js';
 import { Theme } from '../core/theme.js';
 import { report, DEBUG } from '../core/report.js';
 import { slices } from '../core/slices.js';
@@ -129,7 +130,7 @@ function missionNeeds(g) {
   if (MINI_CALLS[m.id]) walk(MINI_CALLS[m.id], 0, true);
   const bossKey = m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : null));
   if (bossKey && BOSSES[bossKey] && BOSSES[bossKey].helpers) walk(BOSSES[bossKey].helpers, 0, true);
-  if (m.obj && m.obj.type === 'giraffe') add('holo', 14);
+  if (m.obj && m.obj.type === 'giraffe') add('holo', HOLO_CAP + HOLO_SPARE); // every holo arrival is held under HOLO_CAP (holos.js); the spares cover the Berserk ring arriving while the holos it recycled are still being refitted
   // a director keeps about `cap` frames on the field, drawn from its pool by weight: each type's likely share of that, less one
   // in four (garrison frames come back to the pool as they fall, and a type is rarely at its full share at once)
   const D = g.director && g.director.cfg;
@@ -174,11 +175,13 @@ export class FramePool {
   _list(def) { let L = this.by.get(def); if (!L) this.by.set(def, (L = [])); return L; }
   _count(def, ...states) { let n = 0; for (const F of this._list(def)) if (F.theme === Theme.idx && states.includes(F.state)) n++; return n; }
   ready(t) { const def = this._def(t); return !this.ok(def) || this._count(def, 'free') > 0; }
+  keep(t) { const def = this._def(t); if (def) (this._keep || (this._keep = new Set())).add(def); } // a kind whose idle frames are never evicted for another kind's (holos.js: the Giraffe's holo ceiling counts on them)
+  held(t) { const def = this._def(t); return def ? this._count(def, 'free', 'out', 'build', 'fix') : 0; } // frames of a kind kept for this layer, whatever they are doing (holos.js sizes its ceiling by it)
   sample(t) { const def = this._def(t); if (!def) return null; const F = this._list(def).find((q) => q.state === 'free' && q.theme === Theme.idx); return F ? F.mech : null; }
   _evictIdle(keepDef) {
     let best = null, bestN = 1;
     for (const [d, L] of this.by) {
-      if (d === keepDef || this._expect.has(d) || (this._urgent && this._urgent.has(d))) continue;
+      if (d === keepDef || this._expect.has(d) || (this._urgent && this._urgent.has(d)) || (this._keep && this._keep.has(d))) continue;
       let free = 0, cand = null;
       for (const F of L) if (F.state === 'free' && F.theme === Theme.idx) { free++; if (!cand) cand = F; }
       if (free > bestN && cand) { bestN = free; best = cand; }
@@ -345,6 +348,7 @@ export class FramePool {
     const need = missionNeeds(g);
     if (g.roster) for (const t of g.roster) { const d = ENEMY_DEFS[t]; if (d && d.lo && !need.has(t)) need.set(t, 1); } // every kind the mission can bring on has one made (and so warmed) before play
     for (const [t, n] of need) { const d = ENEMY_DEFS[t]; if ((d.boss || d.mini) && this._count(d, 'out') > 0) continue; /* there is one of it, and it is already standing at its post */ this.want(t, Math.min(FRAMES.perType, n + (d.boss || d.mini ? 0 : FRAMES.spare))); }
+    { const mo = g.mission && g.mission.obj; if (mo && mo.type === 'giraffe') this.keep('holo'); } // its holo frames stay for the whole fight (holos.js)
     if (g.allies && g.allies.stock) { try { g.allies.stock(this); } catch (e) { report('framepool:allies', e); } } // the wingmate and called-in allies
     { const pl = g.player, hasDecoy = pl && ((pl.hasBk && pl.hasBk('decoy')) || (pl.pilot && (pl.pilot.id === 'p_giraffe' || pl.pilot.sk === 'decoy')));
       if (hasDecoy && g.app && g.app.save) { try { this.stock('decoy', g.app.save.loadout, { A: 0x2ee6ff, B: 0x9af4ff, M: 0x2aa8c8, L: 0x9af4ff, K: 0x1a8aa8, G: 0xffffff }, { mat: holoMat(1.5), noWires: true, noShadow: true }, 1); } catch (e) { report('framepool:decoy', e); } } }

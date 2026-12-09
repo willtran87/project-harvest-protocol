@@ -48,7 +48,7 @@ export const BESTIARY_BOSSES = [
       'Towering four-legged signal projector accompanied by continuous holo decoys and mixed squads; sweeps arena-scale beams from high above until brought to its knees.',
     ],
     partsNote: [
-      { name: ['Four Stockings (Legs)', 'FOUR LEG BRACES'], desc: ['Ladder ANY TWO stockings for a kneel, and ladder ALL FOUR for a second big tumble that slows its step!', '4.5% integrity per leg; breaking two triggers a knockdown, and breaking all four triggers a longer collapse kneel and slows its turn rate.'] },
+      { name: ['Four Stockings (Legs)', 'FOUR LEG BRACES'], desc: ['Ladder ANY TWO stockings for a kneel, and ladder ALL FOUR for a second big tumble that leaves it slower to turn round!', '4.5% integrity per leg; breaking two triggers a knockdown, and breaking all four triggers a longer collapse kneel and slows its turn rate.'] },
       { name: ['Paper Parasol (Back)', 'BROADCAST ARRAY (REAR)'], desc: ['Tear the parasol behind its shoulders to stop Which One Is Real? and crack every fourth lookalike in its ring!', '16% integrity on rear arc; breaking it disables Dream Projection, slows ambient calls, and destabilizes a quarter of its Berserk ring.'] },
     ],
     phasesNote: [
