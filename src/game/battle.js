@@ -11,6 +11,7 @@ import { Projectiles, Pickups } from './combat.js';
 import { TargetGrid } from './target-grid.js';
 import { Player } from './player.js';
 import { Enemy, ENEMY_DEFS, holoMat } from './enemies.js';
+import { capHolos } from './holos.js';
 import { FramePool } from './framepool.js';
 import { Structure, Giraffe, Overmind } from './bosses.js';
 import { bossArena, bossPipes } from './bossstage.js';
@@ -914,6 +915,7 @@ export class Battle {
 
   spawnGroup(list, opts = {}) {
     if (!opts.soft && bossFight(this)) return; // seam (bosskit.js): while a boss on the kit is up, only the helpers it calls itself (soft) come in: no reinforcements, raids or surges over a boss fight
+    list = capHolos(this, list); // holos.js: never more holos alive and queued than frames built for them
     // every group comes in by an entry method: announced, staged, and where it can be seen (entries.js). What is below is the
     // old out-of-sight placement, kept only for a battle whose entries failed to set up.
     if (this.entries) { try { if (this.entries.launch(list, opts)) return; } catch (e) { report('battle:entries:launch', e); } }

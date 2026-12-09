@@ -3,7 +3,9 @@
 How to work here without breaking the game or other people's work. Written from what went wrong and what worked across a
 day of many agents editing the same tree at once. Read it with `CLAUDE.md`, `docs/SYSTEMS.md`, `docs/PERFORMANCE.md` and
 `docs/TYPES.md`. The guide at the top of each data file (`src/data/missions.js`, `src/data/enemy-defs.js`,
-`src/data/bosses.js`, `src/data/squads.js`, `src/data/entryways.js`) documents its table shape.
+`src/data/bosses.js`, `src/data/squads.js`, `src/data/entryways.js`) documents its table shape. `docs/HOLOS.md` maps the
+whole path a Giraffe holo takes (sources, queue, frame budget, frame pool, set-piece timing) and the rules
+`tests/holo-timeline.browser.mjs` checks: read it before changing any of those files' holo handling.
 
 ## Editing
 

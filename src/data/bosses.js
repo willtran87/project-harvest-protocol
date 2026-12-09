@@ -190,7 +190,7 @@ export const BOSSES = {
           k.banner(['Sugar rush!! A whole ring of lookalikes is beaming down round you!', 'SIGNAL OVERDRIVE // BERSERK // 360° HOLO RING ENCIRCLEMENT'], 3.2);
         },
         beat: [
-          [0.35, (c) => { if (c.b.goBerserk) c.b.goBerserk(false); }],
+          [0.35, (c) => { if (c.b.goBerserk) c.b.goBerserk(false); if (c.b.makeRoomForRing) c.b.makeRoomForRing(12, 14); }], // older holos go at the flash, so their frames are refitted before the ring lands
           [0.85, (c) => {
             if (c.b.spawnHoloRing) c.b.spawnHoloRing(12, 12.5, { baseDelay: 0.95, cap: 14, forceRing: true });
             if (c.g.zones && c.g.zones.orb && c.g.world && c.g.world.freePoint) { const q = c.g.world.freePoint(c.pl.x, c.pl.z, 8, 15); c.g.zones.orb(q.x, q.z, 'mend'); }
@@ -200,9 +200,12 @@ export const BOSSES = {
         enter(c, k) {
           if (c.g.stage) { c.g.stage.phase(2); if (c.g.stage.light) c.g.stage.light(0.56); }
           if (c.b.goBerserk) c.b.goBerserk(true);
-          if (c.b.spawnHoloRing) c.b.spawnHoloRing(10, 13.0, { baseDelay: 1.15, cap: 14, forceRing: true });
+          if (c.b.makeRoomForRing) c.b.makeRoomForRing(10, 14); // older holos go at the flash, so their frames are refitted before the ring lands (as in Berserk)
           if (c.g.spawnGroup) k.spawn([['a_lobber', 1], ['a_brawl', 1], ['drone', 2], ['hopper', 8]], { opts: { delay: 4.4 } });
-        } },
+        },
+        beat: [
+          [0.5, (c) => { if (c.b.spawnHoloRing) c.b.spawnHoloRing(10, 13.0, { baseDelay: 0.95, cap: 14, forceRing: true }); }],
+        ] },
     ],
     attacks: {
       stomp: {
@@ -264,10 +267,7 @@ export const BOSSES = {
           if (c.phase >= 2 && c.b.spawnHoloRing) {
             c.b.spawnHoloRing(7, 11.5, { baseDelay: 0.88, cap: 14 });
           } else if (c.g.spawnGroup) {
-            let holos = 0;
-            for (const e of c.g.enemies || []) if (e.alive && e.def && e.def.holo) holos++;
-            for (const s of c.g.pending || []) if (s.type === 'holo') holos++;
-            const nH = Math.max(0, Math.min(5, 10 - holos));
+            const nH = Math.min(5, c.b.holoSlots ? c.b.holoSlots(10) : 0); // up to 10 holos in phase two, and under the field's ceiling (game/holos.js)
             if (nH > 0) k.spawn([['holo', nH], ['drone', 1]], { opts: { delay: 0.45 } });
           }
         },
