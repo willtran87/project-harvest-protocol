@@ -47,7 +47,10 @@ Everything since the first public build (`f10d02f`). Grouped by the rounds the w
     keeps them off each lane exactly (`Plan.offLanes`, `game/layout.js`, `game/world.js`). 600 builds clean.
   - *Attachments:* five war tails "buried in the hull" and one crest that "did not return" after stowing. War-only hull
     dressing laid down after the seats ran through them: the belt and its plates now stop either side of the tail's base,
-    and the spine conduit runs from above the tail to below the crest (`mech/detail.js`, `mech/wires.js`).
+    and the spine conduit runs from above the tail to below the crest (`mech/detail.js`, `mech/wires.js`). The tail
+    faults stayed, though: the audit measured each tail against a hull cached by its legs check, built without a tail
+    and so with the belt and conduit where the tail sits. It now measures each tail and mantle against its own frame's
+    hull (`tests/attachment-audit.mjs`), and the war tails are well clear (0.36–0.52 against the 0.6 limit).
   - *Soak:* timed steps drew every frame, about a second each on CI's software renderer, so a screenshot timed out; steps
     are now timed without drawing (one untimed frame in 60 is drawn), and growth is measured after every mission has
     been visited once (each first visit adds its cached textures, 31 → 102, then flat).

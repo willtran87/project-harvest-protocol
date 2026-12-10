@@ -20,9 +20,17 @@ const installFakePad = () => page.evaluate(() => {
   navigator.getGamepads = () => [Win.__padOn ? Win.__pad : null];
 });
 
+// The menus are DOM plus a per-frame gamepad poll, so the game's clock is held and its frames are stepped without drawing.
+// Left drawing, a software renderer (CI) takes seconds per title frame of an unlocked save and the GPU queue that builds up
+// held each reload past 30 s (every nightly failed at the second reload); a fixed 260 ms pad press could also fall
+// between two such frames and never be seen.
+const tick = (n = 1) => page.evaluate((n) => { for (let i = 0; i < n; i++) __hp.step(1 / 60, 1, false); }, n);
+
 const init = async () => {
+  await page.evaluate(() => { try { __hp.hold(true); } catch (e) { /* ignore */ } });
   await page.reload();
-  await page.waitForFunction(() => window.__hp);
+  await page.waitForFunction(() => window.__hp && !__hp.app._bootHold, null, { timeout: 60000 });
+  await page.evaluate(() => __hp.hold(true));
   await installFakePad();
 };
 
@@ -49,11 +57,11 @@ const padPress = async (b) => {
     Win.__padOn = true;
     Win.__pad.buttons[b] = { pressed: true, value: 1 };
   }, b);
-  await page.waitForTimeout(260);
+  await tick(2); // the poll sees the button down
   await page.evaluate((b) => {
     (/** @type {any} */ (window)).__pad.buttons[b] = { pressed: false, value: 0 };
   }, b);
-  await page.waitForTimeout(260);
+  await tick(2);
 };
 
 try {
@@ -61,7 +69,7 @@ try {
   for (const th of /** @type {const} */ (['cozy', 'horror'])) {
     await init();
     await setup(th);
-    await page.waitForTimeout(300);
+    await tick(5);
 
     await page.keyboard.press('ArrowDown');
     const first = await focusKey();
@@ -69,13 +77,13 @@ try {
     else ok(`${th}: keyboard ArrowDown focused ${first}`);
 
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
+    await tick(3);
     const tabAfterEsc = await page.evaluate(() => __hp.app.ui.hubState.tab);
     if (tabAfterEsc !== 'hangar') fail(`${th}: Escape on orders went to ${tabAfterEsc} instead of hangar`);
     else ok(`${th}: Escape returned to hangar`);
 
     await setup(th);
-    await page.waitForTimeout(250);
+    await tick(5);
     await padPress(13);
     const gFirst = await focusKey();
     if (gFirst === 'none') fail(`${th}: gamepad D-pad down did not focus an element`);
@@ -86,7 +94,7 @@ try {
       (/** @type {any} */ (window)).__padOn = false;
       __hp.app.gotoTitle();
     }, th);
-    await page.waitForTimeout(500);
+    await tick(30);
     await page.keyboard.press('ArrowDown');
     let f = await focusKey(), guard = 0;
     while (!/^settings/.test(f) && guard++ < 8) {
@@ -94,7 +102,7 @@ try {
       f = await focusKey();
     }
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(250);
+    await tick(5);
     const opened = await page.evaluate(() => !!document.querySelector('.setwrap'));
     if (!opened) fail(`${th}: keyboard Enter did not open title settings`);
     else ok(`${th}: title settings opened via keyboard`);
