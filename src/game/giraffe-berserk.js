@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { Theme } from '../core/theme.js';
 import { clamp } from '../core/util.js';
-import { HOLO_CAP, holoCount, holoCeiling, holoRoom, arriving } from './holos.js'; // (frames: framepool.js builds HOLO_CAP + HOLO_SPARE holo frames for a Giraffe mission)
+import { HOLO_CAP, holoCount, holoCeiling, holoRoom, arriving } from './holos.js';
+import { BUDGET } from './director.js'; // (frames: framepool.js builds HOLO_CAP + HOLO_SPARE holo frames for a Giraffe mission)
 
 const _v = new THREE.Vector3();
 
@@ -18,8 +19,10 @@ export function goBerserk(b, meltdown = false) {
   const g = b.game, fx = g.fx, war = Theme.idx === 1;
   b.berserk = true;
   if (meltdown) b.meltdown = true;
-  // the phase's `spd` (data/bosses.js) has normally set this already as the phase began; a direct call still speeds it up
-  b.spdK = Math.max(b.spdK || 1, meltdown ? 1.45 : 1.35);
+  // the phase's `spd` (data/bosses.js) sets the speed as the phase begins (bosskit), lower or higher; only when the phase
+  // under way gives none (a direct call) does Berserk take its own default
+  const P = b.bk && b.bk.trans && b.bk.trans.P; // (b.bk is the boss's kit: bosskit.attachBoss)
+  if (!(P && P.spd)) b.spdK = Math.max(b.spdK || 1, meltdown ? 1.45 : 1.35);
   b.shotColor = war ? (meltdown ? 0xff4ad8 : 0x2ee6ff) : (meltdown ? 0xff3d6e : 0xff44b8);
   const h = b.headPos(_v);
   g.audio.play('glitch', { vol: 0.85 });
@@ -64,13 +67,18 @@ export function berserkSparks(b, dt) {
 }
 
 /**
- * What the director's hard frame budget (director.js, docs/PERFORMANCE.md) leaves for holos right now: each weighs a full
- * frame. A ring larger than this would be cut by the director after it is cast (the overflow sent back to its queue and in
- * later as a stray group), so a ring is sized to it instead. With no director there is no budget.
+ * What the director's hard frame budget (director.js, docs/PERFORMANCE.md) leaves for holos right now, less its margin: each
+ * holo weighs a full frame. A ring larger than this would be cut by the director after it is cast (the overflow sent back to
+ * its queue and in later as a stray group), so a ring is sized to it instead. The margin (BUDGET.margin) stays free for what
+ * can join during the ring's flight without asking (a summoned ally, a mini-boss waking), so that does not push ring holos
+ * out either. With no director there is no budget.
  * @param {any} g battle
  * @returns {number}
  */
-const budget = (g) => (g.director && g.director.load ? Math.max(0, Math.floor(g.director.frameCap - g.director.load() + 1e-6)) : Infinity);
+const budget = (g) => (g.director && g.director.load ? Math.max(0, Math.floor(g.director.frameCap - BUDGET.margin - g.director.load() + 1e-6)) : Infinity);
+
+/** Take a hostile off the field for a set piece: recalled, not defeated (Enemy.die gives no reward for it). @param {any} e */
+function recall(e) { e.recalled = true; if (e.die) e.die(true); else e.alive = false; }
 
 /**
  * Make room for a set-piece ring of `count`. Every older projection collapses: the holos on the field are recycled, and those
@@ -89,19 +97,19 @@ export function makeRoomForRing(b, count, cap = HOLO_CAP) {
   const g = b.game;
   if (!g || !g.player) return 0;
   let n = 0;
-  for (const e of g.enemies) if (e.alive && e.def && e.def.holo) { if (e.die) e.die(true); else e.alive = false; n++; }
+  for (const e of g.enemies) if (e.alive && e.def && e.def.holo) { recall(e); n++; }
   const comes = arriving(g);
   for (let i = g.pending.length - 1; i >= 0; i--) { const s = g.pending[i]; if (s.type === 'holo' && comes(s)) { g.pending.splice(i, 1); n++; } } // (entries.js lets a record leave the queue, as the director's budget does; those a boss fight holds back hold no place and are left alone)
   const Q = g.director && g.director.queue;
   if (Q) for (let i = Q.length - 1; i >= 0; i--) if (Q[i].type === 'holo') { Q.splice(i, 1); n++; }
-  if (g.director && g.director.makeRoom) { try { g.director.makeRoom(count); } catch (e) { /* the budget is the director's own; a failure leaves the ring sized to what is left */ } }
-  n += recallHelpers(b, count);
+  if (g.director && g.director.makeRoom) { try { g.director.makeRoom(count + BUDGET.margin); } catch (e) { /* the budget is the director's own; a failure leaves the ring sized to what is left */ } }
+  n += recallHelpers(b, count + BUDGET.margin);
   return n;
 }
 
 /**
  * Still short of budget for the whole ring (the Giraffe's helpers fill most of it): the helper frames furthest from the player
- * are recalled, quietly, until `count` holos fit. Only awake, ordinary hostiles go: never the boss, a mini-boss, a vehicle, a
+ * are recalled, quietly (no reward: recall), until `count` frames of budget are free (the caller adds the director's margin). Only awake, ordinary hostiles go: never the boss, a mini-boss, a vehicle, a
  * sleeping post (it holds no budget) or the swarm (it weighs nothing). Returns how many it recalled.
  * @param {any} b the Giraffe
  * @param {number} count
@@ -119,7 +127,7 @@ function recallHelpers(b, count) {
   }
   cand.sort((p, q) => q.d - p.d);
   let n = 0;
-  for (const c of cand) { if (short <= 0) break; if (c.e.die) c.e.die(true); else c.e.alive = false; short -= c.w; n++; }
+  for (const c of cand) { if (short <= 0) break; recall(c.e); short -= c.w; n++; }
   return n;
 }
 
@@ -152,7 +160,7 @@ export function spawnHoloRing(b, count = 12, radius = 12.5, opts = {}) {
   const soloHold = !!(g.swarm && Array.isArray(g.swarm.plan) && g.swarm.plan.length === 0);
   if (opts.ambient && soloHold) return 0;
   const maxCap = Math.min(opts.cap ?? HOLO_CAP, holoCeiling(g));
-  if (opts.forceRing) makeRoomForRing(b, count, maxCap);
+  if (opts.forceRing) { if (b.makeRoomForRing) b.makeRoomForRing(count, maxCap); else makeRoomForRing(b, count, maxCap); } // (through the Giraffe's method, so whatever watches it sees the room made at the cast too)
   const n = Math.min(count, Math.max(0, maxCap - holoCount(g)), budget(g));
   if (n <= 0) return 0;
   const lim = Math.max(8, (g.world && g.world.half ? g.world.half : 34) - 3.5);

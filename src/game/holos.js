@@ -1,9 +1,8 @@
 // @ts-check
 // The field-wide ceiling on holo projections. Every holo arrival (a Giraffe call, its phase openers, its Berserk ring, a surge's
 // `with` list) is held under holoCeiling(g), alive and queued together, so the field never needs more holo frames than
-// framepool.js holds: HOLO_CAP, or fewer when the pool holds fewer holo frames for this layer (on the Giraffe mission it builds
-// HOLO_CAP + HOLO_SPARE and keeps them from eviction: the spares cover holos arriving while recycled ones are still being
-// refitted). battle.spawnGroup trims lists with capHolos; the rings (giraffe-berserk.js) and the Giraffe's calls use holoRoom.
+// framepool.js holds: HOLO_CAP, or on the Giraffe mission (where the pool builds HOLO_CAP + HOLO_SPARE holo frames and keeps
+// them from eviction: the spares cover holos arriving while recycled ones are still being refitted) fewer if it holds fewer. battle.spawnGroup trims lists with capHolos; the rings (giraffe-berserk.js) and the Giraffe's calls use holoRoom.
 // The whole path a holo takes, and what must hold at each step, is in docs/HOLOS.md.
 import { bossFight } from './bosskit.js';
 import { ENEMY_DEFS } from './enemies.js';
@@ -29,8 +28,10 @@ export function arriving(g) {
  */
 export function holoCeiling(g) {
   const F = g.frames, def = ENEMY_DEFS.holo;
-  if (!F || !F.ok || !F.ok(def)) return HOLO_CAP; // no pool: frames are not the limit
-  return Math.min(HOLO_CAP, F.held(def)); // (the Giraffe mission holds HOLO_CAP + HOLO_SPARE, kept from eviction: framepool keep)
+  // Only where the pool keeps holo frames for the mission (the Giraffe's: HOLO_CAP + HOLO_SPARE, kept from eviction) do they
+  // set the limit. Elsewhere holos are occasional (a test, a scenario): the pool makes their frames on demand, as for any kind.
+  if (!F || !F.ok || !F.ok(def) || !F.keeps || !F.keeps(def)) return HOLO_CAP;
+  return Math.min(HOLO_CAP, F.held(def));
 }
 
 /**

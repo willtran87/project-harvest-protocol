@@ -465,7 +465,7 @@ registerEntry({
   fits: () => 1,
   plan(group, site, ctx) {
     const steps = []; let i = 0;
-    for (const u of group.units) { const k = i++; steps.push({ at: ctx.lead * 0.5 + k * 0.08, run: (c) => { const p = c.spot(site.x, site.z, 0.5, 3 + k * 0.4); c.g.fx.spawnBeam(p.x, p.z, c.war ? 0xff78dc : 0xffc0d8); c.release(u, p.x, p.z, { how: 'place', delay: 0.25, exposed: 0 }); } }); }
+    for (const u of group.units) { const k = i++; steps.push({ at: ctx.lead * 0.5 + k * 0.08, run: (c) => { const p = c.spot(site.x, site.z, 0.5, 3 + k * 0.4), r = c.release(u, p.x, p.z, { how: 'place', delay: 0.25, exposed: 0 }); if (r) c.g.fx.spawnBeam(r.x, r.z, c.war ? 0xff78dc : 0xffc0d8); } }); } // (the beam only for one that really comes: a holo recalled for a set piece, or sent back by the frame budget, is gone from the queue)
     return { steps, lead: Math.min(ctx.lead, 1.2) };
   },
 });

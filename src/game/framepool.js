@@ -176,6 +176,7 @@ export class FramePool {
   _count(def, ...states) { let n = 0; for (const F of this._list(def)) if (F.theme === Theme.idx && states.includes(F.state)) n++; return n; }
   ready(t) { const def = this._def(t); return !this.ok(def) || this._count(def, 'free') > 0; }
   keep(t) { const def = this._def(t); if (def) (this._keep || (this._keep = new Set())).add(def); } // a kind whose idle frames are never evicted for another kind's (holos.js: the Giraffe's holo ceiling counts on them)
+  keeps(t) { const def = this._def(t); return !!(def && this._keep && this._keep.has(def)); }
   held(t) { const def = this._def(t); return def ? this._count(def, 'free', 'out', 'build', 'fix') : 0; } // frames of a kind kept for this layer, whatever they are doing (holos.js sizes its ceiling by it)
   sample(t) { const def = this._def(t); if (!def) return null; const F = this._list(def).find((q) => q.state === 'free' && q.theme === Theme.idx); return F ? F.mech : null; }
   _evictIdle(keepDef) {

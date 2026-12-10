@@ -201,10 +201,14 @@ export const BOSSES = {
           if (c.g.stage) { c.g.stage.phase(2); if (c.g.stage.light) c.g.stage.light(0.56); }
           if (c.b.goBerserk) c.b.goBerserk(true);
           if (c.b.makeRoomForRing) c.b.makeRoomForRing(10, 14); // older holos go at the flash, so their frames are refitted before the ring lands (as in Berserk)
-          if (c.g.spawnGroup) k.spawn([['a_lobber', 1], ['a_brawl', 1], ['drone', 2], ['hopper', 8]], { opts: { delay: 4.4 } });
         },
         beat: [
-          [0.5, (c) => { if (c.b.spawnHoloRing) c.b.spawnHoloRing(10, 13.0, { baseDelay: 0.95, cap: 14, forceRing: true }); }],
+          [0.5, (c, k) => {
+            if (c.b.spawnHoloRing) c.b.spawnHoloRing(10, 13.0, { baseDelay: 0.95, cap: 14, forceRing: true });
+            // the escort is called after the ring has made its room: called before, the room-making would send it back to the
+            // director's queue after it had been announced by the Giraffe, and it would come in somewhere else later
+            if (c.g.spawnGroup) k.spawn([['a_lobber', 1], ['a_brawl', 1], ['drone', 2], ['hopper', 8]], { opts: { delay: 3.9 } });
+          }],
         ] },
     ],
     attacks: {
