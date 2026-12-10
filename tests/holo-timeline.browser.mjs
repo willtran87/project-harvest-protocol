@@ -30,8 +30,8 @@ const FIGHT = () => {
   const begun = () => K.fightT > 0 && Bo.alive;
   const comes = (s) => !fight() || !!(s.pod || s.via || s.pre || s.boss || (s.opts && s.opts.soft));
   const isHolo = (e) => e.alive && e.def && e.def.holo;
-  const seen = new Set(b.enemies), rings = new Map(); // ring record -> { cast, due, ring }
-  let ringN = 0, lastCast = -1;
+  const seen = new Set(b.enemies), rings = new Map(); // ring record -> { due, ring, at }
+  let ringN = 0;
   const brk = (what) => { if (out.breaks.length < 12) out.breaks.push(`${b.time.toFixed(2)} s ${what}`); };
   const check = () => {
     out.steps++;
@@ -43,8 +43,6 @@ const FIGHT = () => {
     if (held < out.ceiling) brk(`the pool holds ${held} holo frames, under the ceiling ${out.ceiling}`);
     if (F.stats.late > out.late0 + out.late) { out.late = F.stats.late - out.late0; brk(`a frame was built on the spot (${out.late} so far)`); }
     for (const e of b.enemies) if (!seen.has(e)) { seen.add(e); if (!e.isBoss && (!e.entry || e.entry.id === 'none')) out.noEntry.push((e.rtype || e.type || '?') + '@' + b.time.toFixed(1)); }
-    for (const s of b.pending) if (s.opts && s.opts.ringIdx !== undefined && !rings.has(s)) { if (b.time - lastCast > 0.5) ringN++; lastCast = b.time; rings.set(s, { due: b.time + s.t, ring: ringN }); }
-    for (const [s, r] of rings) if (!r.at && !b.pending.includes(s)) r.at = b.time;
   };
   const step = (sec) => { for (let i = 0, N = Math.round(sec * 60); i < N; i++) { hp.step(1 / 60, 1, false); pl.hp = pl.maxHp; check(); } };
   const cross = () => { const at = [0.75, 0.5, 0.25][K.phase || 0]; if (at === undefined) return; Bo.hp = Bo.maxHp * at + 50; Bo.takeDamage(1e6, {}); out.phases.push(K.phase); };
@@ -54,8 +52,22 @@ const FIGHT = () => {
   if (!begun()) return out;
   // a log of every ring and room-making call, with what the field held at that moment (printed when a ring check fails)
   const live = () => b.enemies.filter(isHolo).length, queued = () => b.pending.filter((s) => s.type === 'holo' && comes(s)).length;
-  out.calls = []; out.forced = [];
-  for (const m of ['spawnHoloRing', 'makeRoomForRing']) { const f = Bo[m].bind(Bo); Bo[m] = (...a) => { const l0 = live(), q0 = queued(), r = f(...a); if (m === 'spawnHoloRing' && a[2] && a[2].forceRing) out.forced.push([r, a[0]]); out.calls.push(`${b.time.toFixed(2)} ${m}(${a[0]}) live ${l0}->${live()} queued ${q0}->${queued()} = ${r}; director load ${b.director ? b.director.load() : '-'} of ${b.director ? b.director.frameCap : '-'}, deferred so far ${b.director ? b.director.stats.deferred || 0 : '-'}`); return r; }; }
+  out.calls = []; out.forced = []; out.rewarded = 0; out.recalled = 0; out.emptyBeams = 0;
+  // a ring's records are taken at the cast (the last `r` it queued), and one counts as landed only when the game says it arrived
+  // (entries.arrived): a record the director pulls out of the queue, at the cast or in flight, never lands and fails the check
+  const regRing = (r) => { if (!(r > 0)) return; ringN++; for (const s of b.pending.slice(-r)) if (s.opts && s.opts.ringIdx !== undefined) rings.set(s, { due: b.time + s.t, ring: ringN }); };
+  const E = b.entries, arrived0 = E.arrived.bind(E);
+  E.arrived = (e, rec) => { const R = rings.get(rec); if (R && !R.at) R.at = b.time; return arrived0(e, rec); };
+  // a unit taken off for a set piece is not a defeat: no death may be paid out while room is being made
+  let making = 0; const death0 = b.onEnemyDeath.bind(b);
+  b.onEnemyDeath = (e) => { if (making || (e && e.recalled)) out.rewarded++; return death0(e); };
+  // a projection beam drawn for a holo that never comes (it was dropped for a set piece): the beam and a release that finds its
+  // holo gone, in the same moment at the same spot
+  let lastBeam = null; const beam0 = b.fx.spawnBeam.bind(b.fx);
+  b.fx.spawnBeam = (x, z, c) => { lastBeam = { x, z, t: b.time }; return beam0(x, z, c); };
+  const rel0 = E.release.bind(E);
+  E.release = (seq, u, x, z, o) => { const r = rel0(seq, u, x, z, o); if (!r && seq && seq.id === 'project' && lastBeam && lastBeam.t === b.time && Math.hypot(lastBeam.x - x, lastBeam.z - z) < 0.01) out.emptyBeams++; return r; };
+  for (const m of ['spawnHoloRing', 'makeRoomForRing']) { const f = Bo[m].bind(Bo); Bo[m] = (...a) => { const l0 = live(), q0 = queued(); let r; making++; try { r = f(...a); } finally { making--; } if (m === 'spawnHoloRing') regRing(r); else out.recalled += r; if (m === 'spawnHoloRing' && a[2] && a[2].forceRing) out.forced.push([r, a[0]]); out.calls.push(`${b.time.toFixed(2)} ${m}(${a[0]}) live ${l0}->${live()} queued ${q0}->${queued()} = ${r}; director load ${b.director ? b.director.load() : '-'} of ${b.director ? b.director.frameCap : '-'}, deferred so far ${b.director ? b.director.stats.deferred || 0 : '-'}`); return r; }; }
   for (const e of b.enemies) seen.add(e);
   step(10); // phase one: the Giraffe's own calls
   cross(); step(20); // phase two: the opener, mirage summons and calls
@@ -90,6 +102,8 @@ for (const theme of LAYERS) {
     const forced = r.forced || [], whole = r.rings.every((q) => q.landed === q.n && q.worstLate <= 0.5);
     const ringsOk = whole && forced.length === 2 && forced.every(([n, want]) => n === want);
     say(ringsOk, `${theme}: every ring landed whole and on its telegraphs (${r.rings.map((q) => `${q.landed}/${q.n}, worst ${q.worstLate} s late`).join('; ')}); Berserk and Meltdown rings of ${forced.map(([n, want]) => `${n}/${want}`).join(' and ') || 'none'} (${r.queuedAtFlash} holos were still on their way in at the Berserk flash)${ringsOk ? '' : '\n      ' + (r.calls || []).join('\n      ')}`);
+    say(r.recalled > 0 && !r.rewarded, `${theme}: ${r.recalled} holos and helpers taken off for the set pieces, ${r.rewarded} of them paid for as defeats`);
+    say(!r.emptyBeams, `${theme}: no projection beam without its holo (${r.emptyBeams} empty)`);
     const errs = [...new Set(errors)].filter((e) => !/favicon|404|GL_|WebGL|GPU stall|deprecat/i.test(e));
     say(!errs.length, `${theme}: no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ').slice(0, 500) : ''}`);
   } catch (e) { say(false, `${theme}: ${(e instanceof Error ? e.stack || e.message : String(e)).slice(0, 600)}`); } finally { await close(); }

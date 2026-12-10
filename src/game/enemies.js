@@ -137,6 +137,7 @@ export class Enemy {
   /** @type {boolean | undefined} */ noSquad;
   /** @type {number | undefined} */ gyHold;
   /** @type {any} */ called;
+  /** taken off the field by its boss for a set piece (giraffe-berserk.js recall): it leaves, it is not defeated @type {boolean | undefined} */ recalled;
   /** @type {number | undefined} */ px0;
   /** @type {number | undefined} */ pz0;
   /** @type {number | undefined} */ idleT;
@@ -425,8 +426,17 @@ export class Enemy {
     if (!this.alive) return;
     const g = this.game, fx = g.fx;
     this.alive = false;
-    archDeath(this, silent);
+    archDeath(this, silent || this.recalled);
     if (this.beam) { this.beam.release(); this.beam = null; }
+    // recalled by its boss (giraffe-berserk.js makes room for a set-piece ring): it leaves, it is not defeated. No reward,
+    // no kill, no remains, no cook-off; a small flicker where it stood, and its frame goes back to the pool.
+    if (this.recalled) {
+      fx.ring(this.x, this.z, 0.3, 2.2, 0.28, g.horror ? 0x2ee6ff : 0xff9ad0, 1.8);
+      if (g.tactics) g.tactics.onDeath(this);
+      if (this.mech) this.mech.dispose();
+      else if (this.root) { this.root.traverse((/** @type {any} */ o) => o.geometry && o.geometry.dispose()); if (this.mat) this.mat.dispose(); g.scene.remove(this.root); }
+      return;
+    }
     if (silent && !this.isBoss && offScreen(g, this)) {
       if (g.tactics) g.tactics.onDeath(this);
       g.onEnemyDeath(this);

@@ -336,10 +336,10 @@ export class Tactics {
   }
   onDeath(e) {
     if (!this.on) return;
-    try { this.mods.onDeath(e); } catch (err) { report('tactics:modDeath', err); /* decoration */ }
+    try { if (e.recalled) this.mods.drop(e); else this.mods.onDeath(e); } catch (err) { report('tactics:modDeath', err); /* decoration */ } // (recalled, not defeated: no cook-off)
     const sq = e.squad, led = sq && sq.leader === e;
     if (sq) { const tpl = !!sq.tpl; this._leave(e); if (tpl) { try { this.forms.fallen(sq, e, led); } catch (err) { report('tactics:fallen', err); } } if (sq.members.length && !sq.broken) { this._lead(sq); this._slots(sq); } } // a formation that loses its leader is broken for a while: nobody carries the flag
-    if (led || e.def.elite || e.isBoss) this._fall(e);
+    if (!e.recalled && (led || e.def.elite || e.isBoss)) this._fall(e);
     if (this.wing.mark === e) this.wing.mark = null;
     if (e.mini) this._miniDown(e);
   }

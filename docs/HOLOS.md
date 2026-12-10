@@ -7,18 +7,25 @@ the map: read it before changing anything a holo passes through, and run `tests/
 ## The rules
 
 1. **The ceiling.** Holos alive plus holos on their way in never exceed `holoCeiling(g)` (`src/game/holos.js`):
-   `HOLO_CAP` (14), or fewer if the pool holds fewer holo frames for this layer. "On their way in" leaves out arrivals a
+   `HOLO_CAP` (14), or on the Giraffe mission fewer if the pool holds fewer holo frames for this layer (on other missions,
+   where holos are occasional, their frames are made on demand like any kind's). "On their way in" leaves out arrivals a
    held boss fight will not let land (`arriving(g)`; the Giraffe's data says `hold: false`, so on m5 every queued holo counts).
 2. **Frames.** The ceiling never exceeds the holo frames the pool holds (`framepool.held('holo')`), and no holo frame is
    built on the spot during play (`frames.stats.late` stays put). On the Giraffe mission the pool builds `HOLO_CAP +
    HOLO_SPARE` (18) holo frames behind the loading screen and keeps them from eviction (`framepool.keep('holo')`).
 3. **The frame budget.** Holos weigh a full frame each against the director's hard budget (`director.js`, 18;
    `docs/PERFORMANCE.md`). Nothing may push past it, and an arrival that does is sent back to the director's queue and comes
-   in later somewhere else. A ring is therefore sized to the budget when it is cast, so none of it is cut afterwards.
+   in later somewhere else. A ring is therefore sized to the budget less the director's margin (`BUDGET.margin`, 2) when it
+   is cast, so none of it is cut afterwards, even if something joins without asking during its flight (a summoned
+   wingmate, a mini-boss waking).
 4. **Entrances.** Every holo arrives by an entry method (`entries.js`): ring holos are stamped `project` (with the same spawn
    flash an unannounced arrival gets); called groups get one from `entries.launch`.
 5. **The set-piece rings.** The Berserk ring (50% hull, 12 holos) and the Meltdown ring (25%, 10) land whole and on their
    telegraphs. Room is made for them at the flash, half a second before the cast, and again at the cast (`makeRoomForRing`).
+6. **Recalled is not defeated.** Holos and helpers a set piece takes off the field are marked `recalled` before `die(true)`:
+   `Enemy.die` then pays nothing (no `onEnemyDeath`: no heal, combo, orb, coins or postcard), leaves no remains, sets off no
+   cook-off and breaks no formation; they flicker out and their frames go back to the pool. A holo dropped while its
+   entrance is running draws no projection beam (`project` draws the beam only when `release` finds its record).
 
 ## Where holos come from
 
@@ -53,7 +60,7 @@ write to `g.pending` themselves and size themselves.
    holds (`framepool.tick`), up to `FRAMES.perType` (24).
 5. **Lands.** `battle.js` takes the record out of `g.pending`, takes a frame (`framepool.take`), and calls `entries.arrived`,
    which stamps the entrance and runs `on`.
-6. **Recycled.** A holo that dies, including one a set piece recycles with `die(true)`, hands its frame back at once
+6. **Recycled.** A holo that dies, including one a set piece recalls (rule 6), hands its frame back at once
    (`mech.dispose` -> `framepool.give`); the frame is refitted in slices (`'fix'`) and is free again shortly after.
 7. **Evicted?** When the pool is full and another kind needs a frame, `_evictIdle` frees idle frames of the kind with the most
    spare. Holo frames are exempt on the Giraffe mission (`keep`), so the ceiling stays backed by frames.
@@ -61,7 +68,8 @@ write to `g.pending` themselves and size themselves.
 ## The set pieces, in order
 
 Berserk (hull crosses 50%; the transition lasts 3.1 s):
-- 0 s: phase begins, `spdK` is set from the phase's `spd` (the Giraffe only uses it once `berserk` is set).
+- 0 s: phase begins, `spdK` is set from the phase's `spd`, lower or higher (the Giraffe only uses it once `berserk` is set;
+  `goBerserk` applies its own 1.35 / 1.45 only when the phase gives no `spd`).
 - 0.35 s: `goBerserk` (flash, colours, speed) and `makeRoomForRing(12)`: every older holo is recycled, holos on their way in
   (pending, and in the director's queue) are dropped, the director clears its budget (`makeRoom`), and if the Giraffe's
   helpers still fill too much of it, the helpers furthest from the player are recalled (`recallHelpers`).
@@ -69,14 +77,16 @@ Berserk (hull crosses 50%; the transition lasts 3.1 s):
   flash), then the ring is cast, sized under the ceiling and the budget. Holos land from 0.95 s after the cast, 0.045 s apart.
 
 Meltdown (hull crosses 25%; 2.8 s): `goBerserk(true)` and `makeRoomForRing(10)` at the phase's start, the ring
-`spawnHoloRing(10, forceRing)` at 0.5 s.
+`spawnHoloRing(10, forceRing)` at 0.5 s, and only then the escort: called before the ring, the ring's room-making would send
+the escort back to the director's queue after the Giraffe had announced it.
 
 During a transition the Giraffe makes no calls of its own (`!K.trans`).
 
 ## The test
 
 `tests/holo-timeline.browser.mjs` starts m5 at the boss on a held clock and steps the fight through all four phases, checking
-rules 1-4 after every step and rule 5 at each ring. It deliberately fills the field with holos before each ring, sends a
+rules 1-4 after every step, rule 5 at each ring (a ring holo counts only when `entries.arrived` says it landed) and rule 6
+throughout (no reward for a recalled unit, no beam without its holo). It deliberately fills the field with holos before each ring, sends a
 fresh call in just before the Berserk flash, sends a surge-style (not called) group with holos, and asks the pool to evict
 frames for another kind. On a failure it prints a log of every ring and room-making call with the field and budget at that
 moment. The fast suite runs it in one layer, the nightly set in both.
