@@ -43,11 +43,20 @@ try {
         // wait for the text to change rather than a fixed delay, which a slow runner can outlast.
         const idxNow = () => page.evaluate(() => { const n = document.querySelector('#fade .spot-idx'); return n ? (n.textContent || '').trim() : ''; });
         const changed = (sel, was) => page.waitForFunction(([sel, was]) => { const n = document.querySelector(sel); return !!n && (n.textContent || '').trim() !== was; }, [sel, was], { timeout: 5000 }).catch(() => {});
+        // A press of a loading-screen button. Playwright's own click waits for the button to be "stable" (two animation frames
+        // with the same box) and for the next frame after the input; the mission is still being built behind this screen, and
+        // on CI's software renderer a frame can take many seconds, so either wait outlasted 30 s on a button that was ready
+        // (CI: the intel arrows, then Start). The same checks are made in the page instead: the button is there, shown,
+        // enabled and the element under the pointer at its centre; then it is clicked.
+        const press = async (sel) => {
+          await page.waitForFunction((sel) => { const b = /** @type {HTMLButtonElement | null} */ (document.querySelector(sel)); if (!b || b.disabled) return false; const r = b.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || getComputedStyle(b).visibility === 'hidden') return false; const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (at === b || b.contains(at)); }, sel, { timeout: 30000 });
+          await page.locator(sel).dispatchEvent('click');
+        };
         // Under slow software rendering, loadProgress may have auto-cycled past Card 1 before the gate opened; return to Card 1 first.
         for (let stepBack = 0; stepBack < 6; stepBack++) {
           const curIdx = await idxNow();
           if (!curIdx || curIdx.startsWith('1 /')) break;
-          await page.click('#fade .spot-btn[data-dir="-1"]');
+          await press('#fade .spot-btn[data-dir="-1"]');
           await changed('#fade .spot-idx', curIdx);
         }
         const btnInfo = await page.evaluate(() => {
@@ -68,27 +77,25 @@ try {
         if (!btnInfo.backOk) fail('deploy gate: stand-down button (.hpl-back) missing or disabled while waiting');
         if (!btnInfo.teleTxt) fail('deploy gate: telegraph geometry badge (.spot-tele) missing on lead threat card');
         if (btnInfo.idx0.startsWith('1 /')) {
-          await page.click('#fade .spot-btn[data-dir="1"]');
+          await press('#fade .spot-btn[data-dir="1"]');
           await changed('#fade .spot-idx', btnInfo.idx0);
           const idx1 = await idxNow();
           if (!idx1.startsWith('2 /')) fail(`deploy gate: intel next button did not advance card (got "${idx1}")`);
           if (await page.evaluate(() => __hp.ready || /** @type {any} */ (window).__loadDone)) fail('deploy gate: clicking intel stepper prematurely started mission');
         }
-        await page.click('#fade .tabs-btn');
+        await press('#fade .tabs-btn');
         await changed('#fade .hpl-brief p', btnInfo.brief0);
         const brief1 = await page.evaluate(() => { const n = document.querySelector('#fade .hpl-brief p'); return n ? (n.textContent || '').trim() : ''; });
         if (!brief1 || brief1 === btnInfo.brief0) fail('deploy gate: clicking Tabs portrait did not cycle check-in note');
         if (await page.locator('#fade .mpin').count()) {
-          await page.locator('#fade .mpin').first().hover();
+          await page.locator('#fade .mpin').first().dispatchEvent('pointerover', { bubbles: true }); // (loading.js listens for pointerover; hover() would wait on frames as page.click does)
           const mapTip = await page.evaluate(() => { const n = document.querySelector('#fade .map-tip.on'); return n ? (n.textContent || '').trim() : ''; });
           if (!mapTip) fail('deploy gate: hovering map pin did not show .map-tip');
         }
-        // Start: check the button is really clickable (visible, enabled, stable, and the element under the pointer at its
-        // centre), then send the click from the page. A full page.click waits for the browser to finish handling the input,
-        // and that only comes after the next frame: here the mission's first frame, which (started with warm: false, so
-        // nothing is compiled ahead) took 15-27 s under the software renderer locally and over page.click's 30 s on CI.
-        await page.locator('#fade .hpl-go').click({ trial: true });
-        await page.locator('#fade .hpl-go').dispatchEvent('click');
+        // Start (press, above): a full page.click would also wait for the next frame after the input, here the mission's
+        // first, which (started with warm: false, so nothing is compiled ahead) took 15-27 s under the software renderer
+        // locally and over page.click's 30 s on CI.
+        await press('#fade .hpl-go');
         await page.waitForFunction(() => /** @type {any} */ (window).__loadDone === true, null, { timeout: 10000 }).catch(() => {});
         if (await page.evaluate(() => __hp.ready)) ok('deploy gate: waits for player, cycles intel, and starts on clicking .hpl-go'); else fail('deploy gate: clicking .hpl-go did not start the mission');
       }

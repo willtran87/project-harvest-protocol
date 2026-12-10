@@ -77,7 +77,7 @@ const HELP = () => {
   // the player dashes at member m from 3.4 away; returns what the formation made of it
   S.dashAt = (m) => { const b = app.battle, p = b.player, F = b.tactics.forms, a = Math.atan2(m.x - p.x, m.z - p.z), st = { ...F.stats }, x0 = m.x, z0 = m.z, braced = !!m.braced, links0 = S.sq.links.length / 2;
     p.x = S.px = m.x - Math.sin(a) * 3.4; p.z = S.pz = m.z - Math.cos(a) * 3.4; p.dashX = Math.sin(a); p.dashZ = Math.cos(a); p.dashT = 0.22; S.step(0.3, { free: true });
-    const r = { braced, links0, stopped: F.stats.braceStop - st.braceStop, out: F.stats.dashOut - st.dashOut, moved: +Math.hypot(m.x - x0, m.z - z0).toFixed(2), past: (p.x - m.x) * Math.sin(a) + (p.z - m.z) * Math.cos(a) > 0, stun: m.stunT > 0, plateOff: m.plateOffT > b.time }; S.px = p.x; S.pz = p.z; S.step(0.3); r.links = S.sq.links.length / 2; return r; };
+    const r = { braced, links0, stopped: F.stats.braceStop - st.braceStop, out: F.stats.dashOut - st.dashOut, moved: +Math.hypot(m.x - x0, m.z - z0).toFixed(2), past: (p.x - m.x) * Math.sin(a) + (p.z - m.z) * Math.cos(a) > 0, stun: m.stunT > 0, plateOff: m.plateOffT > b.time }; S.px = p.x; S.pz = p.z; S.step(0.3); r.links = S.sq.links.length / 2; r.cut = !S.sq.links.includes(m); return r; }; // (cut: the bearer dashed at holds no link afterwards. The total can stay level: while the wall marches, another pair can come into reach in the same moment)
   S.fall = () => { const sq = S.sq, L = sq.leader, n = sq.members.length - 1; L.takeDamage(1e7, {}); S.step(0.3); return { was: L.type, broken: !!sq.broken, state: sq.fstate, stunned: sq.members.filter((m) => m.stunT > 0).length, of: n, links: sq.links.length / 2, flag: !!sq.leader }; };
   S.read = () => app.battle.tactics.readout();
 };
@@ -146,7 +146,7 @@ for (const th of themes) for (const sc of list) {
         const free = () => (sq.fstate === 'march' ? sq.wallRow.find((m) => m.alive && m.linkN > 0 && !m.braced && !(m.plateOffT > b.time) && !(m.stunT > 0)) : null);
         const w = __sq.until(() => !!free(), 40), m = free(); return m ? { w, ...__sq.dashAt(m) } : { w, read: __sq.read() }; });
       await shot('6-dash-knocks-a-bearer-out');
-      ok(E.w >= 0 && !E.braced && E.out >= 1 && E.stopped === 0 && E.links < E.links0 && E.plateOff, 'a dash knocks a bearer out of a moving wall and opens a gap', E);
+      ok(E.w >= 0 && !E.braced && E.out >= 1 && E.stopped === 0 && E.cut && E.plateOff, 'a dash knocks a bearer out of a moving wall and opens a gap', E);
       // the leader falls
       const L = await ev(() => { const p = __hp.app.battle.player, sq = __sq.sq; __sq.heal(); p.x = __sq.px = sq.ax + Math.sin(sq.fa) * 12; p.z = __sq.pz = sq.az + Math.cos(sq.fa) * 12; __sq.until(() => sq.fstate === 'locked', 40); __sq.heal(); return __sq.fall(); });
       await shot('7-leader-down');
