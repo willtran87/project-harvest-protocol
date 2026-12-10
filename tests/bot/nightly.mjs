@@ -27,15 +27,21 @@ const PLAN = [
   // about 35 min in all.
   { id: 'm1', how: 'play', kit: 'k4', runs: 4, need: 1 }, // won 8/10
   { id: 'm2', how: 'play', kit: 'k7', runs: 5, need: 1 }, // won 7/11 (the rest mostly still going at 900 s)
-  { id: 'm3', how: 'play', kit: 'k7', bot: 'near', runs: 4, need: 1 }, // won 6/9 (old bot: 2/3)
+  // m3, m5 and m9 are watched, not gated (owner decision 2026-12-10: they are meant to be this hard now). Each became harder
+  // than any test player wins: m3 when its side objective's raids were capped (7386fbf: the raiders no longer take up the
+  // frame budget, so it goes to hostiles that come for the player; 0/18 over k7 old, k10 near and k10 old), m5 and m9 with
+  // their boss overhauls (94eca84 Giraffe, 42k hull; 3f89821 Siege Crawler, hull x3.5 and a 0.32 front glacis; 0/6 each with
+  // k10, a mending pack and the reading player). The players count only their arm guns, so they understate a person. Gate
+  // these again when a test player wins them.
+  { id: 'm3', how: 'play', kit: 'k7', bot: 'near', runs: 4, need: 0 }, // won 6/9 before 7386fbf (old bot: 2/3); 0/18 since
   { id: 'm4', how: 'pre', kit: 'k7', runs: 6, need: 1 }, // won 6/13
-  { id: 'm5', how: 'pre', kit: 'k7', runs: 3, need: 1 }, // won 9/9
+  { id: 'm5', how: 'pre', kit: 'k7', runs: 3, need: 0 }, // won 9/9 before the Giraffe overhaul; 0/6 since (see m3)
   { id: 'm6', how: 'play', kit: 'k7', runs: 4, need: 1 }, // won 7/9
   { id: 'm7', how: 'play', kit: 'k7', runs: 10, need: 1 }, // won 5/16 (escort; the bot does not shield the convoy)
   { id: 'm8', how: 'pre', kit: 'k10', runs: 2, need: 0 }, // won 0/16 over every kit and bot: dies before the boss
   { id: 'm8', how: 'fight', kit: 'k10', runs: 6, need: 1 }, // won 8/11
   { id: 'm9', how: 'pre', kit: 'k10', runs: 2, need: 0 }, // won 0/16, as m8
-  { id: 'm9', how: 'fight', kit: 'k10', runs: 3, need: 1 }, // won 6/6
+  { id: 'm9', how: 'fight', kit: 'k10', runs: 3, need: 0 }, // won 6/6 before the Crawler overhaul (in 3-6 s: the fight had not begun); 0/6 since (see m3)
   { id: 'm10', how: 'pre', kit: 'k7', runs: 3, need: 1 }, // won 9/9
 ];
 

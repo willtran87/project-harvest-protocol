@@ -35,7 +35,12 @@
   // certain hit shows up in the per-attack figures; one that a late dash still clears does not.
   let REACT = 0, LAPSE = 0, LATE = 0.7, NOW = 0; const seen = new Map();
   const seeAt = (h) => { if (h._see !== undefined) return h._see; const key = (h.atk || h.kind) + ':' + Math.round((NOW - h.t) / 2.5); /* the marks of one attack are drawn together: one roll for all of them */ let d = seen.get(key); if (d === undefined) { d = Math.random() < LAPSE; seen.set(key, d); if (seen.size > 400) seen.clear(); } return (h._see = d ? Math.max(REACT, LATE * h.T) : REACT); };
-  const hostile = (h) => !h.dead && h.kind !== 'heal' && h.kind !== 'own' && h.kind !== 'fake' && !h.safe && !(REACT > 0 && !h.full && h.t < seeAt(h));
+  // A mark that still slides with the player one for one (bosskit `chase` with k 1, before its lock) cannot be left: walking
+  // away moves it along, and a dash spent on it is wasted. A person waits for it to lock, then steps or dashes out; so does
+  // the bot (SLIDE, refreshed every step from the kit's live strikes). A partial drift (k under 1) is still worth leaving.
+  let SLIDE = new Set();
+  const slides = (g) => { SLIDE = new Set(); const S = g.bk && g.bk.strikes; if (S) for (const o of S) if (o.h && o.chase && (o.chase.k ?? 1) >= 0.99 && o.t > o.chase.lock) SLIDE.add(o.h); };
+  const hostile = (h) => !h.dead && h.kind !== 'heal' && h.kind !== 'own' && h.kind !== 'fake' && !h.safe && !SLIDE.has(h) && !(REACT > 0 && !h.full && h.t < seeAt(h));
   // what is drawn on the ground: the live marks, and (for the reading player) burning ground, which is as plain to see
   let ZM = [], HZ = [];
   const marks = (g) => { const L = g.tele ? g.tele.live : []; return ZM.length || HZ.length ? L.concat(ZM, HZ) : L; };
@@ -43,7 +48,7 @@
   // (zones.js pending: 1.3 s), and the shadow lane a toppling prop throws before it lands (destruct.js falling). Refreshed
   // every step, so a hit landing this step still finds the mark it came from.
   const hazards = (g) => {
-    HZ = [];
+    HZ = []; slides(g);
     const Z = g.zones && g.zones.pending; if (Z) for (const p of Z) HZ.push({ k: 'c', x: p.x, z: p.z, r: 3.2, a: 0, T: 1.3, t: Math.max(0, 1.3 - p.t), kind: 'hazard' });
     const D = g.level && g.level.destruct && g.level.destruct.falling; if (D) for (const f of D) if (!f.done && f.tall && f.o) HZ.push({ k: 'r', x: f.o.x, z: f.o.z, a: Math.atan2(f.fx, f.fz), len: f.hh + 0.6, wid: f.wid + 1, T: f.T, t: f.t, kind: 'hazard' });
   };
@@ -263,8 +268,7 @@
       const standOff = boss.static ? 19 : 13;
       // what to walk toward when nothing is in the way: a minder that screens the boss first, else the boss at stand-off
       let goal = boss, stop = standOff;
-      if (boss.shielded && boss.nodes) { let q0 = 1e9; for (const nd of boss.nodes) if (nd.alive) { const q = (nd.x - pl.x) ** 2 + (nd.z - pl.z) ** 2; if (q < q0) { q0 = q; goal = nd; stop = 12; } } }
-      if (mode === 'still') dir = [0, 0];
+      if (boss.shielded && boss.nodes) { let q0 = 1e9; for (const nd of boss.nodes) if (nd.alive) { const q = (nd.x - pl.x) ** 2 + (nd.z - pl.z) ** 2; if (q < q0) { q0 = q; goal = nd; stop = 12; } } }      if (mode === 'still') dir = [0, 0];
       else if (mode === 'old') {
         const ev = escapeOld(g, pl.x, pl.z);
         if (ev) { dir = ev; inT += dt; if (inT > 0.3) { dash = true; dashes++; inT = 0; } }

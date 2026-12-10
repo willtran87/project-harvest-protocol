@@ -28,6 +28,10 @@ for (const theme of /** @type {const} */ (['horror', 'cozy'])) {
       const sentry = new Enemy(b, 'turret', p.x + 90, p.z, { plain: true, noMod: true, noSquad: true, noDrop: true }); b.enemies.push(sentry); // keeps the objective open
       const clear = () => { for (const e of b.enemies) if (e !== sentry) { e.alive = false; if (e.mech) e.mech.dispose(); else if (e.root && e.root.parent) e.root.parent.remove(e.root); } b.enemies.length = 0; b.enemies.push(sentry); b.pending.length = 0; };
       clear(); if (b.director) { b.director.reinforce = () => {}; b.director.squads.length = 0; b.director.intro = null; b.director.introQ = []; }
+      // and nothing of the level's own wanders in: m1's one event (content.js, 24-38 s in, so during the hit-rate check below)
+      // can be the parade, whose floats are moving cover (events.js crosser, cover: 380) that drive across the line to the
+      // grunt 16 away and stop shots (the "12 of 14 at 16" CI failure); its flock runs into hostiles
+      const C = b.content; if (C) { if (C.event && C.event.dispose) C.event.dispose(); C.event = null; C.eventDone = true; for (const n of C.neutrals || []) if (n.dispose) n.dispose(); if (C.neutrals) C.neutrals.length = 0; }
       const mk = (type, dx = 0, dz = 9) => { const e = new Enemy(b, type, p.x + dx, p.z + dz, { plain: true, noMod: true, noSquad: true, noDrop: true }); b.enemies.push(e); return e; };
       const step = (n) => { for (let i = 0; i < n; i++) { keep(); sentry.hp = sentry.maxHp; hp.step(1 / 60, 1, false); if (b.state !== 'play') b.state = 'play'; } };
       const hit = (e, d, kind, side) => { // side: 1 front, 0 flank, -1 back

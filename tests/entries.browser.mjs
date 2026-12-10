@@ -24,14 +24,14 @@ const RUN = async ({ id, list, opts, shoot, clear }) => {
   b.spawnGroup(list, o); E.flush();
   const seqs = E.seqs.filter((s) => s.n > n0), seq = seqs[0];
   /** @type {any} */
-  const out = { id: seq ? seq.id : null, lead: seq ? seq.lead : 0, pings: (b.pings || []).length - pings0, units: seqs.reduce((n, s) => n + s.units.length, 0), first: null, minDist: 1e9, wrong: [], arrived: 0, t: 0, shot: false, open: pts[0] ? pts[0].P.open : 0, hurt: 0 };
+  const out = { id: seq ? seq.id : null, lead: seq ? seq.lead : 0, pings: (b.pings || []).length - pings0, units: seqs.reduce((n, s) => n + s.units.length, 0), first: null, minDist: 1e9, wrong: [], arrived: 0, t: 0, shot: false, open: pts[0] ? pts[0].P.open : 0, hurt: 0, at: [] }; // (at: where each arrival was when it became active)
   for (let k = 0; k < 400; k++) {
     hp.step(1 / 60, 3, false); out.t += 3 / 60;
     if (shoot) for (const t of E.targets) if (t.alive && out.t > 0.3) { t.takeDamage(1e5, {}); out.shot = true; }
     for (const e of b.enemies) {
       if (before.has(e)) continue; before.add(e);
       if (out.first === null) out.first = out.t;
-      out.arrived++; const d = Math.hypot(e.x - pl.x, e.z - pl.z); if (d < out.minDist) out.minDist = d;
+      out.arrived++; out.at.push({ k: e.rtype || e.type, x: e.x, z: e.z, t: out.t }); const d = Math.hypot(e.x - pl.x, e.z - pl.z); if (d < out.minDist) out.minDist = d;
       if (!e.entry || (id && seq && seq.id === id && !seq.failed && !out.shot && e.entry.id !== id)) out.wrong.push((e.rtype || e.type) + ':' + (e.entry ? e.entry.id : 'NONE'));
       if (e.maxHp && e.hp < e.maxHp * 0.95) out.hurt++;
     }
@@ -78,8 +78,10 @@ async function layer(theme) {
     for (let i = 0; i < (QUICK ? 3 : 9); i++) { const r = await ev(RUN, { id: null, list: [['grunt', 3], ['flak', 1]] }); picks.push(r.id); if (r.wrong.length || r.left || r.pending) say(false, `${theme}: chooser run ${i}: ${JSON.stringify(r)}`); }
     let twice = 0; for (let i = 1; i < picks.length; i++) if (picks[i] === picks[i - 1] && picks[i] !== 'pod') twice++;
     say(!twice && (QUICK || new Set(picks).size >= 2), `${theme}: chooser over ${picks.length} groups: ${picks.join(' ')} (special method twice running: ${twice})`);
-    // --- a called group (opts.near) lands round its caller
-    const nr = await ev(async (RUNs) => { const b = window.__hp.app.battle, pl = b.player, p = b.world.freePoint(pl.x + 18, pl.z, 0, 4); const RUN = (0, eval)('(' + RUNs + ')'); const r = await RUN({ id: null, list: [['grunt', 2], ['holo', 2]], opts: { near: { x: p.x, z: p.z, radius: 2 } }, clear: false }); let far = 0; for (const e of b.enemies) if (e.alive && e.entry && e.entry.t > 0 && !e.post) far = Math.max(far, Math.hypot(e.x - p.x, e.z - p.z)); for (const e of b.enemies) if (e.alive && !e.post && !e.isBoss) e.alive = false; return { ...r, far }; }, RUN.toString());
+    // --- a called group (opts.near) lands round its caller. Measured where each one arrived, not where it is once the whole
+    // group is in: a projection walks straight at the player once cast, and the frames can follow on many seconds later (13 s
+    // seen), by which time the projections have crossed most of the 18 to the player.
+    const nr = await ev(async (RUNs) => { const b = window.__hp.app.battle, pl = b.player, p = b.world.freePoint(pl.x + 18, pl.z, 0, 4); const RUN = (0, eval)('(' + RUNs + ')'); const r = await RUN({ id: null, list: [['grunt', 2], ['holo', 2]], opts: { near: { x: p.x, z: p.z, radius: 2 } }, clear: false }); let far = 0; for (const a of r.at) far = Math.max(far, Math.hypot(a.x - p.x, a.z - p.z)); for (const e of b.enemies) if (e.alive && !e.post && !e.isBoss) e.alive = false; return { ...r, far }; }, RUN.toString());
     say(nr.arrived === 4 && !nr.wrong.length && nr.far < 17 && !nr.left, `${theme}: a called group of 4 (2 projections): ${nr.arrived} arrived within ${nr.far.toFixed(1)} of the caller by ${nr.id}, wrong stamp [${nr.wrong.join(',')}]`);
     // --- a sleeping garrison powers up: held and exposed while it unfolds, whole afterwards
     const wk = await ev(() => { const hp = window.__hp, b = hp.app.battle, D = b.director, S = D.squads.find((q) => q.kind === 'garrison' && q.asleep && q.members.some((e) => e.alive && e.mech)); if (!S) return null; const fp = b.world.freePoint(S.home.x, S.home.z, 18, 24); b.player.x = fp.x; b.player.z = fp.z; D.alert(S, true); hp.step(1 / 60, 8, false); const mid = S.members.filter((e) => e.alive && e.mech).map((e) => ({ mul: e.unfoldMul || 0, stw: !!e.mech.stw })); hp.step(1 / 60, 240, false); const end = S.members.filter((e) => e.alive && e.mech).map((e) => ({ mul: e.unfoldMul || 0, stw: !!e.mech.stw, y: e.y || 0 })); return { mid, end, asleep: S.asleep }; });

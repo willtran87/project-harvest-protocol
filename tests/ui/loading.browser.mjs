@@ -39,12 +39,16 @@ try {
         asked = true;
         await page.waitForTimeout(350);
         if (await page.evaluate(() => __hp.ready || /** @type {any} */ (window).__loadDone)) fail('deploy gate: the mission started before the start button was clicked');
+        // A card or note swap fades out and writes the new text on a 95-110 ms timer (loading.js renderCard, the Tabs click):
+        // wait for the text to change rather than a fixed delay, which a slow runner can outlast.
+        const idxNow = () => page.evaluate(() => { const n = document.querySelector('#fade .spot-idx'); return n ? (n.textContent || '').trim() : ''; });
+        const changed = (sel, was) => page.waitForFunction(([sel, was]) => { const n = document.querySelector(sel); return !!n && (n.textContent || '').trim() !== was; }, [sel, was], { timeout: 5000 }).catch(() => {});
         // Under slow software rendering, loadProgress may have auto-cycled past Card 1 before the gate opened; return to Card 1 first.
         for (let stepBack = 0; stepBack < 6; stepBack++) {
-          const curIdx = await page.evaluate(() => { const n = document.querySelector('#fade .spot-idx'); return n ? (n.textContent || '').trim() : ''; });
+          const curIdx = await idxNow();
           if (!curIdx || curIdx.startsWith('1 /')) break;
           await page.click('#fade .spot-btn[data-dir="-1"]');
-          await page.waitForTimeout(120);
+          await changed('#fade .spot-idx', curIdx);
         }
         const btnInfo = await page.evaluate(() => {
           const b = /** @type {HTMLButtonElement | null} */ (document.querySelector('#fade .hpl-go'));
@@ -65,13 +69,13 @@ try {
         if (!btnInfo.teleTxt) fail('deploy gate: telegraph geometry badge (.spot-tele) missing on lead threat card');
         if (btnInfo.idx0.startsWith('1 /')) {
           await page.click('#fade .spot-btn[data-dir="1"]');
-          await page.waitForTimeout(160);
-          const idx1 = await page.evaluate(() => { const n = document.querySelector('#fade .spot-idx'); return n ? (n.textContent || '').trim() : ''; });
+          await changed('#fade .spot-idx', btnInfo.idx0);
+          const idx1 = await idxNow();
           if (!idx1.startsWith('2 /')) fail(`deploy gate: intel next button did not advance card (got "${idx1}")`);
           if (await page.evaluate(() => __hp.ready || /** @type {any} */ (window).__loadDone)) fail('deploy gate: clicking intel stepper prematurely started mission');
         }
         await page.click('#fade .tabs-btn');
-        await page.waitForTimeout(140);
+        await changed('#fade .hpl-brief p', btnInfo.brief0);
         const brief1 = await page.evaluate(() => { const n = document.querySelector('#fade .hpl-brief p'); return n ? (n.textContent || '').trim() : ''; });
         if (!brief1 || brief1 === btnInfo.brief0) fail('deploy gate: clicking Tabs portrait did not cycle check-in note');
         if (await page.locator('#fade .mpin').count()) {
@@ -79,7 +83,12 @@ try {
           const mapTip = await page.evaluate(() => { const n = document.querySelector('#fade .map-tip.on'); return n ? (n.textContent || '').trim() : ''; });
           if (!mapTip) fail('deploy gate: hovering map pin did not show .map-tip');
         }
-        await page.click('#fade .hpl-go');
+        // Start: check the button is really clickable (visible, enabled, stable, and the element under the pointer at its
+        // centre), then send the click from the page. A full page.click waits for the browser to finish handling the input,
+        // and that only comes after the next frame: here the mission's first frame, which (started with warm: false, so
+        // nothing is compiled ahead) took 15-27 s under the software renderer locally and over page.click's 30 s on CI.
+        await page.locator('#fade .hpl-go').click({ trial: true });
+        await page.locator('#fade .hpl-go').dispatchEvent('click');
         await page.waitForFunction(() => /** @type {any} */ (window).__loadDone === true, null, { timeout: 10000 }).catch(() => {});
         if (await page.evaluate(() => __hp.ready)) ok('deploy gate: waits for player, cycles intel, and starts on clicking .hpl-go'); else fail('deploy gate: clicking .hpl-go did not start the mission');
       }

@@ -302,15 +302,18 @@ for (const idx of LAYERS) {
     for (const col of m.torso.children.filter((o) => o.name === 'neckCollar')) fs.push(field(col));
     const f = fit(fs, points(hw)); if (f.gap > FLOAT) fault('hat', what, f.gap, 'hat floats off the head'); else if (f.sunk > 0.85) fault('hat', what, f.sunk, 'hat buried in the head');
   } }
-  // tails and mantles: each seats on every body (and, for the mantle, on the body with a pack fitted) without floating or being buried
+  // tails and mantles: each seats on every body (and, for the mantle, on the body with a pack fitted) without floating or being buried.
+  // Each is measured against its own frame's hull, never a cached one: the war belt, the spine conduit and the cables fused into the
+  // hull stop short of a tail's collar and a mantle's base, so a hull built without them has belt and conduit where the tail sits
+  // (that hull, cached by the legs check, reported war tails on core_bao, core_walrus, core_berry and core_std as buried).
   if (want('tail')) for (const tl of by('tail')) { if (tl.id === 'tl_none') continue; for (const c of cores) {
     const what = `${LN[idx]} ${tl.id} on ${c.id}`, m = tryFrame('tail', what, { tail: tl.id, core: c.id }, idx); rec('tail'); if (!m) continue; if (!m.tail) { fault('tail', what, 9, 'tail missing'); continue; }
-    const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
+    const fs = [bodyField(m, null)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
     const f = fit(fs, points(m.tail.root)); if (f.gap > FLOAT) fault('tail', what, f.gap, 'tail floats off the hull'); else if (f.sunk > 0.6) fault('tail', what, f.sunk, 'tail buried in the hull');
   } }
   if (want('mantle')) for (const mt of by('mantle')) { if (mt.id === 'mt_none') continue; for (const c of cores) for (const bk of ['b_none', 'b_missile']) {
     const what = `${LN[idx]} ${mt.id} on ${c.id}${bk !== 'b_none' ? ' with pack' : ''}`, m = tryFrame('mantle', what, { mantle: mt.id, core: c.id, bl: bk, br: bk }, idx); rec('mantle'); if (!m) continue; if (!m.mantle) { fault('mantle', what, 9, 'mantle missing'); continue; }
-    const fs = [bodyField(m, c.id + idx)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
+    const fs = [bodyField(m, null)]; for (const b of m.backs) if (b.group.children.length) fs.push(field(b.group));
     const base = m.mantle.root.getObjectByName('mantleBase'), f = fit(fs, points(base || m.mantle.root)), all = fit(fs, points(m.mantle.root));
     if (f.gap > FLOAT) fault('mantle', what, f.gap, 'mantle floats off the hull'); else if (all.sunk > 0.6) fault('mantle', what, all.sunk, 'mantle buried in the hull');
   } }

@@ -35,6 +35,12 @@ software-GL CI + nightly `long` suite, and 100% `checkJs` across all 308 `.js`/`
   that has become somewhat harder. m8 and m9: `harness.js`'s mission player dies before the boss with every kit and bot
   (0 of 16 each), so only their boss fights are gated; the whole-mission runs are printed as `watch`. A better mission
   player (shielding the m7 convoy, reading mini-boss marks as `bossbot.js` does) would let the counts rise.
+- m3, m5 and m9 are watched, not gated, since 2026-12-10 (owner decision: the extra difficulty is the right direction).
+  m3 got harder when its side objective's raids were capped (`7386fbf`); m5 and m9 with their boss overhauls (`94eca84`,
+  `3f89821`). No test player wins them (m3 0/18 over three kit/bot pairs; m5 and m9 0/6 with k10, a mending pack and the
+  reading player). The players count only their arm guns (`bossbot.js` `gun`, `harness.js`), so a stronger player model
+  (backs, abilities, upgrades; flanking to a boss's weak arc) is what would let these be gated again. `bossbot.js` now
+  waits for a sliding (`chase`) mark to lock before leaving it, which took the m9 barrage from 55% to 11% hits.
 
 ## Future roadmap (post-0.2.0)
 
