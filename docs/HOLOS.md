@@ -15,9 +15,11 @@ the map: read it before changing anything a holo passes through, and run `tests/
    HOLO_SPARE` (18) holo frames behind the loading screen and keeps them from eviction (`framepool.keep('holo')`).
 3. **The frame budget.** Holos weigh a full frame each against the director's hard budget (`director.js`, 18;
    `docs/PERFORMANCE.md`). Nothing may push past it, and an arrival that does is sent back to the director's queue and comes
-   in later somewhere else. A ring is therefore sized to the budget less the director's margin (`BUDGET.margin`, 2) when it
-   is cast, so none of it is cut afterwards, even if something joins without asking during its flight (a summoned
-   wingmate, a mini-boss waking).
+   in later somewhere else. A ring is therefore sized to the budget when it is cast. Ring records are marked on the ground at
+   the cast (`rec.marked`), and the director never pulls a marked record out of the queue, as for a pod already falling: if
+   something joins without asking during the flight (a summoned wingmate, a mini-boss waking), a far post stands down
+   instead. An ordinary ring also leaves the director's margin (`BUDGET.margin`, 2) free; a set-piece ring may use it, since
+   anything that has already landed or is falling in a pod cannot be cleared for it.
 4. **Entrances.** Every holo arrives by an entry method (`entries.js`): ring holos are stamped `project` (with the same spawn
    flash an unannounced arrival gets); called groups get one from `entries.launch`.
 5. **The set-piece rings.** The Berserk ring (50% hull, 12 holos) and the Meltdown ring (25%, 10) land whole and on their

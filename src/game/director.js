@@ -444,7 +444,7 @@ export class Director {
     // The budget is a hard limit. Arrivals that came in round room() (a splitter's halves, a carrier, a set-piece's escorts, a surge's
     // companions) and have not started coming in yet (no pod falling, not built) go back to the queue and follow on as room frees.
     { let over = this.load() - this.frameCap;
-      if (over > 0) for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const w = weightOf(s.type); if (!(w > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= w; } }
+      if (over > 0) for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre || s.marked) continue; /* (s.marked: already announced at its own mark on the ground, like a pod: a set-piece ring, giraffe-berserk.js) */ const w = weightOf(s.type); if (!(w > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= w; } }
     // still over (posts woken by a hit, something already on its way in): the awake post furthest from the player stands down
     this.overT = (this.overT || 0) - dt;
     if (this.overT <= 0) {
@@ -465,7 +465,7 @@ export class Director {
   // not a quarter of a second later, so the frame budget is never exceeded even for a frame.
   makeRoom(w = 1) {
     const g = this.g, W = g.world; let over = this.load() + w - this.frameCap; if (over <= 0) return;
-    for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre) continue; const sw = weightOf(s.type); if (!(sw > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= sw; }
+    for (let i = g.pending.length - 1; i >= 0 && over > 0; i--) { const s = g.pending[i]; if (s.boss || s.pod || s.pre || s.marked) continue; const sw = weightOf(s.type); if (!(sw > 0)) continue; g.pending.splice(i, 1); this.hold(s.type, s.opts || {}); this.stats.deferred = (this.stats.deferred || 0) + 1; over -= sw; }
     for (let guard = 0; over > 0 && guard < 8; guard++) {
       let pick = null;
       for (const S of this.squads) if (!S.cleared && !S.asleep && !S.returning && (S.nearP || 0) > 14 && (!pick || S.nearP > pick.nearP)) pick = S;
