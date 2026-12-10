@@ -42,7 +42,7 @@ const FIGHT = () => {
     if (n > out.ceiling) brk(`${n} holos alive and on their way (ceiling ${out.ceiling})`);
     if (held < out.ceiling) brk(`the pool holds ${held} holo frames, under the ceiling ${out.ceiling}`);
     if (F.stats.late > out.late0 + out.late) { out.late = F.stats.late - out.late0; brk(`a frame was built on the spot (${out.late} so far)`); }
-    for (const e of b.enemies) if (!seen.has(e)) { seen.add(e); if (!e.isBoss && (!e.entry || e.entry.id === 'none')) out.noEntry.push((e.rtype || e.type || '?') + '@' + b.time.toFixed(1)); }
+    for (const e of b.enemies) if (!seen.has(e)) { seen.add(e); if (!e.isBoss && !e._squeeze && (!e.entry || e.entry.id === 'none')) out.noEntry.push((e.rtype || e.type || '?') + '@' + b.time.toFixed(1)); }
   };
   const step = (sec) => { for (let i = 0, N = Math.round(sec * 60); i < N; i++) { hp.step(1 / 60, 1, false); pl.hp = pl.maxHp; check(); } };
   const cross = () => { const at = [0.75, 0.5, 0.25][K.phase || 0]; if (at === undefined) return; Bo.hp = Bo.maxHp * at + 50; Bo.takeDamage(1e6, {}); out.phases.push(K.phase); };
@@ -57,7 +57,8 @@ const FIGHT = () => {
   // (entries.arrived): a record the director pulls out of the queue, at the cast or in flight, never lands and fails the check
   const regRing = (r) => { if (!(r > 0)) return; ringN++; for (const s of b.pending.slice(-r)) if (s.opts && s.opts.ringIdx !== undefined) rings.set(s, { due: b.time + s.t, ring: ringN }); };
   const E = b.entries, arrived0 = E.arrived.bind(E);
-  E.arrived = (e, rec) => { const R = rings.get(rec); if (R && !R.at) R.at = b.time; return arrived0(e, rec); };
+  const squeezed = new Set();
+  E.arrived = (e, rec) => { const R = rings.get(rec); if (R && !R.at) R.at = b.time; if (squeezed.has(rec)) e._squeeze = true; return arrived0(e, rec); };
   // a unit taken off for a set piece is not a defeat: no death may be paid out while room is being made
   let making = 0; const death0 = b.onEnemyDeath.bind(b);
   b.onEnemyDeath = (e) => { if (making || (e && e.recalled)) out.rewarded++; return death0(e); };
@@ -67,7 +68,7 @@ const FIGHT = () => {
   b.fx.spawnBeam = (x, z, c) => { lastBeam = { x, z, t: b.time }; return beam0(x, z, c); };
   const rel0 = E.release.bind(E);
   E.release = (seq, u, x, z, o) => { const r = rel0(seq, u, x, z, o); if (!r && seq && seq.id === 'project' && lastBeam && lastBeam.t === b.time && Math.hypot(lastBeam.x - x, lastBeam.z - z) < 0.01) out.emptyBeams++; return r; };
-  for (const m of ['spawnHoloRing', 'makeRoomForRing']) { const f = Bo[m].bind(Bo); Bo[m] = (...a) => { const l0 = live(), q0 = queued(); let r; making++; try { r = f(...a); } finally { making--; } if (m === 'spawnHoloRing') regRing(r); else out.recalled += r; if (m === 'spawnHoloRing' && a[2] && a[2].forceRing) out.forced.push([r, a[0]]); out.calls.push(`${b.time.toFixed(2)} ${m}(${a[0]}) live ${l0}->${live()} queued ${q0}->${queued()} = ${r}; director load ${b.director ? b.director.load() : '-'} of ${b.director ? b.director.frameCap : '-'}, deferred so far ${b.director ? b.director.stats.deferred || 0 : '-'}`); return r; }; }
+  for (const m of ['spawnHoloRing', 'makeRoomForRing']) { const f = Bo[m].bind(Bo); Bo[m] = (...a) => { const l0 = live(), q0 = queued(); let r; making++; try { r = f(...a); } finally { making--; } if (m === 'spawnHoloRing') regRing(r); else out.recalled += r; if (m === 'spawnHoloRing' && a[2] && a[2].forceRing) out.forced.push([r, a[0], b.director ? b.director.frameCap - b.director.load() : 0]); /* (what the budget had left once the ring was cast) */ out.calls.push(`${b.time.toFixed(2)} ${m}(${a[0]}) live ${l0}->${live()} queued ${q0}->${queued()} = ${r}; director load ${b.director ? b.director.load() : '-'} of ${b.director ? b.director.frameCap : '-'}, deferred so far ${b.director ? b.director.stats.deferred || 0 : '-'}`); return r; }; }
   for (const e of b.enemies) seen.add(e);
   step(10); // phase one: the Giraffe's own calls
   cross(); step(20); // phase two: the opener, mirage summons and calls
@@ -82,7 +83,17 @@ const FIGHT = () => {
   cross(); step(0.6); out.queuedAtFlash = q0; // Berserk: the flash at 0.35 s clears room, the ring is cast at 0.85 s
   step(24);
   fill(); step(6); // full again before Meltdown
-  cross(); step(15);
+  // The squeeze CI met once (8 of 10 at Meltdown, 8 frames of load nothing could clear): arrivals already announced (like
+  // pods falling; neither deferred nor recalled) still in flight at the cast; then 2 more that join without asking while
+  // the ring is in flight. The ring is cast whole or takes the whole budget, and none of it is pulled out after.
+  const D = b.director, kind = D ? ['a_brawl', 'a_lobber', 'grunt', 'heavy'].find((t) => D.weight(t) === 1 && F.held(t) > 0) : null; // (a kind the pool already holds frames for: nothing built on the spot)
+  // (pod: already falling, so neither the director nor the ring's room-making may take it back; not a real pod, so it has no
+  // entrance of its own and is left out of the entrance rule)
+  const squeeze = (n, t) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, s = { t, type: kind, x: pl.x + Math.cos(a) * 22, z: pl.z + Math.sin(a) * 22, pod: true, opts: { noMod: true, noSquad: true } }; squeezed.add(s); b.pending.push(s); } };
+  if (kind) squeeze(6, 1.4);
+  cross(); step(0.75); // Meltdown: room made at the flash, ring cast at 0.5 s
+  if (kind) squeeze(2, 0.8); out.squeeze = kind || 'none';
+  step(14.25);
   out.rings = [...new Set([...rings.values()].map((r) => r.ring))].map((k) => { const R = [...rings.values()].filter((r) => r.ring === k), lat = R.filter((r) => r.at).map((r) => r.at - r.due); return { n: R.length, landed: R.filter((r) => r.at).length, worstLate: +(lat.length ? Math.max(...lat) : 0).toFixed(2) }; });
   return out;
 };
@@ -100,8 +111,9 @@ for (const theme of LAYERS) {
     // every ring that is cast lands whole and on its telegraphs (none of it cut by the director's budget after the cast), and the
     // two forced set pieces are cast at their full size: room is made for them (older holos, queued arrivals, far helpers)
     const forced = r.forced || [], whole = r.rings.every((q) => q.landed === q.n && q.worstLate <= 0.5);
-    const ringsOk = whole && forced.length === 2 && forced.every(([n, want]) => n === want);
-    say(ringsOk, `${theme}: every ring landed whole and on its telegraphs (${r.rings.map((q) => `${q.landed}/${q.n}, worst ${q.worstLate} s late`).join('; ')}); Berserk and Meltdown rings of ${forced.map(([n, want]) => `${n}/${want}`).join(' and ') || 'none'} (${r.queuedAtFlash} holos were still on their way in at the Berserk flash)${ringsOk ? '' : '\n      ' + (r.calls || []).join('\n      ')}`);
+    // whole, or (only when what is on the field cannot be cleared for it) as large as the hard budget allows: none of it left
+    const ringsOk = whole && forced.length === 2 && forced.every(([n, want, left]) => n === want || left < 1) && r.squeeze !== 'none';
+    say(ringsOk, `${theme}: every ring landed whole and on its telegraphs (${r.rings.map((q) => `${q.landed}/${q.n}, worst ${q.worstLate} s late`).join('; ')}); Berserk and Meltdown rings of ${forced.map(([n, want, left]) => `${n}/${want}${n < want ? ` (budget left ${left})` : ''}`).join(' and ') || 'none'} (${r.queuedAtFlash} holos were still on their way in at the Berserk flash; Meltdown squeezed by 6 + 2 ${r.squeeze})${ringsOk ? '' : '\n      ' + (r.calls || []).join('\n      ')}`);
     say(r.recalled > 0 && !r.rewarded, `${theme}: ${r.recalled} holos and helpers taken off for the set pieces, ${r.rewarded} of them paid for as defeats`);
     say(!r.emptyBeams, `${theme}: no projection beam without its holo (${r.emptyBeams} empty)`);
     const errs = [...new Set(errors)].filter((e) => !/favicon|404|GL_|WebGL|GPU stall|deprecat/i.test(e));

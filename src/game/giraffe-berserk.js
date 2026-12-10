@@ -67,15 +67,15 @@ export function berserkSparks(b, dt) {
 }
 
 /**
- * What the director's hard frame budget (director.js, docs/PERFORMANCE.md) leaves for holos right now, less its margin: each
- * holo weighs a full frame. A ring larger than this would be cut by the director after it is cast (the overflow sent back to
- * its queue and in later as a stray group), so a ring is sized to it instead. The margin (BUDGET.margin) stays free for what
- * can join during the ring's flight without asking (a summoned ally, a mini-boss waking), so that does not push ring holos
- * out either. With no director there is no budget.
+ * What the director's hard frame budget (director.js, docs/PERFORMANCE.md) leaves for holos right now, less `margin`: each
+ * holo weighs a full frame. A ring is sized to it, so the field stays within the budget when the ring lands. An ordinary ring
+ * keeps the director's margin (BUDGET.margin) free for what can join during its flight without asking (a summoned ally, a
+ * mini-boss waking). With no director there is no budget.
  * @param {any} g battle
+ * @param {number} margin
  * @returns {number}
  */
-const budget = (g) => (g.director && g.director.load ? Math.max(0, Math.floor(g.director.frameCap - BUDGET.margin - g.director.load() + 1e-6)) : Infinity);
+const budget = (g, margin) => (g.director && g.director.load ? Math.max(0, Math.floor(g.director.frameCap - margin - g.director.load() + 1e-6)) : Infinity);
 
 /** Take a hostile off the field for a set piece: recalled, not defeated (Enemy.die gives no reward for it). @param {any} e */
 function recall(e) { e.recalled = true; if (e.die) e.die(true); else e.alive = false; }
@@ -161,7 +161,10 @@ export function spawnHoloRing(b, count = 12, radius = 12.5, opts = {}) {
   if (opts.ambient && soloHold) return 0;
   const maxCap = Math.min(opts.cap ?? HOLO_CAP, holoCeiling(g));
   if (opts.forceRing) { if (b.makeRoomForRing) b.makeRoomForRing(count, maxCap); else makeRoomForRing(b, count, maxCap); } // (through the Giraffe's method, so whatever watches it sees the room made at the cast too)
-  const n = Math.min(count, Math.max(0, maxCap - holoCount(g)), budget(g));
+  // A set piece (forceRing) takes the whole budget it has made room for, margin included: its holos are marked on the ground
+  // at the cast (rec.marked), so the director never pulls them out in flight (what joins meanwhile makes a far post stand
+  // down instead, as for a pod already falling). An ordinary ring keeps the margin free.
+  const n = Math.min(count, Math.max(0, maxCap - holoCount(g)), budget(g, opts.forceRing ? 0 : BUDGET.margin));
   if (n <= 0) return 0;
   const lim = Math.max(8, (g.world && g.world.half ? g.world.half : 34) - 3.5);
   const cx = clamp(pl.x, -lim + 5, lim - 5), cz = clamp(pl.z, -lim + 5, lim - 5);
@@ -180,7 +183,7 @@ export function spawnHoloRing(b, count = 12, radius = 12.5, opts = {}) {
     fx.telegraph(p.x, p.z, 1.4, delay, hc);
     if (i % beamStep === 0) fx.beam(hx, hy, hz, p.x, 0.45, p.z, hc, 0.24, 0.42, 2.2);
     /** @type {any} */
-    const rec = { t: delay, type: 'holo', x: p.x, z: p.z, opts: { soft: true, plain: true, noMod: true, noSquad: true, hpMul: arrayBroken && i % 4 === 0 ? 0.58 : 1, ringIdx: i } };
+    const rec = { t: delay, type: 'holo', x: p.x, z: p.z, marked: true, opts: { soft: true, plain: true, noMod: true, noSquad: true, hpMul: arrayBroken && i % 4 === 0 ? 0.58 : 1, ringIdx: i } };
     // entry 'project' (entries.js, the holo entrance): it is announced by the telegraph and lens beam above, and arrives in the
     // same spawn flash it always had (a record with an entry skips battle.js's generic flash, so `on`, which entries.arrived
     // calls, gives it back). With no entries (they failed to set up) the record goes plain and battle.js flashes it itself.
