@@ -13,7 +13,10 @@ const BUILD = { version: pkg.version, commit: commit + dirty, date: new Date().t
 export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(BUILD) },
-  server: { port: 5199, strictPort: false, host: '127.0.0.1' },
+  server: { port: 5173, strictPort: false, host: '::' },
+  optimizeDeps: {
+    include: ['three', 'three/addons/utils/BufferGeometryUtils.js'],
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1200,

@@ -92,7 +92,7 @@
     return best;
   }
 
-  /** @type {any} */ (window).__boss = async ({ id, th = 'horror', mode = 'dodge', kit = null, diff = null, limit = 420, loadout = null, react = 0.3, lapse = 0.15, hold = false, full = false, closeAfter = 0, mini = false, pre: prePlay = false, bot = null, mend = false }) => {
+  /** @type {any} */ (window).__boss = async ({ id, th = 'horror', mode = 'dodge', kit = null, diff = null, limit = 420, loadout = null, react = 0.3, lapse = 0.15, hold = false, full = false, closeAfter = 0, mini = false, pre: prePlay = false, bot = null, mend = false, use = false }) => {
     const hp = window.__hp, app = hp.app, errs = [];
     // blind: reads and dodges every mark like dodge, but never uses an opening (holds fire through the recovery after each
     // attack and through downs, does not close in on a downed boss): the player the soft enrage is for — its fight must still end by about 6 min
@@ -103,7 +103,7 @@
     // pre (with full; boss.mjs PRE=1, needs harness.js on the page): the mission up to the boss is played by harness.js __play
     // (its mission player, on a held clock), which hands over here the moment the boss is up; this bot then fights it.
     const W0 = /** @type {any} */ (window), atBoss = (b0) => { const b = b0.boss; if (!b || !b.alive || b.untargetable) return false; if (id === 'm9' && b.bk) return true; return b.isBoss !== false && b.state !== 'drop' && b.state !== 'intro' && !(b.packK > 0) && !(b.unfoldMul > 0) && !b.dropping && !(b0.runners || []).includes(b); };
-    const preRun = full && prePlay && W0.__play ? await W0.__play({ id, th, K: 8, limit: 1500, diff, kit, bot, mend, held: true, until: atBoss }) : null;
+    const preRun = full && prePlay && W0.__play ? await W0.__play({ id, th, K: 8, limit: 1500, diff, kit, bot, mend, use, held: true, until: atBoss }) : null;
     if (preRun ? preRun.state === 'failed' : !(await hp.start(id))) return { id, th, mode, state: 'failed', errs: ['mission set-up failed'] };
     hp.hold(true); // only this script moves the clock from here on
     const g = app.battle, pl = g.player, W = g.world, inp = app.input, px = app.px, dt = 1 / 60;
@@ -112,7 +112,10 @@
     if (!kit && !loadout && !preRun) { pl.maxHp *= 1 + 0.07 * n; pl.hp = pl.maxHp; } // (__play has already done this for a pre run)
     let want = [0, 0], dash = false;
     const oa = inp.axis.bind(inp), oh = inp.hit.bind(inp), od = inp.down ? inp.down.bind(inp) : null;
-    inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : oh(...k));
+    // use (KITUSE=1): the rest of the kit as a person uses it in the fight too (kituse.js): the mending pack, the driver's special
+    // before a hit it cannot leave, the back launcher on its own clock on what the guns are on
+    const KU = use && W0.__kit ? W0.__kit({ pl, mend }) : null, BK = use && W0.__kit ? W0.__kit.back(st, HIT) : null; let backT = 3, backs = 0;
+    inp.axis = () => want; inp.hit = (...k) => (k.includes('Space') && dash ? (dash = false, true) : KU && KU.hit(k) ? true : oh(...k));
     const step = () => { try { hazards(g); g.update(dt, inp); } catch (e) { errs.push((e instanceof Error ? e.message : String(e)).slice(0, 140)); return false; } return true; };
 
     // ---- to the boss ----
@@ -306,6 +309,7 @@
         if (sideT > 0) { sideT -= dt; if (!danger && (dir[0] || dir[1])) dir = [-dir[1], dir[0]]; }
       }
       want = dir[0] || dir[1] ? toAxis(px, dir[0], dir[1]) : [0, 0];
+      if (KU) KU.tick({ soon: mode !== 'still' && !dash && !!hitAt(g, pl.x, pl.z, 0, 0.3, 0.6), near: bd < 20 }); // soon: a mark it has seen lands on it in a moment and it is not dashing out
       if (mode !== 'still') { moved += Math.hypot(pl.x - lastX, pl.z - lastZ); stuckT += dt; if (stuckT > 2.5) { if (moved < 1 && (want[0] || want[1])) { sideT = 1; strafe = -strafe; } stuckT = 0; moved = 0; } }
       lastX = pl.x; lastZ = pl.z;
 
@@ -319,7 +323,7 @@
         if (w || near) tg = w || near;
       }
       if (!tg) { let q0 = 28 * 28; const cand = []; for (const e of g.enemies) if (e.alive && !e.untargetable && e !== boss) cand.push(e); for (const s of g.structures || []) if (s.alive && s.team !== 0 && s !== g.convoy) cand.push(s); if (boss.nodes) for (const nd of boss.nodes) if (nd.alive && !cand.includes(nd)) cand.push(nd); for (const e of cand) { const q = (e.x - pl.x) ** 2 + (e.z - pl.z) ** 2; if (q < q0) { q0 = q; tg = e; } } }
-      if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (dx / l) * r, z: tg.z - (dz / l) * r, y: 1.5, dx: dx / l, dz: dz / l, kind: 'bullet', bot: true }); } catch (e) { errs.push('dmg ' + (e instanceof Error ? e.message : String(e)).slice(0, 100)); state = 'error'; break; } }
+      if (tg && tg.takeDamage) { const dx = tg.x - pl.x, dz = tg.z - pl.z, l = Math.hypot(dx, dz) || 1, r = tg.radius || 1; try { tg.takeDamage(gun * dt, { x: tg.x - (dx / l) * r, z: tg.z - (dz / l) * r, y: 1.5, dx: dx / l, dz: dz / l, kind: 'bullet', bot: true }); if (BK && (backT -= dt) <= 0 && l < 26) { backT = BK.cd; backs++; tg.takeDamage(BK.dmg, { x: tg.x, z: tg.z, y: 1.5, dx: dx / l, dz: dz / l, kind: 'missile', wc: BK.hv ? 'heavy' : '', hv: BK.hv, bot: true }); } } catch (e) { errs.push('dmg ' + (e instanceof Error ? e.message : String(e)).slice(0, 100)); state = 'error'; break; } }
     }
     pl.takeDamage = realTake; inp.axis = oa; inp.hit = oh; hp.hold(false);
     const K = g.bk && g.bk.stats ? g.bk.stats : null, atk = {};
@@ -332,7 +336,7 @@
       bossHp: Math.round(boss.maxHp), bossLeft: Math.round(100 * Math.max(0, boss.hp) / boss.maxHp) + '%', plHp: Math.round(pl.maxHp), gun: Math.round(gun),
       lostPct: Math.round(100 * lost / pl.maxHp), minHp: Math.round(minHp * 100), hits: S.hits, markedPct: Math.round(100 * S.marked / pl.maxHp), unmarkedPct: Math.round(100 * S.unmarked / pl.maxHp), groundPct: Math.round(100 * S.ground / pl.maxHp),
       unmarkedShare: tot ? +(S.unmarked / tot).toFixed(2) : 0, maxHitPct: +(100 * S.maxHit / pl.maxHp).toFixed(1), maxBy: S.maxBy, dashes, others: peakOthers, othersBy,
-      kit2: K ? { staggers: K.staggers, parts: K.parts, enrage: K.enrage, phases: K.phases, grace: K.grace, feints: K.feints, breaks: K.breaks, parry: K.parry, downShare: K.fightT ? +(K.downT / K.fightT).toFixed(2) : 0, minGap: K.minGap < 90 ? +K.minGap.toFixed(2) : null } : null, atk, by, errs,
+      kit2: K ? { staggers: K.staggers, parts: K.parts, enrage: K.enrage, phases: K.phases, grace: K.grace, feints: K.feints, breaks: K.breaks, parry: K.parry, downShare: K.fightT ? +(K.downT / K.fightT).toFixed(2) : 0, minGap: K.minGap < 90 ? +K.minGap.toFixed(2) : null } : null, atk, by, kitUse: KU ? { ...KU.stats, backs } : null, errs,
     };
   };
 })();

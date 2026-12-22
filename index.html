@@ -113,9 +113,23 @@
           say.textContent = words[Math.min(words.length - 1, Math.floor(shown * words.length))];
           setTimeout(tick, 120);
         };
+        window.__hpBootErr = function () {
+          if (location.protocol === 'file:') {
+            say.textContent = 'Open via a local server (run "npm run dev"), not file://.';
+            return;
+          }
+          try {
+            if (!sessionStorage.getItem('hp_dep_reload')) {
+              sessionStorage.setItem('hp_dep_reload', '1');
+              location.reload();
+              return;
+            }
+          } catch (e) { /* storage disabled */ }
+          say.textContent = 'Game scripts failed to load — restart "npm run dev" and reload.';
+        };
         tick();
       })();
     </script>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/main.js" onerror="window.__hpBootErr && window.__hpBootErr()"></script>
   </body>
 </html>

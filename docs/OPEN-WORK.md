@@ -35,12 +35,17 @@ software-GL CI + nightly `long` suite, and 100% `checkJs` across all 308 `.js`/`
   that has become somewhat harder. m8 and m9: `harness.js`'s mission player dies before the boss with every kit and bot
   (0 of 16 each), so only their boss fights are gated; the whole-mission runs are printed as `watch`. A better mission
   player (shielding the m7 convoy, reading mini-boss marks as `bossbot.js` does) would let the counts rise.
-- m3, m5 and m9 are watched, not gated, since 2026-12-10 (owner decision: the extra difficulty is the right direction).
-  m3 got harder when its side objective's raids were capped (`7386fbf`); m5 and m9 with their boss overhauls (`94eca84`,
-  `3f89821`). No test player wins them (m3 0/18 over three kit/bot pairs; m5 and m9 0/6 with k10, a mending pack and the
-  reading player). The players count only their arm guns (`bossbot.js` `gun`, `harness.js`), so a stronger player model
-  (backs, abilities, upgrades; flanking to a boss's weak arc) is what would let these be gated again. `bossbot.js` now
-  waits for a sliding (`chase`) mark to lock before leaving it, which took the m9 barrage from 55% to 11% hits.
+- m5 and m9 are watched, not gated, since 2026-12-10 (owner decision: the extra difficulty is the right direction; their
+  boss overhauls `94eca84`, `3f89821`). The test players now use their whole kit (`tests/bot/kituse.js`, `KITUSE=1`, on in
+  the nightly: the mending pack in a boss fight too, the back launcher there, the tortoise's shell before a hit they cannot
+  leave). That took the reading player from dying with the boss at 66-88% to 0-65%, but it still wins m9's fight 1/6 and
+  m5 0/6; one that misses a third as many marks (`LAPSE=0.05`) wins m9 3/6 and m5 still 0/6. It dodges 85-95% of marked
+  attacks already: a fight is 4-6 min and 300+ attacks, and each landed one takes 20-65% of hull. Steering to a boss's weak
+  arc was tried and did not help (the Crawler turns to face you). Gating them on a stronger profile is the owner's call.
+- m3 is gated again (8/10 with `KITUSE`). Its 0/18 after `7386fbf` was the mission player: under steady fire it left every
+  mark the shortest way, away from the point the shooters stand round, and it never shot the hostiles posted asleep on the
+  point, which hold it. `harness.js` now clears the ring first, only dodges what lands within 0.45 s and sidesteps toward
+  the point, and takes only nearby mend orbs (hold missions only).
 
 ## Future roadmap (post-0.2.0)
 

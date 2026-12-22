@@ -8,7 +8,9 @@
 //      'pre'   = tests/bot/boss.mjs PRE=1 (harness.js plays the mission up to the boss, bossbot.js, the reading player, fights it);
 //      'fight' = tests/bot/boss.mjs (the boss fight alone, from full hull).
 // All run on a held clock (nothing is drawn), so a run costs about the same with or without a GPU. Every run fits a mending
-// pack when the kit has one (MEND=1). bot: harness.js fighting style (unset = the old steady-damage player, 'near').
+// pack when the kit has one (MEND=1), and uses the rest of its kit as a person would (KITUSE=1, kituse.js: the mending pack in
+// a boss fight too, the back launcher there, the driver's special before a hit it cannot leave; KITUSE=0 turns it off).
+// bot: harness.js fighting style (unset = the old steady-damage player, 'near').
 // Why kits and a win rate (owner decision 2026-12-05): the 2026-11-28 toughness lift (data/tough.js) and the boss hit
 // multiplier (BOSSKIT.mul 2.05, about 34% of hull a major hit) are intended. The starter frame cannot carry a mission any
 // more, and three read boss hits end a run, so one run is not a verdict. Each row is the weakest of k4 / k7 / k10
@@ -27,21 +29,23 @@ const PLAN = [
   // about 35 min in all.
   { id: 'm1', how: 'play', kit: 'k4', runs: 4, need: 1 }, // won 8/10
   { id: 'm2', how: 'play', kit: 'k7', runs: 5, need: 1 }, // won 7/11 (the rest mostly still going at 900 s)
-  // m3, m5 and m9 are watched, not gated (owner decision 2026-12-10: they are meant to be this hard now). Each became harder
-  // than any test player wins: m3 when its side objective's raids were capped (7386fbf: the raiders no longer take up the
-  // frame budget, so it goes to hostiles that come for the player; 0/18 over k7 old, k10 near and k10 old), m5 and m9 with
-  // their boss overhauls (94eca84 Giraffe, 42k hull; 3f89821 Siege Crawler, hull x3.5 and a 0.32 front glacis; 0/6 each with
-  // k10, a mending pack and the reading player). The players count only their arm guns, so they understate a person. Gate
-  // these again when a test player wins them.
-  { id: 'm3', how: 'play', kit: 'k7', bot: 'near', runs: 4, need: 0 }, // won 6/9 before 7386fbf (old bot: 2/3); 0/18 since
+  // m5 and m9 are watched, not gated (owner decision 2026-12-10: they are meant to be this hard now): their boss overhauls
+  // (94eca84 Giraffe, 42k hull; 3f89821 Siege Crawler, hull x3.5 and a 0.32 front glacis) are harder than the reading player
+  // wins, even using its whole kit (2026-12-10, KITUSE: m9 fight 1/6, m5 0/6; with a player who misses a third as many marks,
+  // LAPSE=0.05: m9 3/6, m5 0/6). It now dodges 85-95% of marked attacks, but a fight is 4-6 min and 300+ attacks, each landed
+  // one 20-65% of hull. Gate them again when a test player wins them.
+  // m3 (a hold) is gated again: it was 0/18 after 7386fbf, when harness.js stepped out of every mark the shortest way, away
+  // from the point the shooters stand round, and never shot what was posted asleep on it (which holds it). It now clears the
+  // ring first and sidesteps toward the point (harness.js, hold missions only).
+  { id: 'm3', how: 'play', kit: 'k7', bot: 'near', runs: 4, need: 1 }, // won 8/10 (2026-12-10, KITUSE; 3/6 without it)
   { id: 'm4', how: 'pre', kit: 'k7', runs: 6, need: 1 }, // won 6/13
-  { id: 'm5', how: 'pre', kit: 'k7', runs: 3, need: 0 }, // won 9/9 before the Giraffe overhaul; 0/6 since (see m3)
+  { id: 'm5', how: 'pre', kit: 'k7', runs: 3, need: 0 }, // won 9/9 before the Giraffe overhaul; 0/6 since, 0/6 with KITUSE
   { id: 'm6', how: 'play', kit: 'k7', runs: 4, need: 1 }, // won 7/9
-  { id: 'm7', how: 'play', kit: 'k7', runs: 10, need: 1 }, // won 5/16 (escort; the bot does not shield the convoy)
+  { id: 'm7', how: 'play', kit: 'k7', runs: 10, need: 1 }, // won 5/16 (escort; the bot does not shield the convoy); 8/10 with KITUSE (2026-12-10)
   { id: 'm8', how: 'pre', kit: 'k10', runs: 2, need: 0 }, // won 0/16 over every kit and bot: dies before the boss
   { id: 'm8', how: 'fight', kit: 'k10', runs: 6, need: 1 }, // won 8/11
   { id: 'm9', how: 'pre', kit: 'k10', runs: 2, need: 0 }, // won 0/16, as m8
-  { id: 'm9', how: 'fight', kit: 'k10', runs: 3, need: 0 }, // won 6/6 before the Crawler overhaul (in 3-6 s: the fight had not begun); 0/6 since (see m3)
+  { id: 'm9', how: 'fight', kit: 'k10', runs: 3, need: 0 }, // won 6/6 before the Crawler overhaul (in 3-6 s: the fight had not begun); 0/6 since, 1/6 with KITUSE (see m5)
   { id: 'm10', how: 'pre', kit: 'k7', runs: 3, need: 1 }, // won 9/9
 ];
 
@@ -65,7 +69,7 @@ const groups = new Map();
 for (const p of plan) { const key = p.how + ' ' + p.kit + ' ' + (p.bot || 'old') + (p.how !== 'play' ? ' x' + p.runs : ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(p); }
 try {
   for (const [key, ps] of groups) {
-    const how = ps[0].how, kit = ps[0].kit, g0 = Date.now(), env = { KIT: kit, BOT: ps[0].bot || '', MEND: '1', PAR: process.env.PAR || '3', PRE: how === 'pre' ? '1' : '', FULL: '' };
+    const how = ps[0].how, kit = ps[0].kit, g0 = Date.now(), env = { KIT: kit, BOT: ps[0].bot || '', MEND: '1', KITUSE: process.env.KITUSE ?? '1', PAR: process.env.PAR || '3', PRE: how === 'pre' ? '1' : '', FULL: '' };
     const r = how === 'play'
       ? await run([dir('run.mjs'), 'play', 'horror', ps.flatMap((p) => Array(p.runs).fill(p.id)).join(','), '8', '900'], { ...env, HELD: '1' })
       : await run([dir('boss.mjs'), 'horror', ps.map((p) => p.id).join(','), 'dodge', String(ps[0].runs), '--json'], env);

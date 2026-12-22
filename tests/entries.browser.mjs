@@ -74,10 +74,26 @@ async function layer(theme) {
       say(r.id === id && r.shot && r.arrived === r.units && r.hurt > 0 && !r.left && !r.pending && !r.props, `${theme}: ${id} shot in the air: ${r.arrived} of ${r.units} still arrived, ${r.hurt} of them hurt, left running ${r.left}, pending ${r.pending}, props out ${r.props}`);
     }
     // --- variety: ordinary groups, the chooser's own pick. No special method twice running; more than one way in.
+    // The pod is the staple: the variety rule only leans on it (entries.js _variety), so it is most picks (about 0.75-0.8 of
+    // them in m1 from this spot, and a pod after a pod about 0.75 of the time): all pods over 9 groups is a fair draw (seen 1
+    // in 10). So "more than one way in" is measured over the chooser itself, 80 more picks from the same state (each pick
+    // goes into the history as a launch would put it), where all pods is about 0.8^80 < 1e-7 (0.85^80 = 2e-6 if the pod's
+    // share were well above what is seen). The 9 groups that really come in are still checked for a special twice running.
+    await ev(() => { const E = window.__hp.app.battle.entries, g0 = E._group; /** @type {any} */ (E)._g0 = g0; E._group = function (kind, units, opts) { const G = g0.call(this, kind, units, opts); if (!opts.entry && !opts.near) /** @type {any} */ (window).__hpGroup = G; return G; }; });
     const picks = [];
     for (let i = 0; i < (QUICK ? 3 : 9); i++) { const r = await ev(RUN, { id: null, list: [['grunt', 3], ['flak', 1]] }); picks.push(r.id); if (r.wrong.length || r.left || r.pending) say(false, `${theme}: chooser run ${i}: ${JSON.stringify(r)}`); }
-    let twice = 0; for (let i = 1; i < picks.length; i++) if (picks[i] === picks[i - 1] && picks[i] !== 'pod') twice++;
-    say(!twice && (QUICK || new Set(picks).size >= 2), `${theme}: chooser over ${picks.length} groups: ${picks.join(' ')} (special method twice running: ${twice})`);
+    const draws = await ev((N) => {
+      const E = window.__hp.app.battle.entries, G = /** @type {any} */ (window).__hpGroup; E._group = /** @type {any} */ (E)._g0;
+      if (!G || !N) return [];
+      const hist0 = E.hist.slice(), out = [];
+      for (let i = 0; i < N; i++) { const p = E.choose(G, {}); out.push(p.m.id); E.hist.unshift(p.m.id); E.hist.length = Math.min(E.hist.length, 3); }
+      E.hist.length = 0; E.hist.push(...hist0);
+      return out;
+    }, QUICK ? 0 : 80);
+    const twiceIn = (a) => { let n = 0; for (let i = 1; i < a.length; i++) if (a[i] === a[i - 1] && a[i] !== 'pod') n++; return n; };
+    const twice = twiceIn(picks), ways = new Set([...picks, ...draws]);
+    const tally = {}; for (const d of draws) tally[d] = (tally[d] || 0) + 1;
+    say(!twice && (QUICK || (draws.length === 80 && ways.size >= 2)), `${theme}: chooser over ${picks.length} groups: ${picks.join(' ')} (special method twice running: ${twice}); over ${draws.length} more picks ${JSON.stringify(tally)} (twice running: ${twiceIn(draws)})`);
     // --- a called group (opts.near) lands round its caller. Measured where each one arrived, not where it is once the whole
     // group is in: a projection walks straight at the player once cast, and the frames can follow on many seconds later (13 s
     // seen), by which time the projections have crossed most of the 18 to the player.

@@ -12,10 +12,11 @@ const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), check = p
 const [th = 'horror', ids = 'm1,m2,m3,m4,m5,m6,m7,m8,m9,m10', modes = 'dodge', runs = '1'] = args;
 const site = await serve('dist');
 const harness = fileURLToPath(new URL('./bossbot.js', import.meta.url));
+const kituse = fileURLToPath(new URL('./kituse.js', import.meta.url)); // the rest of the kit (packs, special), used with KITUSE=1
 const PAR = +(process.env.PAR || 3), typical = process.env.PROFILE === 'typical';
 const { browser, page: first, errors, close } = await open(site.url);
 await first.close();
-const mk = async () => { const p = await browser.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message).slice(0, 200))); await p.goto(site.url + '?debug=1&save=mini-' + process.pid + '-' + Math.random().toString(36).slice(2, 7)); await p.waitForFunction(() => window.__hp, null, { timeout: 60000 }); await p.addScriptTag({ path: harness }); return p; };
+const mk = async () => { const p = await browser.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message).slice(0, 200))); await p.goto(site.url + '?debug=1&save=mini-' + process.pid + '-' + Math.random().toString(36).slice(2, 7)); await p.waitForFunction(() => window.__hp, null, { timeout: 60000 }); await p.addScriptTag({ path: kituse }); await p.addScriptTag({ path: harness }); return p; };
 const jobs = [];
 for (const id of ids.split(',')) for (const mode of modes.split(',')) for (let i = 0; i < +runs; i++) jobs.push({ id, th, mode, mini: true, kit: process.env.KIT || null, diff: process.env.DIFF ?? null, limit: +(process.env.LIMIT || 240), closeAfter: typical ? 1.2 : 0, react: typical ? 0.5 : 0.3, lapse: typical ? 0.25 : 0.15 });
 const out = []; let ji = 0, failed = 0;
