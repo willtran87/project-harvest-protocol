@@ -15,7 +15,7 @@
 // on the one mesh (the sections are laid out so each stage is one contiguous run), not a rebuild.
 import * as THREE from 'three';
 import { DEBUG, report } from '../core/report.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeIndexed } from '../gfx/geo-index.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { surface, ringOf, fuse, oriented, rng, tailCollar, boxIn } from './detail.js';
@@ -73,7 +73,8 @@ function snap(S, q, maxR = 0.6, want) {
 
 // ---------------------------------------------------------------------------------------------
 // Tube along a polyline. Returns the geometry and, per vertex, how far along it is (0..1) and which segment it belongs to.
-function tubeGeo(P, r, sides, rib = 1, off) {
+/** @param {THREE.Vector3[]} P @param {number} r @param {number} sides @param {number} [rib=1] @param {number[] | undefined} [off] @param {boolean} [segmented=false] */
+function tubeGeo(P, r, sides, rib = 1, off = undefined, segmented = false) {
   const n = P.length, rings = []; let N = null;
   for (let i = 0; i < n; i++) {
     const T = new THREE.Vector3().subVectors(P[Math.min(n - 1, i + 1)], P[Math.max(0, i - 1)]); if (T.lengthSq() < 1e-10) T.set(0, 1, 0); T.normalize();
@@ -82,11 +83,40 @@ function tubeGeo(P, r, sides, rib = 1, off) {
     const B = new THREE.Vector3().crossVectors(T, N);
     rings.push({ c: off ? P[i].clone().addScaledVector(N, off[0]).addScaledVector(B, off[1]) : P[i], N, B, r: r * (rib !== 1 && i % 2 === 0 && i > 0 && i < n - 1 ? rib : 1) });
   }
-  const cnt = (n - 1) * sides * 6, pos = new Float32Array(cnt * 3), nor = new Float32Array(cnt * 3), tv = new Float32Array(cnt), seg = new Uint16Array(cnt); let k = 0;
-  const put = (i, s) => { const R = rings[i], an = (s / sides) * Math.PI * 2, cx = Math.cos(an), sx = Math.sin(an), nx = R.N.x * cx + R.B.x * sx, ny = R.N.y * cx + R.B.y * sx, nz = R.N.z * cx + R.B.z * sx;
-    pos[k * 3] = R.c.x + nx * R.r; pos[k * 3 + 1] = R.c.y + ny * R.r; pos[k * 3 + 2] = R.c.z + nz * R.r; nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz; tv[k] = i / (n - 1); k++; };
-  for (let i = 0; i < n - 1; i++) for (let s = 0; s < sides; s++) { const k0 = k; put(i, s); put(i, s + 1); put(i + 1, s); put(i, s + 1); put(i + 1, s + 1); put(i + 1, s); for (let j = k0; j < k; j++) seg[j] = i; }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  const segN = n - 1, iCnt = segN * sides * 6;
+  if (segmented) {
+    const vCnt = segN * sides * 2, pos = new Float32Array(vCnt * 3), nor = new Float32Array(vCnt * 3), tv = new Float32Array(vCnt), seg = new Uint16Array(vCnt);
+    const idx = vCnt > 65535 ? new Uint32Array(iCnt) : new Uint16Array(iCnt);
+    let k = 0, ii = 0;
+    const put = (i, s, sg) => {
+      const R = rings[i], an = (s / sides) * Math.PI * 2, cx = Math.cos(an), sx = Math.sin(an), nx = R.N.x * cx + R.B.x * sx, ny = R.N.y * cx + R.B.y * sx, nz = R.N.z * cx + R.B.z * sx;
+      pos[k * 3] = R.c.x + nx * R.r; pos[k * 3 + 1] = R.c.y + ny * R.r; pos[k * 3 + 2] = R.c.z + nz * R.r;
+      nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz; tv[k] = i / segN; seg[k] = sg; k++;
+    };
+    for (let i = 0; i < segN; i++) {
+      const r0 = k; for (let s = 0; s < sides; s++) put(i, s, i);
+      const r1 = k; for (let s = 0; s < sides; s++) put(i + 1, s, i);
+      for (let s = 0; s < sides; s++) { const s1 = (s + 1) % sides; idx[ii++] = r0 + s; idx[ii++] = r0 + s1; idx[ii++] = r1 + s; idx[ii++] = r0 + s1; idx[ii++] = r1 + s1; idx[ii++] = r1 + s; }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    return { geo, tv, seg };
+  }
+  const vCnt = n * sides, pos = new Float32Array(vCnt * 3), nor = new Float32Array(vCnt * 3), tv = new Float32Array(vCnt), seg = new Uint16Array(vCnt);
+  const idx = vCnt > 65535 ? new Uint32Array(iCnt) : new Uint16Array(iCnt);
+  let k = 0, ii = 0;
+  for (let i = 0; i < n; i++) {
+    const R = rings[i];
+    for (let s = 0; s < sides; s++) {
+      const an = (s / sides) * Math.PI * 2, cx = Math.cos(an), sx = Math.sin(an), nx = R.N.x * cx + R.B.x * sx, ny = R.N.y * cx + R.B.y * sx, nz = R.N.z * cx + R.B.z * sx;
+      pos[k * 3] = R.c.x + nx * R.r; pos[k * 3 + 1] = R.c.y + ny * R.r; pos[k * 3 + 2] = R.c.z + nz * R.r;
+      nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz; tv[k] = i / segN; seg[k] = i; k++;
+    }
+  }
+  for (let i = 0; i < segN; i++) {
+    const r0 = i * sides, r1 = (i + 1) * sides;
+    for (let s = 0; s < sides; s++) { const s1 = (s + 1) % sides; idx[ii++] = r0 + s; idx[ii++] = r0 + s1; idx[ii++] = r1 + s; idx[ii++] = r0 + s1; idx[ii++] = r1 + s1; idx[ii++] = r1 + s; }
+  }
+  const geo = new THREE.BufferGeometry(); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   return { geo, tv, seg };
 }
 const subdiv = (P) => { const out = []; for (let i = 0; i < P.length; i++) { out.push(P[i]); if (i < P.length - 1) out.push(P[i].clone().lerp(P[i + 1], 0.5)); } return out; };
@@ -105,7 +135,7 @@ function cable(b, P, type, sides, glow) {
     return out;
   }
   if (T.strands) { (sides <= 4 ? T.strands.slice(0, 2) : T.strands).forEach((c, i) => { const a = i * 2.094 + 0.5, G = tubeGeo(P, T.r, 3, 1, [Math.cos(a) * T.r * 1.05, Math.sin(a) * T.r * 1.05]); out.push({ g: pushGeo(b, G.geo, c), tv: G.tv }); }); return out; }
-  const Q = T.rib !== 1 ? subdiv(P) : P, G = tubeGeo(Q, T.r, sides, T.rib), g = pushGeo(b, G.geo, T.c, glow && T.glow ? T.glow : 0);
+  const Q = T.rib !== 1 ? subdiv(P) : P, G = tubeGeo(Q, T.r, sides, T.rib, undefined, T.rib !== 1 || !!T.band), g = pushGeo(b, G.geo, T.c, glow && T.glow ? T.glow : 0);
   const col = g.attributes.color;
   if (T.rib !== 1) { for (let i = 0; i < col.count; i++) if (G.seg[i] % 2) col.setXYZ(i, col.getX(i) * 0.66, col.getY(i) * 0.66, col.getZ(i) * 0.66); }       // darker between the ribs
   else if (T.band) { for (let i = 0; i < col.count; i++) if (G.seg[i] % T.band === 1) col.setXYZ(i, col.getX(i) * 1.5, col.getY(i) * 1.5, col.getZ(i) * 1.5); } // a pale collar every so often
@@ -212,13 +242,13 @@ class Harness {
       if (sec !== 'al') { const st = sec === 'iA' ? 0 : 1; tips[st].push(this._loose(L, D, st ? 'lB' : 'lA')); }
     }
     const order = ['iA', 'iB', 'al', 'lA', 'lB'], geos = [], cnt = [];
-    for (const k of order) { let n = 0; for (const g of this.sec[k]) { n += g.attributes.position.count; geos.push(g); } cnt.push(n); }
+    for (const k of order) { let n = 0; for (const g of this.sec[k]) { n += g.index ? g.index.count : g.attributes.position.count; geos.push(g); } cnt.push(n); }
     if (!geos.length) return null;
     // vertices are in the frame's own space as it stands now, so each part's inverse is taken in that space too: the result is
     // the same for every frame built from the same parts, wherever it stands (which is what lets hostiles share it, below)
     const bones = this.bones, inv = bones.map((bn) => new THREE.Matrix4().multiplyMatrices(RI0, bn.matrixWorld).invert());
-    const geo = mergeGeometries(geos, false); for (const g of geos) g.dispose(); if (!geo) return null;
-    let glowGeo = null; if (this.glow.length) { glowGeo = mergeGeometries(this.glow, false); for (const g of this.glow) g.dispose(); }
+    const geo = mergeIndexed(geos); for (const g of geos) g.dispose(); if (!geo) return null;
+    let glowGeo = null; if (this.glow.length) { glowGeo = mergeIndexed(this.glow); for (const g of this.glow) g.dispose(); }
     const local = (list) => list.map((s) => ({ bone: s.bone, p: s.p.clone().applyMatrix4(inv[s.bone]) }));
     return { geo, glowGeo, bones, inv, cnt, tips: [local(tips[0]), local(tips[1])], mids: local(mids) };
   }
@@ -476,7 +506,7 @@ export function* wireSteps(m, pal, mat) {
   // sockets and runs become part of the pieces they sit on
   /** @type {any} */ let store = null;
   yield;
-  if (key) { store = { parts: [] }; for (const P of parts) if (P.b.solid.length) { const g = safe(() => mergeGeometries(P.b.solid, false)); if (g) store.parts.push([P.key, g]); yield; } }
+  if (key) { store = { parts: [] }; for (const P of parts) if (P.b.solid.length) { const g = safe(() => mergeIndexed(P.b.solid)); if (g) store.parts.push([P.key, g]); yield; } }
   if (!WIRES.dry) for (const P of parts) { if (P.b.solid.length || P.b.glow.length) { safe(() => fuse(P.node, P.b, mat, P.stop)); yield; } }
   const D = safe(() => H.build(m, mat, R, RI0));
   yield;
@@ -494,9 +524,15 @@ function finish(m, mat, D, bones, ends, t0, own, dbg) {
     stage: -1, t: t0, sparkT: 1, hitCd: 0, lastFlash: 0, dead: false,
     release() { this.dead = true; for (const k of ['mesh', 'glow']) { const o = this[k]; if (o) { if (o.parent) o.parent.remove(o); o.geometry.dispose(); } this[k] = null; } if (built && built.skeleton) built.skeleton.dispose(); if (this.gmat) this.gmat.dispose(); },
     // the harness as plain meshes in the pose it is in now (frame space): for wreckage that keeps its wiring
-    freeze() { const g = new THREE.Group(); for (const sm of [this.mesh, this.glow]) { if (!sm) continue; sm.updateMatrixWorld(true); /** @type {any} */ (built).skeleton.update(); const src = sm.geometry, dr = src.drawRange, s0 = dr.start, n = Math.min(dr.count, src.attributes.position.count - s0), geo = new THREE.BufferGeometry();
-        for (const k of ['position', 'normal', 'color', 'aFx']) { const at2 = src.attributes[k]; if (at2) geo.setAttribute(k, new THREE.BufferAttribute(at2.array.slice(s0 * at2.itemSize, (s0 + n) * at2.itemSize), at2.itemSize)); }
-        const pos = geo.attributes.position, afx = geo.attributes.aFx; for (let i = 0; i < n; i++) { sm.getVertexPosition(s0 + i, _a); pos.setXYZ(i, _a.x, _a.y, _a.z); if (afx) afx.setW(i, 0); } geo.computeVertexNormals();
+    freeze() { const g = new THREE.Group(); for (const sm of [this.mesh, this.glow]) { if (!sm) continue; sm.updateMatrixWorld(true); /** @type {any} */ (built).skeleton.update(); const src = sm.geometry, ix = src.index, total = ix ? ix.count : src.attributes.position.count, dr = src.drawRange, s0 = dr.start, n = Math.max(0, Math.min(dr.count, total - s0)), geo = new THREE.BufferGeometry();
+        if (ix) {
+          const ia = ix.array;
+          for (const k of ['position', 'normal', 'color', 'aFx']) { const at2 = src.attributes[k]; if (!at2) continue; const sz = at2.itemSize, out = new Float32Array(n * sz), sa = at2.array; for (let i = 0; i < n; i++) { const v = ia[s0 + i] * sz; for (let c = 0; c < sz; c++) out[i * sz + c] = sa[v + c]; } geo.setAttribute(k, new THREE.BufferAttribute(out, sz)); }
+          const pos = geo.attributes.position, afx = geo.attributes.aFx; for (let i = 0; i < n; i++) { sm.getVertexPosition(ia[s0 + i], _a); pos.setXYZ(i, _a.x, _a.y, _a.z); if (afx) afx.setW(i, 0); } geo.computeVertexNormals();
+        } else {
+          for (const k of ['position', 'normal', 'color', 'aFx']) { const at2 = src.attributes[k]; if (at2) geo.setAttribute(k, new THREE.BufferAttribute(at2.array.slice(s0 * at2.itemSize, (s0 + n) * at2.itemSize), at2.itemSize)); }
+          const pos = geo.attributes.position, afx = geo.attributes.aFx; for (let i = 0; i < n; i++) { sm.getVertexPosition(s0 + i, _a); pos.setXYZ(i, _a.x, _a.y, _a.z); if (afx) afx.setW(i, 0); } geo.computeVertexNormals();
+        }
         const me = new THREE.Mesh(geo, sm.material); me.receiveShadow = true; g.add(me); } return g; },
   });
   if (built) {

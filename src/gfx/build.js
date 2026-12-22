@@ -17,7 +17,7 @@
 // them into one lit mesh (+ one emissive mesh). Every rigid piece of a mech or
 // prop is a single draw call.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ensureIndexed, indexedIcosahedron, mergeIndexed } from './geo-index.js';
 import { Theme } from '../core/theme.js';
 
 // ---- surface pattern atlas: 16 tiles of 32px greyscale modulation (128 = neutral) ----
@@ -308,7 +308,7 @@ export class Builder {
   rigid(on = true) { this.noFlex = !!on; return this; }
 
   _push(geo, color, glow, x, y, z, rx, ry, rz, tipFlex = 0) {
-    let g = geo.index ? geo.toNonIndexed() : geo;
+    let g = ensureIndexed(geo);
     g.deleteAttribute('uv');
     const pos = g.attributes.position;
     const n = pos.count;
@@ -339,7 +339,7 @@ export class Builder {
     const nor = g.attributes.normal;
     const tid = glow ? 0 : patOf(color) + 32 * clsOf(color);
     // (read straight from the arrays: what getX/getY/getZ return for these plain, unnormalised attributes; the colour is the same for every vertex)
-    const pa = pos.array, na = nor.array, plain = !pos.normalized && !nor.normalized && !pos.isInterleavedBufferAttribute && !nor.isInterleavedBufferAttribute && pos.itemSize === 3 && nor.itemSize === 3;
+    const pa = pos.array, na = nor.array, plain = !pos.normalized && !nor.normalized && !(/** @type {any} */ (pos)).isInterleavedBufferAttribute && !(/** @type {any} */ (nor)).isInterleavedBufferAttribute && pos.itemSize === 3 && nor.itemSize === 3;
     const gy = plain ? (i) => pa[i * 3 + 1] : (i) => pos.getY(i);
     let minY = Infinity, maxY = -Infinity;
     for (let i = 0; i < n; i++) { const yy = gy(i); if (yy < minY) minY = yy; if (yy > maxY) maxY = yy; }
@@ -442,13 +442,13 @@ export class Builder {
     return this._push(new THREE.CylinderGeometry(r, r, len, seg), c, 0, x, y, z, 0, 0, Math.PI / 2);
   }
   ball(c, r, detail = 1, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
-    const g = new THREE.IcosahedronGeometry(r, detail);
-    g.scale(sx, sy, sz);
+    const g = indexedIcosahedron(r, detail);
+    if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
     return this._push(g, c, 0, x, y, z, 0, 0, 0);
   }
   gball(c, k, r, detail = 1, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
-    const g = new THREE.IcosahedronGeometry(r, detail);
-    g.scale(sx, sy, sz);
+    const g = indexedIcosahedron(r, detail);
+    if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
     return this._push(g, c, k, x, y, z, 0, 0, 0);
   }
   cone(c, r, h, seg = 8, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -469,22 +469,24 @@ export class Builder {
   build(mat = SHARED_TOON, { shadow = true, glowMat = SHARED_GLOW } = {}) {
     const group = new THREE.Group();
     const hullVerts = this.solid.reduce((s, g) => s + g.attributes.position.count, 0);
+    const hullIndices = this.solid.reduce((s, g) => s + (g.index ? g.index.count : g.attributes.position.count), 0);
     const solids = this.decoSolid.length ? [...this.solid, ...this.decoSolid] : this.solid;
     if (solids.length) {
-      const geo = mergeGeometries(solids, false);
-      const mesh = new THREE.Mesh(geo, mat);
+      const geo = mergeIndexed(solids);
+      const mesh = new THREE.Mesh(/** @type {THREE.BufferGeometry} */ (geo), mat);
       mesh.castShadow = shadow; mesh.receiveShadow = true;
-      if (this.decoSolid.length) mesh.userData.hullVerts = hullVerts;
+      if (this.decoSolid.length) { mesh.userData.hullVerts = hullVerts; mesh.userData.hullIndices = hullIndices; }
       group.add(mesh);
       group.userData.solid = mesh;
     }
     const glowHull = this.glow.reduce((s, g) => s + g.attributes.position.count, 0);
+    const glowHullIdx = this.glow.reduce((s, g) => s + (g.index ? g.index.count : g.attributes.position.count), 0);
     const glows = this.decoGlow.length ? [...this.glow, ...this.decoGlow] : this.glow;
     if (glows.length) {
-      const geo = mergeGeometries(glows, false);
-      geo.deleteAttribute('normal');
-      const mesh = new THREE.Mesh(geo, glowMat);
-      if (this.decoGlow.length) mesh.userData.hullVerts = glowHull;
+      const geo = mergeIndexed(glows);
+      if (geo) geo.deleteAttribute('normal');
+      const mesh = new THREE.Mesh(/** @type {THREE.BufferGeometry} */ (geo), glowMat);
+      if (this.decoGlow.length) { mesh.userData.hullVerts = glowHull; mesh.userData.hullIndices = glowHullIdx; }
       group.add(mesh);
       group.userData.glow = mesh;
     }

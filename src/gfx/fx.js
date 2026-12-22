@@ -283,17 +283,14 @@ export class Fx {
       const halo = new THREE.Mesh(beamGeo, glowMat(0xffffff)); halo.material.opacity = 0.2; halo.scale.set(2.8, 2.8, 1); halo.layers.set(1); halo.frustumCulled = false; mesh.add(halo);
       this.beams.push({ mesh, halo, t: 0, T: 0, w: 0.1, held: false, live: false });
     }
-    // lights (disabled in the Hangar via opts.lights=false so NUM_POINT_LIGHTS matches title-diorama; flashes still use _L)
+    // Unified 10-PointLight budget across Title (2+8), Hangar (2+8), and Battle (world 1 + fireLight 1 + LightRig 8):
+    // short-lived flashes route through px.lights (LightRig); one dedicated fireLight keeps the primary war fire flickering.
     this.lights = [];
     this.fireLights = [];
     if (opts.lights !== false) {
-      for (let i = 0; i < 5; i++) {
-        const l = new THREE.PointLight(0xffffff, 0, 20, 1.6);
-        scene.add(l);
-        this.lights.push({ l, t: 0, T: 0, i0: 0 });
-      }
-      // two lights that sit on whatever is burning and flicker
-      this.fireLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff7a2a, 0, 16, 1.6); scene.add(l); return l; });
+      const fl = new THREE.PointLight(0xff7a2a, 0, 16, 1.6);
+      scene.add(fl);
+      this.fireLights = [fl];
     }
     // scorch decals
     const dgeo = new THREE.CircleGeometry(1, 10);
@@ -476,8 +473,10 @@ export class Fx {
       let s = this.lights[0];
       for (const q of this.lights) { if (q.t >= q.T) { s = q; break; } if (q.T - q.t < s.T - s.t) s = q; }
       s.l.position.set(x, y, z); s.l.color.set(color); s.l.intensity = intensity; s.i0 = intensity; s.t = 0; s.T = T;
+      this._L(x, y, z, color, clamp(intensity / 26, 0.25, 2), 3 + Math.sqrt(intensity) * 1.1, T + 0.04);
+    } else {
+      this._L(x, y, z, color, clamp(intensity / 10, 0.35, 3.8), 4 + Math.sqrt(intensity) * 1.4, T + 0.05);
     }
-    this._L(x, y, z, color, clamp(intensity / 26, 0.25, 2), 3 + Math.sqrt(intensity) * 1.1, T + 0.04);
   }
   decal(x, z, r, color) {
     const i = this.decalI++ % 70;

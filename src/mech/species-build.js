@@ -711,7 +711,7 @@ export function localBox(o, hullOnly = false) {
   if (o.parent) inv.copy(o.parent.matrixWorld).invert();
   o.traverse((c) => {
     if (!c.isMesh || !c.geometry?.attributes.position) return;
-    const pos = c.geometry.attributes.position, n = !c.geometry.index && c.userData.hullVerts !== undefined ? Math.min(pos.count, c.userData.hullVerts) : pos.count;
+    const pos = c.geometry.attributes.position, n = c.userData.hullVerts !== undefined ? Math.min(pos.count, c.userData.hullVerts) : pos.count;
     m.copy(c.matrixWorld); if (o.parent) m.premultiply(inv);
     for (let i = 0; i < n; i++) bx.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(m));
   });

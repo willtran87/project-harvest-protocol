@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { report } from '../core/report.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, toonMat } from '../gfx/build.js';
+import { ensureIndexed } from '../gfx/geo-index.js';
 import { foodPal } from '../mech/animal.js';
 import { piecesSteps, stripCopy, stripPlanned } from '../mech/bake.js';
 import { lerp, rand } from '../core/util.js';
@@ -143,18 +144,36 @@ function takeHusk(glow, n) {
 const giveHusk = (g) => { if (!g) return; const list = HUSKS[g.userData.glow ? 1 : 0]; if (list.length < 28) list.push(g); else g.dispose(); };
 // Write a set of placed pieces into one pooled buffer. items: [geometry, matrix] pairs, flat.
 function mergeHusk(items, glow, reach) {
-  let n = 0; for (let i = 0; i < items.length; i += 2) n += items[i].attributes.position.count;
+  let n = 0; for (let i = 0; i < items.length; i += 2) { const g0 = items[i]; n += g0.index ? g0.index.count : g0.attributes.position.count; }
   if (!n) return null;
   const g = takeHusk(glow, n), P = g.attributes.position.array, C = g.attributes.color.array, N = glow ? null : g.attributes.normal.array, F = glow ? null : g.attributes.aFx.array; let o = 0;
   for (let i = 0; i < items.length; i += 2) {
-    const a = items[i].attributes, p = a.position.array, cnt = a.position.count, e = items[i + 1].elements;
+    const src = items[i], a = src.attributes, p = a.position.array, ix = src.index ? src.index.array : null, cnt = ix ? ix.length : a.position.count, e = items[i + 1].elements;
     const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
-    for (let v = 0, w = o * 3; v < cnt * 3; v += 3, w += 3) { const x = p[v], y = p[v + 1], z = p[v + 2]; P[w] = e0 * x + e4 * y + e8 * z + e12; P[w + 1] = e1 * x + e5 * y + e9 * z + e13; P[w + 2] = e2 * x + e6 * y + e10 * z + e14; }
-    C.set(a.color.array.subarray(0, cnt * 3), o * 3);
-    if (!glow) {
-      const q = _n3.getNormalMatrix(items[i + 1]).elements, nn = a.normal.array;
-      for (let v = 0, w = o * 3; v < cnt * 3; v += 3, w += 3) { const x = nn[v], y = nn[v + 1], z = nn[v + 2]; let nx = q[0] * x + q[3] * y + q[6] * z, ny = q[1] * x + q[4] * y + q[7] * z, nz = q[2] * x + q[5] * y + q[8] * z; const l = Math.hypot(nx, ny, nz) || 1; N[w] = nx / l; N[w + 1] = ny / l; N[w + 2] = nz / l; }
-      F.set(a.aFx.array.subarray(0, cnt * 4), o * 4);
+    const ca = a.color.array;
+    if (ix) {
+      for (let k = 0, w = o * 3; k < cnt; k++, w += 3) {
+        const v3 = ix[k] * 3, x = p[v3], y = p[v3 + 1], z = p[v3 + 2];
+        P[w] = e0 * x + e4 * y + e8 * z + e12; P[w + 1] = e1 * x + e5 * y + e9 * z + e13; P[w + 2] = e2 * x + e6 * y + e10 * z + e14;
+        C[w] = ca[v3]; C[w + 1] = ca[v3 + 1]; C[w + 2] = ca[v3 + 2];
+      }
+      if (!glow) {
+        const q = _n3.getNormalMatrix(items[i + 1]).elements, nn = a.normal.array, fa = a.aFx.array;
+        for (let k = 0, w = o * 3, w4 = o * 4; k < cnt; k++, w += 3, w4 += 4) {
+          const vi = ix[k], v3 = vi * 3, v4 = vi * 4, x = nn[v3], y = nn[v3 + 1], z = nn[v3 + 2];
+          let nx = q[0] * x + q[3] * y + q[6] * z, ny = q[1] * x + q[4] * y + q[7] * z, nz = q[2] * x + q[5] * y + q[8] * z; const l = Math.hypot(nx, ny, nz) || 1;
+          N[w] = nx / l; N[w + 1] = ny / l; N[w + 2] = nz / l;
+          F[w4] = fa[v4]; F[w4 + 1] = fa[v4 + 1]; F[w4 + 2] = fa[v4 + 2]; F[w4 + 3] = fa[v4 + 3];
+        }
+      }
+    } else {
+      for (let v = 0, w = o * 3; v < cnt * 3; v += 3, w += 3) { const x = p[v], y = p[v + 1], z = p[v + 2]; P[w] = e0 * x + e4 * y + e8 * z + e12; P[w + 1] = e1 * x + e5 * y + e9 * z + e13; P[w + 2] = e2 * x + e6 * y + e10 * z + e14; }
+      C.set(ca.subarray(0, cnt * 3), o * 3);
+      if (!glow) {
+        const q = _n3.getNormalMatrix(items[i + 1]).elements, nn = a.normal.array;
+        for (let v = 0, w = o * 3; v < cnt * 3; v += 3, w += 3) { const x = nn[v], y = nn[v + 1], z = nn[v + 2]; let nx = q[0] * x + q[3] * y + q[6] * z, ny = q[1] * x + q[4] * y + q[7] * z, nz = q[2] * x + q[5] * y + q[8] * z; const l = Math.hypot(nx, ny, nz) || 1; N[w] = nx / l; N[w + 1] = ny / l; N[w + 2] = nz / l; }
+        F.set(a.aFx.array.subarray(0, cnt * 4), o * 4);
+      }
     }
     o += cnt;
   }
@@ -469,9 +488,22 @@ function wireList(D) {
 }
 // Join geometries end to end: only the named attributes are kept. (Nothing is uploaded until the result is drawn.)
 function concat(list, names) {
-  let n = 0; for (const g of list) n += g.attributes.position.count;
+  let n = 0, indexed = false;
+  for (const g of list) { n += g.attributes.position.count; if (g.index) indexed = true; }
   const out = new THREE.BufferGeometry();
   for (const k of names) { const sz = list[0].attributes[k].itemSize, arr = new Float32Array(n * sz); let o = 0; for (const g of list) { const a = g.attributes[k].array, m = g.attributes.position.count * sz; arr.set(a.length === m ? a : a.subarray(0, m), o); o += m; } out.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+  if (indexed) {
+    let totalIdx = 0;
+    for (const g of list) { ensureIndexed(g); totalIdx += g.index ? g.index.count : 0; }
+    const idx = n > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+    let io = 0, vo = 0;
+    for (const g of list) {
+      const ia = g.index.array;
+      for (let k = 0; k < ia.length; k++) idx[io + k] = ia[k] + vo;
+      io += ia.length; vo += g.attributes.position.count;
+    }
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
   return out;
 }
 const SOLID_ATTR = ['position', 'normal', 'color', 'aFx'], LIT_ATTR = ['position', 'color'], PILE_ATTR = ['position', 'normal', 'color', 'aFx', 'aOrg', 'aKind'];
@@ -481,9 +513,12 @@ const SOLID_ATTR = ['position', 'normal', 'color', 'aFx'], LIT_ATTR = ['position
 function* bigPieces(list, minD, budget = 1e9) {
   const units = [], ids = [], keep = []; let total = 0, since = 0;
   for (let gi = 0; gi < list.length; gi++) {
-    const g = list[gi], P = yield* piecesSteps(g), p = g.attributes.position.array, nt = (g.attributes.position.count / 3) | 0, n = P ? P.n : 1, id = P ? P.id : null, bb = new Float32Array(n * 6), cnt = new Uint32Array(n);
+    const g = list[gi], P = yield* piecesSteps(g), p = g.attributes.position.array, gIdx = g.index ? g.index.array : null, nt = ((gIdx ? gIdx.length : g.attributes.position.count) / 3) | 0, n = P ? P.n : 1, id = P ? P.id : null, bb = new Float32Array(n * 6), cnt = new Uint32Array(n);
     for (let i = 0; i < n; i++) { bb[i * 6] = bb[i * 6 + 1] = bb[i * 6 + 2] = 1e9; bb[i * 6 + 3] = bb[i * 6 + 4] = bb[i * 6 + 5] = -1e9; }
-    for (let t = 0; t < nt; t++) { const q0 = id ? id[t] : 0, o = q0 * 6; cnt[q0]++; for (let q = 0; q < 9; q += 3) { const x = p[t * 9 + q], y = p[t * 9 + q + 1], z = p[t * 9 + q + 2]; if (x < bb[o]) bb[o] = x; if (y < bb[o + 1]) bb[o + 1] = y; if (z < bb[o + 2]) bb[o + 2] = z; if (x > bb[o + 3]) bb[o + 3] = x; if (y > bb[o + 4]) bb[o + 4] = y; if (z > bb[o + 5]) bb[o + 5] = z; } }
+    for (let t = 0; t < nt; t++) {
+      const q0 = id ? id[t] : 0, o = q0 * 6; cnt[q0]++;
+      for (let k = 0; k < 3; k++) { const v3 = (gIdx ? gIdx[t * 3 + k] : t * 3 + k) * 3, x = p[v3], y = p[v3 + 1], z = p[v3 + 2]; if (x < bb[o]) bb[o] = x; if (y < bb[o + 1]) bb[o + 1] = y; if (z < bb[o + 2]) bb[o + 2] = z; if (x > bb[o + 3]) bb[o + 3] = x; if (y > bb[o + 4]) bb[o + 4] = y; if (z > bb[o + 5]) bb[o + 5] = z; }
+    }
     for (let i = 0; i < n; i++) units.push([Math.hypot(bb[i * 6 + 3] - bb[i * 6], bb[i * 6 + 4] - bb[i * 6 + 1], bb[i * 6 + 5] - bb[i * 6 + 2]), gi, i, cnt[i]]);
     ids.push(id); keep.push(new Uint8Array(nt)); total += nt;
     if ((since += nt) > 200) { since = 0; yield; }
@@ -499,9 +534,18 @@ function* bigPieces(list, minD, budget = 1e9) {
 function* keepBig(list, names, minD, budget) {
   const B = yield* bigPieces(list, minD, budget), out = new THREE.BufferGeometry();
   for (const k of names) {
-    const sz = list[0].attributes[k].itemSize * 3, arr = new Float32Array(B.n * sz); let o = 0;
-    for (let gi = 0; gi < list.length; gi++) { const a = list[gi].attributes[k].array, kq = B.keep[gi]; for (let t = 0; t < kq.length; t++) if (kq[t]) { for (let q = 0, f = t * sz; q < sz; q++) arr[o + q] = a[f + q]; o += sz; } }
-    out.setAttribute(k, new THREE.BufferAttribute(arr, sz / 3)); yield;
+    const itemSz = list[0].attributes[k].itemSize, sz = itemSz * 3, arr = new Float32Array(B.n * sz); let o = 0;
+    for (let gi = 0; gi < list.length; gi++) {
+      const g = list[gi], a = g.attributes[k].array, gIdx = g.index ? g.index.array : null, kq = B.keep[gi];
+      if (gIdx) {
+        for (let t = 0; t < kq.length; t++) if (kq[t]) {
+          for (let c = 0; c < 3; c++) { const f = gIdx[t * 3 + c] * itemSz; for (let q = 0; q < itemSz; q++) arr[o++] = a[f + q]; }
+        }
+      } else {
+        for (let t = 0; t < kq.length; t++) if (kq[t]) { for (let q = 0, f = t * sz; q < sz; q++) arr[o + q] = a[f + q]; o += sz; }
+      }
+    }
+    out.setAttribute(k, new THREE.BufferAttribute(arr, itemSz)); yield;
   }
   return out;
 }
@@ -534,7 +578,7 @@ function* pileGen(D, gnd, deadHead) {
   PHASE = 'pile';
   const B = yield* bigPieces(pile, 0.1 * Math.max(1, D.r), D.small ? 2000 : D.boss ? 10000 : 4400);
   if (B.total && !B.n) for (const kq of B.keep) kq.fill(1); // (nothing big in it at all: it stays as it is)
-  const big = B.total && !B.n ? B.total : B.n, crumbs = B.total - big; let nw = 0; for (const g of wires) nw += g.attributes.position.count / 3;
+  const big = B.total && !B.n ? B.total : B.n, crumbs = B.total - big; let nw = 0; for (const g of wires) nw += (g.index ? g.index.count : g.attributes.position.count) / 3;
   /** @type {any} */
   const V = { D, geos: [], beadFree: [], crumbs, big, nw, hAt: sp && sp.hAt, mouth: sp && sp.mouth, bubbles: sp ? sp.bubbles : [], leaks: sp ? sp.leaks : [], lows: wr ? wr.lows : [], beads: wr ? wr.beads : [], lean: D.lean, own: false };
   const nt = crumbs + big + nw, attrs = {};
@@ -546,9 +590,15 @@ function* pileGen(D, gnd, deadHead) {
     for (let gi = 0; gi < all.length; gi++) { const m = dedupe(all[gi]); ix.push(m); nv += m.n; if ((since += all[gi].attributes.position.count) > 220) { since = 0; yield; } }
     const index = new (nv > 65535 ? Uint32Array : Uint16Array)(nt * 3); let oc = 0, ob = crumbs * 3, base = 0;
     for (let gi = 0; gi < all.length; gi++) {
-      const ia = ix[gi].map, kq = gi < pile.length ? B.keep[gi] : null;
-      for (let t = 0, n = ia.length / 3; t < n; t++) { const f = t * 3; if (!kq || kq[t]) { index[ob] = ia[f] + base; index[ob + 1] = ia[f + 1] + base; index[ob + 2] = ia[f + 2] + base; ob += 3; } else { index[oc] = ia[f] + base; index[oc + 1] = ia[f + 1] + base; index[oc + 2] = ia[f + 2] + base; oc += 3; } }
-      base += ix[gi].n; if ((since += ia.length) > 400) { since = 0; yield; }
+      const ia = ix[gi].map, gIdx = all[gi].index ? all[gi].index.array : null, kq = gi < pile.length ? B.keep[gi] : null;
+      const tn = ((gIdx ? gIdx.length : ia.length) / 3) | 0;
+      for (let t = 0; t < tn; t++) {
+        const f = t * 3;
+        const a = gIdx ? ia[gIdx[f]] : ia[f], b = gIdx ? ia[gIdx[f + 1]] : ia[f + 1], c = gIdx ? ia[gIdx[f + 2]] : ia[f + 2];
+        if (!kq || kq[t]) { index[ob] = a + base; index[ob + 1] = b + base; index[ob + 2] = c + base; ob += 3; }
+        else { index[oc] = a + base; index[oc + 1] = b + base; index[oc + 2] = c + base; oc += 3; }
+      }
+      base += ix[gi].n; if ((since += tn * 3) > 400) { since = 0; yield; }
     }
     yield; since = 0;
     for (const k of PILE_ATTR) {
@@ -570,7 +620,7 @@ function* pileGen(D, gnd, deadHead) {
 // The beads of light on a remains' cables are dimmed one by one, so each remains needs colours of its own: the places are shared.
 function takeBead(V) {
   let g = V.beadFree.pop();
-  if (!g) { g = new THREE.BufferGeometry(); g.setAttribute('position', V.gBead.attributes.position); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V.bead0.length), 3)); g.boundingSphere = V.gBead.boundingSphere.clone(); V.geos.push(g); }
+  if (!g) { g = new THREE.BufferGeometry(); if (V.gBead.index) g.setIndex(V.gBead.index); g.setAttribute('position', V.gBead.attributes.position); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(V.bead0.length), 3)); g.boundingSphere = V.gBead.boundingSphere.clone(); V.geos.push(g); }
   g.attributes.color.array.set(V.bead0); g.attributes.color.needsUpdate = true;
   return g;
 }

@@ -119,13 +119,16 @@ body[data-theme="cozy"] .vrow.hp .wardbar { background: rgba(122, 80, 48, 0.2); 
 @keyframes lowpanel { 50% { box-shadow: 0 0 0 3px var(--bad), 0 0 0 0 var(--bad); } }
 body.noshake #hud .vitals:has(.vrow.hp.low) { animation: none; }
 
-/* ---- off-screen threats: larger, outlined, and a different shape while a big move is winding up ---- */
-.tarrow { border-top-width: 12px; border-bottom-width: 12px; border-left-width: 22px; opacity: 0.8; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff) drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
-.tarrow.near { opacity: 1; border-left-width: 26px; }
-.tarrow.big { border-left-color: #ffd21a; border-left-width: 30px; border-top-width: 16px; border-bottom-width: 16px; opacity: 1; animation: blink 0.35s steps(2) infinite; }
-body[data-theme='cozy'] .tarrow { border-left-color: #e0527a; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff) drop-shadow(0 0 2px rgba(120, 70, 60, 0.7)); }
-body[data-theme='cozy'] .tarrow.big { border-left-color: #f2a02e; }
-body.cb .tarrow { border-left-color: #2aa0ff; } body.cb .tarrow.big { border-left-color: #ffd21a; } body.cb .tarrow.boss { border-left-color: #ffffff; }
+/* ---- off-screen threats: larger, crisp layered outline without GPU filter passes, and a different shape while a big move is winding up ---- */
+.tarrow { border-top-width: 13px; border-bottom-width: 13px; border-left-width: 24px; opacity: 0.86; }
+.tarrow::after { left: -22px; top: -10px; border-top-width: 10px; border-bottom-width: 10px; border-left-width: 18px; }
+.tarrow.near { opacity: 1; border-left-width: 28px; }
+.tarrow.near::after { left: -26px; border-left-width: 22px; }
+.tarrow.big { --tc: #ffd21a; border-left-width: 32px; border-top-width: 17px; border-bottom-width: 17px; opacity: 1; animation: blink 0.35s steps(2) infinite; }
+.tarrow.big::after { left: -30px; top: -13px; border-top-width: 13px; border-bottom-width: 13px; border-left-width: 25px; }
+body[data-theme='cozy'] .tarrow { --tc: #e0527a; }
+body[data-theme='cozy'] .tarrow.big { --tc: #f2a02e; }
+body.cb .tarrow { --tc: #2aa0ff; } body.cb .tarrow.big { --tc: #ffd21a; } body.cb .tarrow.boss { --tc: #ffffff; border-left-color: #14223a; }
 
 /* ---- the minimap can grow (M, or hold Tab) ---- */
 #hud .map.big canvas { width: 264px; height: 264px; }
@@ -136,7 +139,8 @@ body.cb .tarrow { border-left-color: #2aa0ff; } body.cb .tarrow.big { border-lef
 #hud .tut.moment.done { transform: translateY(-8px); }
 /* the newcomer's marker: a name plate with a bouncing pointer under it, large enough to find in a busy square */
 .newmark { position: absolute; left: 0; top: 0; pointer-events: none; display: flex; flex-direction: column-reverse; align-items: center; font: 700 14px/1.1 var(--font-body); will-change: transform; }
-.newmark i { display: block; margin: 2px auto 0; width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 16px solid var(--gold); filter: drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); animation: usepulse 0.8s ease-in-out infinite; }
+.newmark i { position: relative; display: block; margin: 2px auto 0; width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 18px solid #000; animation: usepulse 0.8s ease-in-out infinite; }
+.newmark i::after { content: ''; position: absolute; left: -10px; top: -16px; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-top: 14px solid var(--gold); }
 .newmark span { display: block; white-space: nowrap; padding: 3px 9px; background: var(--bg); color: var(--ink); border: 2px solid var(--gold); border-radius: 5px; box-shadow: 0 0 0 1px #000; }
 body.noshake .newmark i { animation: none; }
 

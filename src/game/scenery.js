@@ -40,17 +40,32 @@ const FLAKES = { // [colours, size, fall speed, flutter, glow-ish (brighter)]
   snow: [[0xffffff, 0xdcecff], 0.1, 1.2, 1.0], spice: [[0xe8a23a, 0xc8502a, 0xffd84a], 0.07, 0.5, 1.2], ash: [[0x8a8a90, 0x5a5a60, 0xb0b0b4], 0.09, 0.7, 1.0], ember: [[0xff7a1a, 0xffc24a, 0x8a8a90], 0.08, -0.5, 1.6],
 };
 
-function blobTex() { // a soft round blob: fog banks, clouds, light pools, worn ground
+/** @type {THREE.DataTexture | null} */ let _sceneryBlobTex = null;
+function blobTex() { // a soft round blob: fog banks, clouds, light pools, worn ground (cached once across missions)
+  if (_sceneryBlobTex) return _sceneryBlobTex;
   const S = 64, d = new Uint8Array(S * S * 4);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const r = Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2), a = Math.max(0, 1 - r); const k = (y * S + x) * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = Math.round(255 * a * a * (3 - 2 * a)); }
-  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  t.dispose = () => {};
+  _sceneryBlobTex = t;
+  return t;
 }
 function mixHex(a, b, t) { const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255; return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t); }
-function quadGeo(quads, y, uvScale) { // merged flat quads [x0, x1, z0, z1] with world-space UVs
-  const n = quads.length, pos = new Float32Array(n * 18), nor = new Float32Array(n * 18), uv = new Float32Array(n * 12);
-  let i = 0, j = 0;
-  for (const [x0, x1, z0, z1] of quads) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) { pos[i] = x; pos[i + 1] = y; pos[i + 2] = z; nor[i + 1] = 1; i += 3; uv[j++] = x * uvScale; uv[j++] = z * uvScale; }
+function quadGeo(quads, y, uvScale) { // merged indexed flat quads [x0, x1, z0, z1] with world-space UVs (4 verts/quad)
+  const n = quads.length, pos = new Float32Array(n * 12), nor = new Float32Array(n * 12), uv = new Float32Array(n * 8);
+  const idx = n * 4 > 65535 ? new Uint32Array(n * 6) : new Uint16Array(n * 6);
+  let i = 0, j = 0, ii = 0, v0 = 0;
+  for (const [x0, x1, z0, z1] of quads) {
+    pos[i] = x0; pos[i + 1] = y; pos[i + 2] = z0; nor[i + 1] = 1; i += 3; uv[j++] = x0 * uvScale; uv[j++] = z0 * uvScale;
+    pos[i] = x0; pos[i + 1] = y; pos[i + 2] = z1; nor[i + 1] = 1; i += 3; uv[j++] = x0 * uvScale; uv[j++] = z1 * uvScale;
+    pos[i] = x1; pos[i + 1] = y; pos[i + 2] = z1; nor[i + 1] = 1; i += 3; uv[j++] = x1 * uvScale; uv[j++] = z1 * uvScale;
+    pos[i] = x1; pos[i + 1] = y; pos[i + 2] = z0; nor[i + 1] = 1; i += 3; uv[j++] = x1 * uvScale; uv[j++] = z0 * uvScale;
+    idx[ii++] = v0; idx[ii++] = v0 + 1; idx[ii++] = v0 + 2;
+    idx[ii++] = v0; idx[ii++] = v0 + 2; idx[ii++] = v0 + 3;
+    v0 += 4;
+  }
   const g = new THREE.BufferGeometry();
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
 }

@@ -17,7 +17,7 @@ export function profile(key, group) {
   group.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.position) return;
     m.copy(o.matrixWorld); if (inv) m.premultiply(inv);
-    const a = o.geometry.attributes.position, n = !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count;
+    const a = o.geometry.attributes.position, n = o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count;
     for (let i = 0; i < n; i++) {
       _v.fromBufferAttribute(a, i).applyMatrix4(m); const s = Math.floor(_v.y / STEP); if (s < 0 || s > 60) continue;
       const q = sl[s] || (sl[s] = { hx: 0, z0: 0, z1: 0, n: 0, zb: [] });
@@ -340,7 +340,7 @@ export function shoulderJoint(side, C, SK, pal, mat, armX = C.shoulderX) {
 export function mountPoint(obj, maxY = 1.1, hullOnly = false) {
   obj.updateMatrixWorld(true);
   const inv = obj.parent ? new THREE.Matrix4().copy(obj.parent.matrixWorld).invert() : null, m = new THREE.Matrix4(), P = [];
-  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.copy(o.matrixWorld); if (inv) m.premultiply(inv); const a = o.geometry.attributes.position, cnt = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < cnt; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); P.push(_v.x, _v.y, _v.z); } });
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; m.copy(o.matrixWorld); if (inv) m.premultiply(inv); const a = o.geometry.attributes.position, cnt = hullOnly && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < cnt; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(m); P.push(_v.x, _v.y, _v.z); } });
   if (!P.length) return [0, 0.3, 0];
   let lo = Infinity, hi = -Infinity; for (let i = 1; i < P.length; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; }
   hi = Math.min(hi, maxY + 0.2);
@@ -372,7 +372,7 @@ const _ti = new THREE.Matrix4(), _tm = new THREE.Matrix4();
 export function topAt(obj, x, z, r = 0.22, fallback = 0.8, hullOnly = false) {
   obj.updateMatrixWorld(true);
   _ti.copy(obj.matrixWorld).invert(); let y = -Infinity;
-  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; _tm.multiplyMatrices(_ti, o.matrixWorld); const a = o.geometry.attributes.position, n = hullOnly && !o.geometry.index && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < n; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(_tm); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry.attributes.position) return; _tm.multiplyMatrices(_ti, o.matrixWorld); const a = o.geometry.attributes.position, n = hullOnly && o.userData.hullVerts !== undefined ? Math.min(a.count, o.userData.hullVerts) : a.count; for (let i = 0; i < n; i++) { _v.fromBufferAttribute(a, i).applyMatrix4(_tm); if (Math.hypot(_v.x - x, _v.z - z) < r && _v.y > y) y = _v.y; } });
   return y > -Infinity ? y : fallback;
 }
 
@@ -382,7 +382,7 @@ export function rearOf(torso, objs, x0, x1, y0, y1, hullOnly = false) {
   torso.updateMatrixWorld(true); _ri.copy(torso.matrixWorld).invert(); let z = Infinity;
   for (const obj of objs) if (obj) obj.traverse((o) => {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
-    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
+    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? (hullOnly && o.userData.hullIndices !== undefined ? Math.min(I.count, o.userData.hullIndices) : I.count) : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
     for (let i = 0; i < n; i += 3) {
       _ra.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(_rm); _rb.fromBufferAttribute(P, I ? I.getX(i + 1) : i + 1).applyMatrix4(_rm); _rc.fromBufferAttribute(P, I ? I.getX(i + 2) : i + 2).applyMatrix4(_rm);
       if (Math.max(_ra.x, _rb.x, _rc.x) < x0 || Math.min(_ra.x, _rb.x, _rc.x) > x1 || Math.max(_ra.y, _rb.y, _rc.y) < y0 || Math.min(_ra.y, _rb.y, _rc.y) > y1) continue;
@@ -402,7 +402,7 @@ export function surfaceDress(torso, body, pal, mat, seedStr, war, count = 34) {
   const tris = []; let total = 0;
   body.traverse((o) => {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || (o.material && o.material.transparent)) return;
-    const P = o.geometry.attributes.position, F = o.geometry.attributes.aFx, I = o.geometry.index, n = I ? I.count : (o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
+    const P = o.geometry.attributes.position, F = o.geometry.attributes.aFx, I = o.geometry.index, n = I ? (o.userData.hullIndices !== undefined ? Math.min(I.count, o.userData.hullIndices) : I.count) : (o.userData.hullVerts !== undefined ? Math.min(P.count, o.userData.hullVerts) : P.count); _rm.multiplyMatrices(_ri, o.matrixWorld);
     for (let i = 0; i < n; i += 3) {
       const ia = I ? I.getX(i) : i, ib = I ? I.getX(i + 1) : i + 1, ic = I ? I.getX(i + 2) : i + 2;
       if (!war && F) { const cls = Math.floor(F.getZ(ia) / 32); if (cls === 1 || cls === 2 || cls === 3 || cls === 8 || cls === 9) continue; }

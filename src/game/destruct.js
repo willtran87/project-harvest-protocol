@@ -100,7 +100,7 @@ export class Destruct {
         if (!node.material || (!node.material.transparent && !Array.isArray(node.material))) {
           node.updateWorldMatrix(true, false); const e = node.matrixWorld.elements;
           // (a small mesh is a prop of its own, unless it is one of the level's own tiles: a tile with three lamps in it)
-          if ((node.geometry.attributes.position.count < 150 && !(node.parent && node.parent.userData.cx !== undefined)) || depth > 3 || Math.abs(e[0] - 1) > 1e-4 || Math.abs(e[5] - 1) > 1e-4 || Math.abs(e[10] - 1) > 1e-4 || Math.abs(e[1]) > 1e-4 || Math.abs(e[2]) > 1e-4 || Math.abs(e[8]) > 1e-4) {
+          if (((node.geometry.index ? node.geometry.index.count : node.geometry.attributes.position.count) < 150 && !(node.parent && node.parent.userData.cx !== undefined)) || depth > 3 || Math.abs(e[0] - 1) > 1e-4 || Math.abs(e[5] - 1) > 1e-4 || Math.abs(e[10] - 1) > 1e-4 || Math.abs(e[1]) > 1e-4 || Math.abs(e[2]) > 1e-4 || Math.abs(e[8]) > 1e-4) {
             if (first && !out && (node.layers.mask & 1) && !(node.material && node.material.depthWrite === false) && !node.geometry.attributes.position.isInterleavedBufferAttribute) whole.push(node);
           } else if (first || near(node)) {
             meshes.push(node);
@@ -170,13 +170,38 @@ export class Destruct {
     let top = 0; const cols = [];
     for (const [m, arr] of bm) {
       const geo = m.geometry, idx = geo.index, e = m.matrixWorld.elements, out = new THREE.BufferGeometry();
-      for (const name of Object.keys(geo.attributes)) {
-        const src = geo.attributes[name], sz = src.itemSize, A = new src.array.constructor(arr.length * 3 * sz);
-        let w = 0;
-        for (const t of arr) for (let k = 0; k < 3; k++) { const v = idx ? idx.getX(t * 3 + k) : t * 3 + k; for (let q = 0; q < sz; q++) A[w++] = src.array[v * sz + q]; }
-        if (name === 'position') for (let i = 0; i < A.length; i += 3) { A[i] += e[12] - cx; A[i + 1] += e[13]; A[i + 2] += e[14] - cz; if (A[i + 1] > top) top = A[i + 1]; }
-        if (name === 'color' && cols.length < 3) for (let i = 0; i < 3 && cols.length < 3; i++) { const v = Math.floor((arr.length * 3 * (i + 0.5)) / 3) * sz; cols.push(this._c.setRGB(A[v], A[v + 1], A[v + 2]).getHex()); }
-        out.setAttribute(name, new THREE.BufferAttribute(A, sz, src.normalized));
+      if (idx) {
+        const remap = new Map(), verts = [], triIdx = new (arr.length * 3 > 65535 ? Uint32Array : Uint16Array)(arr.length * 3);
+        let iw = 0;
+        for (const t of arr) {
+          for (let k = 0; k < 3; k++) {
+            const v = idx.getX(t * 3 + k);
+            let nv = remap.get(v);
+            if (nv === undefined) { nv = verts.length; remap.set(v, nv); verts.push(v); }
+            triIdx[iw++] = nv;
+          }
+        }
+        const nvTotal = verts.length;
+        for (const name of Object.keys(geo.attributes)) {
+          const src = geo.attributes[name], sz = src.itemSize, A = new src.array.constructor(nvTotal * sz), sa = src.array;
+          for (let i = 0; i < nvTotal; i++) {
+            const sv = verts[i] * sz, dv = i * sz;
+            for (let q = 0; q < sz; q++) A[dv + q] = sa[sv + q];
+          }
+          if (name === 'position') for (let i = 0; i < A.length; i += 3) { A[i] += e[12] - cx; A[i + 1] += e[13]; A[i + 2] += e[14] - cz; if (A[i + 1] > top) top = A[i + 1]; }
+          if (name === 'color' && cols.length < 3) for (let i = 0; i < 3 && cols.length < 3; i++) { const v = Math.floor((nvTotal * (i + 0.5)) / 3) * sz; cols.push(this._c.setRGB(A[v], A[v + 1], A[v + 2]).getHex()); }
+          out.setAttribute(name, new THREE.BufferAttribute(A, sz, src.normalized));
+        }
+        out.setIndex(new THREE.BufferAttribute(triIdx, 1));
+      } else {
+        for (const name of Object.keys(geo.attributes)) {
+          const src = geo.attributes[name], sz = src.itemSize, A = new src.array.constructor(arr.length * 3 * sz);
+          let w = 0;
+          for (const t of arr) for (let k = 0; k < 3; k++) { const v = t * 3 + k; for (let q = 0; q < sz; q++) A[w++] = src.array[v * sz + q]; }
+          if (name === 'position') for (let i = 0; i < A.length; i += 3) { A[i] += e[12] - cx; A[i + 1] += e[13]; A[i + 2] += e[14] - cz; if (A[i + 1] > top) top = A[i + 1]; }
+          if (name === 'color' && cols.length < 3) for (let i = 0; i < 3 && cols.length < 3; i++) { const v = Math.floor((arr.length * 3 * (i + 0.5)) / 3) * sz; cols.push(this._c.setRGB(A[v], A[v + 1], A[v + 2]).getHex()); }
+          out.setAttribute(name, new THREE.BufferAttribute(A, sz, src.normalized));
+        }
       }
       // take them out of the world mesh
       const pos = geo.attributes.position;

@@ -27,13 +27,7 @@ import { warm } from './core/warm.js';
 import { warmCss, warmFlare } from './core/warmcss.js';
 import { slices } from './core/slices.js';
 import { startHeapPace } from './core/heappace.js';
-import { ENEMY_DEFS, MINIBOSSES } from './data/enemy-defs.js';
-import { HORDES, NESTS } from './data/hordes.js';
-import { MINI_CALLS } from './data/minicalls.js';
-import { BOSSES } from './data/bosses.js';
-import './ui/loading.css';
 import './ui/vignette.css';
-import { openLoading, loadProgress, loadGate, closeLoading, dropLoading } from './ui/loading.js';
 import { photoMode, snapPhoto, cyclePhotoPose, stepHubAndTitleView } from './game/hangar-cam.js';
 import { saveBuildSlot, outfitFlourish, loadBuildSlot, pickPartAction, pickPilotAction, toggleExtAction, previewPartAction, setPaintAction } from './game/shop-actions.js';
 import { grabPostcard, endMissionFlow, realityBreakFlow } from './game/campaign-flow.js';
@@ -55,7 +49,22 @@ function loadVignetteStage(id = 'intro') {
   return _vignetteP.then((V) => V.ensureStillLifeChapter(id).then(() => V.VignetteStage));
 }
 
-/** @type {Promise<{ Battle: typeof import('./game/battle.js').Battle, followBattle: typeof import('./core/music.js').followBattle }> | null} */
+/** @type {typeof import('./ui/loading.js') | null} */
+let _loadingUi = null;
+/** @type {Promise<typeof import('./ui/loading.js')> | null} */
+let _loadingUiP = null;
+function loadLoadingUi() {
+  if (_loadingUi) return Promise.resolve(_loadingUi);
+  if (!_loadingUiP) {
+    _loadingUiP = import('./ui/loading.js').then((L) => {
+      _loadingUi = L;
+      return L;
+    });
+  }
+  return _loadingUiP;
+}
+
+/** @type {Promise<{ Battle: typeof import('./game/battle.js').Battle, followBattle: typeof import('./core/music.js').followBattle, ENEMY_DEFS: typeof import('./data/enemy-defs.js').ENEMY_DEFS, MINIBOSSES: typeof import('./data/enemy-defs.js').MINIBOSSES, HORDES: typeof import('./data/hordes.js').HORDES, NESTS: typeof import('./data/hordes.js').NESTS, MINI_CALLS: typeof import('./data/minicalls.js').MINI_CALLS, BOSSES: typeof import('./data/bosses.js').BOSSES, loadingUi: typeof import('./ui/loading.js') }> | null} */
 let _battleDepsP = null;
 /** @type {typeof import('./core/music.js').followBattle | null} */
 let _followBattle = null;
@@ -65,9 +74,24 @@ function loadBattleDeps() {
       import('./game/battle.js'),
       import('./game/warmlist.js'),
       import('./core/music.js'),
-    ]).then(([B, , M]) => {
+      import('./data/enemy-defs.js'),
+      import('./data/hordes.js'),
+      import('./data/minicalls.js'),
+      import('./data/bosses.js'),
+      loadLoadingUi(),
+    ]).then(([B, , M, ED, H, MC, BS, L]) => {
       _followBattle = M.followBattle;
-      return { Battle: B.Battle, followBattle: M.followBattle };
+      return {
+        Battle: B.Battle,
+        followBattle: M.followBattle,
+        ENEMY_DEFS: ED.ENEMY_DEFS,
+        MINIBOSSES: ED.MINIBOSSES,
+        HORDES: H.HORDES,
+        NESTS: H.NESTS,
+        MINI_CALLS: MC.MINI_CALLS,
+        BOSSES: BS.BOSSES,
+        loadingUi: L,
+      };
     });
   }
   return _battleDepsP;
@@ -154,6 +178,7 @@ class App {
   /** @type {boolean} */ _autoDeploy = false;
   /** @type {boolean} */ _fromTestStart = false;
   /** @type {number} */ _loadN = 0;
+  /** @type {number} */ _loadCardShown = 0;
   /** @type {any} */ launchFold = null;
   /** @type {string} */ loadStep = '';
   /** @type {number} */ loadFrac = 0;
@@ -198,7 +223,9 @@ class App {
     this.ui = new UI(this);
     this.applySettings(true);
     this.state = 'title'; this.paused = false; this.battle = null; this.t = 0; this.camShift = 2.6; this.previewKey = '';
-    this._buildHangar();
+    // Behind the #boot card, defer building the full Hangar scene out of the constructor tick so the boot screen paints smoothly
+    // and Hangar builds/warms in its own async frame slice after Title diorama.
+    if (!(typeof document !== 'undefined' && document.getElementById('boot'))) this._buildHangar();
     // drag the turntable, click Tabs or the frame on the title plaza, and subtle title parallax
     this.turn = 1.2; this.spinIdle = 9; this.userSpin = false; this.dragging = false; this.camY = 2; this.fitT = 0; this.fitSlot = null; this.idleT = 4; this.lastSlot = null;
     this._tmx = 0; this._tmy = 0; this._dragDist = 0;
@@ -383,7 +410,7 @@ class App {
     this._mechTheme = th;
     return rec.m;
   }
-  _buildHangar() {
+  _buildHangar(keepParent = false) {
     const th = Theme.name;
     const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
     const rec = this.save.recovered || 0;
@@ -405,7 +432,7 @@ class App {
     this.hangarRec = cached.rec;
     this.hangarTheme = th;
     this._syncShowMech();
-    if (this.showMech.root.parent !== this.hangar.anchor) {
+    if (!keepParent && this.showMech.root.parent !== this.hangar.anchor) {
       this.hangar.anchor.add(this.showMech.root);
       this.showMech.place(0, 0, 0);
     }
@@ -602,11 +629,8 @@ class App {
       if (gen !== this._prewarmGen || this.state !== 'vignette' || this.hold) return;
       const broke = !!this.save.broke;
       const prog = MISSIONS.filter((q) => this.save.missions[q.id]?.cleared).length;
-      if (this._mechTheme !== Theme.name) {
-        this._mechTheme = Theme.name;
-        this.showMech.setLoadout(this.save.loadout);
-        this.previewKey = '';
-      }
+      this._syncShowMech();
+      this.previewKey = '';
       if (!this.diorama || this.dioTheme !== Theme.name || this.dioBroke !== broke || this.dioProg !== prog) {
         if (this.diorama) this.diorama.dispose();
         if (this.dioAlt) { this.dioAlt.dispose(); this.dioAlt = null; this._dioAltReady = false; this._altKey = ''; }
@@ -651,17 +675,22 @@ class App {
         if (this.px.renderer) warm.pin(this.px.renderer);
       }
       if (gen !== this._prewarmGen) return;
-      if (atBoot && this.hangar && !this.hangar._psoWarmed) {
-        const h = this.hangar, prevP = this.showMech.root.parent;
-        h.anchor.add(this.showMech.root);
-        await this._warmHangarAsync();
-        if (gen === this._prewarmGen && this.px.warmDraw) {
-          const savedLook = this.px._look;
-          this.px.warmDraw(h.scene, -1, false, true);
-          if (savedLook) this.px.applyLook(savedLook);
-          h._psoWarmed = true;
+      if (atBoot) {
+        await new Promise((r) => setTimeout(r, 16));
+        if (gen !== this._prewarmGen) return;
+        if (!this.hangar || this.hangarTheme !== Theme.name) this._buildHangar(true);
+        if (this.hangar && !this.hangar._psoWarmed) {
+          const h = this.hangar, prevP = this.showMech.root.parent;
+          h.anchor.add(this.showMech.root);
+          await this._warmHangarAsync();
+          if (gen === this._prewarmGen && this.px.warmDraw) {
+            const savedLook = this.px._look;
+            this.px.warmDraw(h.scene, -1, false, true);
+            if (savedLook) this.px.applyLook(savedLook);
+            h._psoWarmed = true;
+          }
+          if (prevP && this.showMech.root.parent === h.anchor) prevP.add(this.showMech.root);
         }
-        if (prevP && this.showMech.root.parent === h.anchor) prevP.add(this.showMech.root);
       }
       if (gen !== this._prewarmGen) return;
       if (atBoot) await warmThumbAsync();
@@ -684,6 +713,11 @@ class App {
     const atBoot = !this.hold && !fromIntro && !returning && !this._bootReady && typeof document !== 'undefined' && !!document.getElementById('boot');
     if (atBoot) this._bootHold = true;
     this._prewarmGen++;
+    if (this._bootHold) {
+      this._bootHold = false;
+      const boot = typeof document !== 'undefined' ? document.getElementById('boot') : null;
+      if (boot) boot.classList.add('out');
+    }
     this._doorPush = 0;
     this._endBattle();
     if (this.vignette) { this.vignette.dispose(); this.vignette = null; }
@@ -707,10 +741,14 @@ class App {
         if (gen !== this._prewarmGen || this.state !== 'title') return;
         if (this.diorama && !this.diorama._psoWarmed && this.px.compileSceneAsync) {
           await this.px.compileSceneAsync(this.diorama.scene);
+          if (gen !== this._prewarmGen || this.state !== 'title') return;
           if (this.px.warmDraw) this.px.warmDraw(this.diorama.scene, -1, false, true);
           this.diorama._compiled = true;
           this.diorama._psoWarmed = true;
         }
+        await new Promise((r) => setTimeout(r, 16));
+        if (gen !== this._prewarmGen || this.state !== 'title') return;
+        if (!this.hangar || this.hangarTheme !== Theme.name) this._buildHangar(true);
         if (this.hangar && !this.hangar._psoWarmed) {
           const h = this.hangar, prevP = this.showMech.root.parent;
           h.anchor.add(this.showMech.root);
@@ -772,6 +810,11 @@ class App {
   }
   gotoHub(tab) {
     this._prewarmGen++;
+    if (this._bootHold) {
+      this._bootHold = false;
+      const boot = typeof document !== 'undefined' ? document.getElementById('boot') : null;
+      if (boot) boot.classList.add('out');
+    }
     this._doorPush = 0;
     this.rangeMode = false; this.skipCine = false;
     if (this.ui && this.ui.build && this.ui.build.rangeClearDom) this.ui.build.rangeClearDom();
@@ -917,13 +960,19 @@ class App {
       }, { holdOpen: true });
       return;
     }
+    const openLoadCard = () => {
+      if (_loadingUi) _loadingUi.openLoading(this, m);
+      else loadLoadingUi().then((L) => { if (token === this._loadN && (this.state === 'loading' || this.loading) && !this._loadCardShown) { this._loadCardShown = token; L.openLoading(this, m); } }).catch((err) => report('load:ui', err));
+    };
+    this._loadCardShown = 0;
     if (retryMode && !this.hold && this.ui && this.ui.passPreFade) {
       for (const n of this.ui.overlayEl.querySelectorAll('.overlay')) n.classList.add('ui-out');
       this.ui.passPreFade(retryMode);
       setTimeout(() => {
         if (token !== this._loadN) return;
         this.ui.fade(true, true);
-        openLoading(this, m);
+        if (_loadingUi) this._loadCardShown = token;
+        openLoadCard();
       }, 175);
       setTimeout(() => {
         if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err));
@@ -943,17 +992,18 @@ class App {
         }, -1);
       } catch (e) { this.launchFold = null; }
       setTimeout(() => { if (token === this._loadN && this.ui.passPreFade) this.ui.passPreFade(); }, Math.max(0, fold - 165));
-      setTimeout(() => { if (token === this._loadN) { this.ui.clearScreen(); this.ui.fade(true, true); openLoading(this, m); } }, fold);
+      setTimeout(() => { if (token === this._loadN) { this.ui.clearScreen(); this.ui.fade(true, true); if (_loadingUi) this._loadCardShown = token; openLoadCard(); } }, fold);
     } else {
       if (wasHub) this.ui.clearScreen();
       this.ui.fade(true, true);
-      openLoading(this, m);
+      if (_loadingUi) this._loadCardShown = token;
+      openLoadCard();
     }
     setTimeout(() => { if (token === this._loadN) this._loadBattle(m, token).catch((err) => this._loadFailed(err)); }, (m && m.bare && this.skipCine ? 30 : 380) + fold);
   }
   _loadBar(frac, key) {
     const f = clamp(frac, 0, 1);
-    loadProgress(this, f, key);
+    if (_loadingUi) _loadingUi.loadProgress(this, f, key);
     this.loadStep = key; this.loadFrac = f;
   }
   async _loadBattle(m, token, loadOpts) {
@@ -964,8 +1014,13 @@ class App {
     this.ui.clearScreen();
     this._loadBar(0, 'start');
     await paint();
-    const { Battle, followBattle } = await loadBattleDeps();
+    const { Battle, followBattle, ENEMY_DEFS, MINIBOSSES, HORDES, NESTS, MINI_CALLS, BOSSES, loadingUi } = await loadBattleDeps();
     if (token !== this._loadN) { this.loading = false; this._settleReady(false); return; }
+    if (!(loadOpts && loadOpts.viaDoor) && this._loadCardShown !== token) {
+      this._loadCardShown = token;
+      loadingUi.openLoading(this, m);
+      loadingUi.loadProgress(this, this.loadFrac || 0, this.loadStep || 'start');
+    }
     const b = new Battle(this, m, { stepped: true });
     this._loading = b;
     const bossData = BOSSES[m.obj && (m.obj.boss || (m.obj.type === 'giraffe' ? 'Giraffe' : m.obj.type === 'overmind' ? 'Overmind' : ''))];
@@ -979,8 +1034,7 @@ class App {
       const st = LOAD_STEPS[key] || [this.loadFrac || 0];
       const frac = key === 'frames' && b._subFrac ? st[0] + 0.05 * b._subFrac : st[0];
       this._loadBar(frac, key);
-      const earlyPending = !!(warm._early && warm._early.objs && warm._early.objs.length);
-      if ((key !== prevEarlyKey || earlyPending) && key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) {
+      if (key !== prevEarlyKey && key !== 'warm' && key !== 'player' && key !== 'effects' && b.scene && !this.noWarm && (!this.hold || this.forceWarm)) {
         prevEarlyKey = key;
         times.early = (times.early || 0) + warm.early({ battle: b, scene: b.scene, px: this.px });
       }
@@ -1001,14 +1055,14 @@ class App {
     this._loading = null;
     this._loadBar(1, 'ready');
     this._readGate = false;
-    const gateRes = await loadGate(this);
+    const gateRes = await loadingUi.loadGate(this);
     if (token !== this._loadN || gateRes === 'abort') {
       slices.clear(b); b.dispose(); warm.release();
       if (gateRes === 'abort' && token === this._loadN) {
         this.loading = false; this._hudFor = null; this._settleReady(false);
         this.audio.play('doorOut');
         this.ui.doorTransition('abort', () => {
-          dropLoading(); this.ui.fade(false); this.gotoHub('hangar');
+          loadingUi.dropLoading(); this.ui.fade(false); this.gotoHub('hangar');
         });
       }
       return;
@@ -1021,7 +1075,7 @@ class App {
     this._hudFor = null;
     if (b.cine && b.cine.fly) this.ui.nameCard(tx(m.name), tx(m.goal), b.cine.fly.T - 0.4, this._readGate ? 'open quiet' : 'open');
     this.audio.setMusic(Theme.name + (m.obj.type === 'giraffe' || m.obj.type === 'overmind' ? '-boss' : '-battle'));
-    const closed = closeLoading(this);
+    const closed = loadingUi.closeLoading(this);
     this.ui.fade(false);
     if (loadOpts && loadOpts.viaDoor && !this.hold) {
       b.update(1 / 120, this.input);
@@ -1045,7 +1099,7 @@ class App {
     report('load', err);
     this.loading = false; this._loading = null; this._settleReady(false);
     try { warm.release(); } catch (e) { /* nothing held */ }
-    try { dropLoading(); } catch (e) { /* nothing up */ }
+    try { if (_loadingUi) _loadingUi.dropLoading(); } catch (e) { /* nothing up */ }
     try { if (this.ui && this.ui.releaseDoor) this.ui.releaseDoor(); } catch (e) { /* nothing up */ }
     try { this.ui.fade(false); this.gotoHub('missions'); toast(w('That order could not be set up. Nothing was lost; try it again.', 'MISSION SET-UP FAILED. NOTHING WAS LOST. TRY AGAIN.')); } catch (e) { report('load:recover', e); }
   }
@@ -1189,6 +1243,8 @@ if (MISSING.length) panel('This browser cannot run Harvest Protocol', 'The game 
 if (DEBUG && !MISSING.length) await loadVignetteStage('all').catch(() => {});
 const app = MISSING.length ? null : new App();
 const dismissBoot = () => {
+  try { sessionStorage.removeItem('hp_dep_reload'); } catch (e) { /* storage disabled */ }
+  try { delete /** @type {any} */ (window).__hpBootErr; } catch (e) { /* ignore */ }
   if (app && !app.loading && !app.dead && !app.ctxLost) {
     try { app._bootHold = false; app.step(1 / 60); app.last = performance.now(); } catch (e) { report('boot:warm', e); }
   }

@@ -38,6 +38,8 @@ for (const id in PARTS) { const p = PARTS[id]; if (p && (p.kind === 'hat' || p.k
 export const BLOB_GEO = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const PLATE_GEO = new THREE.CylinderGeometry(0.3, 0.22, 0.07, 10);
 export const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false });
+/** @type {Map<string, { x: number, y: number, z: number, nq: number[] | null, nq2: number[] | null }>} */
+const HEAD_PLACE = new Map();
 
 function orient(obj, dir, hinge) {
   _y.copy(dir).negate();
@@ -499,32 +501,43 @@ export class Mech {
     yield;
     try {
       torso.add(Hd.group);
-      const hc = yield* sampleCloudSteps([Hd.group], torso, 0.11); yield;
-      if (!this._bc) this._bc = yield* bodyCloudSteps(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso);
-      const bc = bodyCloud(); yield;
-      const hp = Hd.group.position, nyCut = hp.y - 0.14 * hs, nzCut = hp.z - 0.16 * hs;
-      const HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
-      for (let i = 0, n = 0; i < HP.length; i += st) {
-        if (++n % 48 === 0) yield;
-        if (HP[i + 1] < nyCut || HP[i + 2] < nzCut) continue;
-        const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.65);
-        if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]];
+      const hp = Hd.group.position;
+      const mnt = legMount(L);
+      const hpKey = `${lo.core}|${lo.head}|${Theme.idx}|${mnt}|${fk.toFixed(4)}|${seat.toFixed(4)}|${hs.toFixed(4)}|${hp.x.toFixed(4)}|${hp.y.toFixed(4)}|${hp.z.toFixed(4)}`;
+      let cachedHp = HEAD_PLACE.get(hpKey);
+      if (!cachedHp) {
+        const hc = yield* sampleCloudSteps([Hd.group], torso, 0.11); yield;
+        if (!this._bc) this._bc = yield* bodyCloudSteps(lo.core, fk, seat, [C.group, torso.children.find((o) => o.name === 'fur')], torso);
+        const bc = bodyCloud(); yield;
+        const nyCut = hp.y - 0.14 * hs, nzCut = hp.z - 0.16 * hs;
+        const HP = hc.P; let best = null, st = Math.max(3, Math.floor(HP.length / 3 / 260) * 3);
+        for (let i = 0, n = 0; i < HP.length; i += st) {
+          if (++n % 48 === 0) yield;
+          if (HP[i + 1] < nyCut || HP[i + 2] < nzCut) continue;
+          const q = bc.nearest(HP[i], HP[i + 1], HP[i + 2], 0.65);
+          if (q && (!best || q[3] < best[3])) best = [q[0] - HP[i], q[1] - HP[i + 1], q[2] - HP[i + 2], q[3]];
+        }
+        if (best && best[3] > 0.025) {
+          const k = (best[3] + 0.03) / best[3];
+          hp.x += best[0] * k; hp.y += best[1] * k; hp.z += best[2] * k;
+        }
+        yield;
+        for (const e of eyeSock) {
+          const ex = hp.x + e.x * hs, ey = hp.y + e.y * hs, ez = hp.z + e.z * hs;
+          const fz = bc.front(ex, ey, 0.16);
+          if (fz !== undefined && ez < fz + 0.03) hp.z += fz + 0.04 - ez;
+        }
+        yield;
+        const nx = hp.x, ny = hp.y + 0.04 * hs, nz = hp.z + 0.06 * hs;
+        const nq = bc.nearest(nx, ny - 0.06 * hs, nz - 0.08 * hs, 0.85) || bc.nearest(nx, ny - 0.18 * hs, nz - 0.18 * hs, 1.35);
+        const nq2 = nq && Math.abs(nq[0] - nx) > 0.09 ? bc.nearest(nx - (nq[0] - nx), nq[1], nq[2], 0.32) : null;
+        cachedHp = { x: hp.x, y: hp.y, z: hp.z, nq: nq ? [nq[0], nq[1], nq[2], nq[3]] : null, nq2: nq2 ? [nq2[0], nq2[1], nq2[2], nq2[3]] : null };
+        if (HEAD_PLACE.size >= 256) HEAD_PLACE.clear();
+        HEAD_PLACE.set(hpKey, cachedHp);
+      } else {
+        hp.set(cachedHp.x, cachedHp.y, cachedHp.z);
       }
-      if (best && best[3] > 0.025) {
-        const k = (best[3] + 0.03) / best[3];
-        hp.x += best[0] * k; hp.y += best[1] * k; hp.z += best[2] * k;
-      }
-      yield;
-      for (const e of eyeSock) {
-        const ex = hp.x + e.x * hs, ey = hp.y + e.y * hs, ez = hp.z + e.z * hs;
-        const fz = bc.front(ex, ey, 0.16);
-        if (fz !== undefined && ez < fz + 0.03) hp.z += fz + 0.04 - ez;
-      }
-      yield;
-      const nx = hp.x, ny = hp.y + 0.04 * hs, nz = hp.z + 0.06 * hs;
-      const nq = bc.nearest(nx, ny - 0.06 * hs, nz - 0.08 * hs, 0.85) || bc.nearest(nx, ny - 0.18 * hs, nz - 0.18 * hs, 1.35);
-      const nq2 = nq && Math.abs(nq[0] - nx) > 0.09 ? bc.nearest(nx - (nq[0] - nx), nq[1], nq[2], 0.32) : null;
-      torso.add(neckCollar(hp, nq, nq2, Hd.neck, hs, pal, mat));
+      torso.add(neckCollar(hp, cachedHp.nq, cachedHp.nq2, Hd.neck, hs, pal, mat));
     } catch (e) { report('mech:headPlace', e); }
     yield;
     const th = this.useTiers ? tierOf(lo.head) : 0, tc = this.useTiers ? tierOf(lo.core) : 0;

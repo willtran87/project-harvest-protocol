@@ -75,7 +75,7 @@ export function stepHubAndTitleView(app, dt) {
   slices.run();
   if (dio) {
     dio.update(dt, { dragging: app.dragging, turn: app.turn, audio: app.audio });
-  } else {
+  } else if (app.hangar) {
     app.hangar.update(dt);
     if (Theme.idx && (app.save.recovered || 0) > 0 && (app._vitalsT -= dt) <= 0) {
       app._vitalsT = 4.6;
@@ -84,7 +84,7 @@ export function stepHubAndTitleView(app, dt) {
       }
     }
   }
-  app.hangarFx.update(dt);
+  if (!dio && app.hangarFx) app.hangarFx.update(dt);
   const m = app.showMech;
   if (app.launchFold) app.launchFold.update(dt);
   {

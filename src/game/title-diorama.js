@@ -3,6 +3,7 @@
 // All static architecture and props merge into a single Builder draw call; animated garnishes disable shadow casting so shadows stay rock-steady.
 import * as THREE from 'three';
 import { Builder, toonMat, setMatClass, setDetail } from '../gfx/build.js';
+import { freezeStatic } from '../gfx/geo-index.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { Theme } from '../core/theme.js';
 import { WATER_FS, waterExtraU } from './water.js';
@@ -857,13 +858,16 @@ export function buildDiorama(progress = 0) {
   const dropGeo = new THREE.SphereGeometry(0.065, 5, 4);
   const dropMat = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85, depthWrite: false });
   const drops = [];
+  /** @type {THREE.InstancedMesh | null} */
+  let dropMesh = null;
+  const _dropM = new THREE.Matrix4(), _dropP = new THREE.Vector3(), _dropQ = new THREE.Quaternion(), _dropS = new THREE.Vector3();
   if (!horror) {
-    for (let i = 0; i < 8; i++) {
-      const dm = new THREE.Mesh(dropGeo, dropMat);
-      dm.userData = { a: (i / 8) * Math.PI * 2, ph: i / 8 };
-      scene.add(dm);
-      drops.push(dm);
-    }
+    dropMesh = new THREE.InstancedMesh(dropGeo, dropMat, 8);
+    dropMesh.frustumCulled = false;
+    dropMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    dropMesh.userData.dyn = true;
+    scene.add(dropMesh);
+    for (let i = 0; i < 8; i++) drops.push({ a: (i / 8) * Math.PI * 2, ph: i / 8 });
   }
   const steamGeo = new THREE.SphereGeometry(0.09, 6, 5);
   const teaPuffs = [];
@@ -925,6 +929,14 @@ export function buildDiorama(progress = 0) {
   const anchor = new THREE.Group();
   anchor.position.y = 0.025;
   scene.add(anchor);
+
+  // Freeze all non-animated diorama geometry so static world matrices are never re-checked per frame.
+  /** @type {Set<THREE.Object3D>} */
+  const movingRoots = new Set([turnRing, boatGrp, buoyGrp, cruiseGrp, cat, spin, anchor, ...birds.map((bd) => bd.bg), ...residents.map((rs) => rs.grp), ...teaPuffs, ...petals, ...motes]);
+  if (dropMesh) movingRoots.add(dropMesh);
+  for (const child of scene.children) {
+    if (!(/** @type {any} */ (child)).isLight && !movingRoots.has(child)) freezeStatic(child);
+  }
 
   const look = horror
     ? { bloom: 0.72, vignette: 0.36 }
@@ -1019,10 +1031,15 @@ export function buildDiorama(progress = 0) {
       catTail.rotation.y = Math.sin(t * (1.2 + up * 5.5)) * (0.14 + up * 0.55);
       catTail.rotation.z = up * 0.65;
 
-      for (const dm of drops) {
-        const u = dm.userData, p = (t * 1.15 + u.ph) % 1, rad = 0.48 + p * 0.58;
-        dm.position.set(-2.3 + Math.cos(u.a) * rad, 0.68 + (1 - p) * 0.72 + Math.sin(p * Math.PI) * 0.36, 5.2 + Math.sin(u.a) * rad);
-        dm.scale.setScalar(0.55 + (1 - p) * 0.45);
+      if (dropMesh) {
+        for (let i = 0; i < drops.length; i++) {
+          const u = drops[i], p = (t * 1.15 + u.ph) % 1, rad = 0.48 + p * 0.58;
+          _dropP.set(-2.3 + Math.cos(u.a) * rad, 0.68 + (1 - p) * 0.72 + Math.sin(p * Math.PI) * 0.36, 5.2 + Math.sin(u.a) * rad);
+          _dropS.setScalar(0.55 + (1 - p) * 0.45);
+          _dropM.compose(_dropP, _dropQ, _dropS);
+          dropMesh.setMatrixAt(i, _dropM);
+        }
+        dropMesh.instanceMatrix.needsUpdate = true;
       }
       for (const sm of teaPuffs) {
         const k = (sm.userData.ph + t * 0.26) % 1;
@@ -1046,7 +1063,7 @@ export function buildDiorama(progress = 0) {
       }
     },
     dispose() {
-      scene.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); });
+      scene.traverse((/** @type {any} */ o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.isLight && o.shadow && o.shadow.dispose) o.shadow.dispose(); });
       sea.mat.dispose();
       sea.maskTex.dispose();
       ringMat.dispose();

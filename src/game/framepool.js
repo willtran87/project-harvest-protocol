@@ -23,7 +23,7 @@ import { Theme } from '../core/theme.js';
 import { report, DEBUG } from '../core/report.js';
 import { slices } from '../core/slices.js';
 import { toonMat } from '../gfx/build.js';
-import { skinSteps, unskinMech, planAhead, unstrip, lodMech } from '../mech/bake.js';
+import { skinSteps, unskinMech, planAhead, unstrip, lodMech, copyStripPlan } from '../mech/bake.js';
 import { dressArch } from './archetype-models.js';
 import { wireFrame, wireTick } from '../mech/wires.js';
 import { dressMiniFrame } from './miniboss.js';
@@ -242,7 +242,18 @@ export class FramePool {
     yield;
     // the rig runs at rest until it has merged its loose pieces and made its skinned copy; then the plan for its staged damage
     for (let i = 0; i < 14 && !m._skin && !(m._skinWait > 100) && !m._skinOff; i++) { yield* m.preUpdateSteps(); yield; m.update(1 / 60, REST); yield; } // (the merge and the skinned copy a mesh at a time, just before the update that would make them whole)
-    if (!def.holo && !def.stock) for (let i = 0; i < 400 && !planAhead(m, this.loading ? 8 : 0.35); i++) yield;
+    if (!def.holo && !def.stock) {
+      // Keep up to 2 distinct random wound plans per frame type for variety; reuse them across extra duplicates to avoid redundant 40-60 ms planStrip work.
+      if (m._skin && !m._plan) {
+        const planned = [];
+        for (const q of this._list(def)) {
+          if (q !== F && q.theme === F.theme && q.mech && q.mech._plan && q.mech._skin) planned.push(q.mech);
+          if (planned.length >= 2) break;
+        }
+        if (planned.length >= 2) copyStripPlan(m, planned[F.id % planned.length]);
+      }
+      for (let i = 0; i < 400 && !planAhead(m, this.loading ? 8 : 0.35); i++) yield;
+    }
     if (!this.loading) yield;
     m.update(1 / 60, REST);
     if (!this.loading) yield;

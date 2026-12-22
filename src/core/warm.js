@@ -26,9 +26,10 @@
 // instanceColor from the start: each of those is a different program, compiled at the moment it is first drawn.
 import * as THREE from 'three';
 import { report } from './report.js';
+import { collectCompileTargets, initTexturesBatched, compileBatchedAsync, compileBatchSync, shaderPermutationKey, shadowPermutationKey, waitProgramsReady, yieldFrame } from './shader-dedup.js';
 
 const WARM_LAYER = 31;
-const tick = () => new Promise(/** @param {(v?: any) => void} res */ (res) => { let done = false; const go = () => { if (!done) { done = true; res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); }); // a frame for the page to paint; the timer covers a hidden tab
+const tick = () => yieldFrame(60); // a frame for the page to paint; the timer covers a hidden tab
 const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
 const twoSided = (m) => (Array.isArray(m) ? m.some((x) => x && x.transparent && x.side === THREE.DoubleSide) : m.transparent && m.side === THREE.DoubleSide);
 
@@ -41,7 +42,7 @@ function softwareGL(R) {
 }
 
 export const warm = {
-  stats: { ms: 0, builders: 0, built: 0, drawn: 0, batches: 0, programs: 0, compileMs: 0, drawMs: 0, buildMs: 0 },
+  stats: { ms: 0, builders: 0, built: 0, drawn: 0, batches: 0, programs: 0, compileMs: 0, drawMs: 0, buildMs: 0, compileTargets: 0, compileTotal: 0 },
   /** @type {Array<{ group: THREE.Group, items: Array<{ o: any, dispose: any, own: boolean }> }>} */
   kept: [],            // what the builders made, held until release()
 
@@ -103,13 +104,34 @@ export const warm = {
     S.buildMs = Math.round(performance.now() - t0);
     if (ctx.battle && ctx.battle.cam) px.target.set(ctx.battle.cam.x, 1.2, ctx.battle.cam.z);
     if (px._sweep) { px._sweep(scene); px._swN = 2; }        // flat see-through decals settle on single-pass drawing now, not on Frame 1 of the fly-over
-    // 2. every program for the colour pass, compiled off the main thread where the browser can
+    // 2. every unique shader permutation for the colour pass, compiled in time-sliced batches without toggling scene visibility
     say(0.32, 'shaders');
     const tc = performance.now();
     group.visible = true;
-    try { scene.updateMatrixWorld(true); await R.compileAsync(scene, px.camera); } catch (err) { report('warm:compile', err); }
+    S.compileTargets = 0; S.compileTotal = 0;
+    const seenPerms = this._early && this._early.scene === scene && this._early.permSeen ? this._early.permSeen : new Set();
+    const seenTex = this._early && this._early.scene === scene && this._early.texSeen ? this._early.texSeen : new WeakSet();
+    try {
+      scene.updateMatrixWorld(true);
+      const targets = collectCompileTargets(scene, seenPerms, { layerMask: 3, includeHidden: true });
+      const freshTex = [];
+      for (const tex of targets.textures) if (!seenTex.has(tex)) { seenTex.add(tex); freshTex.push(tex); }
+      await initTexturesBatched(R, freshTex, { budgetMs: 6, yieldFn: tick });
+      const cr = await compileBatchedAsync(R, targets, px.camera, scene, { batchSize: 6, budgetMs: 8, renderTarget: px.rtColor, layerMask: 3, yieldFn: tick });
+      const earlyStart = this._early && this._early.scene === scene && typeof this._early.pStart === 'number' ? this._early.pStart : p0;
+      await waitProgramsReady(R, earlyStart);
+      S.compileTargets += cr.compiled; S.compileTotal += cr.total;
+    } catch (err) { report('warm:compile', err); }
     const also = (ctx.also || []).filter(Boolean);           // other scenes this mission draws (the reveal's second layer): no pool, no builders
-    for (const sc of also) { try { sc.updateMatrixWorld(true); await R.compileAsync(sc, px.camera); } catch (err) { report('warm:compile2', err); } }
+    for (const sc of also) {
+      try {
+        sc.updateMatrixWorld(true);
+        const targets = collectCompileTargets(sc, new Set(), { layerMask: 3, includeHidden: true });
+        await initTexturesBatched(R, targets.textures, { budgetMs: 6, yieldFn: tick });
+        const cr = await compileBatchedAsync(R, targets, px.camera, sc, { batchSize: 6, budgetMs: 8, renderTarget: px.rtColor, layerMask: 3, yieldFn: tick });
+        S.compileTargets += cr.compiled; S.compileTotal += cr.total;
+      } catch (err) { report('warm:compile2', err); }
+    }
     S.compileMs = Math.round(performance.now() - tc);
     // 3. one real draw of everything, a batch a frame: shadow-pass programs, textures and geometry are made here.
     //    Skipped on a software renderer (CI): there a drawn frame takes about a second and nothing is being timed.
@@ -127,46 +149,26 @@ export const warm = {
     return S;
   },
 
-  // Early warm-up, overlapped with set-up (main.js calls this between set-up steps): whatever is already in the scene and not
-  // drawn yet is drawn once now, in one go. The browser's GPU process then compiles and uploads for it while the page goes on
-  // building the rest of the level; the full warm-up at the end only has what was added since. Draws are only recorded here,
-  // so nothing waits for the GPU unless a program is used for the first time.
-  //   Each call: (1) if the programs asked for last time are ready, they are put to first use (cheap now) and those objects
-  //   are drawn; (2) what is new since is handed to compileAsync, which links off the main thread until the next call.
-  //   Nothing here waits for the GPU except the first use of a program that was not compiled ahead (a shadow-pass variant).
+  // Early warm-up, overlapped with set-up (main.js calls this at step boundaries): kicks off parallel GPU shader linking
+  // and uploads only newly introduced textures without blocking on getUniforms() or synchronous draw batches.
   early(ctx) {
     const R = ctx.px.renderer;
     if (softwareGL(R)) return 0;
-    const E = this._early || (this._early = { scene: null, seen: new WeakMap(), wait: null, ready: false, objs: null });
-    if (E.scene !== ctx.scene) { E.scene = ctx.scene; E.seen = new WeakMap(); E.wait = null; E.objs = null; ctx.px.lights.bind(ctx.scene); }
-    if (E.wait && !E.ready) return 0;                        // still linking: the next step gets another turn
+    const E = this._early || (this._early = { scene: null, permSeen: new Set(), texSeen: new WeakSet(), pStart: 0 });
+    if (E.scene !== ctx.scene) { E.scene = ctx.scene; E.permSeen = new Set(); E.texSeen = new WeakSet(); E.pStart = R.info.programs ? R.info.programs.length : 0; ctx.px.lights.bind(ctx.scene); }
     const t0 = performance.now(), scene = ctx.scene;
     try {
       scene.updateMatrixWorld(true);
-      if (E.objs && E.objs.length) {
-        for (const p of R.info.programs) p.getUniforms();
-        const batch = [];
-        let verts = 0;
-        while (E.objs.length && batch.length < 240 && verts < 220000) {
-          const o = E.objs.pop();
-          const g = o.geometry, pa = g && g.attributes && g.attributes.position;
-          verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1);
-          batch.push(o);
-        }
-        this._drawSync(ctx, scene, false, E.seen, batch);
-        if (E.objs.length) return Math.round(performance.now() - t0);
-        E.objs = null;
-        E.wait = null;
+      const targets = collectCompileTargets(scene, E.permSeen, { layerMask: 3, includeHidden: true });
+      for (const tex of targets.textures) {
+        if (E.texSeen.has(tex)) continue;
+        E.texSeen.add(tex);
+        try { R.initTexture(tex); } catch (e) { /* ignore */ }
       }
-      const objs = this._collect(scene, E.seen);
-      if (objs.length) {
-        const dark = []; scene.traverse((o) => { if (o.isLight && o.visible) { for (let q = o.parent; q; q = q.parent) if (!q.visible) { dark.push(o); break; } } });
-        for (const l of dark) l.visible = false;           // a hidden lamp shown with its branch would change the light count, and so every program
-        const undo = this._show(objs, false);
-        let p; try { p = R.compileAsync(scene, ctx.px.camera); } finally { this._restore(undo); for (const l of dark) l.visible = true; } // the materials are gathered now; the promise only waits for the links
-        E.objs = objs; E.ready = false; E.wait = p.then(() => { E.ready = true; }, () => { E.ready = true; });
+      if (targets.proxies.length) {
+        compileBatchSync(R, targets, ctx.px.camera, scene, { renderTarget: ctx.px.rtColor, layerMask: 3 });
       }
-    } catch (err) { report('warm:early', err); E.objs = null; E.wait = null; }
+    } catch (err) { report('warm:early', err); }
     return Math.round(performance.now() - t0);
   },
   _collect(scene, seen) { const all = []; scene.traverse((o) => { if (!o.isLight && isDrawable(o) && (o.layers.mask & 3) && o.material && seen.get(o) !== o.material) all.push(o); }); return all; },
@@ -181,7 +183,23 @@ export const warm = {
     return undo;
   },
   _restore(undo) { for (let i = undo.length - 4; i >= 0; i -= 4) { const o = undo[i]; if (undo[i + 3] === -2) { o.visible = false; continue; } o.frustumCulled = undo[i + 1]; o.layers.mask = undo[i + 2]; if (undo[i + 3] >= 0) o.count = undo[i + 3]; } undo.length = 0; },
-  _drawSync(ctx, scene, second, seen, only) {
+  _needsShadowWarm(o, shadowSeen) {
+    if (!o.castShadow) return false;
+    const mm = o.material;
+    if (Array.isArray(mm)) {
+      let fresh = false;
+      for (let i = 0; i < mm.length; i++) {
+        if (!mm[i]) continue;
+        const k = shadowPermutationKey(o, mm[i]);
+        if (!shadowSeen.has(k)) { shadowSeen.add(k); fresh = true; }
+      }
+      return fresh;
+    }
+    const k = shadowPermutationKey(o, mm);
+    if (!shadowSeen.has(k)) { shadowSeen.add(k); return true; }
+    return false;
+  },
+  _drawSync(ctx, scene, second, seen, only, shadowSeen = new Set()) {
     const px = ctx.px, cam = px.camera, lights = [];
     scene.traverse((o) => { if (o.isLight) lights.push(o); });
     const all = (only || this._collect(scene, seen)).filter((o) => o.parent && seen.get(o) !== o.material);
@@ -193,7 +211,7 @@ export const warm = {
     let anyShadow = false;
     try {
       for (const o of all) {
-        if (o.castShadow) anyShadow = true;
+        if (this._needsShadowWarm(o, shadowSeen)) anyShadow = true;
         undo.push(o, o.frustumCulled, o.layers.mask, o.isInstancedMesh ? o.count : -1);
         o.frustumCulled = false; o.layers.enable(WARM_LAYER);
         if (o.isInstancedMesh && o.count < 1) o.count = 1;
@@ -213,8 +231,37 @@ export const warm = {
   async _drawAll(ctx, scene, second, progress) {
     const px = ctx.px, S = this.stats, cam = px.camera;
     const camMask = 3;                                       // the play camera sees layers 0 and 1
-    const all = [], lights = [], seen = !second && this._early && this._early.scene === scene ? this._early.seen : null;
-    scene.traverse((o) => { if (o.isLight) lights.push(o); else if (isDrawable(o) && (o.layers.mask & camMask) && o.material && !(seen && seen.get(o) === o.material && !twoSided(o.material))) all.push(o); }); // see-through double-sided ones again: the sweep below may have changed how they are drawn since
+    // Deduplicate PSO warm-up draws by color, shadow, and two-pass transparent shader permutation instead of
+    // rasterizing thousands of identical parked pool clones and static props across 15+ batches.
+    const all = [], lights = [], colorSeen = new Set(), shadowSeen = new Set(), twoPassSeen = new Set();
+    const walk = (/** @type {any} */ o) => {
+      if (o.isLight) { lights.push(o); return; }
+      if (isDrawable(o) && (o.layers.mask & camMask) && o.material) {
+        const validGeo = o.isSprite || (o.geometry && o.geometry.attributes && o.geometry.attributes.position);
+        if (validGeo) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          let keep = false;
+          for (let k = 0; k < mats.length; k++) {
+            const m = mats[k];
+            if (!m) continue;
+            const ck = shaderPermutationKey(o, m);
+            if (!colorSeen.has(ck)) { colorSeen.add(ck); keep = true; }
+            if (o.castShadow) {
+              const sk = shadowPermutationKey(o, m);
+              if (!shadowSeen.has(sk)) { shadowSeen.add(sk); keep = true; }
+            }
+            if (m.transparent && m.side === THREE.DoubleSide) {
+              const tk = ck + '|2p';
+              if (!twoPassSeen.has(tk)) { twoPassSeen.add(tk); keep = true; }
+            }
+          }
+          if (keep) all.push(o);
+        }
+      }
+      const kids = o.children;
+      if (kids) for (let i = 0; i < kids.length; i++) walk(kids[i]);
+    };
+    walk(scene);
     // lights keep exactly the visibility they have now: the batches below show hidden branches, and a hidden lamp that
     // came on with its branch would change the light count and so every program
     const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
@@ -233,12 +280,13 @@ export const warm = {
       for (let i = undo.length - 4; i >= 0; i -= 4) { const o = undo[i]; if (undo[i + 3] === -2) { o.visible = false; continue; } o.frustumCulled = undo[i + 1]; o.layers.mask = undo[i + 2]; if (undo[i + 3] >= 0) o.count = undo[i + 3]; }
       undo.length = 0;
     };
-    const BATCH_VERTS = 260000, BATCH_N = 280;
+    const BATCH_VERTS = 160000, BATCH_N = 8;
+    const batchShadowSeen = new Set();
     try {
       let i = 0, lastTick = performance.now();
       while (i < all.length) {
         let verts = 0, n = 0, anyShadow = false; const tb0 = performance.now();
-        while (i < all.length && n < BATCH_N && verts < BATCH_VERTS) { const o = all[i++], g = o.geometry, pa = g && g.attributes && g.attributes.position; if (o.castShadow) anyShadow = true; verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1); n++; show(o); }
+        while (i < all.length && n < BATCH_N && verts < BATCH_VERTS) { const o = all[i++], g = o.geometry, pa = g && g.attributes && g.attributes.position; if (this._needsShadowWarm(o, batchShadowSeen)) anyShadow = true; verts += (pa ? pa.count : 0) * (o.isInstancedMesh ? Math.max(1, Math.min(o.count, 64)) : 1); n++; show(o); }
         try {
           px.warmDraw(scene, WARM_LAYER, false, second, anyShadow);
           // a see-through double-sided material is drawn in one pass when it is flat (pixel.js _sweep) and back-then-front
@@ -248,7 +296,7 @@ export const warm = {
         } finally { restore(); }
         S.drawn += n; S.batches++; S.batchMs.push(Math.round(performance.now() - tb0) + '/' + n + '/' + Math.round(verts / 1000) + 'k');
         progress(i / all.length);
-        if (performance.now() - lastTick > 28) { await tick(); lastTick = performance.now(); }
+        if (performance.now() - lastTick > 14) { await tick(); lastTick = performance.now(); }
       }
       const tf = performance.now();
       px.warmDraw(scene, -1, true, second);                  // and the frame as play will draw it, with the bloom and composite passes

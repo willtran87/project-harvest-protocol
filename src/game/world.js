@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { report } from '../core/report.js';
 import { Builder, toonMat } from '../gfx/build.js';
+import { freezeStatic } from '../gfx/geo-index.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { ARENAS, arenaTheme } from './arenas.js';
 import { PROPS, explosiveBarrel, rimDecor, propDetail } from './props.js';
@@ -121,7 +122,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
   const tex = groundTexture(A.ground[ti], T.g, seed);
   disposables.push(tex);
   { const gm = texturedPlane(half * 2 + 1.2, tex, 0); gm.material.color.set(horror ? 0xa9abba : 0xe4ded8).multiplyScalar(T.gk ?? 1);
-    if (CUT) { const cut = uvQuadMesh(cellQuads(half, (x, z) => sdL(x, z) >= 1.0), 0, gm.material, half + 0.6, TEX_UNITS); cut.receiveShadow = true; gm.geometry.dispose(); scene.add(cut); } else scene.add(gm); }
+    if (CUT) { const cut = uvQuadMesh(cellQuads(half, (x, z) => sdL(x, z) >= 1.0), 0, gm.material, half + 0.6, TEX_UNITS); cut.receiveShadow = true; freezeStatic(cut); gm.geometry.dispose(); scene.add(cut); } else { freezeStatic(gm); scene.add(gm); } }
   let water = null;
   if (A.rimGround[ti] === 'water') {
     const g = new THREE.PlaneGeometry(320, 320);
@@ -1017,7 +1018,7 @@ export function buildWorld(scene, arenaId, seed, opts = {}) {
       let e = groups.get(k); if (!e) groups.set(k, (e = { solid: [], glow: [], x: 0, z: 0, n: 0, always: isAlways }));
       e[key].push(g); e.x += c.x; e.z += c.z; e.n++;
     }
-    for (const e of groups.values()) { const cb = new Builder(P); cb.solid = e.solid; cb.glow = e.glow; const m = cb.build(WMAT); m.userData.cx = e.x / e.n; m.userData.cz = e.z / e.n; m.userData.always = e.always; chunks.push(m); grp.add(m); }
+    for (const e of groups.values()) { const cb = new Builder(P); cb.solid = e.solid; cb.glow = e.glow; const m = cb.build(WMAT); m.userData.cx = e.x / e.n; m.userData.cz = e.z / e.n; m.userData.always = e.always; freezeStatic(m); chunks.push(m); grp.add(m); }
     return grp;
   };
   // ---------- indoors: a kitchen has walls. Along the far sides of the footprint (the sides the camera looks at, never the near

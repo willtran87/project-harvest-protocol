@@ -192,25 +192,9 @@ export function pushSweptTube(b, pts, radiusFn, opts) {
   geo.setIndex(indices);
   geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   geo.computeVertexNormals();
-  const nonIdx = geo.toNonIndexed();
-  geo.dispose();
-
-  const nVerts = nonIdx.attributes.position.count;
-  const cOut = new Float32Array(nVerts * 3);
-  const fOut = new Float32Array(nVerts * 4);
-  for (let k = 0; k < indices.length; k++) {
-    const src = indices[k];
-    cOut[k * 3] = colArr[src * 3];
-    cOut[k * 3 + 1] = colArr[src * 3 + 1];
-    cOut[k * 3 + 2] = colArr[src * 3 + 2];
-    fOut[k * 4] = fxArr[src * 4];
-    fOut[k * 4 + 1] = fxArr[src * 4 + 1];
-    fOut[k * 4 + 2] = fxArr[src * 4 + 2];
-    fOut[k * 4 + 3] = fxArr[src * 4 + 3];
-  }
-  nonIdx.setAttribute('color', new THREE.BufferAttribute(cOut, 3));
-  nonIdx.setAttribute('aFx', new THREE.BufferAttribute(fOut, 4));
-  (glow ? b.glow : b.solid).push(nonIdx);
+  geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  geo.setAttribute('aFx', new THREE.BufferAttribute(fxArr, 4));
+  (glow ? b.glow : b.solid).push(geo);
 }
 
 /**
@@ -223,7 +207,7 @@ export function pushSweptTube(b, pts, radiusFn, opts) {
 export function pushPaintedGeo(b, srcGeo, colorFn, opts = {}) {
   srcGeo.deleteAttribute('uv');
   srcGeo.computeVertexNormals();
-  const geo = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+  const geo = srcGeo.clone();
   srcGeo.dispose();
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;

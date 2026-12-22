@@ -93,20 +93,33 @@ export function makeShape(kind, h, seed, opts) {
   if (opts.spawn) need(opts.spawn[0], opts.spawn[1], 9);
   for (const k of opts.keep || []) need(k.x, k.z, (k.r || 4) + 4);
   const s1 = seed * 0.37, s2 = seed * 0.71;
-  const onSpan = (p, x, z) => { const bx = p[3] - p[1], bz = p[4] - p[2], L = Math.hypot(bx, bz) || 1, t = ((x - p[1]) * bx + (z - p[2]) * bz) / L; for (const s of p.spans) if (t > s[0] && t < s[1]) return true; return false; };
+  const pn = P.length;
+  const pType = new Uint8Array(pn), pA = new Float64Array(pn), pB = new Float64Array(pn), pC = new Float64Array(pn), pD = new Float64Array(pn), pE = new Float64Array(pn), pF = new Float64Array(pn);
+  for (let i = 0; i < pn; i++) {
+    const p = P[i], ty = p[0];
+    pType[i] = ty;
+    if (ty === 0) { pA[i] = p[1]; pB[i] = p[2]; pC[i] = p[3]; }
+    else if (ty === 1) {
+      const bx = p[3] - p[1], bz = p[4] - p[2], lenSq = bx * bx + bz * bz || 1;
+      pA[i] = p[1]; pB[i] = p[2]; pC[i] = bx; pD[i] = bz; pE[i] = 1 / lenSq; pF[i] = p[5];
+      p._invL = 1 / (Math.sqrt(bx * bx + bz * bz) || 1);
+    } else if (ty === 2) { pA[i] = p[1]; pB[i] = p[2]; pC[i] = p[3]; pD[i] = p[4]; }
+    else if (ty === 3) { pA[i] = p[1]; pB[i] = p[2]; }
+    else if (ty === 4) { pA[i] = p[1]; pB[i] = p[2]; pC[i] = p[3]; pD[i] = p[4]; }
+    else { pA[i] = p[1]; pB[i] = p[2]; pC[i] = p[3]; }
+  }
+  const onSpan = (i, x, z) => { const sp = P[i].spans, t = ((x - pA[i]) * pC[i] + (z - pB[i]) * pD[i]) * P[i]._invL; for (let k = 0; k < sp.length; k++) if (t > sp[k][0] && t < sp[k][1]) return true; return false; };
   const sdx = (x, z, skip) => {
     let m = -1e9;
-    for (let i = 0; i < P.length; i++) {
-      const p = P[i]; let v;
-      if (skip && p[0] === 1 && (skip === 1 || (skip === 2 ? p.spans && onSpan(p, x, z) : p === skip))) continue;
-      switch (p[0]) {
-        case 0: v = p[3] - Math.hypot(x - p[1], z - p[2]); break;
-        case 1: { const ax = p[1], az = p[2], bx = p[3] - ax, bz = p[4] - az; let t = ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; v = p[5] - Math.hypot(x - ax - bx * t, z - az - bz * t); break; }
-        case 2: { const d = Math.hypot(x - p[1], z - p[2]); v = Math.min(d - p[3], p[4] - d); break; }
-        case 3: { const d = Math.max(Math.abs(x), Math.abs(z)); v = Math.min(d - p[1], p[2] - d); break; }
-        case 4: v = Math.min(p[3] - Math.abs(x - p[1]), p[4] - Math.abs(z - p[2])); break;
-        default: v = Math.min(p[1] - Math.hypot(x, z), Math.hypot(x - p[2], z) - p[3]);
-      }
+    for (let i = 0; i < pn; i++) {
+      const ty = pType[i]; let v;
+      if (skip && ty === 1 && (skip === 1 || (skip === 2 ? P[i].spans && onSpan(i, x, z) : P[i] === skip))) continue;
+      if (ty === 0) { const dx = x - pA[i], dz = z - pB[i]; v = pC[i] - Math.sqrt(dx * dx + dz * dz); }
+      else if (ty === 1) { const ax = pA[i], az = pB[i], bx = pC[i], bz = pD[i]; let t = ((x - ax) * bx + (z - az) * bz) * pE[i]; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = x - ax - bx * t, dz = z - az - bz * t; v = pF[i] - Math.sqrt(dx * dx + dz * dz); }
+      else if (ty === 2) { const dx = x - pA[i], dz = z - pB[i], d = Math.sqrt(dx * dx + dz * dz); v = Math.min(d - pC[i], pD[i] - d); }
+      else if (ty === 3) { const d = Math.max(Math.abs(x), Math.abs(z)); v = Math.min(d - pA[i], pB[i] - d); }
+      else if (ty === 4) { v = Math.min(pC[i] - Math.abs(x - pA[i]), pD[i] - Math.abs(z - pB[i])); }
+      else { const d0 = Math.sqrt(x * x + z * z), dx1 = x - pB[i], d1 = Math.sqrt(dx1 * dx1 + z * z); v = Math.min(pA[i] - d0, d1 - pC[i]); }
       if (v > m) m = v;
     }
     m += Math.sin(x * 0.23 + s1) * 0.3 + Math.sin(z * 0.19 + s2) * 0.3 + Math.sin((x + z) * 0.11 + s1) * 0.25 - 0.3;
@@ -115,19 +128,24 @@ export function makeShape(kind, h, seed, opts) {
   const sd = (x, z) => sdx(x, z, 0);
   const spans = [];
   if (edge === 'water') for (const p of P.filter((q) => q[0] === 1).sort((a, b) => b[5] - a[5])) {
-    const bx = p[3] - p[1], bz = p[4] - p[2], L = Math.hypot(bx, bz); if (L < 12) continue; const ux = bx / L, uz = bz / L, S = []; let run = -1;
+    const bx = p[3] - p[1], bz = p[4] - p[2], L = Math.sqrt(bx * bx + bz * bz); if (L < 12) continue; const ux = bx / L, uz = bz / L, S = []; let run = -1;
     for (let t = 0; t <= L + 1; t += 1) { const wet = t <= L && sdx(p[1] + ux * t, p[2] + uz * t, p) < -1.2; if (wet && run < 0) run = t; else if (!wet && run >= 0) { if (run > 0.5 && t <= L && t - run >= 9) S.push([run - 0.5, t - 0.5]); run = -1; } }
     if (!S.length) continue; p.spans = S;
     for (const s of S) { const mx = p[1] + ux * (s[0] + s[1]) / 2, mz = p[2] + uz * (s[0] + s[1]) / 2; if (spans.some((q) => { const dx = mx - q.ax, dz = mz - q.az, t = dx * q.ux + dz * q.uz; return t > 0 && t < q.L && Math.abs(dx * q.uz - dz * q.ux) < q.w; })) continue; spans.push({ ax: p[1] + ux * s[0], az: p[2] + uz * s[0], bx: p[1] + ux * s[1], bz: p[2] + uz * s[1], ux, uz, L: s[1] - s[0], w: p[5] }); }
   }
   const corridor = (x, z, pad = 0) => {
     let inLane = false;
-    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p[0] !== 1 || p[5] > 5.2) continue; const ax = p[1], az = p[2], bx = p[3] - ax, bz = p[4] - az; let t = ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1); t = t < 0 ? 0 : t > 1 ? 1 : t; if (Math.hypot(x - ax - bx * t, z - az - bz * t) < p[5] + pad + 1) { inLane = true; break; } }
+    for (let i = 0; i < pn; i++) { if (pType[i] !== 1 || pF[i] > 5.2) continue; const ax = pA[i], az = pB[i], bx = pC[i], bz = pD[i]; let t = ((x - ax) * bx + (z - az) * bz) * pE[i]; t = t < 0 ? 0 : t > 1 ? 1 : t; const dx = x - ax - bx * t, dz = z - az - bz * t; if (Math.sqrt(dx * dx + dz * dz) < pF[i] + pad + 1) { inLane = true; break; } }
     if (!inLane) return false;
-    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p[0] === 0 && p[3] - Math.hypot(x - p[1], z - p[2]) > pad + 3) return false; if (p[0] === 4 && Math.min(p[3] - Math.abs(x - p[1]), p[4] - Math.abs(z - p[2])) > pad + 3) return false; if ((p[0] === 2 || p[0] === 3 || p[0] === 5) && p.length && sdPrim(p, x, z) > pad + 3) return false; }
+    for (let i = 0; i < pn; i++) {
+      const ty = pType[i];
+      if (ty === 0) { const dx = x - pA[i], dz = z - pB[i]; if (pC[i] - Math.sqrt(dx * dx + dz * dz) > pad + 3) return false; }
+      else if (ty === 4) { if (Math.min(pC[i] - Math.abs(x - pA[i]), pD[i] - Math.abs(z - pB[i])) > pad + 3) return false; }
+      else if (ty === 2 || ty === 3 || ty === 5) { if (sdPrim(i, x, z) > pad + 3) return false; }
+    }
     return true;
   };
-  function sdPrim(p, x, z) { if (p[0] === 2) { const d = Math.hypot(x - p[1], z - p[2]); return Math.min(d - p[3], p[4] - d); } if (p[0] === 3) { const d = Math.max(Math.abs(x), Math.abs(z)); return Math.min(d - p[1], p[2] - d); } return Math.min(p[1] - Math.hypot(x, z), Math.hypot(x - p[2], z) - p[3]); }
+  function sdPrim(i, x, z) { const ty = pType[i]; if (ty === 2) { const dx = x - pA[i], dz = z - pB[i], d = Math.sqrt(dx * dx + dz * dz); return Math.min(d - pC[i], pD[i] - d); } if (ty === 3) { const d = Math.max(Math.abs(x), Math.abs(z)); return Math.min(d - pA[i], pB[i] - d); } const d0 = Math.sqrt(x * x + z * z), dx1 = x - pB[i], d1 = Math.sqrt(dx1 * dx1 + z * z); return Math.min(pA[i] - d0, d1 - pC[i]); }
   return { kind, edge, sd, sdLand: spans.length ? (x, z) => sdx(x, z, 2) : sd, spans, corridor, prims: P, districts: D, stages: ST, gates: GT, heights: HT, travel: ST.length > 0 };
 }
 

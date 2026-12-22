@@ -315,9 +315,12 @@ body[data-theme='horror'] #hud .tut { font-size: 13px; }
 #hud .tut .kcap { font-size: 16px; padding: 4px 12px; }
 #hud .tut.done { border-color: var(--good); opacity: 0; transform: translateX(-50%) translateY(-8px); transition: opacity 0.6s, transform 0.6s; }
 #h-arrows { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.tarrow { position: absolute; left: 0; top: 0; width: 0; height: 0; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 16px solid var(--bad); opacity: 0.55; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); will-change: transform; }
-.tarrow.near { opacity: 0.95; border-left-width: 20px; }
-.tarrow.boss { border-left-color: #ff2e88; border-left-width: 26px; border-top-width: 13px; border-bottom-width: 13px; opacity: 1; }
+.tarrow { --tc: var(--bad); position: absolute; left: 0; top: 0; width: 0; height: 0; border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 18px solid #fff; opacity: 0.55; will-change: transform; }
+.tarrow::after { content: ''; position: absolute; left: -16px; top: -8px; width: 0; height: 0; border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-left: 13px solid var(--tc); }
+.tarrow.near { opacity: 0.95; border-left-width: 22px; }
+.tarrow.near::after { left: -20px; border-left-width: 17px; }
+.tarrow.boss { --tc: #ff2e88; border-left-width: 28px; border-top-width: 14px; border-bottom-width: 14px; opacity: 1; }
+.tarrow.boss::after { left: -26px; top: -11px; border-top-width: 11px; border-bottom-width: 11px; border-left-width: 22px; }
 
 /* ---------- ending ---------- */
 .epi .card { max-width: 560px; }
@@ -479,8 +482,8 @@ body[data-theme="cozy"] .vitals.tired { box-shadow: 0 0 0 3px rgba(255, 190, 210
 @keyframes cozyNod { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(2px); opacity: 0.72; } }
 body.noshake .vitals.tired .vrow.hp .meter { animation: none; }
 /* market: the pointers to whoever is off screen are soft, not red */
-body[data-theme="cozy"] .tarrow { border-left-color: #ffb3c8; filter: drop-shadow(0 0 2px rgba(120, 70, 60, 0.55)); }
-body[data-theme="cozy"] .tarrow.boss { border-left-color: #c9a8ff; }
+body[data-theme="cozy"] .tarrow { --tc: #ffb3c8; }
+body[data-theme="cozy"] .tarrow.boss { --tc: #c9a8ff; }
 /* market: the guest of honour's bar is blueberry and cream, not tomato; so is the card that introduces them */
 body[data-theme="cozy"] #hud .boss .nm { color: #7a5aa8; }
 body[data-theme="cozy"] #hud .boss .meter i { background: repeating-linear-gradient(90deg, #b596ee 0 12px, #c9a8ff 12px 24px); }

@@ -10,7 +10,7 @@
 //   layerFrame  the standard layers for a whole frame (called at the end of assembly)
 import * as THREE from 'three';
 import { report } from '../core/report.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeIndexed } from '../gfx/geo-index.js';
 import { Builder } from '../gfx/build.js';
 import { Theme } from '../core/theme.js';
 import { dressChassis } from './legs-polish.js';
@@ -78,7 +78,7 @@ export function* sampleCloudSteps(objs, frame, sp = 0.07, skip, hullOnly = false
   const walk = function* (o) {
     if (!o || !o.visible || (skip && skip(o))) return;
     if (o.isMesh && o.geometry && o.geometry.attributes.position && o.layers.mask !== 2 && !(o.material && o.material.transparent)) {
-      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(pos.count, o.userData.hullVerts) : pos.count); M.multiplyMatrices(I, o.matrixWorld);
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? (hullOnly && o.userData.hullIndices !== undefined ? Math.min(idx.count, o.userData.hullIndices) : idx.count) : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(pos.count, o.userData.hullVerts) : pos.count); M.multiplyMatrices(I, o.matrixWorld);
       for (let i = 0; i + 2 < n; i += 3) {
         if (++tris % 300 === 0) yield;
         A.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(M); B.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(M); Cv.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(M);
@@ -112,10 +112,8 @@ export function fuse(node, b, mat, stop) {
     let ok = true;
     for (const g of list) { if (!ident) g.applyMatrix4(_m); for (const k of Object.keys(g.attributes)) if (!want.includes(k)) g.deleteAttribute(k); for (const k of want) if (!g.attributes[k]) ok = false; }
     if (!ok) continue;
-    const src = host.geometry.index ? host.geometry.toNonIndexed() : host.geometry;
-    let merged = null; try { merged = mergeGeometries([src, ...list], false); } catch (e) { merged = null; }
+    let merged = null; try { merged = mergeIndexed([host.geometry, ...list]); } catch (e) { merged = null; }
     if (!merged) continue;
-    if (src !== host.geometry) src.dispose();
     host.geometry.dispose(); host.geometry = merged;
     for (const g of list) g.dispose();
     b[key] = [];
@@ -131,7 +129,7 @@ export function surface(node, stop, extra, hullOnly = false) {
   const walk = (o) => {
     if (!o.visible || (stop && stop(o))) return;
     if (o.isMesh && o.geometry && o.geometry.attributes.position && o.geometry.attributes.normal && o.layers.mask !== 2) {
-      const pos = o.geometry.attributes.position, idx = o.geometry.index, fx = o.geometry.attributes.aFx, n = idx ? idx.count : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(pos.count, o.userData.hullVerts) : pos.count); _m.multiplyMatrices(_i, o.matrixWorld);
+      const pos = o.geometry.attributes.position, idx = o.geometry.index, fx = o.geometry.attributes.aFx, n = idx ? (hullOnly && o.userData.hullIndices !== undefined ? Math.min(idx.count, o.userData.hullIndices) : idx.count) : (hullOnly && o.userData.hullVerts !== undefined ? Math.min(pos.count, o.userData.hullVerts) : pos.count); _m.multiplyMatrices(_i, o.matrixWorld);
       for (let i = 0; i + 2 < n; i += 3) {
         const i0 = idx ? idx.getX(i) : i, a = new THREE.Vector3().fromBufferAttribute(pos, i0).applyMatrix4(_m), b = new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(_m), c = new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(_m);
         const fw = fx ? fx.getW(i0) : 0;

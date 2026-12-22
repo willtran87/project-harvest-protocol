@@ -119,20 +119,58 @@ export class Structures {
     // of the building: t = how much floor lies behind it before the border (the less, the more it reads as part of the border), and
     // far = how far on the next floor is once the border has been crossed (a winding level has floor behind its far banks too).
     const RAYS = [[-1, -1], [1, -1], [-1, 1], [0, -1], [-1, 0]];
-    const beyond = (x, z, hx, hz) => { let t = 0, far = 99; for (const [ox, oz] of RAYS) { let out = -1; for (let s = 0.5; s < 34; s += 1) { const v = W.sdf(x + ox * hx - s, z + oz * hz - s); if (out < 0) { if (v < 0.5) { out = s; if (s > t) t = s; } } else if (v > 0.8) { if (s < far) far = s; break; } } if (out < 0) t = 34; } return { t, far }; };
+    const rayOut = new Float64Array(RAYS.length);
+    const MIN_FAR = 4.6 * 1.2247 + 1;
+    // Two-pass ray scan: Pass 1 exits immediately if any ray stays on ground past `tLim`; Pass 2 only checks `far` up to `annexCut`.
+    const beyond = (x, z, hx, hz, tLim, any, baseSc, bestSc) => {
+      let t = 0;
+      const maxS1 = Math.min(34, tLim + 1e-9);
+      for (let r = 0; r < RAYS.length; r++) {
+        const rx = x + RAYS[r][0] * hx, rz = z + RAYS[r][1] * hz;
+        let out = -1;
+        for (let s = 0.5; s < maxS1; s += 1) {
+          if (W.sdf(rx - s, rz - s) < 0.5) { out = s; if (s > t) t = s; break; }
+        }
+        if (out < 0) {
+          if (tLim < 34) return null;
+          t = 34;
+        }
+        rayOut[r] = out;
+      }
+      if (t > tLim || t + baseSc >= bestSc) return null;
+      const bd = Math.round(t * 1.4142), annexCut = (3.9 + Math.max(7, 15 - bd)) * 1.2247 + 1;
+      const needAnnex = t + 3 + baseSc >= bestSc;
+      let far = 99;
+      for (let r = 0; r < RAYS.length; r++) {
+        const out = rayOut[r];
+        if (out < 0) continue;
+        const rx = x + RAYS[r][0] * hx, rz = z + RAYS[r][1] * hz;
+        const maxS2 = Math.min(34, far, annexCut);
+        for (let s = out + 1; s < maxS2; s += 1) {
+          if (W.sdf(rx - s, rz - s) > 0.8) {
+            if (!any && s < MIN_FAR) return null;
+            if (needAnnex && s < annexCut) return null;
+            if (s < far) far = s;
+            break;
+          }
+        }
+      }
+      return { t, far, bd, noAnnex: far < annexCut };
+    };
     /** @type {any} */ let best = null;
     for (const [hx, hz, m, lim, any] of [[6.6, 5, 3.4, 6, 0], [5.6, 4.6, 3.4, 8, 0], [4.8, 4.2, 3.2, 11, 0], [5.6, 4.6, 3.2, 11, 1], [4.8, 4.2, 3.1, 99, 1]]) {
       for (let z = b.z0 + hz + 3; z <= b.z1 - hz - 3; z += 1.5) for (let x = b.x0 + hx + 3; x <= b.x1 - hx - 3; x += 1.5) {
         const s0 = W.sdf(x, z); if (s0 < m + 3 || (lim < 99 && s0 > 28)) continue;
-        const q = beyond(x, z, hx, hz); if (q.t > lim) continue;
-        const bd = Math.round(q.t * 1.4142), noAnnex = q.far < (3.9 + Math.max(7, 15 - bd)) * 1.2247 + 1; // storeys above it only where they stand in front of nothing
-        if (!any && q.far < 4.6 * 1.2247 + 1) continue; // even its own walls would stand in front of floor
         // nearest the border wins, on the far side of the level for choice
-        const jit = ((Math.imul((x * 2) | 0, 73856093) ^ Math.imul((z * 2) | 0, 19349663) ^ Math.imul(seed, 83492791)) >>> 0) / 4294967296, sc = q.t + (noAnnex ? 3 : 0) + jit + (x + z) * 0.015;
+        const jit = ((Math.imul((x * 2) | 0, 73856093) ^ Math.imul((z * 2) | 0, 19349663) ^ Math.imul(seed, 83492791)) >>> 0) / 4294967296, baseSc = jit + (x + z) * 0.015;
+        const bestSc = best ? best.sc : 1e9, tLim = best ? Math.min(lim, bestSc - baseSc) : lim;
+        if (tLim < 0) continue;
+        const q = beyond(x, z, hx, hz, tLim, any, baseSc, bestSc); if (!q) continue;
+        const sc = q.t + (q.noAnnex ? 3 : 0) + baseSc;
         if (best && sc >= best.sc) continue;
         if (!ok(x, z, hx, hz, m) || !openAt(x, z + hz + 3.2)) continue;
         const xp = openAt(x + hx + 3.2, z), xn = openAt(x - hx - 3.2, z); if (!xp && !xn) continue;
-        best = { sc, x, z, hx, hz, sideOpen: xp ? 1 : -1, bd, noAnnex };
+        best = { sc, x, z, hx, hz, sideOpen: xp ? 1 : -1, bd: q.bd, noAnnex: q.noAnnex };
       }
       if (best) break;
     }

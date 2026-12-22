@@ -245,25 +245,9 @@ export function pushCuppedPetal(b, opts) {
   geo.setIndex(indices);
   geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   geo.computeVertexNormals();
-  const out = geo.toNonIndexed();
-  geo.dispose();
-
-  const nOut = out.attributes.position.count;
-  const cFinal = new Float32Array(nOut * 3);
-  const fFinal = new Float32Array(nOut * 4);
-  for (let k = 0; k < indices.length; k++) {
-    const s = indices[k];
-    cFinal[k * 3] = colArr[s * 3];
-    cFinal[k * 3 + 1] = colArr[s * 3 + 1];
-    cFinal[k * 3 + 2] = colArr[s * 3 + 2];
-    fFinal[k * 4] = fxArr[s * 4];
-    fFinal[k * 4 + 1] = fxArr[s * 4 + 1];
-    fFinal[k * 4 + 2] = fxArr[s * 4 + 2];
-    fFinal[k * 4 + 3] = fxArr[s * 4 + 3];
-  }
-  out.setAttribute('color', new THREE.BufferAttribute(cFinal, 3));
-  out.setAttribute('aFx', new THREE.BufferAttribute(fFinal, 4));
-  (glow ? b.glow : b.solid).push(out);
+  geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  geo.setAttribute('aFx', new THREE.BufferAttribute(fxArr, 4));
+  (glow ? b.glow : b.solid).push(geo);
 }
 
 /**

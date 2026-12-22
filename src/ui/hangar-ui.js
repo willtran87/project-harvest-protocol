@@ -89,7 +89,7 @@ export class BuildScreen {
   constructor(ui) {
     this.ui = ui; this.app = ui.app; this.say = null; this.demoT = 0; this.pad = {}; this.padT = 0; this.thumbs = new Map();
     this.list = /** @type {any[]} */ ([]); this.rg = /** @type {any} */ (null);
-    this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0; this._growHov = ''; this._idleSheetH = 0;
+    this._pressing = false; this._actAt = 0; this._warmSkip = 0; this._thSkip = 0; this._px = 0; this._py = 0; this._dx = 0; this._dy = 0; this._growHov = ''; this._idleSheetH = 0;
     setTimeout(() => warmThumbRenderer(), 0);
     window.addEventListener('pointerdown', () => { this._pressing = true; this._actAt = performance.now(); }, { passive: true });
     const release = () => { this._pressing = false; };
@@ -526,7 +526,7 @@ export class BuildScreen {
       }
       return;
     }
-    if (performance.now() - (this._renderAt || 0) < 20) { this._kickThumbs(); return; }
+    if (performance.now() - (this._renderAt || 0) < 36) { this._kickThumbs(); return; }
     if (warmThumbRenderer()) { this._kickThumbs(); return; }
     const t0 = performance.now(), s = this.app.save, paint = s.paint;
     const q = this._visThumbQueue();
@@ -536,13 +536,9 @@ export class BuildScreen {
     const queue = [...hi, ...inView];
     if (queue.length) {
       if (this._pressing || this._hiT || this._pvT || (t0 - (this._actAt || 0) < 240 && !hi.length)) { this._kickThumbs(); return; }
-      const budget = 0.1;
-      let first = true;
-      for (const n of queue) {
-        if (!first && performance.now() - t0 >= budget) break;
-        first = false;
-        renderImg(/** @type {HTMLImageElement} */ (n));
-      }
+      if (this._thSkip) { this._thSkip = 0; this._kickThumbs(); return; }
+      this._thSkip = 1;
+      renderImg(/** @type {HTMLImageElement} */ (queue[0]));
       this._kickThumbs();
       return;
     }

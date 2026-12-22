@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { DEBUG, report } from '../core/report.js';
 import { Theme } from '../core/theme.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ensureIndexed, flipWinding } from '../gfx/geo-index.js';
 
 const SKIP_KEYS = new Set(['game', 'fx', 'world', 'scene', 'app', 'px', 'audio', 'battle', 'owner', 'mat', 'pal', 'stats', 'loadout', 'paint']);
 
@@ -42,18 +43,34 @@ const runAll = (it) => { for (;;) { const r = it.next(); if (r.done) return r.va
 // mergeGeometries whole.
 function* mergeSteps(geos) {
   const g0 = geos[0]; if (!g0) return mergeGeometries(geos, false);
+  const indexed = geos.some((g) => !!g.index);
+  if (indexed) for (const g of geos) ensureIndexed(g);
   const names = Object.keys(g0.attributes), a0 = g0.attributes;
   for (const g of geos) {
-    if (g.index || Object.keys(g.morphAttributes).length || g.morphTargetsRelative !== g0.morphTargetsRelative) return mergeGeometries(geos, false);
+    if (Object.keys(g.morphAttributes).length || g.morphTargetsRelative !== g0.morphTargetsRelative) return mergeGeometries(geos, false);
     const ks = Object.keys(g.attributes); if (ks.length !== names.length) return mergeGeometries(geos, false);
     for (const k of ks) { const a = g.attributes[k], b = a0[k]; if (!b || a.isInterleavedBufferAttribute || a.array.constructor !== b.array.constructor || a.itemSize !== b.itemSize || a.normalized !== b.normalized || a.gpuType !== b.gpuType) return mergeGeometries(geos, false); }
   }
   const out = new THREE.BufferGeometry();
+  let totalVerts = 0;
   for (const n of names) {
     let len = 0; for (const g of geos) { const a = g.attributes[n]; len += a.count * a.itemSize; }
     const b = a0[n], arr = new b.array.constructor(len); let off = 0;
     for (const g of geos) { const a = g.attributes[n]; arr.set(a.array, off); off += a.count * a.itemSize; }
     out.setAttribute(n, new THREE.BufferAttribute(arr, b.itemSize, b.normalized));
+    if (n === 'position') totalVerts = len / b.itemSize;
+    yield;
+  }
+  if (indexed) {
+    let totalIdx = 0; for (const g of geos) totalIdx += g.index ? g.index.count : 0;
+    const idxArr = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+    let iOff = 0, vOff = 0;
+    for (const g of geos) {
+      const src = g.index.array;
+      for (let k = 0; k < src.length; k++) idxArr[iOff + k] = src[k] + vOff;
+      iOff += src.length; vOff += g.attributes.position.count;
+    }
+    out.setIndex(new THREE.BufferAttribute(idxArr, 1));
     yield;
   }
   return out;
@@ -90,11 +107,9 @@ export function* bakeSteps(mech) {
       const geos = [];
       for (const m of list) {
         rel.multiplyMatrices(inv, m.matrixWorld);
-        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        const g = m.geometry.clone();
         g.applyMatrix4(rel);
-        if (rel.determinant() < 0) { // mirrored piece: restore the winding
-          for (const key in g.attributes) { const at = g.attributes[key], n = at.itemSize, arr = at.array; for (let i = 0; i + 2 < at.count; i += 3) for (let c = 0; c < n; c++) { const t = arr[(i + 1) * n + c]; arr[(i + 1) * n + c] = arr[(i + 2) * n + c]; arr[(i + 2) * n + c] = t; } }
-        }
+        if (rel.determinant() < 0) flipWinding(g); // mirrored piece: restore the winding
         geos.push(g);
         yield;
       }
@@ -208,14 +223,12 @@ export function* skinSteps(mech) {
     const geos = [];
     for (const m of list) {
       let bi = index.get(m); if (bi === undefined) { bi = bones.length; bones.push(m); index.set(m, bi); }
-      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      const g = m.geometry.clone();
       for (const k in g.morphAttributes) delete g.morphAttributes[k];
       const n = g.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) { si[i * 4] = bi; sw[i * 4] = 1; }
       g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-      if (m.matrixWorld.determinant() * root.matrixWorld.determinant() < 0) { // mirrored node: its triangles arrive wound the other way
-        for (const key in g.attributes) { const at = g.attributes[key], w = at.itemSize, arr = at.array; for (let i = 0; i + 2 < at.count; i += 3) for (let c = 0; c < w; c++) { const t = arr[(i + 1) * w + c]; arr[(i + 1) * w + c] = arr[(i + 2) * w + c]; arr[(i + 2) * w + c] = t; } }
-      }
+      if (m.matrixWorld.determinant() * root.matrixWorld.determinant() < 0) flipWinding(g); // mirrored node: its triangles arrive wound the other way
       geos.push(g);
       if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
       _rel.multiplyMatrices(inv, m.matrixWorld); _sph.copy(m.geometry.boundingSphere).applyMatrix4(_rel);
@@ -228,7 +241,7 @@ export function* skinSteps(mech) {
     const first = list[0], sm = new THREE.SkinnedMesh(merged, first.material);
     sm.castShadow = first.castShadow; sm.receiveShadow = first.receiveShadow; sm.layers.mask = first.layers.mask; sm.renderOrder = first.renderOrder;
     sm.userData.hpSkin = true; sm.userData.list = list;
-    sm.userData.src = merged.index ? null : list.map((m) => m.geometry); // what each run of triangles was copied from, in order (staged damage, below)
+    sm.userData.src = list.map((m) => m.geometry); // what each run of triangles was copied from, in order (staged damage, below)
     meshes.push(sm);
   }
   if (!meshes.length) return 0;
@@ -443,12 +456,67 @@ function* planStrip(mech) {
 function* arrange(mech) {
   const S = mech._skin;
   for (const sm of S.meshes) {
-    const U = sm.userData, src = U.src, g = sm.geometry; U.cut = null; U.scar = null;
-    if (!src || g.index) continue;
-    const nt = g.attributes.position.count / 3, st = new Uint8Array(nt), sc = new Uint8Array(nt); let o = 0, any = false, scars = 0;
+    const U = sm.userData, src = U.src, g = sm.geometry; U.cut = null; U.scar = null; U.scarBase = undefined;
+    if (!src) continue;
+    const gIdx = g.index;
+    const nt = ((gIdx ? gIdx.count : g.attributes.position.count) / 3) | 0;
+    const st = new Uint8Array(nt), sc = new Uint8Array(nt); let o = 0, any = false, scars = 0;
     for (const sg of src) { const n = ((sg.index ? sg.index.count : sg.attributes.position.count) / 3) | 0, P = PLANS.get(sg); if (P && P.st.length === n && o + n <= nt) { st.set(P.st, o); sc.set(P.sc, o); any = true; } o += n; }
     if (!any || o !== nt) continue;
     const cnt = [0, 0, 0, 0]; for (let t = 0; t < nt; t++) { cnt[st[t]]++; if (sc[t]) scars++; }
+    if (gIdx) {
+      let idxOut = gIdx.array;
+      if (cnt[1] + cnt[2] + cnt[3] > 0) {
+        const off = [0, 0, 0, 0]; let run = 0; for (const s of STRIP_ORDER) { off[s] = run; run += cnt[s]; }
+        const runs = []; for (let t = 0; t < nt;) { const s = st[t]; let e = t + 1; while (e < nt && st[e] === s) e++; runs.push(t, e, off[s]); off[s] += e - t; t = e; }
+        const old = gIdx.array; idxOut = old.slice();
+        for (let i = 0; i < runs.length; i += 3) idxOut.set(old.subarray(runs[i] * 3, runs[i + 1] * 3), runs[i + 2] * 3);
+        const sc2 = sc.slice(); for (let i = 0; i < runs.length; i += 3) sc.set(sc2.subarray(runs[i], runs[i + 1]), runs[i + 2]);
+        yield;
+      }
+      if (mech._skin !== S) return;
+      U.cut = [nt, nt - cnt[1], nt - cnt[1] - cnt[2], nt - cnt[1] - cnt[2] - cnt[3]];
+      if (scars && g.attributes.color && g.attributes.aFx && sm.material === mech.mat) {
+        // Dedicate unshared vertices ONLY for the small handful of scarred triangles so per-triangle scar coloring is bit-exact without un-indexing the whole mesh.
+        const ix = new Uint32Array(scars); let m = 0;
+        for (let t = 0; t < nt; t++) if (sc[t]) ix[m++] = t;
+        const nv0 = g.attributes.position.count, extra = scars * 3, nv1 = nv0 + extra;
+        if (nv1 > 65535 && !(idxOut instanceof Uint32Array)) idxOut = new Uint32Array(idxOut);
+        else if (idxOut === gIdx.array) idxOut = idxOut.slice();
+        const attrUpdates = [];
+        for (const k in g.attributes) {
+          yield;
+          const at = g.attributes[k], sz = at.itemSize, old = at.array, next = new old.constructor(nv1 * sz);
+          next.set(old);
+          for (let si = 0; si < scars; si++) {
+            const t = ix[si], base = nv0 + si * 3;
+            for (let q = 0; q < 3; q++) {
+              const sv = idxOut[t * 3 + q] * sz, dv = (base + q) * sz;
+              for (let c = 0; c < sz; c++) next[dv + c] = old[sv + c];
+            }
+          }
+          attrUpdates.push(k, new THREE.BufferAttribute(next, sz, at.normalized));
+        }
+        if (mech._skin !== S) return;
+        for (let si = 0; si < scars; si++) {
+          const t = ix[si], base = nv0 + si * 3;
+          idxOut[t * 3] = base; idxOut[t * 3 + 1] = base + 1; idxOut[t * 3 + 2] = base + 2;
+        }
+        for (let i = 0; i < attrUpdates.length; i += 2) g.setAttribute(attrUpdates[i], attrUpdates[i + 1]);
+        g.setIndex(new THREE.BufferAttribute(idxOut, 1));
+        const c0 = new Float32Array(scars * 9), f0 = new Float32Array(scars * 3), ca = g.attributes.color.array, fa = g.attributes.aFx.array;
+        for (let si = 0; si < scars; si++) {
+          const base = nv0 + si * 3;
+          for (let q = 0; q < 9; q++) c0[si * 9 + q] = ca[base * 3 + q];
+          for (let q = 0; q < 3; q++) f0[si * 3 + q] = fa[(base + q) * 4 + 2];
+        }
+        U.scar = sc; U.scarIx = ix; U.scarBase = nv0; U.col0 = c0; U.fx0 = f0; U.scarAt = 0;
+      } else if (idxOut !== gIdx.array) {
+        gIdx.array = idxOut; gIdx.needsUpdate = true;
+      }
+      yield;
+      continue;
+    }
     const outs = [];
     if (cnt[1] + cnt[2] + cnt[3] > 0) {
       const off = [0, 0, 0, 0]; let run = 0; for (const s of STRIP_ORDER) { off[s] = run; run += cnt[s]; }
@@ -493,11 +561,11 @@ function showStrip(mech) {
     const U = sm.userData, g = sm.geometry; if (!U.cut) continue;
     g.setDrawRange(0, U.cut[n] * 3);
     if (U.scar && U.scarAt !== n) {
-      const sc = U.scar, ix = U.scarIx, col = g.attributes.color, fxa = g.attributes.aFx, ca = col.array, fa = fxa.array, c0 = U.col0, f0 = U.fx0, pal = _scar[P.layer], cls = SCAR_FX[P.layer], lo = Math.min(n, U.scarAt), hi = Math.max(n, U.scarAt);
+      const sc = U.scar, ix = U.scarIx, sBase = U.scarBase, col = g.attributes.color, fxa = g.attributes.aFx, ca = col.array, fa = fxa.array, c0 = U.col0, f0 = U.fx0, pal = _scar[P.layer], cls = SCAR_FX[P.layer], lo = Math.min(n, U.scarAt), hi = Math.max(n, U.scarAt);
       for (let m = 0; m < ix.length; m++) {
         const t = ix[m], s = sc[t] & 3; if (s <= lo || s > hi) continue;
-        const on = s <= n, c = pal[sc[t] >> 2];
-        for (let q = 0; q < 3; q++) { const v = (t * 3 + q) * 3, f = (t * 3 + q) * 4 + 2; if (on) { ca[v] = c[0]; ca[v + 1] = c[1]; ca[v + 2] = c[2]; fa[f] = cls; } else { ca[v] = c0[m * 9 + q * 3]; ca[v + 1] = c0[m * 9 + q * 3 + 1]; ca[v + 2] = c0[m * 9 + q * 3 + 2]; fa[f] = f0[m * 3 + q]; } }
+        const on = s <= n, c = pal[sc[t] >> 2], v0 = sBase !== undefined ? sBase + m * 3 : t * 3;
+        for (let q = 0; q < 3; q++) { const v = (v0 + q) * 3, f = (v0 + q) * 4 + 2; if (on) { ca[v] = c[0]; ca[v + 1] = c[1]; ca[v + 2] = c[2]; fa[f] = cls; } else { ca[v] = c0[m * 9 + q * 3]; ca[v + 1] = c0[m * 9 + q * 3 + 1]; ca[v + 2] = c0[m * 9 + q * 3 + 2]; fa[f] = f0[m * 3 + q]; } }
       }
       col.needsUpdate = true; fxa.needsUpdate = true; U.scarAt = n;
     }
@@ -560,6 +628,33 @@ export function stripCopy(mech, g, n, solid) {
 }
 // Whether a frame's staged-damage plan has been worked out for this source geometry (stripCopy can cut it).
 export function stripPlanned(mech, g) { return !!(mech && mech._plan && g && PLANS.has(g)); }
+// Reuse an identical sibling frame's read-only staged-damage plan (PLANS entries + _plan summary) when bone counts
+// and per-bone triangle counts match exactly, letting FramePool skip duplicate planStrip() passes (~40-60 ms each).
+export function copyStripPlan(dstMech, srcMech) {
+  const ds = dstMech && dstMech._skin, ss = srcMech && srcMech._skin, sp = srcMech && srcMech._plan;
+  if (!ds || !ss || !sp || dstMech._plan || ds.bones.length !== ss.bones.length) return false;
+  const pairs = [];
+  for (let i = 0; i < ds.bones.length; i++) {
+    const db = ds.bones[i], sb = ss.bones[i], dg = db.geometry, sg = sb.geometry;
+    if (!dg || !sg) return false;
+    const dNt = ((dg.index ? dg.index.count : dg.attributes.position.count) / 3) | 0;
+    const sNt = ((sg.index ? sg.index.count : sg.attributes.position.count) / 3) | 0;
+    if (dNt !== sNt) return false;
+    const entry = PLANS.get(sg);
+    if (entry) {
+      if (entry.st.length !== dNt) return false;
+      pairs.push([dg, entry]);
+    }
+  }
+  if (!pairs.length) return false;
+  for (let i = 0; i < pairs.length; i++) PLANS.set(pairs[i][0], pairs[i][1]);
+  dstMech._plan = {
+    cols: sp.cols.map((c) => (c ? c.slice() : c)),
+    at: sp.at.map((a) => (a ? a.slice() : a)),
+    layer: sp.layer,
+  };
+  return true;
+}
 
 // (measurement only: work a skinned frame's plan out again and say how long it took; the frame is not fit to show afterwards)
 if (DEBUG && typeof window !== 'undefined') window.__hpReplan = (mech) => { if (!mech._skin) return -1; for (const b of mech._skin.bones) PLANS.delete(b.geometry); mech._plan = null; mech._skin.job = null; let steps = 0, worst = 0, t = performance.now(); const t0 = t; for (const x of planStrip(mech)) { const n = performance.now(); worst = Math.max(worst, n - t); t = n; steps++; } const t1 = performance.now(); t = t1; mech._skin.cut = false; for (const x of arrange(mech)) { const n = performance.now(); worst = Math.max(worst, n - t); t = n; steps++; } return [t1 - t0, performance.now() - t1, steps, worst]; };
@@ -577,7 +672,7 @@ export function unstrip(mech) { mech._stripN = 0; mech._shed = 0; mech._shedTo =
 // Ask for a frame to be shown at break n (0..3). Cheap to call every hit; the work is done on the frame's next tick.
 export function stripMech(mech, n) { mech._stripN = n; if (n < (mech._shed | 0)) { mech._shed = n; mech._shedTo = Math.min(mech._shedTo | 0, n); } }
 // Triangles a skinned frame is drawing now, and at each break (for measurement).
-export function stripStats(mech) { const S = mech._skin; if (!S) return null; let now = 0; const at = [0, 0, 0, 0]; for (const sm of S.meshes) { const U = sm.userData, nt = sm.geometry.attributes.position.count / 3; now += Math.min(nt, sm.geometry.drawRange.count / 3); for (let i = 0; i < 4; i++) at[i] += U.cut ? U.cut[i] : nt; } return { now, at, shown: S.shown }; }
+export function stripStats(mech) { const S = mech._skin; if (!S) return null; let now = 0; const at = [0, 0, 0, 0]; for (const sm of S.meshes) { const U = sm.userData, nt = (sm.geometry.index ? sm.geometry.index.count : sm.geometry.attributes.position.count) / 3; now += Math.min(nt, sm.geometry.drawRange.count / 3); for (let i = 0; i < 4; i++) at[i] += U.cut ? U.cut[i] : nt; } return { now, at, shown: S.shown }; }
 
 // Once a frame: carry visibility across, and back out if the rig did something the copy cannot follow.
 export function skinTick(mech) {

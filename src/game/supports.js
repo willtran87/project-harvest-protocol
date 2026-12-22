@@ -22,7 +22,30 @@ const CELL = 0.3, GROUND = 'ground';
 const NB = [0, 262144, -262144, 2048, -2048, 1, -1]; // a cell and its six neighbours, as key offsets
 const ci = (v) => { const i = Math.floor(v / CELL) + 1024; return i < 0 ? 0 : i > 2047 ? 2047 : i; };
 const ck = (x, y, z) => { const j = Math.floor(y / CELL) + 8; return (ci(x) << 18) | ((j < 0 ? 0 : j > 127 ? 127 : j) << 11) | ci(z); };
-const tmp = new Float32Array(9), COARSE = 0.42;
+const tmp = new Float32Array(9), _triBuf = new Float32Array(9), COARSE = 0.42;
+
+// Reusable stamp-cleared scratch grids (avoid ~9.2 MB per-call allocations and 8 MB Float32Array fills).
+let _stamp = 0;
+let _wgStamp = /** @type {Uint32Array | null} */ (null);
+let _flagStamp = /** @type {Uint32Array | null} */ (null);
+let _flagLo = /** @type {Float32Array | null} */ (null);
+let _flagHi = /** @type {Float32Array | null} */ (null);
+let _cStamp = /** @type {Uint32Array | null} */ (null);
+let _cLo = /** @type {Float32Array | null} */ (null);
+let _cHi = /** @type {Float32Array | null} */ (null);
+let _ghStamp = /** @type {Uint32Array | null} */ (null);
+let _ghVal = /** @type {Float32Array | null} */ (null);
+
+function nextStamp() {
+  if (++_stamp >= 0x7ffffff0) {
+    _stamp = 1;
+    if (_wgStamp) _wgStamp.fill(0);
+    if (_flagStamp) _flagStamp.fill(0);
+    if (_cStamp) _cStamp.fill(0);
+    if (_ghStamp) _ghStamp.fill(0);
+  }
+  return _stamp;
+}
 
 // every cell a triangle passes through, near enough (P: nine numbers from index i, plus an offset). `step`: how far apart it is
 // sampled: under a cell for what is being recorded, COARSE (over a cell) for what is only tested against a record that has a cell of margin
@@ -31,6 +54,14 @@ function samp(P, i, ox, oy, oz, fn, step = 0.2) {
   const L = Math.max(Math.hypot(bx - ax, by - ay, bz - az), Math.hypot(cx - ax, cy - ay, cz - az), Math.hypot(cx - bx, cy - by, cz - bz)), n = Math.min(120, Math.max(1, Math.ceil(L / step)));
   for (let u = 0; u <= n; u++) for (let v = 0; v <= n - u; v++) { const a = u / n, b = v / n, c = 1 - a - b; if (fn(ck(ax * c + bx * a + cx * b, ay * c + by * a + cy * b, az * c + bz * a + cz * b)) === true) return true; } // (fn may say: enough)
   return false;
+}
+function sampTri(P, ix, t, ox, oy, oz, fn, step = 0.2) {
+  if (!ix) return samp(P, t * 9, ox, oy, oz, fn, step);
+  const ia = ix[t * 3] * 3, ib = ix[t * 3 + 1] * 3, ic = ix[t * 3 + 2] * 3;
+  _triBuf[0] = P[ia]; _triBuf[1] = P[ia + 1]; _triBuf[2] = P[ia + 2];
+  _triBuf[3] = P[ib]; _triBuf[4] = P[ib + 1]; _triBuf[5] = P[ib + 2];
+  _triBuf[6] = P[ic]; _triBuf[7] = P[ic + 1]; _triBuf[8] = P[ic + 2];
+  return samp(_triBuf, 0, ox, oy, oz, fn, step);
 }
 // a large triangle (a wall, a quay): split in four until the parts are small, and only the parts over ground that `flagged` says matters are sampled
 function sampBig(a, flagged, fn, depth) { // (true: fn said enough)
@@ -53,23 +84,74 @@ function sampObj(root, fn, step) {
     }
   });
 }
-const flat = (P, i) => P[i] === P[i + 3] && P[i] === P[i + 6] && P[i + 1] === P[i + 4] && P[i + 1] === P[i + 7] && P[i + 2] === P[i + 5] && P[i + 2] === P[i + 8]; // a triangle that was cut out earlier
+const flatAt = (P, ia, ib, ic) => P[ia] === P[ib] && P[ia] === P[ic] && P[ia + 1] === P[ib + 1] && P[ia + 1] === P[ic + 1] && P[ia + 2] === P[ib + 2] && P[ia + 2] === P[ic + 2]; // a triangle that was cut out earlier
+
+/**
+ * Open-addressed typed vertex hash linking triangles that share a quantised corner (8 mm resolution).
+ * Avoids JS Map allocations on tens of thousands of world vertices.
+ * @param {Float32Array | ArrayLike<number>} P
+ * @param {Uint16Array | Uint32Array | null} ix
+ * @param {number[]} tris
+ * @param {Int32Array} par
+ */
+function unionSharedCorners(P, ix, tris, par) {
+  const m = tris.length;
+  if (!m) return;
+  const maxEntries = m * 3;
+  let cap = 64;
+  while (cap < maxEntries * 2) cap <<= 1;
+  const mask = cap - 1;
+  const tab = new Int32Array(cap).fill(-1);
+  const qx = new Int32Array(maxEntries), qy = new Int32Array(maxEntries), qz = new Int32Array(maxEntries), qtri = new Int32Array(maxEntries);
+  let used = 0;
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  for (let ti = 0; ti < m; ti++) {
+    const t = tris[ti];
+    par[t] = t;
+    const base = t * 3;
+    for (let q = 0; q < 3; q++) {
+      const vi = (ix ? ix[base + q] : base + q) * 3;
+      const x = Math.round(P[vi] * 128) | 0, y = Math.round(P[vi + 1] * 128) | 0, z = Math.round(P[vi + 2] * 128) | 0;
+      let h = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+      for (;;) {
+        const e = tab[h];
+        if (e < 0) {
+          tab[h] = used;
+          qx[used] = x; qy[used] = y; qz[used] = z; qtri[used] = t;
+          used++;
+          break;
+        }
+        if (qx[e] === x && qy[e] === y && qz[e] === z) {
+          const a = find(qtri[e]), b = find(t);
+          if (a !== b) par[b] = a;
+          break;
+        }
+        h = (h + 1) & mask;
+      }
+    }
+  }
+}
 
 // findSpans runs it straight through (the level being built); during play destruct.js steps spansGen a slice at a time.
 export function findSpans(W, list, meshes, buckets, whole = []) { const it = spansGen(W, list, meshes, buckets, whole); for (;;) { const r = it.next(); if (r.done) return r.value; } }
 export function* spansGen(W, list, meshes, buckets, whole = []) {
   const out = [], oid = new Map(); list.forEach((o, i) => oid.set(o, i));
+  const stamp = nextStamp();
   // only the ground around what is being adopted is looked at (the whole level the first time, a corner of it later)
-  const wg = new Uint8Array(256 * 256), wi = (v) => { const i = Math.floor(v * 0.125) + 128; return i < 0 ? 0 : i > 255 ? 255 : i; }, wk = (x, z) => wi(x) * 256 + wi(z), wide = { has: (k) => wg[k] === 1 };
-  for (const o of list) for (let i = wi(o.x - o.hx - 9); i <= wi(o.x + o.hx + 9); i++) for (let j = wi(o.z - o.hz - 9); j <= wi(o.z + o.hz + 9); j++) wg[i * 256 + j] = 1;
-  const wideBox = (x0, x1, z0, z1) => { for (let i = wi(x0), i1 = wi(x1), j0 = wi(z0), j1 = wi(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) if (wg[i * 256 + j]) return true; return false; };
+  const wgS = _wgStamp || (_wgStamp = new Uint32Array(256 * 256));
+  const wi = (v) => { const i = Math.floor(v * 0.125) + 128; return i < 0 ? 0 : i > 255 ? 255 : i; }, wk = (x, z) => wi(x) * 256 + wi(z), wide = { has: (k) => wgS[k] === stamp };
+  for (const o of list) for (let i = wi(o.x - o.hx - 9); i <= wi(o.x + o.hx + 9); i++) for (let j = wi(o.z - o.hz - 9); j <= wi(o.z + o.hz + 9); j++) wgS[i * 256 + j] = stamp;
+  const wideBox = (x0, x1, z0, z1) => { for (let i = wi(x0), i1 = wi(x1), j0 = wi(z0), j1 = wi(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) if (wgS[i * 256 + j] === stamp) return true; return false; };
   // "clear of the ground" is measured from the floor that is there: a raised court or a step is ground as well (world.js "height")
   const stepAt = W.steps && W.steps.length && W.stepAt ? W.stepAt : null;
-  const gy = stepAt ? (() => { const gh = new Float32Array(512 * 512).fill(-1); return (x, z) => { const i = Math.floor(x) + 256, j = Math.floor(z) + 256; if (i < 0 || i > 511 || j < 0 || j > 511) return 0; const k = i * 512 + j; let v = gh[k]; if (v < 0) v = gh[k] = Math.max(0, stepAt(x, z) || 0); return v; }; })() : () => 0;
+  const ghS = stepAt ? (_ghStamp || (_ghStamp = new Uint32Array(512 * 512))) : null;
+  const ghV = stepAt ? (_ghVal || (_ghVal = new Float32Array(512 * 512))) : null;
+  const gy = stepAt && ghS && ghV ? (x, z) => { const i = Math.floor(x) + 256, j = Math.floor(z) + 256; if (i < 0 || i > 511 || j < 0 || j > 511) return 0; const k = i * 512 + j; if (ghS[k] !== stamp) { ghS[k] = stamp; ghV[k] = Math.max(0, stepAt(x, z) || 0); } return ghV[k]; } : () => 0;
   const M = [], byMesh = new Map(), isl = [];
   for (const m of meshes) {
-    const geo = m.geometry, pos = geo.attributes.position; if (geo.index || pos.isInterleavedBufferAttribute) continue;
-    const e = m.matrixWorld.elements, n = (pos.count / 3) | 0, R = { m, P: pos.array, ox: e[12], oy: e[13], oz: e[14], n, own: new Int32Array(n).fill(-1), of: new Int32Array(n).fill(-1) };
+    const geo = m.geometry, pos = geo.attributes.position; if (!pos || pos.isInterleavedBufferAttribute) continue;
+    const ix = geo.index ? /** @type {Uint16Array | Uint32Array} */ (geo.index.array) : null;
+    const e = m.matrixWorld.elements, n = ((ix ? ix.length : pos.count) / 3) | 0, R = { m, P: pos.array, ix, ox: e[12], oy: e[13], oz: e[14], n, own: new Int32Array(n).fill(-1), of: new Int32Array(n).fill(-1) };
     M.push(R); byMesh.set(m, R);
   }
   for (const [o, bm] of buckets) { const id = oid.get(o); for (const [m, arr] of bm) { const R = byMesh.get(m); if (R) for (const t of arr) R.own[t] = id; } }
@@ -79,28 +161,25 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   // above took the faces of theirs that were near enough, so they lost a side when the obstacle went. One that stands wholly
   // outside the footprint of every obstacle that took part of it is not theirs: it is given back to the level whole.
   for (const R of M) {
-    const { P, ox, oy, oz, n, own } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
+    const { P, ix, ox, oy, oz, n, own } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
     if (!wideBox(gb.min.x + ox, gb.max.x + ox, gb.min.z + oz, gb.max.z + oz)) continue;
     let any = false; for (let t = 0; t < n; t++) if (own[t] >= 0) { any = true; break; } if (!any) continue;
-    const par = new Int32Array(n).fill(-1), first = new Map();
-    const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    const par = new Int32Array(n).fill(-1), active = [];
     for (let t = 0; t < n; t++) {
-      const i = t * 9, low = Math.min(P[i + 1], P[i + 4], P[i + 7]) + oy;
-      if (low > 0.5 || Math.max(P[i + 1], P[i + 4], P[i + 7]) + oy < 0.14 || !wide.has(wk(P[i] + ox, P[i + 2] + oz)) || flat(P, i)) continue;
-      par[t] = t;
-      for (let k = 0; k < 9; k += 3) {
-        const ix = Math.round(P[i + k] * 128), iy = Math.round(P[i + k + 1] * 128), iz = Math.round(P[i + k + 2] * 128), key = (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & 0x3fffffff;
-        const v = first.get(key); if (v === undefined) { first.set(key, i + k); continue; }
-        if (Math.round(P[v] * 128) !== ix || Math.round(P[v + 1] * 128) !== iy || Math.round(P[v + 2] * 128) !== iz) continue;
-        const a = find((v / 9) | 0), b = find(t); if (a !== b) par[b] = a;
-      }
+      const b3 = t * 3, ia = (ix ? ix[b3] : b3) * 3, ib = (ix ? ix[b3 + 1] : b3 + 1) * 3, ic = (ix ? ix[b3 + 2] : b3 + 2) * 3;
+      const ya = P[ia + 1], yb = P[ib + 1], yc = P[ic + 1], low = Math.min(ya, yb, yc) + oy;
+      if (low > 0.5 || Math.max(ya, yb, yc) + oy < 0.14 || !wide.has(wk(P[ia] + ox, P[ia + 2] + oz)) || flatAt(P, ia, ib, ic)) continue;
+      active.push(t);
     }
+    unionSharedCorners(P, ix, active, par);
+    const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
     const comp = new Map(); // root -> { n, mine: Map(id -> count), x0.. }
-    for (let t = 0; t < n; t++) {
-      if (par[t] < 0) continue;
-      const r = find(t); let C = comp.get(r); if (!C) comp.set(r, (C = { n: 0, mine: new Map(), x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, tris: [] }));
+    for (let ai = 0; ai < active.length; ai++) {
+      const t = active[ai], r = find(t);
+      let C = comp.get(r); if (!C) comp.set(r, (C = { n: 0, mine: new Map(), x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, tris: [] }));
       C.n++; C.tris.push(t); if (own[t] >= 0) C.mine.set(own[t], (C.mine.get(own[t]) || 0) + 1);
-      for (let i = t * 9, k = 0; k < 9; k += 3) { const x = P[i + k] + ox, z = P[i + k + 2] + oz; if (x < C.x0) C.x0 = x; if (x > C.x1) C.x1 = x; if (z < C.z0) C.z0 = z; if (z > C.z1) C.z1 = z; }
+      const b3 = t * 3;
+      for (let q = 0; q < 3; q++) { const v = (ix ? ix[b3 + q] : b3 + q) * 3, x = P[v] + ox, z = P[v + 2] + oz; if (x < C.x0) C.x0 = x; if (x > C.x1) C.x1 = x; if (z < C.z0) C.z0 = z; if (z > C.z1) C.z1 = z; }
     }
     for (const C of comp.values()) {
       if (!C.mine.size || C.n > 400) continue;
@@ -113,28 +192,23 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
 
   // ---- raised solids: triangles clear of the ground that share a corner (the cap of a pillar, a lintel, a slat, a lamp's head)
   for (const R of M) {
-    const { P, ox, oy, oz, n, own } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
+    const { P, ix, ox, oy, oz, n, own } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
     if (!wideBox(gb.min.x + ox, gb.max.x + ox, gb.min.z + oz, gb.max.z + oz)) continue;
-    const par = new Int32Array(n).fill(-1), first = new Map(), roots = new Map();
-    const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    const par = new Int32Array(n).fill(-1), active = [], roots = new Map();
     for (let t = 0; t < n; t++) {
-      const i = t * 9;
-      const low = Math.min(P[i + 1], P[i + 4], P[i + 7]) + oy;
-      if (low <= 0.5 || !wide.has(wk(P[i] + ox, P[i + 2] + oz)) || (stepAt && low <= 0.5 + gy(P[i] + ox, P[i + 2] + oz)) || flat(P, i)) continue;
-      par[t] = t;
-      for (let k = 0; k < 9; k += 3) { // (corners are matched to the nearest 8 mm, through a small-integer hash that is checked on a hit)
-        const ix = Math.round(P[i + k] * 128), iy = Math.round(P[i + k + 1] * 128), iz = Math.round(P[i + k + 2] * 128), key = (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & 0x3fffffff;
-        const v = first.get(key); if (v === undefined) { first.set(key, i + k); continue; }
-        if (Math.round(P[v] * 128) !== ix || Math.round(P[v + 1] * 128) !== iy || Math.round(P[v + 2] * 128) !== iz) continue;
-        const a = find((v / 9) | 0), b = find(t); if (a !== b) par[b] = a;
-      }
+      const b3 = t * 3, ia = (ix ? ix[b3] : b3) * 3, ib = (ix ? ix[b3 + 1] : b3 + 1) * 3, ic = (ix ? ix[b3 + 2] : b3 + 2) * 3;
+      const low = Math.min(P[ia + 1], P[ib + 1], P[ic + 1]) + oy;
+      if (low <= 0.5 || !wide.has(wk(P[ia] + ox, P[ia + 2] + oz)) || (stepAt && low <= 0.5 + gy(P[ia] + ox, P[ia + 2] + oz)) || flatAt(P, ia, ib, ic)) continue;
+      active.push(t);
     }
-    for (let t = 0; t < n; t++) {
-      if (par[t] < 0) continue;
-      const r = find(t); let I = roots.get(r);
+    unionSharedCorners(P, ix, active, par);
+    const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    for (let ai = 0; ai < active.length; ai++) {
+      const t = active[ai], r = find(t); let I = roots.get(r);
       if (!I) { I = { R, id: isl.length, tris: [], x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, z0: 1e9, z1: -1e9, own: null, node: -1 }; roots.set(r, I); isl.push(I); }
       I.tris.push(t); R.of[t] = I.id;
-      for (let i = t * 9, k = 0; k < 9; k += 3) { const x = P[i + k] + ox, y = P[i + k + 1] + oy, z = P[i + k + 2] + oz; if (x < I.x0) I.x0 = x; if (x > I.x1) I.x1 = x; if (y < I.y0) I.y0 = y; if (y > I.y1) I.y1 = y; if (z < I.z0) I.z0 = z; if (z > I.z1) I.z1 = z; }
+      const b3 = t * 3;
+      for (let q = 0; q < 3; q++) { const v = (ix ? ix[b3 + q] : b3 + q) * 3, x = P[v] + ox, y = P[v + 1] + oy, z = P[v + 2] + oz; if (x < I.x0) I.x0 = x; if (x > I.x1) I.x1 = x; if (y < I.y0) I.y0 = y; if (y > I.y1) I.y1 = y; if (z < I.z0) I.z0 = z; if (z > I.z1) I.z1 = z; }
       if (own[t] >= 0) (I.own || (I.own = new Map())).set(own[t], (I.own.get(own[t]) || 0) + 1);
     }
     yield;
@@ -152,20 +226,26 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   // cells: the space the nodes fill; near: that space and a cell around it; flag: the squares of ground with a node over them
   // and how low and how high it reaches (nothing else needs a close look); edges: which nodes touch.
   // under: the cell straight below each node cell (what is found there is something the node rests on, not just beside)
-  const nodes = [], cells = new Map(), near = new Map(), under = new Map(), flag = new Float32Array(1024 * 1024), flagHi = new Float32Array(1024 * 1024), loose = [], edges = new Set();
-  for (let h = 0; h < 8; h++) { flag.fill(1e9, h * 131072, (h + 1) * 131072); flagHi.fill(-1e9, h * 131072, (h + 1) * 131072); yield; } // (8 MB to set: in eighths)
+  const nodes = [], cells = new Map(), near = new Map(), under = new Map(), loose = [], edges = new Set();
+  const flagS = _flagStamp || (_flagStamp = new Uint32Array(1024 * 1024));
+  const flag = _flagLo || (_flagLo = new Float32Array(1024 * 1024));
+  const flagHi = _flagHi || (_flagHi = new Float32Array(1024 * 1024));
+  const cS = _cStamp || (_cStamp = new Uint32Array(64 * 64));
+  const cLo = _cLo || (_cLo = new Float32Array(64 * 64));
+  const cHi = _cHi || (_cHi = new Float32Array(64 * 64));
   const link = (a, b) => { if (a !== b) edges.add(a < b ? a * 65536 + b : b * 65536 + a); };
   const fi = (v) => { const i = Math.floor(v * 0.5) + 512; return i < 0 ? 0 : i > 1023 ? 1023 : i; };
-  const cLo = new Float32Array(64 * 64).fill(1e9), cHi = new Float32Array(64 * 64).fill(-1e9), fc = (v) => { const i = Math.floor(v * 0.03125) + 32; return i < 0 ? 0 : i > 63 ? 63 : i; }; // (the same by squares of 32, for asking about something large)
+  const fc = (v) => { const i = Math.floor(v * 0.03125) + 32; return i < 0 ? 0 : i > 63 ? 63 : i; }; // (the same by squares of 32, for asking about something large)
   const flagged = (x0, x1, z0, z1, top = 1e9, bot = -1e9) => {
-    if (x1 - x0 + z1 - z0 > 24) { for (let i = fc(x0), i1 = fc(x1), j0 = fc(z0), j1 = fc(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) if (top >= cLo[i * 64 + j] && bot <= cHi[i * 64 + j]) return true; return false; }
-    for (let i = fi(x0), i1 = fi(x1), j0 = fi(z0), j1 = fi(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) if (top >= flag[i * 1024 + j] && bot <= flagHi[i * 1024 + j]) return true; return false;
+    if (x1 - x0 + z1 - z0 > 24) { for (let i = fc(x0), i1 = fc(x1), j0 = fc(z0), j1 = fc(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 64 + j; if (cS[k] === stamp && top >= cLo[k] && bot <= cHi[k]) return true; } return false; }
+    for (let i = fi(x0), i1 = fi(x1), j0 = fi(z0), j1 = fi(z1); i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 1024 + j; if (flagS[k] === stamp && top >= flag[k] && bot <= flagHi[k]) return true; } return false;
   };
-  const keysOf = (I) => { if (!I.keys) { const s = new Set(), R = I.R; if (I.obj) sampObj(I.obj, (k) => s.add(k)); else for (const t of I.tris) samp(R.P, t * 9, R.ox, R.oy, R.oz, (k) => s.add(k)); I.keys = s; } return I.keys; };
+  const keysOf = (I) => { if (!I.keys) { const s = new Set(), R = I.R; if (I.obj) sampObj(I.obj, (k) => s.add(k)); else for (const t of I.tris) sampTri(R.P, R.ix, t, R.ox, R.oy, R.oz, (k) => s.add(k)); I.keys = s; } return I.keys; };
   const addNode = (I) => {
     const id = (I.node = nodes.length); nodes.push(I); I.touch = new Set();
-    for (let i = fi(I.x0 - 0.4); i <= fi(I.x1 + 0.4); i++) for (let j = fi(I.z0 - 0.4); j <= fi(I.z1 + 0.4); j++) { const k = i * 1024 + j; if (I.y0 - 0.4 < flag[k]) flag[k] = I.y0 - 0.4; if (I.y1 + 0.4 > flagHi[k]) flagHi[k] = I.y1 + 0.4; }
-    for (let i = fc(I.x0 - 0.4); i <= fc(I.x1 + 0.4); i++) for (let j = fc(I.z0 - 0.4); j <= fc(I.z1 + 0.4); j++) { const k = i * 64 + j; if (I.y0 - 0.4 < cLo[k]) cLo[k] = I.y0 - 0.4; if (I.y1 + 0.4 > cHi[k]) cHi[k] = I.y1 + 0.4; }
+    const lo = I.y0 - 0.4, hi = I.y1 + 0.4;
+    for (let i = fi(I.x0 - 0.4); i <= fi(I.x1 + 0.4); i++) for (let j = fi(I.z0 - 0.4); j <= fi(I.z1 + 0.4); j++) { const k = i * 1024 + j; if (flagS[k] !== stamp) { flagS[k] = stamp; flag[k] = lo; flagHi[k] = hi; } else { if (lo < flag[k]) flag[k] = lo; if (hi > flagHi[k]) flagHi[k] = hi; } }
+    for (let i = fc(I.x0 - 0.4); i <= fc(I.x1 + 0.4); i++) for (let j = fc(I.z0 - 0.4); j <= fc(I.z1 + 0.4); j++) { const k = i * 64 + j; if (cS[k] !== stamp) { cS[k] = stamp; cLo[k] = lo; cHi[k] = hi; } else { if (lo < cLo[k]) cLo[k] = lo; if (hi > cHi[k]) cHi[k] = hi; } }
     for (const k of keysOf(I)) {
       if ((k >> 11) & 127 && !under.has(k - 2048)) under.set(k - 2048, id);
       const c = cells.get(k); if (c !== undefined) { link(c, id); continue; }
@@ -179,7 +259,7 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   for (const o of list) ogAdd(o);
   for (const o of W.obstacles) if (brk(o) && !oid.has(o) && (o.top || o.h || 0) >= 1.6 && wide.has(wk(o.x, o.z))) ogAdd(o);
   yield;
-  const byOb =(I) => { for (let i = Math.floor(I.x0 / 4); i <= Math.floor(I.x1 / 4); i++) for (let j = Math.floor(I.z0 / 4); j <= Math.floor(I.z1 / 4); j++) { const a = og.get((i + 1024) * 4096 + j + 1024); if (a) for (const o of a) if (I.x0 < o.x + o.hx + 0.4 && I.x1 > o.x - o.hx - 0.4 && I.z0 < o.z + o.hz + 0.4 && I.z1 > o.z - o.hz - 0.4 && (oid.has(o) || I.y0 <= (o.top || o.h) + 0.4)) return true; } return false; };
+  const byOb = (I) => { for (let i = Math.floor(I.x0 / 4); i <= Math.floor(I.x1 / 4); i++) for (let j = Math.floor(I.z0 / 4); j <= Math.floor(I.z1 / 4); j++) { const a = og.get((i + 1024) * 4096 + j + 1024); if (a) for (const o of a) if (I.x0 < o.x + o.hx + 0.4 && I.x1 > o.x - o.hx - 0.4 && I.z0 < o.z + o.hz + 0.4 && I.z1 > o.z - o.hz - 0.4 && (oid.has(o) || I.y0 <= (o.top || o.h) + 0.4)) return true; } return false; };
   let since = 0;
   for (const I of isl) {
     if (++since >= 6) { since = 0; yield; }
@@ -221,17 +301,18 @@ export function* spansGen(W, list, meshes, buckets, whole = []) {
   // ---- what else each node touches
   let lowest = 1e9, X0 = 1e9, X1 = -1e9, Z0 = 1e9, Z1 = -1e9; for (const I of nodes) { if (I.y0 - 0.4 < lowest) lowest = I.y0 - 0.4; if (I.x0 < X0) X0 = I.x0; if (I.x1 > X1) X1 = I.x1; if (I.z0 < Z0) Z0 = I.z0; if (I.z1 > Z1) Z1 = I.z1; } lowest = Math.max(0.5, lowest);
   for (const R of M) { // every triangle that is not itself hanging: what an obstacle took is that obstacle, the rest is the level
-    const { P, ox, oy, oz, n, own, of } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
+    const { P, ix, ox, oy, oz, n, own, of } = R, gb = R.m.geometry.boundingBox || (R.m.geometry.computeBoundingBox(), R.m.geometry.boundingBox);
     if (!flagged(gb.min.x + ox - 0.4, gb.max.x + ox + 0.4, gb.min.z + oz - 0.4, gb.max.z + oz + 0.4)) continue;
     for (let t = 0; t < n; t++) {
-      const i = t * 9, top = Math.max(P[i + 1], P[i + 4], P[i + 7]) + oy; if (top < lowest) continue; // (under everything that hangs: most of the level)
-      const tx1 = Math.max(P[i], P[i + 3], P[i + 6]) + ox + 0.4; if (tx1 < X0) continue; const tx0 = Math.min(P[i], P[i + 3], P[i + 6]) + ox - 0.4; if (tx0 > X1) continue; // (nowhere near anything that hangs)
-      const tz1 = Math.max(P[i + 2], P[i + 5], P[i + 8]) + oz + 0.4; if (tz1 < Z0) continue; const tz0 = Math.min(P[i + 2], P[i + 5], P[i + 8]) + oz - 0.4; if (tz0 > Z1) continue;
+      const b3 = t * 3, ia = (ix ? ix[b3] : b3) * 3, ib = (ix ? ix[b3 + 1] : b3 + 1) * 3, ic = (ix ? ix[b3 + 2] : b3 + 2) * 3;
+      const ya = P[ia + 1], yb = P[ib + 1], yc = P[ic + 1], top = Math.max(ya, yb, yc) + oy; if (top < lowest) continue; // (under everything that hangs: most of the level)
+      const xa = P[ia], xb = P[ib], xc = P[ic], tx1 = Math.max(xa, xb, xc) + ox + 0.4; if (tx1 < X0) continue; const tx0 = Math.min(xa, xb, xc) + ox - 0.4; if (tx0 > X1) continue; // (nowhere near anything that hangs)
+      const za = P[ia + 2], zb = P[ib + 2], zc = P[ic + 2], tz1 = Math.max(za, zb, zc) + oz + 0.4; if (tz1 < Z0) continue; const tz0 = Math.min(za, zb, zc) + oz - 0.4; if (tz0 > Z1) continue;
       const I = of[t] >= 0 ? isl[of[t]] : null; if (I && !I.anchor && !I.low) continue; // (hanging itself, or clear of everything that is)
-      if (!flagged(tx0, tx1, tz0, tz1, top, Math.min(P[i + 1], P[i + 4], P[i + 7]) + oy) || flat(P, i)) continue;
-      const what = I && I.anchor ? I.anchor : own[t] >= 0 ? list[own[t]] : GROUND, x = P[i] + ox, z = P[i + 2] + oz, fn = (k) => { const q = near.get(k); if (q === undefined) return false; return touch(q, what, x, z, k) && what === GROUND; }; // (a triangle of the level is asked until something is found resting on it)
-      if (Math.abs(P[i + 3] - P[i]) + Math.abs(P[i + 6] - P[i]) + Math.abs(P[i + 5] - P[i + 2]) + Math.abs(P[i + 8] - P[i + 2]) + Math.abs(P[i + 4] - P[i + 1]) + Math.abs(P[i + 7] - P[i + 1]) < 5) samp(P, i, ox, oy, oz, fn, COARSE);
-      else { const a = new Float32Array(9); for (let k = 0; k < 9; k += 3) { a[k] = P[i + k] + ox; a[k + 1] = P[i + k + 1] + oy; a[k + 2] = P[i + k + 2] + oz; } sampBig(a, flagged, fn, 0); }
+      if (!flagged(tx0, tx1, tz0, tz1, top, Math.min(ya, yb, yc) + oy) || flatAt(P, ia, ib, ic)) continue;
+      const what = I && I.anchor ? I.anchor : own[t] >= 0 ? list[own[t]] : GROUND, x = xa + ox, z = za + oz, fn = (k) => { const q = near.get(k); if (q === undefined) return false; return touch(q, what, x, z, k) && what === GROUND; }; // (a triangle of the level is asked until something is found resting on it)
+      if (Math.abs(xb - xa) + Math.abs(xc - xa) + Math.abs(zb - za) + Math.abs(zc - za) + Math.abs(yb - ya) + Math.abs(yc - ya) < 5) sampTri(P, ix, t, ox, oy, oz, fn, COARSE);
+      else { const a = new Float32Array(9); a[0] = xa + ox; a[1] = ya + oy; a[2] = za + oz; a[3] = xb + ox; a[4] = yb + oy; a[5] = zb + oz; a[6] = xc + ox; a[7] = yc + oy; a[8] = zc + oz; sampBig(a, flagged, fn, 0); }
       if (++since >= 400) { since = 0; yield; }
     }
     yield;

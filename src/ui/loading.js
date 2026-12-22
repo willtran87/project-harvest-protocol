@@ -3,6 +3,7 @@
 // Designed around a 3-to-5 second attention budget: two balanced focal columns (Briefing + Threat Spotlight + Tabs on the
 // left; Arena Silhouette + Frame Transit Pod + Keybind Kit on the right) above one unified Diegetic Transit Rail.
 // Plain DOM + cached images/SVGs only; every continuous animation uses compositor-only transform or opacity.
+import './loading.css';
 import { Theme, tx } from '../core/theme.js';
 import { report } from '../core/report.js';
 import { MISSIONS, THREAT_NAMES } from '../data/missions.js';

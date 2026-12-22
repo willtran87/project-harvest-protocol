@@ -628,24 +628,11 @@ function pushTortoiseScuteDome(b, radius, war, jadeMode = false, headDirZ = -1) 
   }
 
   let kIdx = 0;
-  const nonIdx = geo.toNonIndexed();
-  const idxAttr = geo.getIndex();
-  const vCount = nonIdx.attributes.position.count;
-  const triSeam = new Float32Array(vCount);
-  const triRing = new Float32Array(vCount);
-  if (idxAttr) {
-    for (let k = 0; k < idxAttr.count; k++) {
-      const vi = idxAttr.getX(k);
-      triSeam[k] = seamArr[vi];
-      triRing[k] = ringArr[vi];
-    }
-  }
-  geo.dispose();
-
-  pushPaintedGeo(b, nonIdx, (x, y, z) => {
+  const vCount = gp.count;
+  pushPaintedGeo(b, geo, (x, y, z) => {
     const idx = Math.min(vCount - 1, kIdx++);
-    const sm = triSeam[idx];
-    const rn = triRing[idx];
+    const sm = seamArr[idx];
+    const rn = ringArr[idx];
     const fz = (z / radius) * headDirZ;
     if (jadeMode) {
       if (sm < 0.17) return 0xf6cc62;

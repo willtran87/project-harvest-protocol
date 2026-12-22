@@ -14,7 +14,7 @@ const noBrowser = process.argv.includes('--no-browser');
 const FAST = [
   ['lint.mjs'],
   ['typecheck.mjs'], // TypeScript's checker over the files that have opted in, and the data against the shared shapes (docs/TYPES.md; about ten seconds)
-  ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['report-slices.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
+  ['save-migration.test.mjs'], ['input-binds.test.mjs'], ['report-slices.test.mjs'], ['perf-optimizations.test.mjs'], ['naming-audit.mjs'], ['weapon-identity.mjs'], ['ability-cues.mjs'], ['audio-cues.mjs'],
   ['balance-sim.mjs', '--check'], ['boss-data.test.mjs'], ['squads-data.test.mjs'], ['fx-smoke.mjs'], ['gait-audit.mjs'], ['layout.test.mjs'], ['attachment-audit.mjs', '--only=cable,legarm', '--quick'],
   ['smoke.browser.mjs', '--seconds=10', '--missions=m1,m5'], ['debug-gate.browser.mjs'], ['ui/tabs-smoke.browser.mjs'], ['ui/hangar-clicks.browser.mjs'], ['ui/guidance.browser.mjs'],
   ['ui/loading.browser.mjs'], // the mission loading screen: card, tip, no page error, clean hand-off into the fly-over, the deploy-key wait (both layers; under a minute on a GPU, about 80 s on software GL)

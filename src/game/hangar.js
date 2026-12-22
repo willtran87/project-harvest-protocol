@@ -2,6 +2,7 @@
 // Hub scene: the mech on a turntable. Cozy = "The Kitchen", horror = "Frame Bay".
 import * as THREE from 'three';
 import { Builder, toonMat } from '../gfx/build.js';
+import { freezeStatic } from '../gfx/geo-index.js';
 import { groundTexture, TEX_UNITS } from '../gfx/textures.js';
 import { Theme } from '../core/theme.js';
 import { addWarRig, addWarArchitecture, addWarKeepsakes, buildWarBay } from './hangar-war.js';
@@ -47,6 +48,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 60 / TEX_UNITS, uv.getY(i) * 60 / TEX_UNITS);
   const floor = new THREE.Mesh(fg, toonMat({ vertexColors: false, map: tex }));
   floor.receiveShadow = true;
+  freezeStatic(floor);
   scene.add(floor);
 
   const b = new Builder();
@@ -117,12 +119,15 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
     }
   }
   const room = b.build();
-  room.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const roomGlow = room.userData.glow;
+  room.traverse((/** @type {any} */ o) => { if (o.isMesh) { o.castShadow = o !== roomGlow; o.receiveShadow = true; } });
+  freezeStatic(room);
   scene.add(room);
 
   // Mission keepsakes & recovered-pilot cots live in their own small subgroup so clearing an order updates in < 1ms
   // without tearing down the Hangar scene, floor texture, shadow FBO, or particle pool.
   let keepsakes = buildKeepsakes(horror, P, progress, recovered);
+  freezeStatic(keepsakes);
   scene.add(keepsakes);
   const setProgress = (p = 0, r = 0) => {
     if (keepsakes) {
@@ -130,6 +135,7 @@ export function buildHangar(progress = 0, recovered = 0) { // progress: orders c
       scene.remove(keepsakes);
     }
     keepsakes = buildKeepsakes(horror, P, p, r);
+    freezeStatic(keepsakes);
     scene.add(keepsakes);
   };
 

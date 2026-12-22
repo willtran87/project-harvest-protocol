@@ -12,6 +12,7 @@ import { clamp } from '../core/util.js';
 import { control } from './control.js';
 import { stowState, stowClear, Unfold, STOW } from '../mech/stow.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ensureIndexed, mergeIndexed } from '../gfx/geo-index.js';
 import { ENTRY } from '../data/entries.js';
 
 // One impact language for everything heavy that meets the ground: a shockwave ring, dust, a scorch that stays, the thump
@@ -36,15 +37,16 @@ function packedSnapshot(type, mech) {
     root.traverse((o) => {
       if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.material !== mech.mat || !o.geometry || !o.geometry.attributes.position) return;
       for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return;
-      const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, g = new THREE.BufferGeometry();
+      const src = o.geometry, g = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'color']) { if (!src.attributes[k]) { if (k === 'color') continue; return; } g.setAttribute(k, src.attributes[k].clone()); }
+      if (src.index) g.setIndex(src.index.clone());
+      else ensureIndexed(g);
       if (!g.attributes.color) { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(1); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
       if (g.attributes.color.itemSize !== 3) { g.dispose(); return; }
       rel.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(rel); geos.push(g);
-      if (src !== o.geometry) src.dispose();
     });
     if (geos.length < 2) { for (const g of geos) g.dispose(); return; }
-    const merged = mergeGeometries(geos, false); for (const g of geos) g.dispose();
+    const merged = mergeIndexed(geos); for (const g of geos) g.dispose();
     if (merged) PACKED.set(type, { geo: merged, mat: new THREE.MeshLambertMaterial({ vertexColors: true }), sc: root.scale.x || 1 });
   } catch (e) { report('drops:snapshot', e); /* no snapshot: the pod falls empty, as before */ }
 }
