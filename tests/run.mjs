@@ -1,5 +1,5 @@
 // @ts-check
-// Test runner.   node tests/run.mjs fast | long | all | perf   [--no-browser]
+// Test runner.   node tests/run.mjs fast | long | all | perf   [--no-browser] [--skip=file1,file2] [--shard=i/n] [--list]
 //   perf: the frame budget and the no-late-compile rule (docs/PERFORMANCE.md); see tests/perf/. HP_DIST=<folder> serves a
 //         build made somewhere other than ./dist to every browser test.
 //   fast: what CI runs on every push (about five minutes): the quick checks, the gait and layout audits, the quick cable
@@ -11,6 +11,21 @@ import { existsSync } from 'node:fs';
 
 const mode = process.argv[2] || 'fast';
 const noBrowser = process.argv.includes('--no-browser');
+const listOnly = process.argv.includes('--list');
+const skipArg = process.argv.find((a) => a.startsWith('--skip='));
+const skipSet = new Set(skipArg ? skipArg.slice('--skip='.length).split(',').map((s) => s.trim()).filter(Boolean) : []);
+const shardArg = process.argv.find((a) => a.startsWith('--shard='));
+let shardIndex = 0;
+let shardTotal = 0;
+if (shardArg) {
+  const m = /^--shard=(\d+)\/(\d+)$/.exec(shardArg);
+  if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > Number(m[2])) {
+    console.error(`Invalid ${shardArg}; expected --shard=<i>/<n> with 1 <= i <= n`);
+    process.exit(2);
+  }
+  shardIndex = Number(m[1]);
+  shardTotal = Number(m[2]);
+}
 const FAST = [
   ['lint.mjs'],
   ['typecheck.mjs'], // TypeScript's checker over the files that have opted in, and the data against the shared shapes (docs/TYPES.md; about ten seconds)
@@ -45,7 +60,13 @@ const LONG = [
 // perf: the rules in docs/PERFORMANCE.md (npm run test:perf). Not part of `all`: it wants a real GPU and a quiet machine, and
 // its whole report is printed, pass or fail, because the numbers are the point.
 const PERF = [['perf/no-late-compile.browser.mjs'], ['perf/freeze-budget.browser.mjs'], ['perf/hub-budget.browser.mjs'], ['perf/vignette-budget.browser.mjs']];
-const list = mode === 'perf' ? PERF : mode === 'long' ? LONG : mode === 'all' ? [...FAST, ...LONG] : FAST;
+const rawList = mode === 'perf' ? PERF : mode === 'long' ? LONG : mode === 'all' ? [...FAST, ...LONG] : FAST;
+const filteredList = skipSet.size ? rawList.filter(([file]) => !skipSet.has(file)) : rawList;
+const list = shardTotal ? filteredList.filter((_, i) => (i % shardTotal) === shardIndex - 1) : filteredList;
+if (listOnly) {
+  for (const entry of list) console.log(entry.join(' '));
+  process.exit(0);
+}
 let failed = 0; const t0 = Date.now(); const rows = [];
 for (const [file, ...args] of list) {
   if (!existsSync(new URL('./' + file, import.meta.url))) { rows.push([file, 'skipped (not present)', 0]); continue; }

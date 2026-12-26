@@ -18,9 +18,9 @@ jobs:
     env:
       HP_SEED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
       - run: npm ci
       - name: Full attachment audit
         run: node --import ./tests/lib/seed.mjs tests/attachment-audit.mjs
@@ -38,9 +38,9 @@ jobs:
       HP_SOFTWARE_GL: '1'
       HP_SEED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -o pipefail
           PAR=2 node tests/bot/nightly.mjs | tee bot-war.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nightly-${{ github.run_id }}
@@ -68,17 +68,24 @@ jobs:
           if-no-files-found: ignore
 
   long-suite:
+    name: long-suite (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       HP_SOFTWARE_GL: '1'
       HP_SEED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Full long regression suite (tests/run.mjs long)
-        run: npm run test:long
+      # Skip attachment-audit, layout, and smoke here because the `audits` and `browser` jobs above already run them;
+      # shard the remaining 19 browser checks across 4 runners so every shard finishes well under the 5h job cap.
+      - name: Long regression suite shard ${{ matrix.shard }}/4
+        run: node tests/run.mjs long --skip=attachment-audit.mjs,layout.test.mjs,smoke.browser.mjs --shard=${{ matrix.shard }}/4
