@@ -19,6 +19,15 @@ falls. The Chorus began as frightened nursery hatchlings holding on to each
 other, appears as the Maitre d', and is severed in the final mission: everyone
 wakes, including some who had chosen to stay.
 
+## Screenshots
+
+![Harvest Protocol isometric title plaza showing the Sandwich Tortoise mech and menu](docs/screenshots/title.jpg)
+
+| The Kitchen (Frame Bay) | Isometric Mech Combat |
+| :---: | :---: |
+| ![The Kitchen build screen showing the Toast Tortoise mech, utensils shelf, and live frame stat tradeoffs](docs/screenshots/hangar.jpg) | ![Course 1 Breakfast Rush combat around the teapot bandstand against hostile food-animal mechs](docs/screenshots/combat.jpg) |
+| *Customizing frame parts, utensils, and seasonings in the Kitchen* | *Isometric mech combat in Course 1: Breakfast Rush* |
+
 ## Run
 
 ```powershell
