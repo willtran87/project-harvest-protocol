@@ -77,6 +77,9 @@ try {
   // ---- 4. the win line clears the queue and goes first ----
   const r4 = await page.evaluate(() => {
     const hp = /** @type {any} */ (window).__hp, b = hp.app.battle, hx = hp.app.ui.hudx;
+    // drop any ambient gameplay banner (e.g. "A hidden pantry!" or a Tabs remark) still showing from earlier steps;
+    // hudx intentionally lets a 'good' line with <= 1 s left finish before 'win', which would otherwise race this check
+    hx.q.length = 0; if (hx.cur) { hx.cur.d.remove(); hx.cur = null; } hx.gapT = 0;
     for (let i = 0; i < 6; i++) b.banner(['Before the win ' + i, 'BEFORE WIN ' + i], 'warn', 3);
     b.banner(['Objective before the win', 'OBJECTIVE BEFORE WIN'], 'info', 2, 'obj:x');
     hp.win(); hp.step(1 / 60, 1, true);
