@@ -49,8 +49,8 @@ try {
         // (CI: the intel arrows, then Start). The same checks are made in the page instead: the button is there, shown,
         // enabled and the element under the pointer at its centre; then it is clicked.
         const press = async (sel) => {
-          await page.waitForFunction((sel) => { const b = /** @type {HTMLButtonElement | null} */ (document.querySelector(sel)); if (!b || b.disabled) return false; const r = b.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || getComputedStyle(b).visibility === 'hidden') return false; const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (at === b || b.contains(at)); }, sel, { timeout: 30000 });
-          await page.locator(sel).dispatchEvent('click');
+          await page.waitForFunction((sel) => { const b = /** @type {HTMLButtonElement | null} */ (document.querySelector(sel)); if (!b || b.disabled) return false; const r = b.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || getComputedStyle(b).visibility === 'hidden') return false; const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (at === b || b.contains(at)); }, sel, { timeout: 90000, polling: 100 });
+          await page.locator(sel).dispatchEvent('click', undefined, { timeout: 90000 });
         };
         // Under slow software rendering, loadProgress may have auto-cycled past Card 1 before the gate opened; return to Card 1 first.
         for (let stepBack = 0; stepBack < 6; stepBack++) {
@@ -88,7 +88,7 @@ try {
         const brief1 = await page.evaluate(() => { const n = document.querySelector('#fade .hpl-brief p'); return n ? (n.textContent || '').trim() : ''; });
         if (!brief1 || brief1 === btnInfo.brief0) fail('deploy gate: clicking Tabs portrait did not cycle check-in note');
         if (await page.locator('#fade .mpin').count()) {
-          await page.locator('#fade .mpin').first().dispatchEvent('pointerover', { bubbles: true }); // (loading.js listens for pointerover; hover() would wait on frames as page.click does)
+          await page.locator('#fade .mpin').first().dispatchEvent('pointerover', { bubbles: true }, { timeout: 90000 }); // (loading.js listens for pointerover; hover() would wait on frames as page.click does)
           const mapTip = await page.evaluate(() => { const n = document.querySelector('#fade .map-tip.on'); return n ? (n.textContent || '').trim() : ''; });
           if (!mapTip) fail('deploy gate: hovering map pin did not show .map-tip');
         }
@@ -96,7 +96,7 @@ try {
         // first, which (started with warm: false, so nothing is compiled ahead) took 15-27 s under the software renderer
         // locally and over page.click's 30 s on CI.
         await press('#fade .hpl-go');
-        await page.waitForFunction(() => /** @type {any} */ (window).__loadDone === true, null, { timeout: 10000 }).catch(() => {});
+        await page.waitForFunction(() => /** @type {any} */ (window).__loadDone === true, null, { timeout: 30000, polling: 100 }).catch(() => {});
         if (await page.evaluate(() => __hp.ready)) ok('deploy gate: waits for player, cycles intel, and starts on clicking .hpl-go'); else fail('deploy gate: clicking .hpl-go did not start the mission');
       }
       if (await page.evaluate(() => /** @type {any} */ (window).__loadDone)) break;
