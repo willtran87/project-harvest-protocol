@@ -198,6 +198,56 @@ t('a current save round-trips unchanged', () => { const f = freshSave(); assert.
   });
 
   t('the version is stamped and has been bumped for this shape', () => { assert.ok(SAVE_VERSION >= 5); assert.equal(migrate({ v: 2 }).v, SAVE_VERSION); });
+
+  t('HP-H1 & HP-H2: crafted HP1 import XSS payloads in settings and paint are strictly sanitized', () => {
+    const xss = '"><img src=x onerror=alert(1)>';
+    const crafted = {
+      v: SAVE_VERSION,
+      scrap: 500,
+      owned: ['w_auto'],
+      settings: {
+        volume: xss,
+        music: '1" onmouseover="alert(1)',
+        shake: xss,
+        fx: '0.5" autofocus onfocus="alert(1)',
+        speed: xss,
+        text: xss,
+        fxq: xss,
+        calm: xss,
+        calmFlash: xss,
+        calmWarp: xss,
+        plain: xss,
+        injectedKey: xss,
+      },
+      paint: { A: 'red" onmouseover="alert(1)', B: '#123456;background:url(x)', G: '#00ff88', extra: xss },
+      builds: [{ loadout: { ...DEFAULT_LOADOUT }, paint: { A: xss, B: -1, G: 0x1000000 } }],
+    };
+    const encoded = 'HP1:' + Buffer.from(JSON.stringify(crafted), 'utf8').toString('base64');
+    const s = S.importSave(encoded);
+    assert.equal(s.settings.volume, 0.7);
+    assert.equal(s.settings.music, 0.6);
+    assert.equal(s.settings.shake, 1);
+    assert.equal(s.settings.fx, 0.7);
+    assert.equal(s.settings.speed, 1);
+    assert.equal(s.settings.text, 1);
+    assert.equal(s.settings.fxq, 2);
+    assert.equal(s.settings.calm, 0);
+    assert.equal(s.settings.calmFlash, 0);
+    assert.equal(s.settings.calmWarp, 0);
+    assert.equal(s.settings.plain, 0);
+    assert.equal(/** @type {any} */ (s.settings).injectedKey, undefined);
+    // Clamped finite values work cleanly
+    const clamped = migrate({ settings: { volume: -5, music: 9, shake: 99 } });
+    assert.equal(clamped.settings.volume, 0);
+    assert.equal(clamped.settings.music, 1);
+    assert.equal(clamped.settings.shake, 1.5);
+    // Paint accepts strict #RRGGBB hex strings (converted to 24-bit int) and valid 24-bit ints, rejecting everything else
+    assert.equal(s.paint.A, freshSave().paint.A);
+    assert.equal(s.paint.B, freshSave().paint.B);
+    assert.equal(s.paint.G, 0x00ff88);
+    assert.equal(/** @type {any} */ (s.paint).extra, undefined);
+    assert.deepEqual(s.builds[0]?.paint, freshSave().paint);
+  });
 }
 
 console.log(n + ' save migration checks passed');
