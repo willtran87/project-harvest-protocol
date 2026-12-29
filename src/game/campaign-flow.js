@@ -102,7 +102,7 @@ export function endMissionFlow(app, r) {
   if (r.win) {
     const first = firstClear(s, m.id), dPay = diffFor(DIFFICULTY, s).pay;
     r.first = first;
-    const base = Math.round(m.reward * ECON.payout * (first ? 1 : ECON.repeat) * dPay);
+    const base = Math.round(m.reward * ECON.payout * (first ? 1 : ECONOMY.repeat) * dPay);
     if (dPay !== 1) lines.push({ k: secondOn(s) ? tx(ECONOMY.second.name) : tx(['How it was served', 'Difficulty']), v: '×' + dPay.toFixed(2).replace(/0$/, ''), mute: true });
     lines.push({ k: first ? tx(['Order complete', 'Objective complete']) : tx(['Repeat order', 'Repeat sortie']), v: '+' + base });
     total += base;
@@ -114,11 +114,11 @@ export function endMissionFlow(app, r) {
       lines.push({ k: tx(['Time', 'Time']), v: fmtTime(r.time), mute: true });
     }
     if (r.hpFrac >= 0.92) {
-      const b = Math.round(base * ECON.flawless);
+      const b = Math.round(base * ECONOMY.flawless);
       lines.push({ k: tx(['Not a crumb out of place', 'Flawless sortie']), v: '+' + b });
       total += b;
     } else if (r.hpFrac >= 0.6) {
-      const b = Math.round(base * ECON.hull);
+      const b = Math.round(base * ECONOMY.hull);
       lines.push({ k: tx(['Spotless apron', 'Hull integrity']) + ` (${Math.round(r.hpFrac * 100)}%)`, v: '+' + b });
       total += b;
     }

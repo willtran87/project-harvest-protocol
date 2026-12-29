@@ -79,7 +79,7 @@ export const kindOf = (m) => KIND[m.obj && m.obj.type] || ['sweep', 'Order', 'Op
 const HEAT = [1, 1, 2, 3, 4, 3, 4, 4, 5, 5];
 const heatOf = (i) => HEAT[Math.min(i, HEAT.length - 1)];
 const DIFFS = [[['Gentle', 'Recruit'], ['Fewer guests, softer bumps.', 'Fewer contacts, lighter fire.']], [['Standard', 'Standard'], ['As written on the order.', 'As briefed.']], [['Spicy', 'Veteran'], ['A fuller room, firmer bumps.', 'More contacts, heavier fire.']]];
-const payFirst = (m) => Math.round(m.reward * ECON.payout), payAgain = (m) => Math.round(m.reward * ECON.payout * ECON.repeat);
+const payFirst = (m) => Math.round(m.reward * ECON.payout), payAgain = (m) => Math.round(m.reward * ECON.payout * ECONOMY.repeat);
 const payOf = (m, rec) => (rec && rec.cleared ? payAgain(m) : payFirst(m));
 
 // ---- the chart of a level: what a visit found, kept in the save so the map fills in after you have walked it ----
