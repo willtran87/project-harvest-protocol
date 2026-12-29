@@ -22,11 +22,11 @@
   "dependencies": {
     "@fontsource/pixelify-sans": "^6.0.0",
     "@fontsource/silkscreen": "^6.0.0",
-    "three": "0.170.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.188.0",
     "playwright": "^1.66.1",
     "typescript": "~5.7.2",
     "vite": "^6.0.0"
