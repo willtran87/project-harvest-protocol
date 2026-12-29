@@ -20,7 +20,7 @@
     "test:smoke": "node tests/smoke.browser.mjs"
   },
   "dependencies": {
-    "@fontsource/pixelify-sans": "^5.1.0",
+    "@fontsource/pixelify-sans": "^6.0.0",
     "@fontsource/silkscreen": "^5.1.0",
     "three": "0.170.0"
   },
