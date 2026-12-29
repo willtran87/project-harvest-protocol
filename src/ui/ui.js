@@ -48,7 +48,7 @@ function loadJournal() {
 
 /** @param {string} html @returns {HTMLElement} */
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
 // the goal pointer (guide-fix): badge size, the label's reach below its centre, and the clamp's margins (side, top, bottom: as the hostile arrows)
 export const GOALPTR = { size: 30, label: 38, half: 30, side: 46, top: 84, bottom: 150 }; /* half: half the width kept clear of the panels, wide enough for the distance label in any font */
@@ -347,19 +347,27 @@ export class UI {
   _refreshSettings() { if (this.app.paused) this.showPause(); else if (this.app.state === 'title') this.showTitle(); }
   _settingsHtml(full) {
     const st = this.app.save.settings, b = { ...DEFAULT_BINDS, ...(st.binds || {}) }, ti = Theme.idx;
-    const binds = BIND_ACTIONS.map((row) => { const a = /** @type {string} */ (row[0]), lab = /** @type {string[]} */ (row[2]); return `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${this.rebind === a ? 'wait' : ''}" data-a="rebind" data-v="${a}">${this.rebind === a ? 'Press a key…' : esc(keyName(b[a]))}</button>`; }).join('');
+    const rangeVal = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {number} */ hi, /** @type {number} */ def) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? clamp(n, lo, hi) : def;
+    };
+    const vol = rangeVal(st.volume, 0, 1, 0.7);
+    const mus = rangeVal(st.music, 0, 1, 0.6);
+    const fx = rangeVal(st.fx ?? 0.7, 0, 1, 0.7);
+    const shake = rangeVal(st.shake, 0, 1.5, 1);
+    const binds = BIND_ACTIONS.map((row) => { const a = /** @type {string} */ (row[0]), lab = /** @type {string[]} */ (row[2]); return `<label>${esc(lab[ti])}</label><button class="btn alt small bind ${this.rebind === a ? 'wait' : ''}" data-a="rebind" data-v="${esc(a)}">${this.rebind === a ? 'Press a key…' : esc(keyName(b[a]))}</button>`; }).join('');
     return `<div class="settings">
       <div class="sethead">Sound</div>
-      <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${st.volume}" data-set="volume" aria-label="Sound volume">
-      <label>Music</label><input type="range" min="0" max="1" step="0.05" value="${st.music}" data-set="music" aria-label="Music volume">
-      <label>Sound effects</label><input type="range" min="0" max="1" step="0.05" value="${st.fx ?? 0.7}" data-set="fx" aria-label="Effects volume">
+      <label>Sound</label><input type="range" min="0" max="1" step="0.05" value="${esc(vol)}" data-set="volume" aria-label="Sound volume">
+      <label>Music</label><input type="range" min="0" max="1" step="0.05" value="${esc(mus)}" data-set="music" aria-label="Music volume">
+      <label>Sound effects</label><input type="range" min="0" max="1" step="0.05" value="${esc(fx)}" data-set="fx" aria-label="Effects volume">
       <div class="sethead">Play</div>
-      <label>Difficulty</label><select data-set="diff">${[[0, tx(['Gentle', 'Recruit'])], [1, 'Standard'], [2, tx(['Spicy', 'Veteran'])]].map(([v, n]) => `<option value="${v}" ${(st.diff ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label>Arrival sequences</label><select data-set="arrive">${[[1, 'Full'], [0, 'Short']].map(([v, n]) => `<option value="${v}" ${(st.arrive ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label>${tx(['Wait at the pass when ready', 'Hold at launch when ready'])}</label><select data-set="deployKey">${[[1, tx(['Yes, show start button', 'On'])], [0, tx(['No, go straight in', 'Off'])]].map(([v, n]) => `<option value="${v}" ${(st.deployKey ?? 1) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <label>Difficulty</label><select data-set="diff">${[[0, tx(['Gentle', 'Recruit'])], [1, 'Standard'], [2, tx(['Spicy', 'Veteran'])]].map(([v, n]) => `<option value="${v}" ${(st.diff ?? 1) == v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <label>${ti ? 'Game speed' : 'Pace'}</label><select data-set="speed">${[[1, 'Normal'], [0.85, 'Gentle'], [0.7, 'Slow']].map(([v, n]) => `<option value="${v}" ${(st.speed ?? 1) == v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <label>Arrival sequences</label><select data-set="arrive">${[[1, 'Full'], [0, 'Short']].map(([v, n]) => `<option value="${v}" ${(st.arrive ?? 1) == v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <label>${tx(['Wait at the pass when ready', 'Hold at launch when ready'])}</label><select data-set="deployKey">${[[1, tx(['Yes, show start button', 'On'])], [0, tx(['No, go straight in', 'Off'])]].map(([v, n]) => `<option value="${v}" ${(st.deployKey ?? 1) == v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <div class="sethead">Look and comfort</div>
-      <label>Screen shake</label><input type="range" min="0" max="1.5" step="0.1" value="${st.shake}" data-set="shake">
+      <label>Screen shake</label><input type="range" min="0" max="1.5" step="0.1" value="${esc(shake)}" data-set="shake">
       <label>Effects</label><select data-set="fxq">${[[2, 'Full'], [1, 'Lighter'], [0, 'Minimal']].map(([v, n]) => `<option value="${v}" ${(st.fxq ?? 2) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <label>Flashes</label><select data-set="calmFlash"><option value="0" ${st.calmFlash ? '' : 'selected'}>Normal</option><option value="1" ${st.calmFlash ? 'selected' : ''}>Reduced</option></select>
       <label>War-layer remains</label><select data-set="gore">${[[2, 'Full'], [1, 'Reduced'], [0, 'Off']].map(([v, n]) => `<option value="${v}" ${(st.gore ?? 2) == v ? 'selected' : ''}>${n}</option>`).join('')}</select>

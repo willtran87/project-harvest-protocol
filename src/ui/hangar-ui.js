@@ -29,9 +29,15 @@ const RANGE = { id: 'range', bare: true, arena: 'patio', seed: 7, reward: 0, par
   goal: ['Try the outfit. Nothing is spent or earned.', 'TEST RANGE // NO STAKES'], threats: [['grunt', 3], ['heavy', 1], ['charger', 1]], roster: { lean: ['grunt', 'heavy', 'charger'], slots: [] }, obj: { type: 'range' } };
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return /** @type {HTMLElement} */ (t.content.firstElementChild); };
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<string, string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const L = (cozy, war) => (Theme.idx ? war : cozy);
-const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const hex = (n) => {
+  const v = typeof n === 'number' && Number.isFinite(n)
+    ? (Math.trunc(n) >>> 0) & 0xffffff
+    : (typeof n === 'string' && HEX_COLOR.test(n) ? parseInt(n.slice(1), 16) : 0);
+  return '#' + v.toString(16).padStart(6, '0');
+};
 const keyName = (c) => ({ Space: 'Space', ShiftLeft: 'L Shift', ControlLeft: 'L Ctrl' }[c] || String(c || '?').replace(/^Key|^Digit/, ''));
 const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const _v = new THREE.Vector3(), _s = { x: 0, y: 0 };
@@ -887,12 +893,12 @@ export class BuildScreen {
     const kitB = `<div class="sblk kit"><h4>${L('At your fingertips', 'Controls')}</h4><div class="bkeys">${keys.join('')}</div></div>`;
     let mid;
     if (grp === 'style') {
-      const sw = (k, label) => `<div class="lbl">${label}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${hex(c)}" data-b="paintset" data-k="${k}" data-v="${c}" aria-label="${label}"></button>`).join('')}</div>`;
+      const sw = (k, label) => `<div class="lbl">${esc(label)}</div><div class="swatches">${PAINTS[k].map((c) => `<button class="swatch ${s.paint[k] === c ? 'on' : ''}" style="background:${esc(hex(c))}" data-b="paintset" data-k="${esc(k)}" data-v="${esc(c)}" aria-label="${esc(label)}"></button>`).join('')}</div>`;
       const nm = (k) => (PARTS[lo0[k]] ? PARTS[lo0[k]].name[ti] : '–');
       const paintBlk = !ti
         ? `<div class="sblk"><h4>Natural colours</h4><div class="bnote">Every food-animal part keeps the coat, shell or feathers of the creature it is modelled after. Mix and match parts to combine their colours.</div></div>`
         : slot === 'paint'
-          ? `<div class="sblk"><h4>Unit colours</h4><div class="trait"><span class="pchip" style="background:${hex(s.paint.A)}"></span> <b>Primary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.B)}"></span> <b>Secondary plating</b></div><div class="trait"><span class="pchip" style="background:${hex(s.paint.G)}"></span> <b>Sensor glow</b></div></div>`
+          ? `<div class="sblk"><h4>Unit colours</h4><div class="trait"><span class="pchip" style="background:${esc(hex(s.paint.A))}"></span> <b>Primary plating</b></div><div class="trait"><span class="pchip" style="background:${esc(hex(s.paint.B))}"></span> <b>Secondary plating</b></div><div class="trait"><span class="pchip" style="background:${esc(hex(s.paint.G))}"></span> <b>Sensor glow</b></div></div>`
           : `<div class="sblk paintbox">${sw('A', L('Main colour', 'Primary plating'))}${sw('B', L('Trim colour', 'Secondary plating'))}${sw('G', L('Lights', 'Sensor glow'))}</div>`;
       mid = `<div class="sblk"><h4>${L('The look', 'Finish')}</h4><div class="trait"><b>${esc(SLOT_LABEL.pattern ? SLOT_LABEL.pattern[ti] : 'Coat')}</b> <span>${esc(nm('pattern'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.hat ? SLOT_LABEL.hat[ti] : 'Hat')}</b> <span>${esc(nm('hat'))}</span></div><div class="trait"><b>${esc(SLOT_LABEL.flair ? SLOT_LABEL.flair[ti] : 'Banner')}</b> <span>${esc(nm('flair'))}</span></div><div class="bnote">${L('Zero weight and zero appetite: wear a hat and fly a banner together! Each adds +5% coin reach and draws cheers around the market.', 'Zero load and zero power draw: headgear and unit pennants may be worn together (+5% salvage pickup reach each).')}</div></div>${paintBlk}`;
     } else {
@@ -1124,7 +1130,7 @@ export class BuildScreen {
       case 'spage': B.spage = v; this.sheet(); break;
       case 'statsx': B.sx = !B.sx; app.audio.play('click'); this.fitT = 0; this.sheet(); { const nb = /** @type {HTMLElement | null} */ (document.querySelector('#sheet [data-b="statsx"]')); if (nb && e.detail === 0) nb.focus(); } break;
       case 'plain': s.settings.plain = s.settings.plain ? 0 : 1; app.saveNow(); this.sheet(); break;
-      case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k || ''; this.push(); s.paint[k] = +v; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
+      case 'paintset': { if (!Theme.idx) break; const k = t.dataset.k || ''; const c = Number(v); if ((k !== 'A' && k !== 'B' && k !== 'G') || !Number.isInteger(c) || c < 0 || c > 0xffffff) break; this.push(); s.paint[k] = c; app.showMech.setPaint(s.paint); this.thumbs.clear(); app.saveNow(); ui.renderHub(); break; }
       case 'undo': if (B.undo.length) this.restore(B.undo.pop()); break;
       case 'reset': if (B.base && B.base !== this.snapshot()) { this.push(); this.restore(B.base); } break;
       case 'hide': B.hide = !B.hide; ui.renderHub(); break;

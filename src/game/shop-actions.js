@@ -252,6 +252,7 @@ export function previewPartAction(app, slot, id) {
 
 /** @param {any} app @param {string} k @param {number} c */
 export function setPaintAction(app, k, c) {
+  if ((k !== 'A' && k !== 'B' && k !== 'G') || typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c > 0xffffff) return;
   app.save.paint[k] = c;
   app.saveNow();
   app.showMech.setPaint(app.save.paint);

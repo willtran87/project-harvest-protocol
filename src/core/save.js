@@ -77,6 +77,47 @@ export function freshSave() {
 }
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+/** Coerce an untrusted setting to a finite number clamped to [lo, hi], else `def`.
+ * @param {unknown} v @param {number} lo @param {number} hi @param {number} def @returns {number} */
+function clampNum(v, lo, hi, def) {
+  if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return def;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
+}
+/** Return `v` coerced to a number when it matches one of `allowed`, else `def`.
+ * @template {number} T
+ * @param {unknown} v @param {readonly T[]} allowed @param {T} def @returns {T} */
+function pickNum(v, allowed, def) {
+  if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return def;
+  const n = Number(v);
+  return Number.isFinite(n) && allowed.includes(/** @type {T} */ (n)) ? /** @type {T} */ (n) : def;
+}
+/** Coerce an untrusted 0/1 comfort toggle to 0 or 1 (`def` when absent).
+ * @param {unknown} v @param {number} def @returns {number} */
+function flagBit(v, def) {
+  if (v === undefined) return def;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return 0;
+  const n = Number(v);
+  return Number.isFinite(n) && n ? 1 : 0;
+}
+/** Validate a paint channel: 24-bit integer (0..0xffffff) or strict `#RRGGBB` hex string, else `def`.
+ * @param {unknown} v @param {number} def @returns {number} */
+function fixColor(v, def) {
+  if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff) return v;
+  if (typeof v === 'string' && HEX_COLOR.test(v)) return parseInt(v.slice(1), 16);
+  return def;
+}
+/** @param {unknown} p @returns {HP.Paint} */
+function fixPaint(p) {
+  const src = obj(p);
+  return {
+    A: fixColor(src?.A, DEFAULT_PAINT.A),
+    B: fixColor(src?.B, DEFAULT_PAINT.B),
+    G: fixColor(src?.G, DEFAULT_PAINT.G),
+  };
+}
 // Fix one loadout-shaped object in place: old single back slot, missing or unknown slots.
 function fixLoadout(lo, owned) {
   lo = obj(lo) ? { ...lo } : {};
@@ -100,19 +141,60 @@ export function migrate(raw) {
   if (!r) return f;
   const s = { ...f, ...r };
   s.scrap = Number.isFinite(+s.scrap) ? Math.max(0, Math.round(+s.scrap)) : f.scrap;
-  s.settings = { ...DEFAULT_SETTINGS, ...(obj(r.settings) || {}) };
-  if (![540, 720, 810, 900].includes(+s.settings.rows)) s.settings.rows = DEFAULT_SETTINGS.rows; // the older, coarser sizes (360, 450) are gone
-  s.settings.rows = +s.settings.rows;
-  if (![0, 1, 2].includes(+s.settings.gore)) s.settings.gore = DEFAULT_SETTINGS.gore; // war-layer remains: 2 full, 1 reduced, 0 off
-  s.settings.gore = +s.settings.gore;
-  if (![0, 1, 2].includes(+s.settings.diff)) s.settings.diff = DEFAULT_SETTINGS.diff; // difficulty: 0 gentle, 1 standard, 2 spicy
-  s.settings.diff = +s.settings.diff;
-  if (![0, 1].includes(+s.settings.arrive)) s.settings.arrive = DEFAULT_SETTINGS.arrive; // arrival sequences: 1 full, 0 short
-  s.settings.arrive = +s.settings.arrive;
-  { const f = +s.settings.fx; s.settings.fx = Number.isFinite(f) ? Math.max(0, Math.min(1, f)) : DEFAULT_SETTINGS.fx; } // effects volume, separate from music (older saves get the default)
-  s.settings.binds = { ...DEFAULT_BINDS, ...(obj(s.settings.binds) || {}) };
-  for (const k of Object.keys(s.settings.binds)) if (!(k in DEFAULT_BINDS) || typeof s.settings.binds[k] !== 'string') delete s.settings.binds[k];
-  s.settings.binds = { ...DEFAULT_BINDS, ...s.settings.binds };
+  const rawSt = obj(r.settings) || {};
+  /** @type {Record<string, string>} */
+  const rawBinds = obj(rawSt.binds) || {};
+  /** @type {Record<string, string>} */
+  const cleanBinds = { ...DEFAULT_BINDS };
+  for (const k of Object.keys(DEFAULT_BINDS)) {
+    const bv = rawBinds[k];
+    if (typeof bv === 'string' && bv.length > 0 && bv.length <= 24) cleanBinds[k] = bv;
+  }
+  const rawPb = obj(rawSt.padBinds) || {};
+  /** @type {Record<string, number>} */
+  const cleanPb = {};
+  for (const k of Object.keys(rawPb)) {
+    if (Number.isInteger(rawPb[k]) && rawPb[k] >= 0 && rawPb[k] <= 15) cleanPb[k] = rawPb[k];
+  }
+  /** @type {HP.Settings} */
+  const st = {
+    volume: clampNum(rawSt.volume, 0, 1, DEFAULT_SETTINGS.volume),
+    music: clampNum(rawSt.music, 0, 1, DEFAULT_SETTINGS.music),
+    fx: clampNum(rawSt.fx, 0, 1, DEFAULT_SETTINGS.fx), // effects volume, separate from music (older saves get the default)
+    rows: pickNum(rawSt.rows, [540, 720, 810, 900], DEFAULT_SETTINGS.rows), // the older, coarser sizes (360, 450) are gone
+    shake: clampNum(rawSt.shake, 0, 1.5, DEFAULT_SETTINGS.shake),
+    fxq: pickNum(rawSt.fxq, [0, 1, 2], DEFAULT_SETTINGS.fxq),
+    calmFlash: flagBit(rawSt.calmFlash, DEFAULT_SETTINGS.calmFlash),
+    calmWarp: flagBit(rawSt.calmWarp, DEFAULT_SETTINGS.calmWarp),
+    speed: pickNum(rawSt.speed, [0.7, 0.85, 1], DEFAULT_SETTINGS.speed),
+    text: pickNum(rawSt.text, [1, 1.15, 1.3], DEFAULT_SETTINGS.text),
+    calm: flagBit(rawSt.calm, DEFAULT_SETTINGS.calm),
+    gore: pickNum(rawSt.gore, [0, 1, 2], DEFAULT_SETTINGS.gore), // war-layer remains: 2 full, 1 reduced, 0 off
+    arrive: pickNum(rawSt.arrive, [0, 1], DEFAULT_SETTINGS.arrive), // arrival sequences: 1 full, 0 short
+    diff: pickNum(rawSt.diff, [0, 1, 2], DEFAULT_SETTINGS.diff), // difficulty: 0 gentle, 1 standard, 2 spicy
+    plain: flagBit(rawSt.plain, DEFAULT_SETTINGS.plain),
+    binds: cleanBinds,
+    cb: flagBit(rawSt.cb, DEFAULT_SETTINGS.cb),
+    fringe: flagBit(rawSt.fringe, DEFAULT_SETTINGS.fringe),
+    captions: flagBit(rawSt.captions, DEFAULT_SETTINGS.captions),
+    toggleDash: flagBit(rawSt.toggleDash, DEFAULT_SETTINGS.toggleDash),
+    toggleFire: flagBit(rawSt.toggleFire, DEFAULT_SETTINGS.toggleFire),
+    autoFire: flagBit(rawSt.autoFire, DEFAULT_SETTINGS.autoFire),
+    assist: flagBit(rawSt.assist, DEFAULT_SETTINGS.assist),
+    bigMap: flagBit(rawSt.bigMap, DEFAULT_SETTINGS.bigMap),
+    rumble: pickNum(rawSt.rumble, [0, 0.5, 1], DEFAULT_SETTINGS.rumble),
+    padDz: clampNum(rawSt.padDz, 0.05, 0.5, DEFAULT_SETTINGS.padDz),
+    padSens: clampNum(rawSt.padSens, 0.5, 1.6, DEFAULT_SETTINGS.padSens),
+    padInvert: flagBit(rawSt.padInvert, DEFAULT_SETTINGS.padInvert),
+    padSwap: flagBit(rawSt.padSwap, DEFAULT_SETTINGS.padSwap),
+    padBinds: cleanPb,
+  };
+  if (rawSt.deployKey !== undefined) {
+    if (rawSt.deployKey === 0 || rawSt.deployKey === 1 || rawSt.deployKey === '0' || rawSt.deployKey === '1' || typeof rawSt.deployKey === 'boolean') {
+      st.deployKey = +rawSt.deployKey ? 1 : 0; // unset follows !app._autoDeploy (loading.js)
+    }
+  }
+  s.settings = st;
   s.owned = [...new Set([...STARTER_OWNED, DEFAULT_PILOT, ...(Array.isArray(r.owned) ? r.owned : []).filter((id) => PARTS[id] || MODS[id])])];
   if (!PILOTS[s.pilot] || !s.owned.includes(s.pilot)) s.pilot = DEFAULT_PILOT;
   s.tiers = obj(r.tiers) || {};
@@ -132,16 +214,12 @@ export function migrate(raw) {
   s.seen = obj(r.seen) || {};
   s.tut = obj(r.tut) || {};
   s.met = obj(r.met) || {};
-  { const st = s.settings; for (const k of ['cb', 'fringe', 'captions', 'toggleDash', 'toggleFire', 'autoFire', 'assist', 'bigMap', 'padInvert', 'padSwap']) st[k] = +st[k] ? 1 : 0; // comfort switches are 0 or 1
-    if (st.deployKey !== undefined) { if (st.deployKey === 0 || st.deployKey === 1 || st.deployKey === '0' || st.deployKey === '1' || typeof st.deployKey === 'boolean') st.deployKey = +st.deployKey ? 1 : 0; else delete st.deployKey; } // unset follows !app._autoDeploy (loading.js)
-    st.rumble = [0, 0.5, 1].includes(+st.rumble) ? +st.rumble : 1; st.padDz = Number.isFinite(+st.padDz) ? Math.min(0.5, Math.max(0.05, +st.padDz)) : 0.22; st.padSens = Number.isFinite(+st.padSens) ? Math.min(1.6, Math.max(0.5, +st.padSens)) : 1;
-    const pb = obj(st.padBinds) || {}; st.padBinds = {}; for (const k of Object.keys(pb)) if (Number.isInteger(pb[k]) && pb[k] >= 0 && pb[k] <= 15) st.padBinds[k] = pb[k]; }
-  s.paint = { ...DEFAULT_PAINT, ...(obj(r.paint) || {}) };
+  s.paint = fixPaint(r.paint);
   s.theme = r.theme === 'horror' ? 'horror' : 'cozy';
   s.broke = !!r.broke || s.theme === 'horror' || !!s.seen.m5_post; // older saves did not record the break
   s.loadout = fixLoadout(r.loadout, s.owned);
   s.exts = (Array.isArray(r.exts) ? r.exts : []).filter((id) => EXTS[id] && s.owned.includes(id)).slice(0, extSlots(s.loadout));
-  s.builds = (Array.isArray(r.builds) ? r.builds : []).slice(0, 4).map((b) => (obj(b) ? { loadout: fixLoadout(b.loadout, null), paint: { ...DEFAULT_PAINT, ...(obj(b.paint) || {}) }, pilot: PILOTS[b.pilot] ? b.pilot : DEFAULT_PILOT, exts: (Array.isArray(b.exts) ? b.exts : []).filter((id) => EXTS[id]), ...(typeof b.name === 'string' && b.name.trim() ? { name: b.name.trim().slice(0, 22) } : {}) } : null));
+  s.builds = (Array.isArray(r.builds) ? r.builds : []).slice(0, 4).map((b) => (obj(b) ? { loadout: fixLoadout(b.loadout, null), paint: fixPaint(b.paint), pilot: PILOTS[b.pilot] ? b.pilot : DEFAULT_PILOT, exts: (Array.isArray(b.exts) ? b.exts : []).filter((id) => EXTS[id]), ...(typeof b.name === 'string' && b.name.trim() ? { name: b.name.trim().slice(0, 22) } : {}) } : null));
   s.seenParts = Array.isArray(r.seenParts) ? [...new Set(r.seenParts.filter((id) => PARTS[id]))] : null;
   s.last = obj(r.last);
   s.recovered = Number.isFinite(+r.recovered) ? Math.max(0, Math.round(+r.recovered)) : 0;
